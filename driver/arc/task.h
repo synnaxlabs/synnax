@@ -36,6 +36,7 @@
 #include "arc/cpp/runtime/runtime.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "driver/arc/blocked.h"
+#include "driver/arc/calculator.h"
 #include "driver/arc/program/program.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/status/status.h"
@@ -104,6 +105,8 @@ inline ExitStatus exit_status(const program::Exit &e) {
 struct TaskConfig : ::synnax::task::PersistConfig {
     x::uuid::UUID arc_key;
     ::arc::program::Program program;
+    /// @brief the calculated channels that the program reads, dependencies first.
+    std::vector<synnax::arc::Calculation> calculations;
     ::arc::runtime::loop::Config loop;
     /// @brief loop iterations and function calls that the program can run in one
     /// cycle. Not read from the task's JSON config.
@@ -116,6 +119,7 @@ struct TaskConfig : ::synnax::task::PersistConfig {
         ::synnax::task::PersistConfig(std::move(other)),
         arc_key(other.arc_key),
         program(std::move(other.program)),
+        calculations(std::move(other.calculations)),
         loop(other.loop),
         loop_budget(other.loop_budget),
         batch_capacity(other.batch_capacity) {}
@@ -157,6 +161,7 @@ struct TaskConfig : ::synnax::task::PersistConfig {
                 )
             };
         cfg.program = *automation->program;
+        cfg.calculations = automation->calculations;
         return {std::move(cfg), x::errors::NIL};
     }
 };
@@ -171,6 +176,7 @@ class Task final : public task::Task {
     /// fills it at each start and releases it at each stop, so a task built beside a
     /// running one takes no core.
     std::shared_ptr<x::thread::rt::Handle> rt_handle;
+    Calculator calculator;
     std::unique_ptr<pipeline::Acquisition> acquisition;
     /// @brief the write channels that other writers control, or null when the Driver
     /// has no control state.
@@ -351,6 +357,7 @@ class Task final : public task::Task {
 
         x::errors::Error write(x::telem::Frame &frame) override {
             if (frame.empty()) return x::errors::NIL;
+            this->task.calculator.compute(frame);
             const auto err = this->task.runtime->write(std::move(frame));
             // A runtime that stopped itself already reported why, so the frame drops.
             if (err.matches(::arc::runtime::errors::CLOSED)) return x::errors::NIL;
@@ -576,6 +583,22 @@ public:
         if (err) return {nullptr, err};
 
         task->runtime = std::move(rt);
+        auto [calculator, calc_err] = Calculator::load(
+            cfg.calculations,
+            runtime_cfg,
+            [task_ptr = task.get()](
+                const ::arc::ir::Node &node,
+                const x::errors::Error &err
+            ) {
+                std::lock_guard lock(task_ptr->state_mu);
+                task_ptr->state.send_warning(
+                    "Failed to run calculation",
+                    "The " + node.type + " node failed: " + err.data()
+                );
+            }
+        );
+        if (calc_err) return {nullptr, calc_err};
+        task->calculator = std::move(calculator);
         task->status_thread = std::thread([task_ptr = task.get()] {
             task_ptr->run_status();
         });
@@ -641,7 +664,7 @@ public:
             task->control = std::make_unique<pipeline::Control>(
                 streamer_factory,
                 synnax::framer::StreamerConfig{
-                    .channels = task->runtime->read_channels,
+                    .channels = task->calculator.streamed(task->runtime->read_channels),
                 },
                 std::move(sink),
                 x::breaker::default_config("arc_control"),

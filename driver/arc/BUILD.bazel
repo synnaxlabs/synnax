@@ -22,6 +22,7 @@ cc_library(
     hdrs = [
         "arc.h",
         "blocked.h",
+        "calculator.h",
         "task.h",
     ],
     visibility = ["//visibility:public"],
@@ -41,6 +42,7 @@ cc_library(
         "//driver/pipeline",
         "//driver/task",
         "//x/cpp/breaker",
+        "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/strings",
         "//x/cpp/telem",
@@ -73,10 +75,23 @@ cc_test(
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//driver/task",
+        "//freighter/cpp:freighter",
         "//x/cpp/defer",
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/thread/rt",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "calculator_test",
+    srcs = ["calculator_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp/testutil",
+        "//driver/arc",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )
