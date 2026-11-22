@@ -73,4 +73,40 @@ Calculation struct {
     @doc value "is a calculated channel that an automation reads, compiled to a module."
 }
 
-Arc = v4.Arc
+Arc union on type Type extends Base {
+    automation {
+        program      program.Program? {
+            @doc value  """
+                is the compiled module output including IR and WebAssembly bytecode.
+            """
+            @go marshal omit
+        }
+        changes      Change[]         {
+            @doc value  "is what changed in the automation since its task was deployed."
+            @go marshal omit
+        }
+        calculations Calculation[]    {
+            @doc value  """
+                are the calculated channels that the program reads, nested ones
+                included. Dependencies come before the channels that read them.
+            """
+            @go marshal omit
+        }
+
+        @doc value "is an Arc that runs on a rack as a task."
+    }
+    module {
+        status Status? {
+            @doc value  "is the result of the module's last compile on the Core."
+            @go marshal omit
+        }
+
+        @doc value "is an Arc that holds code for other Arcs to import."
+    }
+
+    @go entry
+    @go imex
+    @go marshal
+    @go migrate
+    @resource type "arc"
+}
