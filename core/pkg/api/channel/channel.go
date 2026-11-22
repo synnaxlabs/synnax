@@ -55,6 +55,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// expression.
+	//
+	// [REQUIRED]
+	// Holders maps the holder of each use to the record it stands for, so a use that a
+	// task's records hold names the task.
+	//
+	// [REQUIRED]
+	Holders taskconfig.Holders
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -65,6 +73,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Holders = override.Zero(c.Holders, other.Holders)
 	return c
 }
 
@@ -75,6 +84,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("status", c.Status)
+	v.Ternary("holders", c.Holders.IsZero(), "must be set")
 	return v.Error()
 }
 
@@ -84,6 +94,7 @@ type Service struct {
 	access   *rbac.Service
 	internal *channel.Service
 	status   *status.Service
+	holders  taskconfig.Holders
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -96,6 +107,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		access:   cfg.RBAC,
 		internal: cfg.Channel,
 		status:   cfg.Status,
+		holders:  cfg.Holders,
 	}, nil
 }
 
@@ -309,7 +321,7 @@ func (s *Service) fillUses(
 		for _, u := range uses[i] {
 			h, ok := holders[u.Holder]
 			if !ok {
-				h.id = taskconfig.RecordOf(u.Holder)
+				h.id = s.holders.RecordOf(u.Holder)
 				h.allowed = snap.Allowed(h.id)
 				holders[u.Holder] = h
 			}
