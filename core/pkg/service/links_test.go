@@ -298,7 +298,10 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			))
 		})).To(Succeed())
 		Expect(c.layer.Arc.CompileProgram(ctx, key)).Error().
-			To(MatchError(ContainSubstring("channel")))
+			To(MatchError(ContainSubstring(
+				"[E5004]: invalid flow connection: node 'source' (on) missing " +
+					"required input 'channel'",
+			)))
 	})
 
 	It("Should keep a key leased to another node", func(ctx SpecContext) {

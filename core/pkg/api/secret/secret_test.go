@@ -127,8 +127,8 @@ var _ = Describe("ServiceConfig", func() {
 			"db: must be non-nil"),
 		Entry(
 			"holders",
-			func(c *apisecret.ServiceConfig) { c.Holders = taskconfig.Holders{} },
-			"holders: must be set",
+			func(c *apisecret.ServiceConfig) { c.Holders = nil },
+			"holders: must be non-nil",
 		),
 	)
 	It("Should take the other config's services when set", func() {
@@ -141,7 +141,7 @@ var _ = Describe("ServiceConfig", func() {
 		Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
 		Expect(merged.Certificate).To(BeIdenticalTo(cfg.Certificate))
 		Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
-		Expect(merged.Holders).To(Equal(cfg.Holders))
+		Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 	})
 })
 

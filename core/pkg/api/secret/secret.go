@@ -48,7 +48,7 @@ type ServiceConfig struct {
 	// task's records hold names the task.
 	//
 	// [REQUIRED]
-	Holders taskconfig.Holders
+	Holders *taskconfig.Holders
 	// Task finds the rack of the task that a grant's command targets.
 	//
 	// [REQUIRED]
@@ -73,7 +73,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
-	c.Holders = override.Zero(c.Holders, other.Holders)
+	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
@@ -86,7 +86,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("api.secret")
 	v.NotNil("secret", c.Secret)
 	v.NotNil("rbac", c.RBAC)
-	v.Ternary("holders", c.Holders.IsZero(), "must be set")
+	v.NotNil("holders", c.Holders)
 	v.NotNil("task", c.Task)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("certificate", c.Certificate)
@@ -99,7 +99,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	access   *rbac.Service
 	internal *secret.Service
-	holders  taskconfig.Holders
+	holders  *taskconfig.Holders
 	task     *task.Service
 	racks    *rack.Service
 	certs    *certificate.Service

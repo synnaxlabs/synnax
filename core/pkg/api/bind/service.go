@@ -57,7 +57,7 @@ type ServiceConfig struct {
 	// task's records hold as the task.
 	//
 	// [REQUIRED]
-	Holders taskconfig.Holders
+	Holders *taskconfig.Holders
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -70,7 +70,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Owned = override.Slice(c.Owned, other.Owned)
 	c.OwnedPlaces = override.Slice(c.OwnedPlaces, other.OwnedPlaces)
 	c.Vouched = override.Nil(c.Vouched, other.Vouched)
-	c.Holders = override.Zero(c.Holders, other.Holders)
+	c.Holders = override.Nil(c.Holders, other.Holders)
 	return c
 }
 
@@ -80,7 +80,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotEmptySlice("held", c.Held)
-	v.Ternary("holders", c.Holders.IsZero(), "must be set")
+	v.NotNil("holders", c.Holders)
 	return v.Error()
 }
 

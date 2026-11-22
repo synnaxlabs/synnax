@@ -56,7 +56,7 @@ type Snapshot struct {
 	gorp.Snapshot
 	subject resource.ID
 	allowed func(resource.ID) bool
-	holders taskconfig.Holders
+	holders *taskconfig.Holders
 }
 
 // Allowed reports whether the subject of the request can retrieve the record with id.
