@@ -10,6 +10,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -225,6 +226,9 @@ class Task final : public task::Task {
     /// @brief stops the task for an exit call, since the runtime thread cannot stop
     /// itself.
     std::thread exit_thread;
+    /// @brief when the last calculation warning went out. Only the control thread
+    /// touches it.
+    std::chrono::steady_clock::time_point calc_warned_at;
 
     /// @brief answers every pending start with the current status. Requires state_mu.
     void answer_pending_starts() {
@@ -455,14 +459,12 @@ class Task final : public task::Task {
         if (this->blocked != nullptr) this->blocked->stop();
         auto control_stopped = true;
         if (this->control) control_stopped = this->control->stop();
-        const auto calc_err = this->calculator.reset();
         this->runtime->close_outputs();
         auto acq_stopped = true;
         if (this->acquisition) acq_stopped = this->acquisition->stop();
         const auto runtime_stopped = this->runtime->stop();
         if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
-        if (calc_err) this->state.error(calc_err, "Failed to reset calculations");
         // A start the streamer never answered still needs its reply.
         for (const auto &key: this->pending_starts)
             this->state.ack(key, false);
@@ -592,6 +594,10 @@ public:
                 const ::arc::ir::Node &node,
                 const x::errors::Error &err
             ) {
+                // A failing calculation fails on every frame.
+                const auto now = std::chrono::steady_clock::now();
+                if (now - task_ptr->calc_warned_at < x::telem::SECOND.chrono()) return;
+                task_ptr->calc_warned_at = now;
                 std::lock_guard lock(task_ptr->state_mu);
                 task_ptr->state.send_warning(
                     "Failed to run calculation",
@@ -701,6 +707,13 @@ public:
         }
         this->exit_state->clear();
         if (this->control) {
+            // No compute runs while the control pipeline is stopped.
+            if (const auto err = this->calculator.reset()) {
+                std::lock_guard lock(this->state_mu);
+                this->state.error(err, "Failed to load calculations");
+                this->answer_pending_starts();
+                return false;
+            }
             if (this->control->start()) return true;
             // The pipeline of a start that failed can still be on its way out.
             std::lock_guard lock(this->state_mu);
