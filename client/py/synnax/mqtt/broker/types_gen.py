@@ -11,10 +11,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, override as _override
+from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from synnax import (
     certificate,
@@ -25,7 +25,7 @@ from synnax import (
     status as status_,
 )
 from synnax.resource import ID
-from x import telem, validate
+from x import filter, telem
 
 Key: TypeAlias = UUID
 
@@ -46,13 +46,13 @@ class EdgeCommand(BaseModel):
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
-class TCPTransport(BaseModel):
+class TcpTransport(BaseModel):
     """Connects over plain TCP."""
 
     type: Literal["tcp"] = "tcp"
 
 
-class TLSTransport(BaseModel):
+class TlsTransport(BaseModel):
     """Connects over TLS."""
 
     type: Literal["tls"] = "tls"
@@ -63,7 +63,7 @@ class TLSTransport(BaseModel):
 
 # Is the transport that the Core connects to a broker over.
 Transport = Annotated[
-    TCPTransport | TLSTransport,
+    TcpTransport | TlsTransport,
     Field(discriminator="type"),
 ]
 
@@ -114,7 +114,7 @@ class PlainRead(BaseModel):
 
     type: Literal["plain"] = "plain"
     topic: str = Field(min_length=1)
-    message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
+    message: icd.MessageKey
     pointer: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
@@ -144,7 +144,7 @@ class PlainWrite(BaseModel):
 
     type: Literal["plain"] = "plain"
     topic: str = Field(min_length=1)
-    field: Annotated[icd.FieldKey, AfterValidator(validate.non_nil_uuid)]
+    field: icd.FieldKey
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -180,6 +180,54 @@ class StatusDetails(BaseModel):
     connected: bool = False
 
 
+class Where(BaseModel):
+    """Is a filter that selects MQTT brokers.
+
+    Attributes:
+        and_: Matches when every child matches.
+        or_: Matches when any child matches.
+        not_: Matches when the child does not match.
+        key: Selects by key.
+        name: Selects by name.
+        rack: Selects by rack.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    and_: list[Where] | None = Field(default=None, alias="and")
+    or_: list[Where] | None = Field(default=None, alias="or")
+    not_: Where | None = Field(default=None, alias="not")
+    key: filter.Set[Key] | None = None
+    name: filter.String | None = None
+    rack: filter.Set[rack_.Key] | None = None
+
+
+# WhereInput is a Where written as a partial record.
+# A plain value or a list stands for an operator.
+WhereInput = TypedDict(
+    "WhereInput",
+    {
+        "and": list["WhereInput"],
+        "or": list["WhereInput"],
+        "not": "WhereInput",
+        "key": filter.SetInput[Key],
+        "name": filter.StringInput,
+        "rack": filter.SetInput[rack_.Key],
+    },
+    total=False,
+)
+
+
+class Cursor(BaseModel):
+    """Is a position in an order of brokers: the sort value and the key of a broker.
+
+    Attributes:
+        key: Is the key of the broker at the position.
+    """
+
+    key: Key
+
+
 class Sparkplug(BaseModel):
     """Configures how the Core takes part in a Sparkplug B system.
 
@@ -195,6 +243,26 @@ class Sparkplug(BaseModel):
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
+
+
+class RetrieveRequest(BaseModel):
+    """Is a request to retrieve brokers.
+
+    Attributes:
+        where: Selects the brokers to retrieve. An absent where selects all of them.
+        search_term: Keeps the brokers that match the term, closest match first.
+        after: Starts the brokers strictly past this position in their order.
+        limit: Is the most brokers to return.
+        include_status: Includes the status of each record.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    where: Where | None = None
+    search_term: str = ""
+    after: Cursor | None = None
+    limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_status: bool = False
 
 
 class Broker(BaseModel):
@@ -224,7 +292,7 @@ class Broker(BaseModel):
     name: str = Field(min_length=1)
     host: str = Field(min_length=1)
     port: int | None = Field(default=None, ge=1, le=65535)
-    transport: Transport = Field(default_factory=lambda: TCPTransport(type="tcp"))
+    transport: Transport = Field(default_factory=lambda: TcpTransport(type="tcp"))
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     client_id: str | None = Field(default=None, min_length=1)
     keep_alive: telem.TimeSpan = Field(
@@ -239,6 +307,19 @@ class Broker(BaseModel):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class RetrieveResponse(BaseModel):
+    """Holds the brokers a RetrieveRequest selects.
+
+    Attributes:
+        brokers: Are the brokers the request selects.
+    """
+
+    brokers: list[Broker] = Field(default_factory=list)
+
+
+Where.model_rebuild()
 
 
 TYPE_RESOURCE_ID = ID(type="mqtt_broker")
