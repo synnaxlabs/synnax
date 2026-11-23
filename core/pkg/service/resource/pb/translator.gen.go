@@ -149,8 +149,14 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_ICD, nil
 	case resource.TypeEnumeration:
 		return Type_TYPE_ENUMERATION, nil
+<<<<<<< HEAD
 	case resource.TypeMqttBroker:
 		return Type_TYPE_MQTT_BROKER, nil
+||||||| parent of 3efdd79ef7e (SY-5127: Add the `kafka.Cluster` schema)
+=======
+	case resource.TypeKafkaCluster:
+		return Type_TYPE_KAFKA_CLUSTER, nil
+>>>>>>> 3efdd79ef7e (SY-5127: Add the `kafka.Cluster` schema)
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -235,8 +241,14 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeICD, nil
 	case Type_TYPE_ENUMERATION:
 		return resource.TypeEnumeration, nil
+<<<<<<< HEAD
 	case Type_TYPE_MQTT_BROKER:
 		return resource.TypeMqttBroker, nil
+||||||| parent of 3efdd79ef7e (SY-5127: Add the `kafka.Cluster` schema)
+=======
+	case Type_TYPE_KAFKA_CLUSTER:
+		return resource.TypeKafkaCluster, nil
+>>>>>>> 3efdd79ef7e (SY-5127: Add the `kafka.Cluster` schema)
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}
