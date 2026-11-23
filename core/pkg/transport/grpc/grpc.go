@@ -194,10 +194,16 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LabJackDeviceDispatch = noop.UnaryServer[apilabjackdevice.DispatchRequest, struct{}]{}
 	t.LabJackDeviceDelete = noop.UnaryServer[apilabjackdevice.DeleteRequest, struct{}]{}
 	// MQTT BROKER
+	t.MQTTBrokerCreate = noop.UnaryServer[
+		mqttbroker.CreateRequest,
+		mqttbroker.CreateResponse,
+	]{}
 	t.MQTTBrokerRetrieve = noop.UnaryServer[
 		mqttbroker.RetrieveRequest,
 		mqttbroker.RetrieveResponse,
 	]{}
+	t.MQTTBrokerUpdate = noop.UnaryServer[mqttbroker.UpdateRequest, struct{}]{}
+	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
 
 	// ETHERCAT MASTER
 	t.EtherCATMasterCreate = noop.UnaryServer[
