@@ -58,9 +58,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// GetProgram retrieves an automation with its compiled Program by key. A configure
-	// calls it again, as channel.RetryChanged does, when it returns
-	// channel.ErrLookupsChanged.
+	// GetProgram retrieves an automation with its compiled Program by key, as the
+	// Driver takes it to run, and compiles again itself when writes change what it
+	// read.
 	//
 	// [REQUIRED]
 	GetProgram GetProgramFunc
@@ -149,9 +149,7 @@ func (f *factory) ConfigureTask(
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	prog, err := channel.RetryChanged(ctx, func() (arc.AutomationArc, error) {
-		return f.cfg.GetProgram(ctx, cfg.ArcKey)
-	})
+	prog, err := f.cfg.GetProgram(ctx, cfg.ArcKey)
 	if err != nil {
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
