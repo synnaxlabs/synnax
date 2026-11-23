@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -118,6 +119,27 @@ TEST_F(RackTest, FatalErrorStopsRack) {
     ASSERT_OCCURRED_AS(r.stop(), synnax::auth::ERR_INVALID_CREDENTIALS);
 }
 
+/// @returns whether the Core holds a running status for rack.
+bool running(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
+    const synnax::rack::RetrieveOptions opts{.include_status = true};
+    const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+    return !err && remote.status.has_value() && remote.status->details.running;
+}
+
+/// @brief it should stop after the startup retries of its config file when it cannot
+/// reach the Core before its first run.
+TEST(RackTest, StopsAfterStartupRetries) {
+    const std::string config_path = "/tmp/rack-test/config.json";
+    std::filesystem::create_directories("/tmp/rack-test");
+    std::ofstream(config_path) << R"({"retry": {"startup_retries": 2}})";
+    auto args = fresh_args({"--port", "1", "--config", config_path});
+    std::atomic shut_down = false;
+    Rack r(FAST_RETRY);
+    r.start(args, [&] { shut_down = true; });
+    ASSERT_EVENTUALLY_TRUE(shut_down.load());
+    ASSERT_OCCURRED_AS(r.stop(), freighter::UNREACHABLE);
+}
+
 /// @brief it should keep waiting for an unreachable Core past its retry limit after its
 /// first run.
 TEST_F(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
@@ -128,13 +150,8 @@ TEST_F(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
     std::atomic shut_down = false;
     Rack r(FAST_RETRY);
     r.start(args, [&] { shut_down = true; });
-    const auto running = [&] {
-        const synnax::rack::RetrieveOptions opts{.include_status = true};
-        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
-        return !err && remote.status.has_value() && remote.status->details.running;
-    };
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(),
+        running(client, rack),
         std::chrono::seconds(30),
         std::chrono::milliseconds(100)
     );
@@ -142,6 +159,26 @@ TEST_F(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
     std::this_thread::sleep_for(std::chrono::seconds(1));
     ASSERT_FALSE(shut_down);
     pipe.resume();
+    ASSERT_NIL(r.stop());
+}
+
+/// @brief it should keep running when the Core resets its streams.
+TEST(RackTest, KeepsRunningThroughAStreamReset) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("reset rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic shut_down = false;
+    Rack r(FAST_RETRY);
+    r.start(args, [&] { shut_down = true; });
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        running(client, rack),
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    pipe.reset();
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    ASSERT_FALSE(shut_down);
     ASSERT_NIL(r.stop());
 }
 
