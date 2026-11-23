@@ -127,14 +127,19 @@ bool running(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
 }
 
 /// @brief it should stop after the startup retries of its config file when it cannot
-/// reach the Core before its first run.
+/// reach the Core before its first run. The default of 200 retries would take 20 s.
 TEST(RackTest, StopsAfterStartupRetries) {
     const std::string config_path = "/tmp/rack-test/config.json";
     std::filesystem::create_directories("/tmp/rack-test");
     std::ofstream(config_path) << R"({"retry": {"startup_retries": 2}})";
     auto args = fresh_args({"--port", "1", "--config", config_path});
     std::atomic shut_down = false;
-    Rack r(FAST_RETRY);
+    Rack r({
+        .name = "driver",
+        .base_interval = x::telem::MILLISECOND * 100,
+        .scale = 1,
+        .max_interval = x::telem::MILLISECOND * 100,
+    });
     r.start(args, [&] { shut_down = true; });
     ASSERT_EVENTUALLY_TRUE(shut_down.load());
     ASSERT_OCCURRED_AS(r.stop(), freighter::UNREACHABLE);
