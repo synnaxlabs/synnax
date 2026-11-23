@@ -26,6 +26,7 @@ cc_library(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/device",
+        "//client/cpp/errors",
         "//client/cpp/rack",
         "//driver/bypass",
         "//driver/control",
