@@ -195,6 +195,8 @@ struct Config {
     task::ManagerConfig manager;
     /// @brief how the Driver retries a transient Core error.
     RetryConfig retry;
+    /// @brief settings of the Arc integration.
+    arc::Config arc;
     /// @brief connection parameters to the Synnax cluster.
     synnax::Config connection;
     /// @brief the settings of the outbox. The rack sets its directory and client.
