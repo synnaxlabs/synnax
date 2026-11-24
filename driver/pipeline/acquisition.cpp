@@ -122,11 +122,8 @@ bool Acquisition::wait_to_reopen(Run &run, const x::errors::Error &err) {
     return this->breaker.wait_unlimited(err);
 }
 
-void Acquisition::waiting(
-    const x::errors::Error &err,
-    const x::telem::TimeSpan &waited
-) {
-    this->source->waiting_for_core(err, waited);
+void Acquisition::waiting(const x::errors::Error &err) {
+    this->source->waiting_for_core(err);
 }
 
 bool Acquisition::run_once(Run &run) {
@@ -146,7 +143,7 @@ bool Acquisition::run_once(Run &run) {
         return false;
     }
     run.refused_since.reset();
-    this->reached_core();
+    this->breaker.reset_unlimited();
     this->source->writer_opened();
     x::errors::Error source_err;
     // A running breaker means the pipeline user has not called stop.
