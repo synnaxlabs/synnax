@@ -19,7 +19,7 @@ import { type ReactElement, useEffect, useState } from "react";
 
 import { Core } from "@/platform/core";
 import { display, FALLBACK_ICON } from "@/platform/credential/oidc/brand";
-import { Invite } from "@/platform/credential/oidc/Invite";
+import { type Grants, Invite } from "@/platform/credential/oidc/Invite";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
@@ -149,7 +149,11 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
   // The Core links a proven account to the caller alone.
   const own = client?.auth.subject?.key === subject.key;
   const canUnlink = Access.useDeleteGranted(subject) || own;
-  const canInvite = Access.useUpdateGranted(subject);
+  const grants: Grants = {
+    create: Access.useCreateGranted(subject),
+    replace: Access.useUpdateGranted(subject),
+    revoke: Access.useDeleteGranted(subject),
+  };
   const providers = Core.useProviders(client?.params, true) ?? [];
   const selectedCore = Session.Core.useSelectSelectedKey();
   const section = Session.Nav.useSelectSection("settings");
@@ -225,7 +229,9 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
         onLink={own ? handleLink : undefined}
         onUnlink={canUnlink ? handleUnlink : undefined}
       />
-      {canInvite && <Invite subject={subject} onMessage={onMessage} />}
+      {(grants.create || grants.replace || grants.revoke) && (
+        <Invite subject={subject} grants={grants} onMessage={onMessage} />
+      )}
     </Flex.Box>
   );
 };
