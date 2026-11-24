@@ -98,8 +98,8 @@ var _ = Describe("CompileConsistent", func() {
 				lookups *channel.Lookups,
 			) (string, error) {
 				compiles++
-				_, err := channel.CheckedRead(snap, lookups, name, same)(ctx, 1<<30)
-				Expect(err).To(MatchError(query.ErrNotFound))
+				Expect(channel.CheckedRead(snap, lookups, name, same)(ctx, 1<<30)).
+					Error().To(MatchError(query.ErrNotFound))
 				return "", nil
 			})).To(Equal(""))
 			Expect(compiles).To(Equal(1))
