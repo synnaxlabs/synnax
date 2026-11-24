@@ -71,6 +71,10 @@ Control::set_channels(const std::vector<synnax::channel::Key> &channels) {
     return x::errors::NIL;
 }
 
+void Control::waiting(const x::errors::Error &err, const x::telem::TimeSpan &waited) {
+    this->sink->waiting_for_core(err, waited);
+}
+
 bool Control::run_once() {
     synnax::framer::StreamerConfig config;
     {
@@ -105,7 +109,7 @@ bool Control::run_once() {
         this->sink->stopped_with_err(err);
         return false;
     }
-    this->breaker.reset_unlimited();
+    this->reached_core();
     this->sink->opened();
 
     x::errors::Error sink_err = x::errors::NIL;
