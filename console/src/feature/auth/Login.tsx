@@ -222,6 +222,8 @@ const startProviderLogin = async (
  */
 export const Login = (): ReactElement => {
   const status = Synnax.useConnectionStatus();
+  // a refused redeem never reaches the client, so the form holds its reason
+  const [redeemRefusal, setRedeemRefusal] = useState<string | null>(null);
   const servingCore = Core.detectConnection();
   const cores = Session.Core.useSelectMany();
   const activeKey = Session.Core.useSelectSelectedKey();
@@ -238,7 +240,7 @@ export const Login = (): ReactElement => {
   const target = servingCore ?? selectedCore;
   // leaving the form ends the attempt the status reports on
   const [left, setLeft] = useState(false);
-  const message = left ? undefined : errorMessage(status);
+  const message = redeemRefusal ?? (left ? undefined : errorMessage(status));
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
   const loadedProviders = Core.useProviders(target, oidcAccepted);
@@ -247,8 +249,10 @@ export const Login = (): ReactElement => {
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
   const handleError = Status.useErrorHandler();
   const providersShown = providers.length > 0 && window.isSecureContext;
-  // a linked invite keeps its field, so the person can cancel it on any Core
-  const inviteOffered = providersShown || linked != null;
+  // An invite needs OIDC on, though a password can redeem one. A linked invite keeps
+  // its field, so the person can cancel it on any Core.
+  const inviteOffered =
+    (passwordAccepted && oidcAccepted) || providersShown || linked != null;
   const reportUnfinished = Core.useReportUnfinished();
   // A newer provider login replaces an older one, which then ends unreported. Leaving
   // the login surface ends one too, before it can save a token over an open session.
@@ -261,6 +265,7 @@ export const Login = (): ReactElement => {
   };
   const [inviteRevealed, setInviteRevealed] = useState(linked != null);
   const [inviteCode, setInviteCode] = useState(linked?.code ?? "");
+  const [redeeming, setRedeeming] = useState(false);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -271,6 +276,7 @@ export const Login = (): ReactElement => {
   }, []);
 
   const handleProvider = (login: auth.OIDCLogin): void => {
+    setRedeemRefusal(null);
     const core = servingCore ?? selectedCore;
     if (core == null) return;
     endProviderLogin();
@@ -313,13 +319,66 @@ export const Login = (): ReactElement => {
     values: { username: selectedCore?.username ?? "", password: "" },
   });
 
+  const redeemWithPassword = (
+    core: Core.ConnectionParams,
+    invite: string,
+    credentials: z.infer<typeof credentialsZ>,
+  ): void => {
+    // a provider login still waiting would otherwise finish over this one
+    endProviderLogin();
+    const attempt = attempts.current;
+    setRedeeming(true);
+    handleError(async () => {
+      const cookie = Core.servesPage(core, window.location.origin);
+      let token: string;
+      try {
+        token = await Core.redeemInviteWithPassword(core, invite, credentials, cookie);
+      } catch (e) {
+        if (!mounted.current) return;
+        setRedeeming(false);
+        setRedeemRefusal(errors.fromUnknown(e).message);
+        return;
+      }
+      if (mounted.current) setRedeeming(false);
+      // a person who left the login surface or started another login has moved on
+      if (attempt !== attempts.current || !mounted.current) return;
+      const current = Session.Core.selectState(store.getState(), core.key);
+      // a serving Core has no record until this login makes one
+      if (servingCore == null) assertAddressKept(core, current);
+      if (Session.Runtime.ENGINE === "tauri")
+        dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
+      else {
+        dispatch(
+          Session.Core.set({
+            ...(current ?? core),
+            username: "",
+            password: "",
+            oidc: undefined,
+            token: cookie ? undefined : token,
+            lastLogin: Date.now(),
+          }),
+        );
+        dispatch(Session.Core.select(core.key));
+      }
+      dispatch(Session.Link.clearInvite());
+    }, FAILURE_MESSAGES.invite);
+  };
+
+  const trimmedInvite = inviteRevealed ? inviteCode.trim() : "";
+  const submitDisabled = redeeming || (inviteRevealed && trimmedInvite === "");
+
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
+    setRedeemRefusal(null);
     const coreToConnect = servingCore ?? selectedCore;
     if (!methods.validate() || coreToConnect == null) return;
     const credentials = methods.value();
-    const { key } = coreToConnect;
     setLeft(false);
+    if (inviteRevealed) {
+      redeemWithPassword(coreToConnect, trimmedInvite, credentials);
+      return;
+    }
+    const { key } = coreToConnect;
     dispatch(
       Session.Core.set({
         ...coreToConnect,
@@ -335,6 +394,7 @@ export const Login = (): ReactElement => {
 
   const handleSelectedCoreChange = (key?: string) => {
     if (key == null) return;
+    setRedeemRefusal(null);
     const next = cores.find((c) => c.key === key);
     if (next == null) return;
     methods.reset({ username: next.username ?? "", password: "" });
@@ -347,6 +407,7 @@ export const Login = (): ReactElement => {
   };
 
   const handleCancelInvite = (): void => {
+    setRedeemRefusal(null);
     endProviderLogin();
     setInviteRevealed(false);
     setInviteCode("");
@@ -417,6 +478,11 @@ export const Login = (): ReactElement => {
                     full="x"
                     onSubmit={handleSubmit}
                   >
+                    {inviteRevealed && (
+                      <Text.Text level="p" color={9}>
+                        Choose a username and password
+                      </Text.Text>
+                    )}
                     <Flex.Box y full="x" empty>
                       <Form.TextField
                         path={path.username}
@@ -431,12 +497,13 @@ export const Login = (): ReactElement => {
                     </Flex.Box>
                     <Button.Button
                       type="submit"
+                      disabled={submitDisabled}
                       variant="filled"
                       size="large"
                       full="x"
                       justify="center"
                     >
-                      Log in
+                      {inviteRevealed ? "Redeem invite" : "Log in"}
                       <Icon.Arrow.Right />
                     </Button.Button>
                   </Flex.Box>
