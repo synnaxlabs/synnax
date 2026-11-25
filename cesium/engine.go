@@ -116,8 +116,10 @@ func openEngine(o *options) (*engine, error) {
 		reaps:    make(chan struct{}, 1),
 		unstored: telem.NewAlignmentCounter(telem.LeadingDomain),
 	}
-	e.blocks = segment.NewCache(blockCacheSize)
-	e.readers.New = func() any { return segment.NewReader(e.blocks) }
+	if o.checkedReads {
+		e.blocks = segment.NewCache(blockCacheSize)
+	}
+	e.readers.New = func() any { return segment.NewReader(e.blocks, o.checkedReads) }
 	e.cover.advanced = make(chan struct{})
 	if snapshot == nil {
 		if snapshot, err = e.create(o, r); err != nil {

@@ -66,7 +66,13 @@ var _ = Describe("Block cache", func() {
 		reads := &atomic.Int64{}
 		dir := strconv.FormatUint(uint64(idx), 10)
 		fs := countFS{FS: xfs.NewMem(), counted: dir, reads: reads}
-		db := MustOpen(cesium.Open(ctx, "", cesium.WithFS(fs), cesium.WithPointerLog()))
+		db := MustOpen(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithCheckedReads(),
+		))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
