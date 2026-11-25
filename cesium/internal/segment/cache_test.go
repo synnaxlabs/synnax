@@ -288,4 +288,40 @@ var _ = Describe("Cache", func() {
 		wg.Wait()
 		Expect(failed.Load()).To(BeZero())
 	})
+
+	It("Should serve 8 readers at once with the right bytes, within its budget",
+		func() {
+			const blocks = 64
+			big := pattern(blocks*segment.BlockSize + 10)
+			bh, bcom := write(cfg, big)
+			cache := segment.NewCache(16 * entry)
+			at := func(b int) int64 { return int64(b)*segment.BlockSize + 8 }
+			var wg sync.WaitGroup
+			for g := range 8 {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					rd := segment.NewReader(cache, true)
+					defer rd.Reset()
+					p := make([]byte, 8)
+					for i := range 500 {
+						off := at((g*31 + i*7) % blocks)
+						Expect(rd.Read(bh, bcom, p, off)).To(Succeed())
+						Expect(p).To(Equal(big[off : off+8]))
+					}
+				})
+			}
+			wg.Wait()
+			// The cache holds at most 16 of the 64 blocks, so a pass over them all
+			// reads
+			// at least 48 from the file.
+			r := &countingReader{ReaderAt: bh}
+			rd := segment.NewReader(cache, true)
+			p := make([]byte, 8)
+			for b := range blocks {
+				Expect(rd.Read(r, bcom, p, at(b))).To(Succeed())
+				Expect(p).To(Equal(big[at(b) : at(b)+8]))
+			}
+			rd.Reset()
+			Expect(r.reads.Load()).To(BeNumerically(">=", blocks-16))
+		})
 })
