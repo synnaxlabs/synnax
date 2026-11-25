@@ -71,7 +71,7 @@ var _ = Describe("Block cache", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithCheckedReads(),
+			cesium.WithReadsChecked(),
 		))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
