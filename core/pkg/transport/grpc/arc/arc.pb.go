@@ -212,6 +212,7 @@ type CalculationsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Calculations  []*pb.Calculation      `protobuf:"bytes,1,rep,name=calculations,proto3" json:"calculations,omitempty"`
 	Channels      []uint32               `protobuf:"varint,2,rep,packed,name=channels,proto3" json:"channels,omitempty"`
+	Omitted       []uint32               `protobuf:"varint,3,rep,packed,name=omitted,proto3" json:"omitted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -260,6 +261,13 @@ func (x *CalculationsResponse) GetChannels() []uint32 {
 	return nil
 }
 
+func (x *CalculationsResponse) GetOmitted() []uint32 {
+	if x != nil {
+		return x.Omitted
+	}
+	return nil
+}
+
 var File_core_pkg_transport_grpc_arc_arc_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_arc_arc_proto_rawDesc = "" +
@@ -272,10 +280,11 @@ const file_core_pkg_transport_grpc_arc_arc_proto_rawDesc = "" +
 	"\x0fRetrieveRequest\x125\n" +
 	"\arequest\x18\b \x01(\v2\x1b.api.arc.pb.RetrieveRequestR\arequestJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bR\x04keysR\x05namesR\vsearch_termR\x05limitR\x06offsetR\x0einclude_statusR\acompile\"1\n" +
 	"\x13CalculationsRequest\x12\x1a\n" +
-	"\bchannels\x18\x01 \x03(\rR\bchannels\"s\n" +
+	"\bchannels\x18\x01 \x03(\rR\bchannels\"\x8d\x01\n" +
 	"\x14CalculationsResponse\x12?\n" +
 	"\fcalculations\x18\x01 \x03(\v2\x1b.service.arc.pb.CalculationR\fcalculations\x12\x1a\n" +
-	"\bchannels\x18\x02 \x03(\rR\bchannels2O\n" +
+	"\bchannels\x18\x02 \x03(\rR\bchannels\x12\x18\n" +
+	"\aomitted\x18\x03 \x03(\rR\aomitted2O\n" +
 	"\x10ArcCreateService\x12;\n" +
 	"\x04Exec\x12\x17.grpc.arc.CreateRequest\x1a\x18.grpc.arc.CreateResponse\"\x002W\n" +
 	"\x12ArcRetrieveService\x12A\n" +
