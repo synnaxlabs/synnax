@@ -104,6 +104,7 @@ struct Transport {
     std::shared_ptr<certificate::DeleteClient> certificate_delete;
     std::shared_ptr<arc::CreateClient> arc_create;
     std::shared_ptr<arc::RetrieveClient> arc_retrieve;
+    std::shared_ptr<arc::CalculationsClient> arc_calculations;
     std::shared_ptr<icd::CreateClient> icd_create;
     std::shared_ptr<icd::RetrieveClient> icd_retrieve;
     std::shared_ptr<enumeration::RetrieveClient> enumeration_retrieve;

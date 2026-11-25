@@ -31,6 +31,20 @@ using CreateClient = freighter::
 using RetrieveClient = freighter::
     UnaryClient<grpc::arc::RetrieveRequest, ::api::arc::pb::RetrieveResponse>;
 
+/// @brief Freighter client for compiling the calculations that channels read.
+using CalculationsClient = freighter::
+    UnaryClient<grpc::arc::CalculationsRequest, grpc::arc::CalculationsResponse>;
+
+/// @brief the calculated channels that a program reads, compiled.
+struct Calculations {
+    /// @brief the calculated channels that the program reads, nested ones included,
+    /// dependencies first.
+    std::vector<Calculation> calculations;
+    /// @brief every channel that the Core read to compile the calculations, including
+    /// the ones that it left out. A change to any of them can change the calculations.
+    std::vector<channel::Key> channels;
+};
+
 /// @brief Client for managing Arc automation programs in a Synnax cluster.
 /// @details Provides methods to create and retrieve Arc programs.
 /// Arc programs can contain visual graph representations and/or text-based source code.
@@ -42,9 +56,11 @@ public:
     /// @brief Constructs an Arc client with the given transport clients.
     /// @param retrieve_client Client for retrieving Arc programs.
     /// @param create_client Client for creating Arc programs.
+    /// @param calculations_client Client for compiling calculations.
     Client(
         std::shared_ptr<RetrieveClient> retrieve_client,
-        std::shared_ptr<CreateClient> create_client
+        std::shared_ptr<CreateClient> create_client,
+        std::shared_ptr<CalculationsClient> calculations_client
     );
 
     /// @brief Creates a new Arc program in the Synnax cluster.
@@ -119,12 +135,22 @@ public:
         const RetrieveOptions &options = {}
     ) const;
 
+    /// @brief compiles the calculated channels that a program reading channels needs.
+    /// @param channels the keys of the channels that the program reads.
+    /// @returns the calculations, and an error that matches access denied when the
+    /// subject cannot retrieve one of the channels.
+    [[nodiscard]] std::pair<Calculations, x::errors::Error>
+    calculations(const std::vector<channel::Key> &channels) const;
+
 private:
     /// @brief Client for retrieving Arc programs.
     std::shared_ptr<RetrieveClient> retrieve_client;
 
     /// @brief Client for creating Arc programs.
     std::shared_ptr<CreateClient> create_client;
+
+    /// @brief Client for compiling calculations.
+    std::shared_ptr<CalculationsClient> calculations_client;
 };
 
 }
