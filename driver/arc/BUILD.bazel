@@ -64,10 +64,6 @@ cc_test(
 cc_test(
     name = "arc_test",
     srcs = ["arc_test.cpp"],
-    copts = select({
-        "@platforms//os:windows": ["/wd4191"],
-        "//conditions:default": [],
-    }),
     tags = ["requires-core"],
     deps = [
         "//client/cpp/arc/task",
