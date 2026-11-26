@@ -72,7 +72,7 @@ var _ = Describe("Check: version 2 progressions", func() {
 		// n stamps of 8 bytes fill 4 blocks of a clock.
 		n    = 1 << 15
 		step = telem.MillisecondTS
-		// far is the start of the write that seals the segments before it.
+		// far starts the write after the crash that seals the segments before it.
 		far = 1 << 24
 	)
 	var (
@@ -111,6 +111,16 @@ var _ = Describe("Check: version 2 progressions", func() {
 		GinkgoHelper()
 		Expect(stop()).To(Succeed())
 		Expect(db.Close()).To(Succeed())
+	}
+	// crash reopens the database on a copy of its files with no close. The open seals
+	// the segments that a later session would otherwise append to.
+	crash := func(ctx context.Context) {
+		GinkgoHelper()
+		crashed := tryFS{FS: xfs.NewMem(), created: created}
+		Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+		closeDB()
+		fs = crashed
+		open(ctx)
 	}
 	// write writes the stamps of positions at, and each position as an int64 on the
 	// data channel, in one writer, and returns the alignment of the first sample.
@@ -250,6 +260,7 @@ var _ = Describe("Check: version 2 progressions", func() {
 		"as version 1 did, across a reopen", func(ctx SpecContext) {
 		start(ctx)
 		a0 := write(ctx, positions(n)...)
+		crash(ctx)
 		write(ctx, far)
 		Expect(hasSize(idx, 4*block)).To(BeTrue())
 		Eventually(fake.Pending).Should(Equal(1))
@@ -272,9 +283,10 @@ var _ = Describe("Check: version 2 progressions", func() {
 			End:   stamp(3000),
 		})).To(Succeed())
 		before := readAll(ctx)
+		crash(ctx)
 		write(ctx, far)
 		settle(func() bool { return hasSize(idx, block) && !hasSize(idx, 4*block) })
-		// The reads before the sealing write lack its series.
+		// The reads before the far write lack its series.
 		after := readAll(ctx)
 		for _, byKey := range after {
 			for k, rs := range byKey {
@@ -303,6 +315,7 @@ var _ = Describe("Check: version 2 progressions", func() {
 		"in it is live", func(ctx SpecContext) {
 		start(ctx)
 		write(ctx, positions(n)...)
+		crash(ctx)
 		write(ctx, far)
 		settle(func() bool { return hasSize(idx, block) && !hasSize(idx, 4*block) })
 		encoded := sizes(idx)
@@ -328,6 +341,7 @@ var _ = Describe("Check: version 2 progressions", func() {
 		start(ctx)
 		const m = 1 << 17
 		a0 := write(ctx, positions(m)...)
+		crash(ctx)
 		write(ctx, far)
 		Expect(hasSize(data, 16*block)).To(BeTrue())
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRange{
@@ -357,6 +371,7 @@ var _ = Describe("Check: version 2 progressions", func() {
 			at[i] = at[i-1] + 1 + rng.IntN(1000)
 		}
 		write(ctx, at...)
+		crash(ctx)
 		write(ctx, at[n-1]+far)
 		// The try writes a file of its own from the seal on, and removes it once the
 		// try fails, so the compare leaves out the files that the compactor created.
