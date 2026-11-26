@@ -254,3 +254,78 @@ var _ = Describe("Check: a bad tail of a clock segment at open", func() {
 			Expect(re.Recovered(ctx)).To(Equal([]crash.Record{{ID: 1, Payload: first}}))
 		})
 })
+
+var _ = Describe("Check: a bad tail of a data key's segment at open", func() {
+	It("Should drop the commits with samples in the tail from every key on its clock, "+
+		"and from no key on another clock", func(ctx SpecContext) {
+		const otherClock, otherData = cesium.ChannelKey(5), cesium.ChannelKey(6)
+		disk := MustSucceed(fault.New(fault.Config{}))
+		e := MustSucceed(openCrashSessionEngine(ctx, disk))
+		db := e.(*crashSessionEngine).db
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key:      otherClock,
+				Name:     "other_clock",
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			},
+			cesium.Channel{
+				Key:      otherData,
+				Name:     "other_data",
+				Index:    otherClock,
+				DataType: telem.Int64T,
+			},
+		)).To(Succeed())
+		payload := func(id uint64, n int) []byte {
+			b := make([]byte, n)
+			for i := range b {
+				b[i] = byte(id + uint64(i))
+			}
+			return b
+		}
+		// The 4-byte lengths of record 1 fill the first 4 KiB disk block of the length
+		// segment, so record 2 alone has samples in the block after it.
+		first := payload(1, 4096/4)
+		MustSucceed(e.Commit(ctx, crash.Record{ID: 1, Payload: first}, 0))
+		other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{otherClock, otherData},
+			Clock:    otherClock,
+			Start:    100 * telem.SecondTS,
+		}))
+		MustSucceed2(other.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{otherClock, otherData},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(100, 101, 102),
+				telem.NewSeriesV[int64](100, 101, 102),
+			},
+		), nil))
+		MustSucceed2(other.Commit(ctx, nil))
+		Expect(other.Sync()).To(Succeed())
+		Expect(other.Close()).To(Succeed())
+		MustSucceed(e.Commit(ctx, crash.Record{ID: 2, Payload: payload(2, 10)}, 0))
+		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+		// The run of the engine ends with the spec's context, so it closes here.
+		Expect(e.Close()).To(Succeed())
+		segs := sessionSegments(image, sessionLength)
+		Expect(segs).To(HaveLen(1))
+		f := MustSucceed(image.Open(
+			strconv.FormatUint(uint64(sessionLength), 10)+"/"+segs[0],
+			os.O_RDWR,
+		))
+		size := MustSucceed(f.Stat()).Size()
+		MustSucceed(f.WriteAt(make([]byte, size-4096), 4096))
+		Expect(f.Close()).To(Succeed())
+		re := MustSucceed(openCrashSessionEngine(ctx, image))
+		DeferCleanup(func() { Expect(re.Close()).To(Succeed()) })
+		Expect(re.Recovered(ctx)).To(Equal([]crash.Record{{ID: 1, Payload: first}}))
+		fr := MustSucceed(re.(*crashSessionEngine).db.Read(
+			ctx,
+			telem.TimeRangeMax,
+			otherClock,
+			otherData,
+		))
+		Expect(fr.Get(otherClock).Len()).To(Equal(int64(3)))
+		Expect(fr.Get(otherData).Len()).To(Equal(int64(3)))
+	})
+})
