@@ -94,8 +94,19 @@ var _ = Describe("Progressions on the pointer log", func() {
 			return out
 		}
 	}
-	// write writes stamps to the clock and their positions to data, per stamps a write,
-	// then a last sample far later, whose writer seals the segments of the first.
+	// seal seals every open segment, as the open after a crash does: it closes the DB
+	// and opens it again on a copy of its files from before the close.
+	seal := func(ctx context.Context) {
+		GinkgoHelper()
+		crashed := xfs.NewMem()
+		Expect(xfs.CopyDir(mem, crashed, "")).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		mem, fs.FS = crashed, crashed
+		open(ctx)
+	}
+	// write writes stamps to the clock and their positions to data, per stamps a write.
+	// A crash then seals their segments, and a last sample far later goes to new ones.
 	write := func(ctx context.Context, stamps []telem.TimeStamp, per int) {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{idx, data}
@@ -116,6 +127,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 		}
 		Expect(w.Close()).To(Succeed())
+		seal(ctx)
 		last := stamps[len(stamps)-1] + telem.HourTS
 		w = MustSucceed(
 			db.OpenWriter(
