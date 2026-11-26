@@ -641,12 +641,12 @@ func (r *recovery) rewriteHeadSector() error {
 	return errors.Join(err, f.Close())
 }
 
-// restart writes and syncs a frame that holds one Restart at the block boundary after
-// the last valid frame, unless that frame is a clean mark, and returns its sequence and
-// records. A Restart that would pass three quarters of the log goes in the next log
-// when its file is whole, or when the Restart does not fit in the live log, and
-// switched is then true.
-func (r *recovery) restart() (
+// restart writes and syncs a frame that holds repair, then one Restart, at the block
+// boundary after the last valid frame, unless that frame is a clean mark, and returns
+// its sequence and records. A Restart that would pass three quarters of the log goes in
+// the next log when its file is whole, or when the Restart does not fit in the live
+// log, and switched is then true.
+func (r *recovery) restart(repair []log.Record) (
 	sequence uint64,
 	records []log.Record,
 	switched bool,
@@ -656,6 +656,9 @@ func (r *recovery) restart() (
 		return 0, nil, false, nil
 	}
 	var e log.Entry
+	for _, rec := range repair {
+		e.Add(rec)
+	}
 	e.Add(&log.Restart{})
 	frame := log.Frame{
 		Count:    1,
@@ -679,6 +682,15 @@ func (r *recovery) restart() (
 		}
 	}
 	b := frame.Append(nil, r.db, r.gen, uint64(start))
+	if start+int64(len(b)) > r.size {
+		return 0, nil, false, errors.Newf(
+			"Restart frame of %d bytes at %d does not fit in log %d of %d bytes",
+			len(b),
+			start,
+			r.gen,
+			r.size,
+		)
+	}
 	f, err := r.fs.Open(log.Name(r.gen), os.O_RDWR)
 	if err != nil {
 		return 0, nil, false, err
@@ -695,7 +707,7 @@ func (r *recovery) restart() (
 		Sequence: sequence + 1,
 		PrevCRC:  frame.CRC,
 	}
-	return sequence, []log.Record{&log.Restart{}}, switched, nil
+	return sequence, append(repair, &log.Restart{}), switched, nil
 }
 
 // nextWhole reports whether the file of the next log exists at its full size.
