@@ -187,9 +187,9 @@ func (rd *Reader) holds(s Committed, start, size int64) bool {
 	return h.size >= size && h.db == s.DB && h.id == s.ID && h.start == start
 }
 
-// ReadStored reads the stream bytes of p at stream offset off of c from r as stored,
-// with no check, in one ReadAt for each block that they cross, past the trailers
-// between blocks.
+// ReadStored reads the stream bytes of p at stream offset off of the segment from r as
+// stored, with no check, in one ReadAt for each block that they cross, past the
+// trailers between blocks.
 func (c Config) ReadStored(r io.ReaderAt, p []byte, off int64) error {
 	for len(p) > 0 {
 		n := min(int(BlockSize-off%BlockSize), len(p))

@@ -418,11 +418,9 @@ func (c *logCursor) Size() telem.Size { return telem.Size(c.cur.ptr.Length) }
 // OpenReader implements domain.Ranges.
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	r := c.cur
-	c.e.pin(r.seg.ID)
 	h := c.e.handle(c.key, r.seg.ID)
 	file, err := h.Hold()
 	if err != nil {
-		c.e.unpin(held{segments: []uint64{r.seg.ID}})
 		return nil, err
 	}
 	// Stamps and Search of a version 2 segment read through a segment reader.
@@ -457,10 +455,11 @@ func (c *logCursor) Close() error {
 	return errors.Join(err, c.view.close())
 }
 
-// logReader reads the bytes of one pointer from its segment file, which it pins and
-// holds open until Close. When data reads are checked, or the segment is version 2, it
-// reads through a segment reader from the pool of the engine, which checks each block
-// when reads are checked. Otherwise it reads the bytes as stored.
+// logReader reads the bytes of one pointer from its segment file, which it holds open
+// until Close. It takes no pin: its cursor's pins and its view's pins keep the segment
+// for the call that opens and closes it. When data reads are checked, or the segment is
+// version 2, it reads through a segment reader from the pool of the engine, which
+// checks each block when reads are checked. Otherwise it reads the bytes as stored.
 type logReader struct {
 	e      *engine
 	rd     *segment.Reader
@@ -529,8 +528,6 @@ func (r *logReader) Close() error {
 		r.rd.Reset()
 		r.e.readers.Put(r.rd)
 	}
-	// The release comes before the unpin, which may close the handle.
 	r.h.Release()
-	r.e.unpin(held{segments: []uint64{r.seg.ID}})
 	return nil
 }

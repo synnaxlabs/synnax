@@ -183,6 +183,9 @@ func openEngine(o *options) (*engine, error) {
 	}
 	// Replay preloads the part records that its records reach.
 	e.cache = checkpoint.NewCache(e.fs, r.db, partCacheSize)
+	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
+		return nil, err
+	}
 	e.parts.Store(&partSets{
 		live: headParts{generation: r.head.Generation, parts: r.head.Parts},
 	})
@@ -191,9 +194,6 @@ func openEngine(o *options) (*engine, error) {
 	}
 	// Readers see the recovered state before Run.
 	e.state.EndReplay()
-	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
-		return nil, err
-	}
 	e.limit = newLimiter(o.clock, o.gcCfg.Rate)
 	e.compact = newCompactor(e, o.clock, e.limit)
 	return e, nil
@@ -248,7 +248,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err = r.rewrite(); err != nil {
 		return err
 	}
-	sequence, records, switched, err := r.restart()
+	sequence, records, switched, err := e.restart(r)
 	if err != nil {
 		return err
 	}
@@ -350,6 +350,19 @@ func (e *engine) partsOf(key ChannelKey, p *state.Parts) ([]checkpoint.Part, err
 }
 
 func compareParts(p checkpoint.Part, id uint64) int { return cmp.Compare(p.ID, id) }
+
+// restart logs the Restart of recovery r after an unclean stop, with the Tombstones of
+// the repair of damaged tails in its entry, and returns what r.restart returns.
+func (e *engine) restart(r *recovery) (uint64, []log.Record, bool, error) {
+	if r.fresh || r.clean {
+		return r.restart(nil)
+	}
+	repair, err := e.repairRecords()
+	if err != nil {
+		return 0, nil, false, err
+	}
+	return r.restart(repair)
+}
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
