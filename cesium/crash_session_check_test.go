@@ -42,15 +42,34 @@ func sessionKeys() []cesium.ChannelKey {
 	return []cesium.ChannelKey{sessionClock, sessionData, sessionInverse, sessionLength}
 }
 
-// crashSessionEngine adapts Cesium to the crash harness through one writer. Each record
-// is a Write, a Commit, and a Sync of it, so records share the blocks of a segment, and
-// each is durable once its Sync returns. A record holds one stamp for each payload
-// byte, the payload, its bitwise inverse, and its length on each stamp, so a read can
-// tell a correct prefix of a record from a wrong one.
+// crashSessionEngine adapts Cesium to the crash harness. By default one writer takes
+// every record as a Write, a Commit, and a Sync, so records share the blocks of a
+// segment, and each is durable once its Sync returns. A record holds one stamp for each
+// payload byte, the payload, its bitwise inverse, and its length on each stamp, so a
+// read can tell a correct prefix of a record from a wrong one.
 type crashSessionEngine struct {
 	db   *cesium.DB
 	stop func() error
 	w    *cesium.Writer
+	// perRecord opens and closes a writer for each record, and ack is the promise of
+	// its commit then.
+	perRecord bool
+	ack       crash.Ack
+}
+
+// openCrashEnginePerRecord returns an Open function of an engine that writes each
+// record through a writer of its own, and reads its commit as ack.
+func openCrashEnginePerRecord(
+	ack crash.Ack,
+) func(context.Context, xfs.FS) (crash.Engine, error) {
+	return func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+		e, err := newCrashSessionEngine(ctx, fs)
+		if err != nil {
+			return nil, err
+		}
+		e.perRecord, e.ack = true, ack
+		return e, nil
+	}
 }
 
 func openCrashSessionEngine(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
@@ -106,29 +125,32 @@ func (e *crashSessionEngine) Commit(
 	_ crash.Ack,
 ) (crash.Ack, error) {
 	start := telem.TimeStamp(r.ID) * telem.SecondTS
+	cfg := cesium.WriterConfig{
+		Channels: sessionKeys(),
+		Clock:    sessionClock,
+		Start:    start,
+	}
+	if e.perRecord {
+		w, err := e.db.OpenWriter(ctx, cfg)
+		if err != nil {
+			return 0, err
+		}
+		if _, _, err = w.Write(ctx, sessionFrame(r), nil); err == nil {
+			_, _, err = w.Commit(ctx, nil)
+		}
+		if err = errors.Join(err, w.Close()); err != nil {
+			return 0, err
+		}
+		return e.ack, nil
+	}
 	if e.w == nil {
-		w, err := e.db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: sessionKeys(),
-			Clock:    sessionClock,
-			Start:    start,
-		})
+		w, err := e.db.OpenWriter(ctx, cfg)
 		if err != nil {
 			return 0, err
 		}
 		e.w = w
 	}
-	n := len(r.Payload)
-	inverse, lengths := make([]byte, n), make([]uint32, n)
-	for i, b := range r.Payload {
-		inverse[i], lengths[i] = ^b, uint32(n)
-	}
-	frame := telem.MultiFrame(sessionKeys(), []telem.Series{
-		clock(r.ID, n),
-		telem.NewSeries(r.Payload),
-		telem.NewSeries(inverse),
-		telem.NewSeries(lengths),
-	})
-	if _, _, err := e.w.Write(ctx, frame, nil); err != nil {
+	if _, _, err := e.w.Write(ctx, sessionFrame(r), nil); err != nil {
 		return 0, err
 	}
 	if _, _, err := e.w.Commit(ctx, nil); err != nil {
@@ -138,6 +160,21 @@ func (e *crashSessionEngine) Commit(
 		return 0, err
 	}
 	return crash.Durable, nil
+}
+
+// sessionFrame returns the frame of r on the keys of the session engine.
+func sessionFrame(r crash.Record) cesium.Frame {
+	n := len(r.Payload)
+	inverse, lengths := make([]byte, n), make([]uint32, n)
+	for i, b := range r.Payload {
+		inverse[i], lengths[i] = ^b, uint32(n)
+	}
+	return telem.MultiFrame(sessionKeys(), []telem.Series{
+		clock(r.ID, n),
+		telem.NewSeries(r.Payload),
+		telem.NewSeries(inverse),
+		telem.NewSeries(lengths),
+	})
 }
 
 // Recovered reads each record in the second of its ID. A record whose samples all agree
