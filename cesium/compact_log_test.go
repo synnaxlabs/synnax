@@ -154,8 +154,19 @@ var _ = Describe("Compaction on the pointer log", func() {
 	files := func(key cesium.ChannelKey) func() map[string]int64 {
 		return func() map[string]int64 { return segments(key) }
 	}
-	// written writes s to key in a segment that a later write of end seals, and returns
-	// the name of its file.
+	// seal seals every open segment, as the open after a crash does: it closes the DB
+	// and opens it again on a copy of its files from before the close.
+	seal := func(ctx context.Context) {
+		GinkgoHelper()
+		crashed := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		fs = &failFS{FS: crashed}
+		open(ctx)
+	}
+	// written writes s to key in a segment that a crash then seals, writes end to a
+	// new segment, and returns the name of the first file.
 	written := func(
 		ctx context.Context,
 		key cesium.ChannelKey,
@@ -163,6 +174,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	) string {
 		GinkgoHelper()
 		write(ctx, key, s, 0)
+		seal(ctx)
 		write(ctx, key, end, 1<<22)
 		names := slices.Sorted(maps.Keys(segments(key)))
 		Expect(names).To(HaveLen(2))
@@ -233,13 +245,14 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Expect(values(ctx)).To(Equal(want))
 	})
 
-	It("Should rewrite a segment that a delete cut while open once a write seals it",
+	It("Should rewrite a segment that a delete cut while open once a crash seals it",
 		func(ctx SpecContext) {
 			write(ctx, data, telem.NewSeries(count(10)), 0)
 			deleteRange(ctx, data, 2, 6)
 			names := slices.Sorted(maps.Keys(segments(data)))
 			Expect(names).To(HaveLen(1))
 			Consistently(files(data)).Should(HaveKey(names[0]))
+			seal(ctx)
 			write(ctx, data, end, 1<<22)
 			Eventually(files(data)).ShouldNot(HaveKey(names[0]))
 			Expect(values(ctx)).To(Equal([]int64{0, 1, 6, 7, 8, 9, -1}))
