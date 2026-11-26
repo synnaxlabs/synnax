@@ -425,6 +425,7 @@ func pointReads(b *testing.B, n, goroutines int) {
 		}
 	}
 	b.ReportAllocs()
+	b.ResetTimer()
 	if goroutines == 1 {
 		r := rand.New(rand.NewPCG(1, 2))
 		for b.Loop() {
