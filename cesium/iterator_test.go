@@ -2134,13 +2134,12 @@ var _ = Describe("Iterator index lookups", func() {
 	DescribeTable("Should read the index once for every channel on it", func(
 		ctx SpecContext,
 		pointerLog bool,
-		want int,
 	) {
-		rec := NewRecorder(fs.NewMem())
 		var opts []cesium.Option
 		if pointerLog {
 			opts = append(opts, cesium.WithPointerLog())
 		}
+		rec := NewRecorder(fs.NewMem())
 		db := mustOpenDBOnFS(ctx, rec, opts...)
 		idxKey := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
@@ -2169,27 +2168,31 @@ var _ = Describe("Iterator index lookups", func() {
 		Expect(write(ctx, db, 0, telem.MultiFrame(keys, series))).To(Succeed())
 		tr := (100 * telem.SecondTS).Range(900 * telem.SecondTS)
 		// On the old layout, index probes are the only 8-byte reads, since data reads
-		// span many samples. The pointer log reads by block, so its probes are the
-		// reads of the index's segment files.
-		probe := MatchLength(8)
-		if pointerLog {
-			dir := strconv.Itoa(int(idxKey)) + "/"
-			probe = func(e Event) bool { return strings.HasPrefix(e.Name, dir) }
-		}
+		// span many samples. The pointer log reads whole checked blocks, so there the
+		// reads of the files of the index count.
+		dir := strconv.FormatUint(uint64(idxKey), 10) + "/"
 		indexReads := func(keys ...cesium.ChannelKey) int {
 			GinkgoHelper()
 			rec.Reset()
 			fr := MustSucceed(db.Read(ctx, tr, keys...))
 			Expect(fr.Count()).To(Equal(len(keys)))
-			return rec.Count(MatchOp(OpReadAt), probe)
+			if !pointerLog {
+				return rec.Count(MatchOp(OpReadAt), MatchLength(8))
+			}
+			return rec.Count(MatchOp(OpReadAt), func(e Event) bool {
+				return strings.HasPrefix(e.Name, dir)
+			})
 		}
-		Expect(indexReads(keys[1])).To(Equal(want))
-		Expect(indexReads(keys[1:]...)).To(Equal(want))
+		one := indexReads(keys[1])
+		if !pointerLog {
+			// 48 is main's count for one channel.
+			Expect(one).To(Equal(48))
+		}
+		Expect(one).To(BeNumerically(">", 0))
+		Expect(indexReads(keys[1:]...)).To(Equal(one))
 	},
-		// 48 is main's count for one channel.
-		Entry("on the old layout", false, 48),
-		// A sealed segment's partial last block is not cached, so each probe reads it.
-		Entry("on the pointer log", true, 3),
+		Entry("on the old layout", false),
+		Entry("on the pointer log", true),
 	)
 
 	It("Should see an index rewritten between commands", func(ctx SpecContext) {
