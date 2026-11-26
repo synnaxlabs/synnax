@@ -55,14 +55,19 @@ func parted(fs xfs.FS, generation uint64, key cesium.ChannelKey) []uint64 {
 	return parts
 }
 
-// partedSegments returns a closed root in which data, timed by idx, holds the values 0
-// to 49 at seconds 1 to 50 in five segments, and the head of generation 2 holds the
-// first four of each key in part 1. A writer appends to an open segment, so a reopen
-// after a crash seals each segment before the next writer.
-func partedSegments(ctx context.Context, idx, data cesium.ChannelKey) xfs.FS {
+// partedSegments writes a closed root to fs whose key data, timed by idx, holds ten
+// samples in each of n segments, valued from 0 at second 1, with all but the last in
+// part 1 of head 2. A writer appends to an open segment, so a reopen after a crash
+// seals each segment, on a root of its own that is then copied to fs.
+func partedSegments(
+	ctx context.Context,
+	fs xfs.FS,
+	idx, data cesium.ChannelKey,
+	n int,
+) {
 	GinkgoHelper()
-	fs := xfs.NewMem()
-	db := partedDB(ctx, fs)
+	written := xfs.NewMem()
+	db := partedDB(ctx, written)
 	stop := StartRun(db.Run)
 	keys := []cesium.ChannelKey{idx, data}
 	Expect(db.CreateChannel(
@@ -72,7 +77,7 @@ func partedSegments(ctx context.Context, idx, data cesium.ChannelKey) xfs.FS {
 		},
 		cesium.Channel{Key: data, Name: "data", Index: idx, DataType: telem.Int64T},
 	)).To(Succeed())
-	for w := range 5 {
+	for w := range n {
 		stamps := make([]telem.TimeStamp, 10)
 		values := make([]int64, 10)
 		for i := range 10 {
@@ -90,23 +95,27 @@ func partedSegments(ctx context.Context, idx, data cesium.ChannelKey) xfs.FS {
 		}), nil))
 		MustSucceed2(wr.Commit(ctx, nil))
 		Expect(wr.Close()).To(Succeed())
-		if w == 4 {
+		if w == n-1 {
 			break
 		}
 		crashed := xfs.NewMem()
-		Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+		Expect(xfs.CopyDir(written, crashed, "")).To(Succeed())
 		stop()
 		Expect(db.Close()).To(Succeed())
-		fs = crashed
-		db = partedDB(ctx, fs)
+		written = crashed
+		db = partedDB(ctx, written)
 		stop = StartRun(db.Run)
 	}
-	Expect(switchLog(db, fs, 2)).To(Succeed())
-	waitHead(fs, 2)
+	Expect(switchLog(db, written, 2)).To(Succeed())
+	waitHead(written, 2)
 	stop()
 	Expect(db.Close()).To(Succeed())
-	Expect(parted(fs, 2, data)).To(Equal([]uint64{1, 1, 1, 1, 0}))
-	return fs
+	want := make([]uint64, n)
+	for i := range n - 1 {
+		want[i] = 1
+	}
+	Expect(parted(written, 2, data)).To(Equal(want))
+	Expect(xfs.CopyDir(written, fs, "")).To(Succeed())
 }
 
 var _ = Describe("Check: claims over a parted segment that a delete cut", func() {
@@ -115,7 +124,8 @@ var _ = Describe("Check: claims over a parted segment that a delete cut", func()
 		func(ctx SpecContext) {
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			fs := partedSegments(ctx, idx, data)
+			fs := xfs.NewMem()
+			partedSegments(ctx, fs, idx, data, 5)
 			var (
 				db   *cesium.DB
 				stop func()

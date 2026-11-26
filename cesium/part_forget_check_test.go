@@ -27,28 +27,12 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// closeParted writes three segments of samples of a data channel timed by an index to
-// a database on fs, moves the first two to a part, and closes the database. A reopen
-// then holds only the third in memory.
+// closeParted writes a root to fs in which data, timed by idx, holds three segments,
+// and part 1 holds the first two. A reopen then holds only the third in memory.
 func closeParted(ctx context.Context, fs xfs.FS) (idx, data cesium.ChannelKey) {
 	GinkgoHelper()
-	db := partedDB(ctx, fs)
-	stop := StartRun(db.Run)
 	idx, data = GenerateChannelKey(), GenerateChannelKey()
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{
-			Key:      idx,
-			Name:     "time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		},
-		cesium.Channel{Key: data, Name: "data", Index: idx, DataType: telem.Int64T},
-	)).To(Succeed())
-	writeParted(ctx, db, fs, idx, data, 3, 10)
-	stop()
-	Expect(db.Close()).To(Succeed())
-	Expect(parted(fs, 2, data)).To(Equal([]uint64{1, 1, 0}))
+	partedSegments(ctx, fs, idx, data, 3)
 	return idx, data
 }
 
@@ -141,10 +125,11 @@ var _ = Describe("Check: segments that only parts hold", func() {
 		"writes its record to a new part, while an iterator that loaded the old part "+
 		"reads", func(ctx SpecContext) {
 		fs := headHoldFS{
-			FS:      xfs.NewMem(),
-			held:    make(chan struct{}, 1),
-			release: make(chan struct{}),
-			cleans:  &atomic.Int64{},
+			FS:         xfs.NewMem(),
+			generation: 3,
+			held:       make(chan struct{}, 1),
+			release:    make(chan struct{}),
+			cleans:     &atomic.Int64{},
 		}
 		idx, data := closeParted(ctx, fs)
 		db := partedDB(ctx, fs)

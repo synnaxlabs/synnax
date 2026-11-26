@@ -75,7 +75,8 @@ var _ = Describe("Check: replay over parted data", func() {
 	It("Should refuse to replay a Tombstone of a clock over parted data that another "+
 		"key times", func(ctx SpecContext) {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		fs := partedSegments(ctx, idx, data)
+		fs := xfs.NewMem()
+		partedSegments(ctx, fs, idx, data, 5)
 		// The Tombstone takes seconds 1 to 40 of the clock, which data times in its
 		// four parted segments alone.
 		h, _ := MustSucceed2(checkpoint.Read(fs, 2))
