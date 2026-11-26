@@ -41,14 +41,8 @@ type logView struct {
 	// next is the array that the next load fills.
 	keys      []ChannelKey
 	chs, next []*state.Channel
-	loaded    bool
-	fresh     bool
 	// count is the publish count of the state at the last load.
 	count uint64
-	// frozen is true once the view keeps its last load for the rest of the read.
-	frozen bool
-	// readers counts the data cursors of the view. The Close of the last unpins it.
-	readers int
 	// parts holds the parts of the range of each Channel of chs, and nextParts the
 	// array that the next load fills.
 	parts, nextParts [][]checkpoint.Part
@@ -57,10 +51,16 @@ type logView struct {
 	// that the next load fills.
 	pinned held
 	spare  []uint64
-	// failed is true when the last load failed to read the parts of a range.
-	failed bool
 	// err holds the errors of the part reads of the loads, which Close returns.
 	err error
+	// readers counts the data cursors of the view. The Close of the last unpins it.
+	readers int32
+	loaded  bool
+	fresh   bool
+	// frozen is true once the view keeps its last load for the rest of the read.
+	frozen bool
+	// failed is true when the last load failed to read the parts of a range.
+	failed bool
 }
 
 func newLogView(e *engine, clock ChannelKey) *logView {
@@ -232,12 +232,10 @@ func (r logRange) timeRange() telem.TimeRange {
 // logCursor moves over the pointers of one key in time order. Each seek loads the
 // visible pointers of the key, which never change once the state publishes them.
 type logCursor struct {
-	e     *engine
-	key   ChannelKey
-	view  *logView
-	slot  int
-	clock bool
-	src   *logSource
+	e    *engine
+	view *logView
+	slot int
+	src  *logSource
 	// held holds the segments of the ranges of a data cursor and the parts that its
 	// ranges come from, which it pins until its next load or Close, since a seek of
 	// another cursor of the view can load the view again while the ranges of this one
@@ -247,7 +245,6 @@ type logCursor struct {
 	bounds telem.TimeRange
 	ranges []logRange
 	pos    int
-	valid  bool
 	// cur is the range of the last valid move, which a move that fails keeps, as on the
 	// old layout.
 	cur logRange
@@ -255,6 +252,9 @@ type logCursor struct {
 	// true once a load failed to read a part, which ends the cursor.
 	err    error
 	broken bool
+	valid  bool
+	clock  bool
+	key    ChannelKey
 }
 
 var _ domain.Ranges = (*logCursor)(nil)
