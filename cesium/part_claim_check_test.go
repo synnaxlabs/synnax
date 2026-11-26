@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"maps"
 	"slices"
 
@@ -54,64 +55,71 @@ func parted(fs xfs.FS, generation uint64, key cesium.ChannelKey) []uint64 {
 	return parts
 }
 
+// partedSegments returns a closed root in which data, timed by idx, holds the values 0
+// to 49 at seconds 1 to 50 in five segments, and the head of generation 2 holds the
+// first four of each key in part 1. A writer appends to an open segment, so a reopen
+// after a crash seals each segment before the next writer.
+func partedSegments(ctx context.Context, idx, data cesium.ChannelKey) xfs.FS {
+	GinkgoHelper()
+	fs := xfs.NewMem()
+	db := partedDB(ctx, fs)
+	stop := StartRun(db.Run)
+	keys := []cesium.ChannelKey{idx, data}
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{
+			Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+		},
+		cesium.Channel{Key: data, Name: "data", Index: idx, DataType: telem.Int64T},
+	)).To(Succeed())
+	for w := range 5 {
+		stamps := make([]telem.TimeStamp, 10)
+		values := make([]int64, 10)
+		for i := range 10 {
+			stamps[i] = telem.TimeStamp(w*10+i+1) * telem.SecondTS
+			values[i] = int64(w*10 + i)
+		}
+		wr := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    stamps[0],
+		}))
+		MustSucceed2(wr.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+		}), nil))
+		MustSucceed2(wr.Commit(ctx, nil))
+		Expect(wr.Close()).To(Succeed())
+		if w == 4 {
+			break
+		}
+		crashed := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		fs = crashed
+		db = partedDB(ctx, fs)
+		stop = StartRun(db.Run)
+	}
+	Expect(switchLog(db, fs, 2)).To(Succeed())
+	waitHead(fs, 2)
+	stop()
+	Expect(db.Close()).To(Succeed())
+	Expect(parted(fs, 2, data)).To(Equal([]uint64{1, 1, 1, 1, 0}))
+	return fs
+}
+
 var _ = Describe("Check: claims over a parted segment that a delete cut", func() {
 	It("Should take writes into the deleted range through its kills, then through the "+
 		"dead marks of the switch that folds them, and refuse writes into what is left",
 		func(ctx SpecContext) {
-			fs := xfs.NewMem()
-			db := partedDB(ctx, fs)
-			stop := StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      data,
-					Name:     "data",
-					Index:    idx,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
-			// The samples sit at seconds 1 to 50 in five segments, and part 1 holds the
-			// first four of each key. A writer appends to an open segment, so a reopen
-			// after a crash seals each segment before the next writer.
-			for w := range 5 {
-				stamps := make([]telem.TimeStamp, 10)
-				values := make([]int64, 10)
-				for i := range 10 {
-					stamps[i] = telem.TimeStamp(w*10+i+1) * telem.SecondTS
-					values[i] = int64(w*10 + i)
-				}
-				wr := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    idx,
-					Start:    stamps[0],
-				}))
-				MustSucceed2(wr.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeries(stamps),
-					telem.NewSeries(values),
-				}), nil))
-				MustSucceed2(wr.Commit(ctx, nil))
-				Expect(wr.Close()).To(Succeed())
-				if w == 4 {
-					break
-				}
-				crashed := xfs.NewMem()
-				Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
-				stop()
-				Expect(db.Close()).To(Succeed())
-				fs = crashed
-				db = partedDB(ctx, fs)
-				stop = StartRun(db.Run)
-			}
-			Expect(switchLog(db, fs, 2)).To(Succeed())
-			waitHead(fs, 2)
-			stop()
-			Expect(db.Close()).To(Succeed())
-			Expect(parted(fs, 2, data)).To(Equal([]uint64{1, 1, 1, 1, 0}))
+			fs := partedSegments(ctx, idx, data)
+			var (
+				db   *cesium.DB
+				stop func()
+			)
 			// writeAt writes one sample at each of seconds, and returns the error of
 			// the open or of the commit.
 			writeAt := func(seconds ...telem.TimeStamp) error {
