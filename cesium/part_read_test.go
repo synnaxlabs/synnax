@@ -154,8 +154,12 @@ func writeParted(
 		MustSucceed2(writer.Commit(ctx, nil))
 		Expect(writer.Close()).To(Succeed())
 	}
-	Expect(switchLog(db, fs, 2)).To(Succeed())
-	waitHead(fs, 2)
+	// The writers append to one open segment, which switch 2 seals and switch 3 moves
+	// into a part.
+	for generation := uint64(2); generation <= 3; generation++ {
+		Expect(switchLog(db, fs, generation)).To(Succeed())
+		waitHead(fs, generation)
+	}
 	Expect(partFile(fs)).ToNot(BeEmpty())
 	return values
 }
@@ -335,7 +339,8 @@ var _ = Describe("Reads through parts", func() {
 		Expect(db.Close()).To(Succeed())
 		db = partedDB(ctx, fs)
 		stop = StartRun(db.Run)
-		// Samples 4 to 23 sit at seconds 5 to 24, across all three parted segments.
+		// Samples 4 to 23 sit at seconds 5 to 24, in the parted records of all
+		// three writers.
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRange{
 			Start: 5 * telem.SecondTS,
 			End:   25 * telem.SecondTS,
@@ -351,8 +356,8 @@ var _ = Describe("Reads through parts", func() {
 			return got
 		}
 		Expect(read()).To(Equal(want))
-		Expect(switchLog(db, fs, 3)).To(Succeed())
-		waitHead(fs, 3)
+		Expect(switchLog(db, fs, 4)).To(Succeed())
+		waitHead(fs, 4)
 		Eventually(read).Should(Equal(want))
 		stop()
 		Expect(db.Close()).To(Succeed())
@@ -394,11 +399,11 @@ var _ = Describe("Reads through parts", func() {
 		sought := make(chan bool, 1)
 		go func() { sought <- iter.SeekFirst() }()
 		Eventually(gate.waiting).WithTimeout(10 * time.Second).Should(Receive())
-		// The kills of the data records leave the part half dead, so switch 3 writes it
-		// again, and switch 4 leaves the last head that names it.
+		// The kills of the data records leave the part half dead, so switch 4 writes it
+		// again, and switch 5 leaves the last head that names it.
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRangeMax)).
 			To(Succeed())
-		for generation := uint64(3); generation <= 4; generation++ {
+		for generation := uint64(4); generation <= 5; generation++ {
 			Expect(switchLog(db, gate, generation)).To(Succeed())
 			waitHead(gate, generation)
 		}
@@ -415,8 +420,8 @@ var _ = Describe("Reads through parts", func() {
 		Expect(samples).To(Equal(30))
 		Expect(iter.Close()).To(Succeed())
 		// With the pin gone, the next switch removes the part.
-		Expect(switchLog(db, gate, 5)).To(Succeed())
-		waitHead(gate, 5)
+		Expect(switchLog(db, gate, 6)).To(Succeed())
+		waitHead(gate, 6)
 		Eventually(func() (bool, error) { return gate.Exists(part) }).Should(BeFalse())
 	})
 })

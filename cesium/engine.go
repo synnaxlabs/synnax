@@ -163,6 +163,9 @@ func openEngine(o *options) (*engine, error) {
 	}
 	// Replay preloads the part records that its records reach.
 	e.cache = checkpoint.NewCache(e.fs, r.db, partCacheSize)
+	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
+		return nil, err
+	}
 	e.parts.Store(&partSets{
 		live: headParts{generation: r.head.Generation, parts: r.head.Parts},
 	})
@@ -171,9 +174,6 @@ func openEngine(o *options) (*engine, error) {
 	}
 	// Readers see the recovered state before Run.
 	e.state.EndReplay()
-	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
-		return nil, err
-	}
 	return e, nil
 }
 
@@ -226,7 +226,13 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err = r.rewrite(); err != nil {
 		return err
 	}
-	sequence, records, switched, err := r.restart()
+	var repair []log.Record
+	if !r.fresh && !r.clean {
+		if repair, err = e.repairRecords(); err != nil {
+			return err
+		}
+	}
+	sequence, records, switched, err := r.restart(repair)
 	if err != nil {
 		return err
 	}
