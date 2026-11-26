@@ -144,6 +144,9 @@ func openEngine(o *options) (*engine, error) {
 	}, snapshot); err != nil {
 		return nil, err
 	}
+	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
+		return nil, err
+	}
 	if err = e.recover(r); err != nil {
 		return nil, err
 	}
@@ -152,9 +155,6 @@ func openEngine(o *options) (*engine, error) {
 	}
 	// Readers see the recovered state before Run.
 	e.state.EndReplay()
-	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
-		return nil, err
-	}
 	return e, nil
 }
 
@@ -204,7 +204,13 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err = r.rewrite(); err != nil {
 		return err
 	}
-	sequence, records, switched, err := r.restart()
+	var repair []log.Record
+	if !r.fresh && !r.clean {
+		if repair, err = e.repairRecords(); err != nil {
+			return err
+		}
+	}
+	sequence, records, switched, err := r.restart(repair)
 	if err != nil {
 		return err
 	}

@@ -10,10 +10,7 @@
 package cesium_test
 
 import (
-	"math/rand/v2"
-
 	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -26,11 +23,7 @@ import (
 var _ = DescribeTable("Crash harness, pointer log",
 	func(ctx SpecContext, ack crash.Ack, profile crash.Profile, ordered bool) {
 		MustSucceed(crash.Run(ctx, crash.Config{
-			Open: openCrashEngine(
-				ack,
-				cesium.WithPointerLog,
-				func() cesium.Option { return cesium.WithRandom(rand.NewPCG(1, 2)) },
-			),
+			Open:           openCrashEnginePerRecord(ack),
 			Commits:        8,
 			Stride:         1,
 			Profile:        profile,
