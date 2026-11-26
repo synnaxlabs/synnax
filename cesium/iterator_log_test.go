@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -277,5 +278,52 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		Expect(iter.Error()).ToNot(HaveOccurred())
+	})
+	It("Should search the stamps of a range from its file with no allocation when "+
+		"reads are not checked", func(ctx SpecContext) {
+		if raceEnabled {
+			Skip("the race detector adds allocations of its own")
+		}
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: data, Name: "data", Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		for _, start := range []telem.TimeStamp{10 * telem.SecondTS, 20 * telem.SecondTS} {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: keys,
+				Start:    start,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesV(start, start+telem.SecondTS, start+2*telem.SecondTS),
+				telem.NewSeriesV[int64](1, 2, 3),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data},
+			Bounds:   telem.TimeRangeMax,
+		}))
+		Expect(i.SeekFirst()).To(BeTrue())
+		whole := testing.AllocsPerRun(100, func() {
+			i.SeekGE(20 * telem.SecondTS)
+			i.Next(3 * telem.Second)
+		})
+		// A step inside the range searches its stamps five times, from range readers
+		// of their own.
+		inside := testing.AllocsPerRun(100, func() {
+			i.SeekGE(21 * telem.SecondTS)
+			i.Next(telem.Second)
+		})
+		Expect(i.Value().Get(data).Series[0].Len()).To(Equal(int64(1)))
+		Expect(inside).To(BeNumerically("<=", whole+3))
+		Expect(i.Close()).To(Succeed())
 	})
 })
