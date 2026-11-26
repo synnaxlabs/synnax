@@ -201,9 +201,6 @@ func (c Config) Cut(
 	var lo, hi int64
 	x := off
 	for j := uint32(0); j < k; j++ {
-		if x+lengthSize > from {
-			return j, x, nil
-		}
 		if x < lo || x+lengthSize > hi {
 			lo, hi = x, min(x+BlockSize, from)
 			if err := c.ReadAt(r, buf[:hi-lo], lo); err != nil {
