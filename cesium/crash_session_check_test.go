@@ -54,6 +54,13 @@ type crashSessionEngine struct {
 }
 
 func openCrashSessionEngine(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+	return newCrashSessionEngine(ctx, fs)
+}
+
+func newCrashSessionEngine(
+	ctx context.Context,
+	fs xfs.FS,
+) (*crashSessionEngine, error) {
 	db, err := cesium.Open(
 		ctx,
 		"",
@@ -260,8 +267,8 @@ var _ = Describe("Check: a bad tail of a data key's segment at open", func() {
 		"and from no key on another clock", func(ctx SpecContext) {
 		const otherClock, otherData = cesium.ChannelKey(5), cesium.ChannelKey(6)
 		disk := MustSucceed(fault.New(fault.Config{}))
-		e := MustSucceed(openCrashSessionEngine(ctx, disk))
-		db := e.(*crashSessionEngine).db
+		e := MustSucceed(newCrashSessionEngine(ctx, disk))
+		db := e.db
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{
@@ -316,10 +323,10 @@ var _ = Describe("Check: a bad tail of a data key's segment at open", func() {
 		size := MustSucceed(f.Stat()).Size()
 		MustSucceed(f.WriteAt(make([]byte, size-4096), 4096))
 		Expect(f.Close()).To(Succeed())
-		re := MustSucceed(openCrashSessionEngine(ctx, image))
+		re := MustSucceed(newCrashSessionEngine(ctx, image))
 		DeferCleanup(func() { Expect(re.Close()).To(Succeed()) })
 		Expect(re.Recovered(ctx)).To(Equal([]crash.Record{{ID: 1, Payload: first}}))
-		fr := MustSucceed(re.(*crashSessionEngine).db.Read(
+		fr := MustSucceed(re.db.Read(
 			ctx,
 			telem.TimeRangeMax,
 			otherClock,
