@@ -200,7 +200,7 @@ func (c Config) Cut(
 	buf := make([]byte, BlockSize)
 	var lo, hi int64
 	x := off
-	for j := uint32(0); j < k; j++ {
+	for j := range k {
 		if x < lo || x+lengthSize > hi {
 			lo, hi = x, min(x+BlockSize, from)
 			if err := c.ReadAt(r, buf[:hi-lo], lo); err != nil {

@@ -76,7 +76,7 @@ func (e *engine) repairRecords() ([]log.Record, error) {
 			if seg.Sealed {
 				continue
 			}
-			d, damaged, err := e.checkTail(ChannelKey(ch.Key), seg)
+			d, damaged, err := e.checkTail(ch.Key, seg)
 			if err != nil {
 				return nil, err
 			}
@@ -178,8 +178,8 @@ func (e *engine) drops(snapshot *state.Snapshot, damages []damage) ([]drop, erro
 		if len(ch.Segments) == 0 {
 			continue
 		}
-		if clock := ChannelKey(ch.Segments[0].Clock); clock != ChannelKey(ch.Key) {
-			timed[clock] = append(timed[clock], ChannelKey(ch.Key))
+		if clock := ch.Segments[0].Clock; clock != ch.Key {
+			timed[clock] = append(timed[clock], ch.Key)
 		}
 	}
 	clocks := slices.Sorted(maps.Keys(groups))
@@ -203,7 +203,7 @@ func (e *engine) drops(snapshot *state.Snapshot, damages []damage) ([]drop, erro
 // addPoints adds the point of each pointer of d that has a byte at or after its damage
 // to groups, under the clock of d.
 func (e *engine) addPoints(groups map[ChannelKey][]point, d damage) error {
-	clock := ChannelKey(d.seg.Clock)
+	clock := d.seg.Clock
 	cfg := e.segmentConfig(d.seg)
 	h := e.budget.Open(e.fs, segmentName(d.key, d.seg.ID))
 	for _, p := range d.seg.Pointers {
@@ -264,7 +264,7 @@ func (e *engine) clockRanges(
 func runOn(snapshot *state.Snapshot, d drop) telem.TimeStamp {
 	end := d.end
 	for _, ch := range snapshot.Channels {
-		if ChannelKey(ch.Key) != d.key {
+		if ch.Key != d.key {
 			continue
 		}
 		for _, seg := range ch.Segments {
@@ -286,7 +286,7 @@ func (e *engine) stampAt(
 	a telem.Alignment,
 ) (telem.TimeStamp, error) {
 	for _, ch := range snapshot.Channels {
-		if ChannelKey(ch.Key) != clock {
+		if ch.Key != clock {
 			continue
 		}
 		for _, seg := range ch.Segments {
@@ -316,7 +316,7 @@ func (e *engine) stampAt(
 func edges(snapshot *state.Snapshot, d drop) (left, right *state.Edge, held bool) {
 	last := d.end - 1
 	for _, ch := range snapshot.Channels {
-		if ChannelKey(ch.Key) != d.key {
+		if ch.Key != d.key {
 			continue
 		}
 		for _, seg := range ch.Segments {
