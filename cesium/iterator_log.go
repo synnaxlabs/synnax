@@ -25,14 +25,15 @@ import (
 // logView is what the iterators of a read on one clock read: the visible Channels of
 // the clock and of each key of the read that it times, which the engine loads from one
 // step of the state and pins together, so the samples of every key and their stamps
-// come from one state. The view loads once in each step of the read: the first seek of
-// the step loads it, and the stream iterator makes it stale before the next. A data
-// cursor keeps the ranges of its last seek, and their segments, until it seeks again.
-// So the view keeps its last load for the rest of the read once a load would take away
-// stamps that such ranges can need: a key or the clock gone, as a Drop leaves them, or
-// a stamp of the clock gone, as a delete of the clock leaves it. Each lookup of the
-// index closes its clock cursor and reader before it returns, and the calls of a read
-// never overlap, so a load never unpins what a cursor still reads.
+// come from one state. The view loads once in each step of the read in which the state
+// published: the first seek of the step loads it, and the stream iterator makes it
+// stale before the next. A data cursor keeps the ranges of its last seek, and their
+// segments, until it seeks again. So the view keeps its last load for the rest of the
+// read once a load would take away stamps that such ranges can need: a key or the clock
+// gone, as a Drop leaves them, or a stamp of the clock gone, as a delete of the clock
+// leaves it. Each lookup of the index closes its clock cursor and reader before it
+// returns, and the calls of a read never overlap, so a load never unpins what a cursor
+// still reads.
 type logView struct {
 	e *engine
 	// keys holds the clock and then each key of the read on it, and chs their Channels.
@@ -41,6 +42,8 @@ type logView struct {
 	chs, next []*state.Channel
 	loaded    bool
 	fresh     bool
+	// count is the publish count of the state at the last load.
+	count uint64
 	// frozen is true once the view keeps its last load for the rest of the read.
 	frozen bool
 	// readers counts the data cursors of the view. The Close of the last unpins it.
@@ -76,8 +79,11 @@ func (v *logView) load() {
 		return
 	}
 	v.fresh = true
+	if v.loaded && v.e.state.Unchanged(v.count) {
+		return
+	}
 	v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-	ids, err := v.e.loadView(v.keys, v.next, nil, v.spare)
+	count, ids, err := v.e.loadView(v.keys, v.next, nil, v.spare)
 	v.err = errors.Join(v.err, err)
 	if v.loaded && (gone(v.chs, v.next) || cut(v.chs[0], v.next[0])) {
 		v.err = errors.Join(v.err, v.e.unpin(ids))
@@ -87,7 +93,7 @@ func (v *logView) load() {
 	v.err = errors.Join(v.err, v.e.unpin(v.pinned))
 	v.chs, v.next = v.next, v.chs
 	v.pinned, v.spare = ids, v.pinned[:0]
-	v.loaded = true
+	v.loaded, v.count = true, count
 }
 
 // gone reports whether a Channel that last holds is missing from next.
@@ -155,28 +161,42 @@ func (v *logView) close() error {
 }
 
 // logSource opens the cursors of the key at index slot of view on the pointer log
-// layout. clock is true for the source of the index, whose slot is 0.
+// layout. clock is true for the source of the index, whose slot is 0. The calls of a
+// read never overlap, so the source gives the cursor that a call closed to the next
+// call.
 type logSource struct {
 	view  *logView
 	slot  int
 	clock bool
+	// closed is the cursor that the last Close gave back, or nil.
+	closed *logCursor
 }
 
-var _ domain.Source = logSource{}
+var _ domain.Source = (*logSource)(nil)
 
 // OpenCursor implements domain.Source.
-func (s logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 	if !s.clock {
 		s.view.readers++
 	}
-	return domain.NewCursor(&logCursor{
+	c := s.closed
+	s.closed = nil
+	if c == nil {
+		c = &logCursor{}
+	}
+	*c = logCursor{
 		e:      s.view.e,
 		key:    s.view.keys[s.slot],
+		src:    s,
 		view:   s.view,
 		slot:   s.slot,
 		clock:  s.clock,
+		held:   c.held[:0],
+		spare:  c.spare[:0],
 		bounds: cfg.Bounds,
-	})
+		ranges: c.ranges[:0],
+	}
+	return domain.NewCursor(c)
 }
 
 // logRange is one committed pointer of a key, with the segment that holds it. Its time
@@ -205,6 +225,7 @@ type logCursor struct {
 	view  *logView
 	slot  int
 	clock bool
+	src   *logSource
 	// held holds the segments of the ranges of a data cursor, which it pins until its
 	// next load or Close, since a seek of another cursor of the view can load the view
 	// again while the ranges of this one still name them. spare is the array that the
@@ -334,19 +355,27 @@ func (c *logCursor) Size() telem.Size { return telem.Size(c.cur.ptr.Length) }
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	r := c.cur
 	c.e.pin(r.seg.ID)
+	h := c.e.handle(c.key, r.seg.ID)
+	file, err := h.Hold()
+	if err != nil {
+		return nil, errors.Join(err, c.e.unpin([]uint64{r.seg.ID}))
+	}
 	return &logReader{
 		e:      c.e,
 		id:     r.seg.ID,
 		cfg:    c.e.segmentConfig(r.seg),
-		h:      c.e.budget.Open(c.e.fs, segmentName(c.key, r.seg.ID)),
+		h:      h,
+		file:   file,
 		offset: int64(r.ptr.Offset),
 		size:   int64(r.ptr.Length),
 	}, nil
 }
 
 // Close implements domain.Ranges. The Close of a data cursor unpins its segments, and
-// the view after the last data cursor of the view.
+// the view after the last data cursor of the view. It gives c back to its source, so c
+// must not be used after it.
 func (c *logCursor) Close() error {
+	defer func() { c.src.closed = c }()
 	c.valid = false
 	if c.clock {
 		return nil
@@ -356,13 +385,14 @@ func (c *logCursor) Close() error {
 	return errors.Join(err, c.view.close())
 }
 
-// logReader reads the bytes of one pointer from its segment file, which it pins until
-// Close.
+// logReader reads the bytes of one pointer from its segment file, which it pins and
+// holds open until Close.
 type logReader struct {
 	e      *engine
 	id     uint64
 	cfg    segment.Config
 	h      *segment.Handle
+	file   io.ReaderAt
 	offset int64
 	size   int64
 }
@@ -376,7 +406,7 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 		return 0, io.EOF
 	}
 	n := int(min(int64(len(p)), r.size-off))
-	if err := r.cfg.ReadAt(r.h, p[:n], r.offset+off); err != nil {
+	if err := r.cfg.ReadAt(r.file, p[:n], r.offset+off); err != nil {
 		return 0, err
 	}
 	if n < len(p) {
@@ -390,5 +420,7 @@ func (r *logReader) Size() telem.Size { return telem.Size(r.size) }
 
 // Close implements domain.RangeReader.
 func (r *logReader) Close() error {
-	return errors.Join(r.h.Close(), r.e.unpin([]uint64{r.id}))
+	// The release comes before the unpin, which may close the handle.
+	r.h.Release()
+	return r.e.unpin([]uint64{r.id})
 }
