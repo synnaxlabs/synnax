@@ -27,16 +27,17 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// headHoldFS holds the create of the head of generation 3 until release closes, and
+// headHoldFS holds the create of the head of generation until release closes, and
 // counts the lists of the root by the clean after a switch.
 type headHoldFS struct {
 	xfs.FS
+	generation    uint64
 	held, release chan struct{}
 	cleans        *atomic.Int64
 }
 
 func (f headHoldFS) Open(name string, flag int) (xfs.File, error) {
-	if name == checkpoint.Name(3) && flag&os.O_CREATE != 0 {
+	if name == checkpoint.Name(f.generation) && flag&os.O_CREATE != 0 {
 		f.held <- struct{}{}
 		<-f.release
 	}
@@ -77,10 +78,11 @@ var _ = Describe("Check: a key dropped and created again during a switch", func(
 	It("Should not read the part records of the dropped key through the new key "+
 		"once the head of the switch commits", func(ctx SpecContext) {
 		fs := headHoldFS{
-			FS:      xfs.NewMem(),
-			held:    make(chan struct{}, 1),
-			release: make(chan struct{}),
-			cleans:  &atomic.Int64{},
+			FS:         xfs.NewMem(),
+			generation: 4,
+			held:       make(chan struct{}, 1),
+			release:    make(chan struct{}),
+			cleans:     &atomic.Int64{},
 		}
 		db := partedDB(ctx, fs)
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
@@ -99,10 +101,10 @@ var _ = Describe("Check: a key dropped and created again during a switch", func(
 			dataCh,
 		)).To(Succeed())
 		writeParted(ctx, db, fs, idx, data, 3, 10)
-		// Switch 3 takes its snapshot while data holds its parted records, then waits
+		// Switch 4 takes its snapshot while data holds its parted records, then waits
 		// to create its head.
 		switched := make(chan error, 1)
-		go func() { switched <- switchLog(db, fs, 3) }()
+		go func() { switched <- switchLog(db, fs, 4) }()
 		Eventually(fs.held).WithTimeout(time.Minute).Should(Receive())
 		Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
 		Expect(db.CreateChannel(ctx, dataCh)).To(Succeed())

@@ -105,7 +105,12 @@ var _ = Describe("Part orphan check", func() {
 				MustSucceed2(wr.Commit(ctx, nil))
 				Expect(wr.Close()).To(Succeed())
 			}
+			// Each writer appends to the open segment of each key, so a reopen after a
+			// crash seals them, and the first switch moves their records to a part.
+			crashed := xfs.NewMem()
+			Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
 			Expect(closeDB()).To(Succeed())
+			fs = crashed
 			// An Intend does not wait for the orphan pass, so Intends switch the log
 			// while the gate holds the pass. GoExecutor allows that order.
 			armed := &atomic.Bool{}
