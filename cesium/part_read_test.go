@@ -249,9 +249,8 @@ var _ = Describe("Reads through parts", func() {
 		Expect(db.Close()).To(Succeed())
 		db = partedDB(ctx, fs)
 		stop = StartRun(db.Run)
-		// Samples 4 to 23 sit at seconds 5 to 24, across the parted records of all
-		// three
-		// writers.
+		// Samples 4 to 23 sit at seconds 5 to 24, in the parted records of all
+		// three writers.
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRange{
 			Start: 5 * telem.SecondTS,
 			End:   25 * telem.SecondTS,
