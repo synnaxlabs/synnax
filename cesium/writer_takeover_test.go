@@ -182,12 +182,13 @@ var _ = Describe("Writer take over on the pointer log", func() {
 		expectWritten(ctx, 3)
 		var damaged, dropped int
 		for _, entry := range logs.FilterMessage("survived a storage fault").All() {
-			msg := entry.ContextMap()["error"]
+			msg, ok := entry.ContextMap()["error"].(string)
+			Expect(ok).To(BeTrue())
 			Expect(msg).To(ContainSubstring("corrupt"))
-			if strings.Contains(msg.(string), "may be damaged") {
+			if strings.Contains(msg, "may be damaged") {
 				damaged++
 			}
-			if strings.Contains(msg.(string), "dropped the samples") {
+			if strings.Contains(msg, "dropped the samples") {
 				dropped++
 			}
 		}

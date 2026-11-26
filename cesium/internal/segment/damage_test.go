@@ -125,8 +125,7 @@ var _ = Describe("Cut", func() {
 		"Should stop at the first fixed-density sample with a byte at or after the "+
 			"damage, or at sample k",
 		func(k uint32, from int64, wantK uint32) {
-			gotK, off, err := cfg.Cut(h, 80, 100, k, from)
-			Expect(err).ToNot(HaveOccurred())
+			gotK, off := MustSucceed2(cfg.Cut(h, 80, 100, k, from))
 			Expect(gotK).To(Equal(wantK))
 			Expect(off).To(Equal(80 + 8*int64(wantK)))
 		},
@@ -147,8 +146,7 @@ var _ = Describe("Cut", func() {
 			}
 			MustSucceed(f.WriteAt(garbage, varCfg.FileOffset(from)))
 			Expect(f.Close()).To(Succeed())
-			gotK, off, err := varCfg.Cut(h, 0, 4, k, from)
-			Expect(err).ToNot(HaveOccurred())
+			gotK, off := MustSucceed2(varCfg.Cut(h, 0, 4, k, from))
 			Expect(gotK).To(Equal(wantK))
 			Expect(off).To(Equal(starts[wantK]))
 		},

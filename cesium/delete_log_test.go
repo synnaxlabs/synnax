@@ -428,6 +428,14 @@ var _ = Describe("Delete on the pointer log", func() {
 	It("Should unlink a segment that a delete leaves empty once no reader pins it",
 		func(ctx SpecContext) {
 			write(ctx, 10, 11)
+			// A later session appends to an open segment, so the open after a crash
+			// seals the first one, and the second session starts a new one.
+			crashed := &holdFS{FS: xfs.NewMem()}
+			Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+			stop()
+			Expect(db.Close()).To(Succeed())
+			fs = crashed
+			open(ctx)
 			write(ctx, 20, 21)
 			dir := strconv.FormatUint(uint64(data), 10)
 			segments := func() int {
