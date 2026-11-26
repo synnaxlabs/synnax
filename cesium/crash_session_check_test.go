@@ -58,12 +58,14 @@ type crashSessionEngine struct {
 }
 
 // openCrashEnginePerRecord returns an Open function of an engine that writes each
-// record through a writer of its own, and reads its commit as ack.
+// record through a writer of its own, and reads its commit as ack. It opens Cesium with
+// opts.
 func openCrashEnginePerRecord(
 	ack crash.Ack,
+	opts ...cesium.Option,
 ) func(context.Context, xfs.FS) (crash.Engine, error) {
 	return func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-		e, err := newCrashSessionEngine(ctx, fs)
+		e, err := newCrashSessionEngine(ctx, fs, opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -72,22 +74,27 @@ func openCrashEnginePerRecord(
 	}
 }
 
-func openCrashSessionEngine(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-	return newCrashSessionEngine(ctx, fs)
+// openCrashSessionEngine returns an Open function of an engine whose one writer takes
+// every record. It opens Cesium with opts.
+func openCrashSessionEngine(
+	opts ...cesium.Option,
+) func(context.Context, xfs.FS) (crash.Engine, error) {
+	return func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+		return newCrashSessionEngine(ctx, fs, opts...)
+	}
 }
 
 func newCrashSessionEngine(
 	ctx context.Context,
 	fs xfs.FS,
+	opts ...cesium.Option,
 ) (*crashSessionEngine, error) {
-	db, err := cesium.Open(
-		ctx,
-		"",
+	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		cesium.WithInstrumentation(PanicLogger()),
-	)
+	}, opts...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +252,7 @@ func (e *crashSessionEngine) Close() error {
 var _ = DescribeTable("Crash harness, pointer log, one writer",
 	func(ctx SpecContext, profile crash.Profile) {
 		MustSucceed(crash.Run(ctx, crash.Config{
-			Open:    openCrashSessionEngine,
+			Open:    openCrashSessionEngine(checkedReads(profile)...),
 			Commits: 8,
 			Stride:  1,
 			Profile: profile,
@@ -262,7 +269,7 @@ var _ = Describe("Check: a bad tail of a clock segment at open", func() {
 	It("Should drop the commits with stamps in the tail from every key on the clock",
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			e := MustSucceed(openCrashSessionEngine(ctx, disk))
+			e := MustSucceed(newCrashSessionEngine(ctx, disk))
 			// The stamps of record 1 fill the first block of the clock segment, so
 			// records 2 and 3 are its tail.
 			var first []byte
@@ -293,7 +300,7 @@ var _ = Describe("Check: a bad tail of a clock segment at open", func() {
 			from := int64(segment.BlockSize + segment.FixedTrailer)
 			MustSucceed(f.WriteAt(make([]byte, 4096-from%4096), from))
 			Expect(f.Close()).To(Succeed())
-			re := MustSucceed(openCrashSessionEngine(ctx, image))
+			re := MustSucceed(newCrashSessionEngine(ctx, image))
 			DeferCleanup(func() { Expect(re.Close()).To(Succeed()) })
 			Expect(re.Recovered(ctx)).To(Equal([]crash.Record{{ID: 1, Payload: first}}))
 		})
