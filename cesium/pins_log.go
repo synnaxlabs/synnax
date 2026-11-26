@@ -48,7 +48,7 @@ type held struct {
 // loadView does. It unpins prev, the pins of an earlier load.
 func (e *engine) load(key ChannelKey, prev held) (*state.Channel, held, error) {
 	chs, parts := []*state.Channel{nil}, [][]checkpoint.Part{nil}
-	h, err := e.loadView([]ChannelKey{key}, chs, parts, prev, nil)
+	_, h, err := e.loadView([]ChannelKey{key}, chs, parts, prev, nil)
 	return chs[0], h, err
 }
 
@@ -56,19 +56,20 @@ func (e *engine) load(key ChannelKey, prev held) (*state.Channel, held, error) {
 // each of parts to the parts of its range, from one step of the state. It pins each of
 // their segments and parts under the same lock that release takes, so release never
 // unlinks a segment that a Channel it returned still names, and a switch keeps each
-// part. It pins a key that keys names twice once. It unpins prev, the pins of an
-// earlier load, as unpin does, and returns the new pins and the error of parts that e
-// no longer holds. It puts the segments that it pins in buf when it has room, which
-// must not share an array with prev.
+// part. It pins a key that keys names twice once. It unpins prev, the pins of an earlier
+// load, as unpin does, and returns the publish count of the load, which State.Unchanged
+// takes, the new pins, and the error of parts that e no longer holds. It puts the
+// segments that it pins in buf when it has room, which must not share an array with
+// prev.
 func (e *engine) loadView(
 	keys []ChannelKey,
 	chs []*state.Channel,
 	parts [][]checkpoint.Part,
 	prev held,
 	buf []uint64,
-) (h held, err error) {
+) (count uint64, h held, err error) {
 	for {
-		count := e.state.Load(keys, chs)
+		count = e.state.Load(keys, chs)
 		e.pins.mu.Lock()
 		// A segment leaves the state only on a step that publishes, so with the count
 		// unchanged, release has unlinked no segment of chs.
@@ -111,7 +112,7 @@ func (e *engine) loadView(
 	free := e.pins.unpin(prev)
 	e.pins.mu.Unlock()
 	e.unlinkLate(free)
-	return h, err
+	return count, h, err
 }
 
 // repin pins next and unpins prev under one lock, and unlinks each dead segment that no
@@ -182,13 +183,15 @@ func (e *engine) pinnedFiles(key ChannelKey) func(name string) bool {
 	return names.Contains
 }
 
-// unlinkLate removes the file of each segment of dead that its last reader unpinned.
-// The removal belongs to no caller then, so a failure is logged with the key and the
-// file, and the file waits for the orphan pass of the next open.
+// unlinkLate closes the read handle of each segment of dead that its last reader
+// unpinned, and removes its file. The removal belongs to no caller then, so a failure
+// is logged with the key and the file, and the file waits for the orphan pass of the
+// next open.
 func (e *engine) unlinkLate(dead []state.Dead) {
 	for _, d := range dead {
 		name := segmentName(d.Key, d.Segment)
-		if err := e.fs.Remove(name); err != nil {
+		err := errors.Join(e.closeHandle(d.Key, d.Segment), e.fs.Remove(name))
+		if err != nil {
 			e.ins.L.Error(
 				"Failed to remove the file of a dead segment",
 				zap.Uint32("key", d.Key),
@@ -199,11 +202,16 @@ func (e *engine) unlinkLate(dead []state.Dead) {
 	}
 }
 
-// unlink removes the file of each segment of dead, and tries every removal.
+// unlink closes the read handle of each segment of dead and removes its file, and tries
+// every removal.
 func (e *engine) unlink(dead []state.Dead) error {
 	errs := make([]error, 0, len(dead))
 	for _, d := range dead {
-		errs = append(errs, e.fs.Remove(segmentName(d.Key, d.Segment)))
+		errs = append(
+			errs,
+			e.closeHandle(d.Key, d.Segment),
+			e.fs.Remove(segmentName(d.Key, d.Segment)),
+		)
 	}
 	return errors.Join(errs...)
 }
