@@ -174,11 +174,14 @@ var _ = Describe("Reads on the pointer log", func() {
 		// A database holds at most 1024 segment files open. The index makes one more.
 		const limit = 1024
 		idx := GenerateChannelKey()
-		channels := []cesium.Channel{
-			{Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT},
+		channels := make([]cesium.Channel, 1, 1+limit)
+		channels[0] = cesium.Channel{
+			Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
 		}
-		keys := []cesium.ChannelKey{idx}
-		series := []telem.Series{telem.NewSeriesSecondsTSV(1)}
+		keys := make([]cesium.ChannelKey, 1, 1+limit)
+		keys[0] = idx
+		series := make([]telem.Series, 1, 1+limit)
+		series[0] = telem.NewSeriesSecondsTSV(1)
 		for range limit {
 			k := GenerateChannelKey()
 			channels = append(channels, cesium.Channel{
@@ -235,5 +238,41 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
 		Expect(fs.openUnder(dir)).To(BeEmpty())
 		Expect(fs.Exists(dir)).To(BeFalse())
+	})
+
+	It("Should read nothing at an automatic Next after a seek that finds no range, "+
+		"once a Drop took the data of the key", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: data, Name: "data", Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11),
+			telem.NewSeries([]int64{10, 11}),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
+		Expect(iter.SeekGE(10 * telem.SecondTS)).To(BeFalse())
+		iter.Next(cesium.AutoSpan)
+		Expect(iter.Value().Get(data).Series).To(BeEmpty())
+		Expect(iter.Error()).ToNot(HaveOccurred())
 	})
 })

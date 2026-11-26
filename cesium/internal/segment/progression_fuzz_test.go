@@ -65,7 +65,7 @@ func FuzzProgressions(f *testing.F) {
 				t.Error(err)
 			}
 		}()
-		rd := segment.NewReader(segment.NewCache(1 << 20))
+		rd := segment.NewReader(segment.NewCache(1<<20), true)
 		got := make([]byte, 8*len(stamps))
 		if err = rd.Stamps(h, s, got, 0); err != nil {
 			t.Fatal(err)
@@ -100,7 +100,7 @@ func FuzzTable(f *testing.F) {
 		f.Fatal(err)
 	}
 	seed := make([]byte, s.Length)
-	if err = segment.NewReader(nil).Read(h, s, seed, 0); err != nil {
+	if err = segment.NewReader(nil, true).Read(h, s, seed, 0); err != nil {
 		f.Fatal(err)
 	}
 	f.Add(append(seed[s.Length-20:], seed[:200]...), uint64(5))
@@ -131,7 +131,7 @@ func FuzzTable(f *testing.F) {
 		}
 		length, tail := w.Commit()
 		s := segment.Committed{Config: clockCfg, Length: int64(length), TailCRC: tail}
-		rd := segment.NewReader(nil)
+		rd := segment.NewReader(nil, true)
 		samples := int64(binary.LittleEndian.Uint32(stream[segment.BlockSize-8:]))
 		_, pos, err := rd.Search(h, s, int64(ts), 0, samples)
 		if err != nil {

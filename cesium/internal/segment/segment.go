@@ -74,19 +74,6 @@ func (c Config) trailer() int64 {
 // FileOffset returns the file offset of stream offset x of the segment.
 func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize) }
 
-// readAt reads len(p) stream bytes from stream offset off of the segment in r, with no
-// check, and leaves out the trailers.
-func (c Config) readAt(r io.ReaderAt, p []byte, off int64) error {
-	for len(p) > 0 {
-		n := min(BlockSize-int(off%BlockSize), len(p))
-		if _, err := r.ReadAt(p[:n], c.FileOffset(off)); err != nil {
-			return errors.Wrapf(err, "read of %d bytes at stream offset %d", n, off)
-		}
-		p, off = p[n:], off+int64(n)
-	}
-	return nil
-}
-
 // ReadChecked reads the blocks from block b of the segment in r, of committed length
 // and tail checksum tailCRC, as many whole blocks as buf holds with their trailers. It
 // checks the checksums of each block, then moves its stream bytes to the start of buf,

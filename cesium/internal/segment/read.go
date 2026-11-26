@@ -27,14 +27,17 @@ type Committed struct {
 	TailCRC uint32
 }
 
-// Reader reads checked stream bytes of segments. It holds the last block that it read
-// for part of a block until Reset, so a later read inside that block reads no bytes
-// again. With a cache, a probe takes its full block from the cache when the cache holds
-// it, and adds the block once it checks it. A probe is a read inside one block that
-// does not go on from the last read of the reader. Other reads, such as scans, read
-// past the cache. A Reader is not safe for concurrent use.
+// Reader reads stream bytes of segments, checked or as stored. A checked reader holds
+// the last block that it read for part of a block until Reset, so a later read inside
+// that block reads no bytes again. With a cache, a checked probe takes its full block
+// from the cache when the cache holds it, and adds the block once it checks it. A probe
+// is a read inside one block that does not go on from the last read of the reader.
+// Other reads, such as scans, read past the cache. A Reader is not safe for concurrent
+// use.
 type Reader struct {
-	cache *Cache
+	// checked makes the reader check every block that it reads.
+	checked bool
+	cache   *Cache
 	// end is where the last read ended: its segment, and the stream offset after it.
 	end struct {
 		id  uint64
@@ -58,17 +61,22 @@ type Reader struct {
 	word [footerSize]byte
 }
 
-// NewReader returns a reader that shares the blocks of cache, or that reads each block
-// from the disk when cache is nil.
-func NewReader(cache *Cache) *Reader { return &Reader{cache: cache} }
+// NewReader returns a reader that checks every block that it reads when checked, and
+// that reads only the bytes asked for otherwise. A checked reader shares the blocks of
+// cache, or reads each block from the disk when cache is nil.
+func NewReader(cache *Cache, checked bool) *Reader {
+	return &Reader{cache: cache, checked: checked}
+}
 
 // Read reads len(p) stream bytes from stream offset off of the committed segment s in
-// r, and checks every block that it reads: a full block against its trailer, and the
-// unfinished last block against s.TailCRC. It reads each block with one ReadAt, and
-// reads a block that fails its check once more before it decides. A block that fails
-// twice, or a file that is missing or shorter than s.Length, returns an error that
-// wraps place.ErrCorrupt and names the key, the segment, and the stream offset of the
-// block.
+// r. A checked reader checks every block that it reads: a full block against its
+// trailer, and the unfinished last block against s.TailCRC. It reads each block with
+// one ReadAt, and reads a block that fails its check once more before it decides. A
+// block that fails twice returns an error that wraps place.ErrCorrupt and names the
+// key, the segment, and the stream offset of the block. An unchecked reader reads only
+// the bytes of p, with one ReadAt for each block that they cross. With either, a file
+// that is missing or shorter than s.Length returns an error that wraps
+// place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	if off < 0 || off+int64(len(p)) > s.Length {
 		return errors.Newf(
@@ -80,6 +88,9 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 			s.ID,
 		)
 	}
+	if !rd.checked {
+		return s.ReadStored(r, p, off)
+	}
 	probe := rd.cache != nil && (s.ID != rd.end.id || off != rd.end.off) &&
 		off/BlockSize == (off+int64(len(p))-1)/BlockSize
 	rd.end.id, rd.end.off = s.ID, off+int64(len(p))
@@ -90,7 +101,8 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 		if off == start && n == BlockSize && len(p) >= BlockSize+int(s.trailer()) {
 			// The block and its trailer land in p, and the next block overwrites the
 			// trailer.
-			if err := rd.checked(r, s, start, p[:BlockSize+s.trailer()]); err != nil {
+			b := p[:BlockSize+s.trailer()]
+			if err := rd.readChecked(r, s, start, b); err != nil {
 				return err
 			}
 		} else if err := rd.hold(r, s, start, end, probe); err != nil {
@@ -141,7 +153,7 @@ func (rd *Reader) fill(
 	if rd.buf == nil {
 		rd.buf = make([]byte, BlockSize+VariableTrailer)
 	}
-	if err := rd.checked(r, s, start, rd.buf[:size]); err != nil {
+	if err := rd.readChecked(r, s, start, rd.buf[:size]); err != nil {
 		return err
 	}
 	rd.block = rd.buf
@@ -175,10 +187,35 @@ func (rd *Reader) holds(s Committed, start, size int64) bool {
 	return h.size >= size && h.db == s.DB && h.id == s.ID && h.start == start
 }
 
-// checked reads the block at stream offset start into b, which holds the block and its
-// trailer, or the unfinished last block, and checks it. It reads once more when the
+// ReadStored reads the stream bytes of p at stream offset off of c from r as stored,
+// with no check, in one ReadAt for each block that they cross, past the trailers
+// between blocks.
+func (c Config) ReadStored(r io.ReaderAt, p []byte, off int64) error {
+	for len(p) > 0 {
+		n := min(int(BlockSize-off%BlockSize), len(p))
+		if _, err := r.ReadAt(p[:n], c.FileOffset(off)); err != nil {
+			return errors.Wrapf(corruptIfShort(err), "read at stream offset %d of "+
+				"segment %d of key %d", off, c.ID, c.Key)
+		}
+		p, off = p[n:], off+int64(n)
+	}
+	return nil
+}
+
+// corruptIfShort marks err with place.ErrCorrupt when it is the error of a file that
+// is missing or shorter than its segment.
+func corruptIfShort(err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, os.ErrNotExist) {
+		return errors.Wrapf(place.ErrCorrupt, "%v", err)
+	}
+	return err
+}
+
+// readChecked reads the block at stream offset start into b, which holds the block and
+// its trailer, or the unfinished last block, and checks it. It reads once more when the
 // first read fails.
-func (rd *Reader) checked(r io.ReaderAt, s Committed, start int64, b []byte) error {
+func (rd *Reader) readChecked(r io.ReaderAt, s Committed, start int64, b []byte) error {
 	err := rd.readBlock(r, s, start, b)
 	if err == nil {
 		return nil
@@ -186,10 +223,7 @@ func (rd *Reader) checked(r io.ReaderAt, s Committed, start int64, b []byte) err
 	if err = rd.readBlock(r, s, start, b); err == nil {
 		return nil
 	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, os.ErrNotExist) {
-		err = errors.Wrapf(place.ErrCorrupt, "%v", err)
-	}
+	err = corruptIfShort(err)
 	if errors.Is(err, place.ErrCorrupt) {
 		return errors.Wrapf(err, "block at stream offset %d of segment %d of key %d "+
 			"fails two reads", start, s.ID, s.Key)
