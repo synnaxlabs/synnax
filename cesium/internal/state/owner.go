@@ -146,6 +146,10 @@ func (s *State) KeyOf(segment uint64) (uint32, bool) {
 	return seg.key, true
 }
 
+// Replayed returns the snapshot of the state that Replay built. Call it only before
+// Run.
+func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
+
 // EndReplay ends replay mode and publishes the visible state of every key, so readers
 // see the replayed state before Run. Replay must not follow it.
 func (s *State) EndReplay() {

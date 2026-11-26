@@ -74,21 +74,9 @@ func appendEntry(fs xfs.FS, db, generation uint64, records ...log.Record) {
 var _ = Describe("Check: replay over parted data", func() {
 	It("Should refuse to replay a Tombstone of a clock over parted data that another "+
 		"key times", func(ctx SpecContext) {
-		fs := xfs.NewMem()
-		db := partedDB(ctx, fs)
-		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Name: "data", Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
-		writeParted(ctx, db, fs, idx, data, 5, 10)
-		stop()
-		Expect(db.Close()).To(Succeed())
-		Expect(parted(fs, 2, data)).To(Equal([]uint64{1, 1, 1, 1, 0}))
+		fs := xfs.NewMem()
+		partedSegments(ctx, fs, idx, data, 5)
 		// The Tombstone takes seconds 1 to 40 of the clock, which data times in its
 		// four parted segments alone.
 		h, _ := MustSucceed2(checkpoint.Read(fs, 2))
