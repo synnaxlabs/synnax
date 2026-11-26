@@ -14,9 +14,11 @@ import (
 	"encoding/binary"
 	"maps"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -36,6 +38,28 @@ import (
 // block is the file size of one full block of a fixed-density segment and its trailer.
 const block = 65536 + 4
 
+// tryFS records the segment files that the compactor creates for its rewrites.
+type tryFS struct {
+	xfs.FS
+	created *sync.Map
+}
+
+// Sub keeps the record on the root that Open gives the engine.
+func (f tryFS) Sub(name string) (xfs.FS, error) {
+	if name != "" {
+		return f.FS.Sub(name)
+	}
+	return f, nil
+}
+
+func (f tryFS) Open(name string, flag int) (xfs.File, error) {
+	if flag&os.O_CREATE != 0 && strings.HasSuffix(name, ".seg") &&
+		calledBy("cesium.(*compactor).write") {
+		f.created.Store(name, struct{}{})
+	}
+	return f.FS.Open(name, flag)
+}
+
 // readout is what a read gives for one series.
 type readout struct {
 	Values    []int64
@@ -53,6 +77,7 @@ var _ = Describe("Check: version 2 progressions", func() {
 	)
 	var (
 		fs        xfs.FS
+		created   *sync.Map
 		fake      *timetestutil.Clock
 		db        *cesium.DB
 		stop      func() error
@@ -206,7 +231,8 @@ var _ = Describe("Check: version 2 progressions", func() {
 	// calls it, so that Run ends with the spec and not with a setup node.
 	start := func(ctx context.Context) {
 		GinkgoHelper()
-		fs = xfs.NewMem()
+		created = &sync.Map{}
+		fs = tryFS{FS: xfs.NewMem(), created: created}
 		fake = timetestutil.NewClock(time.Unix(0, 0))
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
@@ -332,17 +358,29 @@ var _ = Describe("Check: version 2 progressions", func() {
 		}
 		write(ctx, at...)
 		write(ctx, at[n-1]+far)
-		// A segment file with no byte holds no sample, such as the file of an open
-		// writer or of a try in progress, so the compare leaves it out.
+		// The try writes a file of its own from the seal on, and removes it once the
+		// try fails, so the compare leaves out the files that the compactor created.
+		dir := strconv.FormatUint(uint64(idx), 10)
 		stored := func() map[string]int64 {
 			out := sizes(idx)
-			maps.DeleteFunc(out, func(_ string, size int64) bool { return size == 0 })
+			maps.DeleteFunc(out, func(name string, _ int64) bool {
+				_, try := created.Load(dir + "/" + name)
+				return try
+			})
 			return out
 		}
 		kept := stored()
 		const keep = "clock segment kept at version 1"
 		settle(func() bool { return logs.FilterMessage(keep).Len() == 1 })
 		Expect(stored()).To(Equal(kept))
+		var tries []string
+		created.Range(func(key, _ any) bool {
+			if name, ok := key.(string); ok && strings.HasPrefix(name, dir+"/") {
+				tries = append(tries, name)
+			}
+			return true
+		})
+		Expect(tries).To(HaveLen(1), "the files of the try of the clock")
 		closeDB()
 		open(ctx)
 		Consistently(func() int {

@@ -45,7 +45,7 @@ func (f headHoldFS) Open(name string, flag int) (xfs.File, error) {
 }
 
 func (f headHoldFS) List(name string) ([]xfs.FileInfo, error) {
-	if byClean() {
+	if calledBy("internal/checkpoint.clean") {
 		f.cleans.Add(1)
 	}
 	return f.FS.List(name)
@@ -59,13 +59,13 @@ func (f headHoldFS) Sub(name string) (xfs.FS, error) {
 	return f, nil
 }
 
-// byClean reports whether the clean of the checkpointer is a caller.
-func byClean() bool {
+// calledBy reports whether a caller is a function whose name ends with function.
+func calledBy(function string) bool {
 	pcs := make([]uintptr, 32)
 	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
 	for {
 		frame, more := frames.Next()
-		if strings.HasSuffix(frame.Function, "internal/checkpoint.clean") {
+		if strings.HasSuffix(frame.Function, function) {
 			return true
 		}
 		if !more {
