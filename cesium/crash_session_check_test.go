@@ -219,7 +219,6 @@ var _ = Describe("Check: a bad tail of a clock segment at open", func() {
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			e := MustSucceed(openCrashSessionEngine(ctx, disk))
-			DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
 			// The stamps of record 1 fill the first block of the clock segment, so
 			// records 2 and 3 are its tail.
 			var first []byte
@@ -237,6 +236,8 @@ var _ = Describe("Check: a bad tail of a clock segment at open", func() {
 				MustSucceed(e.Commit(ctx, crash.Record{ID: r.id, Payload: payload}, 0))
 			}
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			// The run of the engine ends with the spec's context, so it closes here.
+			Expect(e.Close()).To(Succeed())
 			segs := sessionSegments(image, sessionClock)
 			Expect(segs).To(HaveLen(1))
 			f := MustSucceed(image.Open(
