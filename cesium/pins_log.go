@@ -41,11 +41,11 @@ type held struct {
 // each of parts to the parts of its range, from one step of the state. It pins each of
 // their segments and parts under the same lock that release takes, so release never
 // unlinks a segment that a Channel it returned still names, and a switch keeps each
-// part. It pins a key that keys names twice once. It unpins prev, the pins of an earlier
-// load, as unpin does, and returns the publish count of the load, which State.Unchanged
-// takes, the new pins, and the error of parts that e no longer holds. It puts the
-// segments that it pins in buf when it has room, which must not share an array with
-// prev.
+// part. It pins a key that keys names twice once. It unpins prev, the pins of an
+// earlier load, as unpin does, and returns the publish count of the load, which
+// State.Unchanged takes, the new pins, and the error of parts that e no longer holds.
+// It puts the segments that it pins in buf when it has room, which must not share an
+// array with prev.
 func (e *engine) loadView(
 	keys []ChannelKey,
 	chs []*state.Channel,
@@ -111,13 +111,6 @@ func (e *engine) pinned() []uint64 {
 	e.pins.mu.Lock()
 	defer e.pins.mu.Unlock()
 	return slices.Collect(maps.Keys(e.pins.parts))
-}
-
-// pin pins segment id for a reader.
-func (e *engine) pin(id uint64) {
-	e.pins.mu.Lock()
-	e.pins.pin(held{segments: []uint64{id}})
-	e.pins.mu.Unlock()
 }
 
 // unpin drops a reader's pins of h, and unlinks each dead segment that no reader pins

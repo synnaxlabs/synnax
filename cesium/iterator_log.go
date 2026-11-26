@@ -211,11 +211,12 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 	return domain.NewCursor(c)
 }
 
-// logRange is one committed pointer of a key, with the segment that holds it. Its time
-// range starts at start, which is the end of the pointer before it when the pointer
-// goes on with that pointer's stretch in a new segment.
+// logRange is one committed pointer of a key, with the record of the segment that holds
+// it in a published Channel, which never changes. Its time range starts at start, which
+// is the end of the pointer before it when the pointer goes on with that pointer's
+// stretch in a new segment.
 type logRange struct {
-	seg   state.Segment
+	seg   *state.Segment
 	ptr   state.Pointer
 	start telem.TimeStamp
 }
@@ -248,8 +249,8 @@ type logCursor struct {
 	ranges []logRange
 	pos    int
 	valid  bool
-	// cur is the range of the last valid move, which a move that fails keeps, as on the
-	// old layout.
+	// cur is the range of the last valid move, which a failed Next or Prev keeps, as on
+	// the old layout. A seek loads again, so one that finds no range leaves none.
 	cur logRange
 	// err holds the errors of the part record reads, which Close returns. broken is
 	// true once a load failed to read a part, which ends the cursor.
@@ -289,14 +290,15 @@ func (c *logCursor) load() {
 			c.ranges = c.ranges[:0]
 			return
 		}
-		for i, seg := range r.Segments {
+		for i := range r.Segments {
+			seg := &r.Segments[i]
 			if p.Live(r.First+i) && !killed(ch.Parts.Kills, p, seg.ID) {
 				c.add(seg)
 			}
 		}
 	}
-	for _, seg := range ch.Segments {
-		if seg.Part == 0 {
+	for i := range ch.Segments {
+		if seg := &ch.Segments[i]; seg.Part == 0 {
 			c.add(seg)
 		}
 	}
@@ -312,7 +314,7 @@ func (c *logCursor) load() {
 }
 
 // add adds the pointers of seg to the ranges of c.
-func (c *logCursor) add(seg state.Segment) {
+func (c *logCursor) add(seg *state.Segment) {
 	for _, ptr := range seg.Pointers {
 		c.ranges = append(c.ranges, logRange{seg: seg, ptr: ptr, start: ptr.First})
 	}
@@ -332,6 +334,16 @@ func (c *logCursor) at(pos int) bool {
 		c.ranges[pos].timeRange().OverlapsWith(c.bounds)
 	if c.valid {
 		c.pos, c.cur = pos, c.ranges[pos]
+	}
+	return c.valid
+}
+
+// seek moves the cursor to position pos of the load that a seek just made. A seek that
+// finds no range leaves the cursor at pos with no range, so it never offers a range
+// outside its load.
+func (c *logCursor) seek(pos int) bool {
+	if !c.at(pos) {
+		c.pos, c.cur = pos, logRange{}
 	}
 	return c.valid
 }
@@ -364,7 +376,7 @@ func (c *logCursor) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
 			return 1
 		},
 	)
-	return c.at(pos - 1)
+	return c.seek(pos - 1)
 }
 
 // SeekGE implements domain.Ranges.
@@ -377,7 +389,7 @@ func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 			return cmp.Compare(r.ptr.Last, t)
 		},
 	)
-	return c.at(pos)
+	return c.seek(pos)
 }
 
 // Next implements domain.Ranges.
@@ -401,17 +413,13 @@ func (c *logCursor) Size() telem.Size { return telem.Size(c.cur.ptr.Length) }
 // OpenReader implements domain.Ranges.
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	r := c.cur
-	c.e.pin(r.seg.ID)
 	h := c.e.handle(c.key, r.seg.ID)
 	file, err := h.Hold()
 	if err != nil {
-		c.e.unpin(held{segments: []uint64{r.seg.ID}})
 		return nil, err
 	}
 	return &logReader{
-		e:      c.e,
-		id:     r.seg.ID,
-		cfg:    c.e.segmentConfig(r.seg),
+		cfg:    c.e.segmentConfig(*r.seg),
 		h:      h,
 		file:   file,
 		offset: int64(r.ptr.Offset),
@@ -435,11 +443,10 @@ func (c *logCursor) Close() error {
 	return errors.Join(err, c.view.close())
 }
 
-// logReader reads the bytes of one pointer from its segment file, which it pins and
-// holds open until Close.
+// logReader reads the bytes of one pointer from its segment file, which it holds open
+// until Close. It takes no pin: its cursor's pins and its view's pins keep the segment
+// for the call that opens and closes it.
 type logReader struct {
-	e      *engine
-	id     uint64
 	cfg    segment.Config
 	h      *segment.Handle
 	file   io.ReaderAt
@@ -470,8 +477,6 @@ func (r *logReader) Size() telem.Size { return telem.Size(r.size) }
 
 // Close implements domain.RangeReader.
 func (r *logReader) Close() error {
-	// The release comes before the unpin, which may close the handle.
 	r.h.Release()
-	r.e.unpin(held{segments: []uint64{r.id}})
 	return nil
 }
