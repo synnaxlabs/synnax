@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,14 +32,18 @@ var _ = Describe("Check: a rewrite whose Replace frame fault 5d cuts", func() {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		h := newFrameHold()
 		fake := timetestutil.NewClock(time.Unix(0, 0))
-		db := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(frameHoldFS{FS: disk, h: h}),
-			cesium.WithPointerLog(),
-			cesium.WithClock(fake),
-			cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
-		))
+		open := func() *cesium.DB {
+			GinkgoHelper()
+			return MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(frameHoldFS{FS: disk, h: h}),
+				cesium.WithPointerLog(),
+				cesium.WithClock(fake),
+				cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
+			))
+		}
+		db := open()
 		stop := StartRun(db.Run)
 		DeferCleanup(func() {
 			h.let()
@@ -86,8 +91,18 @@ var _ = Describe("Check: a rewrite whose Replace frame fault 5d cuts", func() {
 		for i := range values {
 			values[i] = int64(i)
 		}
-		// The second write seals the segment of the first.
 		write(0, values)
+		// A later session appends to an open segment, so a reopen after a crash seals
+		// the segment of the first write, and the second starts another.
+		crashed := MustSucceed(fault.New(fault.Config{}))
+		Expect(xfs.CopyDir(disk, crashed, "")).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		disk = crashed
+		db = open()
+		stop = StartRun(db.Run)
+		// The hold ends before the stop of the new run.
+		DeferCleanup(h.let)
 		write(1<<22, []int64{-1})
 		// The delete leaves the segment above the dead share, and its rewrite takes
 		// three jobs of 1 MiB, each of which waits a second of the clock.

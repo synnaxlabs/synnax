@@ -122,8 +122,17 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			for i := range values {
 				values[i] = int64(i)
 			}
-			// The second write seals the segment of the first.
 			write(0, values)
+			// A later session appends to an open segment, so a reopen after a crash
+			// seals the segment of the first write, and the second starts another.
+			crashed := xfs.NewMem()
+			Expect(xfs.CopyDir(mem, crashed, "")).To(Succeed())
+			Expect(stop()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			mem = crashed
+			fs = logSyncFS{FS: mem, armed: &atomic.Bool{}, failed: &atomic.Bool{}}
+			db = open(fs)
+			stop = GoRun(ctx, db.Run)
 			write(1<<22, []int64{-1})
 			// The delete leaves the segment above the dead share, and its rewrite takes
 			// three jobs of 1 MiB, each of which waits a second of the clock.
