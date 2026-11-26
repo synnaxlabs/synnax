@@ -204,13 +204,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err = r.rewrite(); err != nil {
 		return err
 	}
-	var repair []log.Record
-	if !r.fresh && !r.clean {
-		if repair, err = e.repairRecords(); err != nil {
-			return err
-		}
-	}
-	sequence, records, switched, err := r.restart(repair)
+	sequence, records, switched, err := e.restart(r)
 	if err != nil {
 		return err
 	}
@@ -282,6 +276,19 @@ func (e *engine) part(id uint64) (checkpoint.Part, bool) {
 	}
 	p, ok := e.parts.older[id]
 	return p, ok
+}
+
+// restart logs the Restart of recovery r after an unclean stop, with the Tombstones of
+// the repair of damaged tails in its entry, and returns what r.restart returns.
+func (e *engine) restart(r *recovery) (uint64, []log.Record, bool, error) {
+	if r.fresh || r.clean {
+		return r.restart(nil)
+	}
+	repair, err := e.repairRecords()
+	if err != nil {
+		return 0, nil, false, err
+	}
+	return r.restart(repair)
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
