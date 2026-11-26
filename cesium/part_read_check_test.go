@@ -58,14 +58,16 @@ const (
 
 // partedRoot writes a root in fs whose sealed records pass the part size of 8 MiB, and
 // returns its keys: the index, then each data key. Each writer starts a new alignment
-// run, so each of its commits adds a pointer record to each channel. A reopen and
-// Intends then switch the log, and the switch writes the sealed records to a part.
+// run, so each of its commits adds a pointer record to each channel. A reopen after a
+// crash seals the segments that the writers append to, then Intends switch the log, and
+// the switch writes the sealed records to a part.
 func partedRoot(
 	ctx context.Context,
 	fs xfs.FS,
 ) (*cesium.DB, func() error, []cesium.ChannelKey) {
 	GinkgoHelper()
-	db, closeDB := MustSucceed2(openLog(ctx, fs))
+	written := xfs.NewMem()
+	db, closeDB := MustSucceed2(openLog(ctx, written))
 	keys := make([]cesium.ChannelKey, partedCount+1)
 	channels := make([]cesium.Channel, partedCount+1)
 	keys[0] = 1
@@ -94,6 +96,7 @@ func partedRoot(
 		MustSucceed2(wr.Commit(ctx, nil))
 		Expect(wr.Close()).To(Succeed())
 	}
+	Expect(xfs.CopyDir(written, fs, "")).To(Succeed())
 	Expect(closeDB()).To(Succeed())
 	db, closeDB = MustSucceed2(openLog(ctx, fs))
 	// The switch to log 2 prepares log 3.

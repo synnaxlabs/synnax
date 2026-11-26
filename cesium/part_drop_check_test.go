@@ -27,7 +27,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// headHoldFS holds the create of the head of generation 3 until release closes, and
+// headHoldFS holds the create of the head of generation 4 until release closes, and
 // counts the lists of the root by the clean after a switch.
 type headHoldFS struct {
 	xfs.FS
@@ -36,7 +36,7 @@ type headHoldFS struct {
 }
 
 func (f headHoldFS) Open(name string, flag int) (xfs.File, error) {
-	if name == checkpoint.Name(3) && flag&os.O_CREATE != 0 {
+	if name == checkpoint.Name(4) && flag&os.O_CREATE != 0 {
 		f.held <- struct{}{}
 		<-f.release
 	}
@@ -99,10 +99,10 @@ var _ = Describe("Check: a key dropped and created again during a switch", func(
 			dataCh,
 		)).To(Succeed())
 		writeParted(ctx, db, fs, idx, data, 3, 10)
-		// Switch 3 takes its snapshot while data holds its parted records, then waits
+		// Switch 4 takes its snapshot while data holds its parted records, then waits
 		// to create its head.
 		switched := make(chan error, 1)
-		go func() { switched <- switchLog(db, fs, 3) }()
+		go func() { switched <- switchLog(db, fs, 4) }()
 		Eventually(fs.held).WithTimeout(time.Minute).Should(Receive())
 		Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
 		Expect(db.CreateChannel(ctx, dataCh)).To(Succeed())
