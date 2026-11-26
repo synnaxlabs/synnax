@@ -41,6 +41,8 @@ const (
 // Config is the identity of a segment, which every checksum of its blocks binds, and
 // the layout of its blocks.
 type Config struct {
+	// Key is the key whose samples the segment holds. Errors name it.
+	Key uint32
 	// DB is the identity of the database.
 	DB uint64
 	// ID is the identity of the segment.
@@ -67,19 +69,6 @@ func (c Config) trailer() int64 {
 
 // FileOffset returns the file offset of stream offset x of the segment.
 func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize) }
-
-// ReadAt reads len(p) stream bytes from stream offset off of the segment in r, with no
-// check, and leaves out the trailers.
-func (c Config) ReadAt(r io.ReaderAt, p []byte, off int64) error {
-	for len(p) > 0 {
-		n := min(BlockSize-int(off%BlockSize), len(p))
-		if _, err := r.ReadAt(p[:n], c.FileOffset(off)); err != nil {
-			return errors.Wrapf(err, "read of %d bytes at stream offset %d", n, off)
-		}
-		p, off = p[n:], off+int64(n)
-	}
-	return nil
-}
 
 // cursor is the position of a writer in its stream.
 type cursor struct {
@@ -128,7 +117,7 @@ func (c Config) Damage(
 ) (from int64, damaged, lostTrailer bool, err error) {
 	tail := length - length%BlockSize
 	buf := make([]byte, length-tail)
-	if err = c.ReadAt(r, buf, tail); err != nil {
+	if err = c.ReadStored(r, buf, tail); err != nil {
 		return 0, false, false, err
 	}
 	ok := place.Update(c.place(c.FileOffset(tail)).Start(), buf) == tailCRC
@@ -150,7 +139,7 @@ func (c Config) Damage(
 // trailer.
 func (c Config) checkFull(r io.ReaderAt, start int64) (bool, error) {
 	data := make([]byte, BlockSize)
-	if err := c.ReadAt(r, data, start); err != nil {
+	if err := c.ReadStored(r, data, start); err != nil {
 		return false, err
 	}
 	end := c.FileOffset(start + BlockSize)
@@ -203,7 +192,7 @@ func (c Config) Cut(
 	for j := range k {
 		if x < lo || x+lengthSize > hi {
 			lo, hi = x, min(x+BlockSize, from)
-			if err := c.ReadAt(r, buf[:hi-lo], lo); err != nil {
+			if err := c.ReadStored(r, buf[:hi-lo], lo); err != nil {
 				return 0, 0, err
 			}
 		}
@@ -274,7 +263,7 @@ func resumeStarts(h *Handle, cfg Config, at *cursor) error {
 			before++
 		}
 		total++
-		if err := cfg.ReadAt(h, size, next); err != nil {
+		if err := cfg.ReadStored(h, size, next); err != nil {
 			return err
 		}
 		next += lengthSize + int64(binary.LittleEndian.Uint32(size))
