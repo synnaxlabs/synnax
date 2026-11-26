@@ -113,13 +113,6 @@ func (e *engine) pinned() []uint64 {
 	return slices.Collect(maps.Keys(e.pins.parts))
 }
 
-// pin pins segment id for a reader.
-func (e *engine) pin(id uint64) {
-	e.pins.mu.Lock()
-	e.pins.pin(held{segments: []uint64{id}})
-	e.pins.mu.Unlock()
-}
-
 // unpin drops a reader's pins of h, and unlinks each dead segment that no reader pins
 // after it, as unlinkLate does.
 func (e *engine) unpin(h held) {
