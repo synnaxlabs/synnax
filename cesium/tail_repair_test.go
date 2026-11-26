@@ -145,8 +145,8 @@ var _ = Describe("Repair of damaged segment tails on the pointer log", func() {
 	})
 
 	It(
-		"Should drop only the damaged samples of each of two pointers out of time order, "+
-			"and all of a pointer that starts in the damage",
+		"Should drop only the damaged samples of each of two pointers out of time "+
+			"order, and all of a pointer that starts in the damage",
 		func(ctx SpecContext) {
 			w := open(ctx, 100*telem.SecondTS)
 			commit(ctx, w, 100*telem.SecondTS, 0, 1000)
