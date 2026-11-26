@@ -54,9 +54,11 @@ type engine struct {
 	log    *log.Log
 	ckpt   *checkpoint.Checkpointer
 	budget *segment.Budget
-	// readers pools the segment readers of iterators, which share the blocks of blocks.
-	readers sync.Pool
-	blocks  *segment.Cache
+	// readers pools the segment readers of checked iterators, which share the blocks of
+	// blocks. readsChecked is true when data reads check their blocks.
+	readers      sync.Pool
+	blocks       *segment.Cache
+	readsChecked bool
 	// handles holds the read handle of each segment file that a read opened, by key and
 	// segment ID, until the file is removed or the engine closes.
 	handles struct {
@@ -127,6 +129,7 @@ func openEngine(o *options) (*engine, error) {
 	if o.readsChecked {
 		e.blocks = segment.NewCache(blockCacheSize)
 	}
+	e.readsChecked = o.readsChecked
 	e.readers.New = func() any { return segment.NewReader(e.blocks, o.readsChecked) }
 	e.cover.advanced = make(chan struct{})
 	e.handles.m = make(map[ChannelKey]map[uint64]*segment.Handle)
