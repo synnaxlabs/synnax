@@ -427,8 +427,8 @@ var _ = Describe("Reads through parts", func() {
 })
 
 var _ = Describe("Drop of parted records", func() {
-	// parted writes three segments of samples of a data channel, moves them all to
-	// parts, and reopens the database, which then holds none of them in memory.
+	// parted writes three writers' samples of a data channel into one segment, moves
+	// it to a part, and reopens the database, which then holds none of them in memory.
 	parted := func(
 		ctx SpecContext,
 		fs xfs.FS,
@@ -487,10 +487,10 @@ var _ = Describe("Drop of parted records", func() {
 	) {
 		fs := xfs.NewMem()
 		db, idx, data := parted(ctx, fs)
-		Expect(segments(fs, data)).To(Equal(3))
+		Expect(segments(fs, data)).To(Equal(1))
 		DeferCleanup(StartRun(db.Run))
 		passOrphans(ctx, db, idx)
-		Expect(segments(fs, data)).To(Equal(3))
+		Expect(segments(fs, data)).To(Equal(1))
 	})
 
 	It(
@@ -531,7 +531,7 @@ var _ = Describe("Drop of parted records", func() {
 			Expect(
 				db.Drop(context.Background(), []cesium.ChannelKey{data}),
 			).To(Succeed())
-			Expect(segments(gate, data)).To(Equal(3))
+			Expect(segments(gate, data)).To(Equal(1))
 			close(gate.release)
 			Eventually(sought).WithTimeout(10 * time.Second).Should(Receive())
 			return idx, data, it
