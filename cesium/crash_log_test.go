@@ -73,8 +73,6 @@ var _ = DescribeTable("Crash harness, pointer log",
 	func(ctx SpecContext, ack crash.Ack, profile crash.Profile, ordered bool) {
 		runLog(ctx, ack, profile, ordered)
 	},
-	// Mixed joins the faults of Partial, SyncErrors, FullDisk, and OneTimeReadFaults,
-	// so those profiles need no entry of their own.
 	Entry("Durable, Strict", crash.Durable, crash.Strict, false),
 	Entry("Durable, Partial", crash.Durable, crash.Partial, false),
 	Entry("Durable, OldCorruption", crash.Durable, crash.OldCorruption, false),
