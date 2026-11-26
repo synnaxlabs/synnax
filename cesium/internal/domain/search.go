@@ -25,24 +25,44 @@ func SearchStamps(
 	size telem.Size,
 	stamp telem.TimeStamp,
 ) (Approximation[int64], error) {
+	buf := make([]byte, telem.Bit64)
+	return SearchStampsAt(
+		telem.Bit64.SampleCount(size),
+		func(i int64) (telem.TimeStamp, error) {
+			n, err := r.ReadAt(buf, int64(telem.Bit64.Size(i)))
+			if err != nil {
+				return 0, err
+			}
+			if n != len(buf) {
+				return 0, errors.Newf(
+					"read of a stamp at position %d returned %d bytes", i, n,
+				)
+			}
+			return telem.TimeStamp(binary.LittleEndian.Uint64(buf)), nil
+		},
+		stamp,
+	)
+}
+
+// SearchStampsAt returns the position of stamp among n rising stamps, where at returns
+// the stamp at position i, as SearchStamps does.
+func SearchStampsAt(
+	n int64,
+	at func(i int64) (telem.TimeStamp, error),
+	stamp telem.TimeStamp,
+) (Approximation[int64], error) {
 	var (
 		start int64
-		end   = telem.Bit64.SampleCount(size) - 1
-		buf   = make([]byte, telem.Bit64)
+		end   = n - 1
 		found bool
 	)
 	for start <= end {
 		mid := (start + end) / 2
-		n, err := r.ReadAt(buf, int64(telem.Bit64.Size(mid)))
+		midTs, err := at(mid)
 		if err != nil {
 			return Exactly[int64](0), err
 		}
-		if n != len(buf) {
-			return Exactly[int64](0), errors.Newf(
-				"read of a stamp at position %d returned %d bytes", mid, n,
-			)
-		}
-		if midTs := telem.TimeStamp(binary.LittleEndian.Uint64(buf)); midTs < stamp {
+		if midTs < stamp {
 			start = mid + 1
 		} else {
 			found = found || midTs == stamp

@@ -12,6 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"io"
 	"slices"
 
@@ -488,7 +489,22 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 // its table.
 func (r *logReader) Search(stamp telem.TimeStamp) (domain.Approximation[int64], error) {
 	if r.seg.Version != segment.ProgressionVersion {
-		return domain.SearchStamps(r, telem.Size(r.size), stamp)
+		if r.e.blocks != nil {
+			return domain.SearchStamps(r, telem.Size(r.size), stamp)
+		}
+		// With read checks off, each stamp comes straight from its place in the file.
+		var buf [stampSize]byte
+		return domain.SearchStampsAt(
+			r.size/stampSize,
+			func(i int64) (telem.TimeStamp, error) {
+				off := r.seg.FileOffset(r.offset + i*stampSize)
+				if _, err := r.file.ReadAt(buf[:], off); err != nil {
+					return 0, err
+				}
+				return telem.TimeStamp(binary.LittleEndian.Uint64(buf[:])), nil
+			},
+			stamp,
+		)
 	}
 	lower, upper, err := r.rd.Search(
 		r.h,
