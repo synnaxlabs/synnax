@@ -299,7 +299,7 @@ func (e *engine) stampAt(
 					int64(a.SampleIndex()-q.Alignment.SampleIndex())*8
 				b := make([]byte, 8)
 				h := e.budget.Open(e.fs, segmentName(clock, seg.ID))
-				err := e.segmentConfig(seg).ReadAt(h, b, off)
+				err := e.segmentConfig(seg).ReadStored(h, b, off)
 				if err = errors.Join(err, h.Close()); err != nil {
 					return 0, err
 				}
