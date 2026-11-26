@@ -321,7 +321,7 @@ func (c *logCursor) load() {
 // add adds the pointers of seg to the ranges of c.
 func (c *logCursor) add(seg *state.Segment) {
 	for _, ptr := range seg.Pointers {
-		c.ranges = append(c.ranges, logRange{seg: *seg, ptr: ptr, start: ptr.First})
+		c.ranges = append(c.ranges, logRange{seg: seg, ptr: ptr, start: ptr.First})
 	}
 }
 
