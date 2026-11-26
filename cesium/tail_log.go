@@ -384,7 +384,7 @@ func (e *engine) cutAtAlignment(
 			uint64(a),
 		)
 	}
-	k := uint32(a.SampleIndex() - p.Alignment.SampleIndex())
+	k := a.SampleIndex() - p.Alignment.SampleIndex()
 	h := e.budget.Open(e.fs, segmentName(key, edge.Segment.ID))
 	_, offset, err := e.segmentConfig(edge.Segment).Cut(
 		h,
