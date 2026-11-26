@@ -103,21 +103,25 @@ var _ = Describe("Check: a rewrite whose Replace frame fault 5d cuts", func() {
 			h := newFrameHold()
 			var old atomic.Uint64
 			fake := timetestutil.NewClock(time.Unix(0, 0))
-			db := MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(replaceArmFS{
-					FS:  frameHoldFS{FS: disk, h: h},
-					h:   h,
-					old: &old,
-					// The identity of a DB is the first draw of its random source.
-					id: rand.NewPCG(1, 2).Uint64(),
-				}),
-				cesium.WithPointerLog(),
-				cesium.WithRandom(rand.NewPCG(1, 2)),
-				cesium.WithClock(fake),
-				cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
-			))
+			open := func() *cesium.DB {
+				GinkgoHelper()
+				return MustSucceed(cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(replaceArmFS{
+						FS:  frameHoldFS{FS: disk, h: h},
+						h:   h,
+						old: &old,
+						// The identity of a DB is the first draw of its random source.
+						id: rand.NewPCG(1, 2).Uint64(),
+					}),
+					cesium.WithPointerLog(),
+					cesium.WithRandom(rand.NewPCG(1, 2)),
+					cesium.WithClock(fake),
+					cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
+				))
+			}
+			db := open()
 			stop := StartRun(db.Run)
 			DeferCleanup(func() {
 				h.let()
@@ -165,12 +169,22 @@ var _ = Describe("Check: a rewrite whose Replace frame fault 5d cuts", func() {
 			for i := range values {
 				values[i] = int64(i)
 			}
-			// The second write seals the segments of the first. The delete leaves the
-			// segment of the data key above the dead share, and the clock holds more
-			// than one block of live stamps, so the compactor rewrites the first and
-			// encodes the second.
 			write(0, values)
+			// A later session appends to an open segment, so a reopen after a crash
+			// seals the segments of the first write, and the second starts others.
+			crashed := MustSucceed(fault.New(fault.Config{}))
+			Expect(xfs.CopyDir(disk, crashed, "")).To(Succeed())
+			stop()
+			Expect(db.Close()).To(Succeed())
+			disk = crashed
+			db = open()
+			stop = StartRun(db.Run)
+			// The hold ends before the stop of the new run.
+			DeferCleanup(h.let)
 			write(1<<22, []int64{-1})
+			// The delete leaves the segment of the data key above the dead share, and
+			// the clock holds more than one block of live stamps, so the compactor
+			// rewrites the first and encodes the second.
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{breakData},
