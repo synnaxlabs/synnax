@@ -68,7 +68,7 @@ var _ = Describe("Cache", func() {
 	// probe reads the 8 bytes at off from f with a new reader of cache, and resets it.
 	probe := func(cache *segment.Cache, f io.ReaderAt, off int64) error {
 		GinkgoHelper()
-		rd := segment.NewReader(cache)
+		rd := segment.NewReader(cache, true)
 		defer rd.Reset()
 		p := make([]byte, 8)
 		if err := rd.Read(f, com, p, off); err != nil {
@@ -83,7 +83,7 @@ var _ = Describe("Cache", func() {
 	It("Should give a full block that one reader checked to another with no read",
 		func() {
 			cache := segment.NewCache(4 * entry)
-			holder := segment.NewReader(cache)
+			holder := segment.NewReader(cache, true)
 			p := make([]byte, 8)
 			Expect(holder.Read(r, com, p, 100)).To(Succeed())
 			Expect(probe(cache, r, 5000)).To(Succeed())
@@ -112,7 +112,7 @@ var _ = Describe("Cache", func() {
 		"after it was cached at its next read from the file", func() {
 		cache := segment.NewCache(entry)
 		// The read of block 4 and the tail takes block 4 whole.
-		scan := segment.NewReader(cache)
+		scan := segment.NewReader(cache, true)
 		whole := make([]byte, segment.BlockSize+10)
 		Expect(scan.Read(r, com, whole, 4*segment.BlockSize)).To(Succeed())
 		Expect(probe(cache, r, block(4))).To(Succeed())
@@ -142,7 +142,7 @@ var _ = Describe("Cache", func() {
 	It("Should keep a block that a reader holds past the budget, and drop it once "+
 		"released", func() {
 		cache := segment.NewCache(entry)
-		holder := segment.NewReader(cache)
+		holder := segment.NewReader(cache, true)
 		Expect(holder.Read(h, com, make([]byte, 8), block(0))).To(Succeed())
 		Expect(probe(cache, h, block(1))).To(Succeed())
 		Expect(probe(cache, r, block(0))).To(Succeed())
@@ -157,7 +157,7 @@ var _ = Describe("Cache", func() {
 	It("Should release the cached block of a reader that moves to the last block",
 		func() {
 			cache := segment.NewCache(entry)
-			rd := segment.NewReader(cache)
+			rd := segment.NewReader(cache, true)
 			p := make([]byte, 8)
 			Expect(rd.Read(h, com, p, block(0))).To(Succeed())
 			Expect(rd.Read(h, com, p, 5*segment.BlockSize)).To(Succeed())
@@ -169,13 +169,13 @@ var _ = Describe("Cache", func() {
 	It("Should count the holds of readers right after a read that fails its check",
 		func() {
 			cache := segment.NewCache(entry)
-			rd := segment.NewReader(cache)
+			rd := segment.NewReader(cache, true)
 			p := make([]byte, 8)
 			Expect(rd.Read(h, com, p, block(0))).To(Succeed())
 			bad := &flipReader{ReaderAt: h, at: com.FileOffset(block(1)), left: -1}
 			Expect(rd.Read(bad, com, p, block(1))).To(MatchError(place.ErrCorrupt))
 			rd.Reset()
-			holder := segment.NewReader(cache)
+			holder := segment.NewReader(cache, true)
 			Expect(holder.Read(h, com, p, block(0))).To(Succeed())
 			Expect(probe(cache, h, block(2))).To(Succeed())
 			Expect(probe(cache, r, block(0))).To(Succeed())
@@ -185,7 +185,7 @@ var _ = Describe("Cache", func() {
 	It("Should hold the block that another reader added while it read the same block",
 		func() {
 			cache := segment.NewCache(entry)
-			rd := segment.NewReader(cache)
+			rd := segment.NewReader(cache, true)
 			nested := &nestedReader{ReaderAt: h, during: func() {
 				Expect(probe(cache, h, block(0))).To(Succeed())
 			}}
@@ -199,7 +199,7 @@ var _ = Describe("Cache", func() {
 	It("Should read past the cache for a read that goes on from the last read",
 		func() {
 			cache := segment.NewCache(4 * entry)
-			rd := segment.NewReader(cache)
+			rd := segment.NewReader(cache, true)
 			p := make([]byte, 8)
 			Expect(rd.Read(h, com, p, segment.BlockSize-8)).To(Succeed())
 			Expect(rd.Read(h, com, p, segment.BlockSize)).To(Succeed())
@@ -212,7 +212,7 @@ var _ = Describe("Cache", func() {
 	It("Should read past the cache for a read over two blocks", func() {
 		cache := segment.NewCache(4 * entry)
 		p := make([]byte, 16)
-		Expect(segment.NewReader(cache).Read(h, com, p, segment.BlockSize-8)).
+		Expect(segment.NewReader(cache, true).Read(h, com, p, segment.BlockSize-8)).
 			To(Succeed())
 		Expect(p).To(Equal(stream[segment.BlockSize-8 : segment.BlockSize+8]))
 		Expect(probe(cache, r, block(0))).To(Succeed())
@@ -222,7 +222,7 @@ var _ = Describe("Cache", func() {
 
 	It("Should take the first read after a reset as a probe", func() {
 		cache := segment.NewCache(4 * entry)
-		rd := segment.NewReader(cache)
+		rd := segment.NewReader(cache, true)
 		p := make([]byte, 8)
 		Expect(rd.Read(h, com, p, segment.BlockSize-8)).To(Succeed())
 		rd.Reset()
@@ -240,7 +240,7 @@ var _ = Describe("Cache", func() {
 		oh, ocom := write(other, otherStream)
 		or := &countingReader{ReaderAt: oh}
 		p := make([]byte, 8)
-		Expect(segment.NewReader(cache).Read(or, ocom, p, 100)).To(Succeed())
+		Expect(segment.NewReader(cache, true).Read(or, ocom, p, 100)).To(Succeed())
 		Expect(p).To(Equal(otherStream[100:108]))
 		Expect(or.reads.Load()).To(Equal(int64(1)))
 	})
@@ -248,7 +248,7 @@ var _ = Describe("Cache", func() {
 	It("Should read with no allocation once warm, when the reads pass the budget",
 		func() {
 			cache := segment.NewCache(2 * entry)
-			rd := segment.NewReader(cache)
+			rd := segment.NewReader(cache, true)
 			p := make([]byte, 8)
 			var err error
 			cycle := func() {
@@ -270,7 +270,7 @@ var _ = Describe("Cache", func() {
 		)
 		for g := range int64(8) {
 			wg.Go(func() {
-				rd := segment.NewReader(cache)
+				rd := segment.NewReader(cache, true)
 				defer rd.Reset()
 				p := make([]byte, 8)
 				for i := range int64(200) {
@@ -288,4 +288,40 @@ var _ = Describe("Cache", func() {
 		wg.Wait()
 		Expect(failed.Load()).To(BeZero())
 	})
+
+	It("Should serve 8 readers at once with the right bytes, within its budget",
+		func() {
+			const blocks = 64
+			big := pattern(blocks*segment.BlockSize + 10)
+			bh, bcom := write(cfg, big)
+			cache := segment.NewCache(16 * entry)
+			at := func(b int) int64 { return int64(b)*segment.BlockSize + 8 }
+			var wg sync.WaitGroup
+			for g := range 8 {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					rd := segment.NewReader(cache, true)
+					defer rd.Reset()
+					p := make([]byte, 8)
+					for i := range 500 {
+						off := at((g*31 + i*7) % blocks)
+						Expect(rd.Read(bh, bcom, p, off)).To(Succeed())
+						Expect(p).To(Equal(big[off : off+8]))
+					}
+				})
+			}
+			wg.Wait()
+			// The cache holds at most 16 of the 64 blocks, so a pass over them all
+			// reads
+			// at least 48 from the file.
+			r := &countingReader{ReaderAt: bh}
+			rd := segment.NewReader(cache, true)
+			p := make([]byte, 8)
+			for b := range blocks {
+				Expect(rd.Read(r, bcom, p, at(b))).To(Succeed())
+				Expect(p).To(Equal(big[at(b) : at(b)+8]))
+			}
+			rd.Reset()
+			Expect(r.reads.Load()).To(BeNumerically(">=", blocks-16))
+		})
 })

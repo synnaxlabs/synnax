@@ -52,6 +52,8 @@ type options struct {
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for 8 MiB.
 	partSize int
+	// readsChecked makes each data read of the pointer log check its blocks.
+	readsChecked bool
 }
 
 func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dirname} }
@@ -146,6 +148,11 @@ func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
 // WithPartSize sets the size of the sealed segment records in a head at which a switch
 // of the pointer log layout moves them to a part. Zero means 8 MiB.
 func WithPartSize(size int) Option { return func(o *options) { o.partSize = size } }
+
+// WithReadsChecked makes each data read of the pointer log check every block that it
+// reads against the checksum that the write stored, and refuse a block that fails two
+// reads. Without it, a data read reads only the bytes it needs and checks nothing.
+func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
 
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
 // struct for more details.

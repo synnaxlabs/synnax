@@ -94,7 +94,7 @@ func encode(
 func footer(r io.ReaderAt, s segment.Committed) (entries, samples, raw uint32) {
 	GinkgoHelper()
 	b := make([]byte, 20)
-	Expect(segment.NewReader(nil).Read(r, s, b, s.Length-20)).To(Succeed())
+	Expect(segment.NewReader(nil, true).Read(r, s, b, s.Length-20)).To(Succeed())
 	return binary.LittleEndian.Uint32(b[8:]), binary.LittleEndian.Uint32(b[12:]),
 		binary.LittleEndian.Uint32(b[16:])
 }
@@ -140,7 +140,7 @@ var _ = Describe("Progressions", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			var rd *segment.Reader
-			BeforeEach(func() { rd = segment.NewReader(segment.NewCache(1 << 20)) })
+			BeforeEach(func() { rd = segment.NewReader(segment.NewCache(1<<20), true) })
 
 			// mustEncode encodes stamps that fit.
 			mustEncode := func(stamps []int64) (*segment.Handle, segment.Committed) {
@@ -203,7 +203,7 @@ var _ = Describe("Progressions", func() {
 					stamps := driver(9_000, 5, 1_000)
 					h, s := mustEncode(stamps)
 					r := &countingReader{ReaderAt: h}
-					cold := segment.NewReader(nil)
+					cold := segment.NewReader(nil, true)
 					lower, upper := MustSucceed2(
 						cold.Search(r, s, stamps[20_000], 0, 45_000),
 					)
@@ -400,7 +400,7 @@ var _ = Describe("Pad", func() {
 		length, tail := w.Commit()
 		got := make([]byte, segment.BlockSize)
 		s := segment.Committed{Config: cfg, Length: int64(length), TailCRC: tail}
-		Expect(segment.NewReader(nil).Read(h, s, got, 0)).To(Succeed())
+		Expect(segment.NewReader(nil, true).Read(h, s, got, 0)).To(Succeed())
 		Expect(got[:100]).To(Equal(pattern(100)))
 		Expect(got[100:]).To(Equal(make([]byte, segment.BlockSize-100)))
 	})
