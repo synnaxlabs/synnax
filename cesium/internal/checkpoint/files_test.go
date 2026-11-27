@@ -180,8 +180,8 @@ var _ = Describe("Files", func() {
 			})
 
 			Describe("Prepare", func() {
-				// prepare makes the file of log 4 through a checkpointer of logs of
-				// size bytes, and returns the error that its Prepared hook reports.
+				// prepare makes the file of log 4 through an owner of logs of size
+				// bytes, and returns the error that its Prepared hook reports.
 				prepare := func(size int64) error {
 					GinkgoHelper()
 					p := &prepared{}

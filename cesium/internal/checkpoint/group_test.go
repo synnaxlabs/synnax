@@ -37,7 +37,7 @@ var _ = Describe("Group commit", func() {
 				To(Succeed())
 			var (
 				l     *log.Log
-				cp    *checkpoint.Checkpointer
+				cp    *checkpoint.Owner
 				ready = make(chan uint64, 8)
 			)
 			st := MustSucceed(state.Open(state.Config{

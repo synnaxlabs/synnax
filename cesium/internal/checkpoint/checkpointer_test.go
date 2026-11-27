@@ -42,7 +42,7 @@ func goExec(f func()) {
 	}()
 }
 
-// prepared records what a checkpointer reports to its Prepared hook.
+// prepared records what an owner reports to its Prepared hook.
 type prepared struct {
 	mu   sync.Mutex
 	next []uint64
@@ -63,7 +63,7 @@ func (p *prepared) count() int {
 }
 
 // start runs c until the spec ends.
-func start(c *checkpoint.Checkpointer) {
+func start(c *checkpoint.Owner) {
 	GinkgoHelper()
 	ctx, cancel := context.WithCancel(context.Background())
 	ran := make(chan error, 1)
@@ -75,7 +75,7 @@ func start(c *checkpoint.Checkpointer) {
 	})
 }
 
-var _ = Describe("Checkpointer", func() {
+var _ = Describe("Owner", func() {
 	DescribeTable(
 		"Should refuse a config with a field that is not set",
 		func(change func(*checkpoint.Config), field string) {
@@ -112,8 +112,8 @@ var _ = Describe("Checkpointer", func() {
 	})
 
 	Describe("Close", func() {
-		// closeAfter queues a head of each of gs on a running checkpointer, then
-		// returns the error of Close. A leftover file fails the head of generation 2.
+		// closeAfter queues a head of each of gs on a running owner, then returns the
+		// error of Close. A leftover file fails the head of generation 2.
 		closeAfter := func(gs ...uint64) error {
 			GinkgoHelper()
 			fs := xfs.NewMem()
@@ -152,7 +152,7 @@ var _ = Describe("Checkpointer", func() {
 			var (
 				fs xfs.FS
 				p  *prepared
-				c  *checkpoint.Checkpointer
+				c  *checkpoint.Owner
 			)
 			BeforeEach(func() {
 				fs, p = makeFS(), &prepared{}
@@ -291,7 +291,7 @@ var _ = Describe("Checkpointer", func() {
 				}))).To(Succeed())
 				var (
 					l     *log.Log
-					cp    *checkpoint.Checkpointer
+					cp    *checkpoint.Owner
 					ready = make(chan uint64, 4)
 				)
 				st := MustSucceed(state.Open(state.Config{

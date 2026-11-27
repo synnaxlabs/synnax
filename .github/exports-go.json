@@ -7,12 +7,6 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
-      "name": "Checkpointer",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
       "name": "Clean",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
@@ -55,6 +49,12 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "Owner",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
       "name": "Read",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
@@ -73,21 +73,21 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
-      "receiver": "Checkpointer",
+      "receiver": "Owner",
       "name": "Head",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
-      "receiver": "Checkpointer",
+      "receiver": "Owner",
       "name": "Prepare",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
-      "receiver": "Checkpointer",
+      "receiver": "Owner",
       "name": "Run",
       "caller": "sy-6398-17c-pointer-log-engine"
     },

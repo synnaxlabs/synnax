@@ -26,7 +26,7 @@ var errDiskFull = errors.New("disk full")
 // maxLogs is the most logs that the root keeps while heads fail.
 const maxLogs = 16
 
-// Config is the configuration of a checkpointer.
+// Config is the configuration of an owner.
 type Config struct {
 	// FS is the root of the database.
 	FS xfs.FS
@@ -36,7 +36,7 @@ type Config struct {
 	LogSize int64
 	// Prepared reports that the file of a log is ready, or why it is not.
 	Prepared func(next uint64, err error)
-	// Executor runs each step of the checkpointer. It must run every function it gets.
+	// Executor runs each step of the owner. It must run every function it gets.
 	Executor func(f func())
 }
 
@@ -51,11 +51,11 @@ func (c Config) validate() error {
 	return v.Error()
 }
 
-// Checkpointer is the owner of heads and log files. It makes the file of the next log
-// when the log asks, and writes the head of a log when the state hands it the snapshot
-// of the switch, then removes what the switch no longer needs. Each step runs on its
-// executor, and its calls return at once. A Checkpointer is safe for concurrent use.
-type Checkpointer struct {
+// Owner owns the heads and log files. It makes the file of the next log when the log
+// asks, and writes the head of a log when the state hands it the snapshot of the
+// switch, then removes what the switch no longer needs. Each step runs on its executor,
+// and its calls return at once. An Owner is safe for concurrent use.
+type Owner struct {
 	cfg  Config
 	wake chan struct{}
 	exit chan struct{}
@@ -69,12 +69,12 @@ type Checkpointer struct {
 	stepped chan bool
 }
 
-// New returns a checkpointer of cfg.
-func New(cfg Config) (*Checkpointer, error) {
+// New returns an owner of cfg.
+func New(cfg Config) (*Owner, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	return &Checkpointer{
+	return &Owner{
 		cfg:     cfg,
 		wake:    make(chan struct{}, 1),
 		exit:    make(chan struct{}),
@@ -82,9 +82,9 @@ func New(cfg Config) (*Checkpointer, error) {
 	}, nil
 }
 
-func (c *Checkpointer) signal() {
+func (o *Owner) signal() {
 	select {
-	case c.wake <- struct{}{}:
+	case o.wake <- struct{}{}:
 	default:
 	}
 }
@@ -92,11 +92,11 @@ func (c *Checkpointer) signal() {
 // Prepare queues the file of the log of generation next and the removal of a leftover
 // head of that generation. It reports the result to the Prepared hook: an error when
 // the root holds maxLogs logs below next.
-func (c *Checkpointer) Prepare(next uint64) {
-	c.mu.Lock()
-	c.mu.prepare = append(c.mu.prepare, next)
-	c.mu.Unlock()
-	c.signal()
+func (o *Owner) Prepare(next uint64) {
+	o.mu.Lock()
+	o.mu.prepare = append(o.mu.prepare, next)
+	o.mu.Unlock()
+	o.signal()
 }
 
 type head struct {
@@ -107,75 +107,75 @@ type head struct {
 // Head queues the head of the log of generation and then the removal of the heads and
 // logs that the switch no longer needs. The head holds s, the durable state at the
 // switch. A failed head leaves the older head and its logs in place.
-func (c *Checkpointer) Head(generation uint64, s *state.Snapshot) {
-	c.mu.Lock()
-	c.mu.heads = append(c.mu.heads, head{generation: generation, snapshot: s})
-	c.mu.Unlock()
-	c.signal()
+func (o *Owner) Head(generation uint64, s *state.Snapshot) {
+	o.mu.Lock()
+	o.mu.heads = append(o.mu.heads, head{generation: generation, snapshot: s})
+	o.mu.Unlock()
+	o.signal()
 }
 
 // err returns the error of the last head, or nil once a later head succeeds.
-func (c *Checkpointer) err() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.mu.err
+func (o *Owner) err() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.mu.err
 }
 
-// Run runs one step of the checkpointer each time work is queued, until Close or until
-// ctx is done. It returns the error of ctx, or nil at Close.
-func (c *Checkpointer) Run(ctx context.Context) error {
-	defer close(c.exit)
+// Run runs one step of the owner each time work is queued, until Close or until ctx is
+// done. It returns the error of ctx, or nil at Close.
+func (o *Owner) Run(ctx context.Context) error {
+	defer close(o.exit)
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-c.wake:
+		case <-o.wake:
 		}
-		c.cfg.Executor(c.run)
-		if <-c.stepped {
+		o.cfg.Executor(o.run)
+		if <-o.stepped {
 			return nil
 		}
 	}
 }
 
 // run is one step: it prepares each queued log, then writes each queued head.
-func (c *Checkpointer) run() {
-	c.mu.Lock()
-	prepare, heads, closed := c.mu.prepare, c.mu.heads, c.mu.closed
-	c.mu.prepare, c.mu.heads = nil, nil
-	c.mu.Unlock()
+func (o *Owner) run() {
+	o.mu.Lock()
+	prepare, heads, closed := o.mu.prepare, o.mu.heads, o.mu.closed
+	o.mu.prepare, o.mu.heads = nil, nil
+	o.mu.Unlock()
 	for _, next := range prepare {
-		c.cfg.Prepared(next, c.prepare(next))
+		o.cfg.Prepared(next, o.prepare(next))
 	}
 	for _, h := range heads {
-		err := c.write(h)
-		c.mu.Lock()
-		c.mu.err = err
-		c.mu.Unlock()
+		err := o.write(h)
+		o.mu.Lock()
+		o.mu.err = err
+		o.mu.Unlock()
 	}
-	c.stepped <- closed
+	o.stepped <- closed
 }
 
 // write writes the head h, then cleans the root.
-func (c *Checkpointer) write(h head) error {
-	err := Write(c.cfg.FS, h.generation, Encode(c.cfg.DB, h.generation, h.snapshot))
+func (o *Owner) write(h head) error {
+	err := Write(o.cfg.FS, h.generation, Encode(o.cfg.DB, h.generation, h.snapshot))
 	if err != nil {
 		return err
 	}
-	return Clean(c.cfg.FS, h.generation)
+	return Clean(o.cfg.FS, h.generation)
 }
 
 // prepare makes the file of the log of generation next, unless the root holds maxLogs
 // logs below next. Only a head removes logs.
-func (c *Checkpointer) prepare(next uint64) error {
-	n, err := countLogs(c.cfg.FS, next)
+func (o *Owner) prepare(next uint64) error {
+	n, err := countLogs(o.cfg.FS, next)
 	if err != nil {
 		return err
 	}
 	if n >= maxLogs {
 		return errors.Wrapf(errDiskFull, "%d logs since the oldest head", n)
 	}
-	return prepareLog(c.cfg.FS, next, c.cfg.LogSize)
+	return prepareLog(o.cfg.FS, next, o.cfg.LogSize)
 }
 
 // countLogs returns the number of logs in fs below generation below.
@@ -193,13 +193,13 @@ func countLogs(fs xfs.FS, below uint64) (int, error) {
 	return n, nil
 }
 
-// Close stops the checkpointer after its queued work, waits for Run to return, and
-// returns the error of the last head, or nil once a later head succeeds.
-func (c *Checkpointer) Close() error {
-	c.mu.Lock()
-	c.mu.closed = true
-	c.mu.Unlock()
-	c.signal()
-	<-c.exit
-	return c.err()
+// Close stops the owner after its queued work, waits for Run to return, and returns the
+// error of the last head, or nil once a later head succeeds.
+func (o *Owner) Close() error {
+	o.mu.Lock()
+	o.mu.closed = true
+	o.mu.Unlock()
+	o.signal()
+	<-o.exit
+	return o.err()
 }
