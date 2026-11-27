@@ -233,6 +233,7 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 				ctx context.Context,
 				a arc.AutomationArc,
 				root *symbol.Symbol,
+				opts ...arclang.Option,
 			) (arclang.Program, error) {
 				var (
 					prog arclang.Program
@@ -240,9 +241,14 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 				)
 				switch src := a.Source.Variant.(type) {
 				case arc.TextSource:
-					prog, err = arclang.CompileText(ctx, src.Text.Materialize(), root)
+					prog, err = arclang.CompileText(
+						ctx,
+						src.Text.Materialize(),
+						root,
+						opts...,
+					)
 				case arc.GraphSource:
-					prog, err = arclang.CompileGraph(ctx, src.Graph, root)
+					prog, err = arclang.CompileGraph(ctx, src.Graph, root, opts...)
 				}
 				if ctx.Value(deployMarker{}) == nil {
 					return prog, err
