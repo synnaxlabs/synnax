@@ -197,6 +197,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	for _, flag := range []string{
 		FlagSlowConsumerTimeout,
 		FlagSessionIdleTimeout,
+		FlagAPIKeyMaxLifetime,
 		FlagTaskOpTimeout,
 		FlagTaskPollInterval,
 		FlagTaskShutdownTimeout,
@@ -236,6 +237,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		slowConsumerTimeout: durations[FlagSlowConsumerTimeout],
 		streamPartSize:      viper.GetInt(FlagStreamPartSize),
 		sessionIdleTimeout:  durations[FlagSessionIdleTimeout],
+		apiKeyMaxLifetime:   durations[FlagAPIKeyMaxLifetime],
 		rootCredentials: auth.Credentials{
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),
