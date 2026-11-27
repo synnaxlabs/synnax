@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -211,6 +210,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 				cctx context.Context,
 				a arc.AutomationArc,
 				root *symbol.Symbol,
+				opts ...arclang.Option,
 			) (arclang.Program, error) {
 				var (
 					prog arclang.Program
@@ -218,9 +218,14 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 				)
 				switch src := a.Source.Variant.(type) {
 				case arc.TextSource:
-					prog, err = arclang.CompileText(cctx, src.Text.Materialize(), root)
+					prog, err = arclang.CompileText(
+						cctx,
+						src.Text.Materialize(),
+						root,
+						opts...,
+					)
 				case arc.GraphSource:
-					prog, err = arclang.CompileGraph(cctx, src.Graph, root)
+					prog, err = arclang.CompileGraph(cctx, src.Graph, root, opts...)
 				}
 				if cctx.Value(loopMarker{}) == nil || a.Key != key {
 					return prog, err
@@ -260,7 +265,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			testRack.Key,
 		)
 		elapsed := time.Since(start)
-		Expect(err).To(MatchError(resolver.ErrLookupsChanged))
+		Expect(err).To(MatchError(channel.ErrLookupsChanged))
 		Expect(compiles.Load()).To(BeEquivalentTo(15))
 		Expect(elapsed).To(BeNumerically("<", 5*time.Second))
 		after, _ := deployed(ctx, key)
