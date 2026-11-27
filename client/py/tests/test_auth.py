@@ -257,6 +257,10 @@ class TestMethods:
         """Should list the login methods the Core accepts."""
         assert sorted(fresh_client.auth.retrieve_methods()) == ["api_key", "password"]
 
+    def test_retrieve_api_key_max_lifetime(self, fresh_client: sy.Synnax) -> None:
+        """Should return None when the Core sets no API key lifetime limit."""
+        assert fresh_client.auth.retrieve_api_key_max_lifetime() is None
+
     def test_retrieve_methods_logged_out(self, fresh_client: sy.Synnax) -> None:
         """Should list the methods after logout without logging in again."""
         fresh_client.auth.log_out()
