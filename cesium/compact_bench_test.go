@@ -131,9 +131,10 @@ func benchmarkCompact(b *testing.B, size int) {
 // the run fails when the rewrites end before the commits. It reports the 99th
 // percentile of the time of a commit.
 func BenchmarkCompactCommit(b *testing.B) {
-	rewrite := func(b *testing.B, db *cesium.DB, dir string) func() bool {
+	rewrite := func(b *testing.B, dir string) (*cesium.DB, func() bool) {
 		b.Helper()
-		return startRewrite(b, db, dir, 7)
+		db := runCompactDB(b, dir)
+		return db, startRewrite(b, db, dir, 7)
 	}
 	for _, on := range []bool{false, true} {
 		b.Run(fmt.Sprintf("rewrite=%t", on), func(b *testing.B) {
@@ -146,21 +147,23 @@ func BenchmarkCompactCommit(b *testing.B) {
 	}
 }
 
-// benchmarkCompactCommit is BenchmarkCompactCommit with the background work that
-// background starts, or none when it is nil. The run fails when that work ends before
-// the commits.
+// benchmarkCompactCommit is BenchmarkCompactCommit on the database that background
+// opens in a new directory with its work started, or on a new database with no work
+// when background is nil. The run fails when that work ends before the commits.
 func benchmarkCompactCommit(
 	b *testing.B,
-	background func(b *testing.B, db *cesium.DB, dir string) func() bool,
+	background func(b *testing.B, dir string) (*cesium.DB, func() bool),
 ) {
 	b.Helper()
 	dir := b.TempDir()
-	db := runCompactDB(b, dir)
-	keys := createIndexedChannels(b, db, 1, 32)
+	var db *cesium.DB
 	running := func() bool { return true }
 	if background != nil {
-		running = background(b, db, dir)
+		db, running = background(b, dir)
+	} else {
+		db = runCompactDB(b, dir)
 	}
+	keys := createIndexedChannels(b, db, 1, 32)
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
 		Clock:    keys[0],
