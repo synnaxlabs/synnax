@@ -797,6 +797,9 @@ std::vector<std::uint64_t> Spool::segments() const {
 
 std::pair<std::unique_ptr<Reader>, x::errors::Error>
 Spool::open_reader(const std::uint64_t key) {
+    // A remove between the open of the segment and the read of its offset would send
+    // committed frames again.
+    std::unique_lock offset_lock(this->offset_mu);
     if (!this->is_closed(key))
         return {
             nullptr,
@@ -820,7 +823,6 @@ Spool::open_reader(const std::uint64_t key) {
     reader->types = types_of(*header);
     reader->header = std::move(*header);
     reader->pos = file->pos();
-    std::unique_lock offset_lock(this->offset_mu);
     auto [offset, o_err] = journal::read_offset(this->offset_path(key), OFFSET_MAGIC);
     offset_lock.unlock();
     if (o_err) return {nullptr, o_err};

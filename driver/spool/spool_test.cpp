@@ -725,6 +725,30 @@ TEST_F(SpoolTest, LeavesNoOffsetWhenCommitRacesRemove) {
     }
 }
 
+/// @brief it should never send a committed frame again when a reader opens while its
+/// segment is removed.
+TEST_F(SpoolTest, SendsNoCommittedFrameWhenOpenRacesRemove) {
+    const auto spool = this->open_spool();
+    for (int i = 0; i < 50; i++) {
+        this->write_frames(*spool, header_of(1), 2);
+        const auto key = spool->segments()[0];
+        {
+            const auto reader = ASSERT_NIL_P(spool->open_reader(key));
+            ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+            ASSERT_NIL(reader->commit());
+        }
+        x::errors::Error remove_err;
+        std::thread remover([&] { remove_err = spool->remove(key); });
+        auto [reader, err] = spool->open_reader(key);
+        remover.join();
+        ASSERT_NIL(remove_err);
+        if (err) continue;
+        const auto [frame, r_err] = reader->read();
+        if (r_err || !frame) continue;
+        EXPECT_EQ(value_of(*frame), 1);
+    }
+}
+
 /// @brief it should keep every commit when readers of the same segment open at the same
 /// time.
 TEST_F(SpoolTest, KeepsCommitsWhileReadersOpen) {
