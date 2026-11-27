@@ -43,6 +43,15 @@ type IteratorConfig struct {
 	// Cache memoizes the iterator's index lookups. Iterators that share it resolve each
 	// lookup on a shared index once. The caller resets it before each read.
 	Cache *index.Cache
+	// Index gives the index of each clock that the ranges of the channel name. When it
+	// is nil, every range takes the index of the channel.
+	Index Indexes
+}
+
+// Indexes gives the index of each clock of a read.
+type Indexes interface {
+	// Of returns the index of clock.
+	Of(clock uint32) *index.Domain
 }
 
 func (i IteratorConfig) domainIteratorConfig() domain.IteratorConfig {
@@ -55,6 +64,7 @@ func (i IteratorConfig) Override(other IteratorConfig) IteratorConfig {
 	i.AutoChunkSize = override.Numeric(i.AutoChunkSize, other.AutoChunkSize)
 	i.Reduction.Variant = override.Nil(i.Reduction.Variant, other.Reduction.Variant)
 	i.Cache = override.Nil(i.Cache, other.Cache)
+	i.Index = override.Nil(i.Index, other.Index)
 	return i
 }
 
@@ -206,7 +216,7 @@ func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
 // EndAfter returns the end of the time range that starts at the end of the view and
 // holds the next n samples of the channel. See index.Domain.EndAfter.
 func (i *Iterator) EndAfter(ctx context.Context, n int64) (telem.TimeStamp, error) {
-	return i.idx.EndAfter(ctx, i.view.End, n)
+	return i.index().EndAfter(ctx, i.view.End, n)
 }
 
 func (i *Iterator) Value() channel.Frame { return i.frame }
@@ -602,11 +612,31 @@ func (i *Iterator) position(
 ) (int64, error) {
 	approx, err := i.Cache.Distance(
 		ctx,
-		i.idx,
+		i.index(),
 		domainStart.Range(ts),
 		index.MustBeContinuous,
 	)
 	return pickSampleOffset(approx), err
+}
+
+// clock returns the key of the clock of the current domain: the clock that its segment
+// names, or else the channel's clock.
+func (i *Iterator) clock() uint32 {
+	if c := i.internal.Clock(); c != 0 {
+		return c
+	}
+	if i.Channel.IsIndex {
+		return i.Channel.Key
+	}
+	return i.Channel.Index
+}
+
+// index returns the index of the current domain.
+func (i *Iterator) index() *index.Domain {
+	if i.Index == nil {
+		return i.idx
+	}
+	return i.Index.Of(i.clock())
 }
 
 // stampSample returns the timestamp of the sample at position offset within the domain
@@ -616,7 +646,13 @@ func (i *Iterator) stampSample(
 	start telem.TimeStamp,
 	offset int64,
 ) (telem.TimeStamp, error) {
-	approx, err := i.Cache.Stamp(ctx, i.idx, start, offset, index.AllowDiscontinuous)
+	approx, err := i.Cache.Stamp(
+		ctx,
+		i.index(),
+		start,
+		offset,
+		index.AllowDiscontinuous,
+	)
 	return approx.Upper, err
 }
 
@@ -720,7 +756,7 @@ func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err erro
 	}
 	i.segments, err = i.Cache.AppendSegments(
 		ctx,
-		i.idx,
+		i.index(),
 		i.segments[:0],
 		i.internal.TimeRange().Start,
 		start,
@@ -850,16 +886,11 @@ func (i *Iterator) readSegment(
 	if err != nil {
 		return segmentRead{}, err
 	}
-	// An index channel is the clock of its own samples.
-	clock := i.Channel.Index
-	if i.Channel.IsIndex {
-		clock = i.Channel.Key
-	}
 	series := telem.Series{
 		DataType:  i.Channel.DataType,
 		TimeRange: tr.BoundBy(seg.TimeRange),
 		Alignment: seg.Alignment,
-		Clock:     clock,
+		Clock:     i.clock(),
 	}
 	size := endOffset - offset
 	if i.groupSize > 1 {
@@ -1353,7 +1384,7 @@ func (i *Iterator) approximateStart(
 	if i.internal.TimeRange().Start.Before(i.view.Start) {
 		target.End = i.view.Start
 	}
-	return i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
+	return i.Cache.Distance(ctx, i.index(), target, index.MustBeContinuous)
 }
 
 // approximateEnd approximates the number of samples between the start of the current
@@ -1370,7 +1401,12 @@ func (i *Iterator) approximateEnd(
 	endApprox.Approximation = domain.Exactly(total)
 	if i.internal.TimeRange().End.After(i.view.End) {
 		target := i.internal.TimeRange().Start.Range(i.view.End)
-		endApprox, err = i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
+		endApprox, err = i.Cache.Distance(
+			ctx,
+			i.index(),
+			target,
+			index.MustBeContinuous,
+		)
 	}
 	return endApprox, err
 }

@@ -35,6 +35,8 @@ type Records struct {
 	First int
 	// Segments are the records, in rising order of identity.
 	Segments []state.Segment
+	// Clocks are the clocks that the records name, in rising order.
+	Clocks []uint32
 	// order holds the indexes of the records in rising order of their lowest stamp, and
 	// reach the highest stamp of the records up to each place in order.
 	order []int
@@ -59,9 +61,13 @@ func (r Records) Reaching(first, last telem.TimeStamp, buf []int) []int {
 // indexed returns r with its order and reach set.
 func (r Records) indexed() Records {
 	r.order = make([]int, 0, len(r.Segments))
+	r.Clocks = nil
 	for i, seg := range r.Segments {
 		if len(seg.Pointers) > 0 {
 			r.order = append(r.order, i)
+		}
+		if k, ok := slices.BinarySearch(r.Clocks, seg.Clock); !ok {
+			r.Clocks = slices.Insert(r.Clocks, k, seg.Clock)
 		}
 	}
 	slices.SortFunc(r.order, func(a, b int) int {

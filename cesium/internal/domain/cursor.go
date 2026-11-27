@@ -42,6 +42,9 @@ type Ranges interface {
 	Alignment() telem.Alignment
 	// Size returns the bytes of the current range.
 	Size() telem.Size
+	// Clock returns the key of the clock that the segment of the current range names,
+	// or 0 when the layout names no clock per range.
+	Clock() uint32
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes.
 	OpenReader(ctx context.Context) (RangeReader, error)
@@ -181,6 +184,14 @@ func (c *Cursor) Size() telem.Size {
 	return c.ranges.Size()
 }
 
+// Clock returns the key of the clock of the current range, or 0 on the old layout.
+func (c *Cursor) Clock() uint32 {
+	if c.ranges == nil {
+		return 0
+	}
+	return c.ranges.Clock()
+}
+
 // OpenReader returns a reader of the bytes of the current range.
 func (c *Cursor) OpenReader(ctx context.Context) (RangeReader, error) {
 	if c.ranges == nil {
@@ -202,3 +213,6 @@ func (c *Cursor) Close() error {
 func (i *Iterator) Alignment() telem.Alignment {
 	return telem.NewAlignment(uint32(i.position), 0)
 }
+
+// Clock implements Ranges. The old layout names no clock per range.
+func (*Iterator) Clock() uint32 { return 0 }

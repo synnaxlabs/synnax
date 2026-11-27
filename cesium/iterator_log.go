@@ -16,32 +16,40 @@ import (
 	"io"
 	"slices"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// logView is what the iterators of a read on one clock read: the visible Channels of
-// the clock and of each key of the read that it times, which the engine loads from one
-// step of the state and pins together, so the samples of every key and their stamps
-// come from one state. The view loads once in each step of the read in which the state
-// published: the first seek of the step loads it, and the stream iterator makes it
-// stale before the next. A data cursor keeps the ranges of its last seek, and their
-// segments, until it seeks again. So the view keeps its last load for the rest of the
-// read once a load would take away stamps that such ranges can need: a key or the clock
-// gone, as a Drop leaves them, or a stamp of the clock gone, as a delete of the clock
-// leaves it. Each lookup of the index closes its clock cursor and reader before it
-// returns, and the calls of a read never overlap, so a load never unpins what a cursor
-// still reads.
+// logView is what the iterators of a read on one home clock read: the visible
+// Channels of the keys of the read whose newest segment names that clock, and of every
+// clock that their segments name, which the engine loads from one step of the state
+// and pins together, so the samples of every key and their stamps come from one state.
+// The view loads once in each step of the read in which the state published: the first
+// seek of the step loads it, and the stream iterator makes it stale before the next. A
+// load guesses the clocks of the last load, and loads again when a segment names
+// another. A data cursor keeps the ranges of its last seek, and their segments, until
+// it seeks again. So the view keeps its last load for the rest of the read once a load
+// would take away stamps that such ranges can need: a key or a clock gone, as a Drop
+// leaves them, or a stamp of a clock gone, as a delete of the clock leaves it. Each
+// lookup of an index closes its clock cursor and reader before it returns, and the
+// calls of a read never overlap, so a load never unpins what a cursor still reads.
 type logView struct {
-	e *engine
-	// keys holds the clock and then each key of the read on it, and chs their Channels.
-	// next is the array that the next load fills.
+	e   *engine
+	ins alamos.Instrumentation
+	// keys holds the home clock, each key of the read on it, and each other clock that
+	// their segments name. chs holds their Channels, and next is the array that the
+	// next load fills.
 	keys      []ChannelKey
 	chs, next []*state.Channel
+	// clocks holds the slot in keys and the index of each clock, home clock first.
+	clocks []viewClock
 	// count is the publish count of the state at the last load.
 	count uint64
 	// parts holds the parts of the range of each Channel of chs, and nextParts the
@@ -64,14 +72,52 @@ type logView struct {
 	failed bool
 }
 
-func newLogView(e *engine, clock ChannelKey) *logView {
-	return &logView{e: e, keys: []ChannelKey{clock}}
+// viewClock is a clock of a view: its slot in the keys of the view, and its index.
+type viewClock struct {
+	slot int
+	idx  *index.Domain
+}
+
+var _ unary.Indexes = (*logView)(nil)
+
+func newLogView(e *engine, ins alamos.Instrumentation, clock Channel) *logView {
+	v := &logView{e: e, ins: ins}
+	v.addClock(clock)
+	return v
 }
 
 // add adds key to the keys of v, and returns its index.
 func (v *logView) add(key ChannelKey) int {
 	v.keys = append(v.keys, key)
 	return len(v.keys) - 1
+}
+
+// addClock adds the clock ch to v.
+func (v *logView) addClock(ch Channel) {
+	slot := v.add(ch.Key)
+	v.clocks = append(v.clocks, viewClock{slot: slot, idx: &index.Domain{
+		Instrumentation: v.ins,
+		DB:              &logSource{view: v, slot: slot, clock: true},
+		Channel:         ch,
+	}})
+}
+
+// Of implements unary.Indexes. It panics when no segment of the loads of v names
+// clock, since every range of a cursor of v comes from those loads.
+func (v *logView) Of(clock uint32) *index.Domain {
+	for _, c := range v.clocks {
+		if v.keys[c.slot] == clock {
+			return c.idx
+		}
+	}
+	panic(errors.Newf("clock <%d> is not a clock of the view", clock))
+}
+
+// hasClock reports whether key is a clock of v.
+func (v *logView) hasClock(key ChannelKey) bool {
+	return slices.ContainsFunc(v.clocks, func(c viewClock) bool {
+		return v.keys[c.slot] == key
+	})
 }
 
 // channel returns the Channel of the key at index i in the load of the step, and the
@@ -91,20 +137,67 @@ func (v *logView) load() {
 	if v.loaded && !v.failed && v.e.state.Unchanged(v.count) {
 		return
 	}
-	v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-	v.nextParts = slices.Grow(v.nextParts[:0], len(v.keys))[:len(v.keys)]
-	count, h, err := v.e.loadView(v.keys, v.next, v.nextParts, held{}, v.spare)
-	if v.loaded && (gone(v.chs, v.next) || cut(v.chs[0], v.next[0])) {
-		v.e.unpin(h)
-		v.spare, v.frozen = h.segments[:0], true
+	slots := len(v.keys)
+	for {
+		v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
+		v.nextParts = slices.Grow(v.nextParts[:0], len(v.keys))[:len(v.keys)]
+		count, h, err := v.e.loadView(v.keys, v.next, v.nextParts, held{}, v.spare)
+		added, clockErr := v.addClocks()
+		if added {
+			v.e.unpin(h)
+			v.spare = h.segments[:0]
+			continue
+		}
+		err = errors.Join(err, clockErr)
+		if v.loaded && (gone(v.chs, v.next) || v.cut()) {
+			v.e.unpin(h)
+			v.spare, v.frozen = h.segments[:0], true
+			v.keys, v.clocks = v.keys[:slots], v.clocks[:len(v.clocks)-(len(v.keys)-slots)]
+			return
+		}
+		v.e.unpin(v.pinned)
+		v.err = errors.Join(v.err, err)
+		v.chs, v.next = v.next, v.chs
+		v.parts, v.nextParts = v.nextParts, v.parts
+		v.pinned, v.spare = h, v.pinned.segments[:0]
+		v.loaded, v.failed, v.count = true, err != nil, count
 		return
 	}
-	v.e.unpin(v.pinned)
-	v.err = errors.Join(v.err, err)
-	v.chs, v.next = v.next, v.chs
-	v.parts, v.nextParts = v.nextParts, v.parts
-	v.pinned, v.spare = h, v.pinned.segments[:0]
-	v.loaded, v.failed, v.count = true, err != nil, count
+}
+
+// addClocks adds to v each clock that a segment of a key of the next load names, and
+// reports whether it added one. Clocks of segments that only a part holds come from the
+// records of the part.
+func (v *logView) addClocks() (added bool, err error) {
+	for i, ch := range v.next {
+		if ch == nil || v.hasClock(v.keys[i]) {
+			continue
+		}
+		for _, seg := range ch.Segments {
+			if !v.hasClock(seg.Clock) {
+				v.addClock(
+					Channel{Key: seg.Clock, IsIndex: true, DataType: telem.TimestampT},
+				)
+				added = true
+			}
+		}
+		for _, p := range v.nextParts[i] {
+			r, recErr := v.e.cache.Records(p, v.keys[i])
+			if recErr != nil {
+				err = errors.Join(err, recErr)
+				continue
+			}
+			for _, clock := range r.Clocks {
+				if !v.hasClock(clock) {
+					v.addClock(
+						Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+					)
+					added = true
+				}
+			}
+		}
+	}
+	return added, err
 }
 
 // gone reports whether a Channel that last holds is missing from next.
@@ -117,10 +210,18 @@ func gone(last, next []*state.Channel) bool {
 	return false
 }
 
-// cut reports whether the pointers of next leave out a stamp range of a pointer of
-// last, as a delete of the clock leaves them. A rewrite that keeps every stamp cuts
+// cut reports whether the next load of a clock of v leaves out a stamp range of a
+// pointer of the last.
+func (v *logView) cut() bool {
+	return slices.ContainsFunc(v.clocks, func(c viewClock) bool {
+		return c.slot < len(v.chs) && cutStamps(v.chs[c.slot], v.next[c.slot])
+	})
+}
+
+// cutStamps reports whether the pointers of next leave out a stamp range of a pointer
+// of last, as a delete of the clock leaves them. A rewrite that keeps every stamp cuts
 // nothing.
-func cut(last, next *state.Channel) bool {
+func cutStamps(last, next *state.Channel) bool {
 	if last == nil || next == nil {
 		return false
 	}
@@ -314,9 +415,10 @@ func (c *logCursor) load() {
 		return cmp.Compare(a.ptr.First, b.ptr.First)
 	})
 	for i := 1; i < len(c.ranges); i++ {
-		prev, r := c.ranges[i-1].ptr, &c.ranges[i]
-		if prev.Alignment.AddSamples(prev.Samples) == r.ptr.Alignment {
-			r.start = prev.Last + 1
+		prev, r := c.ranges[i-1], &c.ranges[i]
+		if prev.seg.Clock == r.seg.Clock &&
+			prev.ptr.Alignment.AddSamples(prev.ptr.Samples) == r.ptr.Alignment {
+			r.start = prev.ptr.Last + 1
 		}
 	}
 }
@@ -414,6 +516,14 @@ func (c *logCursor) TimeRange() telem.TimeRange { return c.cur.timeRange() }
 
 // Alignment implements domain.Ranges.
 func (c *logCursor) Alignment() telem.Alignment { return c.cur.ptr.Alignment }
+
+// Clock implements domain.Ranges.
+func (c *logCursor) Clock() uint32 {
+	if c.cur.seg == nil {
+		return 0
+	}
+	return c.cur.seg.Clock
+}
 
 // Size implements domain.Ranges.
 func (c *logCursor) Size() telem.Size { return telem.Size(c.cur.ptr.Length) }

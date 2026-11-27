@@ -54,10 +54,10 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 	var (
 		internal []*unary.Iterator
 		cache    = index.NewCache()
-		clocks   map[ChannelKey]*logClock
+		views    map[ChannelKey]*logView
 	)
 	if db.engine != nil {
-		clocks = make(map[ChannelKey]*logClock, 1)
+		views = make(map[ChannelKey]*logView, 1)
 	}
 	defer func() {
 		if err == nil {
@@ -77,7 +77,7 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 			Cache:         cache,
 		}
 		if db.engine != nil {
-			iter, iterErr := db.openLogIterator(key, ucfg, clocks)
+			iter, iterErr := db.openLogIterator(key, ucfg, views)
 			if iterErr != nil {
 				return nil, iterErr
 			}
@@ -95,9 +95,9 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 		return nil, channel.NewNotFoundError(key)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
-	views := make([]*logView, 0, len(clocks))
-	for _, c := range clocks {
-		views = append(views, c.view)
+	viewList := make([]*logView, 0, len(views))
+	for _, v := range views {
+		viewList = append(viewList, v)
 	}
 	return &streamIterator{
 		internal: internal,
@@ -106,42 +106,35 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 			IteratorCommandSetBounds,
 		),
 		cache:     cache,
-		views:     views,
+		views:     viewList,
 		limited:   limited,
 		chunkSize: db.chunkSize,
 	}, nil
 }
 
-// logClock is the view and the index of a clock, which the keys of a read on it share.
-type logClock struct {
-	view *logView
-	idx  *index.Domain
-}
-
 // openLogIterator opens the iterator of key on the pointer log layout, which takes the
-// stamps of a data channel from its clock. The keys on one clock share its view and its
-// index in clocks, so they read one state in each step and share the lookups of
-// cfg.Cache. The caller holds db.mu.
+// stamps of each range from the clock that its segment names. The keys whose newest
+// segment names one clock share its view in views, so they read one state in each step
+// and share the lookups of cfg.Cache. The caller holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
-	clocks map[ChannelKey]*logClock,
+	views map[ChannelKey]*logView,
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
 		return nil, channel.NewNotFoundError(key)
 	}
 	clock := ch.Clock()
-	c, ok := clocks[clock]
-	if !ok {
-		view := newLogView(db.engine, clock)
-		c = &logClock{view: view, idx: &index.Domain{
-			Instrumentation: db.Instrumentation,
-			DB:              &logSource{view: view, clock: true},
-			Channel:         db.mu.channels[clock],
-		}}
-		clocks[clock] = c
+	if st := db.engine.state.Channel(key); st != nil && len(st.Segments) > 0 {
+		clock = st.Segments[len(st.Segments)-1].Clock
 	}
-	data := &logSource{view: c.view, slot: c.view.add(key)}
-	return unary.NewIterator(db.Instrumentation, ch, data, c.idx, cfg)
+	view, ok := views[clock]
+	if !ok {
+		view = newLogView(db.engine, db.Instrumentation, db.mu.channels[clock])
+		views[clock] = view
+	}
+	data := &logSource{view: view, slot: view.add(key)}
+	cfg.Index = view
+	return unary.NewIterator(db.Instrumentation, ch, data, view.clocks[0].idx, cfg)
 }
