@@ -107,7 +107,7 @@ var _ = Describe("Check: executor", func() {
 		fs, errs := xfs.NewMem(), &ownerErrs{}
 		ex := executor(oneAtATime)
 		Expect(log.Prepare(fs, 2, logSize)).To(Succeed())
-		var cp *checkpoint.Checkpointer
+		var cp *checkpoint.Owner
 		st := MustSucceed(state.Open(state.Config{
 			Versions: set.New[uint16](1),
 			Version:  1,

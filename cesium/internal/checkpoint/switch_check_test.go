@@ -38,7 +38,7 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 	}))).To(Succeed())
 	var (
 		l     *log.Log
-		cp    *checkpoint.Checkpointer
+		cp    *checkpoint.Owner
 		ready = make(chan uint64, 64)
 	)
 	st := MustSucceed(state.Open(state.Config{
