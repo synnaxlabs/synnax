@@ -147,7 +147,7 @@ type Bounds = v0.Bounds
 type Endpoints = v0.Endpoints
 
 // ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
-// value space, such as the range of a hardware input. Go validation refuses a lower
-// that is not below upper. The TypeScript binding is generic over T; other languages
-// emit a concrete float64-based type.
+// value space, such as the range of a hardware input. Validation refuses a lower that
+// is not below upper. The TypeScript binding is generic over T; other languages emit a
+// concrete float64-based type.
 type ClosedBounds = v0.ClosedBounds
