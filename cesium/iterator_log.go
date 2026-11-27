@@ -132,10 +132,8 @@ func (v *logView) dataEnd() int {
 // Of implements unary.Indexes. It panics when no segment of the loads of v names
 // clock, since every range of a cursor of v comes from those loads.
 func (v *logView) Of(clock uint32) *index.Domain {
-	for _, c := range v.clocks {
-		if v.keys[c.slot] == clock {
-			return c.idx
-		}
+	if k := v.clockAt(clock); k >= 0 {
+		return v.clocks[k].idx
 	}
 	panic(errors.Newf("clock <%d> is not a clock of the view", clock))
 }
@@ -172,7 +170,8 @@ func (v *logView) load() {
 		if v.loaded && (gone(v.chs, v.next) || v.cut()) {
 			v.e.unpin(h)
 			v.spare, v.frozen = h.segments[:0], true
-			v.keys, v.clocks = v.keys[:slots], v.clocks[:len(v.clocks)-(len(v.keys)-slots)]
+			extra := len(v.keys) - slots
+			v.keys, v.clocks = v.keys[:slots], v.clocks[:len(v.clocks)-extra]
 			return
 		}
 		v.e.unpin(v.pinned)
