@@ -299,7 +299,7 @@ func BenchmarkEncodeCommit(b *testing.B) {
 		b.Run(fmt.Sprintf("encode=%t", on), func(b *testing.B) {
 			start := encode
 			if !on {
-				start = nil
+				start = noBackground
 			}
 			benchmarkCompactCommit(b, start)
 		})

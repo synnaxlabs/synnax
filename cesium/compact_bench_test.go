@@ -140,27 +140,27 @@ func BenchmarkCompactCommit(b *testing.B) {
 		b.Run(fmt.Sprintf("rewrite=%t", on), func(b *testing.B) {
 			start := rewrite
 			if !on {
-				start = nil
+				start = noBackground
 			}
 			benchmarkCompactCommit(b, start)
 		})
 	}
 }
 
+// noBackground opens a database in dir with no background work.
+func noBackground(b *testing.B, dir string) (*cesium.DB, func() bool) {
+	b.Helper()
+	return runCompactDB(b, dir), func() bool { return true }
+}
+
 // benchmarkCompactCommit is BenchmarkCompactCommit on the database that background
-// opens in a new directory with its work started, or on a new database with no work
-// when background is nil. The run fails when that work ends before the commits.
+// opens in a new directory with its work started. The run fails when that work ends
+// before the commits.
 func benchmarkCompactCommit(
 	b *testing.B,
 	background func(b *testing.B, dir string) (*cesium.DB, func() bool),
 ) {
 	b.Helper()
-	if background == nil {
-		background = func(b *testing.B, dir string) (*cesium.DB, func() bool) {
-			b.Helper()
-			return runCompactDB(b, dir), func() bool { return true }
-		}
-	}
 	db, running := background(b, b.TempDir())
 	keys := createIndexedChannels(b, db, 1, 32)
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
