@@ -1813,6 +1813,37 @@ describe("StreamMultiChannelLog", () => {
       expect(statuses).toHaveLength(1);
     });
 
+    it("should notify once a failed page read can run again", async () => {
+      const core = deep();
+      const [a] = core.data.map((c) => c.key);
+      let failed = true;
+      const client = connect(core, {
+        readLatest: async (keys, count, tr) => {
+          if (
+            failed &&
+            keys.includes(a) &&
+            tr.end.valueOf() !== TimeStamp.MAX.valueOf()
+          )
+            throw new Error("page unavailable");
+          return core.readLatest(keys, count, tr);
+        },
+      });
+      const statuses: cstatus.Crude[] = [];
+      const log = open(
+        core,
+        client,
+        { channels: [a] },
+        { onStatusChange: (s) => statuses.push(s) },
+      );
+      await settle(log, PAGE);
+      // A consumer that reads older pages only when the log notifies.
+      closers.push(log.onChange(() => log.loadOlder()));
+      log.loadOlder();
+      await expect.poll(() => statuses.length, POLL).toBe(1);
+      failed = false;
+      await settle(log, PAGE + 999);
+    });
+
     it("should wait for a page while its stream is down", async () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
