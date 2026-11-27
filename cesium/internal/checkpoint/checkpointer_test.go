@@ -97,6 +97,56 @@ var _ = Describe("Checkpointer", func() {
 		Entry("executor", func(c *checkpoint.Config) { c.Executor = nil }, "executor"),
 	)
 
+	It("Should return the error of ctx from Run when ctx is done", func() {
+		c := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:       xfs.NewMem(),
+			LogSize:  logSize,
+			Prepared: func(uint64, error) {},
+			Executor: goExec,
+		}))
+		ctx, cancel := context.WithCancel(context.Background())
+		ran := make(chan error, 1)
+		go func() { ran <- c.Run(ctx) }()
+		cancel()
+		Eventually(ran).Should(Receive(MatchError(context.Canceled)))
+	})
+
+	Describe("Close", func() {
+		// closeAfter queues a head of each of gs on a running checkpointer, then
+		// returns the error of Close. A leftover file fails the head of generation 2.
+		closeAfter := func(gs ...uint64) error {
+			GinkgoHelper()
+			fs := xfs.NewMem()
+			leftover := MustSucceed(
+				fs.Open(checkpoint.Name(2), os.O_CREATE|os.O_RDWR),
+			)
+			Expect(leftover.Close()).To(Succeed())
+			c := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:       fs,
+				DB:       db,
+				LogSize:  logSize,
+				Prepared: func(uint64, error) {},
+				Executor: goExec,
+			}))
+			ran := make(chan error, 1)
+			go func() { ran <- c.Run(context.Background()) }()
+			for _, g := range gs {
+				c.Head(g, sample(2))
+			}
+			err := c.Close()
+			Eventually(ran).Should(Receive(BeNil()))
+			return err
+		}
+
+		It("Should return the error of the last head", func() {
+			Expect(closeAfter(2)).To(MatchError(ContainSubstring("exists")))
+		})
+
+		It("Should return nil after a later head succeeds", func() {
+			Expect(closeAfter(2, 3)).To(Succeed())
+		})
+	})
+
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			var (
