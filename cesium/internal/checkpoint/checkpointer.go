@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// errDiskFull is the error of the file of a next log when the root holds maxLogs logs,
-// because heads keep failing.
+// errDiskFull is the error of Prepare when the root holds maxLogs logs below the next
+// log.
 var errDiskFull = errors.New("disk full")
 
 // maxLogs is the most logs that the root keeps while heads fail.
@@ -66,7 +66,6 @@ type Checkpointer struct {
 		err     error
 		closed  bool
 	}
-	step    func()
 	stepped chan bool
 }
 
@@ -75,14 +74,12 @@ func New(cfg Config) (*Checkpointer, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	c := &Checkpointer{
+	return &Checkpointer{
 		cfg:     cfg,
 		wake:    make(chan struct{}, 1),
 		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
-	}
-	c.step = c.run
-	return c, nil
+	}, nil
 }
 
 func (c *Checkpointer) signal() {
@@ -92,10 +89,9 @@ func (c *Checkpointer) signal() {
 	}
 }
 
-// Prepare queues switch step 1 for the log of generation next: the file of the log, and
-// the removal of a leftover head of that generation. It reports the result to the
-// Prepared hook: an error that ends in "disk full" when the root holds 16 logs below
-// next.
+// Prepare queues the file of the log of generation next and the removal of a leftover
+// head of that generation. It reports the result to the Prepared hook: an error when
+// the root holds maxLogs logs below next.
 func (c *Checkpointer) Prepare(next uint64) {
 	c.mu.Lock()
 	c.mu.prepare = append(c.mu.prepare, next)
@@ -108,9 +104,9 @@ type head struct {
 	snapshot   *state.Snapshot
 }
 
-// Head queues switch steps 4 to 6 for the log of generation: the head of s, the durable
-// state at the switch, then the removal of the heads and logs that the switch no longer
-// needs. A failed head leaves the older head and its logs in place.
+// Head queues the head of the log of generation and then the removal of the heads and
+// logs that the switch no longer needs. The head holds s, the durable state at the
+// switch. A failed head leaves the older head and its logs in place.
 func (c *Checkpointer) Head(generation uint64, s *state.Snapshot) {
 	c.mu.Lock()
 	c.mu.heads = append(c.mu.heads, head{generation: generation, snapshot: s})
@@ -135,7 +131,7 @@ func (c *Checkpointer) Run(ctx context.Context) error {
 			return ctx.Err()
 		case <-c.wake:
 		}
-		c.cfg.Executor(c.step)
+		c.cfg.Executor(c.run)
 		if <-c.stepped {
 			return nil
 		}
