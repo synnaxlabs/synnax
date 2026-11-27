@@ -168,6 +168,16 @@ var _ = Describe("Files", func() {
 						Expect(fs.Reads(3)).To(Equal(2))
 					},
 				)
+
+				It(
+					"Should refuse a head under the file name of another generation",
+					func() {
+						other := checkpoint.Name(generation + 1)
+						Expect(fs.Rename(name, other)).To(Succeed())
+						Expect(checkpoint.Read(fs, generation+1)).Error().
+							To(MatchError(place.ErrCorrupt))
+					},
+				)
 			})
 
 			Describe("Prepare", func() {
