@@ -49,7 +49,13 @@ type logView struct {
 	keys      []ChannelKey
 	chs, next []*state.Channel
 	// clocks holds the slot in keys and the index of each clock, home clock first.
+	// home holds the index and the source of the home clock, found the clocks that the
+	// next load names and v does not hold, and marks the clocks that a probe span
+	// holds.
 	clocks []viewClock
+	home   clockState
+	found  []ChannelKey
+	marks  []bool
 	// count is the publish count of the state at the last load.
 	count uint64
 	// parts holds the parts of the range of each Channel of chs, and nextParts the
@@ -78,11 +84,18 @@ type viewClock struct {
 	idx  *index.Domain
 }
 
+// clockState is the index of a clock of a view and the source of its cursors, which a
+// view allocates together.
+type clockState struct {
+	idx index.Domain
+	src logSource
+}
+
 var _ unary.Indexes = (*logView)(nil)
 
 func newLogView(e *engine, ins alamos.Instrumentation, clock Channel) *logView {
 	v := &logView{e: e, ins: ins}
-	v.addClock(clock)
+	v.addClock(&v.home, clock)
 	return v
 }
 
@@ -92,14 +105,28 @@ func (v *logView) add(key ChannelKey) int {
 	return len(v.keys) - 1
 }
 
-// addClock adds the clock ch to v.
-func (v *logView) addClock(ch Channel) {
+// addClock adds the clock ch to v, with st as its index and source.
+func (v *logView) addClock(st *clockState, ch Channel) {
 	slot := v.add(ch.Key)
-	v.clocks = append(v.clocks, viewClock{slot: slot, idx: &index.Domain{
-		Instrumentation: v.ins,
-		DB:              &logSource{view: v, slot: slot, clock: true},
-		Channel:         ch,
-	}})
+	st.src = logSource{view: v, slot: slot, clock: true}
+	st.idx = index.Domain{Instrumentation: v.ins, DB: &st.src, Channel: ch}
+	v.clocks = append(v.clocks, viewClock{slot: slot, idx: &st.idx})
+}
+
+// clockAt returns the index in v.clocks of clock, or -1.
+func (v *logView) clockAt(clock ChannelKey) int {
+	return slices.IndexFunc(v.clocks, func(c viewClock) bool {
+		return v.keys[c.slot] == clock
+	})
+}
+
+// dataEnd returns the end of the slots of the keys of the read, which follow the home
+// clock and come before every other clock.
+func (v *logView) dataEnd() int {
+	if len(v.clocks) > 1 {
+		return v.clocks[1].slot
+	}
+	return len(v.keys)
 }
 
 // Of implements unary.Indexes. It panics when no segment of the loads of v names
@@ -111,13 +138,6 @@ func (v *logView) Of(clock uint32) *index.Domain {
 		}
 	}
 	panic(errors.Newf("clock <%d> is not a clock of the view", clock))
-}
-
-// hasClock reports whether key is a clock of v.
-func (v *logView) hasClock(key ChannelKey) bool {
-	return slices.ContainsFunc(v.clocks, func(c viewClock) bool {
-		return v.keys[c.slot] == key
-	})
 }
 
 // channel returns the Channel of the key at index i in the load of the step, and the
@@ -165,21 +185,23 @@ func (v *logView) load() {
 	}
 }
 
-// addClocks adds to v each clock that a segment of a key of the next load names, and
-// reports whether it added one. Clocks of segments that only a part holds come from the
-// records of the part.
+// addClocks adds to v each clock that a segment of a key of the next load names, all in
+// one allocation, and reports whether it added one. Clocks of segments that only a part
+// holds come from the records of the part.
 func (v *logView) addClocks() (added bool, err error) {
-	for i, ch := range v.next {
-		if ch == nil || v.hasClock(v.keys[i]) {
+	v.found = v.found[:0]
+	note := func(clock ChannelKey) {
+		if v.clockAt(clock) < 0 && !slices.Contains(v.found, clock) {
+			v.found = append(v.found, clock)
+		}
+	}
+	for i := 1; i < v.dataEnd(); i++ {
+		ch := v.next[i]
+		if ch == nil {
 			continue
 		}
 		for _, seg := range ch.Segments {
-			if !v.hasClock(seg.Clock) {
-				v.addClock(
-					Channel{Key: seg.Clock, IsIndex: true, DataType: telem.TimestampT},
-				)
-				added = true
-			}
+			note(seg.Clock)
 		}
 		for _, p := range v.nextParts[i] {
 			r, recErr := v.e.cache.Records(p, v.keys[i])
@@ -188,16 +210,65 @@ func (v *logView) addClocks() (added bool, err error) {
 				continue
 			}
 			for _, clock := range r.Clocks {
-				if !v.hasClock(clock) {
-					v.addClock(
-						Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
-					)
-					added = true
-				}
+				note(clock)
 			}
 		}
 	}
-	return added, err
+	if len(v.found) == 0 {
+		return false, err
+	}
+	block := make([]clockState, len(v.found))
+	for k, clock := range v.found {
+		v.addClock(
+			&block[k],
+			Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+		)
+	}
+	return true, err
+}
+
+// clocksIn marks in the returned slice, for each clock of v, whether a segment of a key
+// of the read names it within tr in the last load. A part marks each clock of its
+// records, and a part whose records the cache does not hold marks every clock.
+func (v *logView) clocksIn(tr telem.TimeRange) []bool {
+	v.marks = slices.Grow(v.marks[:0], len(v.clocks))[:len(v.clocks)]
+	clear(v.marks)
+	mark := func(clock ChannelKey) {
+		if k := v.clockAt(clock); k >= 0 {
+			v.marks[k] = true
+		}
+	}
+	for i := 1; i < min(v.dataEnd(), len(v.chs)); i++ {
+		ch := v.chs[i]
+		if ch == nil {
+			continue
+		}
+		for _, seg := range ch.Segments {
+			if overlaps(seg.Pointers, tr) {
+				mark(seg.Clock)
+			}
+		}
+		for _, p := range v.parts[i] {
+			r, ok := v.e.cache.Cached(p, v.keys[i])
+			if !ok {
+				for k := range v.marks {
+					v.marks[k] = true
+				}
+				return v.marks
+			}
+			for _, clock := range r.Clocks {
+				mark(clock)
+			}
+		}
+	}
+	return v.marks
+}
+
+// overlaps reports whether a pointer of ptrs holds a stamp in tr.
+func overlaps(ptrs []state.Pointer, tr telem.TimeRange) bool {
+	return slices.ContainsFunc(ptrs, func(p state.Pointer) bool {
+		return p.First < tr.End && p.Last >= tr.Start
+	})
 }
 
 // gone reports whether a Channel that last holds is missing from next.

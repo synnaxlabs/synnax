@@ -279,7 +279,7 @@ func (s *streamIterator) readInChunks(
 			if i.View().End >= ends[j] {
 				continue
 			}
-			if end, err = s.probe(ctx, i, n, end, probed); err != nil {
+			if end, err = s.probe(ctx, i, n, end, ends[j], probed); err != nil {
 				return ok, err
 			}
 		}
@@ -302,13 +302,14 @@ func (s *streamIterator) readInChunks(
 
 // probe returns the earlier of end and the end of the next n samples after the view of
 // i on each clock of i that probed does not hold, and adds those clocks to probed. On
-// the pointer log, the clocks of i are every clock of its view, since a chunk can cross
-// into a segment of another clock.
+// the pointer log, the clocks of i are the clocks of its view that a segment names
+// between the view end and stop, since a chunk can cross into a segment of another
+// clock.
 func (s *streamIterator) probe(
 	ctx context.Context,
 	i *unary.Iterator,
 	n int64,
-	end telem.TimeStamp,
+	end, stop telem.TimeStamp,
 	probed set.Set[channel.Key],
 ) (telem.TimeStamp, error) {
 	v, ok := i.Index.(*logView)
@@ -324,9 +325,13 @@ func (s *streamIterator) probe(
 		chunkEnd, err := i.EndAfter(ctx, n)
 		return min(end, chunkEnd), err
 	}
-	for _, c := range v.clocks {
+	var in []bool
+	if len(v.clocks) > 1 {
+		in = v.clocksIn(i.View().End.Range(stop))
+	}
+	for k, c := range v.clocks {
 		clock := v.keys[c.slot]
-		if probed.Contains(clock) {
+		if (in != nil && !in[k]) || probed.Contains(clock) {
 			continue
 		}
 		probed.Add(clock)
