@@ -10,8 +10,6 @@
 package arc
 
 import (
-	"math"
-	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/arc/graph"
@@ -77,33 +75,6 @@ func (c channelParams) nodeKeys(
 	return slices.Compact(keys)
 }
 
-// channelKey returns the channel key that v, a graph node's input, holds as a number,
-// the one form the graph compiler reads. ok is false for any other value.
-func channelKey(v any) (k channel.Key, ok bool) {
-	var n uint64
-	switch rv := reflect.ValueOf(v); rv.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		if rv.Int() < 0 {
-			return 0, false
-		}
-		n = uint64(rv.Int())
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		n = rv.Uint()
-	case reflect.Float32, reflect.Float64:
-		f := rv.Float()
-		if f < 0 || f != math.Trunc(f) || f > math.MaxUint32 {
-			return 0, false
-		}
-		n = uint64(f)
-	default:
-		return 0, false
-	}
-	if n == 0 || n > math.MaxUint32 {
-		return 0, false
-	}
-	return channel.Key(n), true
-}
-
 // eachNodeKey calls f with the inputs, param name, and channel of each channel param in
 // direction that a node of g sets. A param with no direction reads. A function of g
 // shadows a flow function of the same name, and a value that is no channel key counts
@@ -134,8 +105,9 @@ func (c channelParams) eachNodeKey(
 			if !set || p.Type.Kind != types.KindChan || d&direction == 0 {
 				continue
 			}
-			if k, ok := channelKey(v); ok {
-				f(inputs, p.Name, k)
+			// The zero key names no channel.
+			if k, ok := graph.ChannelKey(v); ok && k != 0 {
+				f(inputs, p.Name, channel.Key(k))
 			}
 		}
 	}
