@@ -155,14 +155,12 @@ func benchmarkCompactCommit(
 	background func(b *testing.B, dir string) (*cesium.DB, func() bool),
 ) {
 	b.Helper()
-	dir := b.TempDir()
-	var db *cesium.DB
-	running := func() bool { return true }
-	if background != nil {
-		db, running = background(b, dir)
-	} else {
-		db = runCompactDB(b, dir)
+	if background == nil {
+		background = func(b *testing.B, dir string) (*cesium.DB, func() bool) {
+			return runCompactDB(b, dir), func() bool { return true }
+		}
 	}
+	db, running := background(b, b.TempDir())
 	keys := createIndexedChannels(b, db, 1, 32)
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
