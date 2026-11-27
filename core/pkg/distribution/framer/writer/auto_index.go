@@ -59,8 +59,8 @@ type indexStamper struct {
 // stampGroup is a written index and the written data channels it indexes.
 type stampGroup struct {
 	index cesium.ChannelKey
-	// clock is the last auto stamp of the index.
-	clock telem.TimeStamp
+	// last is the last auto stamp of the index.
+	last telem.TimeStamp
 	// indexPresent and dataLen hold the scan of the current frame: whether the frame
 	// holds the index, and the length of its first data series that is not empty.
 	indexPresent bool
@@ -84,7 +84,7 @@ func newIndexStamper(
 		}
 		g, ok := st.groupOf[idx]
 		if !ok {
-			g = &stampGroup{index: idx, clock: start}
+			g = &stampGroup{index: idx, last: start}
 			st.groups = append(st.groups, g)
 			st.groupOf[idx] = g
 		}
@@ -135,13 +135,13 @@ func (g *stampGroup) unstamped() bool { return !g.indexPresent && g.dataLen > 0 
 
 // next returns the next dataLen stamps of the index, from now or after its last stamp.
 func (g *stampGroup) next(now telem.TimeStamp) telem.Series {
-	t0 := max(now, g.clock+1)
+	t0 := max(now, g.last+1)
 	// One allocation: the stamps are written into the series buffer directly.
 	series := telem.MakeSeries(telem.TimestampT, int(g.dataLen))
 	stamps := unsafe.CastSlice[byte, telem.TimeStamp](series.Data)
 	for j := range stamps {
 		stamps[j] = t0 + telem.TimeStamp(j)
 	}
-	g.clock = stamps[len(stamps)-1]
+	g.last = stamps[len(stamps)-1]
 	return series
 }
