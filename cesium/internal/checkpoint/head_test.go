@@ -115,12 +115,12 @@ var _ = Describe("Head", func() {
 	It("Should report a zero header sector as incomplete", func() {
 		b := checkpoint.Encode(db, generation, sample(2))
 		clear(b[:512])
-		Expect(decodeErr(b)).To(MatchError(checkpoint.ErrIncomplete))
+		Expect(decode(b)).Error().To(MatchError(checkpoint.ErrIncomplete))
 	})
 
 	DescribeTable("Should report a file shorter than its header sector by its bytes",
 		func(b []byte, want error) {
-			Expect(decodeErr(b)).To(MatchError(want))
+			Expect(decode(b)).Error().To(MatchError(want))
 		},
 		Entry("as incomplete when it is empty", []byte{}, checkpoint.ErrIncomplete),
 		Entry("as incomplete when it holds only zeros", make([]byte, 100),
@@ -134,7 +134,7 @@ var _ = Describe("Head", func() {
 		func(at func(b []byte) int, msg string) {
 			b := checkpoint.Encode(db, generation, sample(4000))
 			b[at(b)] ^= 0x10
-			Expect(decodeErr(b)).To(And(
+			Expect(decode(b)).Error().To(And(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring(msg)),
 			))
@@ -196,11 +196,6 @@ func decode(b []byte) (checkpoint.Header, *state.Snapshot, error) {
 	return checkpoint.Read(fs, generation)
 }
 
-func decodeErr(b []byte) error {
-	_, _, err := decode(b)
-	return err
-}
-
 func le32(vs ...uint32) []byte {
 	var b []byte
 	for _, v := range vs {
@@ -216,11 +211,11 @@ var _ = Describe("Head checks", func() {
 		"Should refuse a head that breaks a rule of the format",
 		func(mutate func(b []byte) []byte, wraps error, msg string) {
 			b := reseal(mutate(checkpoint.Encode(db, generation, sample(2))))
-			err := decodeErr(b)
-			Expect(err).To(MatchError(ContainSubstring(msg)))
+			want := MatchError(ContainSubstring(msg))
 			if wraps != nil {
-				Expect(err).To(MatchError(wraps))
+				want = SatisfyAll(want, MatchError(wraps))
 			}
+			Expect(decode(b)).Error().To(want)
 		},
 		headRefusalEntries(),
 	)
@@ -231,7 +226,7 @@ var _ = Describe("Head checks", func() {
 			1,
 			make([]byte, 48),
 		)
-		Expect(decodeErr(b)).To(MatchError(ContainSubstring(
+		Expect(decode(b)).Error().To(MatchError(ContainSubstring(
 			"head with parts or tombstones (section 1): unknown head format",
 		)))
 	})
@@ -244,7 +239,7 @@ var _ = Describe("Head checks", func() {
 		record = append(record, make([]byte, 16)...)
 		record = binary.LittleEndian.AppendUint16(record, 1)
 		record = append(record, make([]byte, 6)...)
-		Expect(decodeErr(withRecord(empty, 5, record))).To(And(
+		Expect(decode(withRecord(empty, 5, record))).Error().To(And(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("1 segment and 0 pointer records, but the "+
 				"channels name 0 and 0")),
@@ -258,7 +253,7 @@ var _ = Describe("Head checks", func() {
 		binary.LittleEndian.PutUint64(moved[64:], uint64(len(moved)))
 		binary.LittleEndian.PutUint64(moved[72:], 4088)
 		binary.LittleEndian.PutUint64(moved[88:], 4088+9*24)
-		Expect(decodeErr(reseal(moved))).To(And(
+		Expect(decode(reseal(moved))).Error().To(And(
 			MatchError(place.ErrCorrupt),
 			MatchError(
 				ContainSubstring("section table at 4088 and chunk table at 4304"),
@@ -273,7 +268,7 @@ var _ = Describe("Head checks", func() {
 		binary.LittleEndian.PutUint64(grown[64:], uint64(len(grown)))
 		binary.LittleEndian.PutUint64(grown[72:], tab+8)
 		binary.LittleEndian.PutUint64(grown[88:], tab+8+9*24)
-		Expect(decodeErr(reseal(grown))).To(And(
+		Expect(decode(reseal(grown))).Error().To(And(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("does not follow the last section")),
 		))

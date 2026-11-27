@@ -145,7 +145,10 @@ var _ = Describe("Group commit", func() {
 				MustSucceed(l.Append(&filler).Wait())
 			}
 			writers.Wait()
-			Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
+			Eventually(func() error {
+				_, _, err := checkpoint.Read(fs, 2)
+				return err
+			}).Should(Succeed())
 			snap := MustSucceed(st.Snapshot())
 			Expect(snap.Channels).To(HaveLen(4))
 			for _, ch := range snap.Channels {

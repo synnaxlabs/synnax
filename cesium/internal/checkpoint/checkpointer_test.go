@@ -138,9 +138,10 @@ var _ = Describe("Checkpointer", func() {
 					empty := checkpoint.Encode(db, 1, &state.Snapshot{Sequence: 1})
 					Expect(checkpoint.Write(fs, 1, empty)).To(Succeed())
 					c.Head(2, sample(2))
-					Eventually(func() error { return readErr(fs, 2) }).
-						WithTimeout(fileTimeout).
-						Should(Succeed())
+					Eventually(func() error {
+						_, _, err := checkpoint.Read(fs, 2)
+						return err
+					}).WithTimeout(fileTimeout).Should(Succeed())
 					_, s := MustSucceed2(checkpoint.Read(fs, 2))
 					Expect(s.Sequence).To(Equal(sample(2).Sequence))
 					Expect(exists(checkpoint.Name(1))).To(BeTrue())
@@ -166,10 +167,12 @@ var _ = Describe("Checkpointer", func() {
 				Expect(leftover.Close()).To(Succeed())
 				c.Head(2, sample(2))
 				c.Head(3, sample(2))
-				Eventually(func() error { return readErr(fs, 3) }).
-					WithTimeout(fileTimeout).
-					Should(Succeed())
-				Expect(readErr(fs, 2)).To(MatchError(checkpoint.ErrIncomplete))
+				Eventually(func() error {
+					_, _, err := checkpoint.Read(fs, 3)
+					return err
+				}).WithTimeout(fileTimeout).Should(Succeed())
+				Expect(checkpoint.Read(fs, 2)).Error().
+					To(MatchError(checkpoint.ErrIncomplete))
 				Expect(exists(checkpoint.Name(1))).To(BeTrue(), "the newest older head")
 				Expect(exists(log.Name(1))).To(BeTrue())
 			})
@@ -311,9 +314,10 @@ var _ = Describe("Checkpointer", func() {
 					}
 					MustSucceed(l.Append(&filler).Wait())
 				}
-				Eventually(func() error { return readErr(fs, 2) }).
-					WithTimeout(fileTimeout).
-					Should(Succeed())
+				Eventually(func() error {
+					_, _, err := checkpoint.Read(fs, 2)
+					return err
+				}).WithTimeout(fileTimeout).Should(Succeed())
 				_, head := MustSucceed2(checkpoint.Read(fs, 2))
 				next := MustSucceed(
 					log.DecodeHeader(fileBytes(fs, log.Name(2)), db, 2, 0),

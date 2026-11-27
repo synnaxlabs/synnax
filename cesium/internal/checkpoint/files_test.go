@@ -146,7 +146,7 @@ var _ = Describe("Files", func() {
 					"Should refuse a range that fails on both reads",
 					func(off int64, msg string) {
 						fs.Flip(off, -1)
-						Expect(readErr(fs, generation)).To(And(
+						Expect(checkpoint.Read(fs, generation)).Error().To(And(
 							MatchError(place.ErrCorrupt),
 							MatchError(ContainSubstring(msg)),
 						))
@@ -163,9 +163,8 @@ var _ = Describe("Files", func() {
 						Expect(f.WriteAt(make([]byte, 512), 0)).To(Equal(512))
 						Expect(f.Close()).To(Succeed())
 						fs.Flip(3, 0)
-						Expect(
-							readErr(fs, generation),
-						).To(MatchError(checkpoint.ErrIncomplete))
+						Expect(checkpoint.Read(fs, generation)).Error().
+							To(MatchError(checkpoint.ErrIncomplete))
 						Expect(fs.Reads(3)).To(Equal(2))
 					},
 				)
