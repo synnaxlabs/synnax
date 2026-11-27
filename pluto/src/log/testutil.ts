@@ -32,6 +32,8 @@ export const DEFAULT_STATE = {
   rowEntries: [],
   newLines: 0,
   searchedTo: "",
+  jump: { direction: "next", request: 0 },
+  jumpStatus: "",
 };
 
 const LINES = [
