@@ -222,11 +222,14 @@ var _ = Describe("Head checks", func() {
 		"Should refuse a head that breaks a rule of the format",
 		func(mutate func(b []byte) []byte, wraps error, msg string) {
 			b := reseal(mutate(checkpoint.Encode(db, generation, sample(2))))
-			want := MatchError(ContainSubstring(msg))
+			kind := Not(MatchError(place.ErrCorrupt))
 			if wraps != nil {
-				want = SatisfyAll(want, MatchError(wraps))
+				kind = MatchError(wraps)
 			}
-			Expect(decode(b)).Error().To(want)
+			Expect(decode(b)).Error().To(SatisfyAll(
+				MatchError(ContainSubstring(msg)),
+				kind,
+			))
 		},
 		headRefusalEntries(),
 	)
