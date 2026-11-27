@@ -14,6 +14,7 @@ import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Kafka } from "@/feature/kafka";
+import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
 import { MQTT } from "@/feature/mqtt";
@@ -55,6 +56,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedMQTTBrokers ? MQTT.Broker.TREE_ITEMS : {}),
   ...(FLAGS.typedKafkaClusters ? Kafka.Cluster.TREE_ITEMS : {}),
   ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
+  ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,
