@@ -36,7 +36,8 @@ type Header struct {
 	Generation uint64
 	// Sequence is the sequence of the last log entry that the head covers.
 	Sequence uint64
-	Limits   state.Limits
+	// Limits are the limits of the state that the head holds.
+	Limits state.Limits
 	// Length is the length of the file.
 	Length uint64
 	table  uint64
@@ -244,14 +245,15 @@ func parseChannels(
 	if cs.count > 0 {
 		channels = make([]*state.Channel, cs.count)
 	}
+	size := uint64(recordSizes[sectionChans])
 	var nextSeg, nextPtr uint64
 	for i := range channels {
-		r := b[cs.off+uint64(i)*20:]
+		r := b[cs.off+uint64(i)*size:]
 		c := &state.Channel{Key: binary.LittleEndian.Uint32(r)}
 		first := uint64(binary.LittleEndian.Uint32(r[4:]))
 		end := ss.count
 		if uint64(i)+1 < cs.count {
-			end = uint64(binary.LittleEndian.Uint32(b[cs.off+uint64(i+1)*20+4:]))
+			end = uint64(binary.LittleEndian.Uint32(b[cs.off+uint64(i+1)*size+4:]))
 		}
 		switch {
 		case i > 0 && c.Key <= channels[i-1].Key:
@@ -315,7 +317,8 @@ func parseSegment(
 	nextPtr *uint64,
 ) (state.Segment, error) {
 	ss, ps := secs[sectionSegs], secs[sectionPtrs]
-	r := b[ss.off+index*32:]
+	size := uint64(recordSizes[sectionSegs])
+	r := b[ss.off+index*size:]
 	seg := state.Segment{
 		ID:       binary.LittleEndian.Uint64(r),
 		Clock:    binary.LittleEndian.Uint32(r[8:]),
@@ -328,7 +331,7 @@ func parseSegment(
 	first := uint64(binary.LittleEndian.Uint32(r[20:]))
 	end := ps.count
 	if index+1 < ss.count {
-		end = uint64(binary.LittleEndian.Uint32(b[ss.off+(index+1)*32+20:]))
+		end = uint64(binary.LittleEndian.Uint32(b[ss.off+(index+1)*size+20:]))
 	}
 	switch {
 	case r[27]&^flagSealed != 0 || !allZero(r[28:32]):
@@ -347,8 +350,9 @@ func parsePointers(b []byte, ps section, seg *state.Segment, first, end uint64) 
 	if end > first {
 		seg.Pointers = make([]state.Pointer, end-first)
 	}
+	size := uint64(recordSizes[sectionPtrs])
 	for i := range seg.Pointers {
-		r := b[ps.off+(first+uint64(i))*36:]
+		r := b[ps.off+(first+uint64(i))*size:]
 		seg.Pointers[i] = state.Pointer{
 			First:     telem.TimeStamp(binary.LittleEndian.Uint64(r)),
 			Last:      telem.TimeStamp(binary.LittleEndian.Uint64(r[8:])),

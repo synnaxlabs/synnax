@@ -85,7 +85,7 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 		return h, nil, err
 	}
 	b := make([]byte, info.Size())
-	reread := func(lo, hi uint64) error {
+	readRange := func(lo, hi uint64) error {
 		if lo == hi {
 			return nil
 		}
@@ -95,12 +95,12 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 		}
 		return err
 	}
-	if err = reread(0, uint64(len(b))); err != nil {
+	if err = readRange(0, uint64(len(b))); err != nil {
 		return h, nil, err
 	}
 	h, err = decodeSector(b, generation)
 	if errors.Is(err, place.ErrCorrupt) || errors.Is(err, ErrIncomplete) {
-		if err = reread(0, min(SectorSize, uint64(len(b)))); err != nil {
+		if err = readRange(0, min(SectorSize, uint64(len(b)))); err != nil {
 			return h, nil, err
 		}
 		h, err = decodeSector(b, generation)
@@ -109,7 +109,7 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 		return h, nil, err
 	}
 	err = again(checkChunkTable(b, h), func() error {
-		if err := reread(h.chunks, h.Length); err != nil {
+		if err := readRange(h.chunks, h.Length); err != nil {
 			return err
 		}
 		return checkChunkTable(b, h)
@@ -117,7 +117,7 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 	for i := uint64(0); err == nil && i < chunkCount(h); i++ {
 		lo, hi := chunkRange(h, i)
 		err = again(checkChunk(b, h, i), func() error {
-			if err := reread(lo, hi); err != nil {
+			if err := readRange(lo, hi); err != nil {
 				return err
 			}
 			return checkChunk(b, h, i)
@@ -204,7 +204,7 @@ func Clean(fs xfs.FS, live uint64) error {
 			errs = append(errs, fs.Remove(log.Name(g)))
 		}
 	}
-	return errors.Join(errors.Join(errs...), fs.SyncDir(""))
+	return errors.Join(append(errs, fs.SyncDir(""))...)
 }
 
 // generationOf returns the generation of a file name of 16 hex digits and suffix.
