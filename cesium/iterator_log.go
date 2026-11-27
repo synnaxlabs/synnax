@@ -175,14 +175,16 @@ func (v *logView) close() error {
 
 // logSource opens the cursors of the key at index slot of view on the pointer log
 // layout. clock is true for the source of the index, whose slot is 0. The calls of a
-// read never overlap, so the source gives the cursor that a call closed to the next
-// call.
+// read never overlap, so the source gives the cursor and range reader that a call
+// closed to the next call.
 type logSource struct {
 	view  *logView
 	slot  int
 	clock bool
 	// closed is the cursor that the last Close gave back, or nil.
 	closed *logCursor
+	// spare is the range reader that the last reader Close gave back, or nil.
+	spare *logReader
 }
 
 var _ domain.Source = (*logSource)(nil)
@@ -419,9 +421,11 @@ func (c *logCursor) Size() telem.Size { return telem.Size(c.cur.ptr.Length) }
 // OpenReader implements domain.Ranges.
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	r := c.cur
-	h := c.e.handle(c.key, r.seg.ID)
+	hs := c.e.readHandles(c.key, r.seg.ID)
+	h := hs.take(c.e.budget, c.e.fs)
 	file, err := h.Hold()
 	if err != nil {
+		hs.give(h)
 		return nil, err
 	}
 	// Stamps and Search of a version 2 segment read through a segment reader.
@@ -429,15 +433,22 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	if c.e.readsChecked || r.seg.Version == segment.ProgressionVersion {
 		rd = c.e.reader()
 	}
-	return &logReader{
-		e:      c.e,
+	lr := c.src.spare
+	c.src.spare = nil
+	if lr == nil {
+		lr = &logReader{}
+	}
+	*lr = logReader{
+		src:    c.src,
 		rd:     rd,
 		seg:    c.e.committed(c.key, *r.seg),
+		hs:     hs,
 		h:      h,
 		file:   file,
-		offset: int64(r.ptr.Offset),
-		size:   int64(r.ptr.Length),
-	}, nil
+		offset: r.ptr.Offset,
+		size:   r.ptr.Length,
+	}
+	return lr, nil
 }
 
 // Close implements domain.Ranges. The Close of a data cursor unpins its segments, and
@@ -456,19 +467,21 @@ func (c *logCursor) Close() error {
 	return errors.Join(err, c.view.close())
 }
 
-// logReader reads the bytes of one pointer from its segment file, which it holds open
-// until Close. It takes no pin: its cursor's pins and its view's pins keep the segment
-// for the call that opens and closes it. When data reads are checked, or the segment is
-// version 2, it reads through a segment reader from the pool of the engine, which
-// checks each block when reads are checked. Otherwise it reads the bytes as stored.
+// logReader reads the bytes of one pointer from its segment file, through a handle that
+// no other read holds, which it holds open until Close. It takes no pin: its cursor's
+// pins and its view's pins keep the segment for the call that opens and closes it. When
+// data reads are checked, or the segment is version 2, it reads through a segment
+// reader from the pool of the engine, which checks each block when reads are checked.
+// Otherwise it reads the bytes as stored.
 type logReader struct {
-	e      *engine
+	src    *logSource
 	rd     *segment.Reader
 	seg    segment.Committed
+	hs     *segmentHandles
 	h      *segment.Handle
 	file   io.ReaderAt
-	offset int64
-	size   int64
+	offset uint32
+	size   uint32
 	// stamp holds the stamp that a search reads straight from the file.
 	stamp [stampSize]byte
 }
@@ -480,22 +493,23 @@ var _ domain.RangeReader = (*logReader)(nil)
 // error that wraps place.ErrCorrupt. A read of a version 2 segment decodes its stamps,
 // so it must cover whole stamps.
 func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
-	if off >= r.size {
+	if off >= int64(r.size) {
 		return 0, io.EOF
 	}
-	n := int(min(int64(len(p)), r.size-off))
+	n := int(min(int64(len(p)), int64(r.size)-off))
+	at := int64(r.offset) + off
 	var err error
 	switch {
 	case r.seg.Version == segment.ProgressionVersion:
-		if (r.offset+off)%stampSize != 0 || n%stampSize != 0 {
+		if at%stampSize != 0 || n%stampSize != 0 {
 			return 0, errors.Newf("read of %d bytes at offset %d of a version 2 "+
-				"segment holds no whole stamps", n, r.offset+off)
+				"segment holds no whole stamps", n, at)
 		}
-		err = r.rd.Stamps(r.file, r.seg, p[:n], (r.offset+off)/stampSize)
+		err = r.rd.Stamps(r.file, r.seg, p[:n], at/stampSize)
 	case r.rd == nil:
-		err = r.seg.ReadStored(r.file, p[:n], r.offset+off)
+		err = r.seg.ReadStored(r.file, p[:n], at)
 	default:
-		err = r.rd.Read(r.file, r.seg, p[:n], r.offset+off)
+		err = r.rd.Read(r.file, r.seg, p[:n], at)
 	}
 	if err != nil {
 		return 0, err
@@ -515,9 +529,9 @@ func (r *logReader) Search(stamp telem.TimeStamp) (domain.Approximation[int64], 
 		}
 		// With read checks off, each stamp comes straight from its place in the file.
 		return domain.SearchStampsAt(
-			r.size/stampSize,
+			int64(r.size)/stampSize,
 			func(i int64) (telem.TimeStamp, error) {
-				off := r.seg.FileOffset(r.offset + i*stampSize)
+				off := r.seg.FileOffset(int64(r.offset) + i*stampSize)
 				if _, err := r.file.ReadAt(r.stamp[:], off); err != nil {
 					return 0, err
 				}
@@ -530,8 +544,8 @@ func (r *logReader) Search(stamp telem.TimeStamp) (domain.Approximation[int64], 
 		r.h,
 		r.seg,
 		int64(stamp),
-		r.offset/stampSize,
-		r.size/stampSize,
+		int64(r.offset)/stampSize,
+		int64(r.size)/stampSize,
 	)
 	return domain.Between(lower, upper), err
 }
@@ -539,12 +553,15 @@ func (r *logReader) Search(stamp telem.TimeStamp) (domain.Approximation[int64], 
 // Size implements domain.RangeReader.
 func (r *logReader) Size() telem.Size { return telem.Size(r.size) }
 
-// Close implements domain.RangeReader.
+// Close implements domain.RangeReader. It gives r back to its source, so r must not be
+// used after it.
 func (r *logReader) Close() error {
 	if r.rd != nil {
 		r.rd.Reset()
-		r.e.readers.Put(r.rd)
+		r.src.view.e.readers.Put(r.rd)
 	}
 	r.h.Release()
+	r.hs.give(r.h)
+	r.src.spare = r
 	return nil
 }
