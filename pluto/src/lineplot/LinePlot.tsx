@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, lineplot, query, type ranger } from "@synnaxlabs/client";
+import { type channel, lineplot, type ranger } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -69,7 +69,6 @@ import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
 import { Viewport as BaseViewport } from "@/lineplot/Viewport";
 import { Ranger } from "@/ranger";
-import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
 import type { Viewport } from "@/viewport";
 
@@ -154,19 +153,6 @@ const addRanges = (items: Ranger.HaulItem[]): lineplot.Action[] =>
 
 const canDropChannelOrRange: Haul.CanDrop = (state) =>
   Channel.canDropHaulItem(state) || Ranger.canDropHaulItem(state);
-
-/**
- * @returns a function that keeps the dragged channels the plot can draw. A channel the
- * client has not loaded is left out.
- */
-const usePlottable = (): ((items: Haul.Item[]) => Channel.HaulItem[]) => {
-  const client = Synnax.use();
-  return (items) =>
-    Channel.filterHaulItems(items).filter(({ key }) => {
-      const ch = client?.channels.watch(key).getCached();
-      return query.isLive(ch) && Channel.plottable(ch);
-    });
-};
 
 /** @returns whether an x axis draws each range from its zero. */
 export const isRelative = ({ type, timeMode }: lineplot.Axis): boolean =>
@@ -536,13 +522,13 @@ const YAxis = ({
   const { dispatch } = useDispatch();
   const { axis, lineKeys, channels: existing } = useYAxis({ key, axisKey });
   const edit = useEdit(key, editable);
-  const plottable = usePlottable();
-  const canDrop: Haul.CanDrop = ({ items }) => plottable(items).length > 0;
+  const canDrop: Haul.CanDrop = ({ items }) =>
+    Channel.filterPlottableHaulItems(items).length > 0;
   const dropProps = Haul.useDropTarget({
     type: "channel_lineplot_y_axis",
     canDrop,
     onDrop: ({ items }) => {
-      const channels = newChannels(plottable(items), existing);
+      const channels = newChannels(Channel.filterPlottableHaulItems(items), existing);
       return edit(addChannels(axisKey, channels)) ? channels : [];
     },
   });
@@ -662,14 +648,14 @@ const usePlotDrop = (
   const edit = useEdit(key, editable);
   const { channels: existing } = useYAxis({ key, axisKey: FIRST_Y_AXIS });
   const plotRanges = useRanges({ key });
-  const plottable = usePlottable();
   const canDrop: Haul.CanDrop = (state) =>
-    plottable(state.items).length > 0 || Ranger.canDropHaulItem(state);
+    Channel.filterPlottableHaulItems(state.items).length > 0 ||
+    Ranger.canDropHaulItem(state);
   return Haul.useDropTarget({
     type: "lineplot_plot",
     canDrop,
     onDrop: ({ items }) => {
-      const channels = newChannels(plottable(items), existing);
+      const channels = newChannels(Channel.filterPlottableHaulItems(items), existing);
       const ranges = newRanges(Ranger.filterHaulItems(items), plotRanges);
       const actions = [...addChannels(FIRST_Y_AXIS, channels), ...addRanges(ranges)];
       return edit(actions) ? [...channels, ...ranges] : [];
