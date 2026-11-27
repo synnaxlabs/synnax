@@ -613,7 +613,7 @@ var _ = Describe("Service", func() {
 			identity.Hardware = &device.Hardware{
 				AIMaxSingleChannelRate: new(telem.Rate(0)),
 			}
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(MatchError(validate.ErrValidation))
 		})
@@ -624,18 +624,36 @@ var _ = Describe("Service", func() {
 			d := create(ctx)
 			identity := newIdentity()
 			identity.Hardware = &device.Hardware{AIMinRate: 10}
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(Succeed())
 			identity.Hardware = nil
 			identity.Model = "PXI-6259A"
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(Succeed())
 			got := retrieve(ctx, d.Key)
 			Expect(got.Model).To(Equal("PXI-6259A"))
 			Expect(got.Hardware).
 				To(Equal(&device.Hardware{AIMinRate: 10}))
+		})
+
+		It("Should set the chassis of an identity update, then clear it", func(
+			ctx SpecContext,
+		) {
+			d := create(ctx)
+			c := createChassis(ctx)
+			identity := newIdentity()
+			identity.Chassis = &c
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.IdentityUpdate{Identity: identity},
+			})).To(Succeed())
+			Expect(retrieve(ctx, d.Key).Chassis).To(Equal(&c))
+			identity.Chassis = nil
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.IdentityUpdate{Identity: identity},
+			})).To(Succeed())
+			Expect(retrieve(ctx, d.Key).Chassis).To(BeNil())
 		})
 	})
 
