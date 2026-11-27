@@ -75,7 +75,11 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 	if err != nil {
 		return h, nil, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer func() {
+		if err = errors.Join(err, f.Close()); err != nil {
+			h, s = Header{}, nil
+		}
+	}()
 	info, err := f.Stat()
 	if err != nil {
 		return h, nil, err

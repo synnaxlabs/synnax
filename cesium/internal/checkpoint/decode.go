@@ -70,28 +70,36 @@ func decodeSector(b []byte) (Header, error) {
 	}
 	want := place.Head(h.DB, h.Generation, 0).Sum(s[:sectorCRC])
 	if !bytes.Equal(s[:8], magic) || binary.LittleEndian.Uint32(s[sectorCRC:]) != want {
-		return h, corrupt("header sector fails its check")
+		return Header{}, corrupt("header sector fails its check")
 	}
 	if v := binary.LittleEndian.Uint16(s[8:]); v != formatVersion {
-		return h, errors.Wrapf(errUnknown, "head format version %d", v)
+		return Header{}, errors.Wrapf(errUnknown, "head format version %d", v)
 	}
 	if s[10] != kindHead {
-		return h, corrupt("header sector has kind %d, not a head", s[10])
+		return Header{}, corrupt("header sector has kind %d, not a head", s[10])
 	}
 	if n := binary.LittleEndian.Uint32(s[80:]); n != sectionCount {
-		return h, errors.Wrapf(errUnknown, "head with %d sections", n)
+		return Header{}, errors.Wrapf(errUnknown, "head with %d sections", n)
 	}
 	if !allZero(s[11:16]) || !allZero(s[84:88]) || !allZero(s[100:sectorCRC]) {
-		return h, corrupt("header sector has a set reserved byte")
+		return Header{}, corrupt("header sector has a set reserved byte")
 	}
 	if h.Length != uint64(len(b)) {
-		return h, corrupt("file is %d bytes, but its header says %d", len(b), h.Length)
+		return Header{}, corrupt(
+			"file is %d bytes, but its header says %d",
+			len(b),
+			h.Length,
+		)
 	}
 	if h.table < BodyStart || h.table > h.Length || h.chunks > h.Length ||
 		h.chunks != h.table+sectionCount*tableEntry ||
 		h.Length-h.chunks != 4*chunkCount(h) {
-		return h, corrupt("section table at %d and chunk table at %d do not fit a "+
-			"file of %d bytes", h.table, h.chunks, h.Length)
+		return Header{}, corrupt(
+			"section table at %d and chunk table at %d do not fit a file of %d bytes",
+			h.table,
+			h.chunks,
+			h.Length,
+		)
 	}
 	return h, nil
 }
