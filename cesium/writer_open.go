@@ -178,34 +178,76 @@ func (db *DB) NewStreamWriter(
 	return db.newStreamWriter(ctx, cfgs...)
 }
 
-// OpenWriter implements DB.
+// commitsNeverPersist is the persist interval of the internal writers of a Writer.
+// Their commits never persist the index: Writer.Sync and Writer.Close do.
+const commitsNeverPersist = telem.TimeSpanMax
+
+// OpenWriter opens a writer of cfgs. It refuses a config that sets EnableAutoCommit,
+// Sync, or AutoIndexPersistInterval, which only NewStreamWriter uses.
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
-	iw, err := db.newStreamWriter(ctx, cfgs...)
+	for _, c := range cfgs {
+		if c.EnableAutoCommit != nil || c.Sync != nil ||
+			c.AutoIndexPersistInterval != 0 {
+			return nil, errors.Wrap(
+				validate.ErrValidation,
+				"EnableAutoCommit, Sync, and AutoIndexPersistInterval configure "+
+					"NewStreamWriter only",
+			)
+		}
+	}
+	cfg, w, err := db.openWriters(ctx, WriterConfig{
+		EnableAutoCommit:         new(true),
+		AutoIndexPersistInterval: commitsNeverPersist,
+	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	return wrapStreamWriter(iw.WriterConfig, iw), nil
+	return db.assembleWriter(cfg, w), nil
 }
 
 func (db *DB) newStreamWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,
-) (w *streamWriter, err error) {
-	cfg, err := config.New(WriterConfig{
-		ControlSubject:           xcontrol.Subject{Key: uuid.New().String()},
-		Authorities:              []xcontrol.Authority{xcontrol.AuthorityAbsolute},
-		ErrOnUnauthorized:        new(false),
-		Mode:                     WriterModePersistStream,
+) (*streamWriter, error) {
+	cfg, w, err := db.openWriters(ctx, WriterConfig{
 		EnableAutoCommit:         new(true),
 		AutoIndexPersistInterval: 1 * telem.Second,
-		Sync:                     new(false),
 	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
+	return db.assembleStreamWriter(cfg, w), nil
+}
+
+// openedWriters are the internal writers that a Writer or a streamWriter holds.
+type openedWriters struct {
+	domain   map[ChannelKey]*idxWriter
+	virtual  map[ChannelKey]*virtual.Writer
+	keyToIdx map[ChannelKey]*idxWriter
+}
+
+// openWriters opens the internal writers of cfgs, with persist giving the commit and
+// persist settings of their unary writers.
+func (db *DB) openWriters(
+	ctx context.Context,
+	persist WriterConfig,
+	cfgs ...WriterConfig,
+) (cfg WriterConfig, opened openedWriters, err error) {
+	cfg, err = config.New(WriterConfig{
+		ControlSubject:           xcontrol.Subject{Key: uuid.New().String()},
+		Authorities:              []xcontrol.Authority{xcontrol.AuthorityAbsolute},
+		ErrOnUnauthorized:        new(false),
+		Mode:                     WriterModePersistStream,
+		EnableAutoCommit:         persist.EnableAutoCommit,
+		AutoIndexPersistInterval: persist.AutoIndexPersistInterval,
+		Sync:                     new(false),
+	}, cfgs...)
+	if err != nil {
+		return cfg, opened, err
+	}
 	cfg, dbs, err := db.channelDBsFor(cfg)
 	if err != nil {
-		return nil, err
+		return cfg, opened, err
 	}
 	var (
 		domainWriters  = make(map[ChannelKey]*idxWriter)
@@ -233,7 +275,7 @@ func (db *DB) newStreamWriter(
 		domainWriters,
 		keyToIdx,
 	); err != nil {
-		return nil, err
+		return cfg, opened, err
 	}
 	if controlUpdate.Transfers, err = openDataWriters(
 		ctx,
@@ -243,38 +285,55 @@ func (db *DB) newStreamWriter(
 		keyToIdx,
 		controlUpdate.Transfers,
 	); err != nil {
-		return nil, err
+		return cfg, opened, err
 	}
 
 	if len(controlUpdate.Transfers) > 0 {
 		db.notifyControlUpdate(controlUpdate)
 	}
+	return cfg, openedWriters{
+		domain:   domainWriters,
+		virtual:  virtualWriters,
+		keyToIdx: keyToIdx,
+	}, nil
+}
 
-	return db.assembleStreamWriter(cfg, domainWriters, virtualWriters, keyToIdx), nil
+// assembleWriter returns a Writer over the opened writers.
+func (db *DB) assembleWriter(cfg WriterConfig, opened openedWriters) *Writer {
+	w := &Writer{
+		WriterConfig:       cfg,
+		internal:           make([]*idxWriter, 0, len(opened.domain)),
+		virtual:            &virtualWriter{internal: opened.virtual},
+		keyToIdx:           opened.keyToIdx,
+		authorizeEndDomain: db.authorizeEndDomain,
+		updateDBControl:    db.notifyControlUpdate,
+	}
+	for _, idx := range opened.domain {
+		w.internal = append(w.internal, idx)
+	}
+	return w
 }
 
 // assembleStreamWriter returns a streamWriter over the opened writers.
 func (db *DB) assembleStreamWriter(
 	cfg WriterConfig,
-	domainWriters map[ChannelKey]*idxWriter,
-	virtualWriters map[ChannelKey]*virtual.Writer,
-	keyToIdx map[ChannelKey]*idxWriter,
+	opened openedWriters,
 ) *streamWriter {
 	w := &streamWriter{
 		WriterConfig: cfg,
-		internal:     make([]*idxWriter, 0, len(domainWriters)),
+		internal:     make([]*idxWriter, 0, len(opened.domain)),
 		relay:        db.relay.inlet,
 		relayStopped: db.relay.delta.Stopped(),
 		validateCommand: validate.NewInclusiveBoundsChecker(
 			WriterCommandWrite,
 			writerCommandEndDomain,
 		),
-		virtual:            &virtualWriter{internal: virtualWriters},
-		keyToIdx:           keyToIdx,
+		virtual:            &virtualWriter{internal: opened.virtual},
+		keyToIdx:           opened.keyToIdx,
 		authorizeEndDomain: db.authorizeEndDomain,
 		updateDBControl:    db.notifyControlUpdate,
 	}
-	for _, idx := range domainWriters {
+	for _, idx := range opened.domain {
 		w.internal = append(w.internal, idx)
 	}
 	return w
