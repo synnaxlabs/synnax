@@ -158,7 +158,6 @@ func (c Config) toStorage() cesium.WriterConfig {
 		EnableAutoCommit:         c.EnableAutoCommit,
 		AutoIndexPersistInterval: c.AutoIndexPersistInterval,
 		Sync:                     c.Sync,
-		AutoIndex:                c.AutoIndex,
 	}
 }
 
