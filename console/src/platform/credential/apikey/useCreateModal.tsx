@@ -18,6 +18,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
@@ -118,6 +119,13 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
         <Text.Text level="small" color={9}>
           Name the key after the script or service that uses it.
         </Text.Text>
+        {lifetime.variant === "error" && (
+          <Status.Summary
+            variant="error"
+            message="Failed to retrieve the key lifetime limit"
+            description={lifetime.status.description}
+          />
+        )}
         {loaded && (
           <Input.Item
             label="Expiry"
