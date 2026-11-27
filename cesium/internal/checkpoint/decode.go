@@ -47,7 +47,7 @@ func corrupt(format string, args ...any) error {
 	return errors.Wrapf(place.ErrCorrupt, "head: "+format, args...)
 }
 
-func decodeSector(b []byte) (Header, error) {
+func decodeSector(b []byte, generation uint64) (Header, error) {
 	s := b[:min(len(b), SectorSize)]
 	if allZero(s) {
 		return Header{}, ErrIncomplete
@@ -68,9 +68,16 @@ func decodeSector(b []byte) (Header, error) {
 		table:  binary.LittleEndian.Uint64(s[72:]),
 		chunks: binary.LittleEndian.Uint64(s[88:]),
 	}
-	want := place.Head(h.DB, h.Generation, 0).Sum(s[:sectorCRC])
+	want := place.Head(h.DB, generation, 0).Sum(s[:sectorCRC])
 	if !bytes.Equal(s[:8], magic) || binary.LittleEndian.Uint32(s[sectorCRC:]) != want {
 		return Header{}, corrupt("header sector fails its check")
+	}
+	if h.Generation != generation {
+		return Header{}, corrupt(
+			"header sector names generation %d, not %d",
+			h.Generation,
+			generation,
+		)
 	}
 	if v := binary.LittleEndian.Uint16(s[8:]); v != formatVersion {
 		return Header{}, errors.Wrapf(errUnknown, "head format version %d", v)

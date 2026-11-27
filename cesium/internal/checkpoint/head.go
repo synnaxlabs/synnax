@@ -66,7 +66,7 @@ func Name(generation uint64) string { return fmt.Sprintf("%016x.head", generatio
 func Encode(db, generation uint64, s *state.Snapshot) []byte {
 	b := encode(db, generation, s)
 	if invariants.Enabled {
-		checkRoundTrip(b)
+		checkRoundTrip(b, generation)
 	}
 	return b
 }
@@ -200,10 +200,10 @@ func putLE64(b []byte, vs ...uint64) {
 	}
 }
 
-// checkRoundTrip panics when the head b does not decode, or decodes to a state that
-// encodes to other bytes.
-func checkRoundTrip(b []byte) {
-	h, err := decodeSector(b)
+// checkRoundTrip panics when the head b of generation does not decode, or decodes to a
+// state that encodes to other bytes.
+func checkRoundTrip(b []byte, generation uint64) {
+	h, err := decodeSector(b, generation)
 	if err == nil {
 		err = checkChunkTable(b, h)
 	}

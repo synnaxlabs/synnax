@@ -98,12 +98,12 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 	if err = reread(0, uint64(len(b))); err != nil {
 		return h, nil, err
 	}
-	h, err = decodeSector(b)
+	h, err = decodeSector(b, generation)
 	if errors.Is(err, place.ErrCorrupt) || errors.Is(err, ErrIncomplete) {
 		if err = reread(0, min(SectorSize, uint64(len(b)))); err != nil {
 			return h, nil, err
 		}
-		h, err = decodeSector(b)
+		h, err = decodeSector(b, generation)
 	}
 	if err != nil {
 		return h, nil, err
