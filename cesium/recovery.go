@@ -116,20 +116,13 @@ func (r *recovery) loadHead() (*state.Snapshot, error) {
 			"the pointer log cannot open a root of the old layout",
 		)
 	}
-	snapshot, err := r.pickHead()
-	if err != nil || snapshot == nil {
-		return snapshot, err
-	}
-	if r.parts, err = checkpoint.LoadParts(r.fs, r.db, r.head); err != nil {
-		return nil, err
-	}
-	r.parts.Merge(snapshot)
-	return snapshot, nil
+	return r.pickHead()
 }
 
-// pickHead takes the newest head that passes, and removes each newer head that is not
-// complete. It returns nil when the root holds no head that passes and may start as a
-// new database: no head at all, or only an incomplete head 1 whose log holds no frame.
+// pickHead takes the newest head that passes, loads its parts, and removes each newer
+// head that is not complete. It returns nil when the root holds no head that passes and
+// may start as a new database: no head at all, or only an incomplete head 1 whose log
+// holds no frame.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
@@ -146,6 +139,10 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 				}
 			}
 			r.db, r.head = h.DB, h
+			if r.parts, err = checkpoint.LoadParts(r.fs, r.db, h); err != nil {
+				return nil, err
+			}
+			r.parts.Merge(s)
 			return s, nil
 		}
 		switch {
