@@ -276,19 +276,12 @@ func (s *streamIterator) readInChunks(
 		end := last
 		probed := make(set.Set[channel.Key], len(s.internal))
 		for j, i := range s.internal {
-			idx := i.Channel.Index
-			if i.Channel.IsIndex {
-				idx = i.Channel.Key
-			}
-			if i.View().End >= ends[j] || probed.Contains(idx) {
+			if i.View().End >= ends[j] {
 				continue
 			}
-			probed.Add(idx)
-			chunkEnd, err := i.EndAfter(ctx, n)
-			if err != nil {
+			if end, err = s.probe(ctx, i, n, end, probed); err != nil {
 				return ok, err
 			}
-			end = min(end, chunkEnd)
 		}
 		var chunk Frame
 		for j, i := range s.internal {
@@ -305,6 +298,45 @@ func (s *streamIterator) readInChunks(
 			return ok, nil
 		}
 	}
+}
+
+// probe returns the earlier of end and the end of the next n samples after the view of
+// i on each clock of i that probed does not hold, and adds those clocks to probed. On
+// the pointer log, the clocks of i are every clock of its view, since a chunk can cross
+// into a segment of another clock.
+func (s *streamIterator) probe(
+	ctx context.Context,
+	i *unary.Iterator,
+	n int64,
+	end telem.TimeStamp,
+	probed set.Set[channel.Key],
+) (telem.TimeStamp, error) {
+	v, ok := i.Index.(*logView)
+	if !ok {
+		clock := i.Channel.Index
+		if i.Channel.IsIndex {
+			clock = i.Channel.Key
+		}
+		if probed.Contains(clock) {
+			return end, nil
+		}
+		probed.Add(clock)
+		chunkEnd, err := i.EndAfter(ctx, n)
+		return min(end, chunkEnd), err
+	}
+	for _, c := range v.clocks {
+		clock := v.keys[c.slot]
+		if probed.Contains(clock) {
+			continue
+		}
+		probed.Add(clock)
+		chunkEnd, err := c.idx.EndAfter(ctx, i.View().End, n)
+		if err != nil {
+			return end, err
+		}
+		end = min(end, chunkEnd)
+	}
+	return end, nil
 }
 
 // send sends fr as a data response unless it holds no series.

@@ -131,7 +131,11 @@ func (db *DB) openLogIterator(
 	}
 	view, ok := views[clock]
 	if !ok {
-		view = newLogView(db.engine, db.Instrumentation, db.mu.channels[clock])
+		clockCh, ok := db.mu.channels[clock]
+		if !ok {
+			clockCh = Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT}
+		}
+		view = newLogView(db.engine, db.Instrumentation, clockCh)
 		views[clock] = view
 	}
 	data := &logSource{view: view, slot: view.add(key)}
