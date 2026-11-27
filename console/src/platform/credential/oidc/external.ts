@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/credential/oidc/brand";
+export * from "@/platform/credential/oidc/Invite";
 export * from "@/platform/credential/oidc/Section";
