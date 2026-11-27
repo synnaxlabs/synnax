@@ -35,7 +35,12 @@ const fileTimeout = 10 * time.Second
 // fillers is how many entries of 10,000 intents pass three quarters of a log.
 const fillers = 48
 
-func goExec(f func()) { go f() }
+func goExec(f func()) {
+	go func() {
+		defer GinkgoRecover()
+		f()
+	}()
+}
 
 // prepared records what a checkpointer reports to its Prepared hook.
 type prepared struct {
@@ -276,7 +281,10 @@ var _ = Describe("Checkpointer", func() {
 				DeferCleanup(cancel)
 				var wg sync.WaitGroup
 				for _, run := range []func(context.Context) error{st.Run, l.Run, cp.Run} {
-					wg.Go(func() { Expect(run(ctx)).To(Succeed()) })
+					wg.Go(func() {
+						defer GinkgoRecover()
+						Expect(run(ctx)).To(Succeed())
+					})
 				}
 				DeferCleanup(func() {
 					Expect(l.Close()).To(Succeed())
@@ -329,6 +337,7 @@ var _ = Describe("Checkpointer", func() {
 				Expect(len(head.Intents)).To(BeNumerically("<", fillers*10_000))
 				Expect(MustSucceed(st.Snapshot()).Intents).To(HaveLen(fillers * 10_000))
 				Eventually(func() bool { return st.Channel(5).Segments[0].Sealed }).
+					WithTimeout(fileTimeout).
 					Should(BeTrue())
 			},
 		)

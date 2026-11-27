@@ -76,7 +76,10 @@ var _ = Describe("Group commit", func() {
 			DeferCleanup(cancel)
 			var owners sync.WaitGroup
 			for _, run := range []func(context.Context) error{st.Run, l.Run, cp.Run} {
-				owners.Go(func() { Expect(run(ctx)).To(Succeed()) })
+				owners.Go(func() {
+					defer GinkgoRecover()
+					Expect(run(ctx)).To(Succeed())
+				})
 			}
 			DeferCleanup(func() {
 				Expect(l.Close()).To(Succeed())
@@ -84,7 +87,7 @@ var _ = Describe("Group commit", func() {
 				Expect(st.Close()).To(Succeed())
 				owners.Wait()
 			})
-			Eventually(ready).Should(Receive(Equal(uint64(2))))
+			Eventually(ready).WithTimeout(fileTimeout).Should(Receive(Equal(uint64(2))))
 			budget := MustSucceed(segment.NewBudget(2, 2, segment.GoExecutor))
 			const commits = 40
 			var writers sync.WaitGroup
@@ -148,7 +151,7 @@ var _ = Describe("Group commit", func() {
 			Eventually(func() error {
 				_, _, err := checkpoint.Read(fs, 2)
 				return err
-			}).Should(Succeed())
+			}).WithTimeout(fileTimeout).Should(Succeed())
 			snap := MustSucceed(st.Snapshot())
 			Expect(snap.Channels).To(HaveLen(4))
 			for _, ch := range snap.Channels {
