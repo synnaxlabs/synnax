@@ -219,6 +219,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		slowConsumerTimeout: viper.GetDuration(FlagSlowConsumerTimeout),
 		streamPartSize:      viper.GetInt(FlagStreamPartSize),
 		sessionIdleTimeout:  viper.GetDuration(FlagSessionIdleTimeout),
+		apiKeyMaxLifetime:   viper.GetDuration(FlagAPIKeyMaxLifetime),
 		rootCredentials: auth.Credentials{
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),
