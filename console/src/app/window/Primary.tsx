@@ -21,6 +21,7 @@ import { Triggers } from "@/app/triggers";
 import { Guard } from "@/app/window/guard";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
+import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
 import { Panel } from "@/feature/panel";
 import { Persist } from "@/feature/persist";
@@ -29,6 +30,10 @@ import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
+const useListenForLabJackDevices = FLAGS.typedLabJackDevices
+  ? LabJack.Device.useListenForChanges
+  : () => {};
+
 const useListenForNIDevices = FLAGS.typedNIDevices
   ? NI.Device.useListenForChanges
   : () => {};
@@ -36,6 +41,7 @@ const useListenForNIDevices = FLAGS.typedNIDevices
 const SideEffect = (): null => {
   Device.useListenForChanges();
   useListenForNIDevices();
+  useListenForLabJackDevices();
   EtherCAT.Device.useListenForReplacements();
   Notifications.useForward();
   Link.useDeep();
