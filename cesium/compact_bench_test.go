@@ -157,6 +157,7 @@ func benchmarkCompactCommit(
 	b.Helper()
 	if background == nil {
 		background = func(b *testing.B, dir string) (*cesium.DB, func() bool) {
+			b.Helper()
 			return runCompactDB(b, dir), func() bool { return true }
 		}
 	}
