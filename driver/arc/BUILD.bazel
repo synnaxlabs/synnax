@@ -32,6 +32,7 @@ cc_library(
         "//arc/cpp/runtime/loop",
         "//client/cpp/arc",
         "//client/cpp/arc/task",
+        "//client/cpp/errors",
         "//client/cpp/task",
         "//driver/arc/program",
         "//driver/arc/ranges",
