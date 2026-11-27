@@ -172,7 +172,8 @@ var _ = Describe("Segment", func() {
 				)
 
 				It(
-					"Should give the pending length and checksum without committing them",
+					"Should give the pending length and checksum without "+
+						"committing them",
 					func() {
 						w := create(cfg)
 						Expect(w.Write(pattern(20))).To(Succeed())

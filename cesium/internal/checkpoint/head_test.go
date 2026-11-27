@@ -215,8 +215,6 @@ func le32(vs ...uint32) []byte {
 	return b
 }
 
-// refusals mutate a head of sample(2) before reseal. Each refusal names a part of its
-// message, and most name the error it wraps.
 var _ = Describe("Head checks", func() {
 	DescribeTable(
 		"Should refuse a head that breaks a rule of the format",

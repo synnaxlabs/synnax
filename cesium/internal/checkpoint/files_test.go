@@ -42,8 +42,7 @@ var _ = Describe("Files", func() {
 			Describe("Write", func() {
 				It(
 					"Should write the body, sync, sync the root, then commit the "+
-						"header "+
-						"sector",
+						"header sector",
 					func() {
 						b := checkpoint.Encode(db, generation, sample(2))
 						Expect(checkpoint.Write(fs, generation, b)).To(Succeed())
@@ -88,8 +87,8 @@ var _ = Describe("Files", func() {
 				)
 
 				It(
-					"Should remove the head and sync the root when the root sync before "+
-						"the commit fails",
+					"Should remove the head and sync the root when the root sync "+
+						"before the commit fails",
 					func() {
 						fs.failDir = 1
 						b := checkpoint.Encode(db, generation, sample(2))

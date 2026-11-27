@@ -281,7 +281,8 @@ var _ = Describe("Checkpointer", func() {
 
 	for fsName, makeFS := range fstestutil.FileSystems {
 		It(
-			"Should switch a log of a running state and write a head of its durable state, on "+fsName,
+			"Should switch a log of a running state and write a head of its durable "+
+				"state, on "+fsName,
 			func() {
 				fs := makeFS()
 				Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
@@ -330,7 +331,8 @@ var _ = Describe("Checkpointer", func() {
 				ctx, cancel := context.WithCancel(context.Background())
 				DeferCleanup(cancel)
 				var wg sync.WaitGroup
-				for _, run := range []func(context.Context) error{st.Run, l.Run, cp.Run} {
+				runs := []func(context.Context) error{st.Run, l.Run, cp.Run}
+				for _, run := range runs {
 					wg.Go(func() {
 						defer GinkgoRecover()
 						Expect(run(ctx)).To(Succeed())

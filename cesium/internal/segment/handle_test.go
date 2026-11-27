@@ -388,8 +388,8 @@ var _ = Describe("Handle", func() {
 			)
 
 			It(
-				"Should open a held file past the limit when every open file is in use, "+
-					"and close idle files to return under the limit",
+				"Should open a held file past the limit when every open file is in "+
+					"use, and close idle files to return under the limit",
 				func() {
 					newBudget(1)
 					first := MustSucceed(b.Create(fs, "1.seg"))
