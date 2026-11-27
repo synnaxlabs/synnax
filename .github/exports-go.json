@@ -442,13 +442,6 @@
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/segment",
       "receiver": "Writer",
-      "name": "Pending",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/segment",
-      "receiver": "Writer",
       "name": "PutBack",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
