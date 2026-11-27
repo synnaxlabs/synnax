@@ -22,7 +22,6 @@ import (
 
 var _ = Describe("Stamp search", func() {
 	stamps := []telem.TimeStamp{10, 20, 30, 40}
-	at := func(i int64) (telem.TimeStamp, error) { return stamps[i], nil }
 	encoded := func() *bytes.Reader {
 		buf := make([]byte, 0, 8*len(stamps))
 		for _, s := range stamps {
@@ -33,7 +32,9 @@ var _ = Describe("Stamp search", func() {
 	DescribeTable("Should find the position of a stamp, or the positions around it",
 		func(stamp telem.TimeStamp, want domain.Approximation[int64]) {
 			n := int64(len(stamps))
-			Expect(domain.SearchStampsAt(n, at, stamp)).To(Equal(want))
+			Expect(domain.SearchStampsAt(n, func(i int64) (telem.TimeStamp, error) {
+				return stamps[i], nil
+			}, stamp)).To(Equal(want))
 			Expect(domain.SearchStamps(encoded(), telem.Size(8*n), stamp)).
 				To(Equal(want))
 		},
@@ -45,11 +46,13 @@ var _ = Describe("Stamp search", func() {
 
 	It("Should allocate nothing for a stamp-at function that does not escape", func() {
 		n := int64(len(stamps))
+		var err error
 		allocs := testing.AllocsPerRun(100, func() {
-			_, _ = domain.SearchStampsAt(n, func(i int64) (telem.TimeStamp, error) {
+			_, err = domain.SearchStampsAt(n, func(i int64) (telem.TimeStamp, error) {
 				return stamps[i], nil
 			}, 25)
 		})
+		Expect(err).ToNot(HaveOccurred())
 		Expect(allocs).To(BeZero())
 	})
 })
