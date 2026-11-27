@@ -71,12 +71,12 @@ var _ = Describe("CompileConsistent", func() {
 		) {
 			ch := createChannel(ctx, "checked_read_before")
 			var compiles int
-			got := MustSucceed(resolver.CompileConsistent(ctx, db, func(
+			got := MustSucceed(channel.CompileConsistent(ctx, db, func(
 				snap gorp.Snapshot,
-				lookups *resolver.Lookups,
+				lookups *channel.Lookups,
 			) (string, error) {
 				compiles++
-				n, err := resolver.CheckedRead(snap, lookups, name, same)(ctx, ch.Key())
+				n, err := channel.CheckedRead(snap, lookups, name, same)(ctx, ch.Key())
 				if compiles == 1 {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
@@ -93,12 +93,12 @@ var _ = Describe("CompileConsistent", func() {
 			ctx SpecContext,
 		) {
 			var compiles int
-			Expect(resolver.CompileConsistent(ctx, db, func(
+			Expect(channel.CompileConsistent(ctx, db, func(
 				snap gorp.Snapshot,
-				lookups *resolver.Lookups,
+				lookups *channel.Lookups,
 			) (string, error) {
 				compiles++
-				_, err := resolver.CheckedRead(snap, lookups, name, same)(ctx, 1<<30)
+				_, err := channel.CheckedRead(snap, lookups, name, same)(ctx, 1<<30)
 				Expect(err).To(MatchError(query.ErrNotFound))
 				return "", nil
 			})).To(Equal(""))

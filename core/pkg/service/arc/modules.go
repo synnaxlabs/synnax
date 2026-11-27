@@ -90,7 +90,7 @@ func (s *Service) checkedModuleSource(
 	snap gorp.Snapshot,
 	lookups *channel.Lookups,
 ) func(context.Context, string) (arctext.Text, error) {
-	return resolver.CheckedRead(
+	return channel.CheckedRead(
 		snap,
 		lookups,
 		func(ctx context.Context, snap gorp.Snapshot, path string) (arctext.Text, error) {
