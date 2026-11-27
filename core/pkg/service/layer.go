@@ -1185,6 +1185,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.PasswordMigration(l.Secret),
 			opcua.CertificateMigration(l.Certificate, l.Status),
 			arcTextMigration,
+			clearUnissuedChannelLinks(
+				l.Schematic,
+				l.Table,
+				cfg.Distribution.Channel.IssuedAtFirstOpen,
+			),
 			newRenameReport(l.Resource, l.Status, l.Channel),
 		),
 	}); !ok(err, nil) {

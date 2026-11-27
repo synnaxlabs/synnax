@@ -14,6 +14,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 )
 
 // NewMigrations returns the migration chain of the channel table on the Core with the
@@ -29,5 +30,6 @@ func NewMigrations(host node.Key) []gorp.Migration {
 		v1.NameRuleMigration,
 		v1.NewClashMigration(host),
 		v1.CalculationTextMigration,
+		v2.Migration,
 	}
 }

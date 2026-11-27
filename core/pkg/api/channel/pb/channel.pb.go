@@ -385,7 +385,7 @@ type RetrieveRequest struct {
 	IncludePath bool `protobuf:"varint,7,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
 	// strict refuses each name that several channels hold. A strict where holds only key,
 	// name, and path matches, at the top level or as the branches of one or.
-	Strict        bool `protobuf:"varint,8,opt,name=strict,proto3" json:"strict,omitempty"`
+	Strict        bool `protobuf:"varint,9,opt,name=strict,proto3" json:"strict,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -526,7 +526,7 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\xfb\x03\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\x81\x04\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -549,7 +549,7 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x04path\x18\x0e \x01(\tH\x02R\x04path\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
 	"\x06_groupB\a\n" +
-	"\x05_path\"<\n" +
+	"\x05_pathJ\x04\b\x0f\x10\x10\"<\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
@@ -558,7 +558,7 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x1a.api.channel.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\xf2\x02\n" +
+	"descending\"\xf8\x02\n" +
 	"\x0fRetrieveRequest\x124\n" +
 	"\x05where\x18\x01 \x01(\v2\x19.service.channel.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
@@ -568,11 +568,11 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12%\n" +
 	"\x0einclude_status\x18\x06 \x01(\bR\rincludeStatus\x12!\n" +
 	"\finclude_path\x18\a \x01(\bR\vincludePath\x12\x16\n" +
-	"\x06strict\x18\b \x01(\bR\x06strictB\b\n" +
+	"\x06strict\x18\t \x01(\bR\x06strictB\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"G\n" +
+	"\x06_limitJ\x04\b\b\x10\t\"G\n" +
 	"\x10RetrieveResponse\x123\n" +
 	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels*\"\n" +
 	"\n" +

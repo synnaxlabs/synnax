@@ -9,6 +9,7 @@
 
 import "schemas/synnax/group"
 import "schemas/synnax/node"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/control"
 import "schemas/x/filter"
@@ -143,11 +144,6 @@ Channel struct {
         @doc value """
             sets the policy for concurrent writes to the channel's data. Only virtual
             channels can have a policy of shared concurrency.
-        """
-    }
-    internal    bool                {
-        @doc value """
-            is true if this is a system channel hidden from normal user queries.
         """
     }
     operations  Operation[]         {
@@ -295,6 +291,16 @@ APIChannel struct {
         """
         @include
     }
+    uses        Use[]?              {
+        @cpp omit
+        @doc value """
+            are the records that read or write the channel and that the caller can
+            retrieve, filled only when a retrieve request asks for them. A task config
+            shows as its task.
+        """
+        @include
+        @pb omit
+    }
 
     @cpp name      "Channel"
     @create
@@ -309,6 +315,35 @@ APIChannel struct {
     @py name       "Payload"
     @resource type "channel"
     @ts name       "Payload"
+}
+
+Direction enum {
+    read  = "read" {
+        @doc value "is a record that reads the channel."
+    }
+    write = "write" {
+        @doc value "is a record that writes the channel."
+    }
+
+    @cpp omit
+    @doc value      "is how a record uses a channel."
+    @go output      "core/pkg/service/channel"
+    @pb omit
+    @ref directions
+}
+
+Use struct {
+    id        resource.ID {
+        @doc value "is the record that uses the channel."
+    }
+    direction Direction   {
+        @doc value "is how the record uses the channel."
+    }
+
+    @cpp omit
+    @doc value "is a record that reads or writes a channel."
+    @go output "core/pkg/api/channel"
+    @pb omit
 }
 
 CountLimitedResponse struct {
@@ -331,7 +366,9 @@ Where filter Channel {
     leaseholder
     data_type
     is_index
-    internal
+    internal    filter.Bool        {
+        @doc value "matches the built-in channels, or every other channel when false."
+    }
     virtual     bool               {
         @doc value """
             matches virtual channels that are not calculated, or every other channel

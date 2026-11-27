@@ -28,6 +28,7 @@ enum OrderField {
 // single source. Channels are the fundamental unit of telemetry storage and streaming
 // in Synnax.
 message Channel {
+  reserved 15;
   // key is the unique identifier for this channel, automatically assigned by Synnax.
   uint32 key = 1;
   // name is the human-readable channel name.
@@ -88,6 +89,7 @@ message Order {
 
 // RetrieveRequest is a request to retrieve channels.
 message RetrieveRequest {
+  reserved 8;
   // where selects the channels to retrieve. An absent where selects all of them.
   optional .service.channel.pb.Where where = 1;
   // search_term keeps the channels that match the term, closest match first.
@@ -104,7 +106,7 @@ message RetrieveRequest {
   bool include_path = 7;
   // strict refuses each name that several channels hold. A strict where holds only key,
   // name, and path matches, at the top level or as the branches of one or.
-  bool strict = 8;
+  bool strict = 9;
 }
 
 // RetrieveResponse holds the channels a RetrieveRequest selects.

@@ -41,13 +41,13 @@ type symbolResolver struct {
 
 var _ symbol.Resolver = (*symbolResolver)(nil)
 
-func toSymbol(ch Channel) *symbol.Symbol {
+func (r *symbolResolver) toSymbol(ch Channel) *symbol.Symbol {
 	return &symbol.Symbol{
 		Name:       ch.Name,
 		Kind:       symbol.KindChannel,
 		Type:       types.Chan(types.FromTelem(ch.DataType)),
 		ID:         int(ch.Key()),
-		Renameable: !ch.Internal,
+		Renameable: !r.svc.IsBuiltIn(ch.Key()),
 	}
 }
 
@@ -103,7 +103,7 @@ func (r *symbolResolver) Resolve(
 	case 0:
 		return nil, errors.Wrapf(query.ErrNotFound, "channel '%s'", name)
 	case 1:
-		sym := toSymbol(chs[0])
+		sym := r.toSymbol(chs[0])
 		if path {
 			sym.Name = name
 		}
@@ -130,7 +130,7 @@ func (r *symbolResolver) ResolveKey(
 	if err = q.Where(MatchKeys(Key(key))).Entry(&ch).Exec(ctx, r.snap); err != nil {
 		return nil, err
 	}
-	return toSymbol(ch), nil
+	return r.toSymbol(ch), nil
 }
 
 // visible returns the channels of chs that the subject of r can retrieve.
@@ -186,7 +186,7 @@ func (r *symbolResolver) Search(
 		if !lo.EveryBy(paths[i].Folders, folderAllowed) {
 			continue
 		}
-		sym := toSymbol(ch)
+		sym := r.toSymbol(ch)
 		sym.Name = texts[i]
 		symbols = append(symbols, sym)
 	}
