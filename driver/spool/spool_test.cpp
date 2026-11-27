@@ -833,6 +833,29 @@ TEST_F(SpoolTest, KeepsClosedSegmentsAtOpen) {
     EXPECT_EQ(read_file(path), data);
 }
 
+/// @brief it should sync the frames of a segment before it writes the close record,
+/// so a power loss cannot keep the close record and lose a frame before it.
+TEST_F(SpoolTest, SyncsFramesBeforeCloseRecord) {
+    const auto path = this->dir / "0.seg";
+    auto synced = std::make_shared<std::vector<std::uint64_t>>();
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .on_sync = [path, synced](const x::errors::Error &err) {
+                    synced->push_back(std::filesystem::file_size(path));
+                    return err;
+                },
+            }
+        )
+    );
+    this->write_frames(*spool, header_of(1), 2);
+    const auto size = std::filesystem::file_size(path);
+    ASSERT_GE(synced->size(), 2);
+    EXPECT_EQ(synced->at(synced->size() - 2), size - CLOSE_RECORD_SIZE);
+    EXPECT_EQ(synced->back(), size);
+}
+
 /// @brief it should end each closed segment with a close record.
 TEST_F(SpoolTest, EndsClosedSegmentWithCloseRecord) {
     const auto records = read_records(this->write_segment());

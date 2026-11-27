@@ -416,9 +416,11 @@ x::errors::Error Writer::close() {
 }
 
 x::errors::Error Writer::end_segment() {
-    // The journal refuses the close record after it fails, and then readers keep the
-    // crash rules.
-    auto err = this->file->write(close_record(this->file->pos()));
+    // The frames reach the disk before the close record, so a power loss cannot keep
+    // the close record and lose frames before it. The journal refuses the close record
+    // after it fails, and then readers keep the crash rules.
+    auto err = this->file->sync();
+    if (!err) err = this->file->write(close_record(this->file->pos()));
     if (const auto c_err = this->file->close(); !err) err = c_err;
     this->file.reset();
     this->spool.close(this->key, this->size + CLOSE_RECORD_SIZE);
