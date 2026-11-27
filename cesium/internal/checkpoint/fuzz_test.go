@@ -67,7 +67,7 @@ func roundTrip(t *testing.T, b []byte) {
 	again := checkpoint.Encode(h.DB, h.Generation, s)
 	if len(again) != len(b) ||
 		!bytes.Equal(again[:checkpoint.SectorSize], b[:checkpoint.SectorSize]) ||
-		!bytes.Equal(again[checkpoint.BodyStart:], b[checkpoint.BodyStart:]) {
+		!bytes.Equal(again[bodyStart:], b[bodyStart:]) {
 		t.Fatalf("head of %d bytes encodes to %d other bytes", len(b), len(again))
 	}
 }

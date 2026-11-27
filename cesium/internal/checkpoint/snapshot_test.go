@@ -21,6 +21,10 @@ import (
 const (
 	db         = 0xD8D8
 	generation = 3
+	// bodyStart is the offset of the first section of a head.
+	bodyStart = 4096
+	// chunkSize is the number of bytes that each checksum of the chunk table covers.
+	chunkSize = 65_536
 )
 
 // sample returns a snapshot of a clock with two segments, two data keys on it, one data
@@ -94,16 +98,15 @@ func reseal(b []byte) []byte {
 	dbID := binary.LittleEndian.Uint64(b[16:])
 	gen := binary.LittleEndian.Uint64(b[24:])
 	chunks := binary.LittleEndian.Uint64(b[88:])
-	if chunks < checkpoint.BodyStart || chunks > uint64(len(b)) {
+	if chunks < bodyStart || chunks > uint64(len(b)) {
 		return b
 	}
-	for i, off := 0, uint64(checkpoint.BodyStart); off < chunks; i, off = i+1,
-		off+checkpoint.ChunkSize {
+	for i, off := 0, uint64(bodyStart); off < chunks; i, off = i+1, off+chunkSize {
 		at := chunks + 4*uint64(i)
 		if at+4 > uint64(len(b)) {
 			return b
 		}
-		end := min(off+checkpoint.ChunkSize, chunks)
+		end := min(off+chunkSize, chunks)
 		binary.LittleEndian.PutUint32(
 			b[at:],
 			place.Head(dbID, gen, off).Sum(b[off:end]),

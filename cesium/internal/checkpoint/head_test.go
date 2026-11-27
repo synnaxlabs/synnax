@@ -182,8 +182,8 @@ func withRecord(b []byte, kind int, record []byte) []byte {
 		}
 	}
 	chunks := tab + 9*24
-	body := chunks - checkpoint.BodyStart
-	n := (body + checkpoint.ChunkSize - 1) / checkpoint.ChunkSize
+	body := chunks - bodyStart
+	n := (body + chunkSize - 1) / chunkSize
 	grown = append(grown[:chunks], make([]byte, 4*n)...)
 	binary.LittleEndian.PutUint64(grown[64:], uint64(len(grown)))
 	binary.LittleEndian.PutUint64(grown[72:], tab)

@@ -7,19 +7,7 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
-      "name": "BodyStart",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
       "name": "Checkpointer",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
-      "name": "ChunkSize",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
     {

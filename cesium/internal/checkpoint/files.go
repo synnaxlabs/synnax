@@ -49,7 +49,7 @@ func write(fs xfs.FS, f xfs.File, b []byte) error {
 	if err := f.Truncate(int64(len(b))); err != nil {
 		return err
 	}
-	if _, err := f.WriteAt(b[BodyStart:], BodyStart); err != nil {
+	if _, err := f.WriteAt(b[bodyStart:], bodyStart); err != nil {
 		return err
 	}
 	if err := f.Sync(); err != nil {

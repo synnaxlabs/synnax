@@ -27,10 +27,10 @@ const (
 	// SectorSize is the size of the header sector, which is zero until a head is
 	// complete.
 	SectorSize = 512
-	// BodyStart is the offset of the first section.
-	BodyStart = 4096
-	// ChunkSize is the number of bytes that each checksum of the chunk table covers.
-	ChunkSize = 65_536
+	// bodyStart is the offset of the first section.
+	bodyStart = 4096
+	// chunkSize is the number of bytes that each checksum of the chunk table covers.
+	chunkSize = 65_536
 
 	formatVersion uint16 = 1
 	kindHead      uint8  = 4
@@ -103,8 +103,8 @@ func encode(db, generation uint64, s *state.Snapshot) []byte {
 		binary.LittleEndian.PutUint32(e[4:], recordSizes[kind])
 		putLE64(e[8:], l.offsets[kind], l.counts[kind])
 	}
-	for i, off := 0, uint64(BodyStart); off < l.chunks; i, off = i+1, off+ChunkSize {
-		end := min(off+ChunkSize, l.chunks)
+	for i, off := 0, uint64(bodyStart); off < l.chunks; i, off = i+1, off+chunkSize {
+		end := min(off+chunkSize, l.chunks)
 		sum := place.Head(db, generation, off).Sum(b[off:end])
 		binary.LittleEndian.PutUint32(b[l.chunks+4*uint64(i):], sum)
 	}
@@ -120,14 +120,14 @@ type layout struct {
 
 // place sets the offsets of l from its counts.
 func (l *layout) place() {
-	end := uint64(BodyStart)
+	end := uint64(bodyStart)
 	for kind := 1; kind <= sectionCount; kind++ {
 		l.offsets[kind] = (end + 7) &^ 7
 		end = l.offsets[kind] + l.counts[kind]*uint64(recordSizes[kind])
 	}
 	l.table = (end + 7) &^ 7
 	l.chunks = l.table + sectionCount*tableEntry
-	l.length = l.chunks + 4*((l.chunks-BodyStart+ChunkSize-1)/ChunkSize)
+	l.length = l.chunks + 4*((l.chunks-bodyStart+chunkSize-1)/chunkSize)
 }
 
 func putChannels(b []byte, l *layout, s *state.Snapshot) {

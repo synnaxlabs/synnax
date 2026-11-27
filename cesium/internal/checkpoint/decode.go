@@ -98,7 +98,7 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 			h.Length,
 		)
 	}
-	if h.table < BodyStart || h.table > h.Length || h.chunks > h.Length ||
+	if h.table < bodyStart || h.table > h.Length || h.chunks > h.Length ||
 		h.chunks != h.table+sectionCount*tableEntry ||
 		h.Length-h.chunks != 4*chunkCount(h) {
 		return Header{}, corrupt(
@@ -114,7 +114,7 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 // chunkCount returns the number of chunks of the body of h. It is bounded by the length
 // that decodeSector checked.
 func chunkCount(h Header) uint64 {
-	return (h.chunks - BodyStart + ChunkSize - 1) / ChunkSize
+	return (h.chunks - bodyStart + chunkSize - 1) / chunkSize
 }
 
 func checkChunkTable(b []byte, h Header) error {
@@ -127,8 +127,8 @@ func checkChunkTable(b []byte, h Header) error {
 
 // chunkRange returns the file range of chunk i of h.
 func chunkRange(h Header, i uint64) (lo, hi uint64) {
-	lo = BodyStart + i*ChunkSize
-	return lo, min(lo+ChunkSize, h.chunks)
+	lo = bodyStart + i*chunkSize
+	return lo, min(lo+chunkSize, h.chunks)
 }
 
 func checkChunk(b []byte, h Header, i uint64) error {
@@ -147,7 +147,7 @@ type section struct {
 
 func sections(b []byte, h Header) ([sectionCount + 1]section, error) {
 	var out [sectionCount + 1]section
-	end := uint64(BodyStart)
+	end := uint64(bodyStart)
 	for kind := 1; kind <= sectionCount; kind++ {
 		e := b[h.table+uint64(kind-1)*tableEntry:]
 		if k := binary.LittleEndian.Uint16(e); k != uint16(kind) {
