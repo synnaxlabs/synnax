@@ -235,11 +235,15 @@ func newDeployedReferences() []gorp.Reference[drift.Key, drift.Record] {
 		)
 	}
 	return []gorp.Reference[drift.Key, drift.Record]{
-		deployed("reads", channel.DirectionRead.Tag(), func(r *drift.Record) []channel.Key {
-			return r.Reads
-		}),
-		deployed("writes", channel.DirectionWrite.Tag(), func(r *drift.Record) []channel.Key {
-			return r.Writes
-		}),
+		deployed(
+			"reads",
+			channel.DirectionRead.Tag(),
+			func(r *drift.Record) []channel.Key { return r.Reads },
+		),
+		deployed(
+			"writes",
+			channel.DirectionWrite.Tag(),
+			func(r *drift.Record) []channel.Key { return r.Writes },
+		),
 	}
 }
