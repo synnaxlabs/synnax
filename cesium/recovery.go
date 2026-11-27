@@ -127,31 +127,31 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
 		h, s, err := checkpoint.Read(r.fs, g)
-		if err == nil {
-			for _, gen := range incomplete {
-				if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
-					return nil, err
-				}
-			}
-			if len(incomplete) > 0 {
-				if err := r.fs.SyncDir(""); err != nil {
-					return nil, err
-				}
-			}
-			r.db, r.head = h.DB, h
-			if r.parts, err = checkpoint.LoadParts(r.fs, r.db, h); err != nil {
-				return nil, err
-			}
-			r.parts.Merge(s)
-			return s, nil
-		}
 		switch {
 		case errors.Is(err, checkpoint.ErrIncomplete):
 			incomplete = append(incomplete, g)
+			continue
 		case errors.Is(err, place.ErrCorrupt):
-		default:
+			continue
+		case err != nil:
 			return nil, err
 		}
+		for _, gen := range incomplete {
+			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
+				return nil, err
+			}
+		}
+		if len(incomplete) > 0 {
+			if err := r.fs.SyncDir(""); err != nil {
+				return nil, err
+			}
+		}
+		r.db, r.head = h.DB, h
+		if r.parts, err = checkpoint.LoadParts(r.fs, r.db, h); err != nil {
+			return nil, err
+		}
+		r.parts.Merge(s)
+		return s, nil
 	}
 	if len(r.heads) == 0 {
 		return nil, nil
