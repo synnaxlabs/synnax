@@ -12,6 +12,7 @@ import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
 import { Device } from "@/feature/device";
 import { ICD } from "@/feature/icd";
+import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Link } from "@/feature/link";
 import { Log } from "@/feature/log";
@@ -27,6 +28,10 @@ import { Session } from "@/session";
 const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
 const useNoLinks = () => ({});
 const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
+const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
+const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
+  ? useTypedLabJackDeviceLinks
+  : useNoLinks;
 
 // Keyed by the resource type, the segment after the cluster key in a deep link.
 const useLinks = (): void => {
@@ -35,6 +40,7 @@ const useLinks = (): void => {
     channel: Channel.useLink(),
     device: Device.useLink(),
     icd: ICD.useLink(),
+    ...useLabJackDeviceLinks(),
     lineplot: LinePlot.useLink(),
     log: Log.useLink(),
     ...useNIDeviceLinks(),
