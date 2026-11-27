@@ -74,11 +74,8 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 		return Header{}, corrupt("header sector fails its check")
 	}
 	if h.Generation != generation {
-		return Header{}, corrupt(
-			"header sector names generation %d, not %d",
-			h.Generation,
-			generation,
-		)
+		return Header{}, corrupt("header sector names generation %d, not %d",
+			h.Generation, generation)
 	}
 	if v := binary.LittleEndian.Uint16(s[8:]); v != formatVersion {
 		return Header{}, errors.Wrapf(errUnknown, "head format version %d", v)
@@ -93,11 +90,8 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 		return Header{}, corrupt("header sector has a set reserved byte")
 	}
 	if h.Length != uint64(len(b)) {
-		return Header{}, corrupt(
-			"file is %d bytes, but its header says %d",
-			len(b),
-			h.Length,
-		)
+		return Header{}, corrupt("file is %d bytes, but its header says %d", len(b),
+			h.Length)
 	}
 	if h.table < bodyStart || h.table > h.Length || h.chunks > h.Length ||
 		h.chunks != h.table+sectionCount*tableEntry ||
