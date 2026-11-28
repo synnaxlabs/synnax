@@ -48,27 +48,29 @@ func (w Writer) Create(
 		Created: w.svc.now(),
 		Expires: expires,
 	}
-	if err := k.Validate(); err != nil {
-		return APIKey{}, "", err
-	}
-	v := validate.New("api_key")
-	v.Ternary(
-		"expires",
-		expires <= k.Created,
-		"must be in the future",
-	)
-	if err := v.Error(); err != nil {
-		return APIKey{}, "", err
-	}
 	token, hash, err := auth.NewToken(prefix, k.Key)
 	if err != nil {
 		return APIKey{}, "", err
 	}
 	k.Hash = hash
-	if err = w.svc.table.NewCreate().Entry(&k).Exec(ctx, w.tx); err != nil {
+	if err = w.write(ctx, &k); err != nil {
 		return APIKey{}, "", err
 	}
 	return k, token, nil
+}
+
+// write stores k. Every write of a key goes through it, so each stored key is valid
+// and expires after it was created.
+func (w Writer) write(ctx context.Context, k *APIKey) error {
+	if err := k.Validate(); err != nil {
+		return err
+	}
+	v := validate.New("api_key")
+	v.Ternary("expires", k.Expires <= k.Created, "must be in the future")
+	if err := v.Error(); err != nil {
+		return err
+	}
+	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
 }
 
 // Delete removes the API keys with the given keys. Unknown keys are ignored.

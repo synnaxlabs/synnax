@@ -212,13 +212,19 @@ var _ = Describe("Service", func() {
 			Expect(svc.Version(ctx, db, k.Key)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
-		It("Should reject an expiry that is not in the future", func(ctx SpecContext) {
-			sub, now := subject(), telem.NewTimeStamp(clock.Now())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, _, err := svc.NewWriter(tx).Create(ctx, sub, "", now)
-				return err
-			})).To(MatchError(ContainSubstring("expires: must be in the future")))
-		})
+		DescribeTable(
+			"Should refuse to store a key that does not expire after it is created",
+			func(ctx SpecContext, before telem.TimeSpan) {
+				sub := subject()
+				expires := telem.NewTimeStamp(clock.Now()).Add(-before)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, _, err := svc.NewWriter(tx).Create(ctx, sub, "", expires)
+					return err
+				})).To(MatchError(ContainSubstring("expires: must be in the future")))
+			},
+			Entry("at its creation", telem.TimeSpan(0)),
+			Entry("before its creation", telem.Second),
+		)
 		It("Should give a key with a zero expiry the maximum expiry", func(
 			ctx SpecContext,
 		) {
