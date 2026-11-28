@@ -352,7 +352,7 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(first())).To(Succeed())
 				durable(create(clk, 5, 5))
 				Expect(w.TakeBack()).To(Equal([]log.Seal{{Segment: clk}}))
-				Expect(s.Channel(6).Len()).To(BeZero())
+				Expect(s.Channel(6)).To(BeNil())
 				Expect(s.TakeDead()).To(Equal([]uint64{data}))
 				durable(&log.Seal{Segment: clk})
 			})
@@ -629,7 +629,7 @@ var _ = Describe("Writer", func() {
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(a.seals()).To(BeEmpty())
-			Expect(s.Channel(5).Len()).To(BeZero())
+			Expect(s.Channel(5)).To(BeNil())
 			Expect(s.TakeDead()).To(Equal([]uint64{id}))
 			Expect(s.TakeDead()).To(BeEmpty())
 		})
@@ -646,9 +646,21 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Channel", func() {
-		BeforeEach(func() { start(head(5, 3)) })
+		It("Should panic when called before Run, even with a head loaded", func() {
+			loaded := MustSucceed(state.Open(config(&appended{}), sample()))
+			Expect(func() { loaded.Channel(5) }).
+				To(PanicWith(MatchError(ContainSubstring("called before Run"))))
+		})
+
+		It("Should return nil for a key with only claims, or one it never saw", func() {
+			start(head(5, 3))
+			open(clockWriter(0, false, 9))
+			Expect(s.Channel(9)).To(BeNil())
+			Expect(s.Channel(99)).To(BeNil())
+		})
 
 		It("Should hide a key from readers once a durable Drop of it applies", func() {
+			start(head(5, 3))
 			w := open(clockWriter(0, false, 5))
 			id := MustSucceed(w.NewSegment(5))
 			n := MustSucceed(w.NewAlignment())
