@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -153,7 +154,24 @@ func (s *Service) Update(
 	tx gorp.Tx,
 	req UpdateRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Master.NewWriter(tx).Apply(ctx, req.Key, req.Update)
+	return struct{}{}, s.cfg.Master.NewWriter(tx).ApplyUpdate(ctx, req.Key, req.Update)
+}
+
+// DispatchRequest carries an action sequence to apply to one master. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[master.Key, master.Action]
+
+// Dispatch applies the action sequence to the master atomically. Subscribers to
+// sy_ethercat_master_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Master.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
 }
 
 // DeleteRequest carries the keys of the masters to delete.
