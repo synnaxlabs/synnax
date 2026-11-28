@@ -119,9 +119,11 @@ describe("stream keep-alive", () => {
     });
     const ch = await newVirtualChannel(client);
     const streamer = await proxied.openStreamer(ch.key);
-    // 32 MiB at 4 MiB/s takes 8 s, more than the timeout.
-    proxy.limitBandwidth(4 * 1024 * 1024);
-    const data = new Float64Array(4 * 1024 * 1024).fill(1);
+    // 64 MiB at 16 MiB/s takes 4 s, more than the timeout. The proxy reads slowly, so
+    // the socket and Docker buffers in front of it fill with several MiB. A keep-alive
+    // also waits behind these, so a slower link fails on them, not on the parts.
+    proxy.limitBandwidth(16 * 1024 * 1024);
+    const data = new Float64Array(8 * 1024 * 1024).fill(1);
     await using writer = await client.openWriter({
       start: TimeStamp.now(),
       channels: ch.key,

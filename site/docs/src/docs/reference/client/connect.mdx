@@ -860,8 +860,9 @@ A Node.js script does not exit until you close the client.
   with `Unreachable` within 500 ms after `timeout` (three intervals) passes from when
   the Core sent its last keep-alive that arrived. The timeout must be longer than the
   interval. The Core sends a large message in parts of at most `--stream-part-size` (1
-  MiB), so the timeout must also be long enough to receive one part on the slowest link.
-  With an `interval` of `TimeSpan.ZERO`, a stream waits with no limit.
+  MiB), so the timeout must also be long enough to receive one part, and the data that
+  the link buffers, on the slowest link. With an `interval` of `TimeSpan.ZERO`, a stream
+  waits with no limit.
 </Field.Item>
 
 <Field.Item name="cache" id="typescript-cache" type="boolean" default="true">

@@ -111,8 +111,8 @@ export const synnaxParamsZ = z.object({
    * How an open stream detects a stalled connection. The Core sends a keep-alive every
    * interval (5 s, at least 1 s), and a stream that receives no keep-alive sent within
    * the timeout (three intervals) fails with Unreachable. The timeout must be longer
-   * than the interval and cover one message part (1 MiB by default) on the slowest
-   * link. A zero interval turns it off.
+   * than the interval and cover one message part (1 MiB by default), and the data that
+   * the link buffers, on the slowest link. A zero interval turns it off.
    */
   streamKeepAlive: z
     .object({ interval: TimeSpan.z, timeout: TimeSpan.z })

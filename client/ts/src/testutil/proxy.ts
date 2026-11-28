@@ -14,6 +14,8 @@ import { type breaker, TimeSpan } from "@synnaxlabs/x";
 
 import { testCoreAddress } from "@/testutil/address";
 
+const MAX_LAG = TimeSpan.milliseconds(100);
+
 /**
  * Retry policy for a client pointed at a severable proxy. A spec drives its own
  * retries, so the client's must finish well inside one assertion budget: the
@@ -92,14 +94,21 @@ export const createSeverableProxy = async (
   let severed = false;
   let stalled = false;
   let bytesPerSecond: number | null = null;
-  const newLimiter = (): Transform =>
-    new Transform({
+  const newLimiter = (): Transform => {
+    // When the bytes forwarded so far are due at the limit, in milliseconds. A timer
+    // that fires late on a loaded machine shortens the next waits, so the rate holds.
+    // An idle link saves up at most MAX_LAG of sending.
+    let due = 0;
+    return new Transform({
       transform: (chunk: Buffer, _, callback) => {
         if (bytesPerSecond == null) return callback(null, chunk);
-        const delay = (chunk.length / bytesPerSecond) * 1000;
-        setTimeout(() => callback(null, chunk), delay);
+        const now = performance.now();
+        due = Math.max(due, now - MAX_LAG.milliseconds);
+        due += (chunk.length / bytesPerSecond) * 1000;
+        setTimeout(() => callback(null, chunk), Math.max(due - now, 0));
       },
     });
+  };
   const isUpgrade = (chunk: Buffer): boolean =>
     /upgrade:\s*websocket/i.test(chunk.toString("latin1"));
   // Cuts the pair off from the cluster and holds the client side open and silent.
