@@ -18,6 +18,7 @@ import { errors } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Core } from "@/platform/core";
+import { display, FALLBACK_ICON } from "@/platform/credential/oidc/brand";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
@@ -30,13 +31,18 @@ interface RowProps {
   link: auth.oidc.Link;
   /** The name of the provider whose issuer the link holds. */
   label: string;
+  /** The provider's logo. */
+  icon: ReactElement;
   onUnlink?: (link: auth.oidc.Link, label: string) => void;
 }
 
-const Row = ({ link, label, onUnlink }: RowProps): ReactElement => (
+const Row = ({ link, label, icon, onUnlink }: RowProps): ReactElement => (
   <Flex.Box x align="center" justify="between">
     <Flex.Box y gap="tiny">
-      <Text.Text weight={500}>{label}</Text.Text>
+      <Text.Text weight={500}>
+        {icon}
+        {label}
+      </Text.Text>
       <Text.Text level="small" color={9}>
         {nameOf(link)}
       </Text.Text>
@@ -73,18 +79,27 @@ const List = ({
     ({ issuer }) => links.data?.every((l) => l.issuer !== issuer) === true,
   );
   const offered = onLink != null && unlinked.length > 0;
-  // a link whose provider left the Core's settings shows its issuer
-  const labelOf = ({ issuer }: auth.oidc.Link): string =>
-    providers.find((p) => p.issuer === issuer)?.provider ?? issuer;
+  // a link whose provider left the Core's settings shows its issuer and the OpenID logo
+  const loginOf = ({ issuer }: auth.oidc.Link): auth.OIDCLogin | undefined =>
+    providers.find((p) => p.issuer === issuer);
   return (
-    <>
+    <Icon.Colored>
       <Flex.Box y className={CSS.BE("credential", "keys")}>
         {links.variant === "error" && (
           <Text.Text status="error">{links.status.message}</Text.Text>
         )}
-        {links.data?.map((l) => (
-          <Row key={l.key} link={l} label={labelOf(l)} onUnlink={onUnlink} />
-        ))}
+        {links.data?.map((l) => {
+          const login = loginOf(l);
+          return (
+            <Row
+              key={l.key}
+              link={l}
+              label={login?.provider ?? l.issuer}
+              icon={login == null ? FALLBACK_ICON : display(login).icon}
+              onUnlink={onUnlink}
+            />
+          );
+        })}
         {links.data?.length === 0 && (
           <Text.Text level="small" color={9}>
             No linked accounts
@@ -109,10 +124,11 @@ const List = ({
             disabled={linking}
             onClick={() => onLink(login)}
           >
+            {display(login).icon}
             Link {login.provider}
           </Button.Button>
         ))}
-    </>
+    </Icon.Colored>
   );
 };
 
