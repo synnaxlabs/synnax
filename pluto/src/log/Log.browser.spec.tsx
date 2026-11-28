@@ -10,6 +10,7 @@
 import { type channel, DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
@@ -40,6 +41,8 @@ const createRecorder = () => {
 const client = createTestClient();
 
 const DRAG_HANDLE = "Drag channel";
+
+const DRAG = { dataTransfer: new DataTransfer() };
 
 const DragSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
@@ -103,7 +106,7 @@ describe("Log", () => {
   });
 
   describe("channel drop", () => {
-    const dropChannel = async (editable: boolean) => {
+    const renderLog = async (editable: boolean) => {
       const project = await client.projects.create({ name: `log_${uuid.create()}` });
       const created = await client.logs.create({ project: project.key, name: "drop" });
       const ch = await client.channels.create({
@@ -111,21 +114,46 @@ describe("Log", () => {
         dataType: DataType.STRING,
         virtual: true,
       });
-      await act(async () => {
-        render(
+      const Wrapper = wrapper;
+      await renderThemed(
+        <Wrapper>
           <Suspense>
             <DragSource channelKey={ch.key} />
             <Log.Suspended logKey={created.key}>
               <Log.Log editable={editable} />
             </Log.Suspended>
-          </Suspense>,
-          { wrapper },
-        );
-      });
-      fireEvent.dragStart(await screen.findByText(DRAG_HANDLE));
-      fireEvent.drop(await screen.findByText("No log entries"));
-      return { key: created.key, channel: ch.key };
+          </Suspense>
+        </Wrapper>,
+      );
+      await screen.findByText("No log entries");
+      fireEvent.dragStart(screen.getByText(DRAG_HANDLE), DRAG);
+      return { key: created.key, channel: ch.key, area: screen.getByRole("log") };
     };
+
+    const dropChannel = async (editable: boolean) => {
+      const rendered = await renderLog(editable);
+      fireEvent.drop(screen.getByText("No log entries"), DRAG);
+      return rendered;
+    };
+
+    const background = (el: Element): string =>
+      getComputedStyle(el, "::before").getPropertyValue("background-color");
+
+    it("should highlight the log during a channel drag and strongly under it", async () => {
+      const { area } = await renderLog(true);
+      const light = resolve("var(--haul-background)", "background-color");
+      const strong = resolve("var(--pluto-gray-l8-40)", "background-color");
+      expect(light).not.toBe(strong);
+      expect(background(area)).toBe(light);
+      fireEvent.dragEnter(area, DRAG);
+      expect(background(area)).toBe(strong);
+    });
+
+    it("should not highlight a log that is not editable", async () => {
+      const { area } = await renderLog(false);
+      fireEvent.dragEnter(area, DRAG);
+      expect(background(area)).toBe(resolve("transparent", "background-color"));
+    });
 
     it("should add a dropped channel to the log", async () => {
       const { key, channel } = await dropChannel(true);

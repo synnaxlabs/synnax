@@ -14,7 +14,6 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
-import { CSS } from "@/css";
 import { streamMultiChannelLog } from "@/log/aether";
 import { Base, type BaseProps } from "@/log/Base";
 import { use, useRedo, useSingleDispatch, useUndo } from "@/log/queries";
@@ -51,7 +50,6 @@ export interface LogProps extends Omit<
 export const Log = ({
   enableTriggers,
   editable = true,
-  className,
   ...rest
 }: LogProps): ReactElement | null => {
   const key = useKey();
@@ -66,7 +64,7 @@ export const Log = ({
   const telem = streamMultiChannelLog({ channels: [] });
   const dispatch = useSingleDispatch();
   const canDrop: Haul.CanDrop = (state) => editable && Channel.canDropHaulItem(state);
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "channel_log",
     canDrop,
     onDrop: ({ items }) => {
@@ -78,11 +76,9 @@ export const Log = ({
       return dropped;
     },
   });
-  const dragging = Haul.useDraggingState();
   return (
     <Base
       {...dropProps}
-      className={CSS.cls(CSS.dropRegion(canDrop(dragging)), className)}
       telem={telem}
       channels={channels}
       channelNamesHidden={channelNamesHidden}
