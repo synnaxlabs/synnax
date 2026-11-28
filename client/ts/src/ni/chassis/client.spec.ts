@@ -14,7 +14,13 @@ import { NotFoundError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  requestsTo,
+  spyOnSend,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -252,6 +258,50 @@ describe("NI chassis", async () => {
           ni.chassis.set({ path: ["name"], value: "Missing" }),
         ),
       ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should throw a NotFoundError for a missing chassis with no actions", async () => {
+      await expect(client.ni.chassis.dispatch(uuid.create(), [])).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("should resolve with no actions for an existing chassis", async () => {
+      const d = await create();
+      await expect(client.ni.chassis.dispatch(d.key, [])).resolves.toBeUndefined();
+    });
+
+    it("should resolve once the Core stores the actions, with no retrieve", async () => {
+      const d = await create();
+      await client.ni.chassis.retrieve({ key: d.key });
+      const send = spyOnSend(client);
+      await client.ni.chassis.dispatch(
+        d.key,
+        ni.chassis.set({ path: ["name"], value: "Stored" }),
+      );
+      send.mockRestore();
+      expect(requestsTo(send, "/ni/chassis/retrieve")).toEqual([]);
+      expect(expectLive(client.ni.chassis.watch(d.key).getCached()).name).toBe(
+        "Stored",
+      );
+    });
+
+    it("should keep the last of several dispatches after the echoes arrive", async () => {
+      const d = await create();
+      await other.ni.chassis.retrieve({ key: d.key });
+      await client.ni.chassis.retrieve({ key: d.key });
+      await waitForStreamLive(other.connection);
+      const rename = (value: string) => ni.chassis.set({ path: ["name"], value });
+      await Promise.all([
+        client.ni.chassis.dispatch(d.key, rename("First")),
+        client.ni.chassis.dispatch(d.key, rename("Second")),
+      ]);
+      await expect
+        .poll(() => expectLive(other.ni.chassis.watch(d.key).getCached()).name)
+        .toBe("Second");
+      expect(expectLive(client.ni.chassis.watch(d.key).getCached()).name).toBe(
+        "Second",
+      );
     });
   });
 
