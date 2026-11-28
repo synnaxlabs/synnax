@@ -45,7 +45,7 @@ func (w Writer) Create(
 		Key:     uuid.New(),
 		Subject: subject,
 		Name:    name,
-		Created: w.svc.now(),
+		Created: w.svc.Now(),
 		Expires: expires,
 	}
 	token, hash, err := auth.NewToken(prefix, k.Key)

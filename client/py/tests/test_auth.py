@@ -255,18 +255,32 @@ class TestMethods:
         assert sorted(client.auth.retrieve_methods()) == ["api_key", "password"]
         client.close()
 
-    def test_longest_expiry(self) -> None:
-        """Should stop an hour short of a limit, or half a limit under two hours."""
-        assert sy.auth.apikey.longest_expiry(None) == sy.TimeStamp.MAX
-        for limit, margin in [
-            (sy.TimeSpan.DAY * 30, sy.TimeSpan.HOUR),
-            (sy.TimeSpan.MINUTE * 90, sy.TimeSpan.MINUTE * 45),
-        ]:
-            before = sy.TimeStamp.now()
-            got = sy.auth.apikey.longest_expiry(limit)
-            assert before + limit - margin <= got <= sy.TimeStamp.now() + limit - margin
+    @pytest.mark.parametrize("ahead_minutes", [-5, 0, 5])
+    def test_longest_expiry_reaches_the_limit(self, ahead_minutes: int) -> None:
+        """Should reach the Core's limit when the clocks differ by minutes."""
+        limit, sent = sy.TimeSpan.DAY * 30, sy.TimeStamp(1_000 * sy.TimeSpan.SECOND)
+        ahead = sy.TimeSpan.MINUTE * ahead_minutes
+        lifetime = sy.auth.apikey.measure(limit, sent, sent, sy.TimeStamp(sent + ahead))
+        created = sy.TimeStamp(sent + sy.TimeSpan.SECOND * 5)
+        assert (
+            sy.auth.apikey.longest_expiry(lifetime, created) == created + ahead + limit
+        )
 
-    def test_retrieve_api_key_max_lifetime(
+    def test_longest_expiry_slow_round_trip(self) -> None:
+        """Should stop short of the limit by half a slow round trip only."""
+        limit, sent = sy.TimeSpan.DAY * 30, sy.TimeStamp(1_000 * sy.TimeSpan.SECOND)
+        received = sy.TimeStamp(sent + sy.TimeSpan.SECOND * 2)
+        core = sy.TimeStamp(sent + sy.TimeSpan.SECOND)
+        lifetime = sy.auth.apikey.measure(limit, sent, received, core)
+        assert sy.auth.apikey.longest_expiry(lifetime, received) == (
+            received + limit - sy.TimeSpan.SECOND
+        )
+
+    def test_longest_expiry_without_limit(self) -> None:
+        """Should never expire when the Core sets no limit."""
+        assert sy.auth.apikey.longest_expiry(None) == sy.TimeStamp.MAX
+
+    def test_retrieve_api_key_lifetime(
         self, login_info: tuple[str, int, str, str]
     ) -> None:
         """Should return None when the Core sets no API key lifetime limit."""
@@ -274,7 +288,7 @@ class TestMethods:
         client = sy.Synnax(
             host=host, port=port, username=username, password=password, secure=False
         )
-        assert client.auth.retrieve_api_key_max_lifetime() is None
+        assert client.auth.retrieve_api_key_lifetime() is None
         client.close()
 
     def test_retrieve_methods_logged_out(

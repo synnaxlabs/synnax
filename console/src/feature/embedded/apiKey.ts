@@ -67,10 +67,10 @@ const create = async (
   client: Synnax,
   replaces: string | null,
 ): Promise<Saved | null> => {
-  const maxLifetime = await client.auth.retrieveAPIKeyMaxLifetime();
+  const lifetime = await client.auth.retrieveAPIKeyLifetime();
   const { token, key } = await client.auth.apiKeys.create({
     name: NAME,
-    expires: auth.apiKey.longestExpiry(maxLifetime),
+    expires: auth.apiKey.longestExpiry(lifetime),
   });
   let saved: boolean;
   try {

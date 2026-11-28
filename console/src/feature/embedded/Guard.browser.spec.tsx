@@ -236,9 +236,13 @@ describe("Embedded.Guard API key for scripts", () => {
 
   it("should save a key that lives as long as the Core allows", async () => {
     await deleteKeysCreatedByTest(client);
-    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyMaxLifetime");
+    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
     onTestFinished(() => limit.mockRestore());
-    limit.mockResolvedValue(TimeSpan.days(7));
+    limit.mockResolvedValue({
+      max: TimeSpan.days(7),
+      skew: TimeSpan.ZERO,
+      uncertainty: TimeSpan.ZERO,
+    });
     const { file, handlers } = createDiscoveryFile();
     mockSupervisor(() => live, handlers);
     const before = TimeStamp.now();
@@ -255,9 +259,13 @@ describe("Embedded.Guard API key for scripts", () => {
 
   it("should save a new key when the saved one expires", async () => {
     await deleteKeysCreatedByTest(client);
-    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyMaxLifetime");
+    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
     onTestFinished(() => limit.mockRestore());
-    limit.mockResolvedValue(TimeSpan.seconds(2));
+    limit.mockResolvedValue({
+      max: TimeSpan.seconds(2),
+      skew: TimeSpan.ZERO,
+      uncertainty: TimeSpan.ZERO,
+    });
     const { file, handlers } = createDiscoveryFile();
     mockSupervisor(() => live, handlers);
     await renderGuard();
@@ -282,7 +290,7 @@ describe("Embedded.Guard API key for scripts", () => {
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyMaxLifetime");
+    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
     onTestFinished(() => limit.mockRestore());
     limit
       .mockRejectedValueOnce(new Error("Core restarted"))

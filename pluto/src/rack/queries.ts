@@ -110,13 +110,13 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, CreateRe
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ client, data: { name } }) => {
-    const maxLifetime = await client.auth.retrieveAPIKeyMaxLifetime();
+    const lifetime = await client.auth.retrieveAPIKeyLifetime();
     const created = await client.racks.create({ name });
     try {
       const { key, token } = await client.auth.apiKeys.create({
         subject: rack.resourceID(created.key),
         name,
-        expires: auth.apiKey.longestExpiry(maxLifetime),
+        expires: auth.apiKey.longestExpiry(lifetime),
       });
       return { rack: created, key, token };
     } catch (keyErr) {

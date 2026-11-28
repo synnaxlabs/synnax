@@ -23,68 +23,64 @@ const DEFAULT_LIFETIME: keyof typeof LIFETIMES = "90d";
 /** The expiry a new API key gets unless the user picks another. */
 const DEFAULT_EXPIRY: Expiry = DEFAULT_LIFETIME;
 
-const fits = (expiry: Expiry, maxLifetime: TimeSpan | null): boolean => {
-  if (maxLifetime == null || expiry === "custom") return true;
+type Lifetime = auth.apiKey.Lifetime | null;
+
+const fits = (expiry: Expiry, lifetime: Lifetime): boolean => {
+  if (lifetime == null || expiry === "custom") return true;
   if (expiry === "never") return false;
-  return LIFETIMES[expiry].lessThanOrEqual(maxLifetime);
+  return LIFETIMES[expiry].lessThanOrEqual(lifetime.max);
 };
 
 const ORDER: Expiry[] = ["30d", "90d", "1y", "custom", "never"];
 
 /**
- * @returns the expiries a user may pick when no key may live longer than maxLifetime,
- * which is null when there is no limit.
+ * @returns the expiries a user may pick under the Core's lifetime limit, which is null
+ * when there is no limit.
  */
-export const choices = (maxLifetime: TimeSpan | null): Expiry[] =>
-  ORDER.filter((e) => fits(e, maxLifetime));
+export const choices = (lifetime: Lifetime): Expiry[] =>
+  ORDER.filter((e) => fits(e, lifetime));
 
 /**
- * @returns the expiry to preselect: {@link DEFAULT_EXPIRY} when it fits within
- * maxLifetime, else the longest preset that fits, else "custom".
+ * @returns the expiry to preselect: {@link DEFAULT_EXPIRY} when it fits within the
+ * limit, else the longest preset that fits, else "custom".
  */
-export const preselect = (maxLifetime: TimeSpan | null): Expiry => {
-  if (fits(DEFAULT_EXPIRY, maxLifetime)) return DEFAULT_EXPIRY;
-  return choices(maxLifetime).findLast((e) => e !== "custom") ?? "custom";
+export const preselect = (lifetime: Lifetime): Expiry => {
+  if (fits(DEFAULT_EXPIRY, lifetime)) return DEFAULT_EXPIRY;
+  return choices(lifetime).findLast((e) => e !== "custom") ?? "custom";
 };
 
 /**
- * @returns how far from now the latest expiry that the Core accepts with certainty
- * lies, or null when there is no limit.
+ * @returns how far from now the latest expiry that the Core accepts lies, or null when
+ * there is no limit.
  */
-export const reach = (now: TimeStamp, maxLifetime: TimeSpan | null): TimeSpan | null =>
-  maxLifetime == null ? null : now.span(auth.apiKey.longestExpiry(maxLifetime, now));
+export const reach = (now: TimeStamp, lifetime: Lifetime): TimeSpan | null =>
+  lifetime == null ? null : now.span(auth.apiKey.longestExpiry(lifetime, now));
 
-// A preset at the limit stops short of it, like every key that asks for the longest.
-const lifetime = (
-  span: TimeSpan,
-  now: TimeStamp,
-  maxLifetime: TimeSpan | null,
-): TimeStamp => {
-  const longest = auth.apiKey.longestExpiry(maxLifetime, now);
+// A preset at the limit ends at the latest expiry the Core accepts.
+const clamp = (span: TimeSpan, now: TimeStamp, lifetime: Lifetime): TimeStamp => {
+  const longest = auth.apiKey.longestExpiry(lifetime, now);
   const at = now.add(span);
   return at.after(longest) ? longest : at;
 };
 
 /** @returns the custom expiry to preselect for a key created at now. */
-export const preselectCustom = (
-  now: TimeStamp,
-  maxLifetime: TimeSpan | null,
-): TimeStamp => lifetime(LIFETIMES[DEFAULT_LIFETIME], now, maxLifetime);
+export const preselectCustom = (now: TimeStamp, lifetime: Lifetime): TimeStamp =>
+  clamp(LIFETIMES[DEFAULT_LIFETIME], now, lifetime);
 
 /**
  * @returns when a key created at now expires: the custom time for "custom",
- * TimeStamp.MAX for "never", and for a preset its lifetime, stopped short of
- * maxLifetime like the longest key a client asks for.
+ * TimeStamp.MAX for "never", and for a preset its lifetime, ended no later than the
+ * latest expiry the Core accepts.
  */
 export const resolve = (
   expiry: Expiry,
   custom: TimeStamp,
   now: TimeStamp,
-  maxLifetime: TimeSpan | null,
+  lifetime: Lifetime,
 ): TimeStamp => {
   if (expiry === "never") return TimeStamp.MAX;
   if (expiry === "custom") return custom;
-  return lifetime(LIFETIMES[expiry], now, maxLifetime);
+  return clamp(LIFETIMES[expiry], now, lifetime);
 };
 
 const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "always" });

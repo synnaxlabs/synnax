@@ -56,10 +56,10 @@ def _save_api_key(
     fails, because the login has succeeded.
     """
     previous = clusters.get()
-    max_lifetime = client.auth.retrieve_api_key_max_lifetime()
+    lifetime = client.auth.retrieve_api_key_lifetime()
     token, key = client.auth.api_keys.create(
         name=f"Python CLI on {socket.gethostname()}",
-        expires=apikey.longest_expiry(max_lifetime),
+        expires=apikey.longest_expiry(lifetime),
     )
     try:
         clusters.set(

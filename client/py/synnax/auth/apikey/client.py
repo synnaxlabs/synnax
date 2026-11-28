@@ -38,23 +38,42 @@ class _DeleteRequest(BaseModel):
     keys: list[Key] = []
 
 
-# A client clock that runs ahead of the Core's must not push a key past the limit.
-_EXPIRY_MARGIN = TimeSpan.HOUR
+class Lifetime(BaseModel):
+    """The Core's limit on the lifetime of a new key, with the clock skew to the Core.
 
-
-def longest_expiry(max_lifetime: TimeSpan | None) -> TimeStamp:
-    """Returns the longest expiry to ask for: TimeStamp.MAX when max_lifetime is None,
-    else an hour short of now plus max_lifetime, or half of it short when it is under
-    two hours.
+    :param max: the longest lifetime of a new key.
+    :param skew: how far the Core's clock runs ahead of this client's. Negative when
+        behind.
+    :param uncertainty: how far off skew can be: half the round trip that measured it.
     """
-    if max_lifetime is None:
+
+    max: TimeSpan
+    skew: TimeSpan
+    uncertainty: TimeSpan
+
+
+def measure(
+    max: TimeSpan, sent: TimeStamp, received: TimeStamp, core: TimeStamp
+) -> Lifetime:
+    """Measures the skew to the Core from one request, as NTP does, from the local
+    time before the request, the local time after the response, and the Core's time
+    in the response.
+    """
+    half = TimeSpan((received - sent) // 2)
+    return Lifetime(max=max, skew=TimeSpan(core - (sent + half)), uncertainty=half)
+
+
+def longest_expiry(
+    lifetime: Lifetime | None, now: TimeStamp | None = None
+) -> TimeStamp:
+    """Returns the latest expiry that the Core accepts for a key created at now:
+    TimeStamp.MAX when lifetime is None, else the Core's time plus the limit, less the
+    uncertainty of the skew.
+    """
+    if lifetime is None:
         return TimeStamp.MAX
-    margin = (
-        TimeSpan(max_lifetime // 2)
-        if max_lifetime < _EXPIRY_MARGIN * 2
-        else _EXPIRY_MARGIN
-    )
-    return TimeStamp.now() + max_lifetime - margin
+    now = TimeStamp.now() if now is None else now
+    return TimeStamp(now + lifetime.skew + lifetime.max - lifetime.uncertainty)
 
 
 _CREATE_ENDPOINT = "/auth/api-key/create"
