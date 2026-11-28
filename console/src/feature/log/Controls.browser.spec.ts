@@ -50,7 +50,7 @@ beforeAll(Content.preload);
 
 const enterTime = async (text: string): Promise<void> => {
   fireEvent.click(await screen.findByLabelText("Go to a time"));
-  const input = await screen.findByLabelText("Time");
+  const input = await screen.findByRole("textbox");
   fireEvent.change(input, { target: { value: text } });
   fireEvent.keyDown(input, { key: "Enter" });
   await act(async () => {});
@@ -73,6 +73,12 @@ describe("log/Controls", () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
     await enterTime("yesterday-ish");
     expect(seeks).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Time")).toBeDefined();
+    expect(screen.getByText("Not a time")).toBeDefined();
+  });
+
+  it("should lay the controls out in one row", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    const toolbar = await screen.findByRole("toolbar");
+    expect(getComputedStyle(toolbar).flexDirection).toBe("row");
   });
 });
