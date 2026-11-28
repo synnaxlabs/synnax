@@ -29,6 +29,33 @@ html {
     }
 }
 
+/* A drop target that can take the drag gets a light highlight, and the one under the
+   cursor gets a strong one. */
+:where([data-droppable]) {
+    --pluto-drop-region-background: var(--haul-background);
+    --pluto-drop-region-border-color: var(--haul-border-color);
+
+    position: relative;
+    isolation: isolate;
+
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: var(--pluto-drop-region-background);
+        border: var(--pluto-border);
+        border-color: var(--pluto-drop-region-border-color);
+        border-radius: var(--pluto-border-radius);
+        pointer-events: none;
+    }
+
+    &:where([data-drag-over]) {
+        --pluto-drop-region-background: var(--pluto-gray-l8-40);
+        --pluto-drop-region-border-color: var(--pluto-gray-l8-80);
+    }
+}
+
 /* A source dims while it drags. */
 [data-haul-source] {
     opacity: 0.4;
