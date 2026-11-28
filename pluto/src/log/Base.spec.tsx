@@ -422,6 +422,48 @@ describe("log/Base", () => {
       );
     });
 
+    // Returns a press whose hit resolves only when the spec releases it.
+    const deferPress = (hit: ReturnType<typeof vi.fn>) => {
+      let resolve: (point: { entry: number; char: number }) => void = () => {};
+      hit.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+      return (point: { entry: number; char: number }) => resolve(point);
+    };
+
+    it("should apply a move that comes before the press is placed", async () => {
+      const { setState, hit } = setupAether({ empty: false });
+      const place = deferPress(hit);
+      hit.mockResolvedValueOnce({ entry: 3, char: 2 });
+      const { container } = renderLog();
+      fireEvent.mouseDown(getLogDiv(container), { button: 0 });
+      fireEvent.mouseMove(window, { buttons: 1, clientX: 10, clientY: 90 });
+      place({ entry: 1, char: 4 });
+      await waitFor(() =>
+        expect(applied(setState)).toMatchObject({
+          selectionStart: 1,
+          selectionStartChar: 4,
+          selectionEnd: 3,
+          selectionEndChar: 2,
+        }),
+      );
+    });
+
+    it("should apply a move that comes before a release and the press", async () => {
+      const { setState, hit } = setupAether({ empty: false });
+      const place = deferPress(hit);
+      hit.mockResolvedValueOnce({ entry: 3, char: 2 });
+      const { container } = renderLog();
+      fireEvent.mouseDown(getLogDiv(container), { button: 0 });
+      fireEvent.mouseMove(window, { buttons: 1, clientX: 10, clientY: 90 });
+      fireEvent.mouseUp(window);
+      place({ entry: 1, char: 4 });
+      await waitFor(() =>
+        expect(applied(setState)).toMatchObject({
+          selectionEnd: 3,
+          selectionEndChar: 2,
+        }),
+      );
+    });
+
     it("should end a drag at a move whose hit resolves after the release", async () => {
       const { setState, hit } = setupAether({ empty: false });
       hit.mockResolvedValueOnce({ entry: 1, char: 4 });

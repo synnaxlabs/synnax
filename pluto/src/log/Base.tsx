@@ -162,6 +162,8 @@ export const Base = ({
   const gestureRef = useRef(0);
   // Counts presses and moves, so only the hit of the last move ends a drag.
   const moveRef = useRef(0);
+  // Whether the pointer moved before the worker placed the press.
+  const movedRef = useRef(false);
 
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
@@ -233,6 +235,23 @@ export const Base = ({
     frameRef.current = requestAnimationFrame(scrollPastEdge);
   };
 
+  // Moves the end of a drag from down to the pointer. Returns whether the pointer is
+  // past an edge of the log.
+  const moveTo = (down: log.Point, { x, y }: xy.XY): boolean => {
+    const move = ++moveRef.current;
+    const past = pastEdge(y);
+    if (past !== 0) {
+      extend(down, edgePoint(y, past));
+      return true;
+    }
+    handleError(async () => {
+      const point = await methods.hit({ x, y });
+      // A move whose hit resolves after the release still ends the drag.
+      if (move === moveRef.current) extend(down, point);
+    }, "Failed to select log lines");
+    return false;
+  };
+
   // A drag selects from the character it started on to the one under the pointer.
   const startDrag = (pointer: xy.XY) => {
     pointerRef.current = pointer;
@@ -245,20 +264,13 @@ export const Base = ({
       const { clientX: x, clientY: y } = e;
       pointerRef.current = { x, y };
       const down = downRef.current;
-      if (down == null) return;
-      const move = ++moveRef.current;
-      const past = pastEdge(y);
-      if (past !== 0) {
-        extend(down, edgePoint(y, past));
-        if (frameRef.current == null)
-          frameRef.current = requestAnimationFrame(scrollPastEdge);
+      // The press applies the moves that arrive before the worker places it.
+      if (down == null) {
+        movedRef.current = true;
         return;
       }
-      handleError(async () => {
-        const point = await methods.hit({ x, y });
-        // A move whose hit resolves after the release still ends the drag.
-        if (move === moveRef.current) extend(down, point);
-      }, "Failed to select log lines");
+      if (moveTo(down, { x, y }) && frameRef.current == null)
+        frameRef.current = requestAnimationFrame(scrollPastEdge);
     };
     const detach = () => {
       window.removeEventListener("mousemove", handleMove);
@@ -289,13 +301,15 @@ export const Base = ({
     if (e.button !== 0) return;
     const { clientX: x, clientY: y, shiftKey } = e;
     downRef.current = null;
+    movedRef.current = false;
     moveRef.current++;
     const gesture = ++gestureRef.current;
     if (!shiftKey) startDrag({ x, y });
     handleError(async () => {
       const point = await methods.hit({ x, y });
-      const press = !shiftKey && gesture === gestureRef.current ? point : null;
-      if (press != null) downRef.current = press;
+      // Only a release, and no new press, came after this press.
+      const press = !shiftKey && gestureRef.current - gesture <= 1 ? point : null;
+      if (press != null && gesture === gestureRef.current) downRef.current = press;
       const { entry } = point;
       setState((s) => {
         const whole = { selectionStartChar: -1, selectionEndChar: -1 };
@@ -308,6 +322,9 @@ export const Base = ({
         if (alone) return { ...s, ...whole, selectionStart: -1, selectionEnd: -1 };
         return { ...s, ...whole, selectionStart: entry, selectionEnd: entry };
       });
+      const moved = movedRef.current;
+      movedRef.current = false;
+      if (press != null && moved) moveTo(press, pointerRef.current);
     }, "Failed to select log lines");
   };
 
