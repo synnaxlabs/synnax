@@ -1834,6 +1834,23 @@ describe("log/aether/Log", () => {
       expect(source.resumeCalls).toBe(1);
     });
 
+    it("should go to the oldest lines for a drop at the top of the track", () => {
+      // A burst, then a line every 1000s, so a view at the end spans most of the time.
+      const entries = Array.from({ length: 200 }, (_, i) =>
+        i < 150
+          ? makeEntry(i)
+          : { ...makeEntry(i), timestamp: TimeStamp.seconds(150 + (i - 149) * 1000) },
+      );
+      const { leaf: log, source, updateState } = setup(entries, REGION_500);
+      source.timeRange = new TimeRange(entries[0].timestamp, entries[199].timestamp);
+      updateState({ scrolling: false, empty: false });
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
+      log.render();
+      log.seekProgress(0);
+      log.render();
+      expect(log.state.rowEntries[0]).toBe(0);
+    });
+
     it("should not seek a log that went live", () => {
       const { leaf: log, source, updateState } = paused();
       updateState({ scrolling: false, empty: false });

@@ -830,7 +830,9 @@ export class Log
       const proportional = span * regHeight;
       const height = Math.min(Math.max(proportional, SCROLLBAR_MIN_HEIGHT), regHeight);
       const progress = span >= 1 ? 0 : shown.top / (1 - span);
-      this.track = (p) => ({ time: timeAt(range, p * (1 - span) + span) });
+      // Lines can bunch in time, so the top of the track goes to the oldest lines and
+      // not to where an even spread would put them.
+      this.track = (p) => ({ time: timeAt(range, p <= 0 ? 0 : p * (1 - span) + span) });
       return this.drawThumb(draw2d, progress, height);
     }
     const { totalHeight } = this;
