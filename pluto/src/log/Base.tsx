@@ -324,7 +324,10 @@ export const Base = ({
       });
       const moved = movedRef.current;
       movedRef.current = false;
-      if (press != null && moved) moveTo(press, pointerRef.current);
+      // A press placed past an edge scrolls, unless the drag already ended.
+      if (press != null && moved && moveTo(press, pointerRef.current))
+        if (downRef.current === press && frameRef.current == null)
+          frameRef.current = requestAnimationFrame(scrollPastEdge);
     }, "Failed to select log lines");
   };
 

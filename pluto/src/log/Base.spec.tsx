@@ -703,6 +703,19 @@ describe("log/Base", () => {
       expect(state.selectionEndChar).toBe(0);
     });
 
+    it("should scroll for a move past the edge that comes before the press", async () => {
+      const { setState, state, hit } = setupAether(ROWS);
+      let place: (point: { entry: number; char: number }) => void = () => {};
+      hit.mockReturnValueOnce(new Promise((r) => (place = r)));
+      const { container } = renderLog();
+      const before = setState.mock.calls.length;
+      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
+      fireEvent.mouseMove(window, { clientY: -50, buttons: 1 });
+      await act(async () => place({ entry: 10, char: 1 }));
+      advanceFrames(3);
+      expect(applyCalls(setState, before, state).wheelPos).toBeGreaterThan(0);
+    });
+
     it("should pause the log when it scrolls up", async () => {
       const onHold = vi.fn();
       await dragTo(-50, 1, { onHold });
