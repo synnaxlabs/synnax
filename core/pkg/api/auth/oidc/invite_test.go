@@ -425,6 +425,12 @@ var _ = Describe("OIDC invites", func() {
 				To(MatchError(auth.ErrRepeatedUsername))
 			MustSucceed(redeemWithPassword(ctx, token, "dave-"+uuid.New().String()))
 		})
+		It("Should not reveal the root username to a wrong token", func(
+			ctx SpecContext,
+		) {
+			Expect(redeemWithPassword(ctx, "syi_wrong", configuredRoot)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
 		It("Should refuse a user that has a password", func(ctx SpecContext) {
 			Expect(
 				redeemWithPassword(

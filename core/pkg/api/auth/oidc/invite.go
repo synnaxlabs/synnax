@@ -177,12 +177,12 @@ func (s *Service) RedeemInviteWithPassword(
 	if err := req.Credentials.Validate(); err != nil {
 		return session.CreateResponse{}, err
 	}
-	if s.rootUsername != "" && req.Credentials.Username == s.rootUsername {
-		return session.CreateResponse{}, auth.ErrRepeatedUsername
-	}
 	// a hash is slow, so a token that redeems nothing costs none
 	if err := s.invite.Check(ctx, req.Token); err != nil {
 		return session.CreateResponse{}, err
+	}
+	if s.rootUsername != "" && req.Credentials.Username == s.rootUsername {
+		return session.CreateResponse{}, auth.ErrRepeatedUsername
 	}
 	hash, err := s.password.Hash(req.Credentials.Password)
 	if err != nil {
