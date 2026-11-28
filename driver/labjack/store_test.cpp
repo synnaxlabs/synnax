@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
-#include <random>
 #include <utility>
 
 #include "gtest/gtest.h"
@@ -23,23 +22,21 @@
 
 namespace driver::labjack {
 namespace {
-/// @brief a Core client and a fresh rack on it.
+/// @brief a Core client, a fresh rack on it, and a serial number that no other test
+/// device has.
 struct Env {
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
+    std::uint32_t serial;
 };
 
 Env create_env() {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     synnax::rack::Rack rack{.name = "labjack_store_rack"};
     EXPECT_NIL(client->racks.create(rack));
-    return {std::move(client), std::move(rack)};
-}
-
-/// @brief returns a serial number that no other test device has.
-std::uint32_t new_serial() {
-    static std::mt19937 gen{std::random_device{}()};
-    return std::uniform_int_distribution<std::uint32_t>{1, 4'000'000'000}(gen);
+    // A Core never reuses a rack key, so the key of the fresh rack is a unique serial.
+    const auto serial = rack.key;
+    return {std::move(client), std::move(rack), serial};
 }
 
 /// @brief returns the T7 that a scan finds on the rack.
@@ -80,7 +77,7 @@ TEST(Store, IdentityActionsOnlyForChangedFields) {
 TEST(Store, CreatesFoundDevice) {
     auto env = create_env();
     common::Sync<Device> sync(std::make_unique<Store>(env.client), env.rack.key, "");
-    const auto serial = new_serial();
+    const auto serial = env.serial;
     ASSERT_NIL(sync.sync({found_device(env.rack.key, serial)}));
     const auto got = ASSERT_NIL_P(retrieve_by_serial(env, serial));
     ASSERT_EQ(got.rack, env.rack.key);
@@ -93,7 +90,7 @@ TEST(Store, CreatesFoundDevice) {
 TEST(Store, KeepsConfigurationOnRescan) {
     auto env = create_env();
     common::Sync<Device> sync(std::make_unique<Store>(env.client), env.rack.key, "");
-    const auto serial = new_serial();
+    const auto serial = env.serial;
     auto found = found_device(env.rack.key, serial);
     ASSERT_NIL(sync.sync({found}));
     const auto stored = ASSERT_NIL_P(retrieve_by_serial(env, serial));
@@ -114,7 +111,7 @@ TEST(Store, KeepsConfigurationOnRescan) {
 TEST(Store, MarksMissingDevice) {
     auto env = create_env();
     common::Sync<Device> sync(std::make_unique<Store>(env.client), env.rack.key, "");
-    const auto serial = new_serial();
+    const auto serial = env.serial;
     ASSERT_NIL(sync.sync({found_device(env.rack.key, serial)}));
     ASSERT_NIL(sync.sync({}));
     ASSERT_EQ(
@@ -129,7 +126,7 @@ TEST(Store, PrefersRowOnScanRack) {
     auto env = create_env();
     synnax::rack::Rack other{.name = "labjack_store_other_rack"};
     ASSERT_NIL(env.client->racks.create(other));
-    const auto serial = new_serial();
+    const auto serial = env.serial;
     // The row on the scan rack has the older status, so only the rack rule picks it.
     auto here = found_device(env.rack.key, serial);
     auto elsewhere = found_device(other.key, serial);
@@ -148,7 +145,7 @@ TEST(Store, PrefersMostRecentlyReportedRow) {
     synnax::rack::Rack second{.name = "labjack_store_second_rack"};
     ASSERT_NIL(env.client->racks.create(first));
     ASSERT_NIL(env.client->racks.create(second));
-    const auto serial = new_serial();
+    const auto serial = env.serial;
     auto older = found_device(first.key, serial);
     auto newer = found_device(second.key, serial);
     ASSERT_NIL(env.client->labjack.devices.create(older));
@@ -170,7 +167,7 @@ TEST(Store, TakesOverDeviceFromSilentRack) {
     auto env = create_env();
     synnax::rack::Rack other{.name = "labjack_store_silent_rack"};
     ASSERT_NIL(env.client->racks.create(other));
-    const auto serial = new_serial();
+    const auto serial = env.serial;
     auto stored = found_device(other.key, serial);
     ASSERT_NIL(env.client->labjack.devices.create(stored));
     common::Sync<Device> sync(
