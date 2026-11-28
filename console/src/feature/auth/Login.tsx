@@ -95,6 +95,9 @@ export const useCompleteBrowserLogin = (): void => {
   const link = Credential.OIDC.useLink();
   useEffect(() => {
     const purpose = Core.pendingPurpose();
+    const section = Core.pendingSection();
+    if (section != null)
+      dispatch(Session.Nav.selectSection({ page: "settings", section }));
     handleError(
       () => {
         let completed: Core.CompletedLogin | undefined;

@@ -192,6 +192,11 @@ describe("auth guard", () => {
     const PROVIDER = "company-sso";
     const VERIFIER = "verifier";
     const REDIRECT_URI = "https://core.example.com/";
+    const SECTION = "users";
+
+    const SettingsSection = (): ReactElement => (
+      <span>{`Settings section: ${Session.Nav.useSelectSection("settings")}`}</span>
+    );
 
     const returnFromProvider = (
       search: string,
@@ -208,6 +213,7 @@ describe("auth guard", () => {
           verifier: VERIFIER,
           state: "state",
           redirectUri: REDIRECT_URI,
+          section: SECTION,
         }),
       );
       window.history.replaceState(null, "", search);
@@ -229,6 +235,7 @@ describe("auth guard", () => {
       render(
         <>
           <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+          <SettingsSection />
           <Auth.Guard>
             <span>authenticated content</span>
           </Auth.Guard>
@@ -282,6 +289,7 @@ describe("auth guard", () => {
       expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
       expect(window.location.search).toBe("");
       expect(screen.getByText("authenticated content")).toBeTruthy();
+      expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
     });
 
     it("should report a link the Core refuses", async () => {
@@ -290,6 +298,7 @@ describe("auth guard", () => {
       const { statuses } = await renderReturn(server);
       await waitFor(() => expect(statuses()).toContain("Failed to link account"));
       expect(statuses()).not.toContain("Linked account");
+      expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
     });
 
     it("should name the provider when the user already has its account", async () => {
@@ -319,6 +328,7 @@ describe("auth guard", () => {
       expect(server.linked).toEqual([]);
       expect(Session.Core.selectSelectedKey(store.getState())).toBe(CORE_KEY);
       expect(screen.getByText("authenticated content")).toBeTruthy();
+      expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
     });
 
     it("should give the provider's reason for a link it denied", async () => {

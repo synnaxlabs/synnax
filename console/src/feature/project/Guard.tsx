@@ -28,12 +28,17 @@ export interface SettingsProps {
 export interface GuardProps extends PropsWithChildren {
   /** Shown in place of the splash when the user opens Settings from it. */
   Settings?: ComponentType<SettingsProps>;
+  /** Shows Settings in place of the splash when the splash first shows. */
+  settingsOpen?: boolean;
 }
 
-type UnselectedProps = Pick<GuardProps, "Settings">;
+type UnselectedProps = Pick<GuardProps, "Settings" | "settingsOpen">;
 
-const Unselected = ({ Settings }: UnselectedProps): ReactNode => {
-  const [settingsOpen, setSettingsOpen] = useState(false);
+const Unselected = ({
+  Settings,
+  settingsOpen: initial = false,
+}: UnselectedProps): ReactNode => {
+  const [settingsOpen, setSettingsOpen] = useState(initial);
   if (Settings == null) return <Splash />;
   if (settingsOpen) return <Settings onBack={() => setSettingsOpen(false)} />;
   const gear = (
@@ -51,8 +56,8 @@ const Unselected = ({ Settings }: UnselectedProps): ReactNode => {
   return <Splash actions={gear} />;
 };
 
-export const Guard = ({ children, Settings }: GuardProps): ReactNode => {
+export const Guard = ({ children, Settings, settingsOpen }: GuardProps): ReactNode => {
   const selected = Session.Project.useSelectIsAnySelected();
   if (selected) return children;
-  return <Unselected Settings={Settings} />;
+  return <Unselected Settings={Settings} settingsOpen={settingsOpen} />;
 };

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { PropsWithChildren, ReactElement } from "react";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 
 import { Settings } from "@/app/settings";
 import { Account } from "@/feature/account";
@@ -16,18 +16,25 @@ import { Embedded } from "@/feature/embedded";
 import { License } from "@/feature/license";
 import { Project } from "@/feature/project";
 import { Version } from "@/feature/version";
+import { Core } from "@/platform/core";
 
-const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => (
-  <Auth.Guard>
-    <Version.Guard location={window.location}>
-      <License.Guard>
-        <Auth.ConnectionGuard>
-          <Project.Guard Settings={Settings.Splash}>{children}</Project.Guard>
-        </Auth.ConnectionGuard>
-      </License.Guard>
-    </Version.Guard>
-  </Auth.Guard>
-);
+const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => {
+  // a provider link reloads the page, so its return opens the Settings it left
+  const [linkReturn] = useState(Core.isLinkReturn);
+  return (
+    <Auth.Guard>
+      <Version.Guard location={window.location}>
+        <License.Guard>
+          <Auth.ConnectionGuard>
+            <Project.Guard Settings={Settings.Splash} settingsOpen={linkReturn}>
+              {children}
+            </Project.Guard>
+          </Auth.ConnectionGuard>
+        </License.Guard>
+      </Version.Guard>
+    </Auth.Guard>
+  );
+};
 
 const DesktopGuard = ({ children }: PropsWithChildren): ReactElement => (
   <Account.Guard>
