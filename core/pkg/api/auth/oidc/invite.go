@@ -164,9 +164,9 @@ type RedeemInviteWithPasswordRequest struct {
 // RedeemInviteWithPassword gives the invited user its first username and password and
 // opens a session, in the transaction that consumes the invite. It returns
 // auth.ErrInvalidCredentials for an unknown, used, or expired token,
-// auth.ErrRepeatedUsername for a taken username, and a validation error when the Core
-// does not accept passwords, a credential is empty, or the user has a password. A
-// refused request keeps the invite.
+// auth.ErrRepeatedUsername for a taken username or the root username, and a validation
+// error when the Core does not accept passwords, a credential is empty, or the user has
+// a password. A refused request keeps the invite.
 func (s *Service) RedeemInviteWithPassword(
 	ctx context.Context,
 	req RedeemInviteWithPasswordRequest,
@@ -176,6 +176,9 @@ func (s *Service) RedeemInviteWithPassword(
 	}
 	if err := req.Credentials.Validate(); err != nil {
 		return session.CreateResponse{}, err
+	}
+	if s.rootUsername != "" && req.Credentials.Username == s.rootUsername {
+		return session.CreateResponse{}, auth.ErrRepeatedUsername
 	}
 	// a hash is slow, so a token that redeems nothing costs none
 	if err := s.invite.Check(ctx, req.Token); err != nil {
