@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -34,17 +33,12 @@ func runLog(
 	ordered bool,
 ) crash.Result {
 	GinkgoHelper()
-	opts := []func() cesium.Option{
-		cesium.WithPointerLog,
-		func() cesium.Option { return cesium.WithRandom(rand.NewPCG(1, 2)) },
-		// The smallest log keeps the scan of the log at each recovery short.
-		func() cesium.Option { return cesium.WithLogFileSize(log.MinFileSize) },
-	}
-	if faultsReads(profile) {
-		opts = append(opts, cesium.WithReadsChecked)
-	}
 	return MustSucceed(crash.Run(ctx, crash.Config{
-		Open:           openCrashEngine(ack, opts...),
+		// The smallest log keeps the scan of the log at each recovery short.
+		Open: openCrashEnginePerRecord(
+			ack,
+			append(checkedReads(profile), cesium.WithLogFileSize(log.MinFileSize))...,
+		),
 		Commits:        8,
 		Stride:         1,
 		Profile:        profile,
@@ -55,19 +49,19 @@ func runLog(
 	}))
 }
 
-// faultsReads reports whether profile corrupts or faults the bytes that a read returns.
-// An unchecked read gives those bytes back as data, so the rule against wrong data
-// holds under such a profile only with checked reads.
-func faultsReads(profile crash.Profile) bool {
+// checkedReads returns the options that check reads when profile corrupts or faults the
+// bytes that a read returns. An unchecked read gives those bytes back as data, so the
+// rule against wrong data holds under such a profile only with checked reads.
+func checkedReads(profile crash.Profile) []cesium.Option {
 	switch profile {
 	case crash.OldCorruption,
 		crash.NewCorruption,
 		crash.OneTimeReadFaults,
 		crash.RepeatedReadFaults,
 		crash.Mixed:
-		return true
+		return []cesium.Option{cesium.WithReadsChecked()}
 	case crash.Strict, crash.Partial, crash.SyncErrors, crash.FullDisk:
-		return false
+		return nil
 	}
 	panic(fmt.Sprintf("crash profile %d", profile))
 }
