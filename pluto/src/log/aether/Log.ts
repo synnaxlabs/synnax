@@ -545,19 +545,19 @@ export class Log
     if (lineTextChanged && this.state.selectionStartChar >= 0)
       this.setState((s) => ({ ...s, selectionStartChar: -1, selectionEndChar: -1 }));
     this.setAnchors(this.state.selectionStart, this.state.selectionEnd);
-    this.syncStatus(i.telem.value().status);
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => {
-      const { data, status } = this.internal.telem.value();
-      this.entries = data;
+      this.entries = this.internal.telem.value().data;
       this.reanchor();
       this.jump();
-      this.syncStatus(status);
-      this.syncNewLines();
       // A page that kept no lines under the filter waits for a scroll to read on,
       // unless the view still seeks its time.
-      if (this.seeking != null || this.internal.telem.wrapped.stalled !== true)
-        this.loadNearEdges();
+      this.loadNearEdges(
+        this.seeking == null && this.internal.telem.wrapped.stalled === true,
+      );
+      // After the reads start, so a log between two pages does not show as empty.
+      this.syncStatus(this.internal.telem.value().status);
+      this.syncNewLines();
       if (this.state.visible) this.requestRender();
     });
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
@@ -573,6 +573,7 @@ export class Log
       this.jump();
     }
     this.loadNearEdges();
+    this.syncStatus(i.telem.value().status);
     if (!this.state.visible && !wasVisible) return;
     this.requestRender();
   }
@@ -658,13 +659,22 @@ export class Log
       this.setState((s) => ({ ...s, jumpStatus: status }));
   }
 
-  // A log out of view reads no pages.
-  private loadNearEdges(): void {
-    if (!this.state.scrolling || !this.state.visible) return;
+  // A log out of view reads no pages. A filtered view its lines do not fill reads older
+  // pages until they fill it or reach the first stored sample, even when stalled.
+  private loadNearEdges(stalled = false): void {
+    if (!this.state.visible) return;
     const { wrapped } = this.internal.telem;
+    const { scrolling, search } = this.state;
     const { offset } = this.scrollState;
-    if (offset - this.visibleLineCount <= LOAD_MARGIN) wrapped.loadOlder?.();
-    if (this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+    const bottom = scrolling ? offset : this.entries.length;
+    const unfilled =
+      search.filtered &&
+      this.internal.pattern != null &&
+      bottom < this.calcRowCapacity(this.internal.lineHeight);
+    const near = scrolling && !stalled;
+    if (unfilled || (near && offset - this.visibleLineCount <= LOAD_MARGIN))
+      wrapped.loadOlder?.();
+    if (near && this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
   }
 
   private syncNewLines(): void {
