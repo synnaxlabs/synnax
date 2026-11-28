@@ -646,10 +646,18 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Channel", func() {
-		It("Should panic when called before Run, even with a head loaded", func() {
+		It("Should give the loaded keys to a read after Open, and to a reader that "+
+			"starts right after Run", func() {
 			loaded := MustSucceed(state.Open(config(&appended{}), sample()))
-			Expect(func() { loaded.Channel(5) }).
-				To(PanicWith(MatchError(ContainSubstring("called before Run"))))
+			Expect(segments(loaded.Channel(5))).
+				To(Equal(segments(sample().Channels[0])))
+			run(loaded)
+			seen := make(chan []state.Segment, 1)
+			go func() {
+				defer GinkgoRecover()
+				seen <- segments(loaded.Channel(6))
+			}()
+			Eventually(seen).Should(Receive(Equal(segments(sample().Channels[1]))))
 		})
 
 		It("Should return nil for a key with only claims, or one it never saw", func() {
