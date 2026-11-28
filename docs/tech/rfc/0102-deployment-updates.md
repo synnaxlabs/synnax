@@ -223,19 +223,17 @@ update run at that connect, before any task starts again.
 | macOS       | A new launchd service with `KeepAlive` restarts it.           |
 | `start -s`  | No self-update; the rack status names the version to install. |
 
-On Linux, the binary moves to `/var/lib/synnax-driver/bin/synnax-driver`. The `synnax`
-service user owns its folder, because today root owns `/usr/local/bin/synnax-driver`
-(`driver/daemon/common.cpp:26`). `install` creates the folder and makes
-`/usr/local/bin/synnax-driver` a link to the new binary, so the commands on `PATH` run
-the binary that the service runs. The unit lists the folder in `StateDirectory`. An
-admin who runs `sudo synnax-driver` then runs a file that the `synnax` user can write,
-so code that takes over the Driver process can get root at the next such command. That
-risk is accepted: the Driver must replace itself without root, and that code already
-controls the hardware and the Core login of the Driver. On macOS and Windows, the
-service runs as root or LocalSystem, so `install` copies the binary to a folder that
-only admins can change, and the Driver replaces it there. The NI Linux RT init script
-runs the Driver as root (`driver/daemon/daemon_nilinuxrt.cpp:110-112`), so its binary
-stays in `/usr/local/bin/synnax-driver`.
+On Linux, the binary moves to `/var/lib/synnax-driver/bin/synnax-driver`. `install`
+creates the folder and makes `/usr/local/bin/synnax-driver` a link to the new binary, so
+the commands on `PATH` run the binary that the service runs. Root owns the folder and
+the binary (`0755`), and the unit does not list the folder in `StateDirectory`, so
+nothing that the `synnax` user can write runs as root. To update, the Driver puts the
+new binary in its state directory. A systemd path unit then starts a root oneshot that
+checks the signature and replaces the binary. On macOS and Windows, the service runs as
+root or LocalSystem, so `install` copies the binary to a folder that only admins can
+change, and the Driver replaces it there. The NI Linux RT init script runs the Driver as
+root (`driver/daemon/daemon_nilinuxrt.cpp:110-112`), so its binary stays in
+`/usr/local/bin/synnax-driver`.
 
 Today an early shutdown exits 0 (`driver/cmd/start.cpp:64`), so systemd does not restart
 it; that changes to a non-zero exit. Release builds sign the Core and Driver binaries
@@ -279,7 +277,7 @@ the most risk, so it goes last. Each phase updates the docs pages that it change
 | 7     | Sign releases and download them in `synnax update`      | `.github/workflows/build.synnax.yaml`, `core/cmd`, `console/src/platform/version`, `site/docs/src/pages/releases` | 6          |
 | 8     | Run the Driver as a service on every platform           | `driver/daemon`, `driver/cmd`                                                                                     | -          |
 | 9     | Serve Driver binaries and release bundles from the Core | `core/pkg/driver`, `core/cmd`, `.github/workflows/release.yaml`                                                   | 7          |
-| 10    | Update the Driver from its Core                         | `driver/update`, `driver/rack`                                                                                    | 3, 8, 9    |
+| 10    | Update the Driver from its Core                         | `driver/update`, `driver/rack`, `driver/daemon`                                                                   | 3, 8, 9    |
 
 Compatibility: a data directory from any stable release has no `VERSION` file, so its
 first start backs up and writes one. Consoles from before this RFC keep polling
