@@ -608,6 +608,31 @@ export const useDragOver = (): UseDragOverReturn => {
   return { over, onDragEnter, onDragLeave };
 };
 
+/** Return value of {@link useDropTarget}: props to spread onto a drop target. */
+export interface UseDropTargetReturn
+  extends UseDropReturn, Omit<UseDragOverReturn, "over"> {
+  /** Set while the target can take the current drag. */
+  "data-droppable"?: true;
+  /** Set while a drag that the target can take is over it. */
+  "data-drag-over"?: true;
+}
+
+/**
+ * Wires an element up as a drop target of `type` that shows a light highlight while it
+ * can take the current drag, and a strong one while the drag is over it.
+ */
+export const useDropTarget = (props: UseDropProps): UseDropTargetReturn => {
+  const dropProps = useDrop(props);
+  const { over, ...dragOverProps } = useDragOver();
+  const droppable = props.canDrop(useDraggingState());
+  return {
+    ...dropProps,
+    ...dragOverProps,
+    "data-droppable": droppable ? true : undefined,
+    "data-drag-over": droppable && over ? true : undefined,
+  };
+};
+
 /** {@link CanDrop} matching any drag containing at least one item of `type`. */
 export const canDropOfType =
   <I extends Item = Item>(type: I["type"]): CanDrop =>
