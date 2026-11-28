@@ -10,6 +10,7 @@
 import { type device, icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
+  createTestClientWithRole,
   holdRequests,
   rejectRequests,
 } from "@synnaxlabs/client/testutil";
@@ -25,6 +26,7 @@ import {
   createBroker,
   openAddData,
   openScanner,
+  type Scanner,
   type ScannerReply,
 } from "@/feature/mqtt/testutil";
 import {
@@ -42,6 +44,9 @@ import {
   clickFailedDeploy,
   countFailedSaves,
   deployAndAwaitTask,
+  findDetailsButton,
+  findDetailsPane,
+  findListButton,
   preloadForms,
   renderTaskFormTab,
   START_FAILURE,
@@ -296,7 +301,10 @@ const selectField = async (name: string) =>
   );
 
 /** Renders a topic whose message, once the task exists, has the payload. */
-const renderPayload = async (value: icd.Message["payload"]) => {
+const renderPayload = async (
+  value: icd.Message["payload"],
+  beforeRender?: RenderParams["beforeRender"],
+) => {
   const entry = await createEntry({
     fields: [createField("temperature", "float")],
     bound: {},
@@ -304,11 +312,13 @@ const renderPayload = async (value: icd.Message["payload"]) => {
   const { icd: key, message } = messageOf(entry);
   await renderRead({
     entries: [entry],
-    beforeRender: async () =>
+    beforeRender: async (dev) => {
       await client.icds.dispatch(
         key,
         icd.set({ path: ["messages", message, "payload"], value }),
-      ),
+      );
+      await beforeRender?.(dev);
+    },
   });
   return async () =>
     (await client.icds.retrieve(key)).messages.find((m) => m.key === message)?.payload;
@@ -528,7 +538,7 @@ describe("MQTT read form", () => {
       },
     ];
     const { dev, draft } = await renderRead();
-    await screen.findByText("Add data to read a topic or a tag");
+    await screen.findByText("No entry selected");
     const scanner = await openScanner(client, dev.rack);
     let dialog = await openAddData();
     await scanner.answer({ data: { topics: TOPICS, truncated: false } });
@@ -1156,6 +1166,36 @@ describe("MQTT read form", () => {
         ]);
       });
     });
+
+    it("should lock a shape that meets the present rules of two messages", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      await addMessage(
+        entry,
+        `${TOPIC} fault`,
+        [createTimeField(), createField("fault", "integer")],
+        { type: "present", pointer: "/fault" },
+      );
+      const { dev } = await renderRead({ entries: [entry] });
+      const shape = createShape("/temperature", "float", 5);
+      const dialog = await openKinds(dev.rack, {
+        ...shape,
+        fields: [...shape.fields, { ...shape.fields[1], pointer: "/fault" }],
+      });
+      await dialog.findByText(
+        `Matches messages ${TOPIC} and ${TOPIC} fault. The Core refuses these documents. Change a match rule in the ICD editor.`,
+      );
+      expect(dialog.getAllByText("Matches 2 messages")).toHaveLength(3);
+      const fault = dialog.getByRole<HTMLInputElement>("checkbox", {
+        name: "Record fault",
+      });
+      expect(fault.disabled).toBe(true);
+      expect(fault.checked).toBe(false);
+    });
   });
 
   it("should show the reply of a broker that the Core cannot reach", async () => {
@@ -1243,11 +1283,34 @@ describe("MQTT read form", () => {
 
   it("should open one Add data dialog for a double click", async () => {
     await renderRead();
-    const button = await screen.findByRole("button", { name: "Add data" });
+    const button = await findListButton("Add data");
     fireEvent.click(button);
     fireEvent.click(button);
     await screen.findByRole("dialog");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("should open Add data from the empty details pane", async () => {
+    await renderRead();
+    fireEvent.click(await findDetailsButton("Add data"));
+    await screen.findByRole("dialog");
+  });
+
+  it("should offer no add in the empty details pane while it cannot bind", async () => {
+    const missing = 2 ** 31 - 1;
+    await renderRead({
+      properties: { read: { stored: { index: 0, channels: { "/x": missing } } } },
+    });
+    const details = await findDetailsPane();
+    await within(details).findByText("No entry selected");
+    expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
+  });
+
+  it("should offer no add in the empty details pane of a preview", async () => {
+    await renderRead({ as: await createTestClientWithRole(client, "Viewer") });
+    const details = await findDetailsPane();
+    await within(details).findByText("No entry selected");
+    expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
   });
 
   it("should name a new ICD after the device while the task has no name", async () => {
@@ -1301,7 +1364,7 @@ describe("MQTT read form", () => {
     );
   });
 
-  it("should remove a field from the ICD and from each topic that reads it", async () => {
+  it("should delete a field from the ICD and from each topic that reads it", async () => {
     const temperature = createField("temperature", "float");
     const pressure = createField("pressure", "float");
     const first = await createEntry({ fields: [temperature, pressure] });
@@ -1313,7 +1376,8 @@ describe("MQTT read form", () => {
     const { draft } = await renderRead({ entries: [first, second] });
     const [item] = await screen.findAllByRole("treeitem", { name: /^pressure/ });
     fireEvent.contextMenu(item);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete from ICD" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(async () =>
       expect(
         jsonFieldsOf(await client.icds.retrieve(first.icd)).map(({ key }) => key),
@@ -1327,7 +1391,7 @@ describe("MQTT read form", () => {
     });
   });
 
-  it("should clear the index of a topic whose index field is removed", async () => {
+  it("should clear the index of a topic whose index field is deleted", async () => {
     const time = createTimeField();
     const temperature = createField("temperature", "float");
     const first = await createEntry({ fields: [time, temperature] });
@@ -1340,7 +1404,8 @@ describe("MQTT read form", () => {
     const { draft } = await renderRead({ entries: [first, second] });
     const [item] = await screen.findAllByRole("treeitem", { name: /^time/ });
     fireEvent.contextMenu(item);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete from ICD" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(async () => {
       const [, indexed] = (await retrieveEntries(draft.key)).map(plainOf);
       expect(indexed.messages[0].index).toBeUndefined();
@@ -2437,6 +2502,159 @@ describe("MQTT read form", () => {
       );
     });
 
+    it("should edit the identifier and the length of a binary message", async () => {
+      const retrievePayload = await renderPayload({ format: "binary", fields: [] });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(`BINARY.*${TOPIC}`) }),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: /^Identifier/ }));
+      fireEvent.click(await screen.findByText("CAN"));
+      await edit(/^ID/, "0x123");
+      await edit(/^Length/, "8");
+      await waitFor(async () =>
+        expect(await retrievePayload()).toMatchObject({
+          identifier: { type: "can", id: 0x123 },
+          length: 8,
+        }),
+      );
+    });
+
+    describe("last payload", () => {
+      const TEXT: icd.Message["payload"] = {
+        format: "text",
+        delimiter: ",",
+        prefix: "",
+        fields: [],
+      };
+
+      /** @returns the answer of a sample that heard one message with the payload. */
+      const sampled = (format: payload.Format, data: string) => ({
+        data: {
+          topics: [
+            {
+              topic: TOPIC,
+              messages: [{ time: 0, format, payload: data, retained: false }],
+            },
+          ],
+          shapes: [],
+          truncated: false,
+        },
+      });
+
+      /** Renders a topic with the message payload, and opens its last payload. */
+      const openSampled = async (value: icd.Message["payload"]): Promise<Scanner> => {
+        let scanner: Scanner | null = null;
+        await renderPayload(value, async (dev) => {
+          scanner = await openScanner(client, dev.rack);
+        });
+        assertDefined(scanner, "the scanner did not open");
+        fireEvent.click(
+          await screen.findByRole("treeitem", {
+            name: new RegExp(`${value.format.toUpperCase()}.*${TOPIC}`),
+          }),
+        );
+        return scanner;
+      };
+
+      it("should show each part of a text payload with its position", async () => {
+        const scanner = await openSampled(TEXT);
+        const cmd = await scanner.answer(sampled("text", "$GP,1.02,,7"));
+        expect(cmd).toMatchObject({
+          type: "sample",
+          args: { topics: [TOPIC], count: 1 },
+        });
+        expect((await screen.findByText("1.02")).nextSibling?.textContent).toBe("1");
+        expect(screen.getByText("$GP").nextSibling?.textContent).toBe("0");
+        expect(screen.getByText("7").nextSibling?.textContent).toBe("3");
+        expect(
+          getComputedStyle(screen.getByText("1.02")).getPropertyValue(
+            "-webkit-user-select",
+          ),
+        ).toBe("text");
+      });
+
+      it("should say that the last payload is empty", async () => {
+        const scanner = await openSampled({ format: "binary", fields: [] });
+        await scanner.answer(sampled("binary", ""));
+        await screen.findByText("The last payload is empty.");
+      });
+
+      it("should show the bytes of a binary payload with their offsets", async () => {
+        const scanner = await openSampled({ format: "binary", fields: [] });
+        await scanner.answer(sampled("binary", "0a1b2c3d4e5f60718293"));
+        await screen.findByText("0A");
+        expect(screen.getByText("82").previousSibling?.textContent).toBe("8");
+        expect(screen.getByText("93")).toBeTruthy();
+      });
+
+      it("should show the bytes of a binary payload that the Core sends as text", async () => {
+        const scanner = await openSampled({ format: "binary", fields: [] });
+        await scanner.answer(sampled("text", "*é"));
+        await screen.findByText("C3");
+        expect(screen.getByText("2A").previousSibling?.textContent).toBe("0");
+        expect(screen.getByText("A9")).toBeTruthy();
+      });
+
+      it("should show only the first 256 bytes of a long binary payload", async () => {
+        const scanner = await openSampled({ format: "binary", fields: [] });
+        await scanner.answer(sampled("binary", "ab".repeat(300)));
+        await screen.findByText("Shows the first 256 bytes.");
+        expect(screen.getAllByText("AB")).toHaveLength(256);
+        expect(screen.getByText("248")).toBeTruthy();
+        expect(screen.queryByText("256")).toBeNull();
+      });
+
+      it("should say that the topic sent nothing, then listen again", async () => {
+        const scanner = await openSampled(TEXT);
+        await scanner.answer({ data: { topics: [], shapes: [], truncated: false } });
+        await screen.findByText(`No message on ${TOPIC} in 3 seconds.`);
+        fireEvent.click(screen.getByRole("button", { name: "Listen again" }));
+        await scanner.answer(sampled("text", "1.5,2"));
+        expect((await screen.findByText("1.5")).nextSibling?.textContent).toBe("0");
+      });
+
+      it("should listen once the topic stops changing", async () => {
+        const scanner = await openSampled(TEXT);
+        await scanner.answer(sampled("text", "1.5,2"));
+        await screen.findByText("1.5");
+        // The Core refuses a task that reads a text message, and so undoes the edits.
+        holdRequests(client, "/task/dispatch");
+        for (const topic of ["plant/a", "plant/ab", "plant/abc"])
+          await edit("Topic", topic);
+        await screen.findByText("Listening for 3 seconds");
+        expect(screen.queryByText("1.5")).toBeNull();
+        const cmd = await scanner.answer(sampled("text", "7,8"));
+        expect(cmd.args).toMatchObject({ topics: ["plant/abc"] });
+        expect((await screen.findByText("7")).nextSibling?.textContent).toBe("0");
+      });
+
+      it("should show why it could not listen", async () => {
+        const scanner = await openSampled(TEXT);
+        await scanner.answer(UNREACHABLE);
+        await screen.findByText("Failed to read the last payload");
+        screen.getByText(/Could not reach dev1:1883/);
+      });
+
+      it("should not listen while the task takes only JSON messages", async () => {
+        hideTextMessages();
+        await renderPayload(TEXT);
+        fireEvent.click(
+          await screen.findByRole("treeitem", { name: new RegExp(`TEXT.*${TOPIC}`) }),
+        );
+        await screen.findByText("Subscription");
+        expect(screen.queryByText("Last payload")).toBeNull();
+      });
+
+      it("should not listen for a JSON message", async () => {
+        await renderPayload({ format: "json", fields: [] });
+        fireEvent.click(
+          await screen.findByRole("treeitem", { name: new RegExp(`JSON.*${TOPIC}`) }),
+        );
+        await screen.findByText("Subscription");
+        expect(screen.queryByText("Last payload")).toBeNull();
+      });
+    });
+
     it("should name a text message of a topic that reads several", async () => {
       const entry = await createEntry({
         fields: [createField("temperature", "float")],
@@ -2900,7 +3118,7 @@ describe("MQTT read form", () => {
         as: viewer,
       });
       await openTopic();
-      const add = await screen.findByRole("button", { name: "Add data" });
+      const add = await findListButton("Add data");
       const addField = await screen.findByRole("button", { name: "Add field" });
       const format = await findDialogTriggerByText(TOPIC);
       const read = await screen.findByRole<HTMLInputElement>("checkbox", {
@@ -2912,7 +3130,7 @@ describe("MQTT read form", () => {
       expect(read.disabled).toBe(true);
       const pressure = () => screen.findByRole("treeitem", { name: /^pressure/ });
       fireEvent.contextMenu(await pressure());
-      await screen.findByText("Remove");
+      await screen.findByText("Delete from ICD");
       expect(screen.queryByText("Enable")).toBeNull();
       release();
       await waitFor(() => {
