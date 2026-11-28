@@ -707,10 +707,22 @@ A Node.js script does not exit until you close the client.
   name="keep_alive"
   id="python-keep-alive"
   type="TimeSpan | float"
-  default="30 s"
+  default="5 s"
 >
-  How often the client pings the Core on each stream connection, such as the connection
-  of a streamer or a writer. A number is seconds.
+  How often the Core sends a keep-alive message on each open stream, such as a streamer
+  or a writer. Use 0 to ask for none, or at least 1 second. A number is seconds.
+</Field.Item>
+
+<Field.Item
+  name="keep_alive_timeout"
+  id="python-keep-alive-timeout"
+  type="TimeSpan | float | None"
+  default="three intervals"
+>
+  How long after the Core sent its last keep-alive that arrived a stream read raises
+  `Unreachable`. The read fails up to 500 ms after the timeout. The timeout must be
+  longer than the interval, and long enough to receive the largest message, such as an
+  iterator frame, on the slowest link. Use 0 to wait with no limit. A number is seconds.
 </Field.Item>
 
 <Field.Item name="max_retries" id="python-max-retries" type="int" default="3">
