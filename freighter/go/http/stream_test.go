@@ -541,6 +541,116 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 		})
 	})
 
+	Describe("Parts", func() {
+		const partSize = 256
+		var (
+			ownAddr address.Address
+			long    = testutil.Response{ID: 1, Message: strings.Repeat("a", 2000)}
+			short   = testutil.Response{ID: 2}
+		)
+		BeforeEach(func() {
+			life, cancel := context.WithCancel(context.Background())
+			DeferCleanup(cancel)
+			router := MustSucceed(fhttp.NewRouter(life, fhttp.RouterConfig{
+				Errors:         errorCodec(),
+				StreamPartSize: partSize,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				if err := stream.Send(long); err != nil {
+					return err
+				}
+				if err := stream.Send(short); err != nil {
+					return err
+				}
+				_, err := stream.Receive()
+				return err
+			})
+			var ownApp *fiber.App
+			ownApp, ownAddr = serveRouter(router)
+			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+		})
+
+		dial := func(ctx context.Context, query string) *ws.Conn {
+			GinkgoHelper()
+			headers := http.Header{}
+			headers.Set(fiber.HeaderContentType, "application/json")
+			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+				ctx, "ws://"+ownAddr.String()+"/"+query, headers,
+			))
+			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
+			Expect(res.Body.Close()).To(Succeed())
+			return conn
+		}
+
+		// readMessage skips keep-alives, joins parts, and returns the decoded message
+		// with the number of WebSocket messages it came in.
+		readMessage := func(conn *ws.Conn) (fhttp.WSMessage[testutil.Response], int) {
+			GinkgoHelper()
+			var (
+				joined []byte
+				count  int
+				marked bool
+			)
+			for {
+				t, data := MustSucceed2(conn.ReadMessage())
+				if t == ws.TextMessage {
+					if string(data) == `{"type":"part"}` {
+						Expect(marked).To(BeFalse())
+						marked = true
+					} else {
+						Expect(string(data)).To(HavePrefix(`{"type":"keep_alive"`))
+					}
+					continue
+				}
+				count++
+				joined = append(joined, data...)
+				if !marked {
+					Expect(len(data)).To(BeNumerically("<=", partSize))
+					break
+				}
+				Expect(data).To(HaveLen(partSize))
+				marked = false
+			}
+			var msg fhttp.WSMessage[testutil.Response]
+			Expect(json.Codec.Decode(joined, &msg)).To(Succeed())
+			return msg, count
+		}
+
+		It("Should send a large message in parts to a client that asks for "+
+			"keep-alives", func(ctx SpecContext) {
+			conn := dial(ctx, "?freighterctxkeep_alive=1000000000")
+			open, _ := readMessage(conn)
+			Expect(open.Type).To(Equal(fhttp.WSMessageTypeOpen))
+			msg, count := readMessage(conn)
+			Expect(msg.Payload).To(Equal(long))
+			Expect(count).To(BeNumerically(">", 1))
+			msg, count = readMessage(conn)
+			Expect(msg.Payload).To(Equal(short))
+			Expect(count).To(Equal(1))
+		})
+
+		It("Should send a large message whole to a client that asks for no "+
+			"keep-alives", func(ctx SpecContext) {
+			conn := dial(ctx, "")
+			t, data := MustSucceed2(conn.ReadMessage())
+			Expect(t).To(Equal(ws.BinaryMessage))
+			var msg fhttp.WSMessage[testutil.Response]
+			Expect(json.Codec.Decode(data, &msg)).To(Succeed())
+			Expect(msg.Type).To(Equal(fhttp.WSMessageTypeOpen))
+			t, data = MustSucceed2(conn.ReadMessage())
+			Expect(t).To(Equal(ws.BinaryMessage))
+			Expect(len(data)).To(BeNumerically(">", partSize))
+			Expect(json.Codec.Decode(data, &msg)).To(Succeed())
+			Expect(msg.Payload).To(Equal(long))
+		})
+	})
+
 	Describe("Shutdown", func() {
 		// Serves its own app: shutting down the shared one would strand later specs.
 		It(

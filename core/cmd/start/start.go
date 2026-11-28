@@ -74,6 +74,7 @@ type CoreConfig struct {
 	taskPollInterval     time.Duration
 	taskOpTimeout        time.Duration
 	slowConsumerTimeout  time.Duration
+	streamPartSize       int
 	sessionIdleTimeout   time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
@@ -123,6 +124,7 @@ func (c CoreConfig) Validate() error {
 	}
 	v.NotEmptyString("data_path", c.dataPath)
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
+	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
@@ -172,6 +174,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
 		),
+		streamPartSize:  override.Numeric(c.streamPartSize, other.streamPartSize),
 		rootCredentials: override.Zero(c.rootCredentials, other.rootCredentials),
 		sessionIdleTimeout: override.Numeric(
 			c.sessionIdleTimeout,
@@ -467,6 +470,7 @@ func BootupCore(
 		Instrumentation:     cfg.Instrumentation,
 		Errors:              errs,
 		StreamWriteDeadline: cfg.slowConsumerTimeout,
+		StreamPartSize:      cfg.streamPartSize,
 	}); !ok(err, nil) {
 		return err
 	}

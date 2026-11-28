@@ -100,6 +100,7 @@ type streamServer[RQ, RS freighter.Payload] struct {
 	freighter.MiddlewareCollector
 	writeDeadline    time.Duration
 	messageSizeLimit int64
+	partSize         int
 }
 
 // Report describes the stream server's protocol and the content types it can negotiate
@@ -212,8 +213,10 @@ func (s *streamServer[RQ, RS]) handleSocket(
 				return oCtx, err
 			}
 			// A keep-alive before the open ack tells the client that this server
-			// sends them, so the client can start its deadline.
+			// sends them, so the client can start its deadline. Only a client that
+			// asks for keep-alives can join parts.
 			if interval > 0 {
+				stream.parts = partWriter{size: s.partSize, send: stream.sendPart}
 				if err = stream.sendKeepAlive(); err != nil {
 					return oCtx, err
 				}
@@ -287,18 +290,79 @@ func parseKeepAlive(params freighter.Params) (time.Duration, error) {
 	return interval, nil
 }
 
+// partMarker goes out as a text frame before each part of a message but the last. It
+// says that the next binary frame is a part, and that more parts follow it.
+var partMarker = []byte(`{"type":"part"}`)
+
+// partWriter buffers what it is written into parts of at most size bytes, and passes
+// each full part to send when more bytes follow it.
+type partWriter struct {
+	send func(part []byte) error
+	buf  []byte
+	size int
+}
+
+func (w *partWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		if len(w.buf) == w.size {
+			if err := w.send(w.buf); err != nil {
+				return n - len(p), err
+			}
+			w.buf = w.buf[:0]
+		}
+		k := min(len(p), w.size-len(w.buf))
+		w.buf = append(w.buf, p[:k]...)
+		p = p[k:]
+	}
+	return n, nil
+}
+
 type serverStream[RQ, RS freighter.Payload] struct {
 	// start is when the first keep-alive went out.
 	start time.Time
 	streamCore[RQ, RS]
-	// mu serializes writes from the handler and the keep-alive ticker.
+	// parts holds the part of a message that has not gone out yet. It is guarded by
+	// sendMu.
+	parts partWriter
+	// sendMu keeps a message whole: the handler sends one message at a time.
+	sendMu sync.Mutex
+	// mu serializes writes from the handler and the keep-alive ticker. A keep-alive can
+	// go out between the parts of a message.
 	mu sync.Mutex
 }
 
 func (s *serverStream[RQ, RS]) send(msg WSMessage[RS]) error {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	if s.parts.size == 0 {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.streamCore.send(msg)
+	}
+	s.parts.buf = s.parts.buf[:0]
+	if err := s.codec.EncodeStream(&s.parts, msg); err != nil {
+		return err
+	}
+	return s.writeFrame(s.parts.buf, false)
+}
+
+func (s *serverStream[RQ, RS]) sendPart(part []byte) error {
+	return s.writeFrame(part, true)
+}
+
+func (s *serverStream[RQ, RS]) writeFrame(data []byte, marked bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.streamCore.send(msg)
+	if err := s.setWriteDeadline(); err != nil {
+		return err
+	}
+	if marked {
+		if err := s.conn.WriteMessage(ws.TextMessage, partMarker); err != nil {
+			return err
+		}
+	}
+	return s.conn.WriteMessage(ws.BinaryMessage, data)
 }
 
 func (s *serverStream[RQ, RS]) sendKeepAlive() error {
