@@ -68,8 +68,11 @@ public:
         return this->store.create(c);
     }
 
-    x::errors::Error update_identity(const synnax::ni::chassis::Chassis &c) override {
-        return this->store.update_identity(c);
+    x::errors::Error update_identity(
+        const synnax::ni::chassis::Chassis &stored,
+        const synnax::ni::chassis::Chassis &c
+    ) override {
+        return this->store.update_identity(stored, c);
     }
 
     x::errors::Error

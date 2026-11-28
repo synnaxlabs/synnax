@@ -180,7 +180,7 @@ public:
         return this->resources().create(created);
     }
 
-    x::errors::Error update_identity(const D &resource) override {
+    x::errors::Error update_identity(const D &, const D &resource) override {
         typename R::IdentityUpdate update;
         static_cast<decltype(identity(resource)) &>(update) = identity(resource);
         return this->resources().update(resource.key, update).second;
