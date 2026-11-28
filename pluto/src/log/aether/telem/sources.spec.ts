@@ -1350,6 +1350,20 @@ describe("StreamMultiChannelLog", () => {
       expect(log.exhausted).toBe(true);
     });
 
+    it("should be exhausted with no client", () => {
+      const core = createCore();
+      const [a] = core.data.map((c) => c.key);
+      expect(open(core, null, { channels: [a] }).exhausted).toBe(true);
+    });
+
+    it("should be exhausted when a channel fails to resolve for good", async () => {
+      const core = createCore();
+      const log = open(core, connect(core), { channels: [999_999] });
+      expect(log.exhausted).toBe(false);
+      log.value();
+      await expect.poll(() => log.exhausted, POLL).toBe(true);
+    });
+
     it("should be exhausted when no channel stores samples", async () => {
       const core = createCore({ derived: true });
       const { virtual } = core;

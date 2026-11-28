@@ -273,12 +273,15 @@ export class StreamMultiChannelLog
 
   /** Whether the entries hold the oldest stored sample of each channel. */
   get exhausted(): boolean {
-    // A log with no channels has nothing to read.
-    if (this._channels.length === 0) return true;
-    const metas = [...this.metas.values()];
-    // A channel whose first read found no sample with a time has no older page to read.
-    const done = (m: Meta): boolean => m.exhausted || (m.read && m.oldest == null);
-    return metas.length > 0 && metas.every((m) => done(m) && m.pending.length === 0);
+    // A log with no client or no channels has nothing to read.
+    if (this.client == null || this._channels.length === 0) return true;
+    return this._channels.every((key) => {
+      const m = this.metas.get(key);
+      // A channel that failed for good has no page to read. One that resolves waits.
+      if (m == null) return this.unresolved.get(key)?.definitive === true;
+      // A channel whose first read found no sample with a time has no older page.
+      return (m.exhausted || (m.read && m.oldest == null)) && m.pending.length === 0;
+    });
   }
 
   /** The count of lines streamed in after the first read of their channel. */
