@@ -544,7 +544,7 @@ describe("Auth login", () => {
       },
     );
     const note = () => getBySelector(document.body, ERROR);
-    await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+    await screen.findByLabelText(USERNAME_LABEL);
     expect(note().textContent).toBe("Incorrect username or password.");
     fireEvent.click(getBySelector(document.body, BACK));
     fireEvent.click(await screen.findByText(BETA.name));
@@ -579,7 +579,7 @@ describe("Auth login", () => {
       },
     );
     const note = () => getBySelector(document.body, ERROR);
-    await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+    await screen.findByLabelText(USERNAME_LABEL);
     expect(note().textContent).toBe("Incorrect username or password.");
     fireEvent.click(getBySelector(document.body, BACK));
     fireEvent.click(await screen.findByText(ALPHA.name));
@@ -697,7 +697,7 @@ describe("Auth login", () => {
           },
         },
       );
-      await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+      await screen.findByLabelText(USERNAME_LABEL);
       fireEvent.click(getBySelector(document.body, BACK));
       fireEvent.click(await screen.findByText(BETA.name));
       fireEvent.click(await screen.findByText("Log in with company-sso"));
