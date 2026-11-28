@@ -191,10 +191,16 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.HTTPServerUpdate = noop.UnaryServer[httpserver.UpdateRequest, struct{}]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
 	// MODBUS SERVER
+	t.ModbusServerCreate = noop.UnaryServer[
+		modbusserver.CreateRequest,
+		modbusserver.CreateResponse,
+	]{}
 	t.ModbusServerRetrieve = noop.UnaryServer[
 		modbusserver.RetrieveRequest,
 		modbusserver.RetrieveResponse,
 	]{}
+	t.ModbusServerUpdate = noop.UnaryServer[modbusserver.UpdateRequest, struct{}]{}
+	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
 
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}
