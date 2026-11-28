@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -31,16 +32,16 @@ import (
 
 var _ = Describe("Method", func() {
 	DescribeTable("Should accept a supported method",
-		func(m v5.Method) { Expect(m.IsValid()).To(BeTrue()) },
-		Entry("QUERY", v5.MethodQuery),
-		Entry("GET", v5.MethodGet),
-		Entry("PATCH", v5.MethodPatch),
+		func(m http.Method) { Expect(m.IsValid()).To(BeTrue()) },
+		Entry("QUERY", http.MethodQuery),
+		Entry("GET", http.MethodGet),
+		Entry("PATCH", http.MethodPatch),
 	)
 
 	DescribeTable("Should refuse a removed method",
-		func(m v5.Method) { Expect(m.IsValid()).To(BeFalse()) },
-		Entry("TRACE", v5.Method("TRACE")),
-		Entry("CONNECT", v5.Method("CONNECT")),
+		func(m http.Method) { Expect(m.IsValid()).To(BeFalse()) },
+		Entry("TRACE", http.Method("TRACE")),
+		Entry("CONNECT", http.Method("CONNECT")),
 	)
 
 	It("Should refuse a read endpoint that uses TRACE", func() {
@@ -69,7 +70,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 		cfg := MustSucceed(v5.MigrateWriteConfig(ctx, old))
 		Expect(cfg.Device).To(Equal("dev"))
 		Expect(cfg.Endpoints).To(HaveLen(1))
-		Expect(cfg.Endpoints[0].Method).To(Equal(v5.MethodPut))
+		Expect(cfg.Endpoints[0].Method).To(Equal(http.MethodPut))
 		Expect(cfg.Endpoints[0].Path).To(Equal("/valve"))
 	})
 
@@ -78,7 +79,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 			Key:    "ep",
 			Method: v4.MethodPatch,
 		}))
-		Expect(ep.Method).To(Equal(v5.MethodPatch))
+		Expect(ep.Method).To(Equal(http.MethodPatch))
 	})
 
 	It("Should store the shape that v4 stored under the same table name", func() {

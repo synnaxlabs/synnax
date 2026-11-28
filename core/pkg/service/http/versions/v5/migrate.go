@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	"github.com/synnaxlabs/x/errors"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	"go.uber.org/zap"
 )
 
@@ -94,6 +95,20 @@ func acceptedQueryParams(qs []QueryParam) []QueryParam {
 	return slices.DeleteFunc(slices.Clone(qs), func(q QueryParam) bool {
 		return q.Parameter == ""
 	})
+}
+
+// migrateReadEndpointMethod keeps the method of a read endpoint. ReadMigration
+// quarantines a TRACE or CONNECT endpoint first, so only a lift with no store meets
+// one,
+// and the lifted endpoint then fails validation.
+func migrateReadEndpointMethod(_ context.Context, old v4.Method) (http.Method, error) {
+	return http.Method(old), nil
+}
+
+// migrateWriteEndpointMethod keeps the method of a write endpoint, as
+// migrateReadEndpointMethod does for a read endpoint.
+func migrateWriteEndpointMethod(_ context.Context, old v4.Method) (http.Method, error) {
+	return http.Method(old), nil
 }
 
 // NoteLift returns the note for ResolveReadConfig that logs each change to a field of
