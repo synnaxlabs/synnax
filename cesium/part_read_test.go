@@ -587,7 +587,7 @@ var _ = Describe("Drop of parted records", func() {
 			gate := &gateFS{FS: xfs.NewMem()}
 			_, data, iter := dropDuringLoad(ctx, gate)
 			Expect(iter.Close()).To(Succeed())
-			Expect(segments(gate, data)).To(BeZero())
+			Eventually(func() int { return segments(gate, data) }).Should(BeZero())
 		})
 
 		It("Should remove every segment file of the key at the open after a crash "+

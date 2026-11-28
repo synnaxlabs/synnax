@@ -393,7 +393,8 @@ var _ = Describe("Drop of parted records", func() {
 
 	It("Should give to OnDead a segment of the key that a part took after "+
 		"BeginDrop", func() {
-		s := MustSucceed(state.Open(config(&appended{}), sample()))
+		a := &appended{}
+		s := MustSucceed(state.Open(config(a), sample()))
 		Expect(s.Replay(10, []log.Record{
 			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
 		})).To(Succeed())
