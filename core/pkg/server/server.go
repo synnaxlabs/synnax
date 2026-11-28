@@ -20,9 +20,9 @@ import (
 	"github.com/cockroachdb/cmux"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -32,8 +32,9 @@ import (
 // Listener is a single address the Server binds to. Every Listener serves the full set
 // of Branches; each may present its own TLS certificate.
 type Listener struct {
-	// Address is the address the Listener binds to.
-	Address address.Address
+	// Address is the address the Listener binds to. Its port is required, and port 0
+	// binds a port that the operating system chooses.
+	Address xnet.Address
 	// TLS is the TLS configuration served on this Listener. It is nil in insecure mode.
 	TLS *tls.Config
 	// Loopback binds the Listener to the IPv4 loopback interface only. When false, the
@@ -46,10 +47,11 @@ const loopbackHost = "127.0.0.1"
 
 // bindAddress returns the address the Listener passes to net.Listen.
 func (l Listener) bindAddress() string {
+	var host string
 	if l.Loopback {
-		return loopbackHost + l.Address.PortString()
+		host = loopbackHost
 	}
-	return l.Address.PortString()
+	return xnet.HostPort(xnet.Address{Host: host, Port: l.Address.Port}, 0)
 }
 
 // Config is the configuration for a Server.
@@ -69,9 +71,9 @@ type Config struct {
 // Report implements the alamos.ReportProvider interface.
 func (c Config) Report() alamos.Report {
 	base := c.Security.Report()
-	addrs := make([]address.Address, len(c.Listeners))
+	addrs := make([]string, len(c.Listeners))
 	for i, l := range c.Listeners {
-		addrs[i] = l.Address
+		addrs[i] = xnet.HostPort(l.Address, 0)
 	}
 	base["listen_addresses"] = addrs
 	base["branches"] = branchKeys(c.Branches)
@@ -124,7 +126,9 @@ func (c Config) Validate() error {
 	v := validate.New("server")
 	v.NotEmptySlice("listeners", c.Listeners)
 	for i, l := range c.Listeners {
-		v.NotEmptyString(fmt.Sprintf("listeners[%d].address", i), l.Address)
+		field := fmt.Sprintf("listeners[%d].address", i)
+		v.NotEmptyString(field+".host", l.Address.Host)
+		v.Ternary(field+".port", l.Address.Port == nil, "a listener requires a port")
 	}
 	return v.Error()
 }
@@ -137,7 +141,7 @@ type Server struct {
 	// listeners holds the bound listener of each Listener, in configuration order.
 	listeners []net.Listener
 	// addresses holds the resolved address of each Listener, in configuration order.
-	addresses []address.Address
+	addresses []xnet.Address
 	Config
 }
 
@@ -162,7 +166,7 @@ func (s *Server) start() (err error) {
 	s.shutdown = signal.NewGracefulShutdown(sCtx, cancel)
 	s.initBranches()
 	s.listeners = make([]net.Listener, 0, len(s.Listeners))
-	s.addresses = make([]address.Address, 0, len(s.Listeners))
+	s.addresses = make([]xnet.Address, 0, len(s.Listeners))
 	for _, l := range s.Listeners {
 		bound, err := net.Listen("tcp", l.bindAddress())
 		if err != nil {
@@ -178,17 +182,17 @@ func (s *Server) start() (err error) {
 		if !ok {
 			panic(fmt.Sprintf("listener address is a %T", lis.Addr()))
 		}
-		s.addresses = append(
-			s.addresses,
-			address.Newf("%s:%d", l.Address.Host(), tcpAddr.Port),
-		)
+		s.addresses = append(s.addresses, xnet.Address{
+			Host: l.Address.Host,
+			Port: new(uint16(tcpAddr.Port)),
+		})
 		sCtx.Go(func(ctx context.Context) error {
 			mux := cmux.New(lis)
 			if *s.Security.Insecure {
 				return s.serveInsecure(sCtx, l, mux)
 			}
 			return s.serveSecure(sCtx, l, mux)
-		}, signal.WithKey("server_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+		}, signal.WithKey("server_"+xnet.HostPort(l.Address, 0)), signal.RecoverWithErrOnPanic())
 	}
 	return nil
 }
@@ -196,7 +200,7 @@ func (s *Server) start() (err error) {
 // Addresses returns the address each Listener bound to, in configuration order. A
 // Listener configured with port 0 binds to a port the operating system chooses, so its
 // resolved address is only available here.
-func (s *Server) Addresses() []address.Address { return s.addresses }
+func (s *Server) Addresses() []xnet.Address { return s.addresses }
 
 // Close stops the server gracefully, waiting for all branches to stop serving requests.
 // If the server exits abnormally, the error can be discovered through the return value
@@ -245,11 +249,11 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(secure.Serve())
-	}, signal.WithKey("secure_mux_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+	}, signal.WithKey("secure_mux_"+xnet.HostPort(l.Address, 0)), signal.RecoverWithErrOnPanic())
 
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(insecure.Serve())
-	}, signal.WithKey("insecure_mux_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+	}, signal.WithKey("insecure_mux_"+xnet.HostPort(l.Address, 0)), signal.RecoverWithErrOnPanic())
 
 	return filterCloserError(root.Serve())
 }
@@ -281,7 +285,7 @@ func (s *Server) startBranches(
 
 	s.L.Debug(
 		"starting branches",
-		zap.String("listener", l.Address.String()),
+		zap.String("listener", xnet.HostPort(l.Address, 0)),
 		zap.Strings("branches", branchKeys(branches)),
 		zap.Bool("insecure_mux", insecureMux),
 	)
@@ -296,7 +300,7 @@ func (s *Server) startBranches(
 		bc.Lis = listeners[i]
 		sCtx.Go(func(context.Context) error {
 			return filterCloserError(b.Serve(bc))
-		}, signal.WithKey(b.Key()+"_"+l.Address.String()))
+		}, signal.WithKey(b.Key()+"_"+xnet.HostPort(l.Address, 0)))
 	}
 }
 
@@ -305,7 +309,7 @@ func (s *Server) baseBranchContext(l Listener) BranchContext {
 		Instrumentation: s.Instrumentation,
 		Debug:           *s.Debug,
 		Security:        s.Security,
-		ServerName:      l.Address.Host(),
+		ServerName:      l.Address.Host,
 		TLS:             l.TLS,
 	}
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	xsignal "github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -178,7 +179,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	factoryCfg.Hosts = lo.Map(
 		listeners,
 		func(l listener.Config, _ int) address.Address {
-			return l.Address
+			return address.Address(net.HostPort(l.Address, 0))
 		},
 	)
 	licenseKey, err := readLicenseKey()

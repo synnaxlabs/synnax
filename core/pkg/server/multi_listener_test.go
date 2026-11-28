@@ -26,8 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -47,8 +47,8 @@ var _ = Describe("MultiListener", func() {
 		srcB := MustSucceed(auto.NewSource(ca, "hostB:1"))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(srcA)},
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(srcB)},
+				{Address: localhost, TLS: prov.TLSConfigFor(srcA)},
+				{Address: localhost, TLS: prov.TLSConfigFor(srcB)},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -84,8 +84,8 @@ var _ = Describe("MultiListener", func() {
 		))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(autoSrc)},
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(fileSrc)},
+				{Address: localhost, TLS: prov.TLSConfigFor(autoSrc)},
+				{Address: localhost, TLS: prov.TLSConfigFor(fileSrc)},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -129,7 +129,7 @@ var _ = Describe("MultiListener", func() {
 		))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+				{Address: localhost, TLS: prov.TLSConfigFor(src)},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -147,14 +147,14 @@ var _ = Describe("MultiListener", func() {
 		occupier := MustOpen(server.Serve(server.Config{
 			Debug:     new(false),
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 		}))
 		occupiedAddr := occupier.Addresses()[0]
 		Expect(server.Serve(server.Config{
 			Debug:    new(false),
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{
-				{Address: "localhost:0"},
+				{Address: localhost},
 				{Address: occupiedAddr},
 			},
 		})).Error().To(MatchError(ContainSubstring("bind")))
@@ -162,10 +162,10 @@ var _ = Describe("MultiListener", func() {
 
 	Describe("Loopback", func() {
 		// reachable reports whether a TCP dial to host on the address's port succeeds.
-		reachable := func(host string, addr address.Address) bool {
+		reachable := func(host string, addr xnet.Address) bool {
 			conn, err := net.DialTimeout(
 				"tcp",
-				net.JoinHostPort(host, addr.PortString()[1:]),
+				net.JoinHostPort(host, port(addr)),
 				250*time.Millisecond,
 			)
 			if err != nil {
@@ -184,7 +184,7 @@ var _ = Describe("MultiListener", func() {
 					Debug:    new(false),
 					Security: server.SecurityConfig{Insecure: new(true)},
 					Listeners: []server.Listener{
-						{Address: "localhost:0", Loopback: loopback},
+						{Address: localhost, Loopback: loopback},
 					},
 					Branches: []server.Branch{&server.SecureHTTPBranch{
 						MaxIdleWorkerDuration: 100 * time.Millisecond,
@@ -237,8 +237,8 @@ func certPool(pemBytes []byte) *x509.CertPool {
 	return pool
 }
 
-func handshake(addr address.Address, pool *x509.CertPool, serverName string) error {
-	conn, err := tls.Dial("tcp", addr.String(), &tls.Config{
+func handshake(addr xnet.Address, pool *x509.CertPool, serverName string) error {
+	conn, err := tls.Dial("tcp", xnet.HostPort(addr, 0), &tls.Config{
 		RootCAs:    pool,
 		ServerName: serverName,
 	})

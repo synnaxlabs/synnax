@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -39,7 +40,7 @@ type CertConfig struct {
 // Config is the parsed configuration for a single listener. It is resolved into a
 // server.Listener once the security provider is available.
 type Config struct {
-	Address   address.Address
+	Address   net.Address
 	Cert      CertConfig
 	Advertise bool
 	Name      string
@@ -53,18 +54,19 @@ func isLoopbackHost(host string) bool {
 	return host == "localhost" || host == "127.0.0.1"
 }
 
-// Validate implements config.Config with the per-listener rules: a non-empty address,
-// a loopback host on a loopback listener, and PEM paths only on the file source.
+// Validate implements config.Config with the per-listener rules: a host and a port, a
+// loopback host on a loopback listener, and PEM paths only on the file source.
 // Setting a cert or key path on any other source is a silent misconfiguration;
 // remaining per-source rules are enforced at build time.
 func (c Config) Validate() error {
 	v := validate.New("listener")
-	v.NotEmptyString("address", c.Address)
+	v.NotEmptyString("address.host", c.Address.Host)
+	v.Ternary("address.port", c.Address.Port == nil, "a listener requires a port")
 	v.Ternaryf(
 		"loopback",
-		c.Loopback && !isLoopbackHost(c.Address.Host()),
+		c.Loopback && !isLoopbackHost(c.Address.Host),
 		"a loopback listener must use the host localhost or 127.0.0.1, not %q",
-		c.Address.Host(),
+		c.Address.Host,
 	)
 	v.Ternaryf(
 		"cert",
@@ -89,9 +91,9 @@ func (c Config) source(fs xfs.FS, ca *cert.Factory) (cert.Source, error) {
 		}
 		return file.NewSource(fs, certPath, keyPath)
 	case auto.SourceType:
-		return auto.NewSource(ca, c.Address)
+		return auto.NewSource(ca, address.Address(net.HostPort(c.Address, 0)))
 	case tailscale.SourceType:
-		return tailscale.NewSource(tailscale.DefaultClient(), c.Address.Host())
+		return tailscale.NewSource(tailscale.DefaultClient(), c.Address.Host)
 	default:
 		return nil, errors.Newf("unknown certificate source %q", c.Cert.Source)
 	}
@@ -109,17 +111,18 @@ func (cs Configs) Validate() error {
 		return v.Error()
 	}
 	advertised := 0
-	seen := make(set.Set[address.Address], len(cs))
+	seen := make(set.Set[string], len(cs))
 	for i, c := range cs {
 		field := fmt.Sprintf("listeners[%d]", i)
 		v.Exec(func() error { return validate.PathedError(c.Validate(), field) })
+		addr := net.HostPort(c.Address, 0)
 		v.Ternaryf(
 			field+".address",
-			seen.Contains(c.Address),
+			seen.Contains(addr),
 			"duplicate listener address %q",
-			c.Address,
+			addr,
 		)
-		seen.Add(c.Address)
+		seen.Add(addr)
 		if c.Advertise {
 			advertised++
 		}
@@ -161,7 +164,7 @@ func (cs Configs) advertised() Config { return cs[cs.AdvertiseIndex()] }
 
 // AdvertiseAddress returns the configured address of the advertised listener. Its port
 // is 0 when the operating system chooses the port at bind time.
-func (cs Configs) AdvertiseAddress() address.Address { return cs.advertised().Address }
+func (cs Configs) AdvertiseAddress() net.Address { return cs.advertised().Address }
 
 // Loopback reports whether every listener binds the loopback interface only.
 func (cs Configs) Loopback() bool {
@@ -208,18 +211,18 @@ func (cs Configs) Resolve(
 	if err != nil {
 		return nil, err
 	}
-	advertised := cs.advertised().Address
+	advertised := cs.AdvertiseIndex()
 	for i, c := range cs {
 		src, err := c.source(fs, ca)
 		if err != nil {
 			return nil, err
 		}
-		if c.Address == advertised && c.Cert.Source != tailscale.SourceType {
-			if err = p.VerifyCertHost(src, advertised.Host()); err != nil {
+		if i == advertised && c.Cert.Source != tailscale.SourceType {
+			if err = p.VerifyCertHost(src, c.Address.Host); err != nil {
 				return nil, errors.Wrapf(
 					err,
 					"advertised listener %q serves a certificate that does not cover that host; no client can verify it",
-					c.Address,
+					net.HostPort(c.Address, 0),
 				)
 			}
 			if hasDriver {
@@ -227,7 +230,7 @@ func (cs Configs) Resolve(
 					return nil, errors.Wrapf(
 						err,
 						"advertised listener %q serves a certificate outside the Core's trust anchors; the embedded Driver cannot verify it. Serve the node certificate, use the %q source, or start with --no-driver",
-						c.Address,
+						net.HostPort(c.Address, 0),
 						auto.SourceType,
 					)
 				}
@@ -249,9 +252,9 @@ func (cs Configs) Resolve(
 func Parse() (Configs, error) {
 	switch v := viper.Get(FlagListen).(type) {
 	case string:
-		return Configs{scalar(v)}, nil
+		return scalar(v)
 	case nil:
-		return Configs{scalar(viper.GetString(FlagListen))}, nil
+		return scalar(viper.GetString(FlagListen))
 	case []any:
 		return parseList(v)
 	default:
@@ -259,12 +262,16 @@ func Parse() (Configs, error) {
 	}
 }
 
-func scalar(addr string) Config {
-	return Config{
-		Address:   address.Address(addr),
+func scalar(s string) (Configs, error) {
+	addr, err := net.Parse(s)
+	if err != nil {
+		return nil, errors.Wrapf(err, "invalid --%s", FlagListen)
+	}
+	return Configs{{
+		Address:   addr,
 		Cert:      CertConfig{Source: file.SourceType},
 		Advertise: true,
-	}
+	}}, nil
 }
 
 func parseList(items []any) (Configs, error) {
@@ -277,9 +284,13 @@ func parseList(items []any) (Configs, error) {
 		if !ok {
 			return nil, errors.Newf("listen[%d] must be an object", i)
 		}
+		addr, err := net.Parse(asString(m, "address"))
+		if err != nil {
+			return nil, errors.Wrapf(err, "invalid listen[%d].address", i)
+		}
 		c := asMap(m, "cert")
 		configs[i] = Config{
-			Address: address.Address(asString(m, "address")),
+			Address: addr,
 			Cert: CertConfig{
 				Source: asString(c, "source"),
 				Cert:   asString(c, "cert"),

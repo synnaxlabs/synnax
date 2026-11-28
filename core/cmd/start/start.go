@@ -39,11 +39,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/transport"
 	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/lifetime"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -343,7 +345,10 @@ func BootupCore(
 		if l.Source != nil {
 			presented = append(
 				presented,
-				certificate.Listener{Address: l.Address, Source: l.Source},
+				certificate.Listener{
+					Address: address.Address(net.HostPort(l.Address, 0)),
+					Source:  l.Source,
+				},
 			)
 		}
 	}
@@ -386,9 +391,10 @@ func BootupCore(
 		return err
 	}
 
+	advertiseAddress := net.HostPort(cfg.listeners.AdvertiseAddress(), 0)
 	distributionLayer, err := distribution.OpenLayer(stop, distribution.LayerConfig{
 		Instrumentation:  cfg.Child("distribution"),
-		AdvertiseAddress: cfg.listeners.AdvertiseAddress(),
+		AdvertiseAddress: address.Address(advertiseAddress),
 		Storage:          storageLayer,
 	})
 	var distributionLife context.Context
@@ -509,7 +515,10 @@ func BootupCore(
 	if !ok(err, rootServer) {
 		return err
 	}
-	advertised := rootServer.Addresses()[cfg.listeners.AdvertiseIndex()]
+	advertised := net.HostPort(
+		rootServer.Addresses()[cfg.listeners.AdvertiseIndex()],
+		0,
+	)
 
 	// The embedded Driver dials the advertised listener, which does not always serve
 	// the node certificate.
@@ -534,7 +543,7 @@ func BootupCore(
 				cfg.disabledIntegrations,
 			),
 			Instrumentation:     cfg.Child("driver"),
-			Address:             advertised,
+			Address:             address.Address(advertised),
 			RackKey:             serviceLayer.Rack.EmbeddedKey,
 			Keys:                serviceLayer.APIKey,
 			DB:                  distributionLayer.DB,
@@ -562,7 +571,7 @@ func BootupCore(
 		if *cfg.insecure {
 			scheme = "http"
 		}
-		console := scheme + "://" + string(advertised)
+		console := scheme + "://" + advertised
 		if len(licenseInfo.Fingerprint) == 0 {
 			cfg.L.Warn(fmt.Sprintf(
 				"no active license on this Core, and it reports no network hardware "+

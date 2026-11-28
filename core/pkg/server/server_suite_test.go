@@ -10,10 +10,13 @@
 package server_test
 
 import (
+	"net"
+	"strconv"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -23,3 +26,12 @@ func TestServer(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Server Suite", SuiteConfig())
 }
+
+// localhost is a listen address on a port that the operating system chooses.
+var localhost = xnet.Address{Host: "localhost", Port: new(uint16(0))}
+
+// port returns the port of a resolved address.
+func port(a xnet.Address) string { return strconv.FormatUint(uint64(*a.Port), 10) }
+
+// onLoopback returns the IPv4 loopback address on the port of a.
+func onLoopback(a xnet.Address) string { return net.JoinHostPort("127.0.0.1", port(a)) }
