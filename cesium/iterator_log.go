@@ -265,8 +265,8 @@ type logCursor struct {
 	// cur is the range of the last valid move, which a failed Next or Prev keeps, as on
 	// the old layout. A seek loads again, so one that finds no range leaves none.
 	cur logRange
-	// err holds the errors of the part record reads, which Close returns. broken is true
-	// once a load failed to read a part, which ends the cursor.
+	// err holds the errors of the part record reads, which Close returns. broken is
+	// true once a load failed to read a part, which ends the cursor.
 	err    error
 	broken bool
 }
