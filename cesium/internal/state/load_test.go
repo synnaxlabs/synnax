@@ -50,7 +50,7 @@ var _ = Describe("Load", func() {
 		// The Parted below publishes no Channel, so only its swap changes the count.
 		MustSucceed(s.Snapshot())
 		count := s.Load([]uint32{6, 5}, make([]*state.Channel, 2))
-		Expect(s.Parted(2, nil, nil, func() {})).To(Succeed())
+		Expect(s.Parted(2, nil, nil, func(uint64) {})).To(Succeed())
 		Eventually(s.Count).ShouldNot(Equal(count))
 	})
 })
