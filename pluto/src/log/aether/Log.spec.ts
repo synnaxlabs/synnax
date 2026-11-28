@@ -1324,6 +1324,18 @@ describe("log/aether/Log", () => {
       expect(leaf.scrollState.offset).toBe(101);
     });
 
+    it("should keep reading toward the position through a stalled page", () => {
+      const { source } = setup(entries.slice(50), REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      source.stalled = true;
+      source.setEntries(entries.slice(150));
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+    });
+
     it("should show the oldest entries when no stored sample reaches back", () => {
       const { leaf, source } = setup(entries.slice(150), REGION_500, {
         scrolling: true,

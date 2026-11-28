@@ -1238,8 +1238,7 @@ describe("StreamMultiChannelLog", () => {
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
-      // A filter that keeps nothing leaves no entry to show when the first read ends.
-      await sleep.sleep(TimeSpan.milliseconds(300));
+      await expect.poll(() => log.timeRange, POLL).not.toBeNull();
       expect(log.timeRange?.start.valueOf()).toBe(
         entriesOf(log)[0].timestamp.valueOf(),
       );
@@ -1321,8 +1320,7 @@ describe("StreamMultiChannelLog", () => {
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
-      // A filter that keeps nothing leaves no entry to show when the first read ends.
-      await sleep.sleep(TimeSpan.milliseconds(300));
+      await expect.poll(() => log.timeRange, POLL).not.toBeNull();
       denied = true;
       log.setChannels([b]);
       expect(log.timeRange).toBeNull();

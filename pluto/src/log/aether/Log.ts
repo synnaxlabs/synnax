@@ -475,8 +475,10 @@ export class Log
       this.reanchor();
       this.syncStatus(status);
       this.syncNewLines();
-      // A page that kept no lines under the filter waits for a scroll to read on.
-      if (this.internal.telem.wrapped.stalled !== true) this.loadNearEdges();
+      // A page that kept no lines under the filter waits for a scroll to read on,
+      // unless the view still seeks its time.
+      if (this.seeking != null || this.internal.telem.wrapped.stalled !== true)
+        this.loadNearEdges();
       if (this.state.visible) this.requestRender();
     });
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
