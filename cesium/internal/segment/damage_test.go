@@ -68,6 +68,13 @@ var _ = Describe("Damage", func() {
 		Expect(r.reads).To(Equal(2))
 	})
 
+	It("Should find no damage in a segment that no commit wrote", func() {
+		commit(cfg, nil)
+		// The state stores a TailCRC of 0 for a segment that no commit wrote.
+		_, damaged := damage(cfg, 0, 0)
+		Expect(damaged).To(BeFalse())
+	})
+
 	DescribeTable("Should find no damage in an intact segment",
 		func(c segment.Config, stream []byte) {
 			length, crc := commit(c, stream)
