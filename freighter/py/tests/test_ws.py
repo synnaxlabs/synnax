@@ -11,7 +11,7 @@ import asyncio
 import threading
 import time
 from collections.abc import Iterator
-from typing import override
+from typing import Literal, override
 from uuid import uuid4
 
 import pytest
@@ -244,6 +244,62 @@ class TestWithCodec:
         ).with_codec(JSONCodec())
         with pytest.raises(ConnectionClosedError):
             client.stream("/", Empty, Empty)
+
+
+_PART_SIZE = 64
+_LONG = "x" * 1000
+
+
+@pytest.fixture
+def parts_endpoint(host: str) -> Iterator[URL]:
+    """Serves a stream that sends a message in parts, then a whole message."""
+    codec = JSONCodec()
+
+    def encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
+        msg = Message(id=id_, message=message)
+        return codec.encode(WebsocketMessage[Message](type=type_, payload=msg))
+
+    def handler(ws: ServerConnection) -> None:
+        ws.send(encode("open", 0, ""))
+        encoded = encode("data", 1, _LONG)
+        for start in range(0, len(encoded), _PART_SIZE):
+            end = start + _PART_SIZE
+            if end < len(encoded):
+                ws.send('{"type":"part"}')
+            ws.send(encoded[start:end])
+        ws.send(encode("data", 2, "done"))
+        for _ in ws:
+            pass
+
+    with serve(handler, host, 0) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        yield URL(host=host, port=server.socket.getsockname()[1])
+        server.shutdown()
+        thread.join()
+
+
+class TestParts:
+    @pytest.mark.asyncio
+    async def test_async(self, parts_endpoint: URL) -> None:
+        """Should join the parts of a message."""
+        client = AsyncWebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=parts_endpoint
+        )
+        stream = await client.stream("/", Message, Message)
+        assert await stream.receive() == Message(id=1, message=_LONG)
+        assert await stream.receive() == Message(id=2, message="done")
+        await stream.close()
+
+    def test_sync(self, parts_endpoint: URL) -> None:
+        """Should join the parts of a message."""
+        client = WebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=parts_endpoint
+        )
+        stream = client.stream("/", Message, Message)
+        assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
+        assert stream.receive() == Message(id=2, message="done")
+        stream.close()
 
 
 @pytest.mark.ws

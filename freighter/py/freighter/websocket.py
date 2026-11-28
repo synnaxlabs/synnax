@@ -11,6 +11,7 @@ import selectors
 import socket
 import ssl
 import threading
+import time
 from collections.abc import Buffer, Callable, MutableMapping
 from contextlib import ExitStack
 from typing import Any, Literal, Self, override
@@ -38,6 +39,10 @@ from x.codec import Codec
 from x.exceptions import ExceptionPayload, Registry
 
 _CONTEXT_CANCELLED_CLOSE_CODE = 1001
+
+# A text message that says the next binary message is a part of a message, and that
+# more parts follow it. The last part has no marker.
+_PART_MARKER = '{"type":"part"}'
 
 
 def _handle_close_err(e: ConnectionClosedOK) -> Exception:
@@ -138,10 +143,9 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             raise server_closed
 
         try:
-            data = await self._internal.recv()
+            data = await self._recv()
         except ConnectionClosedOK as e:
             raise _handle_close_err(e) from e
-        assert isinstance(data, bytes)
         msg = self._encoder.decode(data, self._res_msg_t)
 
         if msg.type == "close":
@@ -149,6 +153,18 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
 
         assert msg.payload is not None
         return msg.payload
+
+    async def _recv(self) -> bytes:
+        parts: list[bytes] = []
+        while True:
+            data = await self._internal.recv()
+            if data == _PART_MARKER:
+                data = await self._internal.recv()
+                assert isinstance(data, bytes)
+                parts.append(data)
+                continue
+            assert isinstance(data, bytes)
+            return b"".join([*parts, data]) if parts else data
 
     @override
     async def send(self, payload: RQ) -> None:
@@ -252,10 +268,9 @@ class SyncWebsocketStream(Stream[RQ, RS]):
             raise server_closed
 
         try:
-            data = self._internal.recv(timeout)
+            data = self._recv(timeout)
         except ConnectionClosedOK as e:
             raise _handle_close_err(e) from e
-        assert isinstance(data, bytes)
         msg = self._encoder.decode(data, self._res_msg_t)
 
         if msg.type == "close":
@@ -263,6 +278,25 @@ class SyncWebsocketStream(Stream[RQ, RS]):
 
         assert msg.payload is not None
         return msg.payload
+
+    def _recv(self, timeout: float | None) -> bytes:
+        deadline = None if timeout is None else time.monotonic() + timeout
+
+        def recv() -> str | bytes:
+            if deadline is None:
+                return self._internal.recv()
+            return self._internal.recv(max(deadline - time.monotonic(), 0))
+
+        parts: list[bytes] = []
+        while True:
+            data = recv()
+            if data == _PART_MARKER:
+                data = recv()
+                assert isinstance(data, bytes)
+                parts.append(data)
+                continue
+            assert isinstance(data, bytes)
+            return b"".join([*parts, data]) if parts else data
 
     @override
     def received(self) -> bool:
