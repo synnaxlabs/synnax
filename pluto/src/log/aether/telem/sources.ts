@@ -189,6 +189,8 @@ export class StreamMultiChannelLog
   private _streamedLines = 0;
   private filter: Filter = ZERO_FILTER;
   private pattern: RegExp | null = null;
+  /** Whether the last page read kept no lines under the filter. */
+  stalled = false;
 
   constructor(
     client: telem.Client | null,
@@ -312,6 +314,7 @@ export class StreamMultiChannelLog
 
   // Clears the entries and pulls the newest samples again.
   private reload(): void {
+    this.stalled = false;
     this.unread = [];
     this.skipped = [];
     this.skippedLines = 0;
@@ -493,7 +496,7 @@ export class StreamMultiChannelLog
     }
     const live = drained && skipped.length === 0;
     if (live) this.unread = [];
-    if (groups.length > 0) this.insert(groups);
+    if (groups.length > 0) this.stallUnless(groups, this.insert(groups));
     this.evict();
     if (live) this.rejoin(tail);
     this.observer.notify();
@@ -579,13 +582,18 @@ export class StreamMultiChannelLog
       else if (meta.pageSize >= this.maxEntries) meta.exhausted = true;
       else meta.pageSize *= 2;
     });
-    if (items.length > 0)
-      this.insert(
-        items.map(({ group }) => group),
-        true,
-      );
+    if (items.length > 0) {
+      const groups = items.map(({ group }) => group);
+      this.stallUnless(groups, this.insert(groups, true));
+    }
     this.evictNewest();
     this.observer.notify();
+  }
+
+  // A page whose lines the filter all dropped stalls the reads until a scroll asks for
+  // more.
+  private stallUnless(groups: LogEntry[][], kept: number): void {
+    this.stalled = groups.length > 0 && kept === 0;
   }
 
   private cancelPage(): void {
@@ -850,17 +858,17 @@ export class StreamMultiChannelLog
   }
 
   // Inserts each group of entries at its place in time order: after the entries that
-  // share its time, or before them when prepended from an older page. groups holds the
-  // entries of one sample per group.
-  private insert(all: LogEntry[][], prepended = false): void {
+  // share its time, or before them when prepended from an older page. all holds the
+  // entries of one sample per group. Returns how many groups the filter kept.
+  private insert(all: LogEntry[][], prepended = false): number {
     const groups = this.filtered(all);
-    if (groups.length === 0) return;
+    if (groups.length === 0) return 0;
     groups.sort((a, b) => compareTimes(a[0], b[0]));
     const first = groups[0][0].timestamp.valueOf();
     const last = this.entries.at(-1)?.timestamp.valueOf();
     if (!prepended && (last == null || last <= first)) {
       groups.forEach((g) => append(this.entries, g));
-      return;
+      return groups.length;
     }
     const after = (t: bigint, e: LogEntry): boolean =>
       prepended ? e.timestamp.valueOf() < t : e.timestamp.valueOf() <= t;
@@ -874,6 +882,7 @@ export class StreamMultiChannelLog
     }
     for (; i < this.entries.length; i++) merged.push(this.entries[i]);
     this.entries = merged;
+    return groups.length;
   }
 
   // Returns the lines whose drawn text matches the search, testing each line of a

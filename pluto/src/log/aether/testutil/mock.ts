@@ -81,6 +81,8 @@ export class MockSource implements LogSource {
 
   reached: TimeStamp | null = null;
 
+  stalled = false;
+
   setChannels(channels: channel.Key[]): void {
     this.activeChannels = new Set(channels);
   }

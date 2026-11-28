@@ -1226,13 +1226,25 @@ describe("log/aether/Log", () => {
       expect(source.loadOlderCalls).toBe(0);
     });
 
-    it("should read no further after a page that adds no lines", () => {
+    it("should read on after a change that adds no lines", () => {
       const source = pause(20_000);
       const calls = source.loadOlderCalls;
       source.notify();
-      expect(source.loadOlderCalls).toBe(calls);
-      source.setEntries([makeEntry(-1), ...source.value().data]);
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+    });
+
+    it("should wait for a scroll after a page the filter kept no lines of", () => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 20_000, scrolling: true });
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
       source.notify();
+      expect(source.loadOlderCalls).toBe(calls);
+      updateState({ ...base, wheelPos: 20_100, scrolling: true });
       expect(source.loadOlderCalls).toBeGreaterThan(calls);
     });
 

@@ -54,6 +54,11 @@ export interface LogSource extends telem.Source<LogEntry[]> {
    * the reads hold the oldest stored sample of each channel.
    */
   readonly reached?: TimeStamp | null;
+  /**
+   * Whether the last page read kept no lines under the filter. The log then reads the
+   * next page only when a scroll asks for it.
+   */
+  readonly stalled?: boolean;
   /** Whether the entries end at the newest samples. A source without it is live. */
   readonly live?: boolean;
   /** Moves a source that is not live back to the newest samples. */

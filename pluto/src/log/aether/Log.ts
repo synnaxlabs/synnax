@@ -471,14 +471,12 @@ export class Log
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => {
       const { data, status } = this.internal.telem.value();
-      // A filtered page can keep no lines, so only a page that added lines reads the
-      // next one. A scroll reads on from there.
-      const added = data.length !== this.entries.length || data[0] !== this.entries[0];
       this.entries = data;
       this.reanchor();
       this.syncStatus(status);
       this.syncNewLines();
-      if (added) this.loadNearEdges();
+      // A page that kept no lines under the filter waits for a scroll to read on.
+      if (this.internal.telem.wrapped.stalled !== true) this.loadNearEdges();
       if (this.state.visible) this.requestRender();
     });
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();

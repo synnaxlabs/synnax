@@ -843,6 +843,25 @@ describe("StreamMultiChannelLog", () => {
       expect(stampsOf(entriesOf(log))).toEqual(timesOf(core, STORED));
     });
 
+    it("should stall after an older page the filter keeps no lines of", async () => {
+      const core = createCore({
+        now: START.add(TimeSpan.seconds(STORED / 10)),
+        text: (i) => (i >= STORED - 10 ? `ERROR ${i}` : `ok ${i}`),
+      });
+      const [a] = core.data.map((c) => c.key);
+      core.retype(a, DataType.STRING);
+      const log = open(core, connect(core), { channels: [a] });
+      log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
+      await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(0);
+      expect(log.stalled).toBe(false);
+      const held = entriesOf(log).length;
+      await until(
+        () => log.loadOlder(),
+        () => log.stalled,
+      );
+      expect(entriesOf(log)).toHaveLength(held);
+    });
+
     it("should page back past the lines that do not match", async () => {
       const core = createCore({
         now: START.add(TimeSpan.seconds(STORED / 10)),
@@ -1219,7 +1238,8 @@ describe("StreamMultiChannelLog", () => {
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
-      await expect.poll(() => log.timeRange, POLL).not.toBeNull();
+      // A filter that keeps nothing leaves no entry to show when the first read ends.
+      await sleep.sleep(TimeSpan.milliseconds(300));
       expect(log.timeRange?.start.valueOf()).toBe(
         entriesOf(log)[0].timestamp.valueOf(),
       );
@@ -1301,7 +1321,8 @@ describe("StreamMultiChannelLog", () => {
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
-      await expect.poll(() => log.timeRange, POLL).not.toBeNull();
+      // A filter that keeps nothing leaves no entry to show when the first read ends.
+      await sleep.sleep(TimeSpan.milliseconds(300));
       denied = true;
       log.setChannels([b]);
       expect(log.timeRange).toBeNull();
