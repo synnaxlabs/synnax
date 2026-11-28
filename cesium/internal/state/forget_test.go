@@ -139,7 +139,7 @@ var _ = Describe("Clock index after a forget", func() {
 		})).To(Succeed())
 		run(s)
 		MustSucceed(s.Snapshot())
-		var tags []state.Tag
+		tags := make([]state.Tag, 0, 2)
 		for _, key := range []uint32{5, 6} {
 			tags = append(tags, state.Tag{Part: 7, Segment: s.Channel(key).Segments[0]})
 		}
