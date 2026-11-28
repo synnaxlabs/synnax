@@ -12,9 +12,9 @@ import { describe, expect, it } from "vitest";
 
 import { password } from "@/auth/password";
 import {
-  AuthError,
   InvalidCredentialsError,
   NotFoundError,
+  RepeatedUsernameError,
   ValidationError,
 } from "@/index";
 import {
@@ -169,7 +169,7 @@ describe("password", () => {
           username,
           password: "test",
         }),
-      ).rejects.toThrow(AuthError);
+      ).rejects.toThrow(RepeatedUsernameError);
     });
   });
 
@@ -279,7 +279,7 @@ describe("password", () => {
       });
       await expect(
         owner.auth.passwords.dispatch(p.key, password.setUsername({ username })),
-      ).rejects.toThrow(AuthError);
+      ).rejects.toThrow(RepeatedUsernameError);
     });
 
     it("should refuse an unknown password", async () => {
