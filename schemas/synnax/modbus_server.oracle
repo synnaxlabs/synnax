@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/net"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -115,13 +116,8 @@ BaseConnection struct {
 
 Connection union on transport extends BaseConnection {
     tcp {
-        host    string {
-            @doc value         "is the hostname, IPv4, or IPv6 address of the server."
-            @validate required
-        }
-        port    uint16 = 502 {
-            @doc value    "is the TCP port of the server."
-            @validate min 1
+        address net.Address {
+            @doc value "is the address of the server. Absent port takes 502."
         }
         unit_id uint8 = 255 {
             @doc value "is the unit that requests address."
