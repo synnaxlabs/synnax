@@ -293,6 +293,30 @@ describe("OPC UA server", async () => {
         ),
       ).rejects.toThrow(ValidationError);
     });
+
+    it("should restore the cached server when a dispatch fails", async () => {
+      const s = await create();
+      await expect(
+        client.opcua.servers.dispatch(
+          s.key,
+          opcua.server.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toThrow(ValidationError);
+      expect(expectLive(client.opcua.servers.watch(s.key).getCached()).name).toBe(
+        s.name,
+      );
+    });
+
+    it("should throw before sending a set of the key", async () => {
+      const s = await create();
+      await expect(
+        client.opcua.servers.dispatch(s.key, [
+          opcua.server.set({ path: ["name"], value: "Unsent" }),
+          opcua.server.set({ path: ["key"], value: uuid.create() }),
+        ]),
+      ).rejects.toThrow();
+      expect((await client.opcua.servers.retrieve({ key: s.key })).name).toBe(s.name);
+    });
   });
 
   describe("delete", () => {
@@ -314,6 +338,29 @@ describe("OPC UA server", async () => {
       const stop = other.opcua.servers.onSet((server) => seen.push(server.name));
       await client.opcua.servers.update(s.key, rename(s, "Streamed"));
       await expect.poll(() => seen).toContain("Streamed");
+      stop();
+    });
+
+    it("should receive a dispatch from another client", async () => {
+      const s = await create();
+      await other.opcua.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.opcua.servers.onSet((server) => seen.push(server.name));
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({ path: ["name"], value: "Dispatched" }),
+      );
+      await expect.poll(() => seen).toContain("Dispatched");
+      stop();
+    });
+
+    it("should cache a server another client creates", async () => {
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.opcua.servers.onSet((server) => seen.push(server.key));
+      const s = await create();
+      await expect.poll(() => seen).toContain(s.key);
       stop();
     });
 
