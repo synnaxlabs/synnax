@@ -88,7 +88,7 @@ var _ = Describe("Service", func() {
 			Status:  stat,
 		}))
 		tx = DeferClose(db.OpenTx())
-		channels = createChannels(ctx, 6)
+		channels = createChannels(ctx, 10)
 	})
 
 	key := func(n int) channel.Key { return channels[n] }
@@ -414,22 +414,29 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := newServer()
+			bound := func(r server.Read, ch int) server.Read {
+				r.Channel = key(ch)
+				return r
+			}
 			post := read("/now", "/t")
 			post.Request.Method = http.MethodPost
 			reindexed := read("/now", "/t")
 			reindexed.Index = key(5)
 			s.Reads = []server.Read{
 				read("/now", "/t"),
-				post,
-				read("/now", "/t", http.QueryParam{Parameter: "a", Value: "1"}),
-				reindexed,
+				bound(post, 6),
+				bound(
+					read("/now", "/t", http.QueryParam{Parameter: "a", Value: "1"}),
+					7,
+				),
+				bound(reindexed, 8),
 			}
-			put := write("/valve", key(3))
+			put := write("/valve", key(9))
 			put.Request.Method = http.MethodPut
 			s.Writes = []server.Write{
 				write("/valve", key(3)),
 				put,
-				write("/valve", key(3), http.QueryParam{Parameter: "id", Value: "1"}),
+				write("/valve", key(4), http.QueryParam{Parameter: "id", Value: "1"}),
 			}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		})
