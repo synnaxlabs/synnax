@@ -195,6 +195,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ni/chassis/update",
 			),
 			Entry(
+				"unary NI chassis dispatch",
+				http.MethodPost,
+				"/api/v1/ni/chassis/dispatch",
+			),
+			Entry(
 				"unary NI chassis delete",
 				http.MethodPost,
 				"/api/v1/ni/chassis/delete",
