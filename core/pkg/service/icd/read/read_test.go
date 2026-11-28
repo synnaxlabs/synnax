@@ -475,6 +475,13 @@ var _ = Describe("Read", func() {
 					"reads.0.messages.0.bindings.0.data_type",
 					"field count of kind unsigned cannot read into data type string",
 				),
+				Entry("an empty data type, which a client from 0.62 sends for none",
+					readOf(frame, icd.ReadBinding{
+						Field: count.Base().Key, DataType: new(telem.DataType("")),
+					}),
+					"reads.0.messages.0.bindings.0.data_type",
+					"field count of kind unsigned cannot read into data type ",
+				),
 				Entry(
 					"an unsigned binary field into a signed type with no bit for "+
 						"the sign",
