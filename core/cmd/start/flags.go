@@ -49,6 +49,8 @@ const (
 	FlagNoUpdateBackup               = "no-update-backup"
 )
 
+const defaultStreamPartSize = 1 << 20
+
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
 	cert.AddFlags(cmd)
@@ -118,7 +120,7 @@ func AddFlags(cmd *cobra.Command) {
 	)
 	cmd.Flags().Int(
 		FlagStreamPartSize,
-		1<<20,
+		defaultStreamPartSize,
 		"Largest message in bytes that a stream sends to a client that asks for "+
 			"keep-alives. A larger message goes out in parts",
 	)

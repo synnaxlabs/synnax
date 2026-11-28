@@ -85,8 +85,9 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		certFactoryConfig: cert.DefaultFactoryConfig(),
-		// a Core installed before the flag existed starts without it
+		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
+		streamPartSize:     defaultStreamPartSize,
 		authMethods: []auth.Method{
 			auth.MethodPassword,
 			auth.MethodAPIKey,

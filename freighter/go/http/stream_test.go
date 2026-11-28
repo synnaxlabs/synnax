@@ -10,6 +10,7 @@
 package http_test
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -542,19 +543,26 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 	})
 
 	Describe("Parts", func() {
-		const partSize = 256
-		var (
-			ownAddr address.Address
-			long    = testutil.Response{ID: 1, Message: strings.Repeat("a", 2000)}
-			short   = testutil.Response{ID: 2}
+		const (
+			partSize  = 256
+			keepAlive = "?freighterctxkeep_alive=1000000000"
 		)
-		BeforeEach(func() {
+		var (
+			long  = testutil.Response{ID: 1, Message: strings.Repeat("a", 2000)}
+			short = testutil.Response{ID: 2}
+		)
+
+		// serve sends msgs on each stream, then waits for the client to close it.
+		serve := func(
+			cfg fhttp.RouterConfig,
+			msgs ...testutil.Response,
+		) address.Address {
+			GinkgoHelper()
+			// The router outlives this node, so it cannot take its context.
 			life, cancel := context.WithCancel(context.Background())
 			DeferCleanup(cancel)
-			router := MustSucceed(fhttp.NewRouter(life, fhttp.RouterConfig{
-				Errors:         errorCodec(),
-				StreamPartSize: partSize,
-			}))
+			cfg.Errors = errorCodec()
+			router := MustSucceed(fhttp.NewRouter(life, cfg))
 			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
 				"/",
 			)
@@ -562,39 +570,45 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 				_ context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
-				if err := stream.Send(long); err != nil {
-					return err
-				}
-				if err := stream.Send(short); err != nil {
-					return err
+				for _, msg := range msgs {
+					if err := stream.Send(msg); err != nil {
+						return err
+					}
 				}
 				_, err := stream.Receive()
 				return err
 			})
-			var ownApp *fiber.App
-			ownApp, ownAddr = serveRouter(router)
+			ownApp, ownAddr := serveRouter(router)
 			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
-		})
+			return ownAddr
+		}
 
-		dial := func(ctx context.Context, query string) *ws.Conn {
+		dial := func(ctx context.Context, addr address.Address, query string) *ws.Conn {
 			GinkgoHelper()
 			headers := http.Header{}
 			headers.Set(fiber.HeaderContentType, "application/json")
 			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+ownAddr.String()+"/"+query, headers,
+				ctx, "ws://"+addr.String()+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			Expect(res.Body.Close()).To(Succeed())
 			return conn
 		}
 
-		// readMessage skips keep-alives, joins parts, and returns the decoded message
-		// with the number of WebSocket messages it came in.
-		readMessage := func(conn *ws.Conn) (fhttp.WSMessage[testutil.Response], int) {
+		type received struct {
+			msg   fhttp.WSMessage[testutil.Response]
+			parts int
+			// interleaved is whether a keep-alive arrived between two parts.
+			interleaved bool
+		}
+
+		// read joins the parts of the next message, and sleeps for pause after each
+		// part but the last.
+		read := func(conn *ws.Conn, size int, pause time.Duration) received {
 			GinkgoHelper()
 			var (
+				r      received
 				joined []byte
-				count  int
 				marked bool
 			)
 			for {
@@ -603,41 +617,111 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 					if string(data) == `{"type":"part"}` {
 						Expect(marked).To(BeFalse())
 						marked = true
-					} else {
-						Expect(string(data)).To(HavePrefix(`{"type":"keep_alive"`))
+						continue
 					}
+					Expect(string(data)).To(HavePrefix(`{"type":"keep_alive"`))
+					r.interleaved = r.interleaved || r.parts > 0
 					continue
 				}
-				count++
+				r.parts++
 				joined = append(joined, data...)
 				if !marked {
-					Expect(len(data)).To(BeNumerically("<=", partSize))
+					Expect(len(data)).To(BeNumerically("<=", size))
 					break
 				}
-				Expect(data).To(HaveLen(partSize))
+				Expect(data).To(HaveLen(size))
 				marked = false
+				time.Sleep(pause)
 			}
-			var msg fhttp.WSMessage[testutil.Response]
-			Expect(json.Codec.Decode(joined, &msg)).To(Succeed())
-			return msg, count
+			Expect(json.Codec.Decode(joined, &r.msg)).To(Succeed())
+			return r
 		}
 
 		It("Should send a large message in parts to a client that asks for "+
 			"keep-alives", func(ctx SpecContext) {
-			conn := dial(ctx, "?freighterctxkeep_alive=1000000000")
-			open, _ := readMessage(conn)
-			Expect(open.Type).To(Equal(fhttp.WSMessageTypeOpen))
-			msg, count := readMessage(conn)
-			Expect(msg.Payload).To(Equal(long))
-			Expect(count).To(BeNumerically(">", 1))
-			msg, count = readMessage(conn)
-			Expect(msg.Payload).To(Equal(short))
-			Expect(count).To(Equal(1))
+			addr := serve(fhttp.RouterConfig{StreamPartSize: partSize}, long, short)
+			conn := dial(ctx, addr, keepAlive)
+			Expect(read(conn, partSize, 0).msg.Type).To(Equal(fhttp.WSMessageTypeOpen))
+			r := read(conn, partSize, 0)
+			Expect(r.msg.Payload).To(Equal(long))
+			Expect(r.parts).To(BeNumerically(">", 1))
+			r = read(conn, partSize, 0)
+			Expect(r.msg.Payload).To(Equal(short))
+			Expect(r.parts).To(Equal(1))
+		})
+
+		DescribeTable("Should mark every part but the last of a message that fills "+
+			"its parts", func(ctx SpecContext, parts int) {
+			msg := long
+			var buf bytes.Buffer
+			for {
+				buf.Reset()
+				Expect(json.Codec.EncodeStream(&buf, fhttp.WSMessage[testutil.Response]{
+					Type:    fhttp.WSMessageTypeData,
+					Payload: msg,
+				})).To(Succeed())
+				if buf.Len()%parts == 0 {
+					break
+				}
+				msg.Message += "a"
+			}
+			size := buf.Len() / parts
+			addr := serve(fhttp.RouterConfig{StreamPartSize: size}, msg)
+			conn := dial(ctx, addr, keepAlive)
+			read(conn, size, 0)
+			r := read(conn, size, 0)
+			Expect(r.msg.Payload).To(Equal(msg))
+			Expect(r.parts).To(Equal(parts))
+		},
+			Entry("one part", 1),
+			Entry("three parts", 3),
+		)
+
+		It("Should send a keep-alive between the parts of a message", func(
+			ctx SpecContext,
+		) {
+			huge := testutil.Response{Message: strings.Repeat("a", 32<<20)}
+			size := 64 << 10
+			addr := serve(fhttp.RouterConfig{StreamPartSize: size}, huge)
+			conn := dial(ctx, addr, keepAlive)
+			read(conn, size, 0)
+			// The socket buffers fill, so the server waits inside the message.
+			time.Sleep(1500 * time.Millisecond)
+			r := read(conn, size, 0)
+			Expect(r.msg.Payload).To(Equal(huge))
+			Expect(r.interleaved).To(BeTrue())
+		})
+
+		It("Should apply the write deadline to each part", func(ctx SpecContext) {
+			huge := testutil.Response{Message: strings.Repeat("a", 16<<20)}
+			size := 256 << 10
+			deadline := 300 * time.Millisecond
+			addr := serve(fhttp.RouterConfig{
+				StreamPartSize:      size,
+				StreamWriteDeadline: deadline,
+			}, huge)
+			conn := dial(ctx, addr, keepAlive)
+			read(conn, size, 0)
+			start := time.Now()
+			r := read(conn, size, 20*time.Millisecond)
+			Expect(r.msg.Payload).To(Equal(huge))
+			Expect(time.Since(start)).To(BeNumerically(">", deadline))
+		})
+
+		It("Should default the part size to 1 MiB", func(ctx SpecContext) {
+			huge := testutil.Response{Message: strings.Repeat("a", 3<<20)}
+			addr := serve(fhttp.RouterConfig{}, huge)
+			conn := dial(ctx, addr, keepAlive)
+			read(conn, 1<<20, 0)
+			r := read(conn, 1<<20, 0)
+			Expect(r.msg.Payload).To(Equal(huge))
+			Expect(r.parts).To(Equal(4))
 		})
 
 		It("Should send a large message whole to a client that asks for no "+
 			"keep-alives", func(ctx SpecContext) {
-			conn := dial(ctx, "")
+			addr := serve(fhttp.RouterConfig{StreamPartSize: partSize}, long)
+			conn := dial(ctx, addr, "")
 			t, data := MustSucceed2(conn.ReadMessage())
 			Expect(t).To(Equal(ws.BinaryMessage))
 			var msg fhttp.WSMessage[testutil.Response]
