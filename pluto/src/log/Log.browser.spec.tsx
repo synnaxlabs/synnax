@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType } from "@synnaxlabs/client";
+import { type channel, DataType, log as clientLog } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
@@ -106,13 +106,17 @@ describe("Log", () => {
   });
 
   describe("channel drop", () => {
-    const renderLog = async (editable: boolean) => {
+    const renderLog = async (editable: boolean, held = false) => {
       const project = await client.projects.create({ name: `log_${uuid.create()}` });
-      const created = await client.logs.create({ project: project.key, name: "drop" });
       const ch = await client.channels.create({
         name: id.create(),
         dataType: DataType.STRING,
         virtual: true,
+      });
+      const created = await client.logs.create({
+        project: project.key,
+        name: "drop",
+        channels: held ? [clientLog.channelEntryZ.parse({ channel: ch.key })] : [],
       });
       const Wrapper = wrapper;
       await renderThemed(
@@ -125,34 +129,42 @@ describe("Log", () => {
           </Suspense>
         </Wrapper>,
       );
-      await screen.findByText("No log entries");
+      const area = await screen.findByRole("log");
       fireEvent.dragStart(screen.getByText(DRAG_HANDLE), DRAG);
-      return { key: created.key, channel: ch.key, area: screen.getByRole("log") };
+      return { key: created.key, channel: ch.key, area };
     };
 
-    const dropChannel = async (editable: boolean) => {
-      const rendered = await renderLog(editable);
-      fireEvent.drop(screen.getByText("No log entries"), DRAG);
+    const dropChannel = async (editable: boolean, held = false) => {
+      const rendered = await renderLog(editable, held);
+      fireEvent.drop(rendered.area, DRAG);
       return rendered;
     };
 
-    const background = (el: Element): string =>
-      getComputedStyle(el, "::before").getPropertyValue("background-color");
-
     it("should highlight the log during a channel drag and strongly under it", async () => {
       const { area } = await renderLog(true);
-      const light = resolve("var(--haul-background)", "background-color");
-      const strong = resolve("var(--pluto-gray-l8-40)", "background-color");
-      expect(light).not.toBe(strong);
-      expect(background(area)).toBe(light);
+      expect(dropHighlight(area)).toBe("light");
       fireEvent.dragEnter(area, DRAG);
-      expect(background(area)).toBe(strong);
+      expect(dropHighlight(area)).toBe("strong");
     });
 
     it("should not highlight a log that is not editable", async () => {
       const { area } = await renderLog(false);
       fireEvent.dragEnter(area, DRAG);
-      expect(background(area)).toBe(resolve("transparent", "background-color"));
+      expect(dropHighlight(area)).toBe("none");
+    });
+
+    it("should not highlight the log for a drag of a channel it holds", async () => {
+      const { area } = await renderLog(true, true);
+      fireEvent.dragEnter(area, DRAG);
+      expect(dropHighlight(area)).toBe("none");
+    });
+
+    it("should add nothing for a dropped channel that the log holds", async () => {
+      const { key, channel } = await dropChannel(true, true);
+      await expectAlways(async () => {
+        const { channels } = await client.logs.retrieve(key);
+        expect(channels.map((e) => e.channel)).toEqual([channel]);
+      });
     });
 
     it("should add a dropped channel to the log", async () => {

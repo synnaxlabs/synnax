@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 import { Channel } from "@/channel";
 import { streamMultiChannelLog } from "@/log/aether";
 import { Base, type BaseProps } from "@/log/Base";
+import { filterNewChannels } from "@/log/channels";
 import { use, useRedo, useSingleDispatch, useUndo } from "@/log/queries";
 import { useKey } from "@/log/Suspended";
 
@@ -63,17 +64,22 @@ export const Log = ({
   const undoRedo = useUndoRedo(key, enableTriggers);
   const telem = streamMultiChannelLog({ channels: [] });
   const dispatch = useSingleDispatch();
-  const canDrop: Haul.CanDrop = (state) => editable && Channel.canDropHaulItem(state);
+  const additionsOf = (items: Haul.Item[]): Channel.HaulItem[] => {
+    const dropped = Channel.filterHaulItems(items);
+    const added = filterNewChannels(
+      channels.map((e) => e.channel),
+      dropped.map(({ key }) => key),
+    );
+    return added.flatMap((key) => dropped.find((item) => item.key === key) ?? []);
+  };
   const dropProps = Haul.useDropTarget({
     type: "channel_log",
-    canDrop,
+    canDrop: ({ items }) => editable && additionsOf(items).length > 0,
     onDrop: ({ items }) => {
-      const dropped = Channel.filterHaulItems(items);
-      const present = new Set(channels.map((e) => e.channel));
-      const additions = dropped.filter(({ key }) => !present.has(key));
+      const additions = additionsOf(items);
       if (additions.length > 0)
         dispatch(additions.map(({ key }) => log.addChannel({ channel: key })));
-      return dropped;
+      return additions;
     },
   });
   return (
