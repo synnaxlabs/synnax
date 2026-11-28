@@ -399,6 +399,19 @@ public:
         return this->all_authorized_locked(frame, subject);
     }
 
+    /// @brief returns the state of each channel of frame that another subject controls.
+    [[nodiscard]] std::vector<x::control::State<synnax::channel::Key>>
+    denied(const x::telem::Frame &frame, const x::control::Subject &subject) const {
+        std::vector<x::control::State<synnax::channel::Key>> out;
+        std::shared_lock lock(this->mu);
+        for (auto [key, _]: frame) {
+            auto it = this->states.find(key);
+            if (it != this->states.end() && it->second.subject != subject)
+                out.push_back(it->second);
+        }
+        return out;
+    }
+
     /// @brief checks if subject holds authority on a specific channel.
     bool
     is_authorized(synnax::channel::Key key, const x::control::Subject &subject) const {
