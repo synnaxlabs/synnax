@@ -47,14 +47,14 @@ var _ = Describe("Damage", func() {
 		MustSucceed(f.WriteAt(make([]byte, end-end&^4095), end&^4095))
 		Expect(f.Close()).To(Succeed())
 	}
-	damage := func(c segment.Config, length int64, crc uint32) (int64, bool, bool) {
+	damage := func(c segment.Config, length int64, crc uint32) (int64, bool) {
 		GinkgoHelper()
 		h := budget.Open(fs, "3.seg")
 		defer func() { Expect(h.Close()).To(Succeed()) }()
 		s := segment.Committed{Config: c, Length: length, TailCRC: crc}
-		from, damaged, lost, err := s.Damage(h)
+		from, damaged, err := s.Damage(h)
 		Expect(err).ToNot(HaveOccurred())
-		return from, damaged, lost
+		return from, damaged
 	}
 	variable, _ := samples(10, 3*segment.BlockSize, 7, 2*segment.BlockSize+60, 5)
 
@@ -64,7 +64,7 @@ var _ = Describe("Damage", func() {
 		defer func() { Expect(h.Close()).To(Succeed()) }()
 		s := segment.Committed{Config: cfg, Length: length, TailCRC: crc}
 		r := &flipReader{ReaderAt: h, at: 50, left: -1}
-		from, damaged, _, err := s.Damage(r)
+		from, damaged, err := s.Damage(r)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(damaged).To(BeTrue())
 		Expect(from).To(BeZero())
@@ -74,7 +74,7 @@ var _ = Describe("Damage", func() {
 	DescribeTable("Should find no damage in an intact segment",
 		func(c segment.Config, stream []byte) {
 			length, crc := commit(c, stream)
-			_, damaged, _ := damage(c, length, crc)
+			_, damaged := damage(c, length, crc)
 			Expect(damaged).To(BeFalse())
 		},
 		Entry("fixed density, inside a block", cfg, pattern(5000)),
@@ -84,36 +84,38 @@ var _ = Describe("Damage", func() {
 	)
 
 	DescribeTable(
-		"Should find damage from the first data byte of the disk block of the end",
-		func(c segment.Config, n int, from int64, lost bool) {
+		"Should cut damage at the end of the last full block that passes its check",
+		func(c segment.Config, n int, from int64) {
 			length, crc := commit(c, pattern(n))
 			zeroEnd(c, length)
-			gotFrom, damaged, gotLost := damage(c, length, crc)
+			gotFrom, damaged := damage(c, length, crc)
 			Expect(damaged).To(BeTrue())
 			Expect(gotFrom).To(Equal(from))
-			Expect(gotLost).To(Equal(lost))
 		},
-		Entry("in the tail", cfg, 5000, int64(4096), false),
+		Entry("in a tail with no full block before it", cfg, 5000, int64(0)),
 		Entry(
-			"in the trailer of the last full block, which is lost",
+			"in the middle of a tail, keeping every earlier full block",
 			cfg,
-			segment.BlockSize+50,
-			int64(segment.BlockSize),
-			true,
+			2*segment.BlockSize+10000,
+			int64(2*segment.BlockSize),
 		),
 		Entry(
-			"in the data of the last full block, whose trailer is lost",
+			"in the tail and the trailer of the last full block",
+			cfg,
+			segment.BlockSize+50,
+			int64(0),
+		),
+		Entry(
+			"in the tail and the data of the last full block",
 			cfg,
 			2*segment.BlockSize+50,
-			int64(2*segment.BlockSize-segment.FixedTrailer),
-			true,
+			int64(segment.BlockSize),
 		),
 		Entry(
 			"in the last full block, when the tail is empty",
 			cfg,
 			2*segment.BlockSize,
-			int64(2*segment.BlockSize-segment.FixedTrailer),
-			true,
+			int64(segment.BlockSize),
 		),
 	)
 })
