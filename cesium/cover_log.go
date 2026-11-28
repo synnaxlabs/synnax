@@ -226,11 +226,11 @@ func (e *engine) unlinkLater(files []coverFile) {
 // unlink of each file.
 func (e *engine) unlink(files []coverFile) {
 	for _, f := range files {
-		err := e.fs.Remove(f.name)
+		var err error
 		if f.segment != 0 {
-			err = errors.Join(e.closeHandle(f.key, f.segment), err)
+			err = e.closeHandle(f.key, f.segment)
 		}
-		if err != nil {
+		if err = errors.Join(err, e.fs.Remove(f.name)); err != nil {
 			e.ins.L.Error(
 				"failed to unlink the file of a dead segment",
 				zap.Uint32("key", uint32(f.key)),
