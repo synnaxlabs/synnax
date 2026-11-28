@@ -50,8 +50,10 @@ type logView struct {
 	// readers counts the data cursors of the view. The Close of the last releases every
 	// use.
 	readers int
-	// parts holds the parts of the range of each Channel of chs.
+	// parts holds the parts of the range of each Channel of chs, and held the names of
+	// the files that cover holds for each frozen key until close.
 	parts [][]checkpoint.Part
+	held  [][]string
 	// failed is true when the last load failed to read the parts of a range.
 	failed bool
 	// err holds the errors of the part reads of the loads, which Close returns.
@@ -77,6 +79,7 @@ func (v *logView) add(key ChannelKey) int {
 	v.chs = append(v.chs, nil)
 	v.frozen = append(v.frozen, false)
 	v.parts = append(v.parts, nil)
+	v.held = append(v.held, nil)
 	v.live++
 	return len(v.keys) - 1
 }
@@ -141,7 +144,8 @@ func (v *logView) freeze() {
 	for i, ch := range v.chs {
 		if !v.frozen[i] && (all || (ch != nil && v.next[i] == nil)) {
 			if ch != nil {
-				v.e.hold(v.files(i))
+				v.held[i] = v.files(i)
+				v.e.hold(v.held[i])
 			}
 			v.frozen[i] = true
 			n++
@@ -153,16 +157,25 @@ func (v *logView) freeze() {
 	}
 }
 
-// files returns the names of the segment and part files of the key at index i, which a
-// read of its last load may use.
+// files returns the names of the files of the key at index i that a read of its last
+// load may use: its segment files, its part files, and the segment file of each record
+// that those parts hold of the key. The error of a record read goes to v.err.
 func (v *logView) files(i int) []string {
-	ch, parts := v.chs[i], v.parts[i]
+	key, ch, parts := v.keys[i], v.chs[i], v.parts[i]
 	names := make([]string, 0, len(ch.Segments)+len(parts))
 	for _, seg := range ch.Segments {
-		names = append(names, segmentName(v.keys[i], seg.ID))
+		names = append(names, segmentName(key, seg.ID))
 	}
 	for _, p := range parts {
 		names = append(names, p.Name())
+		r, err := v.e.cache.Records(p, key)
+		if err != nil {
+			v.err = errors.Join(v.err, err)
+			continue
+		}
+		for _, seg := range r.Segments {
+			names = append(names, segmentName(key, seg.ID))
+		}
 	}
 	return names
 }
@@ -207,11 +220,10 @@ func (v *logView) close() error {
 	if v.loaded && v.live > 0 {
 		v.release(v.cur, v.live)
 	}
-	for i, frozen := range v.frozen {
-		if frozen && v.chs[i] != nil {
-			v.e.unhold(v.files(i))
-		}
+	for _, names := range v.held {
+		v.e.unhold(names)
 	}
+	clear(v.held)
 	err := v.err
 	v.err, v.failed = nil, false
 	v.fresh, v.loaded, v.live = false, false, len(v.keys)

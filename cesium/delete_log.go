@@ -212,33 +212,9 @@ func (e *engine) openStamps(clock ChannelKey, p state.Pointer) (*stampReader, er
 		span:    -1,
 		count:   e.register(),
 	}
-	ch := e.state.Channel(clock)
-	if ch == nil {
-		return nil, errors.Join(
-			errors.Newf("clock %d holds no stamps", clock),
-			r.close(),
-		)
-	}
-	parts, err := e.partsOf(clock, ch.Parts)
+	segs, err := e.stampSegments(clock, p)
 	if err != nil {
 		return nil, errors.Join(err, r.close())
-	}
-	pre := state.Preload{Key: clock}
-	for _, part := range parts {
-		if part.First > p.Last || p.First > part.Last {
-			continue
-		}
-		rec, err := e.cache.Records(part, clock)
-		if err != nil {
-			return nil, errors.Join(err, r.close())
-		}
-		addLive(&pre, ch.Parts, part, rec, p.First, p.Last)
-	}
-	segs := pre.Segments
-	for _, seg := range ch.Segments {
-		if seg.Part == 0 {
-			segs = append(segs, seg)
-		}
 	}
 	from, found := p.Alignment.SampleIndex(), uint32(0)
 	for _, seg := range segs {
@@ -272,6 +248,41 @@ func (e *engine) openStamps(clock ChannelKey, p state.Pointer) (*stampReader, er
 		func(a, b stampSpan) int { return cmp.Compare(a.lo, b.lo) },
 	)
 	return r, nil
+}
+
+// stampSegments returns the segments of clock that may hold the stamps of pointer p:
+// the live records of its parts that reach the time range of p, and its segments that
+// no part holds, from one Channel. The caller registered a count before the call.
+func (e *engine) stampSegments(
+	clock ChannelKey,
+	p state.Pointer,
+) ([]state.Segment, error) {
+	ch := e.state.Channel(clock)
+	if ch == nil {
+		return nil, errors.Newf("clock %d holds no stamps", clock)
+	}
+	parts, err := e.partsOf(clock, ch.Parts)
+	if err != nil {
+		return nil, err
+	}
+	pre := state.Preload{Key: clock}
+	for _, part := range parts {
+		if part.First > p.Last || p.First > part.Last {
+			continue
+		}
+		rec, err := e.cache.Records(part, clock)
+		if err != nil {
+			return nil, err
+		}
+		addLive(&pre, ch.Parts, part, rec, p.First, p.Last)
+	}
+	segs := pre.Segments
+	for _, seg := range ch.Segments {
+		if seg.Part == 0 {
+			segs = append(segs, seg)
+		}
+	}
+	return segs, nil
 }
 
 // search returns k, the index of the first stamp at or after at, by a binary search
