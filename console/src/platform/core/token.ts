@@ -28,7 +28,7 @@ export const accountOf = (core: Target): string => `${addressOf(core)}#${core.ke
 
 // The dev server has no keychain, so its sessions last as long as the tab. The tab
 // keeps each token sealed with a key that scripts cannot export.
-const storageKey = (core: Target): string => `synnax-session-token:${accountOf(core)}`;
+const storageKey = (core: Target): string => `synnax-sealed-token:${accountOf(core)}`;
 
 const CIPHER = { name: "AES-GCM", length: 256 } as const;
 const IV_LENGTH = 12;
@@ -66,7 +66,11 @@ const readTabToken = async (core: Target): Promise<string | undefined> => {
   const sealed = sessionStorage.getItem(storageKey(core));
   if (sealed == null) return undefined;
   const key = await storedKey();
-  if (key == null) throw new Error("the key that sealed the session token is gone");
+  // clearing the origin's IndexedDB alone loses the key, and with it the session
+  if (key == null) {
+    sessionStorage.removeItem(storageKey(core));
+    return undefined;
+  }
   const bytes = Uint8Array.from(atob(sealed), (c) => c.charCodeAt(0));
   const plain = await crypto.subtle.decrypt(
     { name: CIPHER.name, iv: bytes.subarray(0, IV_LENGTH) },
@@ -100,7 +104,7 @@ export const tabHoldsToken = (core: Target): boolean =>
  * the tab on the dev server. Resolves undefined when none is saved, and always on a
  * page a Core serves.
  *
- * @throws if the keychain cannot be read.
+ * @throws if the keychain cannot be read, or the tab's token fails to decrypt.
  */
 export const readToken = async (core: Target): Promise<string | undefined> => {
   if (!Session.Runtime.CORE_SELECTABLE) return undefined;
