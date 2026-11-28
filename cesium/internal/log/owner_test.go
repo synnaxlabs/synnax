@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -540,6 +541,46 @@ var _ = Describe("Log", func() {
 				Expect(frames[2].Count).To(Equal(uint32(1)))
 			})
 
+			It("Should refuse a Commit that does not fit only after the acks of the "+
+				"entries ahead of it, and each later Commit", func() {
+				open(logSize)
+				DeferCleanup(closeLog)
+				release := fs.Hold()
+				// A failed check must not leave a sync held for closeLog.
+				DeferCleanup(func() {
+					fs.Unhold()
+					close(release)
+					select {
+					case <-fs.held:
+					case <-time.After(time.Second):
+					}
+				})
+				first := l.Append(of(&log.Drop{Key: 1}))
+				Eventually(fs.held).Should(Receive())
+				small := l.Append(commitEntry(64))
+				big := l.Append(
+					commitEntry(logSize - log.DeleteReserve - log.FramesStart),
+				)
+				later := l.Append(commitEntry(64))
+				refused := make(chan error, 1)
+				go func() {
+					_, err := big.Wait()
+					refused <- err
+				}()
+				release <- struct{}{}
+				Expect(first.Wait()).To(Equal(uint64(5)))
+				Eventually(fs.held).Should(Receive())
+				Consistently(refused).ShouldNot(Receive())
+				fs.Unhold()
+				release <- struct{}{}
+				Expect(small.Wait()).To(Equal(uint64(6)))
+				Eventually(refused).Should(Receive(
+					MatchError(ContainSubstring("log file is full")),
+				))
+				Expect(later.Wait()).Error().
+					To(MatchError(ContainSubstring("log file is full")))
+			})
+
 			DescribeTable("Should stop an entry at the delete reserve, and take a "+
 				"delete there", func(fenced func(n int) *log.Entry) {
 				open(logSize)
@@ -563,10 +604,13 @@ var _ = Describe("Log", func() {
 				Entry("a Check", func(n int) *log.Entry {
 					return fill(of(&log.Check{Segment: 1}), n)
 				}),
+				Entry("a Seal", func(n int) *log.Entry {
+					return fill(of(&log.Seal{Segment: 1, Length: 8}), n)
+				}),
 			)
 
-			DescribeTable("Should take an entry of deletes, Restarts, or Seals in the "+
-				"delete reserve", func(r log.Record) {
+			DescribeTable("Should take an entry of deletes or Restarts in the delete "+
+				"reserve", func(r log.Record) {
 				open(logSize)
 				DeferCleanup(closeLog)
 				n := logSize - log.DeleteReserve - log.FramesStart - 24
@@ -576,9 +620,18 @@ var _ = Describe("Log", func() {
 				Entry("a Tombstone", &log.Tombstone{Key: 1, Start: 1, End: 2}),
 				Entry("an Intent", &log.Intent{Key: 1}),
 				Entry("a Drop", &log.Drop{Key: 1}),
-				Entry("a Seal", &log.Seal{Segment: 1, Length: 8}),
 				Entry("a Restart", &log.Restart{}),
 			)
+
+			It("Should take the Seal of a delete in the delete reserve", func() {
+				open(logSize)
+				DeferCleanup(closeLog)
+				n := logSize - log.DeleteReserve - log.FramesStart - 24
+				var e log.Entry
+				e.AddDeleteSeal(&log.Seal{Segment: 1, Length: 8})
+				Expect(l.Append(fill(&e, n)).Wait()).To(Equal(uint64(5)))
+				Expect(hook.refusals()).To(BeEmpty())
+			})
 
 			It("Should take a delete in the delete reserve from an entry reset after "+
 				"a Commit", func() {
