@@ -48,8 +48,9 @@ export const readZ = z.object({
   /** topic is the topic to consume. */
   topic: z.string().min(1, "Topic is required"),
   /**
-   * recordKey is the Kafka key of the records read here, never empty. Absent reads only
-   * the records with no key or an empty key.
+   * recordKey is the Kafka key of the records read here, never empty. Absent reads each
+   * record of the topic whose key no other read of the topic names, keyless records
+   * included.
    */
   recordKey: z.string().min(1).optional(),
   /** message is the ICD message that the values of the records hold. */

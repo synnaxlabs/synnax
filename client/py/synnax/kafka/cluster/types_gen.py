@@ -60,7 +60,8 @@ class Read(BaseModel):
     Attributes:
         topic: Is the topic to consume.
         record_key: Is the Kafka key of the records read here, never empty. Absent reads
-            only the records with no key or an empty key.
+            each record of the topic whose key no other read of the topic names, keyless
+            records included.
         message: Is the ICD message that the values of the records hold.
         pointer: Is the JSON Pointer to the value in the message.
         index: Is the index channel of the channel.

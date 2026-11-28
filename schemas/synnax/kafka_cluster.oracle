@@ -104,8 +104,9 @@ Read struct {
     }
     record_key string?        {
         @doc value           """
-            is the Kafka key of the records read here, never empty. Absent reads only
-            the records with no key or an empty key.
+            is the Kafka key of the records read here, never empty. Absent reads each
+            record of the topic whose key no other read of the topic names, keyless
+            records included.
         """
         @validate min_length 1
     }
