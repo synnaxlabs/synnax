@@ -82,7 +82,7 @@ const (
 	// the disk never wrote is. No later Sync confirms the unit. The engine can lose
 	// each commit whose Durable ack came after the first Sync that changed the first
 	// block of the written range that holds the stale block. It can also refuse with
-	// its corruption error.
+	// its corruption error. Config.LossStart can move that first block earlier.
 	NewCorruption
 	// Mixed joins the faults of Partial, SyncErrors, FullDisk, and OneTimeReadFaults.
 	Mixed
@@ -197,6 +197,11 @@ type Config struct {
 	// changes in the order they were made, as a metadata journal keeps them. Only
 	// Partial and Mixed lose directory changes, so it changes only those profiles.
 	EntriesOrdered bool
+	// LossStart returns the offset in the file at path from which the engine drops the
+	// bytes when the 4 KiB block at offset at is stale: the start of the block that the
+	// engine checks as a whole. Under NewCorruption, the engine can then lose each
+	// commit from the first Sync that changed the block there. Nil means at.
+	LossStart func(path string, at int64) int64
 	// Exhaustive checks each crash image past the first violation, and lists each
 	// violation in Result.Violations. Each image is a snapshot of one workload, so it
 	// gets its own verdict. The run then returns the violation of the earliest event.

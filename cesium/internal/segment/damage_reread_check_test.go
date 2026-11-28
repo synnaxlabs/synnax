@@ -52,11 +52,9 @@ var _ = Describe("Damage reread check", func() {
 			// A read fault that a second read does not repeat, as a checked read
 			// allows for.
 			r := &flipOnce{ReaderAt: h, at: cfg.FileOffset(50)}
-			_, damaged, lost, err := com.Damage(r)
-			Expect(err).ToNot(HaveOccurred())
+			_, damaged := MustSucceed2(com.Damage(r))
 			Expect(r.flipped).To(BeTrue())
 			Expect(damaged).To(BeFalse())
-			Expect(lost).To(BeFalse())
 			Expect(h.Close()).To(Succeed())
 		},
 	)
