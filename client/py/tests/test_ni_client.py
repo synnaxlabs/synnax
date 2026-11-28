@@ -59,6 +59,45 @@ class TestNIDeviceClient:
         assert got.identifier == "tc"
         assert got.resource_name == dev.resource_name
 
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply the actions and keep the other fields."""
+        rack = client.racks.create(name="ni_device_rack")
+        dev = _create_device(client, rack)
+        client.ni.devices.dispatch(
+            dev.key,
+            [
+                ni.device.set(ni.device.SetPayload(path=["name"], value="R")),
+                ni.device.set(ni.device.SetPayload(path=["identifier"], value="tc")),
+            ],
+        )
+        got = client.ni.devices.retrieve(dev.key)
+        assert got.name == "R"
+        assert got.identifier == "tc"
+        assert got.resource_name == dev.resource_name
+
+    def test_dispatch_none_on_failure(self, client: sy.Synnax) -> None:
+        """Should apply none of the actions when one fails."""
+        rack = client.racks.create(name="ni_device_rack")
+        dev = _create_device(client, rack)
+        with pytest.raises(sy.ValidationError):
+            client.ni.devices.dispatch(
+                dev.key,
+                [
+                    ni.device.set(ni.device.SetPayload(path=["name"], value="R")),
+                    ni.device.set(
+                        ni.device.SetPayload(path=["identifier"], value="1dev")
+                    ),
+                ],
+            )
+        assert client.ni.devices.retrieve(dev.key).name == "NI 9205"
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise a NotFoundError for a key no device has."""
+        with pytest.raises(sy.NotFoundError):
+            client.ni.devices.dispatch(
+                uuid4(), ni.device.set(ni.device.SetPayload(path=["name"], value="R"))
+            )
+
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a device."""
         rack = client.racks.create(name="ni_device_rack")
