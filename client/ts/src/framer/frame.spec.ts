@@ -97,6 +97,14 @@ describe("framer.Frame", () => {
           expect(f.series.length).toEqual(1);
         });
 
+        it("should keep the clock of each series", () => {
+          const f = new framer.Frame({
+            keys: [12],
+            series: [{ dataType: "float32", data: new ArrayBuffer(4), clock: 7 }],
+          });
+          expect(f.series[0].clock).toEqual(7);
+        });
+
         it("should correctly parse a series with null data", () => {
           const f = new framer.Frame({
             keys: [12],
