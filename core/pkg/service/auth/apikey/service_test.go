@@ -254,6 +254,13 @@ var _ = Describe("Service", func() {
 			MustSucceed(svc.Authenticate(ctx, proof(never)))
 		})
 	})
+	Describe("Now", func() {
+		It("Should read the time from the clock", func() {
+			Expect(svc.Now()).To(Equal(telem.NewTimeStamp(clock.Now())))
+			clock.Advance(time.Hour)
+			Expect(svc.Now()).To(Equal(telem.NewTimeStamp(clock.Now())))
+		})
+	})
 	Describe("ValidateLifetime", func() {
 		It("Should accept any expiry when there is no maximum lifetime", func() {
 			Expect(svc.MaxLifetime()).To(Equal(telem.TimeSpan(0)))
