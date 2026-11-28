@@ -89,10 +89,11 @@ export interface KeepAlive {
    * How long after the server sent its last keep-alive an open stream fails with
    * Unreachable. The stream fails up to 500 ms after the timeout, so that messages held
    * by a frozen page can arrive first. It applies only when the server sends
-   * keep-alives, and must be longer than the interval. A keep-alive waits behind the
-   * messages sent before it, so the timeout must also cover the largest message on the
-   * slowest link. Data messages do not reset the deadline. Defaults to three intervals.
-   * A timeout of zero, infinity, or more than 2^31 - 1 milliseconds sets no limit.
+   * keep-alives, and must be longer than the interval. The server sends a large message
+   * in parts, so a keep-alive waits behind at most one part and the data that the link
+   * buffers. The timeout must also cover these on the slowest link. Data messages do
+   * not reset the deadline. Defaults to three intervals. A timeout of zero, infinity,
+   * or more than 2^31 - 1 milliseconds sets no limit.
    */
   timeout: CrudeTimeSpan;
 }

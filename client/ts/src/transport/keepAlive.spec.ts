@@ -111,4 +111,25 @@ describe("stream keep-alive", () => {
     },
     SPEC_TIMEOUT,
   );
+
+  it("should receive a frame that takes longer than the timeout on a slow link", async () => {
+    const { proxy, client: proxied } = await createProxiedTestClient({
+      streamKeepAlive: KEEP_ALIVE,
+      onRetry: () => {},
+    });
+    const ch = await newVirtualChannel(client);
+    const streamer = await proxied.openStreamer(ch.key);
+    // 64 MiB at 16 MiB/s takes 4 s, more than the timeout. The proxy reads slowly, so
+    // the socket and Docker buffers in front of it fill with several MiB. A keep-alive
+    // also waits behind these, so a slower link fails on them, not on the parts.
+    proxy.limitBandwidth(16 * 1024 * 1024);
+    const data = new Float64Array(8 * 1024 * 1024).fill(1);
+    await using writer = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: ch.key,
+    });
+    await writer.write(ch.key, data);
+    expect((await streamer.read()).get(ch.key).length).toEqual(data.length);
+    streamer.close();
+  }, 30_000);
 });

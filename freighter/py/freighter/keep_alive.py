@@ -34,9 +34,10 @@ class KeepAlive:
         stream fails to open.
     :param timeout: Seconds after the server sent its last keep-alive at which a read
         fails with Unreachable. None is three intervals, and zero or infinity sets no
-        limit. It applies only when the server sends keep-alives. A keep-alive waits
-        behind the messages sent before it, so the timeout must also cover the largest
-        message on the slowest link. Data messages do not reset the deadline.
+        limit. It applies only when the server sends keep-alives. The server sends a
+        large message in parts, so a keep-alive waits behind at most one part and the
+        data that the link buffers. The timeout must also cover these on the slowest
+        link. Data messages do not reset the deadline.
     :raises ValueError: If the interval is negative or under one nanosecond, the
         timeout is negative, or the timeout is not longer than a nonzero interval.
     """

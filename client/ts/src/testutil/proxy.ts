@@ -8,10 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { Socket } from "node:net";
+import type { Transform } from "node:stream";
 
 import { type breaker, TimeSpan } from "@synnaxlabs/x";
 
 import { testCoreAddress } from "@/testutil/address";
+
+const MAX_LAG = TimeSpan.milliseconds(100);
 
 /**
  * Retry policy for a client pointed at a severable proxy. A spec drives its own
@@ -50,6 +53,13 @@ export interface SeverableProxy {
    * on a request. Returns a function that forwards new upgrades again.
    */
   stallNewConnections: () => () => void;
+  /**
+   * Limits every connection to the given rate from the cluster to the client, as a
+   * slow link. The proxy reads from the cluster only as fast as it forwards, so the
+   * cluster's writes wait as they would on the slow link. Returns a function that
+   * removes the limit.
+   */
+  limitBandwidth: (bytesPerSecond: number) => () => void;
   /** Accepts connections again on the same port. */
   restore: () => Promise<void>;
   /** Shuts the proxy down for good. */
@@ -59,6 +69,8 @@ export interface SeverableProxy {
 interface ProxiedPair {
   downstream: Socket;
   upstream: Socket;
+  /** Forwards from upstream to downstream at the bandwidth limit. */
+  limiter: Transform;
   /** Whether a WebSocket upgrade was observed on this connection. */
   ws: boolean;
 }
@@ -73,6 +85,7 @@ export const createSeverableProxy = async (
 ): Promise<SeverableProxy> => {
   // Imported here so that the test utilities load in a browser.
   const { connect, createServer } = await import("node:net");
+  const { Transform } = await import("node:stream");
   const { host, port } = { ...testCoreAddress(), ...target };
   const pairs = new Set<ProxiedPair>();
   // Client-side sockets of blackholed connections: held open, silent, until the proxy
@@ -80,13 +93,31 @@ export const createSeverableProxy = async (
   const zombies = new Set<Socket>();
   let severed = false;
   let stalled = false;
+  let bytesPerSecond: number | null = null;
+  const newLimiter = (): Transform => {
+    // When the bytes forwarded so far are due at the limit, in milliseconds. A timer
+    // that fires late on a loaded machine shortens the next waits, so the rate holds.
+    // An idle link saves up at most MAX_LAG of sending.
+    let due = 0;
+    return new Transform({
+      transform: (chunk: Buffer, _, callback) => {
+        if (bytesPerSecond == null) return callback(null, chunk);
+        const now = performance.now();
+        due = Math.max(due, now - MAX_LAG.milliseconds);
+        due += (chunk.length / bytesPerSecond) * 1000;
+        setTimeout(() => callback(null, chunk), Math.max(due - now, 0));
+      },
+    });
+  };
   const isUpgrade = (chunk: Buffer): boolean =>
     /upgrade:\s*websocket/i.test(chunk.toString("latin1"));
   // Cuts the pair off from the cluster and holds the client side open and silent.
   const blackhole = (pair: ProxiedPair): void => {
-    const { downstream, upstream } = pair;
+    const { downstream, upstream, limiter } = pair;
     downstream.unpipe(upstream);
-    upstream.unpipe(downstream);
+    upstream.unpipe(limiter);
+    limiter.unpipe(downstream);
+    limiter.destroy();
     for (const socket of [downstream, upstream]) {
       socket.removeAllListeners("close");
       socket.removeAllListeners("error");
@@ -109,7 +140,8 @@ export const createSeverableProxy = async (
       return;
     }
     const upstream = connect(port, host);
-    const pair: ProxiedPair = { downstream, upstream, ws: false };
+    const limiter = newLimiter();
+    const pair: ProxiedPair = { downstream, upstream, limiter, ws: false };
     pairs.add(pair);
     // The upgrade can arrive on any request of a pooled keep-alive connection, not just
     // the first, so every chunk is sniffed until one is seen. Registered before the
@@ -123,13 +155,14 @@ export const createSeverableProxy = async (
       pairs.delete(pair);
       downstream.destroy();
       upstream.destroy();
+      limiter.destroy();
     };
     downstream.on("error", destroy);
     upstream.on("error", destroy);
     downstream.on("close", destroy);
     upstream.on("close", destroy);
     downstream.pipe(upstream);
-    upstream.pipe(downstream);
+    upstream.pipe(limiter).pipe(downstream);
   });
   const listen = async (listenPort: number): Promise<void> =>
     await new Promise((resolve, reject) => {
@@ -173,6 +206,12 @@ export const createSeverableProxy = async (
       stalled = true;
       return () => {
         stalled = false;
+      };
+    },
+    limitBandwidth: (limit) => {
+      bytesPerSecond = limit;
+      return () => {
+        bytesPerSecond = null;
       };
     },
     restore: async () => {
