@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -127,5 +128,28 @@ var _ = Describe("Snapshot of parts", func() {
 		Expect(snap.Channels[1].Parts).To(Equal(&state.Parts{
 			Oldest: 7, Newest: 7, Generation: 5,
 		}))
+	})
+})
+
+var _ = Describe("Clock index after a forget", func() {
+	It("Should leave on a clock only the segments that the state still holds", func() {
+		s := MustSucceed(state.Open(config(&appended{}), sample()))
+		Expect(s.Replay(10, []log.Record{
+			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
+		})).To(Succeed())
+		run(s)
+		MustSucceed(s.Snapshot())
+		var tags []state.Tag
+		for _, key := range []uint32{5, 6} {
+			tags = append(tags, state.Tag{Part: 7, Segment: s.Channel(key).Segments[0]})
+		}
+		// Two tags of the three segments: the forget builds the segment map again, and
+		// in a build with the invariants tag checks the clock index against it.
+		Expect(s.Parted(5, tags, []state.Range{
+			{Key: 5, Oldest: 7, Newest: 7},
+			{Key: 6, Oldest: 7, Newest: 7},
+		}, func(uint64) {})).To(Succeed())
+		MustSucceed(s.Snapshot())
+		Expect(MustSucceed(s.Timed(5))).To(Equal(set.New[uint32](5)))
 	})
 })
