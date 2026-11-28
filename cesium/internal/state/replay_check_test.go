@@ -108,6 +108,7 @@ var _ = Describe("Check: the live and the replayed state", func() {
 			var (
 				mu      sync.Mutex
 				entries []durableEntry
+				pending []log.Ack
 				failed  error
 				l       *log.Log
 				goExe   = func(f func()) { go f() }
@@ -117,8 +118,14 @@ var _ = Describe("Check: the live and the replayed state", func() {
 				defer mu.Unlock()
 				failed = errors.Join(failed, err)
 			}
-			cfg := config(&appended{})
-			cfg.Append = func(e *log.Entry) { l.Append(e) }
+			a := &appended{}
+			cfg := config(a)
+			cfg.Append = func(e *log.Entry) {
+				ack := l.Append(e)
+				mu.Lock()
+				defer mu.Unlock()
+				pending = append(pending, ack)
+			}
 			st := MustSucceed(state.Open(cfg, head(1, 1)))
 			l = MustSucceed(log.Start(log.Config{
 				FS:       disk,
@@ -160,9 +167,30 @@ var _ = Describe("Check: the live and the replayed state", func() {
 				points []livePoint
 				dead   []state.Dead
 			)
+			// settle returns once the state ran each queued request, and each entry
+			// that it appended itself, such as the Seal of a segment that a Tombstone
+			// left empty, is durable. The visible view then runs no further than the
+			// durable.
+			settle := func() {
+				GinkgoHelper()
+				for {
+					Expect(st.Settle()).To(Succeed())
+					mu.Lock()
+					acks := pending
+					pending = nil
+					mu.Unlock()
+					if len(acks) == 0 {
+						return
+					}
+					for _, ack := range acks {
+						MustSucceed(ack.Wait())
+					}
+				}
+			}
 			point := func(event string) {
 				GinkgoHelper()
-				dead = append(dead, MustSucceed(st.TakeDead())...)
+				settle()
+				dead = append(dead, a.takeDead(st)...)
 				points = append(points, livePoint{
 					event:   event,
 					durable: MustSucceed(st.Snapshot()),
@@ -252,7 +280,8 @@ var _ = Describe("Check: the live and the replayed state", func() {
 			mu.Lock()
 			Expect(failed).ToNot(HaveOccurred())
 			for _, p := range points {
-				r := MustSucceed(state.Open(config(&appended{}), head(1, 1)))
+				ra := &appended{}
+				r := MustSucceed(state.Open(config(ra), head(1, 1)))
 				for _, e := range entries {
 					if e.seq <= p.durable.Sequence {
 						Expect(r.Replay(e.seq, e.records())).To(Succeed())
@@ -263,7 +292,7 @@ var _ = Describe("Check: the live and the replayed state", func() {
 				go func() { ran <- r.Run(runCtx) }()
 				durable := MustSucceed(r.Snapshot())
 				visible := r.Channel(5)
-				replayedDead := MustSucceed(r.TakeDead())
+				replayedDead := ra.takeDead(r)
 				Expect(r.Close()).To(Succeed())
 				stop()
 				Expect(<-ran).To(Succeed())
@@ -279,8 +308,20 @@ var _ = Describe("Check: the live and the replayed state", func() {
 				Expect(canonOf(durable).Kills).
 					To(Equal(canonOf(p.durable).Kills), at("kills"))
 				Expect(canonOf(durable)).To(Equal(canonOf(p.durable)), at("durable"))
-				Expect(canonOf(visible)).To(Equal(canonOf(p.visible)), at("visible"))
-				Expect(replayedDead).To(ConsistOf(p.dead), at("dead"))
+				// Cuts counts the cuts since the state opened, so a replay starts it
+				// again.
+				replayed, live := canonOf(visible), canonOf(p.visible)
+				if replayed != nil && live != nil {
+					replayed.Cuts, live.Cuts = 0, 0
+				}
+				Expect(replayed).To(Equal(live), at("visible"))
+				// Count is a publish count of each state, so the rest of each Dead
+				// agrees.
+				wantDead := make([]any, len(p.dead))
+				for i, d := range p.dead {
+					wantDead[i] = deadSegment(d.Segment, d.Key, d.Sequence)
+				}
+				Expect(replayedDead).To(ConsistOf(wantDead...), at("dead"))
 			}
 			mu.Unlock()
 		}

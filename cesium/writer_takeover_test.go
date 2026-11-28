@@ -214,7 +214,8 @@ var _ = Describe("Writer take over on the pointer log", func() {
 })
 
 // segmentOpens counts the open segment files of a segmentOpenFS, and the opens of
-// existing segment files, the open numbered failAt of which fails with err.
+// existing segment files, each of which from the one numbered failAt on fails with err,
+// so a read that reads again fails too.
 type segmentOpens struct {
 	open, resumes, failAt atomic.Int64
 	err                   error
@@ -237,7 +238,8 @@ func (f segmentOpenFS) Open(name string, flag int) (xfs.File, error) {
 	if !strings.HasSuffix(name, ".seg") {
 		return f.FS.Open(name, flag)
 	}
-	if flag&os.O_CREATE == 0 && f.opens.resumes.Add(1) == f.opens.failAt.Load() {
+	if failAt := f.opens.failAt.Load(); flag&os.O_CREATE == 0 &&
+		f.opens.resumes.Add(1) >= failAt && failAt > 0 {
 		return nil, f.opens.err
 	}
 	file, err := f.FS.Open(name, flag)

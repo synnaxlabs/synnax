@@ -48,7 +48,7 @@ var _ = Describe("Part tags", func() {
 		Expect(s.Parted(1, []state.Tag{
 			{Part: 7, Segment: of(5, 0)},
 			{Part: 7, Segment: of(5, 1)},
-		}, nil, func() {})).To(Succeed())
+		}, nil, func(uint64) {})).To(Succeed())
 		segs := MustSucceed(s.Snapshot()).Channels[0].Segments
 		Expect(segs).To(HaveLen(1))
 		Expect(segs[0].ID).To(Equal(openID))
@@ -60,7 +60,7 @@ var _ = Describe("Part tags", func() {
 		open := of(5, 1)
 		Expect(open.Sealed).To(BeFalse())
 		Expect(
-			s.Parted(1, []state.Tag{{Part: 7, Segment: open}}, nil, func() {}),
+			s.Parted(1, []state.Tag{{Part: 7, Segment: open}}, nil, func(uint64) {}),
 		).To(Succeed())
 		Expect(of(5, 1).Part).To(BeZero())
 	})
@@ -71,7 +71,7 @@ var _ = Describe("Part tags", func() {
 		Expect(s.Parted(1, []state.Tag{
 			{Part: 7, Segment: gone},
 			{Part: 8, Segment: segment()},
-		}, nil, func() {})).To(Succeed())
+		}, nil, func(uint64) {})).To(Succeed())
 		Expect(of(5, 0).Part).To(BeZero())
 		MustSucceed(s.Snapshot())
 		Expect(s.Channel(6).Segments).To(BeEmpty())
@@ -80,7 +80,12 @@ var _ = Describe("Part tags", func() {
 	It("Should leave the part record of a segment that the state took out live when a "+
 		"tombstone does not reach it", func() {
 		Expect(
-			s.Parted(1, []state.Tag{{Part: 7, Segment: of(5, 0)}}, nil, func() {}),
+			s.Parted(
+				1,
+				[]state.Tag{{Part: 7, Segment: of(5, 0)}},
+				nil,
+				func(uint64) {},
+			),
 		).To(Succeed())
 		Expect(s.Durable(11, []log.Record{
 			&log.Tombstone{Key: 5, Start: 35, End: 60},
@@ -93,7 +98,12 @@ var _ = Describe("Part tags", func() {
 
 	It("Should take out a sealed segment whose record its part holds", func() {
 		Expect(
-			s.Parted(1, []state.Tag{{Part: 7, Segment: segment()}}, nil, func() {}),
+			s.Parted(
+				1,
+				[]state.Tag{{Part: 7, Segment: segment()}},
+				nil,
+				func(uint64) {},
+			),
 		).To(Succeed())
 		MustSucceed(s.Snapshot())
 		Expect(s.Channel(6).Segments).To(BeEmpty())
@@ -103,7 +113,7 @@ var _ = Describe("Part tags", func() {
 		other := segment()
 		other.TailCRC++
 		Expect(
-			s.Parted(1, []state.Tag{{Part: 7, Segment: other}}, nil, func() {}),
+			s.Parted(1, []state.Tag{{Part: 7, Segment: other}}, nil, func(uint64) {}),
 		).To(Succeed())
 		Expect(segment().Part).To(BeZero())
 	})

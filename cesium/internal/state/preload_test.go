@@ -38,7 +38,7 @@ var _ = Describe("Preloads", func() {
 			5,
 			[]state.Tag{{Part: 7, Segment: record}},
 			[]state.Range{{Key: 6, Oldest: 7, Newest: 7}},
-			func() {},
+			func(uint64) {},
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())
 	})
@@ -185,7 +185,7 @@ var _ = Describe("Put-back across a switch", func() {
 	parted := func() {
 		GinkgoHelper()
 		Expect(s.Parted(6, nil, []state.Range{{Key: 6, Oldest: 7, Newest: 7}},
-			func() {})).To(Succeed())
+			func(uint64) {})).To(Succeed())
 		MustSucceed(s.Snapshot())
 	}
 	preload := state.Preload{Key: 6, Generation: 5, Segments: []state.Segment{record}}
@@ -344,6 +344,7 @@ var _ = Describe("Drop of parted records", func() {
 		Pointers: []state.Pointer{pointer(1, 0, 10, 30, 0, 12, 3)},
 	}
 	preload := state.Preload{Key: 6, Generation: 5, Segments: []state.Segment{record}}
+	var a *appended
 	open := func() *state.State {
 		GinkgoHelper()
 		head := sample()
@@ -351,33 +352,34 @@ var _ = Describe("Drop of parted records", func() {
 			Key:   6,
 			Parts: &state.Parts{Oldest: 7, Newest: 7},
 		}
-		cfg := config(&appended{})
+		a = &appended{}
+		cfg := config(a)
 		cfg.Generation = 5
 		return MustSucceed(state.Open(cfg, head))
 	}
 	// dead is the parted record of key 6 that a Drop at entry 10 takes out.
 	dead := state.Dead{Segment: 3, Key: 6, Sequence: 10}
 
-	It("Should give the parted records of a key to TakeDead at its durable Drop",
+	It("Should give the parted records of a key to OnDead at its durable Drop",
 		func() {
 			s := open()
 			run(s)
 			Expect(s.BeginDrop(6, preload)).To(Succeed())
 			Expect(s.Durable(10, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
 			MustSucceed(s.Snapshot())
-			Expect(s.TakeDead()).To(Equal([]state.Dead{dead}))
+			Expect(uncounted(a.takeDead(s))).To(Equal([]state.Dead{dead}))
 		})
 
-	It("Should give the parted records of a key to TakeDead at a replayed Drop",
+	It("Should give the parted records of a key to OnDead at a replayed Drop",
 		func() {
 			s := open()
 			Expect(s.Replay(10, []log.Record{&log.Drop{Key: 6}}, preload)).
 				To(Succeed())
 			run(s)
-			Expect(s.TakeDead()).To(Equal([]state.Dead{dead}))
+			Expect(uncounted(a.takeDead(s))).To(Equal([]state.Dead{dead}))
 		})
 
-	It("Should give a parted record that the state put back to TakeDead once", func() {
+	It("Should give a parted record that the state put back to OnDead once", func() {
 		s := open()
 		run(s)
 		d := MustSucceed(s.BeginDelete(6, 15, 25, preload))
@@ -386,12 +388,13 @@ var _ = Describe("Drop of parted records", func() {
 		Expect(s.BeginDrop(6, preload)).To(Succeed())
 		Expect(s.Durable(10, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
 		MustSucceed(s.Snapshot())
-		Expect(s.TakeDead()).To(Equal([]state.Dead{dead}))
+		Expect(uncounted(a.takeDead(s))).To(Equal([]state.Dead{dead}))
 	})
 
-	It("Should give to TakeDead a segment of the key that a part took after "+
+	It("Should give to OnDead a segment of the key that a part took after "+
 		"BeginDrop", func() {
-		s := MustSucceed(state.Open(config(&appended{}), sample()))
+		a := &appended{}
+		s := MustSucceed(state.Open(config(a), sample()))
 		Expect(s.Replay(10, []log.Record{
 			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
 		})).To(Succeed())
@@ -404,11 +407,19 @@ var _ = Describe("Drop of parted records", func() {
 			5,
 			[]state.Tag{{Part: 7, Segment: tagged}},
 			[]state.Range{{Key: 6, Oldest: 7, Newest: 7}},
-			func() {},
+			func(uint64) {},
 		)).To(Succeed())
 		Expect(s.Durable(11, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
 		MustSucceed(s.Snapshot())
-		Expect(s.TakeDead()).
+		Expect(uncounted(a.takeDead(s))).
 			To(Equal([]state.Dead{{Segment: 3, Key: 6, Sequence: 11}}))
 	})
 })
+
+// uncounted returns dead with no publish counts, which each state counts on its own.
+func uncounted(dead []state.Dead) []state.Dead {
+	for i := range dead {
+		dead[i].Count = 0
+	}
+	return dead
+}

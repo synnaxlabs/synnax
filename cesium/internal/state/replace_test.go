@@ -147,9 +147,13 @@ var _ = Describe("Rewrites", func() {
 	})
 
 	Describe("Replace", func() {
-		var s *state.State
+		var (
+			s *state.State
+			a *appended
+		)
 		BeforeEach(func() {
-			s = MustSucceed(state.Open(config(&appended{}), sample()))
+			a = &appended{}
+			s = MustSucceed(state.Open(config(a), sample()))
 			Expect(s.Replay(10, []log.Record{seal, cut})).To(Succeed())
 		})
 		created := &log.Create{Segment: 9, Key: 6, Clock: 5, Version: 1, DataType: 4}
@@ -183,7 +187,7 @@ var _ = Describe("Rewrites", func() {
 					pointer(1, 2, 30, 30, 4, 4, 1),
 				},
 			}}))
-			Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: 3, Key: 6}}))
+			Expect(uncounted(a.takeDead(s))).To(Equal([]state.Dead{{Segment: 3, Key: 6}}))
 			Expect(candidates(s)).To(BeEmpty())
 		}
 

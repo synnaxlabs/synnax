@@ -68,7 +68,7 @@ func (db *DB) deleteLog(
 			db.historyChanges.Notify(ctx, HistoryChange{Key: ch.Key, TimeRange: tr})
 		}
 	}
-	return db.engine.reap()
+	return nil
 }
 
 // deleteRange logs a durable Tombstone of tr for key, whose samples are of type dt and
@@ -79,7 +79,7 @@ func (e *engine) deleteRange(
 	dt telem.DataType,
 	clock ChannelKey,
 	tr telem.TimeRange,
-) (bool, error) {
+) (changed bool, err error) {
 	if tr.Start == tr.End {
 		return false, nil
 	}
@@ -88,7 +88,6 @@ func (e *engine) deleteRange(
 	var (
 		d   *state.Delete
 		pre state.Preload
-		err error
 	)
 	for {
 		if pre, err = e.preload(key, tr.Start, tr.End-1, timed); err != nil {
@@ -102,31 +101,38 @@ func (e *engine) deleteRange(
 	if err != nil {
 		return false, err
 	}
+	defer func() { err = errors.Join(err, d.Release()) }()
 	if d.Empty {
-		return false, d.Release()
+		return false, nil
 	}
 	t := &log.Tombstone{Key: key, Start: int64(tr.Start), End: int64(tr.End)}
 	if d.Left != nil {
-		t.Left, err = e.cutAt(key, dt, clock, d.Left, tr.Start, true)
+		t.Left, err = e.cutPointer(key, dt, clock, d.Left, tr.Start, true)
+		if err != nil {
+			return false, err
+		}
 	}
-	if err == nil && d.Right != nil {
-		t.Right, err = e.cutAt(key, dt, clock, d.Right, tr.End, false)
+	if d.Right != nil {
+		t.Right, err = e.cutPointer(key, dt, clock, d.Right, tr.End, false)
+		if err != nil {
+			return false, err
+		}
 	}
-	if err == nil {
-		err = d.Check(t)
+	if err = d.Check(t); err != nil {
+		return false, err
 	}
-	if err == nil {
-		var entry log.Entry
-		entry.Add(t)
-		_, err = e.log.Append(&entry).Wait()
+	var entry log.Entry
+	entry.Add(t)
+	if _, err = e.log.Append(&entry).Wait(); err != nil {
+		return false, err
 	}
-	return err == nil, errors.Join(err, d.Release())
+	return true, nil
 }
 
-// cutAt returns the cut of the pointer of edge at the first sample whose stamp is at
-// or after at: a left cut, which keeps the samples before it, or a right cut, which
+// cutPointer returns the cut of the pointer of edge at the first sample whose stamp is
+// at or after at: a left cut, which keeps the samples before it, or a right cut, which
 // keeps it and the samples after it. It reads the stamps of the pointer from clock.
-func (e *engine) cutAt(
+func (e *engine) cutPointer(
 	key ChannelKey,
 	dt telem.DataType,
 	clock ChannelKey,
@@ -177,13 +183,14 @@ type stampSpan struct {
 
 // stampReader reads the stamps of samples of a clock for a search by time. It reads one
 // block of the clock at a time and keeps the last one, so a search reads a few blocks,
-// not every stamp. It keeps what the load of the clock pinned until close.
+// not every stamp. Cover keeps what the load of the clock names until close.
 type stampReader struct {
 	e       *engine
 	clock   ChannelKey
 	samples int
 	spans   []stampSpan
-	held    held
+	// count is the registered count of the load of the clock, which close unregisters.
+	count uint64
 	// h is the handle of segment hSeg. buf holds stream bytes of span from stream
 	// offset from, or nothing when span is -1.
 	h    *segment.Handle
@@ -198,33 +205,16 @@ type stampReader struct {
 // from the records of its parts that reach the time range of p, both read from one
 // Channel. The caller closes it.
 func (e *engine) openStamps(clock ChannelKey, p state.Pointer) (*stampReader, error) {
-	ch, h, err := e.load(clock, held{})
-	r := &stampReader{e: e, clock: clock, samples: int(p.Samples), span: -1, held: h}
+	r := &stampReader{
+		e:       e,
+		clock:   clock,
+		samples: int(p.Samples),
+		span:    -1,
+		count:   e.register(),
+	}
+	segs, err := e.stampSegments(clock, p)
 	if err != nil {
 		return nil, errors.Join(err, r.close())
-	}
-	if ch == nil {
-		return nil, errors.Join(
-			errors.Newf("clock %d holds no stamps", clock),
-			r.close(),
-		)
-	}
-	pre := state.Preload{Key: clock}
-	for _, part := range h.parts {
-		if part.First > p.Last || p.First > part.Last {
-			continue
-		}
-		rec, err := e.cache.Records(part, clock)
-		if err != nil {
-			return nil, errors.Join(err, r.close())
-		}
-		addLive(&pre, ch.Parts, part, rec, p.First, p.Last)
-	}
-	segs := pre.Segments
-	for _, seg := range ch.Segments {
-		if seg.Part == 0 {
-			segs = append(segs, seg)
-		}
 	}
 	from, found := p.Alignment.SampleIndex(), uint32(0)
 	for _, seg := range segs {
@@ -260,10 +250,45 @@ func (e *engine) openStamps(clock ChannelKey, p state.Pointer) (*stampReader, er
 	return r, nil
 }
 
+// stampSegments returns the segments of clock that may hold the stamps of pointer p:
+// the live records of its parts that reach the time range of p, and its segments that
+// no part holds, from one Channel. The caller registered a count before the call.
+func (e *engine) stampSegments(
+	clock ChannelKey,
+	p state.Pointer,
+) ([]state.Segment, error) {
+	ch := e.state.Channel(clock)
+	if ch == nil {
+		return nil, errors.Newf("clock %d holds no stamps", clock)
+	}
+	parts, err := e.partsOf(clock, ch.Parts)
+	if err != nil {
+		return nil, err
+	}
+	pre := state.Preload{Key: clock}
+	for _, part := range parts {
+		if part.First > p.Last || p.First > part.Last {
+			continue
+		}
+		rec, err := e.cache.Records(part, clock)
+		if err != nil {
+			return nil, err
+		}
+		addLive(&pre, ch.Parts, part, rec, p.First, p.Last)
+	}
+	segs := pre.Segments
+	for _, seg := range ch.Segments {
+		if seg.Part == 0 {
+			segs = append(segs, seg)
+		}
+	}
+	return segs, nil
+}
+
 // search returns k, the index of the first stamp at or after at, by a binary search
-// that reads one block at each step that leaves the block it holds. It also returns
-// the stamp at k-1 when left is true, and the stamp at k otherwise, or zero when that
-// index holds no stamp.
+// that reads one block at each step that leaves the block it holds. It also returns the
+// stamp at k-1 when left is true, and the stamp at k otherwise, or zero when that index
+// holds no stamp.
 func (r *stampReader) search(
 	at telem.TimeStamp,
 	left bool,
@@ -312,8 +337,8 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 	return telem.TimeStamp(binary.LittleEndian.Uint64(r.buf[off-r.from:])), nil
 }
 
-// load reads the bytes of span s in the block of stream offset off, and the rest of
-// the stamp at off when it crosses the end of that block.
+// load reads the bytes of span s in the block of stream offset off, and the rest of the
+// stamp at off when it crosses the end of that block.
 func (r *stampReader) load(s int, off int64) error {
 	sp := r.spans[s]
 	if r.h == nil || r.hSeg != sp.seg.ID {
@@ -328,18 +353,21 @@ func (r *stampReader) load(s int, off int64) error {
 	to := min(max(start+segment.BlockSize, off+8), sp.off+int64(sp.hi-sp.lo)*8)
 	r.buf = slices.Grow(r.buf[:0], int(to-from))[:to-from]
 	r.span = -1
-	if err := r.e.segmentConfig(sp.seg).ReadStored(r.h, r.buf, from); err != nil {
+	rd := r.e.reader()
+	err := rd.Read(r.h, r.e.committed(r.clock, sp.seg), r.buf, from)
+	r.e.readers.Put(rd)
+	if err != nil {
 		return err
 	}
 	r.span, r.from = s, from
 	return nil
 }
 
-// close closes the handle of the segment that r reads and unpins what the load of
-// the clock pinned. It is called once.
+// close closes the handle of the segment that r reads and unregisters the count of the
+// load of the clock. It is called once.
 func (r *stampReader) close() error {
 	err := r.closeHandle()
-	r.e.unpin(r.held)
+	r.e.unregister(r.count)
 	return err
 }
 
@@ -363,13 +391,9 @@ func (e *engine) variableOffset(
 ) (uint32, error) {
 	p := edge.Pointer
 	h := e.budget.Open(e.fs, segmentName(key, edge.Segment.ID))
-	at, err := e.segmentConfig(edge.Segment).SeekFrom(
-		h,
-		make([]byte, segment.BlockSize),
-		int64(p.Offset),
-		uint32(k),
-		int64(edge.Segment.Length),
-	)
+	com := e.committed(key, edge.Segment)
+	buf := make([]byte, segment.BlockSize)
+	at, err := com.SeekFrom(h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err
 	}

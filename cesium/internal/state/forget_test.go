@@ -48,7 +48,7 @@ var _ = Describe("Delete after a switch", func() {
 			Expect(s.Parted(5, tags, []state.Range{
 				{Key: 5, Oldest: 7, Newest: 7},
 				{Key: 6, Oldest: 7, Newest: 7},
-			}, func() {})).To(Succeed())
+			}, func(uint64) {})).To(Succeed())
 			MustSucceed(s.Snapshot())
 			Expect(s.Channel(6).Segments).To(BeEmpty())
 			d := MustSucceed(s.BeginDelete(6, 15, 25, state.Preload{
@@ -95,7 +95,7 @@ var _ = Describe("Put-back after a kept switch", func() {
 		parted := func() {
 			GinkgoHelper()
 			Expect(s.Parted(6, nil, []state.Range{{Key: 6, Oldest: 7, Newest: 7}},
-				func() {})).To(Succeed())
+				func(uint64) {})).To(Succeed())
 			MustSucceed(s.Snapshot())
 		}
 		d := MustSucceed(s.BeginDelete(6, 15, 25, state.Preload{
