@@ -628,6 +628,8 @@ const TopicValues = ({
     else if (res != null && chosen == null && choices.get(shapeKey) !== null)
       note = tieNote(found, shape, position, res.icd);
     const title = titleOf(shape, label);
+    const choose = (next: string) =>
+      onChoiceChange(shapeKey, next === NEW_MESSAGE ? null : next);
     const options = res == null ? [] : found.options[position];
     return {
       title,
@@ -639,9 +641,10 @@ const TopicValues = ({
             searchHidden
             allowNone={false}
             value={fit?.message.key ?? NEW_MESSAGE}
-            onChange={(next: string) =>
-              onChoiceChange(shapeKey, next === NEW_MESSAGE ? null : next)
-            }
+            onChange={choose}
+            // The select can show a message other than the choice, so picking the
+            // shown one still makes it the choice.
+            onReselect={choose}
             variant="floating"
             triggerProps={{ variant: "shadow", "aria-label": `Message of ${title}` }}
           >
