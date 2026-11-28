@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/device/tree.css";
+
 import { labjack, status } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -16,8 +18,10 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Device } from "@synnaxlabs/pluto";
 
+import { HARDWARE } from "@/feature/labjack/device/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/labjack/device/queries";
 import { ContextMenu } from "@/platform/context-menu";
+import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = Tree.createUseDelete({
@@ -57,16 +61,17 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
+const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
   const { data: device } = useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   return (
-    <PTree.Item {...rest}>
-      <Flex.Box x grow align="center">
-        <Icon.Logo.LabJack />
+    <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
+      <Flex.Box x grow align="center" className={CSS.B("name-location")}>
+        <span className={CSS.B("device-icon")}>{HARDWARE.icon}</span>
         <Text.MaybeEditable
           id={List.itemNameID(itemKey)}
+          className={CSS.B("name")}
           allowDoubleClick={false}
           value={resource.name}
           onChange
@@ -75,6 +80,13 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
           highlight={highlight}
         />
         <Tree.MatchGroup id={resource.id} />
+        {device != null && (
+          <Device.Location
+            value={device.connection}
+            format={HARDWARE.location}
+            className={CSS.B("device-location")}
+          />
+        )}
       </Flex.Box>
       <Device.StatusIndicator status={device?.status} />
     </PTree.Item>
