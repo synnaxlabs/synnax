@@ -83,7 +83,7 @@ var _ = Describe("Kills", func() {
 		Expect(s.Durable(12, []log.Record{
 			&log.Tombstone{Key: 6, Start: 30, End: 31},
 		})).To(Succeed())
-		Expect(s.Parted(5, nil, nil, func() {})).To(Succeed())
+		Expect(s.Parted(5, nil, nil, func(uint64) {})).To(Succeed())
 		want := []state.Kill{{Key: 6, Segment: 3, Generation: 5}}
 		Expect(kills()).To(Equal(want))
 		Expect(s.Channel(6).Parts).To(BeNil())
@@ -92,7 +92,7 @@ var _ = Describe("Kills", func() {
 	It("Should give each key its part range, and take the range of a key that a later "+
 		"head leaves out", func() {
 		var before *state.Channel
-		swap := func() { before = s.Channel(6) }
+		swap := func(uint64) { before = s.Channel(6) }
 		Expect(s.Parted(5, nil, []state.Range{{Key: 6, Oldest: 2, Newest: 3}}, swap)).
 			To(Succeed())
 		MustSucceed(s.Snapshot())
@@ -103,7 +103,7 @@ var _ = Describe("Kills", func() {
 			Newest:     3,
 			Generation: 5,
 		}))
-		Expect(s.Parted(6, nil, nil, func() {})).To(Succeed())
+		Expect(s.Parted(6, nil, nil, func(uint64) {})).To(Succeed())
 		MustSucceed(s.Snapshot())
 		Expect(s.Channel(6).Parts).To(BeNil())
 	})

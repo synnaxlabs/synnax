@@ -43,7 +43,7 @@ func (e *engine) withPreloads(
 
 // preload returns the live part records of key whose pointers reach [first, last].
 // Only a part whose stamps reach the range needs its records, and only a read of a part
-// that the part cache lacks pins it.
+// that the part cache lacks registers a count, so cover keeps the part until it ends.
 func (e *engine) preload(
 	key ChannelKey,
 	first, last telem.TimeStamp,
@@ -62,20 +62,22 @@ func (e *engine) preload(
 		e.cached(&pre, ch, reach, key, first, last) {
 		return pre, nil
 	}
-	ch, h, err := e.pinReaching(key, first, last, buf[:0])
-	if err != nil || ch == nil {
+	count := e.register()
+	defer e.unregister(count)
+	if ch = e.state.Channel(key); ch == nil {
+		return state.Preload{Key: key}, nil
+	}
+	if parts, err = e.partsOf(ch); err != nil {
 		return state.Preload{Key: key}, err
 	}
 	pre.Generation = partsGeneration(ch)
-	for _, p := range h.parts {
+	for _, p := range reaching(parts, first, last, buf[:0]) {
 		r, err := e.cache.Records(p, key)
 		if err != nil {
-			e.unpin(h)
 			return pre, err
 		}
 		addLive(&pre, ch, p, r, first, last)
 	}
-	e.unpin(h)
 	return pre, nil
 }
 
@@ -140,28 +142,6 @@ func partsGeneration(ch *state.Channel) uint64 {
 		return 0
 	}
 	return ch.Parts.Generation
-}
-
-// pinReaching returns the Channel of key and pins the parts of its range whose stamps
-// reach [first, last], appended to buf, under the lock that the pins of a load take.
-func (e *engine) pinReaching(
-	key ChannelKey,
-	first, last telem.TimeStamp,
-	buf []checkpoint.Part,
-) (*state.Channel, held, error) {
-	e.pins.mu.Lock()
-	defer e.pins.mu.Unlock()
-	ch := e.state.Channel(key)
-	if ch == nil {
-		return nil, held{}, nil
-	}
-	parts, err := e.partsOf(ch)
-	if err != nil {
-		return ch, held{}, err
-	}
-	h := held{parts: reaching(parts, first, last, buf)}
-	e.pins.pin(h)
-	return ch, h, nil
 }
 
 // reaches reports whether a pointer of ptrs shares a stamp with [first, last].

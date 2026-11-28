@@ -58,6 +58,8 @@ type chanState struct {
 	// parts holds the range and kills of c for the Channels that c publishes.
 	parts *Parts
 	count *pubCount
+	// cuts is the Cuts of the next Channel that the owner publishes.
+	cuts uint64
 }
 
 // partsGeneration returns the generation of the head whose parts the range of c names,
@@ -83,14 +85,14 @@ func (c *chanState) repart() {
 }
 
 // pubCount counts the publishes of the owner, for a reader that loads more than one
-// Channel: it is odd while a step of the owner publishes, and grows by two with each
-// step that publishes. Only the owner writes it.
+// Channel: it is odd while a request of the owner publishes, and grows by two with each
+// request that publishes. Only the owner writes it.
 type pubCount struct {
 	n    atomic.Uint64
 	open bool
 }
 
-// begin makes the count odd before the first publish of a step.
+// begin makes the count odd before the first publish of a request.
 func (p *pubCount) begin() {
 	if !p.open {
 		p.open = true
@@ -98,7 +100,7 @@ func (p *pubCount) begin() {
 	}
 }
 
-// end makes the count even again at the end of a step that published.
+// end makes the count even again at the end of a request that published.
 func (p *pubCount) end() {
 	if p.open {
 		p.open = false
@@ -159,10 +161,26 @@ func (c *chanState) checkViews() {
 	}
 }
 
+// cut counts a change that took visible samples out of c, and publishes c.
+func (c *chanState) cut() {
+	c.cuts++
+	c.publish()
+}
+
+// samples returns the samples of ptrs.
+func samples(ptrs []Pointer) uint64 {
+	var n uint64
+	for _, p := range ptrs {
+		n += uint64(p.Samples)
+	}
+	return n
+}
+
 // publish stores a new visible Channel of c for readers.
 func (c *chanState) publish() {
 	ch := &Channel{
 		Key:      c.key,
+		Cuts:     c.cuts,
 		Segments: make([]Segment, 0, len(c.segs)),
 		Parts:    c.parts,
 	}

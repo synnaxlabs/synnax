@@ -37,7 +37,7 @@ var _ = Describe("Preloads", func() {
 			5,
 			[]state.Tag{{Part: 7, Segment: record}},
 			[]state.Range{{Key: 6, Oldest: 7, Newest: 7}},
-			func() {},
+			func(uint64) {},
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())
 	})
