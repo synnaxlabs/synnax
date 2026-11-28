@@ -51,7 +51,8 @@ var _ = Describe("Damage", func() {
 		GinkgoHelper()
 		h := budget.Open(fs, "3.seg")
 		defer func() { Expect(h.Close()).To(Succeed()) }()
-		from, damaged, lost, err := c.Damage(h, length, crc)
+		s := segment.Committed{Config: c, Length: length, TailCRC: crc}
+		from, damaged, lost, err := s.Damage(h)
 		Expect(err).ToNot(HaveOccurred())
 		return from, damaged, lost
 	}
@@ -125,7 +126,8 @@ var _ = Describe("Cut", func() {
 		"Should stop at the first fixed-density sample with a byte at or after the "+
 			"damage, or at sample k",
 		func(k uint32, from int64, wantK uint32) {
-			gotK, off := MustSucceed2(cfg.Cut(h, 80, 100, k, from))
+			s := segment.Committed{Config: cfg, Length: 80 + 8*100}
+			gotK, off := MustSucceed2(s.Cut(h, 80, 100, k, from))
 			Expect(gotK).To(Equal(wantK))
 			Expect(off).To(Equal(80 + 8*int64(wantK)))
 		},
@@ -146,7 +148,8 @@ var _ = Describe("Cut", func() {
 			}
 			MustSucceed(f.WriteAt(garbage, varCfg.FileOffset(from)))
 			Expect(f.Close()).To(Succeed())
-			gotK, off := MustSucceed2(varCfg.Cut(h, 0, 4, k, from))
+			s := segment.Committed{Config: varCfg, Length: int64(len(stream))}
+			gotK, off := MustSucceed2(s.Cut(h, 0, 4, k, from))
 			Expect(gotK).To(Equal(wantK))
 			Expect(off).To(Equal(starts[wantK]))
 		},
