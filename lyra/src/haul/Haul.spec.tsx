@@ -323,6 +323,19 @@ describe("Haul", () => {
       expect(screen.getByTestId("child").textContent).toBe("false");
     });
 
+    it("should count afresh for a drag after one that dropped on a child", () => {
+      renderOver();
+      beginDrag();
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      fireEvent.dragEnter(screen.getByTestId("child"));
+      fireEvent.drop(screen.getByTestId("target"));
+      beginDrag();
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      expect(screen.getByTestId("child").textContent).toBe("true");
+      fireEvent.dragLeave(screen.getByTestId("over"));
+      expect(screen.getByTestId("child").textContent).toBe("false");
+    });
+
     it("should ignore a drag that Haul does not track", () => {
       renderOver();
       fireEvent.dragEnter(screen.getByTestId("over"));
