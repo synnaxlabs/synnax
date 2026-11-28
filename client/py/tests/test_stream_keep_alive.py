@@ -146,18 +146,22 @@ class TestStallBeforeOpenAck:
 @pytest.mark.framer
 class TestStreamerKeepAliveArgument:
     def test_deprecated(self, virtual_channel: sy.Channel, client: sy.Synnax) -> None:
-        """Should warn that a streamer's keep_alive argument is deprecated."""
-        with pytest.warns(DeprecationWarning, match="keep_alive"):
+        """Should warn the caller that a streamer's keep_alive argument is
+        deprecated."""
+        with pytest.warns(DeprecationWarning, match="keep_alive") as record:
             s = client.open_streamer(virtual_channel.key, keep_alive=2)
+        assert record[0].filename == __file__
         s.close()
 
     @pytest.mark.asyncio
     async def test_async_deprecated(
         self, virtual_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        """Should warn that an async streamer's keep_alive argument is deprecated."""
-        with pytest.warns(DeprecationWarning, match="keep_alive"):
+        """Should warn the caller that an async streamer's keep_alive argument is
+        deprecated."""
+        with pytest.warns(DeprecationWarning, match="keep_alive") as record:
             s = await client.open_async_streamer(virtual_channel.key, keep_alive=2)
+        assert record[0].filename == __file__
         await s.close()
 
 

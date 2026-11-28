@@ -38,6 +38,8 @@ from x.exceptions import Registry
 # long because websockets stops reading pongs while a paused reader's queue is full.
 _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
+# The shortest keep-alive interval that the Core accepts.
+_MIN_KEEP_ALIVE = TimeSpan.SECOND
 
 
 class Transport:
@@ -70,21 +72,30 @@ class Transport:
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
         :param keep_alive: The time between the keep-alives that the Core sends on each
-            stream. Zero asks for none. A bare number is seconds.
+            stream. Zero asks for none, and a nonzero time must be at least one second.
+            A bare number is seconds.
         :param keep_alive_timeout: The time after the Core sent its last keep-alive at
             which a stream read raises Unreachable. None is three keep-alive intervals,
-            and zero sets no limit. A bare number is seconds.
+            and zero sets no limit. A keep-alive waits behind the data sent before it,
+            so a slow link that carries large frames needs a longer timeout. A bare
+            number is seconds.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate.
-        :raises ValueError: If ca_cert is set and secure is False, or if
-            keep_alive_timeout is not longer than a nonzero keep_alive.
+        :raises ValueError: If ca_cert is set and secure is False, if keep_alive is
+            under one second but not zero, or if keep_alive_timeout is not longer than a
+            nonzero keep_alive.
         """
         if ca_cert is not None and not secure:
             raise ValueError("ca_cert requires secure=True")
         open_timeout = TimeSpan.from_seconds(open_timeout)
         read_timeout = TimeSpan.from_seconds(read_timeout)
+        interval = TimeSpan.from_seconds(keep_alive)
+        if TimeSpan(0) < interval < _MIN_KEEP_ALIVE:
+            raise ValueError(
+                f"keep_alive {interval} must be zero or at least {_MIN_KEEP_ALIVE}"
+            )
         stream_keep_alive = KeepAlive(
-            interval=TimeSpan.from_seconds(keep_alive).seconds,
+            interval=interval.seconds,
             timeout=TimeSpan.to_seconds(keep_alive_timeout),
         )
         ssl_context: ssl.SSLContext | None = None

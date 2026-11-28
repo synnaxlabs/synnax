@@ -195,6 +195,16 @@ class TestKeepAlive:
         assert "keep_alive" not in paths[0]
         stream.close_send()
 
+    def test_sub_second_interval(self) -> None:
+        """Should reject a nonzero interval under the Core's one second minimum."""
+        with pytest.raises(ValueError, match="at least"):
+            Transport(
+                url=URL(host="localhost", port=9090),
+                instrumentation=NOOP,
+                registry=create_registry(),
+                keep_alive=0.5,
+            )
+
     def test_timeout_not_longer(self) -> None:
         """Should reject a timeout that is not longer than the interval."""
         with pytest.raises(ValueError, match="longer than the interval"):

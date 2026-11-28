@@ -425,7 +425,7 @@ class Client:
         behind. Called once for each run of drops, after a logged warning. The stream
         continues, and the dropped frames never arrive.
         """
-        _warn_streamer_keep_alive(keep_alive)
+        _warn_streamer_keep_alive(keep_alive, stacklevel=4)
         adapter = ReadFrameAdapter(self._channels)
         adapter.update(channels)
         return Streamer(
@@ -450,7 +450,7 @@ class Client:
         keep_alive: CrudeTimeSpan | None = None,
         on_missed: Callable[[], None] | None = None,
     ) -> AsyncStreamer:
-        _warn_streamer_keep_alive(keep_alive)
+        _warn_streamer_keep_alive(keep_alive, stacklevel=3)
         adapter = ReadFrameAdapter(self._channels)
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
@@ -492,11 +492,13 @@ def _params(
     raise TypeError("channel params must be all keys or all names, got a mix of both")
 
 
-def _warn_streamer_keep_alive(keep_alive: CrudeTimeSpan | None) -> None:
+def _warn_streamer_keep_alive(
+    keep_alive: CrudeTimeSpan | None, stacklevel: int
+) -> None:
     if keep_alive is not None:
         warnings.warn(
             "the keep_alive argument of a streamer is deprecated and ignored: set "
             "keep_alive on the Synnax client",
             DeprecationWarning,
-            stacklevel=4,
+            stacklevel=stacklevel,
         )
