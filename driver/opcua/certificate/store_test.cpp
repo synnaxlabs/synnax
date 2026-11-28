@@ -9,12 +9,19 @@
 
 #include <filesystem>
 
+#ifndef _WIN32
+#include <csignal>
+
+#include <sys/resource.h>
+#endif
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/opcua/certificate/store.h"
+#include "driver/opcua/errors/errors.h"
 
 namespace driver::opcua::certificate {
 namespace {
@@ -120,6 +127,40 @@ TEST_F(StoreTest, KeyPermissions) {
             std::filesystem::status(entry).permissions(),
             perms::owner_read | perms::owner_write
         );
+}
+
+/// @brief it should let other users read the certificate but not write it, and leave
+/// no temp file.
+TEST_F(StoreTest, CertPermissions) {
+    Store store(StoreConfig{.dir = this->dir});
+    const auto id = ASSERT_NIL_P(store.current());
+    using std::filesystem::perms;
+    const auto mode = std::filesystem::status(store.cert_path(id)).permissions();
+    ASSERT_EQ(mode & perms::owner_all, perms::owner_read | perms::owner_write);
+    ASSERT_EQ(mode & (perms::group_write | perms::others_write), perms::none);
+    ASSERT_EQ(this->cert_count(), 1);
+}
+
+/// @brief it should keep the current identity when a write of a new one fails part
+/// of the way through.
+TEST_F(StoreTest, RegenerateKeepsIdentityWhenWriteFails) {
+    Store store(StoreConfig{.dir = this->dir});
+    const auto id = ASSERT_NIL_P(store.current());
+    rlimit previous{};
+    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &previous), 0);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit limit = previous;
+    limit.rlim_cur = 16;
+    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &limit), 0);
+    auto [_, err] = store.regenerate();
+    setrlimit(RLIMIT_FSIZE, &previous);
+    std::signal(SIGXFSZ, handler);
+    ASSERT_OCCURRED_AS(err, errors::DRIVER_CERTIFICATE_FAILED);
+    ASSERT_EQ(this->cert_count(), 1);
+    ASSERT_EQ(this->key_count(), 1);
+    Store reopened(StoreConfig{.dir = this->dir});
+    const auto loaded = ASSERT_NIL_P(reopened.current());
+    ASSERT_EQ(loaded.certificate, id.certificate);
 }
 #endif
 
