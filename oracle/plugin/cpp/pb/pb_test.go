@@ -1422,6 +1422,34 @@ var _ = Describe("C++ PB Plugin", func() {
 					ToContain("from_proto")
 			})
 
+			It("Should include the proto header of a cross-namespace int enum", func() {
+				loader.Add("schemas/control", `
+					@cpp output "x/cpp/control"
+					@pb output "x/go/control/pb"
+
+					Concurrency enum {
+						exclusive = 0
+						shared = 1
+					}
+				`)
+				source := `
+					import "schemas/control"
+
+					@cpp output "client/cpp/task"
+					@pb output "core/pkg/service/task/pb"
+
+					Task struct {
+						concurrency control.Concurrency
+					}
+				`
+				resp := MustGenerate(source, "task", loader, pbPlugin)
+				ExpectContent(resp, "task/proto.gen.h").ToContain(
+					`#include "x/cpp/control/proto.gen.h"`,
+					"::x::control::concurrency_to_pb(this->concurrency)",
+					"::x::control::concurrency_from_pb(pb.concurrency())",
+				)
+			})
+
 			It(
 				"Should include the base's proto header for cross-namespace extends",
 				func() {

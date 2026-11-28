@@ -1320,7 +1320,8 @@ func (p *Plugin) generateEnumConversion(
 }
 
 // enumFuncNamespace returns the namespace prefix of an enum's translator functions,
-// qualified when the enum lives in another file.
+// qualified when the enum lives in another file. It registers the include the foreign
+// translators need.
 func enumFuncNamespace(resolved resolution.Type, data *templateData) string {
 	if resolved.FilePath == data.filePath {
 		return ""
@@ -1329,6 +1330,7 @@ func enumFuncNamespace(resolved resolution.Type, data *templateData) string {
 	if targetOutputPath == "" {
 		return ""
 	}
+	data.addConversionIncludes(resolved, targetOutputPath)
 	return fmt.Sprintf("::%s::", naming.Namespace(targetOutputPath))
 }
 
@@ -1660,13 +1662,7 @@ func enumElementConversion(
 	resolved resolution.Type,
 	data *templateData,
 ) (toPB, fromPB func(string) string) {
-	funcNamespace := ""
-	if resolved.FilePath != data.filePath {
-		if target := output.GetPath(resolved, "cpp"); target != "" {
-			data.addConversionIncludes(resolved, target)
-			funcNamespace = fmt.Sprintf("::%s::", naming.Namespace(target))
-		}
-	}
+	funcNamespace := enumFuncNamespace(resolved, data)
 	pbEnumType := fmt.Sprintf(
 		"%s::%s",
 		naming.PBNamespace(

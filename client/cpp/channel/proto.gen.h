@@ -19,6 +19,8 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/proto.gen.h"
+#include "x/cpp/control/json.gen.h"
+#include "x/cpp/control/proto.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/filter/proto.gen.h"
