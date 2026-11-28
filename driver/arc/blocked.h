@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -40,6 +41,7 @@ class Tracker {
     std::mutex mu;
     std::map<synnax::channel::Key, State> channels;
     uint64_t listener;
+    std::atomic<bool> closed = false;
 
     /// @brief records that holder controls a blocked channel. Requires mu.
     /// @returns true if the record changed.
@@ -94,7 +96,7 @@ public:
         on_change(std::move(on_change)),
         listener(this->states->watch([this] { this->refresh(); })) {}
 
-    ~Tracker() { this->states->unwatch(this->listener); }
+    ~Tracker() { this->close(); }
 
     Tracker(const Tracker &) = delete;
     Tracker &operator=(const Tracker &) = delete;
@@ -113,6 +115,13 @@ public:
         for (const auto &holder: denied)
             changed |= this->block(holder);
         if (changed) this->notify();
+    }
+
+    /// @brief stops checking the mirror when it changes, and waits for a check in
+    /// progress. Writes still update the tracker.
+    void close() {
+        if (this->closed.exchange(true)) return;
+        this->states->unwatch(this->listener);
     }
 
     /// @brief forgets every blocked channel.

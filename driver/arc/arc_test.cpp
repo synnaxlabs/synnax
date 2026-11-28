@@ -4267,7 +4267,12 @@ struct Run {
 };
 
 /// @brief starts an Arc task that runs source, in which %cmd% names the data channel.
-void start(Run &r, const std::string &source) {
+/// The task writes at absolute authority, and the holder at holder_authority.
+void start(
+    Run &r,
+    const std::string &source,
+    const x::control::Authority holder_authority = x::control::AUTHORITY_ABSOLUTE
+) {
     r.client = std::make_shared<synnax::Synnax>(new_test_client());
     r.idx = ASSERT_NIL_P(r.client->channels.create(
         make_unique_channel_name("blocked_idx"),
@@ -4285,6 +4290,7 @@ void start(Run &r, const std::string &source) {
         ASSERT_NIL_P(r.client->telem.open_writer(
             synnax::framer::WriterConfig{
                 .channels = {r.idx.key, r.cmd.key},
+                .authorities = {holder_authority},
                 .subject = x::control::Subject{.key = "holder", .name = "Schematic 1"},
             }
         ))
@@ -4389,6 +4395,25 @@ TEST(ArcBlockedWrites, ClearsWithoutAnotherWrite) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(5)
     );
+    EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should not warn when the task opens above the authority of the holder,
+/// since the Core gives it control at once.
+TEST(ArcBlockedWrites, NoWarningAboveTheHolder) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(
+            r,
+            "func write_cmd() {\n    %cmd% = 1\n}\ninterval(period=20ms) -> write_cmd()\n",
+            100
+        )
+    );
+    ASSERT_EVENTUALLY_EQ(r.last().message, std::string("Started task"));
+    // The program writes every 20 ms, so a stale mirror would block many writes.
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(r.warnings(), 0);
     EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
     r.task->stop("stop", true);
 }

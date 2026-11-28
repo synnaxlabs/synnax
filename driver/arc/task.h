@@ -700,10 +700,8 @@ public:
     [[nodiscard]] std::string name() const override { return "Arc Runtime Task"; }
 
     ~Task() override {
-        // The tracker writes to state from the thread of a control change, so it must
-        // stop before state is destroyed.
-        this->acquisition.reset();
-        this->blocked.reset();
+        // The tracker writes to state from the thread of a control change.
+        if (this->blocked != nullptr) this->blocked->close();
         {
             std::lock_guard lock(this->scopes_mu);
             this->scopes_closed = true;
