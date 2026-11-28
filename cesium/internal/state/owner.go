@@ -89,9 +89,9 @@ type State struct {
 	parked []request
 }
 
-// Open returns the state of the durable state head, in replay mode. It returns an error
-// when a value of head breaks a rule, or log.ErrUnknown for a segment format version
-// that this binary does not read.
+// Open returns the state of the durable state head, in replay mode. Readers see the
+// head at once. It returns an error when a value of head breaks a rule, or
+// log.ErrUnknown for a segment format version that this binary does not read.
 func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -106,6 +106,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := s.core.load(head); err != nil {
 		return nil, err
 	}
+	s.storeKeys()
 	s.step = s.run
 	return s, nil
 }
@@ -249,14 +250,10 @@ func (s *State) storeKeys() {
 }
 
 // Channel returns the visible state of key, or nil when the state holds no segment of
-// it. It takes no lock, and the Channel never changes. It panics when called before Run
-// publishes the keys.
+// it. Until Run ends replay, that is the state of the head that Open loaded. It takes
+// no lock, and the Channel never changes.
 func (s *State) Channel(key uint32) *Channel {
-	m := s.keys.Load()
-	if m == nil {
-		panic(errors.New("state: Channel called before Run published the keys"))
-	}
-	ch, ok := (*m)[key]
+	ch, ok := (*s.keys.Load())[key]
 	if !ok {
 		return nil
 	}

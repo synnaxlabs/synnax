@@ -19,9 +19,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// load sets c to the durable state s of a head. It returns an error that wraps
-// errRefused when a value of s breaks a rule, or log.ErrUnknown for a segment format
-// version that this binary does not read.
+// load sets c to the durable state s of a head, and publishes the visible state of each
+// key. It returns an error that wraps errRefused when a value of s breaks a rule, or
+// log.ErrUnknown for a segment format version that this binary does not read.
 func (c *core) load(s *Snapshot) error {
 	if s.Limits.Alignments > uint64(alignment.ZeroLeading) {
 		return refuse(
@@ -39,7 +39,9 @@ func (c *core) load(s *Snapshot) error {
 				return err
 			}
 			sp := spanOf(seg.Pointers)
-			st := &segEntry{key: ch.Key, vis: seg, visSpan: sp, dur: durable{
+			vis := seg
+			vis.Pointers = slices.Clone(seg.Pointers)
+			st := &segEntry{key: ch.Key, vis: vis, visSpan: sp, dur: durable{
 				created:  true,
 				sealed:   seg.Sealed,
 				length:   seg.Length,
@@ -54,6 +56,8 @@ func (c *core) load(s *Snapshot) error {
 		if err := checkApart(ch); err != nil {
 			return err
 		}
+		cs.split()
+		cs.publish()
 	}
 	c.intents.Add(s.Intents...)
 	return nil
