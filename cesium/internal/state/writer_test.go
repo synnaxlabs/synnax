@@ -645,6 +645,23 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("Channel", func() {
+		BeforeEach(func() { start(head(5, 3)) })
+
+		It("Should hide a key from readers once a durable Drop of it applies", func() {
+			w := open(clockWriter(0, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			c := commit(1, n, 0, 10, 10, slot(id, 8))
+			Expect(w.Commit(c)).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			durable(create(id, 5, 5), c)
+			Expect(s.Channel(5)).ToNot(BeNil())
+			durable(&log.Drop{Key: 5})
+			Expect(s.Channel(5)).To(BeNil())
+		})
+	})
+
 	It("Should keep its durable view exact with writers, the log, and readers at once",
 		func() {
 			start(head(1, 1))
