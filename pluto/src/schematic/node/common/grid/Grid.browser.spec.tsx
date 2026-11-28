@@ -55,6 +55,15 @@ const GridHost = ({ children, initialNodes, ...rest }: GridHostProps): ReactElem
 const slot = (container: HTMLElement, loc: location.Location): HTMLElement | null =>
   container.querySelector(`.pluto-grid__item.lyra--location-${loc}`);
 
+// Returns the top slot of the grid inside the node with the key.
+const topSlotOf = (nodeKey: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(
+    `[data-id="${nodeKey}"] .pluto-grid__item.lyra--location-top`,
+  );
+  if (el == null) throw new Error(`no top slot in ${nodeKey}`);
+  return el;
+};
+
 const dragHandle = (container: HTMLElement): HTMLElement | null =>
   container.querySelector(".pluto-drag-handle");
 
@@ -530,8 +539,11 @@ describe("Grid drag-and-drop", () => {
         </Grid.Item>
       </GridHost>,
     );
-    const top = slot(document.body, "top") as HTMLElement;
-    const right = slot(document.body, "right") as HTMLElement;
+    const top = topSlotOf(NODE_KEY);
+    const right = document.querySelector<HTMLElement>(
+      `[data-id="${NODE_KEY}"] .pluto-grid__item.lyra--location-right`,
+    );
+    if (right == null) throw new Error("no right slot");
     expect(dropHighlight(right)).toBe("none");
     fireEvent.dragStart(draggable(document.body, "x"), DRAG);
     expect(dropHighlight(top)).toBe("light");
@@ -544,8 +556,9 @@ describe("Grid drag-and-drop", () => {
   });
 
   it("should not highlight a slot for a drag from another node's grid", async () => {
+    // A nested provider reuses the outer one, so both grids share one drag.
     await renderThemed(
-      <>
+      <Haul.Provider>
         <GridHost editable nodeKey={NODE_KEY}>
           <Grid.Item itemKey="x" location="top">
             <div data-testid="x">X</div>
@@ -556,14 +569,11 @@ describe("Grid drag-and-drop", () => {
             <div data-testid="y">Y</div>
           </Grid.Item>
         </GridHost>
-      </>,
+      </Haul.Provider>,
     );
     fireEvent.dragStart(draggable(document.body, "x"), DRAG);
-    const other = document.querySelector<HTMLElement>(
-      '[data-id="node-2"] .pluto-grid__item.lyra--location-top',
-    );
-    expect(other).not.toBeNull();
-    expect(dropHighlight(other as HTMLElement)).toBe("none");
+    expect(dropHighlight(topSlotOf(NODE_KEY))).toBe("light");
+    expect(dropHighlight(topSlotOf("node-2"))).toBe("none");
   });
 
   it("should not register dragstart handlers on items in static (non-editable) mode", () => {
