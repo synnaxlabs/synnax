@@ -17,6 +17,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
@@ -83,18 +84,18 @@ var _ = Describe("Methods", func() {
 	) {
 		Eventually(func() (apiauth.MethodsResponse, error) {
 			return apiSvc.Methods(ctx, struct{}{})
-		}).Should(Equal(apiauth.MethodsResponse{
-			Methods: []auth.Method{
+		}).Should(MatchFields(IgnoreExtras, Fields{
+			"Methods": Equal([]auth.Method{
 				auth.MethodAPIKey,
 				auth.MethodOIDC,
 				auth.MethodPassword,
-			},
-			Providers: []apiauth.OIDCLogin{{
+			}),
+			"Providers": Equal([]apiauth.OIDCLogin{{
 				Provider:              "idp",
 				Issuer:                provider.Issuer(),
 				AuthorizationEndpoint: provider.Issuer() + "/authorize",
 				ClientID:              testutil.ClientID,
-			}},
+			}}),
 		}))
 	})
 })
@@ -127,6 +128,12 @@ var _ = Describe("Disabled methods", func() {
 	It("Should list no providers while oidc is off", func(ctx SpecContext) {
 		Expect(disabled(ctx, auth.MethodOIDC).Methods(ctx, struct{}{})).
 			To(HaveField("Providers", BeEmpty()))
+	})
+	It("Should report the time on the Core", func(ctx SpecContext) {
+		before := telem.Now()
+		res := MustSucceed(apiSvc.Methods(ctx, struct{}{}))
+		Expect(res.Now).To(BeNumerically(">=", before))
+		Expect(res.Now).To(BeNumerically("<=", telem.Now()))
 	})
 	It("Should report no maximum API key lifetime by default", func(ctx SpecContext) {
 		Expect(apiSvc.Methods(ctx, struct{}{})).

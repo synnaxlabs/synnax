@@ -62,16 +62,16 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [name, setName] = useState("");
   const clock = useClock();
   const [opened] = useState(() => clock());
-  const lifetime = Credential.APIKey.useMaxLifetime({});
+  const limit = Credential.APIKey.useLifetime({});
   // The choices wait for the limit, so a click never picks one the Core refuses.
-  const loaded = lifetime.variant === "success";
-  const maxLifetime = loaded ? lifetime.data : null;
-  const allowed = choices(maxLifetime);
+  const loaded = limit.variant === "success";
+  const lifetime = loaded ? limit.data : null;
+  const allowed = choices(lifetime);
   const [picked, setExpiry] = useState<Expiry | null>(null);
   const expiry =
-    picked != null && allowed.includes(picked) ? picked : preselect(maxLifetime);
+    picked != null && allowed.includes(picked) ? picked : preselect(lifetime);
   const [pickedCustom, setCustom] = useState<number | null>(null);
-  const custom = pickedCustom ?? Number(preselectCustom(opened, maxLifetime).valueOf());
+  const custom = pickedCustom ?? Number(preselectCustom(opened, lifetime).valueOf());
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
   const { update, variant } = Credential.APIKey.useCreate({
@@ -86,22 +86,22 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const customAt = new TimeStamp(custom);
   const now = useNow((now) => {
     if (expiry !== "custom" || !customAt.after(now)) return null;
-    const span = reach(now, maxLifetime);
+    const span = reach(now, lifetime);
     const fitsAt = span == null ? null : customAt.sub(span);
     return fitsAt?.after(now) === true ? fitsAt : customAt;
   });
-  const longest = reach(now, maxLifetime);
+  const longest = reach(now, lifetime);
   const past = expiry === "custom" && !customAt.after(now);
   const tooLate =
     expiry === "custom" && longest != null && customAt.after(now.add(longest));
   const customError = past
     ? "Expiry must be in the future"
     : tooLate
-      ? `Expiry must be at most ${longest.toString()} from now`
+      ? `Expiry must be at most ${lifetime?.max.toString()} from now`
       : undefined;
   const handleCreate = (): void => {
     if (!loaded || empty || customError != null) return;
-    const expires = resolve(expiry, customAt, clock(), maxLifetime);
+    const expires = resolve(expiry, customAt, clock(), lifetime);
     update({ subject, name: name.trim(), expires });
   };
   return (
@@ -122,11 +122,11 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
         <Text.Text level="small" color={9}>
           Name the key after the script or service that uses it.
         </Text.Text>
-        {lifetime.variant === "error" && (
+        {limit.variant === "error" && (
           <Status.Summary
             variant="error"
             message="Failed to retrieve the key lifetime limit"
-            description={lifetime.status.description}
+            description={limit.status.description}
           />
         )}
         {loaded && (

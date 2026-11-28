@@ -183,7 +183,11 @@ describe("useModal", () => {
     // Opens the create dialog against a Core that reports maxLifetime.
     const openCreate = async (maxLifetime: TimeSpan) => {
       const client = createTestClient();
-      vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockResolvedValue(maxLifetime);
+      vi.spyOn(client.auth, "retrieveAPIKeyLifetime").mockResolvedValue({
+        max: maxLifetime,
+        skew: TimeSpan.ZERO,
+        uncertainty: TimeSpan.ZERO,
+      });
       const { key: role } = await createEmptyRole(client);
       const subject = await client.users.create({ name: uniqueName("user"), role });
       const id = user.resourceID(subject.key);
@@ -221,11 +225,13 @@ describe("useModal", () => {
       expect(Math.round((await create(client, id)).days)).toBe(30);
     });
 
-    it("should stop a preset at the limit an hour short of it", async () => {
+    it("should end a preset at the limit at the latest expiry the Core accepts", async () => {
       const { client, id } = await openCreate(TimeSpan.days(30));
       const lifetime = await create(client, id);
-      expect(lifetime.lessThan(TimeSpan.days(30).sub(TimeSpan.minutes(59)))).toBe(true);
-      expect(lifetime.greaterThan(TimeSpan.days(30).sub(TimeSpan.hours(2)))).toBe(true);
+      expect(lifetime.lessThanOrEqual(TimeSpan.days(30).add(TimeSpan.MINUTE))).toBe(
+        true,
+      );
+      expect(lifetime.greaterThan(TimeSpan.days(30).sub(TimeSpan.MINUTE))).toBe(true);
     });
 
     it("should preselect a custom date at the limit when no preset fits", async () => {
@@ -238,13 +244,13 @@ describe("useModal", () => {
     it("should refuse a custom date past the limit", async () => {
       await openCreate(TimeSpan.days(7));
       await setExpiryDate(localTime(TimeStamp.now().add(TimeSpan.days(8)).date()));
-      await screen.findByText(/^Expiry must be at most 6d 23h/);
+      await screen.findByText("Expiry must be at most 7d from now");
     });
   });
 
   it("should show why it cannot read the key lifetime limit", async () => {
     const client = createTestClient();
-    vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockRejectedValue(
+    vi.spyOn(client.auth, "retrieveAPIKeyLifetime").mockRejectedValue(
       new Error("Core restarted"),
     );
     const { key: role } = await createEmptyRole(client);

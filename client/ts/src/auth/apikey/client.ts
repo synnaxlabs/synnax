@@ -37,24 +37,50 @@ export const keyOf = (token: string): Key => {
   return uuid.fromBytes(raw);
 };
 
-// A client clock that runs ahead of the Core's must not push a key past the limit.
-const EXPIRY_MARGIN = TimeSpan.hours(1);
+/** The Core's limit on the lifetime of a new key, with the clock skew to the Core. */
+export interface Lifetime {
+  /** The longest lifetime of a new key. */
+  max: TimeSpan;
+  /** How far the Core's clock runs ahead of this client's. Negative when behind. */
+  skew: TimeSpan;
+  /** How far off skew can be: half the round trip that measured it. */
+  uncertainty: TimeSpan;
+}
 
 /**
- * @param maxLifetime - The longest lifetime of a new key, or null for no limit.
- * @returns The longest expiry to ask for: TimeStamp.MAX with no limit, else an hour
- * short of now plus the limit, or half the limit short when the limit is under two
- * hours.
+ * Measures the skew to the Core from one request, as NTP does.
+ * @param max - The longest lifetime of a new key.
+ * @param sent - The local time before the request.
+ * @param received - The local time after the response.
+ * @param core - The Core's time in the response.
+ */
+export const measure = (
+  max: TimeSpan,
+  sent: TimeStamp,
+  received: TimeStamp,
+  core: TimeStamp,
+): Lifetime => {
+  const roundTrip = sent.span(received);
+  const midpoint = sent.add(roundTrip.div(2));
+  return {
+    max,
+    skew: new TimeSpan(core.valueOf() - midpoint.valueOf()),
+    uncertainty: roundTrip.div(2),
+  };
+};
+
+/**
+ * @param lifetime - The Core's limit, or null when it sets none.
+ * @returns The latest expiry that the Core accepts for a key created at now:
+ * TimeStamp.MAX with no limit, else the Core's time plus the limit, less the
+ * uncertainty of the skew.
  */
 export const longestExpiry = (
-  maxLifetime: TimeSpan | null,
+  lifetime: Lifetime | null,
   now: TimeStamp = TimeStamp.now(),
 ): TimeStamp => {
-  if (maxLifetime == null) return TimeStamp.MAX;
-  const margin = maxLifetime.lessThan(EXPIRY_MARGIN.mult(2))
-    ? maxLifetime.div(2)
-    : EXPIRY_MARGIN;
-  return now.add(maxLifetime).sub(margin);
+  if (lifetime == null) return TimeStamp.MAX;
+  return now.add(lifetime.skew).add(lifetime.max).sub(lifetime.uncertainty);
 };
 
 export interface New {

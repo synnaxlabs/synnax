@@ -283,11 +283,15 @@ class TestLogin:
         client: sy.Synnax,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Should save a key that expires an hour short of the Core's limit."""
+        """Should save a key that expires at the Core's limit."""
         monkeypatch.setattr(
             AuthClient,
-            "retrieve_api_key_max_lifetime",
-            lambda _: sy.TimeSpan.DAY * 7,
+            "retrieve_api_key_lifetime",
+            lambda _: sy.auth.apikey.Lifetime(
+                max=sy.TimeSpan.DAY * 7,
+                skew=sy.TimeSpan(0),
+                uncertainty=sy.TimeSpan(0),
+            ),
         )
         host, port, username, password = login_info
         before = {k.key for k in client.auth.api_keys.retrieve()}
@@ -300,7 +304,7 @@ class TestLogin:
         key = sy.auth.api_key_id(saved.options.api_key)
         [record] = [k for k in client.auth.api_keys.retrieve() if k.key == key]
         lifetime = sy.TimeSpan(record.expires - start)
-        expected = sy.TimeSpan.DAY * 7 - sy.TimeSpan.HOUR
+        expected = sy.TimeSpan.DAY * 7
         assert expected <= lifetime < expected + sy.TimeSpan.MINUTE
         delete_new_keys(client, before)
 

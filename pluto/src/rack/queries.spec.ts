@@ -347,9 +347,11 @@ describe("queries", () => {
 
     it("should give the key the longest lifetime the Core allows", async () => {
       const limited = createTestClient();
-      vi.spyOn(limited.auth, "retrieveAPIKeyMaxLifetime").mockResolvedValue(
-        TimeSpan.days(7),
-      );
+      vi.spyOn(limited.auth, "retrieveAPIKeyLifetime").mockResolvedValue({
+        max: TimeSpan.days(7),
+        skew: TimeSpan.ZERO,
+        uncertainty: TimeSpan.ZERO,
+      });
       const name = `rack-${id.create()}`;
       const { result } = renderHook(() => Rack.useCreate(), {
         wrapper: await createAsyncSynnaxWrapper({ client: limited }),

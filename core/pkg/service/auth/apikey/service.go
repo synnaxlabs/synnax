@@ -112,7 +112,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{svc: s, tx: tx}
 }
 
-func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
+// Now returns the time on the clock that key expiry and the lifetime check read.
+func (s *Service) Now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
 // MaxLifetime returns the longest lifetime of a key that a client creates, or zero when
 // there is no limit.
@@ -128,7 +129,7 @@ func (s *Service) ValidateLifetime(expires telem.TimeStamp) error {
 	v := validate.New("api_key")
 	v.Ternaryf(
 		"expires",
-		expires == 0 || expires > s.now().Add(maxLifetime),
+		expires == 0 || expires > s.Now().Add(maxLifetime),
 		"must be at most %s from now",
 		maxLifetime,
 	)
@@ -136,7 +137,7 @@ func (s *Service) ValidateLifetime(expires telem.TimeStamp) error {
 }
 
 func (s *Service) expired(k APIKey) bool {
-	return s.now() >= k.Expires
+	return s.Now() >= k.Expires
 }
 
 // Authenticate implements [auth.Authenticator]. A malformed key, an unknown key, a

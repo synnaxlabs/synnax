@@ -16,23 +16,35 @@ import { createTestAuthClient, createTestClient } from "@/testutil";
 
 describe("apiKey", () => {
   describe("longestExpiry", () => {
-    const now = TimeStamp.seconds(1_000_000);
+    const max = TimeSpan.days(30);
+    const sent = TimeStamp.seconds(1_000_000);
+
     it("should never expire with no limit", () => {
-      expect(apiKey.longestExpiry(null, now).equals(TimeStamp.MAX)).toBe(true);
+      expect(apiKey.longestExpiry(null, sent).equals(TimeStamp.MAX)).toBe(true);
     });
-    it("should stop an hour short of the limit", () => {
-      expect(
-        apiKey
-          .longestExpiry(TimeSpan.days(30), now)
-          .equals(now.add(TimeSpan.days(30)).sub(TimeSpan.hours(1))),
-      ).toBe(true);
-    });
-    it("should stop half the limit short of a limit under two hours", () => {
-      expect(
-        apiKey
-          .longestExpiry(TimeSpan.minutes(90), now)
-          .equals(now.add(TimeSpan.minutes(45))),
-      ).toBe(true);
+
+    // A Core whose clock reads local time plus ahead, answering halfway through the
+    // round trip.
+    const longest = (ahead: TimeSpan, roundTrip: TimeSpan) => {
+      const received = sent.add(roundTrip);
+      const core = sent.add(roundTrip.div(2)).add(ahead);
+      const lifetime = apiKey.measure(max, sent, received, core);
+      const created = received.add(TimeSpan.seconds(5));
+      return {
+        expires: apiKey.longestExpiry(lifetime, created),
+        limit: created.add(ahead).add(max),
+      };
+    };
+
+    for (const ahead of [TimeSpan.minutes(-5), TimeSpan.ZERO, TimeSpan.minutes(5)])
+      it(`should reach the limit when the Core is ${ahead.toString()} ahead`, () => {
+        const { expires, limit } = longest(ahead, TimeSpan.ZERO);
+        expect(expires.equals(limit)).toBe(true);
+      });
+
+    it("should stop short of the limit by half a slow round trip only", () => {
+      const { expires, limit } = longest(TimeSpan.minutes(5), TimeSpan.seconds(2));
+      expect(expires.equals(limit.sub(TimeSpan.SECOND))).toBe(true);
     });
   });
 
