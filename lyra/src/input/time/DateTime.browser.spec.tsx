@@ -19,6 +19,9 @@ import { preloadTimeLanguage } from "@/testutil";
 const local = (...args: [number, number, number, number, number]): number =>
   new TimeStamp(new Date(...args)).nanoseconds;
 
+const utc = (...args: [number, number, number, number, number]): number =>
+  new TimeStamp(new Date(Date.UTC(...args))).nanoseconds;
+
 const VALUE = local(2026, 7, 23, 14, 5);
 const HOUR = Number(TimeSpan.HOUR.valueOf());
 
@@ -492,6 +495,22 @@ describe("Input.DateTime", () => {
       expect(edit("5m ago").committed).toBe(at(NOW.sub(TimeSpan.minutes(5))));
     });
 
+    it("should place a bare time on the other end's UTC day", () => {
+      const props: EditProps = {
+        anchors: { start: utc(2026, 7, 21, 3, 0) },
+        bound: "end",
+        timeZone: "UTC",
+        steps: 1,
+      };
+      expect(edit("11:30", props).committed).toBe(utc(2026, 7, 21, 11, 30));
+    });
+
+    it("should read natural language in UTC", () => {
+      expect(edit("tomorrow at 3pm", { timeZone: "UTC" }).committed).toBe(
+        utc(2026, 7, 24, 15, 0),
+      );
+    });
+
     it("should offer the end of a whole day to an end cell", () => {
       const { readings } = edit("tomorrow", { bound: "end" });
       expect(readings.slice(0, 2)).toEqual(["start of tomorrow", "end of tomorrow"]);
@@ -576,8 +595,6 @@ describe("Input.DateTime", () => {
   });
 
   describe("in UTC", () => {
-    const utc = (...args: [number, number, number, number, number]): number =>
-      new TimeStamp(new Date(Date.UTC(...args))).nanoseconds;
     const UTC_VALUE = utc(2026, 7, 23, 14, 5);
 
     const trigger = (container: HTMLElement): Element => {
@@ -615,6 +632,25 @@ describe("Input.DateTime", () => {
       field.setSelectionRange(12, 12);
       fireEvent.keyDown(field, { key: "ArrowUp" });
       expect(field.value).toBe("2026-08-24 00:30:00");
+    });
+
+    it("should step months and years on the UTC calendar", () => {
+      const step = (text: string, caret: number, key: string): string => {
+        const { container } = render(
+          <Input.DateTime value={UTC_VALUE} onChange={vi.fn()} timeZone="UTC" />,
+        );
+        const field = open(container);
+        type(field, text);
+        field.setSelectionRange(caret, caret);
+        fireEvent.keyDown(field, { key });
+        const { value } = field;
+        cleanup();
+        return value;
+      };
+      // Local time changes its offset in March.
+      expect(step("2026-03-01 12:00:00", 6, "ArrowUp")).toBe("2026-04-01 12:00:00");
+      // A UTC March 1 is a local February 29 in a leap year.
+      expect(step("2028-03-01 02:00:00", 0, "ArrowDown")).toBe("2027-03-01 02:00:00");
     });
 
     it("should drop the day when it matches a shared UTC day", () => {
