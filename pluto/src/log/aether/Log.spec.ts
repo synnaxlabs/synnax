@@ -1751,6 +1751,26 @@ describe("log/aether/Log", () => {
       expect(source.loadOlderCalls).toBeGreaterThan(calls);
     });
 
+    it("should wait for a scroll after a stalled page when wrapped matches fill the view", () => {
+      const entries = Array.from({ length: 3 }, (_, i) => ({
+        ...makeEntry(i),
+        value: "1".repeat(2_000),
+      }));
+      const { source, updateState } = setup(entries);
+      const base = {
+        region: REGION_500,
+        empty: false,
+        visible: true,
+        search: { text: "1", filtered: true },
+      };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBe(calls);
+    });
+
     it("should wait for a scroll after a stalled page when matches fill the view", () => {
       const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
       const { source, updateState } = setup(entries);
