@@ -562,6 +562,10 @@ public:
                 ctx,
                 {task_meta.name, task_meta.name}
             );
+        const x::control::Subject subject{
+            .key = task_meta.key.to_string(),
+            .name = task_meta.name,
+        };
         if (!task->runtime->write_channels.empty()) {
             if (const auto states = ctx->control_states(); states != nullptr) {
                 auto [channels, ch_err] = ctx->client->channels.retrieve(
@@ -573,6 +577,7 @@ public:
                     names[ch.key] = ch.name;
                 task->blocked = std::make_shared<blocked::Tracker>(
                     states,
+                    subject,
                     [task_ptr = task.get(),
                      names = std::move(names)](const std::vector<blocked::State> &b) {
                         task_ptr->state.set_background_warning(
@@ -595,11 +600,7 @@ public:
                 synnax::framer::WriterConfig{
                     .channels = task->runtime->write_channels,
                     .authorities = std::move(initial_authorities),
-                    .subject =
-                        x::control::Subject{
-                            .key = task_meta.key.to_string(),
-                            .name = task_meta.name,
-                        },
+                    .subject = subject,
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
                 },
                 std::move(source),
@@ -699,6 +700,10 @@ public:
     [[nodiscard]] std::string name() const override { return "Arc Runtime Task"; }
 
     ~Task() override {
+        // The tracker writes to state from the thread of a control change, so it must
+        // stop before state is destroyed.
+        this->acquisition.reset();
+        this->blocked.reset();
         {
             std::lock_guard lock(this->scopes_mu);
             this->scopes_closed = true;

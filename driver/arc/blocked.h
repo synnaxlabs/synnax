@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -28,13 +29,30 @@ namespace driver::arc::blocked {
 /// @brief the control state of a channel.
 using State = x::control::State<synnax::channel::Key>;
 
-/// @brief tracks the channels whose last write another writer blocked. Not safe for
-/// concurrent use.
+/// @brief tracks the channels whose last write another writer blocked. A channel stops
+/// being blocked when a write to it goes through, or when the mirror shows that no
+/// other writer controls it. Safe for concurrent use.
 class Tracker {
     std::shared_ptr<control::States> states;
+    x::control::Subject subject;
     std::function<void(const std::vector<State> &)> on_change;
+    /// @brief guards channels, and orders the calls to on_change.
+    std::mutex mu;
     std::map<synnax::channel::Key, State> channels;
+    uint64_t listener;
 
+    /// @brief records that holder controls a blocked channel. Requires mu.
+    /// @returns true if the record changed.
+    bool block(const State &holder) {
+        const auto it = this->channels.find(holder.resource);
+        if (it != this->channels.end() && it->second.subject == holder.subject &&
+            it->second.subject.name == holder.subject.name)
+            return false;
+        this->channels.insert_or_assign(holder.resource, holder);
+        return true;
+    }
+
+    /// @brief calls on_change with the blocked channels. Requires mu.
     void notify() {
         std::vector<State> blocked;
         blocked.reserve(this->channels.size());
@@ -43,19 +61,48 @@ class Tracker {
         this->on_change(blocked);
     }
 
+    /// @brief checks each blocked channel against the mirror.
+    void refresh() {
+        std::lock_guard lock(this->mu);
+        bool changed = false;
+        for (auto it = this->channels.begin(); it != this->channels.end();) {
+            const auto holder = this->states->holder(it->first);
+            if (!holder.has_value() || holder->subject == this->subject) {
+                it = this->channels.erase(it);
+                changed = true;
+                continue;
+            }
+            changed |= this->block(*holder);
+            ++it;
+        }
+        if (changed) this->notify();
+    }
+
 public:
     /// @param states the mirror of the control state of the Core.
+    /// @param subject the writer whose writes the tracker records.
     /// @param on_change receives the state of each blocked channel, in key order, each
-    /// time that set changes. An empty set means no channel is blocked.
+    /// time that set changes. An empty set means no channel is blocked. It runs on the
+    /// thread of the write or of the mirror change.
     Tracker(
         std::shared_ptr<control::States> states,
+        x::control::Subject subject,
         std::function<void(const std::vector<State> &)> on_change
     ):
-        states(std::move(states)), on_change(std::move(on_change)) {}
+        states(std::move(states)),
+        subject(std::move(subject)),
+        on_change(std::move(on_change)),
+        listener(this->states->watch([this] { this->refresh(); })) {}
 
-    /// @brief records a write of fr by subject.
-    void wrote(const x::telem::Frame &fr, const x::control::Subject &subject) {
-        const auto denied = this->states->denied(fr, subject);
+    ~Tracker() { this->states->unwatch(this->listener); }
+
+    Tracker(const Tracker &) = delete;
+    Tracker &operator=(const Tracker &) = delete;
+
+    /// @brief records a write of fr.
+    void wrote(const x::telem::Frame &fr) {
+        const auto denied = this->states->denied(fr, this->subject);
+        std::lock_guard lock(this->mu);
         if (denied.empty() && this->channels.empty()) return;
         bool changed = false;
         for (auto [key, _]: fr)
@@ -63,19 +110,14 @@ public:
                     return s.resource == key;
                 }))
                 changed |= this->channels.erase(key) > 0;
-        for (const auto &state: denied) {
-            const auto it = this->channels.find(state.resource);
-            if (it != this->channels.end() && it->second.subject == state.subject &&
-                it->second.subject.name == state.subject.name)
-                continue;
-            this->channels.insert_or_assign(state.resource, state);
-            changed = true;
-        }
+        for (const auto &holder: denied)
+            changed |= this->block(holder);
         if (changed) this->notify();
     }
 
     /// @brief forgets every blocked channel.
     void reset() {
+        std::lock_guard lock(this->mu);
         if (this->channels.empty()) return;
         this->channels.clear();
         this->notify();
@@ -87,27 +129,23 @@ class WriterFactory final : public pipeline::WriterFactory {
     class Writer final : public pipeline::Writer {
         std::unique_ptr<pipeline::Writer> internal;
         std::shared_ptr<Tracker> tracker;
-        x::control::Subject subject;
 
     public:
         Writer(
             std::unique_ptr<pipeline::Writer> internal,
-            std::shared_ptr<Tracker> tracker,
-            x::control::Subject subject
+            std::shared_ptr<Tracker> tracker
         ):
-            internal(std::move(internal)),
-            tracker(std::move(tracker)),
-            subject(std::move(subject)) {}
+            internal(std::move(internal)), tracker(std::move(tracker)) {}
 
         x::errors::Error write(const x::telem::Frame &fr) override {
             if (auto err = this->internal->write(fr)) return err;
-            this->tracker->wrote(fr, this->subject);
+            this->tracker->wrote(fr);
             return x::errors::NIL;
         }
 
         x::errors::Error rewrite(const x::telem::Frame &fr) override {
             if (auto err = this->internal->rewrite(fr)) return err;
-            this->tracker->wrote(fr, this->subject);
+            this->tracker->wrote(fr);
             return x::errors::NIL;
         }
 
@@ -133,7 +171,7 @@ public:
         auto [writer, err] = this->internal->open_writer(config);
         if (err) return {nullptr, err};
         return {
-            std::make_unique<Writer>(std::move(writer), this->tracker, config.subject),
+            std::make_unique<Writer>(std::move(writer), this->tracker),
             x::errors::NIL,
         };
     }
