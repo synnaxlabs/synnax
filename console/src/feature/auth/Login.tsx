@@ -16,6 +16,7 @@ import {
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
+  RepeatedUsernameError,
   SessionEndedError,
   user,
 } from "@synnaxlabs/client";
@@ -79,6 +80,11 @@ const errorMessage = (status: connection.Status): string | undefined => {
     return "Your session ended. Log in again.";
   return error.message;
 };
+
+const refusalMessage = (error: unknown): string =>
+  RepeatedUsernameError.matches(error)
+    ? "This username is taken. Choose another one."
+    : errors.fromUnknown(error).message;
 
 const FAILURE_MESSAGES: Record<Core.Purpose, string> = {
   login: "Failed to log in",
@@ -336,7 +342,7 @@ export const Login = (): ReactElement => {
       } catch (e) {
         if (!mounted.current) return;
         setRedeeming(false);
-        setRedeemRefusal(errors.fromUnknown(e).message);
+        setRedeemRefusal(refusalMessage(e));
         return;
       }
       if (mounted.current) setRedeeming(false);

@@ -576,7 +576,7 @@ describe("Auth login", () => {
       await redeemWithPassword();
       await vi.waitFor(() =>
         expect(getBySelector(container, ERROR).textContent).toContain(
-          "username ada already exists",
+          "This username is taken. Choose another one.",
         ),
       );
       expect(store.getState().core.selected).toBeUndefined();
