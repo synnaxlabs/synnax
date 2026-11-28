@@ -249,19 +249,20 @@ func (c *core) forget(changed set.Set[uint32], tagged int) {
 	if !rebuild {
 		return
 	}
-	segments := make(map[uint64]*segState, len(c.segments)-tagged)
+	c.segments = make(map[uint64]*segState, len(c.segments)-tagged)
+	c.clocks = map[uint32]set.Set[*segState]{}
 	for _, ch := range c.channels {
 		for _, s := range ch.segs {
-			segments[s.vis.ID] = s
+			c.addSegment(s)
 		}
 	}
-	c.segments = segments
+	c.checkClocks()
 }
 
 // forgetTagged takes each tagged segment of ch out of the state, with no file to
 // unlink, and reports whether any was. It keeps a tagged segment that a delete claim
 // reaches, for the cut of its Tombstone, and reports whether it kept one. unmap also
-// takes each segment it forgets out of the segment map.
+// takes each segment it forgets out of the segment map and its clock's segments.
 func (c *core) forgetTagged(ch *chanState, unmap bool) (forgot, cutting bool) {
 	cuts := func(s *segState) bool {
 		return slices.ContainsFunc(ch.claims, func(cl *claim) bool {
@@ -273,7 +274,7 @@ func (c *core) forgetTagged(ch *chanState, unmap bool) (forgot, cutting bool) {
 		if s.vis.Part != 0 {
 			if !cuts(s) {
 				if unmap {
-					delete(c.segments, s.vis.ID)
+					c.removeSegment(s)
 				}
 				continue
 			}

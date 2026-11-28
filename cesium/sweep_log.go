@@ -104,12 +104,23 @@ func (db *DB) dropOrder(keys []ChannelKey) ([]ChannelKey, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !ch.IsIndex && !timed.Contains(k) {
+		// The preload holds the live part records of k, and those on k as a clock.
+		own, err := db.engine.preload(k, telem.TimeStampMin, telem.TimeStampMax, true)
+		if err != nil {
+			return nil, err
+		}
+		clocked := func(seg state.Segment) bool { return seg.Clock == k }
+		if !ch.IsIndex && !timed.Contains(k) &&
+			!slices.ContainsFunc(own.Segments, clocked) {
 			dropped = append(dropped, k)
 			continue
 		}
 		timed.Remove(k)
-		if !db.indexUsedOutside(k, dropping) && timed.IsSubsetOf(dropping) {
+		usedOutside := !timed.IsSubsetOf(dropping) ||
+			slices.ContainsFunc(own.Users, func(u state.User) bool {
+				return !dropping.Contains(u.Key)
+			})
+		if !db.indexUsedOutside(k, dropping) && !usedOutside {
 			clocks = append(clocks, k)
 		}
 	}

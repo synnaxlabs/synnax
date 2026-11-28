@@ -529,7 +529,7 @@ func (r *timedRequest) fail(err error) { r.done <- err }
 func (r *timedRequest) run(s *State) {
 	r.keys = set.Set[uint32]{}
 	for seg := range s.core.clocks[r.clock] {
-		if seg.dur.created {
+		if seg.dur.created && seg.vis.Part == 0 {
 			r.keys.Add(seg.key)
 		}
 	}
@@ -537,7 +537,7 @@ func (r *timedRequest) run(s *State) {
 }
 
 // Timed returns the keys of the segments that a durable Create made with clock as their
-// clock.
+// clock and that no part holds. A preload gives the live part records on a clock.
 func (s *State) Timed(clock uint32) (set.Set[uint32], error) {
 	r := &timedRequest{clock: clock, done: make(chan error, 1)}
 	if err := s.enqueue(r); err != nil {

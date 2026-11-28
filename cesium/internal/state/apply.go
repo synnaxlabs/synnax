@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -120,6 +121,35 @@ func (c *core) addSegment(s *segState) {
 		c.clocks[s.vis.Clock] = timed
 	}
 	timed.Add(s)
+}
+
+// checkClocks panics when the segments of the clocks of c are not the segments of c by
+// their clock. It checks only in a build with the invariants or race tag.
+func (c *core) checkClocks() {
+	if !invariants.Enabled {
+		return
+	}
+	n := 0
+	for clock, timed := range c.clocks {
+		for s := range timed {
+			if c.segments[s.vis.ID] != s || s.vis.Clock != clock {
+				panic(errors.Newf(
+					"state: clock %d holds segment %d, which the state does not hold "+
+						"on that clock",
+					clock,
+					s.vis.ID,
+				))
+			}
+			n++
+		}
+	}
+	if n != len(c.segments) {
+		panic(errors.Newf(
+			"state: the clocks hold %d segments, and the state %d",
+			n,
+			len(c.segments),
+		))
+	}
 }
 
 // removeSegment takes s out of the segments of c and out of those of its clock.
