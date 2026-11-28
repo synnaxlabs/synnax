@@ -515,10 +515,7 @@ func BootupCore(
 	if !ok(err, rootServer) {
 		return err
 	}
-	advertised := net.HostPort(
-		rootServer.Addresses()[cfg.listeners.AdvertiseIndex()],
-		0,
-	)
+	advertised := rootServer.Addresses()[cfg.listeners.AdvertiseIndex()]
 
 	// The embedded Driver dials the advertised listener, which does not always serve
 	// the node certificate.
@@ -543,7 +540,7 @@ func BootupCore(
 				cfg.disabledIntegrations,
 			),
 			Instrumentation:     cfg.Child("driver"),
-			Address:             address.Address(advertised),
+			Address:             advertised,
 			RackKey:             serviceLayer.Rack.EmbeddedKey,
 			Keys:                serviceLayer.APIKey,
 			DB:                  distributionLayer.DB,
@@ -564,14 +561,14 @@ func BootupCore(
 
 	cfg.L.Infof(
 		"\033[32mSynnax is running and available at %v \033[0m",
-		advertised,
+		net.HostPort(advertised, 0),
 	)
 	if !covered {
 		scheme := "https"
 		if *cfg.insecure {
 			scheme = "http"
 		}
-		console := scheme + "://" + advertised
+		console := scheme + "://" + net.HostPort(advertised, 0)
 		if len(licenseInfo.Fingerprint) == 0 {
 			cfg.L.Warn(fmt.Sprintf(
 				"no active license on this Core, and it reports no network hardware "+

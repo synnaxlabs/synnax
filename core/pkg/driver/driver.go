@@ -35,10 +35,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
@@ -88,8 +88,9 @@ type Config struct {
 	// Not required if the Core serves a certificate the system trust store already
 	// recognizes. When set, they replace the system trust store for the Driver.
 	TrustAnchorsPEM []byte `json:"trust_anchors_pem"`
-	// Address is the reachable address of the Core for the Driver to connect to.
-	Address address.Address `json:"address"`
+	// Address is the reachable address of the Core for the Driver to connect to. Its
+	// port is required.
+	Address net.Address `json:"address"`
 	// ParentDirname is the parent directory in which the Driver will create a 'driver'
 	// directory to extract and execute the Driver binary and extract configuration
 	// files into.
@@ -149,8 +150,8 @@ type Config struct {
 func (c Config) format(apiKey string) map[string]any {
 	formatted := map[string]any{
 		"connection": map[string]any{
-			"host":    c.Address.Host(),
-			"port":    c.Address.Port(),
+			"host":    c.Address.Host,
+			"port":    *c.Address.Port,
 			"api_key": apiKey,
 			"secure":  !*c.Insecure,
 		},
@@ -217,7 +218,7 @@ func defaultConfig() Config {
 func (c Config) Override(other Config) Config {
 	c.Enabled = override.Nil(c.Enabled, other.Enabled)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	c.Address = override.String(c.Address, other.Address)
+	c.Address = override.If(c.Address, other.Address, other.Address.Host != "")
 	c.RackKey = override.Numeric(c.RackKey, other.RackKey)
 	c.Keys = override.Nil(c.Keys, other.Keys)
 	c.DB = override.Nil(c.DB, other.DB)
@@ -264,7 +265,8 @@ func (c Config) Validate() error {
 	if !*c.Enabled || c.FS == nil {
 		return nil
 	}
-	v.NotEmptyString("address", c.Address)
+	v.NotEmptyString("address.host", c.Address.Host)
+	v.NotNil("address.port", c.Address.Port)
 	v.NotNil("keys", c.Keys)
 	v.NotNil("db", c.DB)
 	v.NotNil("license", c.License)
