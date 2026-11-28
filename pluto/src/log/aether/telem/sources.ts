@@ -262,6 +262,16 @@ export class StreamMultiChannelLog
     return this._streamedLines;
   }
 
+  // Whether a channel has no metadata yet and a retrieve can still find it.
+  private isMissing(key: channel.Key): boolean {
+    return !this.metas.has(key) && this.unresolved.get(key)?.definitive !== true;
+  }
+
+  // A newer read would leave out a channel that has not resolved.
+  private get resolving(): boolean {
+    return this._channels.some((k) => this.isMissing(k));
+  }
+
   /** Whether the entries end at the newest samples, so that new samples join them. */
   get live(): boolean {
     return this.unread.length === 0;
@@ -344,12 +354,12 @@ export class StreamMultiChannelLog
 
   /**
    * Reads the next span of newer samples that the entries do not hold. Does nothing
-   * while a page read runs or the log is live.
+   * while a page read runs, a channel has not resolved, or the log is live.
    */
   loadNewer(): void {
     const { client } = this;
     const [span] = this.unread;
-    if (this.paging || client == null || span == null) return;
+    if (this.paging || client == null || span == null || this.resolving) return;
     if (this.unread.length === 1)
       this.unread.push({ start: span.end, end: span.end, counts: new Map() });
     void this.readNewer(client, span);
@@ -620,12 +630,9 @@ export class StreamMultiChannelLog
       this.onStatusChange?.(telem.DISCONNECTED_STATUS);
       return;
     }
-    const isMissing = (k: channel.Key): boolean =>
-      !this.metas.has(k) && this.unresolved.get(k)?.definitive !== true;
-    if (this.subscription == null || this._channels.some(isMissing))
-      this.status = telem.LOADING_STATUS;
+    if (this.subscription == null || this.resolving) this.status = telem.LOADING_STATUS;
     while (generation === this.generation) {
-      const missing = this._channels.filter(isMissing);
+      const missing = this._channels.filter((k) => this.isMissing(k));
       const results = await Promise.allSettled(
         missing.map(async (k) => await client.channels.retrieve(k)),
       );

@@ -1589,6 +1589,9 @@ describe("StreamMultiChannelLog", () => {
         const log = open(core, client, { channels: [a] }, undefined, 2_000);
         const time = timesOf(core, STORED)[1_000];
         log.seek(new TimeStamp(time));
+        // A newer read before the channel resolves has nothing to read.
+        log.loadNewer();
+        await sleep.sleep(TimeSpan.ZERO);
         expect(log.live).toBe(false);
         await until(
           () => log.loadOlder(),
