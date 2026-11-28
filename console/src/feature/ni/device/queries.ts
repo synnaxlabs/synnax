@@ -61,24 +61,20 @@ export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
 export interface RenameParams extends Pick<ni.device.Device, "key" | "name"> {}
 
 /**
- * Writes the fields of an NI device's configuration that change sets. The Core clears
- * each configuration field that an update leaves out, so the write sends the stored
- * configuration with the changes.
+ * Sets the name or identifier of an NI device. Each field is its own set action, so a
+ * concurrent write to another field survives.
  */
 const configure = async (
   client: Synnax,
   key: ni.device.Key,
-  change: Partial<ni.device.Configuration>,
-): Promise<void> => {
-  const stored = ni.device.configurationZ.parse(
-    await client.ni.devices.retrieve({ key }),
+  change: Partial<Pick<ni.device.Device, "name" | "identifier">>,
+): Promise<void> =>
+  await client.ni.devices.dispatch(
+    key,
+    Object.entries(change).map(([path, value]) =>
+      ni.device.set({ path: [path], value }),
+    ),
   );
-  await client.ni.devices.update(key, {
-    ...stored,
-    ...change,
-    group: "configuration",
-  });
-};
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   name: RESOURCE_NAME,
