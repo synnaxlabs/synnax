@@ -558,20 +558,18 @@ export interface UseDragOverReturn {
 export const useDragOver = (): UseDragOverReturn => {
   // Entering a child fires dragenter on it before dragleave on the parent.
   const depth = useRef(0);
-  const [over, setOver] = useState(false);
+  // The drag that is over the element. A drop fires no dragleave, so the mark holds
+  // only while that same drag is in flight.
+  const [overDrag, setOverDrag] = useState<DraggingState | null>(null);
   const ref = useDraggingRef();
-  const dragging = useDraggingState().items.length > 0;
-  useEffect(() => {
-    if (dragging) return;
-    depth.current = 0;
-    setOver(false);
-  }, [dragging]);
+  const dragging = useDraggingState();
   // An untracked drag, such as an external file, never resets the state when it ends.
   const tracked = () => ref.current.items.length > 0;
   const onDragEnter = () => {
     if (!tracked()) return;
+    if (overDrag !== ref.current) depth.current = 0;
     depth.current += 1;
-    setOver(true);
+    setOverDrag(ref.current);
   };
   const onDragLeave: DragEventHandler = (e) => {
     if (!tracked()) return;
@@ -580,8 +578,9 @@ export const useDragOver = (): UseDragOverReturn => {
     const to = e.relatedTarget;
     const outside = to instanceof Node && !e.currentTarget.contains(to);
     depth.current = outside ? 0 : Math.max(0, depth.current - 1);
-    if (depth.current === 0) setOver(false);
+    if (depth.current === 0) setOverDrag(null);
   };
+  const over = overDrag === dragging && dragging.items.length > 0;
   return { over, onDragEnter, onDragLeave };
 };
 
