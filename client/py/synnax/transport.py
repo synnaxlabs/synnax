@@ -23,6 +23,7 @@ from freighter import (
     Empty,
     FileTransport,
     HTTPClient,
+    KeepAlive,
     Middleware,
     UnaryClient,
     WebsocketClient,
@@ -32,6 +33,11 @@ from freighter import (
 from synnax.telem import CrudeTimeSpan, Size, TimeSpan
 from x.codec import JSONCodec
 from x.exceptions import Registry
+
+# A Core that sends no keep-alives gets WebSocket pings in their place. The timeout is
+# long because websockets stops reading pongs while a paused reader's queue is full.
+_PING_INTERVAL = 30
+_PING_TIMEOUT = 180
 
 
 class Transport:
@@ -50,7 +56,8 @@ class Transport:
         secure: bool = False,
         open_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
         read_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
-        keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 30,
+        keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 5,
+        keep_alive_timeout: CrudeTimeSpan | None = None,
         max_retries: int = 3,
         ca_cert: str | None = None,
     ) -> None:
@@ -62,16 +69,24 @@ class Transport:
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
-        :param keep_alive: The time between keep alive pings. A bare number is seconds.
+        :param keep_alive: The time between the keep-alives that the Core sends on each
+            stream. Zero asks for none. A bare number is seconds.
+        :param keep_alive_timeout: The time after the Core sent its last keep-alive at
+            which a stream read raises Unreachable. None is three keep-alive intervals,
+            and zero sets no limit. A bare number is seconds.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate.
-        :raises ValueError: If ca_cert is set and secure is False.
+        :raises ValueError: If ca_cert is set and secure is False, or if
+            keep_alive_timeout is not longer than a nonzero keep_alive.
         """
         if ca_cert is not None and not secure:
             raise ValueError("ca_cert requires secure=True")
         open_timeout = TimeSpan.from_seconds(open_timeout)
         read_timeout = TimeSpan.from_seconds(read_timeout)
-        keep_alive = TimeSpan.from_seconds(keep_alive)
+        stream_keep_alive = KeepAlive(
+            interval=TimeSpan.from_seconds(keep_alive).seconds,
+            timeout=TimeSpan.to_seconds(keep_alive_timeout),
+        )
         ssl_context: ssl.SSLContext | None = None
         if ca_cert is not None:
             ssl_context = ssl.create_default_context(cafile=ca_cert)
@@ -83,8 +98,8 @@ class Transport:
         ws_options: dict[str, Any] = {
             "open_timeout": open_timeout.seconds,
             "close_timeout": read_timeout.seconds,
-            "ping_interval": keep_alive.seconds,
-            "ping_timeout": 180,
+            "ping_interval": _PING_INTERVAL,
+            "ping_timeout": _PING_TIMEOUT,
         }
         self.stream = WebsocketClient(
             encoder=codec,
@@ -92,6 +107,7 @@ class Transport:
             base_url=self.url,
             max_message_size=max_message_size,
             ssl_context=ssl_context,
+            keep_alive=stream_keep_alive,
             **ws_options,
         )
         self.stream_async = AsyncWebsocketClient(
@@ -100,6 +116,7 @@ class Transport:
             base_url=self.url,
             max_message_size=max_message_size,
             ssl_context=ssl_context,
+            keep_alive=stream_keep_alive,
             **ws_options,
         )
         http = HTTPClient(
