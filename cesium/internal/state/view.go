@@ -205,9 +205,13 @@ func sameSegment(a, b Segment) bool {
 		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers, b.Pointers)
 }
 
-// publish stores a new visible Channel of c for readers. The Channel shares the sealed
-// views of c, and copies the open ones.
+// publish stores a new visible Channel of c for readers, or nil when c has no segment.
+// The Channel shares the sealed views of c, and copies the open ones.
 func (c *keyEntry) publish() {
+	if len(c.segs) == 0 {
+		c.pub.Store(nil)
+		return
+	}
 	ch := &Channel{Key: c.key, sealed: c.sealed}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {

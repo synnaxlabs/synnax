@@ -249,11 +249,12 @@ func (s *State) storeKeys() {
 }
 
 // Channel returns the visible state of key, or nil when the state holds no segment of
-// it. It takes no lock, and the Channel never changes.
+// it. It takes no lock, and the Channel never changes. It panics when called before Run
+// publishes the keys.
 func (s *State) Channel(key uint32) *Channel {
 	m := s.keys.Load()
 	if m == nil {
-		return nil
+		panic(errors.New("state: Channel called before Run published the keys"))
 	}
 	ch, ok := (*m)[key]
 	if !ok {
