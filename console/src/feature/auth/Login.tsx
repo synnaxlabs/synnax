@@ -174,7 +174,6 @@ export const Login = (): ReactElement => {
   const handleProvider = (login: auth.OIDCLogin): void => {
     const core = servingCore ?? selectedCore;
     if (core == null) return;
-    setLeft(false);
     const attempt = ++attempts.current;
     handleError(
       async () => {
@@ -201,8 +200,9 @@ export const Login = (): ReactElement => {
         )
           throw new Error("The Core's address changed during the login. Log in again.");
         // a user who left the login surface has moved on
-        if (mounted.current)
-          dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
+        if (!mounted.current) return;
+        setLeft(false);
+        dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
       },
       `Failed to log in with ${display(login).label}`,
     );

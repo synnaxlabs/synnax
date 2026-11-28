@@ -672,6 +672,39 @@ describe("Auth login", () => {
       });
     });
 
+    it("should not show another Core's error during a provider login", async () => {
+      const beta = {
+        ...(await serveAuth(["password", "oidc"], [PROVIDER])),
+        key: BETA.key,
+        name: BETA.name,
+      };
+      let waited = false;
+      fakeDesktop(() => (waited = true), "error=access_denied");
+      await renderWithStatus(
+        <Auth.ConnectionGuard>
+          <span>workspace</span>
+        </Auth.ConnectionGuard>,
+        {
+          client,
+          status: rejected(new InvalidCredentialsError("invalid credentials")),
+          preloadedState: {
+            [Session.Core.SLICE_NAME]: {
+              ...Session.Core.ZERO_SLICE_STATE,
+              cores: { [ALPHA.key]: ALPHA, [beta.key]: beta },
+              order: [ALPHA.key, beta.key],
+              selected: ALPHA.key,
+            },
+          },
+        },
+      );
+      await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+      fireEvent.click(getBySelector(document.body, BACK));
+      fireEvent.click(await screen.findByText(BETA.name));
+      fireEvent.click(await screen.findByText("Log in with company-sso"));
+      await vi.waitFor(() => expect(waited).toBe(true));
+      expect(getBySelector(document.body, ERROR).classList).toContain(GHOST);
+    });
+
     it("should report a denied provider login as not finished", async () => {
       const core = await serveAuth(["oidc"], [PROVIDER]);
       fakeDesktop(undefined, "error=access_denied&error_description=Denied");
