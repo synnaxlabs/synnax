@@ -249,8 +249,9 @@ func (s *Service) Hold(
 }
 
 // CheckHolds ends every held session that storage no longer has, and ends and deletes
-// every one whose credential changed since login. The change feed normally ends a held
-// session as it is deleted, but it can drop notifications under load.
+// every one whose credential changed since login or no longer logs in. The change feed
+// normally ends a held session as it is deleted, but it can drop notifications under
+// load.
 func (s *Service) CheckHolds(ctx context.Context) error {
 	held := s.held()
 	if len(held) == 0 {
@@ -297,8 +298,9 @@ func (s *Service) CheckHolds(ctx context.Context) error {
 	return nil
 }
 
-// version returns the current version of the credential, or an error wrapping
-// query.ErrNotFound when no authenticator holds it.
+// version returns the current version of the credential, an error wrapping
+// query.ErrNotFound when no authenticator holds it, or one wrapping
+// [ErrInvalidCredentials] when it no longer logs in.
 func (s *Service) version(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -617,7 +619,8 @@ func (w Writer) RevokeCredential(ctx context.Context, credentials ...uuid.UUID) 
 
 // Open opens a session for the subject on the credential at its version in tx, and
 // returns the session and its token, which is shown once. It returns an error wrapping
-// query.ErrNotFound when no authenticator holds the credential.
+// query.ErrNotFound when no authenticator holds the credential, and one wrapping
+// [ErrInvalidCredentials] when the credential no longer logs in.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,
