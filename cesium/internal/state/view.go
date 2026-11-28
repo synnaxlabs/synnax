@@ -101,8 +101,7 @@ func (c *keyEntry) insert(s *segEntry) {
 }
 
 // seal seals the visible view of s, and moves it from the open segments of c to the
-// sealed ones. It appends to the sealed views when s comes after them, and makes a new
-// array when it does not.
+// sealed ones.
 func (c *keyEntry) seal(s *segEntry) {
 	s.vis.Sealed = true
 	c.open = slices.DeleteFunc(c.open, func(o *segEntry) bool { return o == s })
@@ -217,7 +216,6 @@ func sameSegment(a, b Segment) bool {
 }
 
 // publish stores a new visible Channel of c for readers, or nil when c has no segment.
-// The Channel shares the sealed views of c, and copies the open ones.
 func (c *keyEntry) publish() {
 	if len(c.segs) == 0 {
 		c.pub.Store(nil)

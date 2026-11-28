@@ -606,10 +606,8 @@ func sortSeals(seals []log.Seal) {
 
 type switchRequest struct{ generation uint64 }
 
-// run seals each open segment that no writer holds, takes the durable snapshot that the
-// head of the new log holds, appends the Seals, and hands the snapshot over. An unheld
-// open segment that no durable Create made has no durable byte, so it leaves the state
-// for the database to unlink.
+// run takes each unheld open segment that no durable Create made out of the state
+// instead of sealing it, since it has no durable byte, for the database to unlink.
 func (r *switchRequest) run(s *State) {
 	var seals []log.Seal
 	for id, seg := range s.core.segments {

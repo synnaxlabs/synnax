@@ -55,8 +55,7 @@ type Segment struct {
 type Channel struct {
 	Key uint32
 	// sealed holds the sealed segments and open the others, each in rising order of
-	// identity. Published Channels share sealed, and the state appends to it only past
-	// every published length.
+	// identity. Published Channels share sealed.
 	sealed, open []Segment
 }
 
