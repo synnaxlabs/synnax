@@ -68,11 +68,16 @@ func (c Config) trailer() int64 {
 // FileOffset returns the file offset of stream offset x of the segment.
 func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize) }
 
-// ReadChecked reads the blocks from block b of s in r, as many whole blocks as buf holds
+// ReadChecked reads the blocks from block b of s in r, as many whole blocks as buf
+// holds
 // with their trailers, and checks each one as a Reader does, reading a block that fails
 // its check once more. It moves their stream bytes to the start of buf, and returns
 // their number. A block that fails twice returns an error that wraps place.ErrCorrupt.
-func (s *Committed) ReadChecked(r io.ReaderAt, buf []byte, b int64) (int, error) {
+func (s *Committed) ReadChecked(
+	r io.ReaderAt,
+	buf []byte,
+	b int64,
+) (int, error) {
 	slot := BlockSize + int(s.trailer())
 	out := 0
 	for k := b; k*BlockSize < s.Length; k++ {
