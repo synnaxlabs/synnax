@@ -441,7 +441,7 @@ class Task final : public task::Task {
         auto acq_stopped = true;
         if (this->acquisition) acq_stopped = this->acquisition->stop();
         const auto runtime_stopped = this->runtime->stop();
-        if (this->blocked != nullptr) this->blocked->reset();
+        if (this->blocked != nullptr) this->blocked->clear();
         if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
         // A start the streamer never answered still needs its reply.
