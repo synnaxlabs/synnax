@@ -30,6 +30,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores each server's status.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Signals publishes sy_modbus_server_set and sy_modbus_server_delete.
