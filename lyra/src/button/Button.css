@@ -483,10 +483,6 @@
         --pluto-btn-bg: var(--pluto-drop-region-background) !important;
         --pluto-btn-border-color: var(--pluto-drop-region-border-color) !important;
         /* stylelint-enable declaration-no-important */
-
-        &::before {
-            content: none;
-        }
     }
 
     /* We use the flex selector that is always present in order to increase specificity

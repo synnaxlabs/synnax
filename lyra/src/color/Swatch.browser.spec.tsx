@@ -566,6 +566,15 @@ describe("Swatch", () => {
       expect(dropHighlight(target)).toBe("strong");
     });
 
+    it("should keep the chip of a swatch that can take the drag unchanged", () => {
+      const [source, target] = renderPair(
+        <Color.Swatch value={`#${BLUE}`} onChange={vi.fn()} />,
+      );
+      const chip = (el: Element): string =>
+        getComputedStyle(el, "::before").getPropertyValue("border-top-width");
+      expect(chip(target)).toBe(chip(source));
+    });
+
     it("should not offer a swatch that cannot change as a drop target", () => {
       const [, target] = renderPair(<Color.Swatch value={`#${BLUE}`} />);
       fireEvent.dragEnter(target, { dataTransfer: new DataTransfer() });
