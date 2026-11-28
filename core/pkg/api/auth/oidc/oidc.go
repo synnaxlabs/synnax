@@ -55,7 +55,9 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Password *password.Service
 	// RootUsername is the username that the Core makes root at each start, which an
-	// invited user cannot choose. Empty when the Core provisions no root user.
+	// invited user cannot choose.
+	//
+	// [OPTIONAL] - Empty when the Core provisions no root user.
 	RootUsername string
 }
 
