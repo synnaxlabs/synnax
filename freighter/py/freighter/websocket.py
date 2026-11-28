@@ -264,7 +264,10 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
 
     async def _next(self) -> bytes:
         while True:
-            await self._read_ahead()
+            # Reading ahead only once the held messages are out keeps a slow reader
+            # from holding without bound.
+            if not self._held:
+                await self._read_ahead()
             if self._held:
                 return self._held.popleft()
             if self._recv_closed is not None:
@@ -453,7 +456,8 @@ class SyncWebsocketStream(Stream[RQ, RS]):
     def _next(self, timeout: float | None) -> bytes:
         end = None if timeout is None else time.monotonic() + timeout
         while True:
-            self._read_ahead(end)
+            if not self._held:
+                self._read_ahead(end)
             if self._held:
                 return self._held.popleft()
             if self._recv_closed is not None:

@@ -116,9 +116,11 @@ def _withhold_pongs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ServerProtocol, "send_frame", without_pongs)
 
 
-def _async(url: URL, keep_alive: KeepAlive = _KEEP_ALIVE) -> AsyncWebsocketClient:
+def _async(
+    url: URL, keep_alive: KeepAlive = _KEEP_ALIVE, **kw: Any
+) -> AsyncWebsocketClient:
     return AsyncWebsocketClient(
-        encoder=_CODEC, registry=Registry(), base_url=url, keep_alive=keep_alive
+        encoder=_CODEC, registry=Registry(), base_url=url, keep_alive=keep_alive, **kw
     )
 
 
@@ -308,6 +310,13 @@ class TestSyncStream:
             stream.receive(timeout=_TIMEOUT * 3)
         stream.close_send()
 
+    def test_with_codec(self, server: tuple[URL, _Server]) -> None:
+        """Should keep the keep-alive in a client with another codec."""
+        url, s = server
+        stream = _sync(url).with_codec(JSONCodec()).stream("/", Empty, Empty)
+        assert s.keep_alive_query == "freighterctxkeep_alive=50000000"
+        stream.close_send()
+
     def test_ping_timeout_dropped(
         self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -399,6 +408,44 @@ class TestAsyncStream:
         async with asyncio.timeout(1):
             assert await stream.receive() == Empty()
         await stream.close_send()
+
+    async def test_with_codec(self, server: tuple[URL, _Server]) -> None:
+        """Should keep the keep-alive in a client with another codec."""
+        url, s = server
+        stream = await _async(url).with_codec(JSONCodec()).stream("/", Empty, Empty)
+        assert s.keep_alive_query == "freighterctxkeep_alive=50000000"
+        await stream.close_send()
+
+    async def test_ping_timeout_dropped(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should ignore the ping timeout when the server sends keep-alives."""
+        url, _ = server
+        _withhold_pongs(monkeypatch)
+        client = _async(url, ping_interval=0.05, ping_timeout=0.1)
+        stream = await client.stream("/", Empty, Empty)
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(_TIMEOUT):
+                await stream.receive()
+        await stream.close_send()
+
+    async def test_canceled_while_overdue(self, server: tuple[URL, _Server]) -> None:
+        """Should keep the grace period across reads that the caller cancels, and
+        still fail within it."""
+        url, s = server
+        stream = await _async(url).stream("/", Empty, Empty)
+        s.live.clear()
+        await asyncio.sleep(_TIMEOUT + 0.1)
+        start = time.monotonic()
+        polls = 0
+        with pytest.raises(Unreachable):
+            while True:
+                with pytest.raises(TimeoutError):
+                    async with asyncio.timeout(0.05):
+                        await stream.receive()
+                polls += 1
+        assert polls > 1
+        assert time.monotonic() - start < STALL_GRACE + 0.3
 
     async def test_caller_timeout(self, server: tuple[URL, _Server]) -> None:
         """Should leave a healthy stream readable after a caller timeout."""
