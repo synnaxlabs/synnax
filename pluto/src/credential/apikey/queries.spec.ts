@@ -45,4 +45,10 @@ describe("API key queries", () => {
     });
     expect(await client.auth.apiKeys.retrieve([subject])).toHaveLength(0);
   });
+
+  it("should report no lifetime limit when the Core sets none", async () => {
+    const lifetime = renderHook(() => Credential.APIKey.useLifetime({}), { wrapper });
+    await waitFor(() => expect(lifetime.result.current.variant).toBe("success"));
+    expect(lifetime.result.current.data).toBeNull();
+  });
 });
