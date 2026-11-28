@@ -303,10 +303,16 @@ type Transport struct {
 	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
 
 	// MODBUS SERVER
+	ModbusServerCreate freighter.UnaryServer[
+		modbusserver.CreateRequest,
+		modbusserver.CreateResponse,
+	]
 	ModbusServerRetrieve freighter.UnaryServer[
 		modbusserver.RetrieveRequest,
 		modbusserver.RetrieveResponse,
 	]
+	ModbusServerUpdate freighter.UnaryServer[modbusserver.UpdateRequest, struct{}]
+	ModbusServerDelete freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -647,7 +653,10 @@ func (l *Layer) BindTo(t Transport) {
 		t.OPCUAServerDelete,
 
 		// MODBUS SERVER
+		t.ModbusServerCreate,
 		t.ModbusServerRetrieve,
+		t.ModbusServerUpdate,
+		t.ModbusServerDelete,
 
 		// HTTP SERVER
 		t.HTTPServerCreate,
@@ -966,7 +975,10 @@ func (l *Layer) BindTo(t Transport) {
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 
 	// MODBUS SERVER
+	t.ModbusServerCreate.BindHandler(bind.Write(l.binder, l.ModbusServer.Create))
 	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
+	t.ModbusServerUpdate.BindHandler(bind.Write(l.binder, l.ModbusServer.Update))
+	t.ModbusServerDelete.BindHandler(bind.Write(l.binder, l.ModbusServer.Delete))
 
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
