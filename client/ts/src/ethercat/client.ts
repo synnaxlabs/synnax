@@ -8,12 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { etherCATMaster } from "@/ethercat/master";
+import { etherCATSlave } from "@/ethercat/slave";
 
 /** Client groups the clients of the EtherCAT resources. */
 export class Client {
   readonly masters: etherCATMaster.Client;
+  readonly slaves: etherCATSlave.Client;
 
   constructor(cfg: etherCATMaster.ClientConfig) {
     this.masters = new etherCATMaster.Client(cfg);
+    this.slaves = new etherCATSlave.Client(cfg);
   }
 }
