@@ -625,8 +625,9 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(iter.Error()).ToNot(HaveOccurred())
 			Expect(iter.Close()).To(Succeed())
 			const message = "failed to unlink the file of a dead segment"
+			Eventually(func() int { return logs.FilterMessage(message).Len() }).
+				ShouldNot(BeZero())
 			entries := logs.FilterMessage(message).All()
-			Expect(entries).ToNot(BeEmpty())
 			fields := entries[0].ContextMap()
 			Expect(fields).To(HaveKeyWithValue("key", data))
 			Expect(fields["file"]).To(HavePrefix(dir + "/"))
