@@ -150,9 +150,9 @@ export const Login = (): ReactElement => {
     servingCore != null || activeKey != null ? "login" : "cores",
   );
   const target = servingCore ?? selectedCore;
-  // the status is about the active Core, which the form may no longer target
-  const message =
-    servingCore != null || selectedKey === activeKey ? errorMessage(status) : undefined;
+  // leaving the form ends the attempt the status reports on
+  const [left, setLeft] = useState(false);
+  const message = left ? undefined : errorMessage(status);
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
   const loadedProviders = useProviders(target, oidcAccepted);
@@ -174,6 +174,7 @@ export const Login = (): ReactElement => {
   const handleProvider = (login: auth.OIDCLogin): void => {
     const core = servingCore ?? selectedCore;
     if (core == null) return;
+    setLeft(false);
     const attempt = ++attempts.current;
     handleError(
       async () => {
@@ -217,6 +218,7 @@ export const Login = (): ReactElement => {
     if (!methods.validate() || coreToConnect == null) return;
     const credentials = methods.value();
     const { key } = coreToConnect;
+    setLeft(false);
     dispatch(
       Session.Core.set({
         ...coreToConnect,
@@ -271,7 +273,10 @@ export const Login = (): ReactElement => {
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
-              onClick={() => setStep("cores")}
+              onClick={() => {
+                setLeft(true);
+                setStep("cores");
+              }}
             >
               <Icon.Arrow.Left />
             </Button.Button>

@@ -560,6 +560,33 @@ describe("Auth login", () => {
     );
   });
 
+  it("should clear a login error when the user leaves the form", async () => {
+    await renderWithStatus(
+      <Auth.ConnectionGuard>
+        <span>workspace</span>
+      </Auth.ConnectionGuard>,
+      {
+        client,
+        status: rejected(new InvalidCredentialsError("invalid credentials")),
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
+            order: [ALPHA.key, BETA.key],
+            selected: ALPHA.key,
+          },
+        },
+      },
+    );
+    const note = () => getBySelector(document.body, ERROR);
+    await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+    expect(note().textContent).toBe("Incorrect username or password.");
+    fireEvent.click(getBySelector(document.body, BACK));
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    await screen.findByDisplayValue("ada");
+    expect(note().classList).toContain(GHOST);
+  });
+
   it("should keep the error space empty before any login", async () => {
     const container = await renderRejected(
       new MissingCredentialsError("no credentials, API key, token, or cookie"),
