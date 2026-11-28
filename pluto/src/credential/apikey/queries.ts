@@ -25,9 +25,17 @@ export const { useResult, useInvalidate, useRefresh } = Flux.createRetrieve<
     await client.auth.apiKeys.retrieve([subject]),
 });
 
+export type LifetimeQuery = {
+  /**
+   * When the reader asks, in nanoseconds since the epoch. The limit and the clock skew
+   * change while a Console runs, so each new time reads them again.
+   */
+  at: number;
+};
+
 /** The Core's limit on the lifetime of a new API key, or null when it sets none. */
 export const { useResult: useLifetime } = Flux.createRetrieve<
-  Record<string, never>,
+  LifetimeQuery,
   auth.apiKey.Lifetime | null
 >({
   name: "API key lifetime",
