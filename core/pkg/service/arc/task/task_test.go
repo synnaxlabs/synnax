@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	dcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -117,6 +118,7 @@ var _ = Describe("Task", Ordered, func() {
 		// a channel from storage alone or fail its writes.
 		storageTS *cesium.DB
 		faultyFS  *fstestutil.FaultyFS
+		controlSvc *dcontrol.Service
 	)
 
 	oneStatusRow := func(ctx context.Context, name string) func(Gomega) {
@@ -168,6 +170,7 @@ var _ = Describe("Task", Ordered, func() {
 			Storage: &storage.Layer{KV: hookedKV, TS: storageTS, Gorp: hookedDB},
 		})
 		db = node.DB
+		controlSvc = node.Control
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			NameRules: channeltestutil.NameRules(),
 			DB:        node.DB,
@@ -249,6 +252,7 @@ var _ = Describe("Task", Ordered, func() {
 			DB:         db,
 			Channel:    channelSvc,
 			Framer:     framerSvc,
+			Control:    controlSvc,
 			Status:     statusSvc,
 			GetProgram: getModule,
 			Ranger:     rangerSvc,
@@ -1046,6 +1050,7 @@ var _ = Describe("Task", Ordered, func() {
 				DB:            db,
 				Channel:       channelSvc,
 				Framer:        framerSvc,
+				Control:       controlSvc,
 				Status:        statusSvc,
 				GetProgram:    func(context.Context, uuid.UUID) (svcarc.AutomationArc, error) { return svcarc.AutomationArc{}, nil },
 				Ranger:        rangerSvc,
@@ -1084,6 +1089,11 @@ var _ = Describe("Task", Ordered, func() {
 					"framer",
 				),
 				Entry(
+					"control",
+					func(c *arctask.FactoryConfig) { c.Control = nil },
+					"control",
+				),
+				Entry(
 					"status",
 					func(c *arctask.FactoryConfig) { c.Status = nil },
 					"status",
@@ -1117,6 +1127,7 @@ var _ = Describe("Task", Ordered, func() {
 				merged := arctask.FactoryConfig{}.Override(src)
 				Expect(merged.Channel).To(BeIdenticalTo(src.Channel))
 				Expect(merged.Framer).To(BeIdenticalTo(src.Framer))
+				Expect(merged.Control).To(BeIdenticalTo(src.Control))
 				Expect(merged.Status).To(BeIdenticalTo(src.Status))
 				Expect(merged.Ranger).To(BeIdenticalTo(src.Ranger))
 				Expect(merged.GetProgram).ToNot(BeNil())
@@ -2193,6 +2204,132 @@ var _ = Describe("Task", Ordered, func() {
 			}).WithTimeout(200 * time.Millisecond).Should(Succeed())
 		})
 	})
+	Describe("Blocked writes", func() {
+		retrieveStatus := func(ctx context.Context, key task.Key) (task.Status, error) {
+			var stat task.Status
+			err := statusSvc.NewRetrieve[task.StatusDetails]().
+				Where(status.MatchOwners[task.StatusDetails](task.ResourceID(key))).
+				Entry(&stat).Exec(ctx, db)
+			return stat, err
+		}
+
+		// openHolder opens a writer that controls ch at authority a.
+		openHolder := func(
+			ctx context.Context,
+			ch *channel.Channel,
+			subject control.Subject,
+			a control.Authority,
+		) *framer.Writer {
+			GinkgoHelper()
+			return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.Now(),
+				Authorities:    []control.Authority{a},
+				ControlSubject: subject,
+			}))
+		}
+
+		// startTask starts a task whose program writes ch once, at authority a.
+		startTask := func(
+			ctx SpecContext,
+			ch *channel.Channel,
+			a control.Authority,
+		) task.Key {
+			GinkgoHelper()
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				authority %d
+				42 -> %s
+			`, a, ch.Name)}
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-blocked-writes",
+				Type:   arctask.Type,
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			t := MustSucceed(
+				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+			)
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func() { Expect(t.Stop(true)).To(Succeed()) })
+			return svcTask.Key
+		}
+
+		matchBlocked := func(
+			ctx SpecContext,
+			key task.Key,
+			description string,
+		) func(g Gomega) {
+			return func(g Gomega) {
+				stat, err := retrieveStatus(ctx, key)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+				g.Expect(stat.Message).To(Equal("Writes blocked"))
+				g.Expect(stat.Description).To(Equal(description))
+				g.Expect(stat.Details.Running).To(BeTrue())
+			}
+		}
+
+		matchClear := func(ctx SpecContext, key task.Key) func(g Gomega) {
+			return func(g Gomega) {
+				stat, err := retrieveStatus(ctx, key)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				g.Expect(stat.Details.Running).To(BeTrue())
+			}
+		}
+
+		It(
+			"Should warn while a writer at equal authority holds control, and clear "+
+				"when it releases with no further write",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				holder := openHolder(
+					ctx,
+					ch,
+					control.Subject{Key: uuid.NewString(), Name: "Schematic 1"},
+					100,
+				)
+				key := startTask(ctx, ch, 100)
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Schematic 1 controls %s. The task cannot write to these "+
+						"channels until it gets control.",
+					ch.Name,
+				))).Should(Succeed())
+				Expect(holder.Close()).To(Succeed())
+				Eventually(matchClear(ctx, key)).Should(Succeed())
+			},
+		)
+
+		It("Should name a holder with no name as another writer", func(ctx SpecContext) {
+			ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+			holder := openHolder(ctx, ch, control.Subject{Key: uuid.NewString()}, 100)
+			defer func() { Expect(holder.Close()).To(Succeed()) }()
+			key := startTask(ctx, ch, 100)
+			Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+				"Another writer controls %s. The task cannot write to these "+
+					"channels until it gets control.",
+				ch.Name,
+			))).Should(Succeed())
+		})
+
+		It("Should not warn when the task opens above the holder", func(ctx SpecContext) {
+			ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+			responses, closeStreamer := openTestStreamer(ctx, channel.Keys{ch.Key()}, 2)
+			defer closeStreamer()
+			holder := openHolder(
+				ctx,
+				ch,
+				control.Subject{Key: uuid.NewString(), Name: "Schematic 1"},
+				100,
+			)
+			defer func() { Expect(holder.Close()).To(Succeed()) }()
+			key := startTask(ctx, ch, 200)
+			Eventually(responses).Should(Receive())
+			Consistently(matchClear(ctx, key), 200*time.Millisecond).Should(Succeed())
+		})
+	})
+
 	Describe("Entry node one-shot", func() {
 		It(
 			"Should create exactly one status for an untriggered status.set in a stage",
