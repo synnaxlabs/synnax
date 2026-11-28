@@ -45,12 +45,60 @@ type StatusDetails struct {
 // Status is the operational status of a slave.
 type Status = status.Status[StatusDetails]
 
+// OpMode is a synchronization mode that a slave lists in its SII.
+type OpMode struct {
+	// Name is the name of the mode, such as DC-Synchron.
+	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	// AssignActivate is the value of the DC activation registers 0x0980 and 0x0981.
+	AssignActivate uint16 `json:"assign_activate" msgpack:"assign_activate"`
+	// Sync0Cycle is the SYNC0 cycle, absent when sync0_factor sets the cycle.
+	Sync0Cycle *telem.TimeSpan `json:"sync0_cycle,omitzero" msgpack:"sync0_cycle,omitempty"`
+	// Sync0Factor is the SYNC0 cycle as a multiple of the bus cycle when positive, or
+	// as a fraction of it when negative.
+	Sync0Factor int16 `json:"sync0_factor" msgpack:"sync0_factor"`
+	// Sync0Shift is the SYNC0 shift.
+	Sync0Shift telem.TimeSpan `json:"sync0_shift" msgpack:"sync0_shift"`
+	// Sync1Factor is the SYNC1 cycle as a multiple of the SYNC0 cycle when positive, or
+	// of the bus cycle when negative.
+	Sync1Factor int16 `json:"sync1_factor" msgpack:"sync1_factor"`
+	// Sync1Shift is the SYNC1 shift after SYNC0.
+	Sync1Shift telem.TimeSpan `json:"sync1_shift" msgpack:"sync1_shift"`
+}
+
+// OpModeChoice is the synchronization mode that the user chose for a slave.
+type OpModeChoice struct {
+	// Index is the index of the mode in the op_modes of the slave.
+	Index uint16 `json:"index" msgpack:"index"`
+	// AssignActivate is the AssignActivate of the mode, which shows that index is stale
+	// when the slave lists other modes.
+	AssignActivate uint16 `json:"assign_activate" msgpack:"assign_activate"`
+	// Sync0Cycle replaces the SYNC0 cycle of the mode when present.
+	Sync0Cycle *telem.TimeSpan `json:"sync0_cycle,omitzero" msgpack:"sync0_cycle,omitempty"`
+	// Sync1Cycle replaces the SYNC1 cycle of the mode when present.
+	Sync1Cycle *telem.TimeSpan `json:"sync1_cycle,omitzero" msgpack:"sync1_cycle,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (o OpModeChoice) Validate() error {
+	v := validate.New("OpModeChoice")
+	if o.Sync0Cycle != nil {
+		v.GreaterThanEq("sync0_cycle", *o.Sync0Cycle, 1)
+		v.LessThanEq("sync0_cycle", *o.Sync0Cycle, 4294967295)
+	}
+	if o.Sync1Cycle != nil {
+		v.GreaterThanEq("sync1_cycle", *o.Sync1Cycle, 1)
+		v.LessThanEq("sync1_cycle", *o.Sync1Cycle, 4294967295)
+	}
+	return v.Error()
+}
+
 // PDOEntry holds the fields of a PDO entry that a scan found on a slave.
 type PDOEntry struct {
 	// Name is the name of the entry, such as Input.
 	Name string `json:"name" msgpack:"name"`
-	// PDOName is the name of the PDO that holds the entry, such as Channel 1.
-	PDOName *string `json:"pdo_name,omitzero" msgpack:"pdo_name,omitempty"`
+	// PdoName is the name of the PDO that holds the entry, such as Channel 1.
+	PdoName *string `json:"pdo_name,omitzero" msgpack:"pdo_name,omitempty"`
 	// Index is the CoE object dictionary index of the entry.
 	Index uint16 `json:"index" msgpack:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the entry.
@@ -72,16 +120,16 @@ func (p PDOEntry) Validate() error {
 // InputEntry is an entry that the slave sends.
 type InputEntry struct {
 	PDOEntry
-	// PDOIndex is the index of the TxPDO that holds the entry, 0x1A00 to 0x1BFF.
-	PDOIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
+	// PdoIndex is the index of the TxPDO that holds the entry, 0x1A00 to 0x1BFF.
+	PdoIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputEntry) Validate() error {
 	v := validate.New("InputEntry")
-	v.GreaterThanEq("pdo_index", i.PDOIndex, 6656)
-	v.LessThanEq("pdo_index", i.PDOIndex, 7167)
+	v.GreaterThanEq("pdo_index", i.PdoIndex, 6656)
+	v.LessThanEq("pdo_index", i.PdoIndex, 7167)
 	v.Exec(i.PDOEntry.Validate)
 	return v.Error()
 }
@@ -89,16 +137,16 @@ func (i InputEntry) Validate() error {
 // OutputEntry is an entry that the slave receives.
 type OutputEntry struct {
 	PDOEntry
-	// PDOIndex is the index of the RxPDO that holds the entry, 0x1600 to 0x17FF.
-	PDOIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
+	// PdoIndex is the index of the RxPDO that holds the entry, 0x1600 to 0x17FF.
+	PdoIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OutputEntry) Validate() error {
 	v := validate.New("OutputEntry")
-	v.GreaterThanEq("pdo_index", o.PDOIndex, 5632)
-	v.LessThanEq("pdo_index", o.PDOIndex, 6143)
+	v.GreaterThanEq("pdo_index", o.PdoIndex, 5632)
+	v.LessThanEq("pdo_index", o.PdoIndex, 6143)
 	v.Exec(o.PDOEntry.Validate)
 	return v.Error()
 }
@@ -652,13 +700,21 @@ type Slave struct {
 	Revision uint32 `json:"revision" msgpack:"revision"`
 	// Master is the master on whose bus the slave sits.
 	Master master.Key `json:"master" msgpack:"master"`
-	// PDOs are the PDO entries that the scan found on the slave.
-	PDOs PDOs `json:"pdos" msgpack:"pdos"`
+	// Pdos are the PDO entries that the scan found on the slave.
+	Pdos PDOs `json:"pdos" msgpack:"pdos"`
+	// OpModes are the synchronization modes that the slave lists in its SII.
+	OpModes []OpMode `json:"op_modes" msgpack:"op_modes"`
+	// SwitchedAt is when the Driver last switched the slave to Synnax only. Absent when
+	// it never has.
+	SwitchedAt *telem.TimeStamp `json:"switched_at,omitzero" msgpack:"switched_at,omitempty"`
 	// Identifier is the prefix of the slave's channel names. The slave is unconfigured
 	// while it is empty.
 	Identifier string `json:"identifier" msgpack:"identifier"`
 	// Disabled is whether the Driver leaves the slave out of the tasks it runs.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// OpMode is the synchronization mode the Driver sets up. Absent lets the Driver
+	// pick it.
+	OpMode *OpModeChoice `json:"op_mode,omitzero" msgpack:"op_mode,omitempty"`
 	// StartupParameters are the CoE objects the Driver writes to the slave in PRE-OP.
 	StartupParameters []StartupParameter `json:"startup_parameters" msgpack:"startup_parameters"`
 	// ReadIndex is the index channel of the channels that the slave reads into.
@@ -680,7 +736,10 @@ func (s Slave) Validate() error {
 	v := validate.New("Slave")
 	v.NotEmptyString("name", s.Name)
 	v.Ternary("identifier", !validatePattern0.MatchString(string(s.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
-	v.Exec(func() error { return validate.PathedError(s.PDOs.Validate(), "pdos") })
+	v.Exec(func() error { return validate.PathedError(s.Pdos.Validate(), "pdos") })
+	if s.OpMode != nil {
+		v.Exec(func() error { return validate.PathedError(s.OpMode.Validate(), "op_mode") })
+	}
 	for i := range s.StartupParameters {
 		v.Exec(func() error {
 			return validate.PathedError(s.StartupParameters[i].Validate(), "startup_parameters", strconv.Itoa(i))
