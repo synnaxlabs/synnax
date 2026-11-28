@@ -159,14 +159,13 @@ func (s *Committed) Cut(
 	n, k uint32,
 	from int64,
 ) (uint32, int64, error) {
+	if from <= off {
+		return 0, off, nil
+	}
 	k = min(k, n)
 	if !s.Variable {
 		size := int64(telem.DataTypeCode(s.DataType).DataType().Density().Size(1))
-		if from > off {
-			k = min(k, uint32((from-off)/size))
-		} else {
-			k = 0
-		}
+		k = min(k, uint32((from-off)/size))
 		return k, off + int64(k)*size, nil
 	}
 	buf := make([]byte, BlockSize)
