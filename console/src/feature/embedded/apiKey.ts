@@ -40,11 +40,20 @@ const findRecord = async (
   return keys.find((k) => k.key === key) ?? null;
 };
 
+// The share of its lifetime after which the key is made again, so the scripts on this
+// computer never meet an expired key, whatever the skew between the clocks.
+const RENEW_AT = 0.8;
+
+const renewAt = (k: auth.apiKey.APIKey): TimeStamp =>
+  k.expires.equals(TimeStamp.MAX)
+    ? TimeStamp.MAX
+    : k.created.add(k.created.span(k.expires).mult(RENEW_AT));
+
 /** An API key saved for the scripts on this computer. */
 export interface Saved {
   token: string;
-  /** When the key stops working. */
-  expires: TimeStamp;
+  /** When to make the key again, well before it expires. */
+  renewAt: TimeStamp;
 }
 
 /**
@@ -79,7 +88,7 @@ const create = async (
     await client.auth.apiKeys.delete(key.key).catch(console.error);
     throw errors.fromUnknown(e);
   }
-  if (saved) return { token, expires: key.expires };
+  if (saved) return { token, renewAt: renewAt(key) };
   await client.auth.apiKeys.delete(key.key);
   return null;
 };
@@ -87,16 +96,16 @@ const create = async (
 /**
  * Makes sure that the saved API key belongs to the caller and that the saved address is
  * that of the running Core. Creates and saves a new key when the saved one is missing,
- * has expired, or the Core does not know it. A new key lives as long as the Core
- * allows. Deletes an expired key that the new one replaces.
+ * has used most of its lifetime, or the Core does not know it. A new key lives as long
+ * as the Core allows. Deletes the key that the new one replaces.
  * @returns The saved API key.
  */
 export const ensure = async (client: Synnax): Promise<Saved> => {
   const saved = await retrieve(client);
   const record = saved == null ? null : await findRecord(client, saved);
-  if (saved != null && record != null && record.expires.after(TimeStamp.now())) {
+  if (saved != null && record != null && renewAt(record).after(TimeStamp.now())) {
     if (await saveAPIKey(saved, saved))
-      return { token: saved, expires: record.expires };
+      return { token: saved, renewAt: renewAt(record) };
   } else {
     const created = await create(client, saved);
     if (created != null) {

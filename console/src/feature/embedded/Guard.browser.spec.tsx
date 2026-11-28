@@ -257,7 +257,7 @@ describe("Embedded.Guard API key for scripts", () => {
     expect(Math.round(before.span(saved?.expires ?? before).days)).toBe(7);
   });
 
-  it("should save a new key when the saved one expires", async () => {
+  it("should save a new key before the saved one expires", async () => {
     await deleteKeysCreatedByTest(client);
     const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
     onTestFinished(() => limit.mockRestore());
@@ -279,6 +279,7 @@ describe("Embedded.Guard API key for scripts", () => {
       },
       { timeout: 10_000 },
     );
+    await createScriptClient(file.apiKey ?? "").auth.sessions.retrieve();
   });
 
   it("should report a failed key save once and retry with backoff", async () => {

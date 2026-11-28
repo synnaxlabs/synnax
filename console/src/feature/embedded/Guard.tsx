@@ -105,7 +105,7 @@ const MAX_RETRY_DOUBLINGS = 6;
 
 /**
  * Keeps an API key for the scripts on this computer saved with the Core address, and
- * saves a new one when it expires.
+ * saves a new one before it expires.
  */
 const APIKeySideEffect = (): null => {
   const client = Synnax.use();
@@ -115,17 +115,20 @@ const APIKeySideEffect = (): null => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
     let failures = 0;
+    let due = TimeStamp.MAX;
     const after = (span: TimeSpan): void => {
       if (disposed) return;
+      due = TimeStamp.now().add(span);
       const wait = span.greaterThan(MAX_TIMEOUT) ? MAX_TIMEOUT : span;
       timer = setTimeout(keep, wait.milliseconds);
     };
     // A failure reports once, then retries with backoff until a save works.
     const keep = (): void =>
       handleError(async () => {
-        let expires: TimeStamp;
+        clearTimeout(timer);
+        let renewAt: TimeStamp;
         try {
-          ({ expires } = await ensure(client));
+          ({ renewAt } = await ensure(client));
         } catch (e) {
           after(FIRST_RETRY.mult(2 ** Math.min(failures, MAX_RETRY_DOUBLINGS)));
           failures += 1;
@@ -133,13 +136,19 @@ const APIKeySideEffect = (): null => {
           return;
         }
         failures = 0;
-        if (!expires.equals(TimeStamp.MAX))
-          after(TimeStamp.now().span(expires).add(TimeSpan.SECOND));
+        due = TimeStamp.MAX;
+        if (!renewAt.equals(TimeStamp.MAX)) after(TimeStamp.now().span(renewAt));
       }, "Failed to save API key for scripts");
+    // A timer stops while the computer sleeps, so a wake that finds it past due acts.
+    const wake = (): void => {
+      if (!due.after(TimeStamp.now())) keep();
+    };
     keep();
+    window.addEventListener("focus", wake);
     return () => {
       disposed = true;
       clearTimeout(timer);
+      window.removeEventListener("focus", wake);
     };
   }, [client, handleError]);
   return null;
