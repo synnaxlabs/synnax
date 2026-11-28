@@ -187,7 +187,9 @@ var _ = Describe("Rewrites", func() {
 					pointer(1, 2, 30, 30, 4, 4, 1),
 				},
 			}}))
-			Expect(uncounted(a.takeDead(s))).To(Equal([]state.Dead{{Segment: 3, Key: 6}}))
+			// The file goes once the log covers the entry of the Replace.
+			Expect(uncounted(a.takeDead(s))).
+				To(Equal([]state.Dead{{Segment: 3, Key: 6, Sequence: 11}}))
 			Expect(candidates(s)).To(BeEmpty())
 		}
 
