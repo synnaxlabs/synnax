@@ -215,6 +215,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/opcua/server/delete",
 			),
 			Entry(
+				"unary HTTP server retrieve",
+				http.MethodPost,
+				"/api/v1/http/server/retrieve",
+			),
+			Entry(
 				"unary LabJack device create",
 				http.MethodPost,
 				"/api/v1/labjack/device/create",
