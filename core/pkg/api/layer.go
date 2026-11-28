@@ -1337,11 +1337,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.OIDC, err = oidc.NewService(oidc.ServiceConfig{
-		Auth:     cfg.Service.Auth,
-		OIDC:     cfg.Service.OIDC,
-		Invite:   cfg.Service.Invite,
-		Session:  l.Session,
-		Password: cfg.Service.Password,
+		Auth:         cfg.Service.Auth,
+		OIDC:         cfg.Service.OIDC,
+		Invite:       cfg.Service.Invite,
+		Session:      l.Session,
+		Password:     cfg.Service.Password,
+		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
 	}

@@ -165,13 +165,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deleteInvites = bind.Write(binder, apiSvc.DeleteInvites)
 })
 
+// configuredRoot is the root username of the test Core, which no user holds.
+const configuredRoot = "configured-root"
+
 func newService(svc *auth.Service) *apioidc.Service {
 	GinkgoHelper()
 	return MustSucceed(apioidc.NewService(apioidc.ServiceConfig{
-		Auth:     svc,
-		OIDC:     oidcSvc,
-		Invite:   inviteSvc,
-		Password: passwordSvc,
+		Auth:         svc,
+		OIDC:         oidcSvc,
+		Invite:       inviteSvc,
+		Password:     passwordSvc,
+		RootUsername: configuredRoot,
 		Session: MustSucceed(session.NewService(session.ServiceConfig{
 			DB:       db,
 			Auth:     svc,

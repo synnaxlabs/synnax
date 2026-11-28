@@ -490,6 +490,7 @@ func BootupCore(
 		Service:         serviceLayer,
 		Distribution:    distributionLayer,
 		Errors:          errs,
+		RootUsername:    cfg.rootCredentials.Username,
 	})
 	if !ok(err, nil) {
 		return err

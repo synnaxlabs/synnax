@@ -54,6 +54,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Password *password.Service
+	// RootUsername is the username that the Core makes root at each start, which an
+	// invited user cannot choose. Empty when the Core provisions no root user.
+	RootUsername string
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -65,6 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Invite = override.Nil(c.Invite, other.Invite)
 	c.Session = override.Nil(c.Session, other.Session)
 	c.Password = override.Nil(c.Password, other.Password)
+	c.RootUsername = override.String(c.RootUsername, other.RootUsername)
 	return c
 }
 
@@ -82,11 +86,12 @@ func (c ServiceConfig) Validate() error {
 // Service links, lists, and unlinks OpenID Connect provider accounts, and manages
 // invites.
 type Service struct {
-	auth     *auth.Service
-	oidc     *oidc.Service
-	invite   *invite.Service
-	session  *session.Service
-	password *password.Service
+	auth         *auth.Service
+	oidc         *oidc.Service
+	invite       *invite.Service
+	session      *session.Service
+	password     *password.Service
+	rootUsername string
 }
 
 // NewService opens a new OIDC API service.
@@ -96,11 +101,12 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		auth:     cfg.Auth,
-		oidc:     cfg.OIDC,
-		invite:   cfg.Invite,
-		session:  cfg.Session,
-		password: cfg.Password,
+		auth:         cfg.Auth,
+		oidc:         cfg.OIDC,
+		invite:       cfg.Invite,
+		session:      cfg.Session,
+		password:     cfg.Password,
+		rootUsername: cfg.RootUsername,
 	}, nil
 }
 

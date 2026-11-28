@@ -27,6 +27,9 @@ type LayerConfig struct {
 	Distribution *distribution.Layer
 	// Errors encodes the errors that the API sends to clients.
 	Errors *errors.Codec
+	// RootUsername is the username that the Core makes root at each start. Empty when
+	// the Core provisions no root user.
+	RootUsername string
 	alamos.Instrumentation
 }
 
@@ -47,5 +50,6 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.Service = override.Nil(c.Service, other.Service)
 	c.Distribution = override.Nil(c.Distribution, other.Distribution)
 	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.RootUsername = override.String(c.RootUsername, other.RootUsername)
 	return c
 }
