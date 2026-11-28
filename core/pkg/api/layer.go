@@ -318,6 +318,7 @@ type Transport struct {
 	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
 	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
+	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, struct{}]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
 
 	// MQTT BROKER
@@ -694,6 +695,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.EtherCATSlaveCreate,
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveUpdate,
+		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
 
 		// ACCESS
@@ -1031,6 +1033,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
 	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
 	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
+	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
 	// ACCESS

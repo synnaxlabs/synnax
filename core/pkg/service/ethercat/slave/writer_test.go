@@ -219,7 +219,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			s := create(ctx)
-			Expect(w.Apply(ctx, s.Key, configure(slave.Configuration{
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
 				Name:       "Inlet",
 				Identifier: "inlet",
 			}))).To(Succeed())
@@ -231,7 +231,7 @@ var _ = Describe("Writer", func() {
 				DataType:  "int16",
 				PDOIndex:  0x1A00,
 			}}}
-			Expect(w.Apply(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
+			Expect(w.ApplyUpdate(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
 				Identity: slave.Identity{
 					Rack:        s.Rack,
 					Serial:      2002,
@@ -249,7 +249,8 @@ var _ = Describe("Writer", func() {
 			got := retrieve(ctx, s.Key)
 			Expect(got.Serial).To(Equal(uint32(2002)))
 			Expect(got.Revision).To(Equal(uint32(3)))
-			Expect(got.PDOs).To(Equal(pdos))
+			Expect(got.PDOs.Inputs).To(Equal(pdos.Inputs))
+			Expect(got.PDOs.Outputs).To(BeEmpty())
 			Expect(got.OpModes).To(HaveLen(1))
 			Expect(got.SwitchedAt).To(HaveValue(Equal(telem.TimeStamp(5))))
 			Expect(got.Name).To(Equal("Inlet"))
@@ -268,7 +269,7 @@ var _ = Describe("Writer", func() {
 					Channel:  chs[1],
 				},
 			}
-			Expect(w.Apply(ctx, s.Key, configure(slave.Configuration{
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
 				Name:         "Inlet",
 				Identifier:   "inlet",
 				Disabled:     true,
@@ -291,7 +292,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			s := create(ctx)
-			Expect(w.Apply(ctx, s.Key, configure(slave.Configuration{
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
 				Name: "Inlet",
 				ReadBindings: []slave.ReadBinding{
 					{
@@ -319,7 +320,7 @@ var _ = Describe("Writer", func() {
 				s := create(ctx)
 				c := config(chs)
 				c.Name = "Inlet"
-				Expect(w.Apply(ctx, s.Key, configure(c))).To(SatisfyAll(
+				Expect(w.ApplyUpdate(ctx, s.Key, configure(c))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))
@@ -401,7 +402,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should refuse PDOs that drop a bound entry", func(ctx SpecContext) {
 			s := create(ctx)
-			Expect(w.Apply(ctx, s.Key, configure(slave.Configuration{
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
 				Name: "Inlet",
 				ReadBindings: []slave.ReadBinding{
 					{
@@ -412,7 +413,7 @@ var _ = Describe("Writer", func() {
 					},
 				},
 			}))).To(Succeed())
-			Expect(w.Apply(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
+			Expect(w.ApplyUpdate(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
 				Identity: slave.Identity{
 					Rack:        s.Rack,
 					VendorID:    s.VendorID,
@@ -427,7 +428,7 @@ var _ = Describe("Writer", func() {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			Expect(w.Apply(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
+			Expect(w.ApplyUpdate(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
 				Identity: slave.Identity{
 					Rack:        other.Key,
 					VendorID:    s.VendorID,
@@ -443,7 +444,7 @@ var _ = Describe("Writer", func() {
 		) {
 			s := create(ctx)
 			Expect(stat.NewWriter(tx).DeleteOwned(ctx, s.ResourceID())).To(Succeed())
-			Expect(w.Apply(ctx, s.Key, configure(slave.Configuration{
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
 				Name: "Inlet",
 			}))).To(Succeed())
 			st := statusOf(ctx, s)
@@ -454,7 +455,7 @@ var _ = Describe("Writer", func() {
 		DescribeTable("Should reject an op mode cycle the ESC cannot hold",
 			func(ctx SpecContext, cycle telem.TimeSpan) {
 				s := create(ctx)
-				Expect(w.Apply(ctx, s.Key, configure(slave.Configuration{
+				Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
 					Name: "Inlet",
 					OpMode: &slave.OpModeChoice{
 						AssignActivate: 0x300,
@@ -468,26 +469,26 @@ var _ = Describe("Writer", func() {
 
 		It("Should reject a configuration without a name", func(ctx SpecContext) {
 			s := create(ctx)
-			Expect(w.Apply(ctx, s.Key, configure(slave.Configuration{}))).
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{}))).
 				To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, s.Key).Name).To(Equal(s.Name))
 		})
 
 		It("Should reject an identity without a master", func(ctx SpecContext) {
 			s := create(ctx)
-			Expect(w.Apply(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
+			Expect(w.ApplyUpdate(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
 				Identity: slave.Identity{Rack: s.Rack, VendorID: 2},
 			}})).To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should reject an update with no field group", func(ctx SpecContext) {
 			s := create(ctx)
-			Expect(w.Apply(ctx, s.Key, slave.Update{})).
+			Expect(w.ApplyUpdate(ctx, s.Key, slave.Update{})).
 				To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should return not found for a missing slave", func(ctx SpecContext) {
-			Expect(w.Apply(ctx, uuid.New(), configure(slave.Configuration{
+			Expect(w.ApplyUpdate(ctx, uuid.New(), configure(slave.Configuration{
 				Name: "Inlet",
 			}))).To(MatchError(query.ErrNotFound))
 		})
@@ -532,7 +533,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			s := create(ctx)
-			Expect(w.Apply(ctx, s.Key, configure(slave.Configuration{
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
 				Name: "Inlet",
 				WriteBindings: []slave.WriteBinding{
 					{Index: 0x7000, SubIndex: 1, Command: chs[1]},
