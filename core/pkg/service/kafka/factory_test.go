@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -449,7 +448,7 @@ var _ = Describe("Factory", func() {
 				caPEM = string(
 					pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}),
 				)
-				leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+				leaf := MustSucceed(certs.SignNodeCert([]string{"127.0.0.1"}))
 				tlsCluster := MustSucceed(kfake.NewCluster(
 					kfake.NumBrokers(1),
 					kfake.TLS(&tls.Config{Certificates: []tls.Certificate{*leaf}}),

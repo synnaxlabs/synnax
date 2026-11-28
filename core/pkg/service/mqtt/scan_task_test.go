@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
@@ -45,7 +44,7 @@ func createCerts() (*tls.Config, string) {
 	dir := GinkgoT().TempDir()
 	f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 		CertsDir: dir,
-		Hosts:    []address.Address{"127.0.0.1"},
+		Hosts:    []string{"127.0.0.1"},
 	}))
 	Expect(f.CreateCAPair()).To(Succeed())
 	Expect(f.CreateNodePair()).To(Succeed())

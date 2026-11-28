@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/tailscale"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/net"
@@ -91,7 +90,7 @@ func (c Config) source(fs xfs.FS, ca *cert.Factory) (cert.Source, error) {
 		}
 		return file.NewSource(fs, certPath, keyPath)
 	case auto.SourceType:
-		return auto.NewSource(ca, address.Address(net.HostPort(c.Address, 0)))
+		return auto.NewSource(ca, c.Address.Host)
 	case tailscale.SourceType:
 		return tailscale.NewSource(tailscale.DefaultClient(), c.Address.Host)
 	default:

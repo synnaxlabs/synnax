@@ -35,15 +35,15 @@ var _ = Describe("Auto", func() {
 		}))
 	})
 
-	It("Should self-sign a certificate with SANs from the listener address", func() {
-		src := MustSucceed(auto.NewSource(ca, "console.example.com:9091"))
+	It("Should self-sign a certificate with SANs from the listener host", func() {
+		src := MustSucceed(auto.NewSource(ca, "console.example.com"))
 		c := MustSucceed(src.GetCertificate(&tls.ClientHelloInfo{}))
 		leaf := MustSucceed(x509.ParseCertificate(c.Certificate[0]))
 		Expect(leaf.DNSNames).To(ContainElement("console.example.com"))
 	})
 
-	It("Should require a listener address", func() {
+	It("Should require a listener host", func() {
 		Expect(auto.NewSource(ca, "")).
-			Error().To(MatchError(ContainSubstring("requires a listener address")))
+			Error().To(MatchError(ContainSubstring("requires a listener host")))
 	})
 })

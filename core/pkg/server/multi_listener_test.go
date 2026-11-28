@@ -43,8 +43,8 @@ var _ = Describe("MultiListener", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		srcA := MustSucceed(auto.NewSource(ca, "hostA:1"))
-		srcB := MustSucceed(auto.NewSource(ca, "hostB:1"))
+		srcA := MustSucceed(auto.NewSource(ca, "hostA"))
+		srcB := MustSucceed(auto.NewSource(ca, "hostB"))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
 				{Address: localhost, TLS: prov.TLSConfigFor(srcA)},
@@ -76,7 +76,7 @@ var _ = Describe("MultiListener", func() {
 			KeySize: testutil.SmallKeySize,
 		}))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-		autoSrc := MustSucceed(auto.NewSource(ca, "localhost:0"))
+		autoSrc := MustSucceed(auto.NewSource(ca, "localhost"))
 		fileSrc := MustSucceed(file.NewSource(
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),

@@ -20,7 +20,6 @@ import (
 	"net"
 	"os"
 
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
@@ -39,8 +38,9 @@ type FactoryConfig struct {
 	// AllowKeyReuse allows the CA key to be reused if it already exists.
 	AllowKeyReuse *bool
 	LoaderConfig
-	// Hosts is the list of hosts to use for the node certificate.
-	Hosts []address.Address
+	// Hosts is the hostnames and IP addresses, without ports, that the node certificate
+	// covers.
+	Hosts []string
 	// KeySize is the size of the private key to generate. It sizes RSA keys only.
 	KeySize int
 	// KeyAlgorithm is the algorithm the generated private keys use.
@@ -336,8 +336,8 @@ func (f *Factory) replacePair(
 func (f *Factory) uncoveredHosts(c *x509.Certificate) []string {
 	var uncovered []string
 	for _, h := range f.cfg.Hosts {
-		if c.VerifyHostname(h.Host()) != nil {
-			uncovered = append(uncovered, h.Host())
+		if c.VerifyHostname(h) != nil {
+			uncovered = append(uncovered, h)
 		}
 	}
 	return uncovered
@@ -380,7 +380,7 @@ func (f *Factory) writeKeyAndCert(
 // SignNodeCert signs an in-memory node certificate for the given hosts using the CA,
 // without touching the filesystem. The caller supplies the hosts because they vary per
 // listener; the factory supplies the CA the certificate chains to.
-func (f *Factory) SignNodeCert(hosts []address.Address) (*tls.Certificate, error) {
+func (f *Factory) SignNodeCert(hosts []string) (*tls.Certificate, error) {
 	nodeKey, err := f.cfg.KeyAlgorithm.GenerateKey(f.cfg.KeySize)
 	if err != nil {
 		return nil, err
@@ -394,7 +394,7 @@ func (f *Factory) SignNodeCert(hosts []address.Address) (*tls.Certificate, error
 
 func (f *Factory) signNodeCert(
 	nodeKey crypto.Signer,
-	hosts []address.Address,
+	hosts []string,
 ) ([]byte, error) {
 	ca, caPrivate, err := f.Loader.LoadCAPair()
 	if err != nil {
@@ -413,10 +413,10 @@ func (f *Factory) signNodeCert(
 		x509.ExtKeyUsageClientAuth,
 	}
 	for _, h := range hosts {
-		if ip := net.ParseIP(h.Host()); ip != nil {
+		if ip := net.ParseIP(h); ip != nil {
 			base.IPAddresses = append(base.IPAddresses, ip)
 		} else {
-			base.DNSNames = append(base.DNSNames, h.Host())
+			base.DNSNames = append(base.DNSNames, h)
 		}
 	}
 	return x509.CreateCertificate(rand.Reader, base, ca, nodeKey.Public(), caPrivate)

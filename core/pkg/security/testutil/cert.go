@@ -12,7 +12,6 @@ package testutil
 import (
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -24,7 +23,7 @@ func GenerateCerts(fs xfs.FS) {
 	f := testutil.MustSucceed(cert.NewFactory(cert.FactoryConfig{
 		FS:      fs,
 		KeySize: 1024,
-		Hosts:   []address.Address{"localhost:26260"},
+		Hosts:   []string{"localhost"},
 	}))
 	gomega.Expect(f.CreateCAPair()).To(gomega.Succeed())
 	gomega.Expect(f.CreateNodePair()).To(gomega.Succeed())

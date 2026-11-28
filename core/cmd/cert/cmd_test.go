@@ -1,0 +1,72 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cert_test
+
+import (
+	"net"
+	"path/filepath"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Node", func() {
+	var run func(args ...string) error
+	BeforeEach(func() {
+		viper.Reset()
+		dir := GinkgoT().TempDir()
+		run = func(args ...string) error {
+			cmd := cmdcert.NewCmd()
+			cmd.SetArgs(append(
+				args,
+				"--certs-dir", dir,
+				"--key-size", "1024",
+				"--log-file-path", filepath.Join(dir, "sy.log"),
+			))
+			return cmd.Execute()
+		}
+		Expect(run("ca")).To(Succeed())
+	})
+
+	It("Should sign for the host of each address", func() {
+		Expect(run("node", "[::1]:9090", "localhost:9090", "10.0.0.5")).To(Succeed())
+		l := MustSucceed(
+			cert.NewLoader(cmdcert.BuildLoaderConfig(alamos.Instrumentation{})),
+		)
+		c, _ := MustSucceed2(l.LoadNodePair())
+		Expect(c.DNSNames).To(ConsistOf("localhost"))
+		Expect(c.IPAddresses).To(HaveLen(2))
+		Expect(c.IPAddresses[0].Equal(net.ParseIP("::1"))).To(BeTrue())
+		Expect(c.IPAddresses[1].Equal(net.ParseIP("10.0.0.5"))).To(BeTrue())
+	})
+
+	It("Should sign for a bare IPv6 host", func() {
+		Expect(run("node", "::1")).To(Succeed())
+		l := MustSucceed(
+			cert.NewLoader(cmdcert.BuildLoaderConfig(alamos.Instrumentation{})),
+		)
+		c, _ := MustSucceed2(l.LoadNodePair())
+		Expect(c.DNSNames).To(BeEmpty())
+		Expect(c.VerifyHostname("::1")).To(Succeed())
+	})
+
+	DescribeTable("Should reject a bad address",
+		func(addr, msg string) {
+			Expect(run("node", addr)).To(MatchError(ContainSubstring(msg)))
+		},
+		Entry("bad port", "localhost:abc", `invalid port "abc"`),
+		Entry("empty host", ":9090", `host ":9090" is empty`),
+	)
+})
