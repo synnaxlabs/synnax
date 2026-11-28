@@ -56,6 +56,7 @@ export {
   PathError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
   RouteError,
   SessionEndedError,
   UnauthorizedError,
