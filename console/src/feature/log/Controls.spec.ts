@@ -11,7 +11,7 @@ import { DataType, log } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { aether } from "@synnaxlabs/pluto/ether";
-import { id } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -182,6 +182,21 @@ describe("log/Controls search", () => {
       shiftKey: true,
     });
     await waitFor(() => expect(directions).toEqual(["previous"]));
+  });
+
+  it("should wait before it shows a read", async () => {
+    class Reading extends WorkerStub {
+      override afterUpdate(): void {
+        if ((this.state.jump?.request ?? 0) > 0 && this.state.jumpStatus !== "reading")
+          this.setState((s) => ({ ...s, jumpStatus: "reading" }));
+      }
+    }
+    await renderLog(Content, { additionalRegistry: { [Reading.TYPE]: Reading } });
+    await openSearch("err");
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+    await sleep.sleep(TimeSpan.milliseconds(100));
+    expect(screen.queryByText("Reading stored lines")).toBeNull();
+    expect(await screen.findByText("Reading stored lines")).toBeDefined();
   });
 
   it("should show while a jump reads stored lines", async () => {
