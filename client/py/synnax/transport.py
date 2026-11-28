@@ -9,6 +9,7 @@
 
 import ssl
 from collections.abc import Sequence
+from typing import Any
 
 import truststore
 from pydantic import BaseModel, SerializeAsAny
@@ -79,7 +80,7 @@ class Transport:
         self.url = url.child("/api/v1/")
         codec = JSONCodec()
         max_message_size = int(Size.MB * 5)
-        ws_options = {
+        ws_options: dict[str, Any] = {
             "open_timeout": open_timeout.seconds,
             "close_timeout": read_timeout.seconds,
             "ping_interval": keep_alive.seconds,
