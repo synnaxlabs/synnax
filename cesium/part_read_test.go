@@ -383,7 +383,7 @@ var _ = Describe("Reads through parts", func() {
 // samplesOf reads iter to its end, and returns the samples of key that it read.
 func samplesOf(
 	iter interface {
-		Next(telem.TimeSpan) bool
+		Next(span telem.TimeSpan) bool
 		Value() cesium.Frame
 		Error() error
 	},
