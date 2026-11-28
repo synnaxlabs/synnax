@@ -272,7 +272,10 @@ export const Login = (): ReactElement => {
   // The field stays while the providers load, so a code typed meanwhile is kept. A
   // linked invite keeps its field, so the person can cancel it on any Core.
   const providersUsable =
-    oidcAccepted && window.isSecureContext && loadedProviders?.length !== 0;
+    oidcAccepted &&
+    window.isSecureContext &&
+    loadedProviders !== null &&
+    loadedProviders?.length !== 0;
   const inviteOffered = passwordAccepted || providersUsable || linked != null;
   const reportUnfinished = Core.useReportUnfinished();
   // A newer provider login replaces an older one, which then ends unreported. Leaving

@@ -489,6 +489,17 @@ describe("Auth login", () => {
     expect(screen.queryByText("No way to log in")).toBeNull();
   });
 
+  it("should offer no invite code once the providers fail to load", async () => {
+    const { statuses } = await renderLogin(await serveAuth(["oidc"], null));
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    await vi.waitFor(() =>
+      expect(statuses().map((s) => s.message)).toContain(
+        "Failed to retrieve the login providers",
+      ),
+    );
+    await expectAlways(() => expect(screen.queryByText(INVITE_CONTROL)).toBeNull());
+  });
+
   it("should start a browser login through a provider", async () => {
     const core = await serveAuth(
       ["oidc"],
