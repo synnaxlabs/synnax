@@ -574,4 +574,75 @@ describe("Input.DateTime", () => {
     );
     expect(screen.queryByText("Set a time")).toBeNull();
   });
+
+  describe("in UTC", () => {
+    const utc = (...args: [number, number, number, number, number]): number =>
+      new TimeStamp(new Date(Date.UTC(...args))).nanoseconds;
+    const UTC_VALUE = utc(2026, 7, 23, 14, 5);
+
+    const trigger = (container: HTMLElement): Element => {
+      const el = container.querySelector(".lyra-time-editor__trigger");
+      if (el == null) throw new Error("no time editor trigger");
+      return el;
+    };
+
+    it("should show the value in UTC", () => {
+      const { container } = render(
+        <Input.DateTime value={UTC_VALUE} onChange={vi.fn()} timeZone="UTC" />,
+      );
+      expect(trigger(container).textContent).toContain("14:05");
+      expect(open(container).value).toBe("2026-08-23 14:05:00");
+    });
+
+    it("should read a typed date-time as UTC", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime value={UTC_VALUE} onChange={onChange} timeZone="UTC" />,
+      );
+      const field = open(container);
+      type(field, "2026-08-23 15:30");
+      expect(screen.getAllByRole("menuitem")[0].textContent).toContain("UTC");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledWith(utc(2026, 7, 23, 15, 30));
+    });
+
+    it("should nudge across a UTC day boundary", () => {
+      const { container } = render(
+        <Input.DateTime value={UTC_VALUE} onChange={vi.fn()} timeZone="UTC" />,
+      );
+      const field = open(container);
+      type(field, "2026-08-23 23:30:00");
+      field.setSelectionRange(12, 12);
+      fireEvent.keyDown(field, { key: "ArrowUp" });
+      expect(field.value).toBe("2026-08-24 00:30:00");
+    });
+
+    it("should drop the day when it matches a shared UTC day", () => {
+      const { container } = render(
+        <Input.DateTime
+          value={utc(2026, 7, 23, 23, 0)}
+          onChange={vi.fn()}
+          timeZone="UTC"
+          sharedDay={utc(2026, 7, 23, 1, 0)}
+        />,
+      );
+      expect(trigger(container).textContent).toBe("23:00");
+    });
+
+    it("should name UTC in the tooltip", () => {
+      const { container } = render(
+        <Input.DateTime value={UTC_VALUE} onChange={vi.fn()} timeZone="UTC" />,
+      );
+      vi.useFakeTimers();
+      try {
+        fireEvent.pointerOver(trigger(container), { pointerType: "mouse" });
+        act(() => {
+          vi.advanceTimersByTime(2000);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(screen.getByRole("tooltip").textContent).toBe("2026-08-23 14:05:00 UTC");
+    });
+  });
 });
