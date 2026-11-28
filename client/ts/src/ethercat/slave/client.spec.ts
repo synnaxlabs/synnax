@@ -184,6 +184,58 @@ describe("EtherCAT slave", async () => {
     });
   });
 
+  describe("dispatch", () => {
+    it("should keep edits to different fields from separate dispatches", async () => {
+      const s = await create();
+      await client.ethercat.slaves.dispatch(
+        s.key,
+        ethercat.slave.set({ path: ["name"], value: "Inlet" }),
+      );
+      await client.ethercat.slaves.dispatch(
+        s.key,
+        ethercat.slave.set({ path: ["disabled"], value: true }),
+      );
+      const retrieved = await client.ethercat.slaves.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Inlet");
+      expect(retrieved.disabled).toBe(true);
+      expect(retrieved.serial).toBe(s.serial);
+    });
+
+    it("should deliver a dispatch to another client's cache", async () => {
+      const created = await create();
+      await other.ethercat.slaves.retrieve({ key: created.key });
+      await waitForStreamLive(other.connection);
+      await client.ethercat.slaves.dispatch(
+        created.key,
+        ethercat.slave.set({ path: ["name"], value: "Remote" }),
+      );
+      await expect
+        .poll(
+          async () => (await other.ethercat.slaves.retrieve({ key: created.key })).name,
+        )
+        .toBe("Remote");
+    });
+
+    it("should throw a ValidationError for an invalid result", async () => {
+      const created = await create();
+      await expect(
+        client.ethercat.slaves.dispatch(
+          created.key,
+          ethercat.slave.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toThrow(ValidationError);
+    });
+
+    it("should throw a NotFoundError for a missing slave", async () => {
+      await expect(
+        client.ethercat.slaves.dispatch(
+          uuid.create(),
+          ethercat.slave.set({ path: ["name"], value: "Missing" }),
+        ),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
   describe("delete", () => {
     it("should delete the slave and keep its master", async () => {
       const s = await create();
