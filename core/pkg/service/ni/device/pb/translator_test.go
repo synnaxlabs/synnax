@@ -36,31 +36,31 @@ func newHardware() *device.Hardware {
 			},
 			DefaultTerminalConfig: new(device.TerminalConfigDiff),
 			Types: []device.AIChannelType{
-				device.AIChannelTypeAiVoltage,
+				device.AIChannelTypeAIVoltage,
 			},
 			Negative: new(uint32(9)),
 		}},
 		AnalogOutputs: []device.AnalogOutputPort{{
 			Port:            0,
 			TerminalConfigs: []device.TerminalConfig{device.TerminalConfigRse},
-			Types:           []device.AOChannelType{device.AOChannelTypeAoVoltage},
+			Types:           []device.AOChannelType{device.AOChannelTypeAOVoltage},
 		}},
 		CounterInputs: []device.CounterPort{
-			{Port: 0, Types: []device.CIChannelType{device.CIChannelTypeCiFrequency}},
+			{Port: 0, Types: []device.CIChannelType{device.CIChannelTypeCIFrequency}},
 		},
 		CounterOutputs: []device.CounterPort{
 			{Port: 1, Types: []device.CIChannelType{}},
 		},
 		DigitalPorts:           []device.DigitalPort{{Port: 0, Lines: 8, Input: true}},
 		Terminals:              []string{"PFI0"},
-		AiMinRate:              1,
-		AiMaxSingleChannelRate: new(250 * telem.Kilohertz),
-		AiMaxMultiChannelRate:  new(250 * telem.Kilohertz),
-		AoMaxRate:              new(telem.Kilohertz),
-		AiVoltageRanges:        []spatial.ClosedBounds{{Lower: -10, Upper: 10}},
-		AiCurrentRanges:        []spatial.ClosedBounds{{Lower: -0.02, Upper: 0.02}},
-		AoVoltageRanges:        []spatial.ClosedBounds{{Lower: -10, Upper: 10}},
-		AoCurrentRanges:        []spatial.ClosedBounds{},
+		AIMinRate:              1,
+		AIMaxSingleChannelRate: new(250 * telem.Kilohertz),
+		AIMaxMultiChannelRate:  new(250 * telem.Kilohertz),
+		AOMaxRate:              new(telem.Kilohertz),
+		AIVoltageRanges:        []spatial.ClosedBounds{{Lower: -10, Upper: 10}},
+		AICurrentRanges:        []spatial.ClosedBounds{{Lower: -0.02, Upper: 0.02}},
+		AOVoltageRanges:        []spatial.ClosedBounds{{Lower: -10, Upper: 10}},
+		AOCurrentRanges:        []spatial.ClosedBounds{},
 	}
 }
 

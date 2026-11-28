@@ -1160,8 +1160,8 @@ type AIRTDChannel struct {
 	CurrentExcitation
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
-	// RtdType selects the RTD resistance-temperature curve.
-	RtdType RTDType `json:"rtd_type" msgpack:"rtd_type"`
+	// RTDType selects the RTD resistance-temperature curve.
+	RTDType RTDType `json:"rtd_type" msgpack:"rtd_type"`
 	// R0 is the sensor resistance at 0 degrees Celsius, in Ohms.
 	R0 float64 `json:"r0" msgpack:"r0"`
 }
@@ -1182,7 +1182,7 @@ func (a *AIRTDChannel) SetUngroupedDefaults() {
 	a.Resistance.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
 	a.Units = TemperatureUnitsDegC
-	a.RtdType = RTDTypePt3750
+	a.RTDType = RTDTypePt3750
 }
 
 // DefaultGroups sets the defaults of each default group whose members are all zero, in
@@ -1197,7 +1197,7 @@ func (a *AIRTDChannel) DefaultGroups() {
 func (a AIRTDChannel) Validate() error {
 	v := validate.New("AIRTDChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("rtd_type", !a.RtdType.IsValid(), "invalid rtd_type: %v", a.RtdType)
+	v.Ternaryf("rtd_type", !a.RTDType.IsValid(), "invalid rtd_type: %v", a.RTDType)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
@@ -1299,8 +1299,8 @@ type AIThermocoupleChannel struct {
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 	// ThermocoupleType selects the thermocouple alloy type.
 	ThermocoupleType ThermocoupleType `json:"thermocouple_type" msgpack:"thermocouple_type"`
-	// Cjc is the cold-junction compensation applied to the reading.
-	Cjc CJC `json:"cjc" msgpack:"cjc"`
+	// CJC is the cold-junction compensation applied to the reading.
+	CJC CJC `json:"cjc" msgpack:"cjc"`
 }
 
 func (AIThermocoupleChannel) isAIChannelVariant() {}
@@ -1318,7 +1318,7 @@ func (a *AIThermocoupleChannel) SetUngroupedDefaults() {
 	a.MinMaxVal.SetUngroupedDefaults()
 	a.Units = TemperatureUnitsDegC
 	a.ThermocoupleType = ThermocoupleTypeJ
-	a.Cjc.Variant = BuiltInCJC{}
+	a.CJC.Variant = BuiltInCJC{}
 }
 
 // DefaultGroups sets the defaults of each default group whose members are all zero, in
@@ -1335,7 +1335,7 @@ func (a AIThermocoupleChannel) Validate() error {
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("thermocouple_type", !a.ThermocoupleType.IsValid(), "invalid thermocouple_type: %v", a.ThermocoupleType)
 	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(func() error { return validate.PathedError(a.Cjc.Validate(), "cjc") })
+	v.Exec(func() error { return validate.PathedError(a.CJC.Validate(), "cjc") })
 	return v.Error()
 }
 
@@ -1867,8 +1867,8 @@ func (a AIPressureBridgePolynomialChannel) Validate() error {
 	return v.Error()
 }
 
-// AIThermistorIexChannel reads temperature from a current-excited thermistor.
-type AIThermistorIexChannel struct {
+// AIThermistorIExChannel reads temperature from a current-excited thermistor.
+type AIThermistorIExChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Resistance
@@ -1883,18 +1883,18 @@ type AIThermistorIexChannel struct {
 	C float64 `json:"c" msgpack:"c"`
 }
 
-func (AIThermistorIexChannel) isAIChannelVariant() {}
+func (AIThermistorIExChannel) isAIChannelVariant() {}
 
 // SetDefaults sets every field outside a default group to its schema default. Each
 // default group takes its defaults only when all of its members are zero.
-func (a *AIThermistorIexChannel) SetDefaults() {
+func (a *AIThermistorIExChannel) SetDefaults() {
 	a.SetUngroupedDefaults()
 	a.DefaultGroups()
 }
 
 // SetUngroupedDefaults sets every field that has a schema default outside a default
 // group to that default.
-func (a *AIThermistorIexChannel) SetUngroupedDefaults() {
+func (a *AIThermistorIExChannel) SetUngroupedDefaults() {
 	a.MinMaxVal.SetUngroupedDefaults()
 	a.Resistance.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
@@ -1904,14 +1904,14 @@ func (a *AIThermistorIexChannel) SetUngroupedDefaults() {
 // DefaultGroups sets the defaults of each default group whose members are all zero, in
 // this type and in the types it embeds or holds. A group with a non-zero member keeps
 // its values.
-func (a *AIThermistorIexChannel) DefaultGroups() {
+func (a *AIThermistorIExChannel) DefaultGroups() {
 	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (a AIThermistorIexChannel) Validate() error {
-	v := validate.New("AIThermistorIexChannel")
+func (a AIThermistorIExChannel) Validate() error {
+	v := validate.New("AIThermistorIExChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
@@ -1919,8 +1919,8 @@ func (a AIThermistorIexChannel) Validate() error {
 	return v.Error()
 }
 
-// AIThermistorVexChannel reads temperature from a voltage-excited thermistor.
-type AIThermistorVexChannel struct {
+// AIThermistorVExChannel reads temperature from a voltage-excited thermistor.
+type AIThermistorVExChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Resistance
@@ -1937,18 +1937,18 @@ type AIThermistorVexChannel struct {
 	R1 float64 `json:"r1" msgpack:"r1"`
 }
 
-func (AIThermistorVexChannel) isAIChannelVariant() {}
+func (AIThermistorVExChannel) isAIChannelVariant() {}
 
 // SetDefaults sets every field outside a default group to its schema default. Each
 // default group takes its defaults only when all of its members are zero.
-func (a *AIThermistorVexChannel) SetDefaults() {
+func (a *AIThermistorVExChannel) SetDefaults() {
 	a.SetUngroupedDefaults()
 	a.DefaultGroups()
 }
 
 // SetUngroupedDefaults sets every field that has a schema default outside a default
 // group to that default.
-func (a *AIThermistorVexChannel) SetUngroupedDefaults() {
+func (a *AIThermistorVExChannel) SetUngroupedDefaults() {
 	a.MinMaxVal.SetUngroupedDefaults()
 	a.Resistance.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
@@ -1958,14 +1958,14 @@ func (a *AIThermistorVexChannel) SetUngroupedDefaults() {
 // DefaultGroups sets the defaults of each default group whose members are all zero, in
 // this type and in the types it embeds or holds. A group with a non-zero member keeps
 // its values.
-func (a *AIThermistorVexChannel) DefaultGroups() {
+func (a *AIThermistorVExChannel) DefaultGroups() {
 	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (a AIThermistorVexChannel) Validate() error {
-	v := validate.New("AIThermistorVexChannel")
+func (a AIThermistorVExChannel) Validate() error {
+	v := validate.New("AIThermistorVExChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
@@ -2139,152 +2139,152 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIVoltageChannel
-		}{Type: nidevice.AIChannelTypeAiVoltage, AIVoltageChannel: v})
+		}{Type: nidevice.AIChannelTypeAIVoltage, AIVoltageChannel: v})
 	case AIAccelChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIAccelChannel
-		}{Type: nidevice.AIChannelTypeAiAccel, AIAccelChannel: v})
+		}{Type: nidevice.AIChannelTypeAIAccel, AIAccelChannel: v})
 	case AIBridgeChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIBridgeChannel
-		}{Type: nidevice.AIChannelTypeAiBridge, AIBridgeChannel: v})
+		}{Type: nidevice.AIChannelTypeAIBridge, AIBridgeChannel: v})
 	case AICurrentChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AICurrentChannel
-		}{Type: nidevice.AIChannelTypeAiCurrent, AICurrentChannel: v})
+		}{Type: nidevice.AIChannelTypeAICurrent, AICurrentChannel: v})
 	case AIForceBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIForceBridgeTableChannel
-		}{Type: nidevice.AIChannelTypeAiForceBridgeTable, AIForceBridgeTableChannel: v})
+		}{Type: nidevice.AIChannelTypeAIForceBridgeTable, AIForceBridgeTableChannel: v})
 	case AIForceBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIForceBridgeTwoPointLinChannel
-		}{Type: nidevice.AIChannelTypeAiForceBridgeTwoPointLin, AIForceBridgeTwoPointLinChannel: v})
+		}{Type: nidevice.AIChannelTypeAIForceBridgeTwoPointLin, AIForceBridgeTwoPointLinChannel: v})
 	case AIForceIEPEChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIForceIEPEChannel
-		}{Type: nidevice.AIChannelTypeAiForceIepe, AIForceIEPEChannel: v})
+		}{Type: nidevice.AIChannelTypeAIForceIEPE, AIForceIEPEChannel: v})
 	case AIMicrophoneChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIMicrophoneChannel
-		}{Type: nidevice.AIChannelTypeAiMicrophone, AIMicrophoneChannel: v})
+		}{Type: nidevice.AIChannelTypeAIMicrophone, AIMicrophoneChannel: v})
 	case AIPressureBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIPressureBridgeTableChannel
-		}{Type: nidevice.AIChannelTypeAiPressureBridgeTable, AIPressureBridgeTableChannel: v})
+		}{Type: nidevice.AIChannelTypeAIPressureBridgeTable, AIPressureBridgeTableChannel: v})
 	case AIPressureBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIPressureBridgeTwoPointLinChannel
-		}{Type: nidevice.AIChannelTypeAiPressureBridgeTwoPointLin, AIPressureBridgeTwoPointLinChannel: v})
+		}{Type: nidevice.AIChannelTypeAIPressureBridgeTwoPointLin, AIPressureBridgeTwoPointLinChannel: v})
 	case AIResistanceChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIResistanceChannel
-		}{Type: nidevice.AIChannelTypeAiResistance, AIResistanceChannel: v})
+		}{Type: nidevice.AIChannelTypeAIResistance, AIResistanceChannel: v})
 	case AIRTDChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIRTDChannel
-		}{Type: nidevice.AIChannelTypeAiRtd, AIRTDChannel: v})
+		}{Type: nidevice.AIChannelTypeAIRTD, AIRTDChannel: v})
 	case AIStrainGaugeChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIStrainGaugeChannel
-		}{Type: nidevice.AIChannelTypeAiStrainGauge, AIStrainGaugeChannel: v})
+		}{Type: nidevice.AIChannelTypeAIStrainGauge, AIStrainGaugeChannel: v})
 	case AITempBuiltinChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AITempBuiltinChannel
-		}{Type: nidevice.AIChannelTypeAiTempBuiltin, AITempBuiltinChannel: v})
+		}{Type: nidevice.AIChannelTypeAITempBuiltin, AITempBuiltinChannel: v})
 	case AIThermocoupleChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIThermocoupleChannel
-		}{Type: nidevice.AIChannelTypeAiThermocouple, AIThermocoupleChannel: v})
+		}{Type: nidevice.AIChannelTypeAIThermocouple, AIThermocoupleChannel: v})
 	case AITorqueBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AITorqueBridgeTableChannel
-		}{Type: nidevice.AIChannelTypeAiTorqueBridgeTable, AITorqueBridgeTableChannel: v})
+		}{Type: nidevice.AIChannelTypeAITorqueBridgeTable, AITorqueBridgeTableChannel: v})
 	case AITorqueBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AITorqueBridgeTwoPointLinChannel
-		}{Type: nidevice.AIChannelTypeAiTorqueBridgeTwoPointLin, AITorqueBridgeTwoPointLinChannel: v})
+		}{Type: nidevice.AIChannelTypeAITorqueBridgeTwoPointLin, AITorqueBridgeTwoPointLinChannel: v})
 	case AIVelocityIEPEChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIVelocityIEPEChannel
-		}{Type: nidevice.AIChannelTypeAiVelocityIepe, AIVelocityIEPEChannel: v})
+		}{Type: nidevice.AIChannelTypeAIVelocityIEPE, AIVelocityIEPEChannel: v})
 	case AIAccel4WireDCVoltageChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIAccel4WireDCVoltageChannel
-		}{Type: nidevice.AIChannelTypeAiAccel4WireDcVoltage, AIAccel4WireDCVoltageChannel: v})
+		}{Type: nidevice.AIChannelTypeAIAccel4WireDCVoltage, AIAccel4WireDCVoltageChannel: v})
 	case AIAccelChargeChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIAccelChargeChannel
-		}{Type: nidevice.AIChannelTypeAiAccelCharge, AIAccelChargeChannel: v})
+		}{Type: nidevice.AIChannelTypeAIAccelCharge, AIAccelChargeChannel: v})
 	case AIChargeChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIChargeChannel
-		}{Type: nidevice.AIChannelTypeAiCharge, AIChargeChannel: v})
+		}{Type: nidevice.AIChannelTypeAICharge, AIChargeChannel: v})
 	case AICurrentRMSChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AICurrentRMSChannel
-		}{Type: nidevice.AIChannelTypeAiCurrentRms, AICurrentRMSChannel: v})
+		}{Type: nidevice.AIChannelTypeAICurrentRMS, AICurrentRMSChannel: v})
 	case AIForceBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIForceBridgePolynomialChannel
-		}{Type: nidevice.AIChannelTypeAiForceBridgePolynomial, AIForceBridgePolynomialChannel: v})
+		}{Type: nidevice.AIChannelTypeAIForceBridgePolynomial, AIForceBridgePolynomialChannel: v})
 	case AIFreqVoltageChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIFreqVoltageChannel
-		}{Type: nidevice.AIChannelTypeAiFreqVoltage, AIFreqVoltageChannel: v})
+		}{Type: nidevice.AIChannelTypeAIFreqVoltage, AIFreqVoltageChannel: v})
 	case AIPressureBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIPressureBridgePolynomialChannel
-		}{Type: nidevice.AIChannelTypeAiPressureBridgePolynomial, AIPressureBridgePolynomialChannel: v})
-	case AIThermistorIexChannel:
+		}{Type: nidevice.AIChannelTypeAIPressureBridgePolynomial, AIPressureBridgePolynomialChannel: v})
+	case AIThermistorIExChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
-			AIThermistorIexChannel
-		}{Type: nidevice.AIChannelTypeAiThermistorIex, AIThermistorIexChannel: v})
-	case AIThermistorVexChannel:
+			AIThermistorIExChannel
+		}{Type: nidevice.AIChannelTypeAIThermistorIEx, AIThermistorIExChannel: v})
+	case AIThermistorVExChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
-			AIThermistorVexChannel
-		}{Type: nidevice.AIChannelTypeAiThermistorVex, AIThermistorVexChannel: v})
+			AIThermistorVExChannel
+		}{Type: nidevice.AIChannelTypeAIThermistorVEx, AIThermistorVExChannel: v})
 	case AITorqueBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AITorqueBridgePolynomialChannel
-		}{Type: nidevice.AIChannelTypeAiTorqueBridgePolynomial, AITorqueBridgePolynomialChannel: v})
+		}{Type: nidevice.AIChannelTypeAITorqueBridgePolynomial, AITorqueBridgePolynomialChannel: v})
 	case AIVoltageRMSChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIVoltageRMSChannel
-		}{Type: nidevice.AIChannelTypeAiVoltageRms, AIVoltageRMSChannel: v})
+		}{Type: nidevice.AIChannelTypeAIVoltageRMS, AIVoltageRMSChannel: v})
 	case AIVoltageWithExcitChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIVoltageWithExcitChannel
-		}{Type: nidevice.AIChannelTypeAiVoltageWithExcit, AIVoltageWithExcitChannel: v})
+		}{Type: nidevice.AIChannelTypeAIVoltageWithExcit, AIVoltageWithExcitChannel: v})
 	default:
 		return errors.Newf("AIChannel: unknown variant %T", v)
 	}
@@ -2310,7 +2310,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case nidevice.AIChannelTypeAiVoltage:
+	case nidevice.AIChannelTypeAIVoltage:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIVoltageChannel
@@ -2321,7 +2321,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIVoltageChannel.DefaultGroups()
 		u.Variant = v.AIVoltageChannel
-	case nidevice.AIChannelTypeAiAccel:
+	case nidevice.AIChannelTypeAIAccel:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIAccelChannel
@@ -2332,7 +2332,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIAccelChannel.DefaultGroups()
 		u.Variant = v.AIAccelChannel
-	case nidevice.AIChannelTypeAiBridge:
+	case nidevice.AIChannelTypeAIBridge:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIBridgeChannel
@@ -2343,7 +2343,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIBridgeChannel.DefaultGroups()
 		u.Variant = v.AIBridgeChannel
-	case nidevice.AIChannelTypeAiCurrent:
+	case nidevice.AIChannelTypeAICurrent:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AICurrentChannel
@@ -2354,7 +2354,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AICurrentChannel.DefaultGroups()
 		u.Variant = v.AICurrentChannel
-	case nidevice.AIChannelTypeAiForceBridgeTable:
+	case nidevice.AIChannelTypeAIForceBridgeTable:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIForceBridgeTableChannel
@@ -2365,7 +2365,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIForceBridgeTableChannel.DefaultGroups()
 		u.Variant = v.AIForceBridgeTableChannel
-	case nidevice.AIChannelTypeAiForceBridgeTwoPointLin:
+	case nidevice.AIChannelTypeAIForceBridgeTwoPointLin:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIForceBridgeTwoPointLinChannel
@@ -2376,7 +2376,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIForceBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AIForceBridgeTwoPointLinChannel
-	case nidevice.AIChannelTypeAiForceIepe:
+	case nidevice.AIChannelTypeAIForceIEPE:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIForceIEPEChannel
@@ -2387,7 +2387,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIForceIEPEChannel.DefaultGroups()
 		u.Variant = v.AIForceIEPEChannel
-	case nidevice.AIChannelTypeAiMicrophone:
+	case nidevice.AIChannelTypeAIMicrophone:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIMicrophoneChannel
@@ -2397,7 +2397,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIMicrophoneChannel
-	case nidevice.AIChannelTypeAiPressureBridgeTable:
+	case nidevice.AIChannelTypeAIPressureBridgeTable:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIPressureBridgeTableChannel
@@ -2408,7 +2408,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIPressureBridgeTableChannel.DefaultGroups()
 		u.Variant = v.AIPressureBridgeTableChannel
-	case nidevice.AIChannelTypeAiPressureBridgeTwoPointLin:
+	case nidevice.AIChannelTypeAIPressureBridgeTwoPointLin:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIPressureBridgeTwoPointLinChannel
@@ -2419,7 +2419,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIPressureBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AIPressureBridgeTwoPointLinChannel
-	case nidevice.AIChannelTypeAiResistance:
+	case nidevice.AIChannelTypeAIResistance:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIResistanceChannel
@@ -2430,7 +2430,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIResistanceChannel.DefaultGroups()
 		u.Variant = v.AIResistanceChannel
-	case nidevice.AIChannelTypeAiRtd:
+	case nidevice.AIChannelTypeAIRTD:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIRTDChannel
@@ -2441,7 +2441,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIRTDChannel.DefaultGroups()
 		u.Variant = v.AIRTDChannel
-	case nidevice.AIChannelTypeAiStrainGauge:
+	case nidevice.AIChannelTypeAIStrainGauge:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIStrainGaugeChannel
@@ -2452,7 +2452,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIStrainGaugeChannel.DefaultGroups()
 		u.Variant = v.AIStrainGaugeChannel
-	case nidevice.AIChannelTypeAiTempBuiltin:
+	case nidevice.AIChannelTypeAITempBuiltin:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AITempBuiltinChannel
@@ -2462,7 +2462,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AITempBuiltinChannel
-	case nidevice.AIChannelTypeAiThermocouple:
+	case nidevice.AIChannelTypeAIThermocouple:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIThermocoupleChannel
@@ -2473,7 +2473,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIThermocoupleChannel.DefaultGroups()
 		u.Variant = v.AIThermocoupleChannel
-	case nidevice.AIChannelTypeAiTorqueBridgeTable:
+	case nidevice.AIChannelTypeAITorqueBridgeTable:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AITorqueBridgeTableChannel
@@ -2484,7 +2484,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AITorqueBridgeTableChannel.DefaultGroups()
 		u.Variant = v.AITorqueBridgeTableChannel
-	case nidevice.AIChannelTypeAiTorqueBridgeTwoPointLin:
+	case nidevice.AIChannelTypeAITorqueBridgeTwoPointLin:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AITorqueBridgeTwoPointLinChannel
@@ -2495,7 +2495,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AITorqueBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AITorqueBridgeTwoPointLinChannel
-	case nidevice.AIChannelTypeAiVelocityIepe:
+	case nidevice.AIChannelTypeAIVelocityIEPE:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIVelocityIEPEChannel
@@ -2506,7 +2506,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIVelocityIEPEChannel.DefaultGroups()
 		u.Variant = v.AIVelocityIEPEChannel
-	case nidevice.AIChannelTypeAiAccel4WireDcVoltage:
+	case nidevice.AIChannelTypeAIAccel4WireDCVoltage:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIAccel4WireDCVoltageChannel
@@ -2517,7 +2517,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIAccel4WireDCVoltageChannel.DefaultGroups()
 		u.Variant = v.AIAccel4WireDCVoltageChannel
-	case nidevice.AIChannelTypeAiAccelCharge:
+	case nidevice.AIChannelTypeAIAccelCharge:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIAccelChargeChannel
@@ -2528,7 +2528,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIAccelChargeChannel.DefaultGroups()
 		u.Variant = v.AIAccelChargeChannel
-	case nidevice.AIChannelTypeAiCharge:
+	case nidevice.AIChannelTypeAICharge:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIChargeChannel
@@ -2539,7 +2539,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIChargeChannel.DefaultGroups()
 		u.Variant = v.AIChargeChannel
-	case nidevice.AIChannelTypeAiCurrentRms:
+	case nidevice.AIChannelTypeAICurrentRMS:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AICurrentRMSChannel
@@ -2550,7 +2550,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AICurrentRMSChannel.DefaultGroups()
 		u.Variant = v.AICurrentRMSChannel
-	case nidevice.AIChannelTypeAiForceBridgePolynomial:
+	case nidevice.AIChannelTypeAIForceBridgePolynomial:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIForceBridgePolynomialChannel
@@ -2561,7 +2561,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIForceBridgePolynomialChannel.DefaultGroups()
 		u.Variant = v.AIForceBridgePolynomialChannel
-	case nidevice.AIChannelTypeAiFreqVoltage:
+	case nidevice.AIChannelTypeAIFreqVoltage:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIFreqVoltageChannel
@@ -2572,7 +2572,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIFreqVoltageChannel.DefaultGroups()
 		u.Variant = v.AIFreqVoltageChannel
-	case nidevice.AIChannelTypeAiPressureBridgePolynomial:
+	case nidevice.AIChannelTypeAIPressureBridgePolynomial:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIPressureBridgePolynomialChannel
@@ -2583,29 +2583,29 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIPressureBridgePolynomialChannel.DefaultGroups()
 		u.Variant = v.AIPressureBridgePolynomialChannel
-	case nidevice.AIChannelTypeAiThermistorIex:
+	case nidevice.AIChannelTypeAIThermistorIEx:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
-			AIThermistorIexChannel
+			AIThermistorIExChannel
 		}
-		v.AIThermistorIexChannel.SetUngroupedDefaults()
+		v.AIThermistorIExChannel.SetUngroupedDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIThermistorIexChannel.DefaultGroups()
-		u.Variant = v.AIThermistorIexChannel
-	case nidevice.AIChannelTypeAiThermistorVex:
+		v.AIThermistorIExChannel.DefaultGroups()
+		u.Variant = v.AIThermistorIExChannel
+	case nidevice.AIChannelTypeAIThermistorVEx:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
-			AIThermistorVexChannel
+			AIThermistorVExChannel
 		}
-		v.AIThermistorVexChannel.SetUngroupedDefaults()
+		v.AIThermistorVExChannel.SetUngroupedDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIThermistorVexChannel.DefaultGroups()
-		u.Variant = v.AIThermistorVexChannel
-	case nidevice.AIChannelTypeAiTorqueBridgePolynomial:
+		v.AIThermistorVExChannel.DefaultGroups()
+		u.Variant = v.AIThermistorVExChannel
+	case nidevice.AIChannelTypeAITorqueBridgePolynomial:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AITorqueBridgePolynomialChannel
@@ -2616,7 +2616,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AITorqueBridgePolynomialChannel.DefaultGroups()
 		u.Variant = v.AITorqueBridgePolynomialChannel
-	case nidevice.AIChannelTypeAiVoltageRms:
+	case nidevice.AIChannelTypeAIVoltageRMS:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIVoltageRMSChannel
@@ -2627,7 +2627,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIVoltageRMSChannel.DefaultGroups()
 		u.Variant = v.AIVoltageRMSChannel
-	case nidevice.AIChannelTypeAiVoltageWithExcit:
+	case nidevice.AIChannelTypeAIVoltageWithExcit:
 		var v struct {
 			Type nidevice.AIChannelType `json:"type"`
 			AIVoltageWithExcitChannel
@@ -2652,65 +2652,65 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 func (u AIChannel) Type() nidevice.AIChannelType {
 	switch u.Variant.(type) {
 	case AIVoltageChannel:
-		return nidevice.AIChannelTypeAiVoltage
+		return nidevice.AIChannelTypeAIVoltage
 	case AIAccelChannel:
-		return nidevice.AIChannelTypeAiAccel
+		return nidevice.AIChannelTypeAIAccel
 	case AIBridgeChannel:
-		return nidevice.AIChannelTypeAiBridge
+		return nidevice.AIChannelTypeAIBridge
 	case AICurrentChannel:
-		return nidevice.AIChannelTypeAiCurrent
+		return nidevice.AIChannelTypeAICurrent
 	case AIForceBridgeTableChannel:
-		return nidevice.AIChannelTypeAiForceBridgeTable
+		return nidevice.AIChannelTypeAIForceBridgeTable
 	case AIForceBridgeTwoPointLinChannel:
-		return nidevice.AIChannelTypeAiForceBridgeTwoPointLin
+		return nidevice.AIChannelTypeAIForceBridgeTwoPointLin
 	case AIForceIEPEChannel:
-		return nidevice.AIChannelTypeAiForceIepe
+		return nidevice.AIChannelTypeAIForceIEPE
 	case AIMicrophoneChannel:
-		return nidevice.AIChannelTypeAiMicrophone
+		return nidevice.AIChannelTypeAIMicrophone
 	case AIPressureBridgeTableChannel:
-		return nidevice.AIChannelTypeAiPressureBridgeTable
+		return nidevice.AIChannelTypeAIPressureBridgeTable
 	case AIPressureBridgeTwoPointLinChannel:
-		return nidevice.AIChannelTypeAiPressureBridgeTwoPointLin
+		return nidevice.AIChannelTypeAIPressureBridgeTwoPointLin
 	case AIResistanceChannel:
-		return nidevice.AIChannelTypeAiResistance
+		return nidevice.AIChannelTypeAIResistance
 	case AIRTDChannel:
-		return nidevice.AIChannelTypeAiRtd
+		return nidevice.AIChannelTypeAIRTD
 	case AIStrainGaugeChannel:
-		return nidevice.AIChannelTypeAiStrainGauge
+		return nidevice.AIChannelTypeAIStrainGauge
 	case AITempBuiltinChannel:
-		return nidevice.AIChannelTypeAiTempBuiltin
+		return nidevice.AIChannelTypeAITempBuiltin
 	case AIThermocoupleChannel:
-		return nidevice.AIChannelTypeAiThermocouple
+		return nidevice.AIChannelTypeAIThermocouple
 	case AITorqueBridgeTableChannel:
-		return nidevice.AIChannelTypeAiTorqueBridgeTable
+		return nidevice.AIChannelTypeAITorqueBridgeTable
 	case AITorqueBridgeTwoPointLinChannel:
-		return nidevice.AIChannelTypeAiTorqueBridgeTwoPointLin
+		return nidevice.AIChannelTypeAITorqueBridgeTwoPointLin
 	case AIVelocityIEPEChannel:
-		return nidevice.AIChannelTypeAiVelocityIepe
+		return nidevice.AIChannelTypeAIVelocityIEPE
 	case AIAccel4WireDCVoltageChannel:
-		return nidevice.AIChannelTypeAiAccel4WireDcVoltage
+		return nidevice.AIChannelTypeAIAccel4WireDCVoltage
 	case AIAccelChargeChannel:
-		return nidevice.AIChannelTypeAiAccelCharge
+		return nidevice.AIChannelTypeAIAccelCharge
 	case AIChargeChannel:
-		return nidevice.AIChannelTypeAiCharge
+		return nidevice.AIChannelTypeAICharge
 	case AICurrentRMSChannel:
-		return nidevice.AIChannelTypeAiCurrentRms
+		return nidevice.AIChannelTypeAICurrentRMS
 	case AIForceBridgePolynomialChannel:
-		return nidevice.AIChannelTypeAiForceBridgePolynomial
+		return nidevice.AIChannelTypeAIForceBridgePolynomial
 	case AIFreqVoltageChannel:
-		return nidevice.AIChannelTypeAiFreqVoltage
+		return nidevice.AIChannelTypeAIFreqVoltage
 	case AIPressureBridgePolynomialChannel:
-		return nidevice.AIChannelTypeAiPressureBridgePolynomial
-	case AIThermistorIexChannel:
-		return nidevice.AIChannelTypeAiThermistorIex
-	case AIThermistorVexChannel:
-		return nidevice.AIChannelTypeAiThermistorVex
+		return nidevice.AIChannelTypeAIPressureBridgePolynomial
+	case AIThermistorIExChannel:
+		return nidevice.AIChannelTypeAIThermistorIEx
+	case AIThermistorVExChannel:
+		return nidevice.AIChannelTypeAIThermistorVEx
 	case AITorqueBridgePolynomialChannel:
-		return nidevice.AIChannelTypeAiTorqueBridgePolynomial
+		return nidevice.AIChannelTypeAITorqueBridgePolynomial
 	case AIVoltageRMSChannel:
-		return nidevice.AIChannelTypeAiVoltageRms
+		return nidevice.AIChannelTypeAIVoltageRMS
 	case AIVoltageWithExcitChannel:
-		return nidevice.AIChannelTypeAiVoltageWithExcit
+		return nidevice.AIChannelTypeAIVoltageWithExcit
 	}
 	return ""
 }
@@ -2771,9 +2771,9 @@ func (u AIChannel) Validate() error {
 		v.Exec(variant.Validate)
 	case AIPressureBridgePolynomialChannel:
 		v.Exec(variant.Validate)
-	case AIThermistorIexChannel:
+	case AIThermistorIExChannel:
 		v.Exec(variant.Validate)
-	case AIThermistorVexChannel:
+	case AIThermistorVExChannel:
 		v.Exec(variant.Validate)
 	case AITorqueBridgePolynomialChannel:
 		v.Exec(variant.Validate)
@@ -2871,8 +2871,8 @@ const (
 type CIAngularVelocityUnits = v3.CIAngularVelocityUnits
 
 const (
-	// CIAngularVelocityUnitsRpm is revolutions per minute.
-	CIAngularVelocityUnitsRpm CIAngularVelocityUnits = v3.CIAngularVelocityUnitsRpm
+	// CIAngularVelocityUnitsRPM is revolutions per minute.
+	CIAngularVelocityUnitsRPM CIAngularVelocityUnits = v3.CIAngularVelocityUnitsRPM
 	// CIAngularVelocityUnitsRadiansPerSecond is radians per second.
 	CIAngularVelocityUnitsRadiansPerSecond CIAngularVelocityUnits = v3.CIAngularVelocityUnitsRadiansPerSecond
 	// CIAngularVelocityUnitsDegreesPerSecond is degrees per second.
@@ -3352,7 +3352,7 @@ func (c *CIVelocityAngularChannel) SetDefaults() {
 func (c *CIVelocityAngularChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetUngroupedDefaults()
-	c.Units = CIAngularVelocityUnitsRpm
+	c.Units = CIAngularVelocityUnitsRPM
 	c.DecodingType = CIDecodingTypeX4
 	c.PulsesPerRev = 24
 }
@@ -3526,57 +3526,57 @@ func (u CIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIFrequencyChannel
-		}{Type: nidevice.CIChannelTypeCiFrequency, CIFrequencyChannel: v})
+		}{Type: nidevice.CIChannelTypeCIFrequency, CIFrequencyChannel: v})
 	case CIEdgeCountChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIEdgeCountChannel
-		}{Type: nidevice.CIChannelTypeCiEdgeCount, CIEdgeCountChannel: v})
+		}{Type: nidevice.CIChannelTypeCIEdgeCount, CIEdgeCountChannel: v})
 	case CIPeriodChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIPeriodChannel
-		}{Type: nidevice.CIChannelTypeCiPeriod, CIPeriodChannel: v})
+		}{Type: nidevice.CIChannelTypeCIPeriod, CIPeriodChannel: v})
 	case CIPulseWidthChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIPulseWidthChannel
-		}{Type: nidevice.CIChannelTypeCiPulseWidth, CIPulseWidthChannel: v})
+		}{Type: nidevice.CIChannelTypeCIPulseWidth, CIPulseWidthChannel: v})
 	case CISemiPeriodChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CISemiPeriodChannel
-		}{Type: nidevice.CIChannelTypeCiSemiPeriod, CISemiPeriodChannel: v})
+		}{Type: nidevice.CIChannelTypeCISemiPeriod, CISemiPeriodChannel: v})
 	case CITwoEdgeSepChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CITwoEdgeSepChannel
-		}{Type: nidevice.CIChannelTypeCiTwoEdgeSep, CITwoEdgeSepChannel: v})
+		}{Type: nidevice.CIChannelTypeCITwoEdgeSep, CITwoEdgeSepChannel: v})
 	case CIVelocityLinearChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIVelocityLinearChannel
-		}{Type: nidevice.CIChannelTypeCiVelocityLinear, CIVelocityLinearChannel: v})
+		}{Type: nidevice.CIChannelTypeCIVelocityLinear, CIVelocityLinearChannel: v})
 	case CIVelocityAngularChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIVelocityAngularChannel
-		}{Type: nidevice.CIChannelTypeCiVelocityAngular, CIVelocityAngularChannel: v})
+		}{Type: nidevice.CIChannelTypeCIVelocityAngular, CIVelocityAngularChannel: v})
 	case CIPositionLinearChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIPositionLinearChannel
-		}{Type: nidevice.CIChannelTypeCiPositionLinear, CIPositionLinearChannel: v})
+		}{Type: nidevice.CIChannelTypeCIPositionLinear, CIPositionLinearChannel: v})
 	case CIPositionAngularChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIPositionAngularChannel
-		}{Type: nidevice.CIChannelTypeCiPositionAngular, CIPositionAngularChannel: v})
+		}{Type: nidevice.CIChannelTypeCIPositionAngular, CIPositionAngularChannel: v})
 	case CIDutyCycleChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIDutyCycleChannel
-		}{Type: nidevice.CIChannelTypeCiDutyCycle, CIDutyCycleChannel: v})
+		}{Type: nidevice.CIChannelTypeCIDutyCycle, CIDutyCycleChannel: v})
 	default:
 		return errors.Newf("CIChannel: unknown variant %T", v)
 	}
@@ -3602,7 +3602,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case nidevice.CIChannelTypeCiFrequency:
+	case nidevice.CIChannelTypeCIFrequency:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIFrequencyChannel
@@ -3613,7 +3613,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.CIFrequencyChannel.DefaultGroups()
 		u.Variant = v.CIFrequencyChannel
-	case nidevice.CIChannelTypeCiEdgeCount:
+	case nidevice.CIChannelTypeCIEdgeCount:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIEdgeCountChannel
@@ -3623,7 +3623,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIEdgeCountChannel
-	case nidevice.CIChannelTypeCiPeriod:
+	case nidevice.CIChannelTypeCIPeriod:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIPeriodChannel
@@ -3634,7 +3634,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.CIPeriodChannel.DefaultGroups()
 		u.Variant = v.CIPeriodChannel
-	case nidevice.CIChannelTypeCiPulseWidth:
+	case nidevice.CIChannelTypeCIPulseWidth:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIPulseWidthChannel
@@ -3645,7 +3645,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.CIPulseWidthChannel.DefaultGroups()
 		u.Variant = v.CIPulseWidthChannel
-	case nidevice.CIChannelTypeCiSemiPeriod:
+	case nidevice.CIChannelTypeCISemiPeriod:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CISemiPeriodChannel
@@ -3656,7 +3656,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.CISemiPeriodChannel.DefaultGroups()
 		u.Variant = v.CISemiPeriodChannel
-	case nidevice.CIChannelTypeCiTwoEdgeSep:
+	case nidevice.CIChannelTypeCITwoEdgeSep:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CITwoEdgeSepChannel
@@ -3667,7 +3667,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.CITwoEdgeSepChannel.DefaultGroups()
 		u.Variant = v.CITwoEdgeSepChannel
-	case nidevice.CIChannelTypeCiVelocityLinear:
+	case nidevice.CIChannelTypeCIVelocityLinear:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIVelocityLinearChannel
@@ -3678,7 +3678,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.CIVelocityLinearChannel.DefaultGroups()
 		u.Variant = v.CIVelocityLinearChannel
-	case nidevice.CIChannelTypeCiVelocityAngular:
+	case nidevice.CIChannelTypeCIVelocityAngular:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIVelocityAngularChannel
@@ -3689,7 +3689,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.CIVelocityAngularChannel.DefaultGroups()
 		u.Variant = v.CIVelocityAngularChannel
-	case nidevice.CIChannelTypeCiPositionLinear:
+	case nidevice.CIChannelTypeCIPositionLinear:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIPositionLinearChannel
@@ -3699,7 +3699,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIPositionLinearChannel
-	case nidevice.CIChannelTypeCiPositionAngular:
+	case nidevice.CIChannelTypeCIPositionAngular:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIPositionAngularChannel
@@ -3709,7 +3709,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIPositionAngularChannel
-	case nidevice.CIChannelTypeCiDutyCycle:
+	case nidevice.CIChannelTypeCIDutyCycle:
 		var v struct {
 			Type nidevice.CIChannelType `json:"type"`
 			CIDutyCycleChannel
@@ -3734,27 +3734,27 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 func (u CIChannel) Type() nidevice.CIChannelType {
 	switch u.Variant.(type) {
 	case CIFrequencyChannel:
-		return nidevice.CIChannelTypeCiFrequency
+		return nidevice.CIChannelTypeCIFrequency
 	case CIEdgeCountChannel:
-		return nidevice.CIChannelTypeCiEdgeCount
+		return nidevice.CIChannelTypeCIEdgeCount
 	case CIPeriodChannel:
-		return nidevice.CIChannelTypeCiPeriod
+		return nidevice.CIChannelTypeCIPeriod
 	case CIPulseWidthChannel:
-		return nidevice.CIChannelTypeCiPulseWidth
+		return nidevice.CIChannelTypeCIPulseWidth
 	case CISemiPeriodChannel:
-		return nidevice.CIChannelTypeCiSemiPeriod
+		return nidevice.CIChannelTypeCISemiPeriod
 	case CITwoEdgeSepChannel:
-		return nidevice.CIChannelTypeCiTwoEdgeSep
+		return nidevice.CIChannelTypeCITwoEdgeSep
 	case CIVelocityLinearChannel:
-		return nidevice.CIChannelTypeCiVelocityLinear
+		return nidevice.CIChannelTypeCIVelocityLinear
 	case CIVelocityAngularChannel:
-		return nidevice.CIChannelTypeCiVelocityAngular
+		return nidevice.CIChannelTypeCIVelocityAngular
 	case CIPositionLinearChannel:
-		return nidevice.CIChannelTypeCiPositionLinear
+		return nidevice.CIChannelTypeCIPositionLinear
 	case CIPositionAngularChannel:
-		return nidevice.CIChannelTypeCiPositionAngular
+		return nidevice.CIChannelTypeCIPositionAngular
 	case CIDutyCycleChannel:
-		return nidevice.CIChannelTypeCiDutyCycle
+		return nidevice.CIChannelTypeCIDutyCycle
 	}
 	return ""
 }
@@ -4018,17 +4018,17 @@ func (u AOChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AOChannelType `json:"type"`
 			AOCurrentChannel
-		}{Type: nidevice.AOChannelTypeAoCurrent, AOCurrentChannel: v})
+		}{Type: nidevice.AOChannelTypeAOCurrent, AOCurrentChannel: v})
 	case AOFuncGenChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AOChannelType `json:"type"`
 			AOFuncGenChannel
-		}{Type: nidevice.AOChannelTypeAoFuncGen, AOFuncGenChannel: v})
+		}{Type: nidevice.AOChannelTypeAOFuncGen, AOFuncGenChannel: v})
 	case AOVoltageChannel:
 		return json.MarshalEncode(enc, struct {
 			Type nidevice.AOChannelType `json:"type"`
 			AOVoltageChannel
-		}{Type: nidevice.AOChannelTypeAoVoltage, AOVoltageChannel: v})
+		}{Type: nidevice.AOChannelTypeAOVoltage, AOVoltageChannel: v})
 	default:
 		return errors.Newf("AOChannel: unknown variant %T", v)
 	}
@@ -4054,7 +4054,7 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case nidevice.AOChannelTypeAoCurrent:
+	case nidevice.AOChannelTypeAOCurrent:
 		var v struct {
 			Type nidevice.AOChannelType `json:"type"`
 			AOCurrentChannel
@@ -4065,7 +4065,7 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AOCurrentChannel.DefaultGroups()
 		u.Variant = v.AOCurrentChannel
-	case nidevice.AOChannelTypeAoFuncGen:
+	case nidevice.AOChannelTypeAOFuncGen:
 		var v struct {
 			Type nidevice.AOChannelType `json:"type"`
 			AOFuncGenChannel
@@ -4075,7 +4075,7 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AOFuncGenChannel
-	case nidevice.AOChannelTypeAoVoltage:
+	case nidevice.AOChannelTypeAOVoltage:
 		var v struct {
 			Type nidevice.AOChannelType `json:"type"`
 			AOVoltageChannel
@@ -4100,11 +4100,11 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 func (u AOChannel) Type() nidevice.AOChannelType {
 	switch u.Variant.(type) {
 	case AOCurrentChannel:
-		return nidevice.AOChannelTypeAoCurrent
+		return nidevice.AOChannelTypeAOCurrent
 	case AOFuncGenChannel:
-		return nidevice.AOChannelTypeAoFuncGen
+		return nidevice.AOChannelTypeAOFuncGen
 	case AOVoltageChannel:
-		return nidevice.AOChannelTypeAoVoltage
+		return nidevice.AOChannelTypeAOVoltage
 	}
 	return ""
 }

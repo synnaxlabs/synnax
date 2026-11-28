@@ -23,7 +23,7 @@ var _ = Describe("Hardware", func() {
 	DescribeTable(
 		"Should reject a minimum analog input rate that is not a non-negative number",
 		func(rate telem.Rate) {
-			Expect(device.Hardware{AiMinRate: rate}.Validate()).
+			Expect(device.Hardware{AIMinRate: rate}.Validate()).
 				To(MatchError(ContainSubstring("ai_min_rate")))
 		},
 		Entry("negative", telem.Rate(-1)),
@@ -38,7 +38,7 @@ var _ = Describe("Hardware", func() {
 	DescribeTable(
 		"Should reject a maximum analog input rate that is not a positive number",
 		func(rate telem.Rate) {
-			Expect(device.Hardware{AiMaxSingleChannelRate: &rate}.Validate()).
+			Expect(device.Hardware{AIMaxSingleChannelRate: &rate}.Validate()).
 				To(MatchError(ContainSubstring("ai_max_single_channel_rate")))
 		},
 		Entry("zero", telem.Rate(0)),
@@ -54,18 +54,18 @@ var _ = Describe("Hardware", func() {
 			)))
 		},
 		Entry("an analog input voltage range",
-			device.Hardware{AiVoltageRanges: reversed}, "ai_voltage_ranges"),
+			device.Hardware{AIVoltageRanges: reversed}, "ai_voltage_ranges"),
 		Entry("an analog input current range",
-			device.Hardware{AiCurrentRanges: reversed}, "ai_current_ranges"),
+			device.Hardware{AICurrentRanges: reversed}, "ai_current_ranges"),
 		Entry("an analog output voltage range",
-			device.Hardware{AoVoltageRanges: reversed}, "ao_voltage_ranges"),
+			device.Hardware{AOVoltageRanges: reversed}, "ao_voltage_ranges"),
 		Entry("an analog output current range",
-			device.Hardware{AoCurrentRanges: reversed}, "ao_current_ranges"),
+			device.Hardware{AOCurrentRanges: reversed}, "ao_current_ranges"),
 	)
 
 	It("Should accept a range whose lower is below its upper", func() {
 		Expect(device.Hardware{
-			AiVoltageRanges: []spatial.ClosedBounds{{Lower: -10, Upper: 10}},
+			AIVoltageRanges: []spatial.ClosedBounds{{Lower: -10, Upper: 10}},
 		}.Validate()).To(Succeed())
 	})
 })

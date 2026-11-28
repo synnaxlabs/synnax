@@ -502,11 +502,11 @@ type AIFreqVoltageChannel = versions.AIFreqVoltageChannel
 // calibration.
 type AIPressureBridgePolynomialChannel = versions.AIPressureBridgePolynomialChannel
 
-// AIThermistorIexChannel reads temperature from a current-excited thermistor.
-type AIThermistorIexChannel = versions.AIThermistorIexChannel
+// AIThermistorIExChannel reads temperature from a current-excited thermistor.
+type AIThermistorIExChannel = versions.AIThermistorIExChannel
 
-// AIThermistorVexChannel reads temperature from a voltage-excited thermistor.
-type AIThermistorVexChannel = versions.AIThermistorVexChannel
+// AIThermistorVExChannel reads temperature from a voltage-excited thermistor.
+type AIThermistorVExChannel = versions.AIThermistorVExChannel
 
 // AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
 // calibration.
@@ -604,8 +604,8 @@ const (
 type CIAngularVelocityUnits = versions.CIAngularVelocityUnits
 
 const (
-	// CIAngularVelocityUnitsRpm is revolutions per minute.
-	CIAngularVelocityUnitsRpm CIAngularVelocityUnits = versions.CIAngularVelocityUnitsRpm
+	// CIAngularVelocityUnitsRPM is revolutions per minute.
+	CIAngularVelocityUnitsRPM CIAngularVelocityUnits = versions.CIAngularVelocityUnitsRPM
 	// CIAngularVelocityUnitsRadiansPerSecond is radians per second.
 	CIAngularVelocityUnitsRadiansPerSecond CIAngularVelocityUnits = versions.CIAngularVelocityUnitsRadiansPerSecond
 	// CIAngularVelocityUnitsDegreesPerSecond is degrees per second.
