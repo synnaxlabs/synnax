@@ -255,6 +255,46 @@ describe("OPC UA server", async () => {
     });
   });
 
+  describe("dispatch", () => {
+    it("should keep edits to different fields from separate dispatches", async () => {
+      const s = await create();
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({ path: ["name"], value: "Renamed" }),
+      );
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({
+          path: ["connection", "endpoint"],
+          value: "opc.tcp://other:4840",
+        }),
+      );
+      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.connection.endpoint).toBe("opc.tcp://other:4840");
+      expect(retrieved.rack).toBe(s.rack);
+    });
+
+    it("should throw a NotFoundError for a missing server", async () => {
+      await expect(
+        client.opcua.servers.dispatch(
+          uuid.create(),
+          opcua.server.set({ path: ["name"], value: "Missing" }),
+        ),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should throw a ValidationError for an invalid value", async () => {
+      const s = await create();
+      await expect(
+        client.opcua.servers.dispatch(
+          s.key,
+          opcua.server.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
   describe("delete", () => {
     it("should delete the server", async () => {
       const s = await create();
