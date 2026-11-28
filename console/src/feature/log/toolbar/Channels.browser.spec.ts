@@ -304,6 +304,8 @@ describe("Log toolbar channels tab", () => {
       const [set, auto, timestamp, text] = await waitFor(() => {
         const rows = channelRows();
         expect(rows).toHaveLength(4);
+        expect(within(rows[0]).getByText("Standard")).toBeDefined();
+        expect(within(rows[1]).getByText("Standard")).toBeDefined();
         expect(within(rows[2]).getByText("Local")).toBeDefined();
         return rows;
       });

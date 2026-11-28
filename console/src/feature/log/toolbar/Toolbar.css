@@ -28,7 +28,7 @@
     /* Rows share the column tracks, so a control starts at one x in every row. */
     .console-log__toolbar-channels {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto 20rem auto;
+        grid-template-columns: 1fr auto 20rem auto;
         align-content: start;
         padding: 2rem 1rem;
         overflow: auto;
