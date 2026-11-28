@@ -193,6 +193,12 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LabJackDeviceDelete = noop.UnaryServer[apilabjackdevice.DeleteRequest, struct{}]{}
 
 	// ETHERCAT MASTER
+	t.EtherCATMasterCreate = noop.UnaryServer[
+		ethercatmaster.CreateRequest,
+		ethercatmaster.CreateResponse,
+	]{}
+	t.EtherCATMasterUpdate = noop.UnaryServer[ethercatmaster.UpdateRequest, struct{}]{}
+	t.EtherCATMasterDelete = noop.UnaryServer[ethercatmaster.DeleteRequest, struct{}]{}
 	t.EtherCATMasterRetrieve = noop.UnaryServer[
 		ethercatmaster.RetrieveRequest,
 		ethercatmaster.RetrieveResponse,
