@@ -805,14 +805,7 @@ export class Log
     return { top: clamp(share(rows[0])), bottom: clamp(share(rows[rows.length - 1])) };
   }
 
-  private syncThumb(drawn: Thumb | null): void {
-    const thumb =
-      drawn == null
-        ? null
-        : {
-            top: Math.round(drawn.top - box.top(this.state.region)),
-            height: Math.round(drawn.height),
-          };
+  private syncThumb(thumb: Thumb | null): void {
     const prev = this.state.thumb;
     if (prev?.top === thumb?.top && prev?.height === thumb?.height) return;
     this.setState((s) => ({ ...s, thumb }));
@@ -886,7 +879,7 @@ export class Log
       backgroundColor: (t: theme.Theme) => t.colors.gray.l6,
     });
     if (dragProgress >= 0) this.drawDragTime(draw2d, top, height);
-    return { top, height };
+    return { top: Math.round(top - box.top(reg)), height: Math.round(height) };
   }
 
   // Shows the time under a dragged thumb, beside it.
