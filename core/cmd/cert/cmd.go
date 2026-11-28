@@ -14,7 +14,8 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 )
 
 // NewCmd returns the command that generates self-signed certificates, with its ca and
@@ -58,12 +59,18 @@ See each sub-command's help for details on how to use them.`,
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
 			defer instrumentation.Cleanup(cmd.Context(), ins)
-			addresses := make([]address.Address, len(hosts))
-			for i, host := range hosts {
-				addresses[i] = address.Address(host)
-			}
 			cfg := BuildCertFactoryConfig(ins)
-			cfg.Hosts = addresses
+			cfg.Hosts = make([]string, len(hosts))
+			for i, h := range hosts {
+				addr, err := net.Parse(h)
+				if err != nil {
+					return err
+				}
+				if addr.Host == "" {
+					return errors.Newf("host %q is empty", h)
+				}
+				cfg.Hosts[i] = addr.Host
+			}
 			factory, err := cert.NewFactory(cfg)
 			if err != nil {
 				return err

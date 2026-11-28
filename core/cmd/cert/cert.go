@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/x/address"
 )
 
 // BuildLoaderConfig builds a cert.LoaderConfig using the viper configuration.
@@ -31,7 +30,7 @@ func BuildLoaderConfig(ins alamos.Instrumentation) cert.LoaderConfig {
 // BuildCertFactoryConfig builds a cert.FactoryConfig using the viper configuration.
 func BuildCertFactoryConfig(
 	ins alamos.Instrumentation,
-	hosts ...address.Address,
+	hosts ...string,
 ) cert.FactoryConfig {
 	return cert.FactoryConfig{
 		LoaderConfig:  BuildLoaderConfig(ins),

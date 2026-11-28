@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -66,7 +65,7 @@ var _ = Describe("CreateAll", func() {
 	It("should create the CA and node pairs", func() {
 		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 			FS:      xfs.NewMem(),
-			Hosts:   []address.Address{"synnaxlabs.com"},
+			Hosts:   []string{"synnaxlabs.com"},
 			KeySize: testutil.SmallKeySize,
 		}))
 		Expect(f.CreateAll()).To(Succeed())
@@ -77,7 +76,7 @@ var _ = Describe("CreateAll", func() {
 	It("should leave a covering node pair untouched", func() {
 		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 			FS:      xfs.NewMem(),
-			Hosts:   []address.Address{"synnaxlabs.com"},
+			Hosts:   []string{"synnaxlabs.com"},
 			KeySize: testutil.SmallKeySize,
 		}))
 		Expect(f.CreateAll()).To(Succeed())
@@ -93,7 +92,7 @@ var _ = Describe("Factory key algorithms", func() {
 		func(algo cert.KeyAlgorithm, expectedSigAlgo x509.SignatureAlgorithm) {
 			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 				FS:           xfs.NewMem(),
-				Hosts:        []address.Address{"synnaxlabs.com"},
+				Hosts:        []string{"synnaxlabs.com"},
 				KeySize:      testutil.SmallKeySize,
 				KeyAlgorithm: algo,
 			}))
@@ -126,7 +125,7 @@ var _ = Describe("ML-DSA handshake", func() {
 		fs := xfs.NewMem()
 		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
 			FS:           fs,
-			Hosts:        []address.Address{"synnaxlabs.com"},
+			Hosts:        []string{"synnaxlabs.com"},
 			KeyAlgorithm: cert.KeyAlgorithmMLDSA65,
 		}))
 		Expect(f.CreateCAPair()).To(Succeed())
