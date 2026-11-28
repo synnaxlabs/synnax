@@ -105,52 +105,46 @@ const diskBlock = 4096
 // Damage checks every committed byte of the open segment s in r that shares a disk
 // block with its end, since a crash during the next sync can zero that disk block. It
 // checks the tail against s.TailCRC, and the last full block against its trailer when
-// the disk block starts in it. When a check fails, it returns the stream offset of the
-// disk block's first data byte and true, and whether the disk block holds the trailer
-// of the last full block, which is then lost.
+// the disk block starts in it, and reads a block that fails its check once more, as a
+// Reader does. When a block fails twice, it returns the stream offset of the disk
+// block's first data byte and true, and whether the disk block holds the trailer of
+// the last full block, which is then lost.
 func (s *Committed) Damage(
 	r io.ReaderAt,
 ) (from int64, damaged, lostTrailer bool, err error) {
 	tail := s.Length - s.Length%BlockSize
-	buf := make([]byte, s.Length-tail)
-	if err = s.ReadStored(r, buf, tail); err != nil {
-		return 0, false, false, err
-	}
-	ok := place.Update(s.place(s.FileOffset(tail)).Start(), buf) == s.TailCRC
 	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
-	if tail > 0 && disk < s.FileOffset(tail) {
-		full, err := s.checkFull(r, tail-BlockSize)
-		if err != nil {
-			return 0, false, false, err
-		}
-		ok = ok && full
+	lostTrailer = tail > 0 && disk < s.FileOffset(tail)
+	err = s.readTwice(r, tail, make([]byte, s.Length-tail), checkData)
+	if err == nil && lostTrailer {
+		err = s.readTwice(r, tail-BlockSize, s.fullBlock(), checkTrailer)
 	}
-	if ok {
-		return 0, false, false, nil
+	if errors.Is(err, place.ErrCorrupt) {
+		return s.streamOffset(disk), true, lostTrailer, nil
 	}
-	return s.streamOffset(disk), true, tail > 0 && disk < s.FileOffset(tail), nil
+	return 0, false, false, corruptIfShort(err)
 }
 
-// checkFull reports whether the full block of s in r at stream offset start passes its
-// trailer.
-func (s *Committed) checkFull(r io.ReaderAt, start int64) (bool, error) {
-	data := make([]byte, BlockSize)
-	if err := s.ReadStored(r, data, start); err != nil {
-		return false, err
-	}
-	end := s.FileOffset(start + BlockSize)
-	t := make([]byte, s.trailer())
-	if _, err := r.ReadAt(t, end-s.trailer()); err != nil {
-		return false, err
-	}
-	crc := place.Update(s.place(s.FileOffset(start)).Start(), data)
+// fullBlock returns a buffer for a full block of s and its trailer.
+func (s *Committed) fullBlock() []byte { return make([]byte, BlockSize+s.trailer()) }
+
+// checkTrailer checks the trailer of b, the full block at file offset fileOff of s and
+// its trailer, against its own checksum when s has a variable density.
+func (s *Committed) checkTrailer(fileOff int64, b []byte) error {
 	if !s.Variable {
-		return binary.LittleEndian.Uint32(t) == crc, nil
+		return nil
 	}
+	t := b[BlockSize:]
 	body := VariableTrailer - 4
-	tcrc := s.place(end - VariableTrailer).Sum(t[:body])
-	return binary.LittleEndian.Uint32(t[8:]) == crc &&
-		binary.LittleEndian.Uint32(t[body:]) == tcrc, nil
+	want := binary.LittleEndian.Uint32(t[body:])
+	if s.place(fileOff+BlockSize).Sum(t[:body]) != want {
+		return errors.Wrapf(
+			place.ErrCorrupt,
+			"trailer of the block at file offset %d fails its check",
+			fileOff,
+		)
+	}
+	return nil
 }
 
 // streamOffset returns the stream offset of the first data byte of c at or after file
@@ -223,32 +217,26 @@ func resumeStarts(h *Handle, s *Committed, at *cursor) error {
 	tail := at.length - at.length%BlockSize
 	var base uint32
 	next := int64(0)
+	block := s.fullBlock()
 	for k := tail/BlockSize - 1; k >= 0; k-- {
 		start := k * BlockSize
-		trailer := make([]byte, VariableTrailer)
-		end := s.FileOffset(start + BlockSize)
-		if _, err := h.ReadAt(trailer, end-VariableTrailer); err != nil {
-			return err
-		}
-		off := binary.LittleEndian.Uint32(trailer[4:])
-		if off == NoStart {
-			continue
-		}
-		ok, err := s.checkFull(h, start)
-		if err != nil {
-			return err
-		}
-		if !ok {
+		if err := s.readTwice(h, start, block, checkTrailer); err != nil {
 			return errors.Wrapf(
-				place.ErrCorrupt,
+				corruptIfShort(err),
 				"block of segment %d at stream offset %d fails its trailer",
 				s.ID,
 				start,
 			)
 		}
+		trailer := block[BlockSize:]
+		off := binary.LittleEndian.Uint32(trailer[4:])
+		if off == NoStart {
+			continue
+		}
 		base, next = binary.LittleEndian.Uint32(trailer), start+int64(off)
 		break
 	}
+	rd := NewReader()
 	var before, total uint32
 	size := make([]byte, lengthSize)
 	for next < at.length {
@@ -259,7 +247,7 @@ func resumeStarts(h *Handle, s *Committed, at *cursor) error {
 			before++
 		}
 		total++
-		if err := s.ReadStored(h, size, next); err != nil {
+		if err := rd.Read(h, *s, size, next); err != nil {
 			return err
 		}
 		next += lengthSize + int64(binary.LittleEndian.Uint32(size))

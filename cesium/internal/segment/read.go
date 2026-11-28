@@ -156,14 +156,10 @@ func corruptIfShort(err error) error {
 }
 
 // readChecked reads the block at stream offset start into b, which holds the block and
-// its trailer, or the unfinished last block, and checks it. It reads once more when the
-// first read fails.
+// its trailer, or the unfinished last block, and checks it as readTwice does.
 func (rd *Reader) readChecked(r io.ReaderAt, s Committed, start int64, b []byte) error {
-	err := rd.readBlock(r, s, start, b)
+	err := s.readTwice(r, start, b, checkData)
 	if err == nil {
-		return nil
-	}
-	if err = rd.readBlock(r, s, start, b); err == nil {
 		return nil
 	}
 	err = corruptIfShort(err)
@@ -174,11 +170,47 @@ func (rd *Reader) readChecked(r io.ReaderAt, s Committed, start int64, b []byte)
 	return err
 }
 
-func (rd *Reader) readBlock(r io.ReaderAt, s Committed, start int64, b []byte) error {
+// check names what readTwice checks a block against.
+type check uint8
+
+const (
+	// checkData checks a full block against the crc of its trailer, and the unfinished
+	// last block against TailCRC.
+	checkData check = iota
+	// checkTrailer checks as checkData does, and also the trailer of a variable-density
+	// full block against its own checksum.
+	checkTrailer
+)
+
+// readTwice reads b at stream offset start of s from r, and checks it as c says. It
+// reads once more when the first read or its check fails, and returns the error of the
+// second.
+func (s *Committed) readTwice(
+	r io.ReaderAt,
+	start int64,
+	b []byte,
+	c check,
+) (err error) {
 	fileOff := s.FileOffset(start)
-	if _, err := r.ReadAt(b, fileOff); err != nil {
-		return err
+	for range 2 {
+		var n int
+		// io.ReaderAt allows io.EOF with a full read at the end of a file.
+		if n, err = r.ReadAt(b, fileOff); err == nil ||
+			(errors.Is(err, io.EOF) && n == len(b)) {
+			if err = s.checkBlock(fileOff, b); err == nil && c == checkTrailer {
+				err = s.checkTrailer(fileOff, b)
+			}
+			if err == nil {
+				return nil
+			}
+		}
 	}
+	return err
+}
+
+// checkBlock checks b, read at file offset fileOff of s: a full block against the crc
+// of its trailer, or the unfinished last block against s.TailCRC.
+func (s *Committed) checkBlock(fileOff int64, b []byte) error {
 	data, want := b, s.TailCRC
 	if len(b) > BlockSize {
 		data = b[:BlockSize]
