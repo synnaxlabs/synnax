@@ -229,6 +229,7 @@ export class StreamMultiChannelLog
    */
   setChannels(channels: channel.Key[]): void {
     if (array.equal(this._channels, channels)) return;
+    this.stalled = false;
     this._channels = channels;
     this.start = null;
     this.startRead++;
@@ -370,6 +371,8 @@ export class StreamMultiChannelLog
   ): Promise<Page[] | null> {
     const abort = new AbortController();
     [this.abort, this.paging, this.reading] = [abort, true, true];
+    // Only the result of this read can stall the reads.
+    this.stalled = false;
     this.observer.notify();
     const { signal } = abort;
     const pages = await Promise.all(read(signal));
