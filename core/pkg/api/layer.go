@@ -53,6 +53,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
@@ -360,6 +361,12 @@ type Transport struct {
 	KafkaClusterUpdate freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
 	KafkaClusterDelete freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
+	// MODBUS SERVER
+	ModbusServerRetrieve freighter.UnaryServer[
+		modbusserver.RetrieveRequest,
+		modbusserver.RetrieveResponse,
+	]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -459,6 +466,7 @@ type Layer struct {
 	Device         *device.Service
 	NIDevice       *nidevice.Service
 	NIChassis      *nichassis.Service
+	ModbusServer   *modbusserver.Service
 	OPCUAServer    *server.Service
 	HTTPServer     *httpserver.Service
 	LabJackDevice  *labjackdevice.Service
@@ -713,6 +721,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.KafkaClusterRetrieve,
 		t.KafkaClusterUpdate,
 		t.KafkaClusterDelete,
+
+		// MODBUS SERVER
+		t.ModbusServerRetrieve,
 
 		// HTTP SERVER
 		t.HTTPServerCreate,
@@ -1062,6 +1073,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
 	t.KafkaClusterUpdate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Update))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
+
+	// MODBUS SERVER
+	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
 
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
@@ -1429,6 +1443,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.SiftEnvironment, err = environment.NewService(environment.ServiceConfig{
 		Environment: cfg.Service.Sift.Environments,
 		Status:      cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.ModbusServer, err = modbusserver.NewService(modbusserver.ServiceConfig{
+		Server: cfg.Service.Modbus.Servers,
+		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}
