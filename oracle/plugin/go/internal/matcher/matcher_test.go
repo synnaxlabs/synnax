@@ -90,7 +90,7 @@ var _ = Describe("Matcher", func() {
 				`)
 				Expect(matcher.List(t.MustGet("thing.Thing"), t)).Error().To(MatchError(
 					ContainSubstring(
-						"thing.Thing: the matcher MatchHasSerial of field has_serial "+
+						"thing.Thing: the matcher MatchHasSerial of field has_serial " +
 							"clashes with the presence matcher of the optional field serial",
 					),
 				))
