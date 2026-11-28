@@ -170,6 +170,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ni/device/update",
 			),
 			Entry(
+				"unary NI device dispatch",
+				http.MethodPost,
+				"/api/v1/ni/device/dispatch",
+			),
+			Entry(
 				"unary NI device delete",
 				http.MethodPost,
 				"/api/v1/ni/device/delete",

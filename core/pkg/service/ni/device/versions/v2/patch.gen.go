@@ -44,6 +44,16 @@ func (d *Device) Patch(c patch.Cursor) error {
 		return patch.Value(&d.Model, c.Next())
 	case "chassis":
 		return patch.OptionalValue(&d.Chassis, c.Next())
+	case "hardware":
+		if c = c.Next(); c.Done() || d.Hardware == nil {
+			return patch.OptionalValue(&d.Hardware, c)
+		}
+		next := *d.Hardware
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		d.Hardware = &next
+		return nil
 	case "identifier":
 		return patch.Value(&d.Identifier, c.Next())
 	case "analog_input":
@@ -69,6 +79,42 @@ func (d *Device) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&d.DigitalOutput, c.Next(), func(def *Device) {
 			d.DigitalOutput = def.DigitalOutput
 		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (hv *Hardware) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "analog_inputs":
+		return patch.Value(&hv.AnalogInputs, c.Next())
+	case "analog_outputs":
+		return patch.Value(&hv.AnalogOutputs, c.Next())
+	case "counter_inputs":
+		return patch.Value(&hv.CounterInputs, c.Next())
+	case "counter_outputs":
+		return patch.Value(&hv.CounterOutputs, c.Next())
+	case "digital_ports":
+		return patch.Value(&hv.DigitalPorts, c.Next())
+	case "terminals":
+		return patch.Value(&hv.Terminals, c.Next())
+	case "ai_min_rate":
+		return patch.Value(&hv.AiMinRate, c.Next())
+	case "ai_max_single_channel_rate":
+		return patch.OptionalValue(&hv.AiMaxSingleChannelRate, c.Next())
+	case "ai_max_multi_channel_rate":
+		return patch.OptionalValue(&hv.AiMaxMultiChannelRate, c.Next())
+	case "ao_max_rate":
+		return patch.OptionalValue(&hv.AoMaxRate, c.Next())
+	case "ai_voltage_ranges":
+		return patch.Value(&hv.AiVoltageRanges, c.Next())
+	case "ai_current_ranges":
+		return patch.Value(&hv.AiCurrentRanges, c.Next())
+	case "ao_voltage_ranges":
+		return patch.Value(&hv.AoVoltageRanges, c.Next())
+	case "ao_current_ranges":
+		return patch.Value(&hv.AoCurrentRanges, c.Next())
 	default:
 		return c.UnknownField()
 	}

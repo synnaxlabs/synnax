@@ -75,6 +75,7 @@ Device struct {
             is what the Driver read from DAQmx about the device. Absent until the Driver
             reads it.
         """
+        @patch
     }
     identifier     string = "" {
         @doc value   """
