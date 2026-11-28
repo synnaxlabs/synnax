@@ -11,9 +11,11 @@ import { ni, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
+import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
+import { createAsyncSynnaxWrapper } from "@/testutil";
 
 vi.mock("@/flags", async (importOriginal) => {
   const { FLAGS } = await importOriginal<{ FLAGS: object }>();
@@ -156,5 +158,45 @@ describe("NI.Device read channels with typed devices", () => {
       channels: {},
     });
     await expect(client.channels.retrieve(index)).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("NI.Device.useReadTargets with typed devices", () => {
+  it("should return undefined for no keys", async () => {
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(() => NI.Device.useReadTargets([], "analogInput"), {
+      wrapper,
+    });
+    expect(result.current).toBeUndefined();
+  });
+
+  it("should map the analog input channels of each typed device", async () => {
+    const dev = await createDevice();
+    const index = await createIndex();
+    const ai2 = await createData(index);
+    const after = { index, channels: { "2": ai2 } };
+    await NI.Device.writeReadChannels(client, dev.key, "analogInput", EMPTY, after);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () => NI.Device.useReadTargets([dev.key], "analogInput"),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toHaveLength(1));
+    expect(result.current?.[0].channels).toEqual(after);
+  });
+
+  it("should map the counter input channels of each typed device", async () => {
+    const dev = await createDevice();
+    const index = await createIndex();
+    const ctr0 = await createData(index);
+    const after = { index, channels: { "0": ctr0 } };
+    await NI.Device.writeReadChannels(client, dev.key, "counterInput", EMPTY, after);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () => NI.Device.useReadTargets([dev.key], "counterInput"),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toHaveLength(1));
+    expect(result.current?.[0].channels).toEqual(after);
   });
 });
