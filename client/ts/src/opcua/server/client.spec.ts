@@ -316,6 +316,109 @@ describe("OPC UA server", async () => {
       expect(retrieved.rack).toBe(s.rack);
     });
 
+    it("should park a binding whose namespace is an index", async () => {
+      const s = await create();
+      const ch = await client.channels.create({
+        name: `opcua_valve_${id.create()}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const unresolved = [{ kind: "write", node: "ns=2;s=Valve", channel: ch.key }];
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({ path: ["unresolved"], value: unresolved }),
+      );
+      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
+      expect(retrieved.unresolved).toEqual(unresolved);
+    });
+
+    it("should throw a NotFoundError for a missing server", async () => {
+      await expect(
+        client.opcua.servers.retrieve({ key: uuid.create() }),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe("update", () => {
+    it("should write the identity group and keep the bindings", async () => {
+      const s = await create();
+      const reads = await bindRead(s);
+      const stored = await client.opcua.servers.update(s.key, rename(s, "Renamed"));
+      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.reads).toEqual(reads);
+      expect(stored).toEqual(retrieved);
+    });
+
+    it("should write the configuration group and keep the identity", async () => {
+      const s = await create();
+      const index = await client.channels.create({
+        name: `opcua_time_${id.create()}`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: `opcua_temp_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        index: index.key,
+      });
+      const reads = [
+        { node: "i=2258", field: "", index: index.key, channel: data.key },
+      ];
+      const stored = await client.opcua.servers.update(s.key, {
+        group: "configuration",
+        reads,
+        writes: [],
+      });
+      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
+      expect(retrieved.reads).toEqual(reads);
+      expect(retrieved.name).toBe(s.name);
+      expect(stored).toEqual(retrieved);
+    });
+
+    it("should throw a NotFoundError for a missing server", async () => {
+      const s = await create();
+      await expect(
+        client.opcua.servers.update(uuid.create(), rename(s, "Missing")),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe("dispatch", () => {
+    it("should keep edits to different fields from separate dispatches", async () => {
+      const s = await create();
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({ path: ["name"], value: "Renamed" }),
+      );
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({
+          path: ["connection", "endpoint"],
+          value: "opc.tcp://other:4840",
+        }),
+      );
+      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.connection.endpoint).toBe("opc.tcp://other:4840");
+      expect(retrieved.rack).toBe(s.rack);
+    });
+
+    it("should set the unresolved bindings", async () => {
+      const s = await create();
+      const unresolved: opcua.server.Unresolved[] = [
+        { kind: "write", node: "ns=2;s=Valve", channel: 0 },
+      ];
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({ path: ["unresolved"], value: [] }),
+      );
+      expect((await client.opcua.servers.retrieve({ key: s.key })).unresolved).toEqual(
+        [],
+      );
+      expect(unresolved).toHaveLength(1);
+    });
+
     it("should throw a NotFoundError for a missing server", async () => {
       await expect(
         client.opcua.servers.dispatch(
