@@ -49,7 +49,8 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // prepare validates s and normalizes the node ID of each binding. Beyond the schema
 // rules, it refuses a bracketed endpoint host that is not an IPv6 address, a malformed
-// field path, two reads on one node, field, and index, and two writes to one node.
+// field path, two reads on one node, field, and index, two writes to one node, and an
+// unresolved binding whose node ID does not name its namespace by index.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -62,6 +63,7 @@ func prepare(s *Server) error {
 	)
 	prepareReads(v, s.Reads)
 	prepareWrites(v, s.Writes)
+	prepareUnresolved(v, s.Unresolved)
 	return v.Error()
 }
 
@@ -112,6 +114,22 @@ func prepareWrites(v *validate.Validator, writes []Write) {
 		w.Node = node
 		v.Ternaryf(path, nodes.Contains(node), "duplicates the write to %s", node)
 		nodes.Add(node)
+	}
+}
+
+func prepareUnresolved(v *validate.Validator, unresolved []Unresolved) {
+	for i, u := range unresolved {
+		var node string
+		switch b := u.Variant.(type) {
+		case ReadUnresolved:
+			node = b.Node
+		case WriteUnresolved:
+			node = b.Node
+		}
+		if err := checkUnresolvedNode(node); err != nil {
+			path := fmt.Sprintf("unresolved.%d.node", i)
+			v.Exec(func() error { return validate.PathedError(err, path) })
+		}
 	}
 }
 

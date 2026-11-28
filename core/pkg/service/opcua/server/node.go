@@ -109,3 +109,22 @@ func normalizeIdentifier(body string) (string, error) {
 		return "", errors.New("expected i=, s=, g=, or b= and an identifier")
 	}
 }
+
+// checkUnresolvedNode returns a validation error unless id names its namespace by an
+// index above 0, as ns=<index>;<type>=<identifier>.
+func checkUnresolvedNode(id string) error {
+	prefix, body, ok := strings.Cut(id, ";")
+	index, hasNS := strings.CutPrefix(strings.ToLower(prefix), "ns=")
+	n, err := strconv.ParseUint(index, 10, 16)
+	if !ok || !hasNS || err != nil || n == 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"node ID %q does not name its namespace by an index above 0",
+			id,
+		)
+	}
+	if _, err = normalizeIdentifier(body); err != nil {
+		return errors.Wrapf(validate.ErrValidation, "invalid node ID %q: %s", id, err)
+	}
+	return nil
+}

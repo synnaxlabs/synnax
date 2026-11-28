@@ -143,6 +143,15 @@ inline Server Server::parse(x::json::Parser parser) {
         .connection = parser.field<Connection>("connection"),
         .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
         .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
+        .unresolved =
+            [&] {
+                std::vector<Unresolved> result;
+                if (parser.has("unresolved"))
+                    parser.iter("unresolved", [&result](x::json::Parser &p) {
+                        result.push_back(parse_unresolved(p));
+                    });
+                return result;
+            }(),
         .status = parser.field<std::optional<Status>>("status"),
     };
 }
@@ -155,6 +164,12 @@ inline x::json::json Server::to_json() const {
     j["connection"] = this->connection.to_json();
     j["reads"] = x::json::to_array(this->reads);
     j["writes"] = x::json::to_array(this->writes);
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->unresolved)
+            arr.push_back(::synnax::opcua::server::to_json(item));
+        j["unresolved"] = arr;
+    }
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }
@@ -402,6 +417,34 @@ inline x::json::json SignAndEncryptSecurity::to_json() const {
     return j;
 }
 
+inline ReadUnresolved ReadUnresolved::parse(x::json::Parser parser) {
+    ReadUnresolved result;
+    static_cast<Read &>(result) = Read::parse(parser);
+    result.kind = parser.field<std::string>("kind");
+    return result;
+}
+
+inline x::json::json ReadUnresolved::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Read::to_json(); parent.is_object()) j.update(parent);
+    j["kind"] = this->kind;
+    return j;
+}
+
+inline WriteUnresolved WriteUnresolved::parse(x::json::Parser parser) {
+    WriteUnresolved result;
+    static_cast<Write &>(result) = Write::parse(parser);
+    result.kind = parser.field<std::string>("kind");
+    return result;
+}
+
+inline x::json::json WriteUnresolved::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Write::to_json(); parent.is_object()) j.update(parent);
+    j["kind"] = this->kind;
+    return j;
+}
+
 inline IdentityUpdate IdentityUpdate::parse(x::json::Parser parser) {
     IdentityUpdate result;
     static_cast<Identity &>(result) = Identity::parse(parser);
@@ -469,6 +512,18 @@ inline Security parse_security(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const Security &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline Unresolved parse_unresolved(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("kind");
+    if (discriminator == "read") return ReadUnresolved::parse(parser);
+    if (discriminator == "write") return WriteUnresolved::parse(parser);
+    parser.field_err("kind", "unknown Unresolved kind: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const Unresolved &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

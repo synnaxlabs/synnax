@@ -236,6 +236,27 @@ class Configuration(BaseModel):
     )
 
 
+class ReadUnresolved(Read):
+    """Is a read binding."""
+
+    kind: Literal["read"] = "read"
+
+
+class WriteUnresolved(Write):
+    """Is a write binding."""
+
+    kind: Literal["write"] = "write"
+
+
+# Is a binding whose node ID names its namespace by index, as
+# ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI
+# when it connects to the server.
+Unresolved = Annotated[
+    ReadUnresolved | WriteUnresolved,
+    Field(discriminator="kind"),
+]
+
+
 class SecuredChannel(BaseModel):
     """Holds the settings of a signed or encrypted connection.
 
@@ -346,6 +367,7 @@ class Server(BaseModel):
         connection: Holds the settings that the Driver connects with.
         reads: Bind the nodes that read tasks sample to channels.
         writes: Bind the nodes that write tasks command to channels.
+        unresolved: Hold the bindings that wait for the scan task to resolve them.
         status: Is the current connection status of the server.
     """
 
@@ -359,6 +381,7 @@ class Server(BaseModel):
     writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
         default_factory=list
     )
+    unresolved: list[Unresolved] = Field(default_factory=list)
     status: Status | None = None
 
     @_override

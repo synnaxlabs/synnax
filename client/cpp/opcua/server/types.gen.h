@@ -239,6 +239,30 @@ struct Configuration {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief ReadUnresolved is a read binding.
+struct ReadUnresolved : public Read {
+    std::string kind = "read";
+
+    static ReadUnresolved parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief WriteUnresolved is a write binding.
+struct WriteUnresolved : public Write {
+    std::string kind = "write";
+
+    static WriteUnresolved parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Unresolved is a binding whose node ID names its namespace by index, as
+/// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+/// it connects to the server.
+using Unresolved = std::variant<ReadUnresolved, WriteUnresolved>;
+
+Unresolved parse_unresolved(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Unresolved &value);
+
 /// @brief SecuredChannel holds the settings of a signed or encrypted connection.
 struct SecuredChannel {
     /// @brief policy is the security policy.
@@ -378,6 +402,8 @@ struct Server {
     std::vector<Read> reads = {};
     /// @brief writes bind the nodes that write tasks command to channels.
     std::vector<Write> writes = {};
+    /// @brief unresolved hold the bindings that wait for the scan task to resolve them.
+    std::vector<Unresolved> unresolved = {};
     /// @brief status is the current connection status of the server.
     std::optional<Status> status;
 

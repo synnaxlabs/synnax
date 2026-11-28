@@ -198,6 +198,40 @@ export const configurationZ = z.object({
 });
 export interface Configuration extends z.infer<typeof configurationZ> {}
 
+/** ReadUnresolved is a read binding. */
+export const readUnresolvedZ = readZ.extend({
+  kind: z.literal("read"),
+});
+export interface ReadUnresolved extends z.infer<typeof readUnresolvedZ> {}
+
+/** WriteUnresolved is a write binding. */
+export const writeUnresolvedZ = writeZ.extend({
+  kind: z.literal("write"),
+});
+export interface WriteUnresolved extends z.infer<typeof writeUnresolvedZ> {}
+
+export const UNRESOLVED_TYPES = ["read", "write"] as const;
+export const unresolvedTypeZ = z.enum(UNRESOLVED_TYPES);
+export type UnresolvedType = z.infer<typeof unresolvedTypeZ>;
+
+/**
+ * Unresolved is a binding whose node ID names its namespace by index, as
+ * ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+ * it connects to the server.
+ */
+export const unresolvedZ = z.discriminatedUnion("kind", [
+  readUnresolvedZ,
+  writeUnresolvedZ,
+]);
+export type Unresolved = ReadUnresolved | WriteUnresolved;
+
+export const UNRESOLVED_SCHEMAS: {
+  [K in UnresolvedType]: z.ZodType<Extract<Unresolved, { kind: K }>>;
+} = {
+  read: readUnresolvedZ,
+  write: writeUnresolvedZ,
+};
+
 /** StatusDetails identifies the server and rack that a status pertains to. */
 export const statusDetailsZ = z.object({
   /** rack is the key of the rack the server belongs to. */
@@ -376,6 +410,8 @@ export const serverZ = z.object({
     .array()
     .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
     .default(() => []),
+  /** unresolved hold the bindings that wait for the scan task to resolve them. */
+  unresolved: unresolvedZ.array().default(() => []),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
 });
