@@ -248,8 +248,8 @@ The longest time that a new API key can work. The Core refuses a new key that do
 expire, or that expires later than this. Zero means no limit. Keys that already exist
 keep their expiry.
 
-Do not set a limit on a Core with remote Drivers. A remote Driver cannot renew its key
-yet, so it stops when its key expires.
+Do not set a limit on a Core with remote Drivers. A remote Driver cannot enroll while a
+limit is set, and it cannot renew its key yet, so it stops when its key expires.
 
 </Field.Item>
 

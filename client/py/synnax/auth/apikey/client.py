@@ -97,13 +97,14 @@ class Client:
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
-        :param expires: when the key stops logging in. Defaults to Timestamp.MAX,
-            which never expires.
+        :param expires: when the key stops logging in. Defaults to TimeStamp.MAX,
+            which never expires. A Core with a lifetime limit refuses that default: use
+            longest_expiry.
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the name is empty or expires is not in the
-            future.
+        :raises ValidationError: if the name is empty, or expires is not in the
+            future or is later than the Core's lifetime limit allows.
         """
         res = self._client.send(
             _CREATE_ENDPOINT,
