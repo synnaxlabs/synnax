@@ -1344,6 +1344,12 @@ describe("StreamMultiChannelLog", () => {
       expect(reads).toBe(1);
     });
 
+    it("should be exhausted with no channels", () => {
+      const core = createCore();
+      const log = open(core, connect(core));
+      expect(log.exhausted).toBe(true);
+    });
+
     it("should be exhausted when no channel stores samples", async () => {
       const core = createCore({ derived: true });
       const { virtual } = core;
