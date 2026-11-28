@@ -43,31 +43,10 @@ func (e *engine) intend(keys []ChannelKey, cleared bool) error {
 // keeps a clock that a key outside keys uses, and logs the Drop of each clock after the
 // Drops of the keys it times. The caller holds db.mu.
 func (db *DB) dropLog(ctx context.Context, keys []ChannelKey) error {
-	keys = lo.Uniq(keys)
-	dropping := set.New(keys...)
-	var dropped, clocks []ChannelKey
-	for _, k := range keys {
-		ch, live := db.mu.channels[k]
-		if !live {
-			ch, live = db.mu.hiddenChannels[k]
-		}
-		if !live && db.engine.state.Channel(k) == nil {
-			continue
-		}
-		timed, err := db.engine.state.Timed(k)
-		if err != nil {
-			return err
-		}
-		if !ch.IsIndex && !timed.Contains(k) {
-			dropped = append(dropped, k)
-			continue
-		}
-		timed.Remove(k)
-		if !db.indexUsedOutside(k, dropping) && timed.IsSubsetOf(dropping) {
-			clocks = append(clocks, k)
-		}
+	dropped, err := db.dropOrder(lo.Uniq(keys))
+	if err != nil {
+		return err
 	}
-	dropped = append(dropped, clocks...)
 	if len(dropped) == 0 {
 		return nil
 	}
@@ -105,6 +84,47 @@ func (db *DB) dropLog(ctx context.Context, keys []ChannelKey) error {
 		err = errors.Join(err, db.removeLogDir(ctx, k))
 	}
 	return err
+}
+
+// dropOrder returns the keys of keys that the DB holds, in the order that their Drops
+// log: each key that is no clock, then each clock that no key outside keys uses. The
+// caller holds db.mu.
+func (db *DB) dropOrder(keys []ChannelKey) ([]ChannelKey, error) {
+	dropping := set.New(keys...)
+	var dropped, clocks []ChannelKey
+	for _, k := range keys {
+		ch, live := db.mu.channels[k]
+		if !live {
+			ch, live = db.mu.hiddenChannels[k]
+		}
+		if !live && db.engine.state.Channel(k) == nil {
+			continue
+		}
+		timed, err := db.engine.state.Timed(k)
+		if err != nil {
+			return nil, err
+		}
+		// The preload holds the live part records of k, and those on k as a clock.
+		own, err := db.engine.preload(k, telem.TimeStampMin, telem.TimeStampMax, true)
+		if err != nil {
+			return nil, err
+		}
+		clocked := func(seg state.Segment) bool { return seg.Clock == k }
+		if !ch.IsIndex && !timed.Contains(k) &&
+			!slices.ContainsFunc(own.Segments, clocked) {
+			dropped = append(dropped, k)
+			continue
+		}
+		timed.Remove(k)
+		usedOutside := !timed.IsSubsetOf(dropping) ||
+			slices.ContainsFunc(own.Users, func(u state.User) bool {
+				return !dropping.Contains(u.Key)
+			})
+		if !db.indexUsedOutside(k, dropping) && !usedOutside {
+			clocks = append(clocks, k)
+		}
+	}
+	return append(dropped, clocks...), nil
 }
 
 // removeLogDir removes the files of a dropped key but its segment files, which the
