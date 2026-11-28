@@ -79,8 +79,10 @@ scrolling. New lines still arrive. Scroll up to pause too. To resume, click <Ico
 Scroll up to see older lines. When you get near the oldest line, the log reads older
 stored values.
 
-To copy lines, drag across them, or press **Ctrl+A** (**Cmd+A** on macOS) to select all.
-Then press **Ctrl+C**, or right-click and select **Copy**.
+To copy text, drag across it. A drag selects from the character where it starts to the
+character where it ends, and a drag past the top or bottom scrolls the log. Click a line
+to select all of it, Shift-click to add whole lines, or press **Ctrl+A** (**Cmd+A** on
+macOS) to select all. Then press **Ctrl+C**, or right-click and select **Copy**.
 
 <Divider.Divider x />
 
@@ -104,8 +106,9 @@ show the time that the Console received the value.
 
 A row with the date, such as `Wed, Nov 4, 2026`, shows above the first line of each day,
 and the top of the log always shows the day of the lines below it. When timestamps show,
-copied lines start with the date as `YYYY-MM-DD`. A copy keeps the channel colors when
-you paste it into an editor that accepts rich text.
+copied lines start with the date as `YYYY-MM-DD`. A line that the selection starts
+inside of has no date. A copy keeps the channel colors when you paste it into an editor
+that accepts rich text.
 
 <Divider.Divider x />
 
