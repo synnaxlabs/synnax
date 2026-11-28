@@ -134,6 +134,7 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
   const canUnlink = Access.useDeleteGranted(subject) || own;
   const providers = Core.useProviders(client?.params, true) ?? [];
   const selectedCore = Session.Core.useSelectSelectedKey();
+  const section = Session.Nav.useSelectSection("settings");
   const query = { subject };
   const invalidate = Credential.OIDC.useInvalidate();
   const refresh = Credential.OIDC.useRefresh();
@@ -158,7 +159,10 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
       return;
     }
     if (selectedCore == null) throw new Error("No Core is selected");
-    await Core.beginBrowserLogin(selectedCore, login, subject.key);
+    await Core.beginBrowserLogin(selectedCore, login, {
+      subject: subject.key,
+      section,
+    });
   };
   const handleLink = (login: auth.OIDCLogin) => {
     onMessage(null);

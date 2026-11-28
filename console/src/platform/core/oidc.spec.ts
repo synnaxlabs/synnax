@@ -183,7 +183,7 @@ describe("oidc", () => {
     it("should tell a link from a login", async () => {
       await Core.beginBrowserLogin("alpha", LOGIN);
       expect(Core.pendingPurpose()).toBe("login");
-      await Core.beginBrowserLogin("alpha", LOGIN, "user");
+      await Core.beginBrowserLogin("alpha", LOGIN, { subject: "user" });
       expect(Core.pendingPurpose()).toBe("link");
     });
 
@@ -191,6 +191,27 @@ describe("oidc", () => {
       sessionStorage.setItem("synnax-oidc-login", "{");
       expect(Core.pendingPurpose()).toBeUndefined();
       expect(sessionStorage.getItem("synnax-oidc-login")).toBe("{");
+    });
+  });
+
+  describe("a link's return", () => {
+    it("should keep the Settings section the link started from for its return", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN, {
+        subject: "user",
+        section: "users",
+      });
+      expect(Core.isLinkReturn()).toBe(false);
+      expect(Core.pendingSection()).toBeUndefined();
+      window.history.replaceState(null, "", "/?error=access_denied&state=s");
+      expect(Core.isLinkReturn()).toBe(true);
+      expect(Core.pendingSection()).toBe("users");
+    });
+
+    it("should not count a login's return as a link's", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN);
+      window.history.replaceState(null, "", "/?code=abc&state=s");
+      expect(Core.isLinkReturn()).toBe(false);
+      expect(Core.pendingSection()).toBeUndefined();
     });
   });
 

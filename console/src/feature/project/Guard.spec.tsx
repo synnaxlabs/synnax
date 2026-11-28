@@ -32,6 +32,16 @@ describe("project/Guard", () => {
     expect(querySplash(container)).not.toBeNull();
   });
 
+  it("should show Settings in place of the splash when asked to at first", async () => {
+    const { container } = await renderWithConsole(
+      <Project.Guard Settings={() => <div>settings</div>} settingsOpen>
+        <div>protected content</div>
+      </Project.Guard>,
+    );
+    expect(screen.getByText("settings")).toBeDefined();
+    expect(querySplash(container)).toBeNull();
+  });
+
   it("should render children when a project is active", async () => {
     const { container } = await renderWithConsole(
       <Project.Guard>

@@ -161,6 +161,8 @@ const pendingZ = z.object({
   purpose: purposeZ,
   /** The key of the user who started a link. */
   subject: z.string().optional(),
+  /** The Settings section a link started from, which the return shows again. */
+  section: z.string().optional(),
   core: z.string(),
   provider: z.string(),
   verifier: z.string(),
@@ -172,22 +174,24 @@ const pendingZ = z.object({
  * Starts a login through a provider from the browser Console: saves the verifier for
  * the page load that follows, then leaves for the provider's login page. The provider
  * redirects back to the Console's own origin.
- * @param subject - The key of the logged-in user, for a redirect that links an account
- * to them. A redirect with no subject is a login.
+ * @param link - For a redirect that links an account to the logged-in user: the user's
+ * key, and the Settings section that the return shows again. A redirect with no link
+ * is a login.
  * @throws {Error} when the browser cannot create the PKCE pair or save the login.
  */
 export const beginBrowserLogin = async (
   core: string,
   login: auth.OIDCLogin,
-  subject?: string,
+  link?: { subject: string; section?: string },
 ): Promise<void> => {
   const { verifier, challenge } = await createPKCE();
   const state = randomString();
   const redirectUri = `${window.location.origin}/`;
   const url = authorizeURL({ login, redirectUri, challenge, state });
   const pending: z.infer<typeof pendingZ> = {
-    purpose: subject == null ? "login" : "link",
-    subject,
+    purpose: link == null ? "login" : "link",
+    subject: link?.subject,
+    section: link?.section,
     core,
     provider: login.provider,
     verifier,
@@ -228,6 +232,26 @@ const readPending = (): z.infer<typeof pendingZ> | undefined => {
  */
 export const pendingPurpose = (): Purpose | undefined => readPending()?.purpose;
 
+// the provider adds a code or an error to the address it redirects to
+const returned = (): boolean => {
+  const params = new URLSearchParams(window.location.search);
+  return params.has("code") || params.has("error");
+};
+
+/**
+ * Reports whether the page loaded from a provider's redirect for a browser link, which
+ * starts from Settings.
+ */
+export const isLinkReturn = (): boolean =>
+  returned() && readPending()?.purpose === "link";
+
+/**
+ * @returns the Settings section that a browser link started from, when the page is
+ * that link's return and a section was selected.
+ */
+export const pendingSection = (): string | undefined =>
+  returned() ? readPending()?.section : undefined;
+
 /**
  * Finishes a browser login on the page load the provider redirected to. Removes the
  * code from the address bar either way. Resolves undefined when the page did not come
@@ -240,12 +264,11 @@ export const completeBrowserLogin = (): CompletedLogin | undefined => {
   const raw = sessionStorage.getItem(PENDING_KEY);
   if (raw == null) return undefined;
   const pending = parsePending(raw);
-  const { search } = window.location;
-  const params = new URLSearchParams(search);
-  if (!params.has("code") && !params.has("error")) {
+  if (!returned()) {
     if (pending == null) sessionStorage.removeItem(PENDING_KEY);
     return undefined;
   }
+  const { search } = window.location;
   sessionStorage.removeItem(PENDING_KEY);
   window.history.replaceState(null, "", window.location.pathname);
   if (pending == null)
