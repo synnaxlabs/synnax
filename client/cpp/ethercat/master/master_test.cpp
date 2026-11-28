@@ -59,4 +59,28 @@ TEST(Master, RoundTrips) {
     ASSERT_EQ(parsed.key, m.key);
     ASSERT_EQ(parsed.slaves, m.slaves);
 }
+
+/// @brief it should round trip a where tree through JSON.
+TEST(Where, RoundTrips) {
+    const auto key = x::uuid::create();
+    Where where{.key = key, .interface = "eth0"};
+    x::json::Parser parser(where.to_json());
+    const auto parsed = Where::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.to_json(), where.to_json());
+}
+
+/// @brief it should round trip a retrieve request through JSON.
+TEST(RetrieveRequest, RoundTrips) {
+    const auto req = RetrieveRequest::from(
+        Where{.name = "Bus"},
+        RetrieveOptions{.search_term = "bus", .limit = 5, .include_status = true}
+    );
+    x::json::Parser parser(req.to_json());
+    const auto parsed = RetrieveRequest::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.to_json(), req.to_json());
+    ASSERT_EQ(parsed.limit, 5);
+    ASSERT_TRUE(parsed.include_status);
+}
 }
