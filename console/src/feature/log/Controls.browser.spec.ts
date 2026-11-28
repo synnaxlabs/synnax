@@ -49,7 +49,7 @@ const { Content } = Log.TABS[log.TYPE_RESOURCE_ID.type];
 beforeAll(Content.preload);
 
 const enterTime = async (text: string): Promise<void> => {
-  fireEvent.click(await screen.findByLabelText("Go to a time"));
+  fireEvent.click(await screen.findByRole("button", { name: "Go to a time" }));
   const input = await screen.findByRole("textbox");
   fireEvent.change(input, { target: { value: text } });
   fireEvent.keyDown(input, { key: "Enter" });
@@ -82,9 +82,19 @@ describe("log/Controls", () => {
     expect(getComputedStyle(toolbar).flexDirection).toBe("row");
   });
 
+  it("should draw the time button the size of the pause button", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    const time = getComputedStyle(
+      await screen.findByRole("button", { name: "Go to a time" }),
+    );
+    const pause = getComputedStyle(screen.getByLabelText("Pause scrolling"));
+    expect(time.width).toBe(pause.width);
+    expect(time.height).toBe(pause.height);
+  });
+
   it("should keep the log menu closed on a right click in the time field", async () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
-    fireEvent.click(await screen.findByLabelText("Go to a time"));
+    fireEvent.click(await screen.findByRole("button", { name: "Go to a time" }));
     fireEvent.contextMenu(await screen.findByRole("textbox"));
     await act(async () => {});
     expect(screen.queryByRole("menuitem", { name: /Copy/ })).toBeNull();

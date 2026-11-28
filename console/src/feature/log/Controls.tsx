@@ -33,9 +33,16 @@ const GoToTime = (): ReactElement => {
       onChange={(time) => seek(new TimeStamp(time))}
       timeZone={timeZone}
       size="small"
-      placeholder="Go to a time"
       aria-label="Go to a time"
-    />
+      tooltipLocation={location.BOTTOM_LEFT}
+      tooltip={
+        <Text.Text level="small" color={11}>
+          Go to a time
+        </Text.Text>
+      }
+    >
+      <Icon.Time />
+    </Input.DateTime>
   );
 };
 
