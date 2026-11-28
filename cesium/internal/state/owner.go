@@ -280,6 +280,7 @@ func (r *durableRequest) run(s *State) {
 	if len(s.parked) > 0 {
 		s.unpark()
 	}
+	s.storeKeysIfChanged()
 }
 
 // Durable queues the records of the durable entry of sequence, which the log owner
