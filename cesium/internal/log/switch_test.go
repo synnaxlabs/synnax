@@ -118,14 +118,18 @@ var _ = Describe("Switch", func() {
 					}
 					fs.Free()
 					seq := MustSucceed(first.Wait()) + 1
+					seqs := make([]uint64, len(later))
 					for i, a := range later {
-						Expect(a.Wait()).To(Equal(seq + uint64(i)))
+						seqs[i] = MustSucceed(a.Wait())
+						Expect(seqs[i]).To(Equal(seq + uint64(i)))
 					}
+					// The hold may catch the idle mark after fill instead of the frame
+					// of first, so first can share the frame of the later entries.
 					frames := walkLog(logBytes(fs, generation), generation)
-					Expect(frames).To(ContainElement(SatisfyAll(
-						HaveField("Sequence", seq),
-						HaveField("Count", uint32(len(later))),
-					)))
+					Expect(frames).To(ContainElement(Satisfy(func(f log.Frame) bool {
+						return f.Sequence <= seqs[0] &&
+							seqs[len(seqs)-1] < f.Sequence+uint64(f.Count)
+					})), "one frame holds sequences %v", seqs)
 				},
 			)
 
