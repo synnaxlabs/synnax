@@ -103,7 +103,8 @@ class Client:
     def dispatch(
         self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
     ) -> None:
-        """Applies actions to a server, in order, in one transaction.
+        """Applies actions to a server, in order, in one transaction. An empty list
+        does nothing and does not check the key.
 
         :param key: The key of the server.
         :param actions: The actions to apply, such as ``opcua.server.set``. A list
