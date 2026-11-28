@@ -16,7 +16,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
-import { useDelete, useRename, useRetrieve } from "@/feature/opcua/server/queries";
+import { useDelete, useRetrieve } from "@/feature/opcua/server/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Tree } from "@/platform/tree";
 
@@ -26,28 +26,16 @@ const useDeleteServer = Tree.createUseDelete({
   convertKey: String,
 });
 
-const useRenameServer = Tree.createUseRename({
-  useUpdate: useRename,
-  resourceID: opcua.server.resourceID,
-  convertKey: String,
-});
-
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
     selection: { ids },
   } = props;
   const resourceIDs = ids.map((id) => opcua.server.resourceID(id.key));
-  const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteServer(props);
-  const rename = useRenameServer(props);
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
-      {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
-      )}
-      <Menu.Divider />
       <Tree.CopyContextMenuItem {...props} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
@@ -65,15 +53,14 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
     <PTree.Item {...rest}>
       <Flex.Box x grow align="center">
         <Icon.Logo.OPCUA />
-        <Text.MaybeEditable
+        <Text.Text
           id={List.itemNameID(itemKey)}
-          allowDoubleClick={false}
-          value={resource.name}
-          onChange
           overflow="fade"
           status={status.keepVariants(server?.status?.variant, "disabled")}
           highlight={highlight}
-        />
+        >
+          {resource.name}
+        </Text.Text>
         <Tree.MatchGroup id={resource.id} />
       </Flex.Box>
       <Status.Indicator status={server?.status} />

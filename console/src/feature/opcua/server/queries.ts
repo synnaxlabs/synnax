@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { opcua } from "@synnaxlabs/client";
+import type { opcua } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
@@ -28,25 +28,6 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.opcua.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.opcua.servers.watch(query).getCached(),
-});
-
-export interface RenameParams extends Pick<opcua.server.Server, "key" | "name"> {}
-
-/**
- * Renames an OPC UA server. The Core clears each identity field that an update leaves
- * out, so the rename sends the stored identity with the new name.
- */
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    const stored = opcua.server.identityZ.parse(
-      await client.opcua.servers.retrieve({ key }),
-    );
-    await client.opcua.servers.update(key, { ...stored, name, group: "identity" });
-    return data;
-  },
 });
 
 export type DeleteParams = opcua.server.Key | opcua.server.Key[];

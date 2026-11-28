@@ -51,22 +51,6 @@ describe("OPC UA server queries", async () => {
     });
   });
 
-  describe("useRename", () => {
-    it("should rename the server and keep its connection and bindings", async () => {
-      const server = await createServer();
-      const wrapper = await createAsyncSynnaxWrapper({ client });
-      const { result } = renderHook(() => OPCUA.Server.useRename(), { wrapper });
-      const name = uniqueName("renamed");
-      await act(async () => {
-        await result.current.updateAsync({ key: server.key, name });
-      });
-      const stored = await client.opcua.servers.retrieve({ key: server.key });
-      expect(stored.name).toBe(name);
-      expect(stored.connection).toEqual(server.connection);
-      expect(stored.reads).toEqual(server.reads);
-    });
-  });
-
   describe("useDelete", () => {
     it("should delete the server", async () => {
       const server = await createServer();
