@@ -236,7 +236,8 @@ public:
     }
 
     /// @brief calls listener after each change of the mirror, on the thread that made
-    /// the change. listener must not call watch or unwatch.
+    /// the change. The listeners run under one lock, so a listener must not block, and
+    /// must not call watch or unwatch.
     /// @returns the key to pass to unwatch.
     uint64_t watch(std::function<void()> listener) {
         std::lock_guard lock(this->listeners_mu);

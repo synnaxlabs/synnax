@@ -85,7 +85,8 @@ public:
     /// @param subject the writer whose writes the tracker records.
     /// @param on_change receives the state of each blocked channel, in key order, each
     /// time that set changes. An empty set means no channel is blocked. It runs on the
-    /// thread of the write or of the mirror change.
+    /// thread of the write or of the mirror change, under a lock that orders the calls,
+    /// so it must not block.
     Tracker(
         std::shared_ptr<control::States> states,
         x::control::Subject subject,
