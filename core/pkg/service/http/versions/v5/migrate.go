@@ -99,8 +99,7 @@ func acceptedQueryParams(qs []http.QueryParam) []http.QueryParam {
 
 // migrateReadEndpointMethod keeps the method of a read endpoint. ReadMigration
 // quarantines a TRACE or CONNECT endpoint first, so only a lift with no store meets
-// one,
-// and the lifted endpoint then fails validation.
+// one, and the lifted endpoint then fails validation.
 func migrateReadEndpointMethod(_ context.Context, old v4.Method) (http.Method, error) {
 	return http.Method(old), nil
 }
