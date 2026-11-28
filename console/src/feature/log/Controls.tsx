@@ -15,6 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { Log as Base } from "@synnaxlabs/pluto";
 import { location, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -47,7 +48,15 @@ export const Controls = (): ReactElement => {
     dispatch(Session.Log.setHold({ key, hold }));
   };
   return (
-    <Vis.Controls x>
+    // React sends events from the portaled editor up to the log, which would select,
+    // copy, scroll, or open its menu on them.
+    <Vis.Controls
+      x
+      onMouseDown={stopPropagation}
+      onCopy={stopPropagation}
+      onWheel={stopPropagation}
+      onContextMenu={stopPropagation}
+    >
       <GoToTime />
       <Button.Toggle
         value={hold}

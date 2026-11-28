@@ -81,4 +81,14 @@ describe("log/Controls", () => {
     const toolbar = await screen.findByRole("toolbar");
     expect(getComputedStyle(toolbar).flexDirection).toBe("row");
   });
+
+  it("should keep the log menu closed on a right click in the time field", async () => {
+    await renderLog(Content, { additionalRegistry: REGISTRY });
+    fireEvent.click(await screen.findByLabelText("Go to a time"));
+    fireEvent.contextMenu(await screen.findByRole("textbox"));
+    await act(async () => {});
+    expect(screen.queryByRole("menuitem", { name: /Copy/ })).toBeNull();
+    fireEvent.contextMenu(screen.getByRole("log"));
+    expect(await screen.findByRole("menuitem", { name: /Copy/ })).toBeDefined();
+  });
 });
