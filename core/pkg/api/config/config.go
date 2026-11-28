@@ -27,8 +27,9 @@ type LayerConfig struct {
 	Distribution *distribution.Layer
 	// Errors encodes the errors that the API sends to clients.
 	Errors *errors.Codec
-	// RootUsername is the username that the Core makes root at each start. Empty when
-	// the Core provisions no root user.
+	// RootUsername is the username that the Core makes root at each start.
+	//
+	// [OPTIONAL] - Empty when the Core provisions no root user.
 	RootUsername string
 	alamos.Instrumentation
 }
