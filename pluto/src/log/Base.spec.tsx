@@ -374,16 +374,17 @@ describe("log/Base", () => {
 
     const DRAG_HANDLE = "drag-a-range";
 
-    // A haul source the drop specs drag a range out of.
-    const DragSource = ({ range }: { range: TimeRange }): ReactElement => {
+    const itemsOf = (range: TimeRange): Haul.Item[] => [
+      {
+        type: Ranger.HAUL_TYPE,
+        key: "range",
+        data: { key: "range", name: "Range", timeRange: range.numeric },
+      },
+    ];
+
+    // A haul source the drop specs drag items out of.
+    const DragSource = ({ items }: { items: Haul.Item[] }): ReactElement => {
       const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
-      const items = [
-        {
-          type: Ranger.HAUL_TYPE,
-          key: "range",
-          data: { key: "range", name: "Range", timeRange: range.numeric },
-        },
-      ];
       return (
         <button
           onDragStart={(event) => startDrag({ event, items, preview: null })}
@@ -394,10 +395,13 @@ describe("log/Base", () => {
       );
     };
 
-    const dropRange = (props: Record<string, unknown>, range = RANGE): void => {
+    const dropRange = (
+      props: Record<string, unknown>,
+      items: Haul.Item[] = itemsOf(RANGE),
+    ): void => {
       const { container } = render(
         <Haul.Provider>
-          <DragSource range={range} />
+          <DragSource items={items} />
           <Log.Base {...props} />
         </Haul.Provider>,
         { wrapper: Wrapper },
@@ -421,8 +425,16 @@ describe("log/Base", () => {
       const onHold = vi.fn();
       const onDropRange = vi.fn();
       const planned = new TimeRange(TimeStamp.MAX, TimeStamp.MAX);
-      dropRange({ onHold, onDropRange }, planned);
+      dropRange({ onHold, onDropRange }, itemsOf(planned));
       expect(onHold).not.toHaveBeenCalled();
+      expect(seek).not.toHaveBeenCalled();
+      expect(onDropRange).not.toHaveBeenCalled();
+    });
+
+    it("should refuse a range dragged with no data", () => {
+      const { seek } = setupAether({ empty: false, scrolling: false });
+      const onDropRange = vi.fn();
+      dropRange({ onDropRange }, [{ type: Ranger.HAUL_TYPE, key: "range" }]);
       expect(seek).not.toHaveBeenCalled();
       expect(onDropRange).not.toHaveBeenCalled();
     });

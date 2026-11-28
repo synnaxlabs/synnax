@@ -77,10 +77,11 @@ const [NewLinesContext, useNewLines] = context.create({
 });
 export { useNewLines };
 
-// A planned range has no start to go to.
+// A planned range has no start to go to. A range picker drags a range with no data.
 const startedRanges = (items: Haul.Item[]): Ranger.HaulItem[] =>
   Ranger.filterHaulItems(items).filter(
-    ({ data }) => !new TimeRange(data.timeRange).start.equals(TimeStamp.MAX),
+    ({ data }) =>
+      data != null && !new TimeRange(data.timeRange).start.equals(TimeStamp.MAX),
   );
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
