@@ -236,7 +236,9 @@ func (f syncFaultFS) Sub(name string) (xfs.FS, error) {
 }
 
 func (f syncFaultFS) SyncDir(name string) error {
-	if f.faults.dirs.Load() {
+	// A new segment syncs its own directory. The root syncs of the work at Run's start
+	// stay out of the fault, so they cannot fail the spec's Close.
+	if f.faults.dirs.Load() && name != "" {
 		return errSyncFault
 	}
 	if err := f.FS.SyncDir(name); err != nil {
