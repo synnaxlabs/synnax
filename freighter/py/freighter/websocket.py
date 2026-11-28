@@ -45,6 +45,34 @@ _CONTEXT_CANCELLED_CLOSE_CODE = 1001
 _PART_MARKER = '{"type":"part"}'
 
 
+class _Parts:
+    """Joins a message that the server sends in parts. It keeps the parts between
+    receives, so a receive that times out or is canceled loses none."""
+
+    def __init__(self) -> None:
+        self._parts: list[bytes] = []
+        self._next_is_part = False
+
+    def add(self, data: str | bytes) -> bytes | None:
+        """Adds a received WebSocket message.
+
+        :returns: The full message, or None while parts are missing.
+        """
+        if data == _PART_MARKER:
+            self._next_is_part = True
+            return None
+        assert isinstance(data, bytes)
+        if self._next_is_part:
+            self._next_is_part = False
+            self._parts.append(data)
+            return None
+        if not self._parts:
+            return data
+        joined = b"".join([*self._parts, data])
+        self._parts = []
+        return joined
+
+
 def _handle_close_err(e: ConnectionClosedOK) -> Exception:
     if (
         e.rcvd is not None
@@ -119,6 +147,7 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     _server_closed: Exception | None
     _send_closed: bool
     _res_msg_t: type[Message[RS]]
+    _parts: _Parts
 
     def __init__(
         self,
@@ -134,6 +163,7 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         self._send_closed = False
         self._server_closed = None
         self._res_msg_t = _new_res_msg_t(res_t)
+        self._parts = _Parts()
 
     @override
     async def receive(self) -> RS:
@@ -155,16 +185,10 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         return msg.payload
 
     async def _recv(self) -> bytes:
-        parts: list[bytes] = []
         while True:
-            data = await self._internal.recv()
-            if data == _PART_MARKER:
-                data = await self._internal.recv()
-                assert isinstance(data, bytes)
-                parts.append(data)
-                continue
-            assert isinstance(data, bytes)
-            return b"".join([*parts, data]) if parts else data
+            msg = self._parts.add(await self._internal.recv())
+            if msg is not None:
+                return msg
 
     @override
     async def send(self, payload: RQ) -> None:
@@ -244,6 +268,7 @@ class SyncWebsocketStream(Stream[RQ, RS]):
     _server_closed: Exception | None
     _send_closed: bool
     _res_msg_t: type[Message[RS]]
+    _parts: _Parts
 
     def __init__(
         self,
@@ -260,6 +285,7 @@ class SyncWebsocketStream(Stream[RQ, RS]):
         self._send_closed = False
         self._server_closed = None
         self._res_msg_t = _new_res_msg_t(res_t)
+        self._parts = _Parts()
 
     @override
     def receive(self, *, timeout: float | None = None) -> RS:
@@ -287,16 +313,10 @@ class SyncWebsocketStream(Stream[RQ, RS]):
                 return self._internal.recv()
             return self._internal.recv(max(deadline - time.monotonic(), 0))
 
-        parts: list[bytes] = []
         while True:
-            data = recv()
-            if data == _PART_MARKER:
-                data = recv()
-                assert isinstance(data, bytes)
-                parts.append(data)
-                continue
-            assert isinstance(data, bytes)
-            return b"".join([*parts, data]) if parts else data
+            msg = self._parts.add(recv())
+            if msg is not None:
+                return msg
 
     @override
     def received(self) -> bool:
