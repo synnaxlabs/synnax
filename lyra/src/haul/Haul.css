@@ -12,6 +12,8 @@
 html {
     --haul-background: var(--pluto-gray-l8-20);
     --haul-border-color: var(--pluto-gray-l8-50);
+    --haul-over-background: var(--pluto-gray-l8-40);
+    --haul-over-border-color: var(--pluto-gray-l8-80);
 }
 
 /* The browser pictures the layer once at dragstart. Its padding holds the shadow, and it
@@ -30,7 +32,7 @@ html {
 }
 
 /* A drop target that can take the drag gets a light highlight, and the one under the
-   cursor gets a strong one. */
+   cursor gets a strong one. A positioned target keeps its own position. */
 :where([data-droppable]) {
     --pluto-drop-region-background: var(--haul-background);
     --pluto-drop-region-border-color: var(--haul-border-color);
@@ -51,8 +53,8 @@ html {
     }
 
     &:where([data-drag-over]) {
-        --pluto-drop-region-background: var(--pluto-gray-l8-40);
-        --pluto-drop-region-border-color: var(--pluto-gray-l8-80);
+        --pluto-drop-region-background: var(--haul-over-background);
+        --pluto-drop-region-border-color: var(--haul-over-border-color);
     }
 }
 
