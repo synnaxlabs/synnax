@@ -36,6 +36,7 @@ import {
   defaultPicks,
   type FieldDefaults,
   freeShapes,
+  groupsOf,
   type Inputs,
   isExtendable,
   isReusable,
@@ -44,6 +45,7 @@ import {
   sourceKey,
   splitOf,
   takenPointers,
+  type Target,
 } from "@/feature/kafka/task/additions";
 import { findProblem, type Plan, type TopicPick } from "@/feature/kafka/task/plan";
 import { browseTopics, sampleTopic } from "@/feature/kafka/task/scan";
@@ -234,18 +236,26 @@ const storedAt = (
       ),
   );
 
+/** A message that the new records of a free shape can read. */
+interface Option {
+  icd: icd.Key;
+  /** The name of the ICD. */
+  name: string;
+  fit: ICD.Reuse.Fit;
+}
+
 /** The ICD messages that the new records of a sampled topic read. */
 interface Found extends ICD.Reuse.Result {
   /**
-   * The messages of the ICD of the reading that each free shape can read, best first,
-   * by position. Empty with no reading.
+   * The messages that each free shape can read, by position: those of the ICD of the
+   * reading, else of each ICD that ties for it, best first in each ICD.
    */
-  options: ICD.Reuse.Fit[][];
+  options: Option[][];
 }
 
 /**
  * The message that the user chose for the new records of each free shape of a topic,
- * by shape key. Null chooses a new message.
+ * by shape key, latest last. Null chooses a new message.
  */
 type Choices = Map<string, icd.MessageKey | null>;
 
@@ -269,66 +279,111 @@ const findReading = (
     stored: new Set(storedAt(topic, shapes, device)),
   };
   const found = ICD.Reuse.find(source, icds, home);
-  const read = icds.find(({ key }) => key === found.reading?.icd);
+  const keys =
+    found.reading == null
+      ? found.candidates.map(({ icd: k }) => k)
+      : [found.reading.icd];
+  const listed = icds.filter(({ key }) => keys.includes(key));
   const options = shapes.map((shape, i) =>
-    read == null
-      ? []
-      : ICD.Reuse.fitsOf(source.shapes[i], read.messages, source.stored).filter(
-          ({ message }) => isReusable(shape, ICD.jsonFields(message)),
-        ),
+    listed.flatMap(({ key, name, messages }) =>
+      ICD.Reuse.fitsOf(source.shapes[i], messages, source.stored)
+        .filter(({ message }) => isReusable(shape, ICD.jsonFields(message)))
+        .map((fit) => ({ icd: key, name, fit })),
+    ),
   );
   return { ...found, options };
 };
 
-/**
- * @returns the fit whose message the new records of a shape read, by the position of
- * the shape in the free shapes of its sample. A choice that no option holds reads the
- * message of the reading.
- */
-const reusedFit = (
-  { reading, options }: Found,
-  shape: json.Shape,
-  i: number,
-  choice: icd.MessageKey | null | undefined,
-): ICD.Reuse.Fit | undefined => {
-  if (i < 0 || choice === null) return undefined;
-  const chosen = options[i].find(({ message }) => message.key === choice);
-  if (chosen != null) return chosen;
-  const fit = reading?.fits[i];
-  return fit != null && isReusable(shape, ICD.jsonFields(fit.message))
-    ? fit
-    : undefined;
-};
+/** What the new records of a free shape read, as the choices of its topic decide. */
+interface Resolved {
+  /** The ICD of the group of the shape. Absent, the ICD that the most records read. */
+  icd?: icd.Key;
+  /** The message that the shape reads. Absent, a new message in icd. */
+  option?: Option;
+  /** The position of the shape whose choice moved the group off this shape's choice. */
+  movedWith?: number;
+}
 
 /**
- * @returns the reading of found with the fits that shapes of free reuse, or nothing
- * when no shape with picks reuses a message.
+ * @returns what the new records of each free shape read, by position. Shapes that share
+ * a key with no record form a group that reads one ICD: that of the message that a
+ * shape of the group chose last. Else it reads the ICD of the reading, or on a tie the
+ * ICD of the message that a shape of the topic chose last. A shape with no choice in
+ * that ICD reads the message that fits it best there, unless two tie.
+ * @param groups - The group of each free shape, by position.
  */
-const reusedReading = (
+const resolve = (
   found: Found,
   free: json.Shape[],
-  picks: Picks,
+  groups: number[],
   choices: Choices,
-): ICD.Reuse.Reading | undefined => {
-  if (found.reading == null) return undefined;
-  const fits = free.map((shape, i) =>
-    reusedFit(found, shape, i, choices.get(json.shapeKey(shape))),
-  );
-  const reuses = free.some(
-    (shape, i) => fits[i] != null && (picks.get(json.shapeKey(shape))?.size ?? 0) > 0,
-  );
-  return reuses ? { ...found.reading, fits } : undefined;
+): Resolved[] => {
+  const order = [...choices.keys()];
+  const chosen = free
+    .flatMap((shape, i) => {
+      const key = json.shapeKey(shape);
+      const choice = choices.get(key);
+      const option = found.options[i].find(({ fit }) => fit.message.key === choice);
+      return option == null ? [] : [{ i, option, at: order.indexOf(key) }];
+    })
+    .sort((a, b) => b.at - a.at);
+  const resolved = found.reading?.icd ?? chosen.at(0)?.option.icd;
+  return free.map((shape, i): Resolved => {
+    const setter = chosen.find((c) => groups[c.i] === groups[i]);
+    const icdKey = setter?.option.icd ?? resolved;
+    if (choices.get(json.shapeKey(shape)) === null) return { icd: icdKey };
+    const own = chosen.find((c) => c.i === i);
+    if (own != null && own.option.icd === icdKey)
+      return { icd: icdKey, option: own.option };
+    const next: Resolved = { icd: icdKey };
+    if (own != null && setter != null) next.movedWith = setter.i;
+    const candidate = found.candidates.find(({ icd: k }) => k === icdKey);
+    const fits = candidate?.fits[i] ?? [];
+    if (
+      candidate != null &&
+      fits.length === 1 &&
+      isReusable(shape, ICD.jsonFields(fits[0].message))
+    )
+      next.option = { icd: candidate.icd, name: candidate.name, fit: fits[0] };
+    return next;
+  });
 };
 
 /**
- * @returns the count of messages that tie for the new records of a shape, when two or
- * more do. i is the position of the shape in the free shapes of its sample.
+ * @returns the target of each free shape, by position, or nothing when each gets a new
+ * message in the ICD that the most records read.
  */
-const tieNote = (found: Found, shape: json.Shape, i: number): string | undefined => {
-  if (i < 0) return undefined;
-  const { reading, candidates } = found;
+const targetsOf = (
+  found: Found,
+  free: json.Shape[],
+  resolved: Resolved[],
+  picks: Picks,
+): (Target | undefined)[] | undefined => {
+  const picked = (i: number) => (picks.get(json.shapeKey(free[i]))?.size ?? 0) > 0;
+  // With no tie, a topic reads the ICD of its reading only for a reused message.
+  if (
+    found.reading != null &&
+    !resolved.some(({ option }, i) => option != null && picked(i))
+  )
+    return undefined;
+  return resolved.map(({ icd: k, option }) =>
+    k == null ? undefined : { icd: k, ...(option == null ? {} : { fit: option.fit }) },
+  );
+};
+
+/**
+ * @returns the count of messages of icdKey that tie for the new records of a shape,
+ * or of each ICD that ties for none, when two or more do. i is the position of the
+ * shape in the free shapes of its sample.
+ */
+const tieNote = (
+  { candidates }: Found,
+  shape: json.Shape,
+  i: number,
+  icdKey: icd.Key | undefined,
+): string | undefined => {
   const tied = candidates
-    .filter(({ icd: k }) => reading == null || k === reading.icd)
+    .filter(({ icd: k }) => icdKey == null || k === icdKey)
     .flatMap(({ fits }) => fits[i] ?? [])
     .filter(({ message }) => isReusable(shape, ICD.jsonFields(message))).length;
   return tied < 2 ? undefined : `Fits ${tied} messages`;
@@ -546,6 +601,7 @@ const TopicValues = ({
   const free = freeShapes(shapes, reads);
   // Shapes can share a pointer, so each field takes the index of its shape too.
   const fields = new Map<string, [shape: string, pointer: string]>();
+  const resolved = resolve(found, free, groupsOf(free, reads), choices);
   const groups = shapes.map((shape, i): ICD.Picker.ValueGroup => {
     const newest = newestFirst(sample, shape);
     const extendable = isExtendable(shape, reads);
@@ -556,9 +612,9 @@ const TopicValues = ({
     const position = free.indexOf(shape);
     // A search that reads on can still change the reading.
     const waits = searching && position >= 0;
-    const open = split == null && !waits;
-    const choice = choices.get(shapeKey);
-    const chosen = open ? reusedFit(found, shape, position, choice) : undefined;
+    const res =
+      split == null && !waits && position >= 0 ? resolved[position] : undefined;
+    const chosen = res?.option?.fit;
     // A message that the add appends a field to for another shape can stop fitting.
     const unfit =
       chosen != null && value.has(shapeKey) && reused != null && !reused.has(shapeKey);
@@ -567,15 +623,17 @@ const TopicValues = ({
     if (split != null) note = ICD.Picker.splitNote(split);
     else if (waits) note = SEARCHING;
     else if (unfit) note = `${chosen.message.name} no longer fits`;
-    else if (chosen == null && choice !== null) note = tieNote(found, shape, position);
+    else if (res?.movedWith != null)
+      note = `Moved with ${titleOf(free[res.movedWith], label)}`;
+    else if (res != null && chosen == null && choices.get(shapeKey) !== null)
+      note = tieNote(found, shape, position, res.icd);
     const title = titleOf(shape, label);
-    const { reading } = found;
-    const options = open && position >= 0 ? found.options[position] : [];
+    const options = res == null ? [] : found.options[position];
     return {
       title,
       note,
       control:
-        reading == null || options.length === 0 ? undefined : (
+        options.length === 0 ? undefined : (
           <Select.Simple<string>
             resourceName="message"
             searchHidden
@@ -587,9 +645,9 @@ const TopicValues = ({
             variant="floating"
             triggerProps={{ variant: "shadow", "aria-label": `Message of ${title}` }}
           >
-            {options.map(({ message }) => (
+            {options.map(({ name, fit: { message } }) => (
               <Select.Item<string> key={message.key} itemKey={message.key}>
-                {`${message.name} of ${reading.name}`}
+                {`${message.name} of ${name}`}
               </Select.Item>
             ))}
             <Select.Item<string> itemKey={NEW_MESSAGE}>New message</Select.Item>
@@ -875,13 +933,14 @@ const Content = ({
         home,
       );
       const free = freeShapes(sample.data.shapes, held);
-      const reading = reusedReading(
+      const resolved = resolve(
         found,
         free,
-        kept,
+        groupsOf(free, held),
         choices.get(pick.topic) ?? NO_CHOICES,
       );
-      return [reading == null ? next : { ...next, reading }];
+      const targets = targetsOf(found, free, resolved, kept);
+      return [targets == null ? next : { ...next, targets }];
     })
     .sort(compare.by(({ topic }) => topic));
   const addedOf = (topic: string): Picks | undefined =>
@@ -891,7 +950,7 @@ const Content = ({
     planned == null
       ? undefined
       : new Set(
-          (planned.additions.get(topic)?.added ?? []).flatMap(({ shape, reused }) =>
+          (planned.additions.get(topic) ?? []).flatMap(({ shape, reused }) =>
             reused === true && shape != null ? [shape] : [],
           ),
         );
@@ -1092,9 +1151,12 @@ const Content = ({
           )}
           choices={choices.get(topic) ?? NO_CHOICES}
           onChoiceChange={(shape, choice) =>
-            setChoices((prev) =>
-              new Map(prev).set(topic, new Map(prev.get(topic)).set(shape, choice)),
-            )
+            setChoices((prev) => {
+              // The latest choice comes last, so it wins its group.
+              const ofTopic = new Map(prev.get(topic));
+              ofTopic.delete(shape);
+              return new Map(prev).set(topic, ofTopic.set(shape, choice));
+            })
           }
           searching={searchingIn(topic)}
           reused={reusedIn(topic)}

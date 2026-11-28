@@ -50,7 +50,6 @@ import {
   findProblem,
   type Plan,
   planAdd,
-  type TopicAdditions,
   type TopicPick,
   withFields,
 } from "@/feature/kafka/task/plan";
@@ -554,37 +553,32 @@ const Records: FC<RecordsProps> = ({
    * @returns the key of the new ICD, or undefined when the add needs none.
    */
   const createIcd = async (
-    additions: Map<string, TopicAdditions>,
+    additions: Map<string, Addition[]>,
   ): Promise<icd.Key | undefined> => {
     if (client == null) throw new DisconnectedError();
-    const homeless = [...additions.values()].filter(({ icd: k }) => k == null);
+    const homeless = [...additions.values()].flat().filter(({ icd: k }) => k == null);
     if (homeless.length === 0 || ICD.mostRead(records) != null) return undefined;
-    const messages = homeless.flatMap(({ added }) =>
-      added.filter(({ reused }) => reused !== true).map(({ message }) => message),
-    );
+    const messages = homeless.map(({ message }) => message);
     return (await client.icds.create({ name: device.name, messages })).key;
   };
 
   /**
-   * Puts the new messages of each topic in the ICD that the topic reads, else in the
-   * ICD that the most records read, else in created. Then it adds the records that read
-   * them to their topics.
+   * Puts each new message in the ICD of its addition, else in the ICD that the most
+   * records read, else in created. Then it adds the records that read them to their
+   * topics.
    * @param additions - The additions of each topic, by topic name.
    * @param created - The ICD that createIcd made for the additions, if any.
    */
   const addRecords = (
-    additions: Map<string, TopicAdditions>,
+    additions: Map<string, Addition[]>,
     holders: icd.ICD[],
     created?: icd.Key,
   ) => {
     const home = ICD.mostRead(records);
+    const all = [...additions.values()].flat();
     const addedIn = (target?: icd.Key): Addition[] =>
-      [...additions.values()]
-        .filter(({ icd: k }) => (k ?? home) === target)
-        .flatMap(({ added }) => added);
-    const targets = unique.unique(
-      [...additions.values()].map(({ icd: k }) => k ?? home),
-    );
+      all.filter(({ icd: k }) => (k ?? home) === target);
+    const targets = unique.unique(all.map(({ icd: k }) => k ?? home));
     const dispatched = new Set(holders.map(({ key }) => key));
     for (const target of targets) {
       if (target == null || dispatched.has(target)) continue;
@@ -593,14 +587,11 @@ const Records: FC<RecordsProps> = ({
         writeAdditions(format, format.value().messages, addedIn(target)),
       );
     }
-    for (const { added } of additions.values())
-      for (const { message, reused } of added)
-        if (reused !== true) made.current.add(message.key);
-    const added = [...additions].map(([topic, { icd: k, added: a }]) => {
-      const icdKey = k ?? home ?? created;
-      if (icdKey == null) throw new Error(`No ICD holds the messages of ${topic}`);
-      return [topic, createRecords(icdKey, a)] as const;
-    });
+    for (const { message, reused } of all)
+      if (reused !== true) made.current.add(message.key);
+    const added = [...additions].map(
+      ([topic, a]) => [topic, createRecords(a, home ?? created)] as const,
+    );
     const keys = added.map(([topic, recs]) => pushRecords(topic, recs));
     const [{ key: shown }] = added.flatMap(([, recs]) => recs);
     onSelect([shown]);
@@ -632,14 +623,14 @@ const Records: FC<RecordsProps> = ({
    * @param holders - ICDs that no form opens.
    */
   const dispatchAdditions = async (
-    additions: Map<string, TopicAdditions>,
+    additions: Map<string, Addition[]>,
     holders: icd.ICD[],
   ) => {
     if (client == null) throw new DisconnectedError();
     for (const holder of holders) {
       const added = [...additions.values()]
-        .filter(({ icd: k }) => k === holder.key)
-        .flatMap(({ added }) => added);
+        .flat()
+        .filter(({ icd: k }) => k === holder.key);
       if (added.length === 0) continue;
       const actions: icd.Action[] = [];
       writeAdditions(ICD.actionInserter(actions), holder.messages, added);
