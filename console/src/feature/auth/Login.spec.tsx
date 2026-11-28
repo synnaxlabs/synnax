@@ -59,6 +59,7 @@ import {
   createStatusConsoleWrapper,
   disableActEnvironment,
   getBySelector,
+  renderWithStatus,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -522,6 +523,41 @@ describe("Auth login", () => {
     );
     expect(await screen.findByText("Log in with company-sso")).toBeTruthy();
     expect(screen.getByText("invalid client secret")).toBeTruthy();
+  });
+
+  it("should show a Core's login error only on that Core's form", async () => {
+    const { store, setStatus } = await renderWithStatus(
+      <Auth.ConnectionGuard>
+        <span>workspace</span>
+      </Auth.ConnectionGuard>,
+      {
+        client,
+        status: rejected(new InvalidCredentialsError("invalid credentials")),
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
+            order: [ALPHA.key, BETA.key],
+            selected: ALPHA.key,
+          },
+        },
+      },
+    );
+    const note = () => getBySelector(document.body, ERROR);
+    await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+    expect(note().textContent).toBe("Incorrect username or password.");
+    fireEvent.click(getBySelector(document.body, BACK));
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByDisplayValue("grace");
+    expect(note().classList).toContain(GHOST);
+    const password = getBySelector(document.body, "input[type='password']");
+    fireEvent.change(password, { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: /Log in/ }));
+    expect(Session.Core.selectSelectedKey(store.getState())).toBe(BETA.key);
+    setStatus(rejected(new AuthError("Beta refused the login")));
+    expect((await screen.findByText("Beta refused the login")).closest(ERROR)).toBe(
+      note(),
+    );
   });
 
   it("should keep the error space empty before any login", async () => {

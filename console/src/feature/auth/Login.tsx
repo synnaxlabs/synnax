@@ -138,7 +138,7 @@ export const useCompleteBrowserLogin = (): void => {
  * the active Core rejects auth. Each submit is a new login, with a new client.
  */
 export const Login = (): ReactElement => {
-  const message = errorMessage(Synnax.useConnectionStatus());
+  const status = Synnax.useConnectionStatus();
   const servingCore = Core.detectConnection();
   const cores = Session.Core.useSelectMany();
   const activeKey = Session.Core.useSelectSelectedKey();
@@ -150,6 +150,9 @@ export const Login = (): ReactElement => {
     servingCore != null || activeKey != null ? "login" : "cores",
   );
   const target = servingCore ?? selectedCore;
+  // the status is about the active Core, which the form may no longer target
+  const message =
+    servingCore != null || selectedKey === activeKey ? errorMessage(status) : undefined;
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
   const loadedProviders = useProviders(target, oidcAccepted);
