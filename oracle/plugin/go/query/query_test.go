@@ -788,6 +788,67 @@ var _ = Describe("Go Query Plugin", func() {
 					)
 			})
 
+			It("Should generate a unique index that skips an absent value", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Device struct {
+						key      uuid {
+							@key
+						}
+						serial   string? {
+							@filter
+							@index unique
+						}
+						resource string {
+							@index unique
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"*gorp.UniqueIndex[uuid.UUID, Device, string]",
+						"serial: gorp.NewUniqueIndex[uuid.UUID, Device, string](",
+						`"device.serial",`,
+						"if e.Serial == nil {",
+						"var none string",
+						"return *e.Serial, true",
+						`"device.resource",`,
+						"return e.Resource, true },",
+						"return r.indexes.serial.Filter(vals...)",
+					)
+			})
+
+			DescribeTable("Should reject a unique index it cannot build",
+				func(field, message string) {
+					source := `
+						@go output "core/pkg/service/device"
+
+						Device struct {
+							key uuid {
+								@key
+							}
+							` + field + `
+							@resource type "device"
+							@retrieve
+						}
+					`
+					req := MustGenerateRequest(source, "device", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(message)))
+				},
+				Entry("with another index",
+					"name string {\n@index unique\n@index sorted\n}",
+					"a unique index cannot hold the field name, which takes another index"),
+				Entry("over values that cannot be compared",
+					"tags string[] { @index unique }",
+					"a unique index cannot hold the field tags, whose values cannot be "+
+						"compared"),
+			)
+
 			It("Should reject a lookup index on an optional field", func() {
 				source := `
 					@go output "core/pkg/service/device"
