@@ -43,8 +43,10 @@ func newChunkTime(
 	indexes channel.Keys,
 ) (*chunkTime, error) {
 	it, err := dist.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   indexes,
-		Bounds: cfg.Bounds,
+		Keys:      indexes,
+		Bounds:    cfg.Bounds,
+		ChunkSize: cfg.ChunkSize,
+		Reduction: cfg.Reduction,
 	})
 	if err != nil {
 		return nil, err
@@ -91,8 +93,7 @@ func (t *chunkTime) time(fr frame.Frame) (frame.Frame, error) {
 	for key, s := range fr.Entries() {
 		clock := channel.Key(s.Clock)
 		if key == clock || !t.keys.Contains(key) || t.untimed.Contains(key) ||
-			!t.clocks.Contains(clock) || s.AlignmentMultiple > 1 ||
-			holdsTime(out, clock, s.AlignmentBounds()) {
+			!t.clocks.Contains(clock) || holdsTime(out, clock, s) {
 			continue
 		}
 		stamps, ok, err := t.stampsOf(clock, s)
@@ -118,14 +119,12 @@ func (t *chunkTime) stampsOf(
 	}
 	bounds := s.AlignmentBounds()
 	for _, stamps := range t.indexes.Value().Get(clock).Series {
-		held := stamps.AlignmentBounds()
-		if stamps.AlignmentMultiple > 1 ||
-			held.Lower > bounds.Lower ||
-			held.Upper < bounds.Upper {
+		if !covers(stamps, s) {
 			continue
 		}
 		density := int(stamps.DataType.Density())
-		start := int(bounds.Lower-held.Lower) * density
+		offset := uint32(bounds.Lower-stamps.Alignment) / stamps.Multiple()
+		start := int(offset) * density
 		stamps.Data = stamps.Data[start : start+int(s.Len())*density]
 		stamps.Alignment, stamps.TimeRange = s.Alignment, s.TimeRange
 		return stamps, true, nil
@@ -133,14 +132,21 @@ func (t *chunkTime) stampsOf(
 	return telem.Series{}, false, nil
 }
 
-// holdsTime reports whether fr holds a series of clock at every alignment of bounds.
-func holdsTime(fr frame.Frame, clock channel.Key, bounds telem.AlignmentBounds) bool {
-	for key, s := range fr.Entries() {
-		held := s.AlignmentBounds()
-		if key == clock && s.AlignmentMultiple <= 1 &&
-			held.Lower <= bounds.Lower && held.Upper >= bounds.Upper {
+// holdsTime reports whether fr holds a series of clock at every alignment of s.
+func holdsTime(fr frame.Frame, clock channel.Key, s telem.Series) bool {
+	for key, held := range fr.Entries() {
+		if key == clock && covers(held, s) {
 			return true
 		}
 	}
 	return false
+}
+
+// covers reports whether stamps holds a sample at every alignment of s, at the same
+// step.
+func covers(stamps, s telem.Series) bool {
+	held, bounds := stamps.AlignmentBounds(), s.AlignmentBounds()
+	return stamps.Multiple() == s.Multiple() &&
+		held.Lower <= bounds.Lower && held.Upper >= bounds.Upper &&
+		uint32(bounds.Lower-held.Lower)%s.Multiple() == 0
 }

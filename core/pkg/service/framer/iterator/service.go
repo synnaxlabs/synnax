@@ -247,9 +247,11 @@ func timeIndexes(cfg Config, channels []channel.Channel) channel.Keys {
 }
 
 // chunkClocks returns the index of each timed stored data channel in channels when cfg
-// reads in chunks, and none otherwise.
+// reads in chunks, and none otherwise. A limit read takes no chunks, so the
+// distribution iterator reduces its index beside its data.
 func chunkClocks(cfg Config, channels []channel.Channel) channel.Keys {
-	if cfg.ChunkSize <= 0 {
+	_, limit := cfg.Reduction.Variant.(telem.LimitReduction)
+	if cfg.ChunkSize <= 0 || limit {
 		return nil
 	}
 	var clocks channel.Keys
