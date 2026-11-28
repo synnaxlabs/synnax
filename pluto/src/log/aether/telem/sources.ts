@@ -18,6 +18,7 @@ import {
   bounds,
   type breaker,
   DataType,
+  deep,
   map,
   math,
   type Series,
@@ -29,7 +30,15 @@ import {
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import type { LogEntry, LogSource, LogSourceSpec } from "@/log/aether/telem/types";
+import { textOf } from "@/log/aether/format";
+import { compile, find } from "@/log/aether/search";
+import {
+  type Filter,
+  type LogEntry,
+  type LogSource,
+  type LogSourceSpec,
+  ZERO_FILTER,
+} from "@/log/aether/telem/types";
 import type { status } from "@/status/aether";
 import { telem } from "@/telem/aether";
 
@@ -178,6 +187,8 @@ export class StreamMultiChannelLog
   private pageFailure?: cstatus.Status;
   private _channels: channel.Key[] = [];
   private _streamedLines = 0;
+  private filter: Filter = ZERO_FILTER;
+  private pattern: RegExp | null = null;
 
   constructor(
     client: telem.Client | null,
@@ -236,6 +247,18 @@ export class StreamMultiChannelLog
     this.observer.notify();
   }
 
+  /**
+   * The log holds only the entries the filter keeps, so a change reads them again from
+   * the newest samples.
+   */
+  setFilter(filter: Filter): void {
+    if (deep.equal(this.filter, filter)) return;
+    this.filter = filter;
+    this.pattern = filter.search == null ? null : compile(filter.search, "g");
+    this.cancelPage();
+    this.reload();
+  }
+
   /** The times the channels store, or null until the oldest is known. */
   get timeRange(): TimeRange | null {
     const end = this.unread.at(-1)?.end ?? this.entries.at(-1)?.timestamp.valueOf();
@@ -258,6 +281,22 @@ export class StreamMultiChannelLog
     return this._streamedLines;
   }
 
+  /**
+   * The oldest time the reads of every channel reached, or null when no read of a
+   * channel that stores older samples has run.
+   */
+  get reached(): TimeStamp | null {
+    let reached: bigint | null = null;
+    for (const m of this.metas.values())
+      if (
+        !m.exhausted &&
+        m.oldest != null &&
+        (reached == null || m.oldest.time > reached)
+      )
+        reached = m.oldest.time;
+    return reached == null ? null : new TimeStamp(reached);
+  }
+
   /** Whether the entries end at the newest samples, so that new samples join them. */
   get live(): boolean {
     return this.unread.length === 0;
@@ -268,6 +307,11 @@ export class StreamMultiChannelLog
     // A late older page could evict the newest entries of a live log.
     this.cancelPage();
     if (this.live) return this.observer.notify();
+    this.reload();
+  }
+
+  // Clears the entries and pulls the newest samples again.
+  private reload(): void {
     this.unread = [];
     this.skipped = [];
     this.skippedLines = 0;
@@ -808,7 +852,9 @@ export class StreamMultiChannelLog
   // Inserts each group of entries at its place in time order: after the entries that
   // share its time, or before them when prepended from an older page. groups holds the
   // entries of one sample per group.
-  private insert(groups: LogEntry[][], prepended = false): void {
+  private insert(all: LogEntry[][], prepended = false): void {
+    const groups = this.filtered(all);
+    if (groups.length === 0) return;
     groups.sort((a, b) => compareTimes(a[0], b[0]));
     const first = groups[0][0].timestamp.valueOf();
     const last = this.entries.at(-1)?.timestamp.valueOf();
@@ -828,6 +874,27 @@ export class StreamMultiChannelLog
     }
     for (; i < this.entries.length; i++) merged.push(this.entries[i]);
     this.entries = merged;
+  }
+
+  // Returns the lines whose drawn text matches the search, testing each line of a
+  // sample alone. The reads count every sample, so a search changes only what the
+  // entries hold.
+  private filtered(groups: LogEntry[][]): LogEntry[][] {
+    const { pattern, filter } = this;
+    if (pattern == null) return groups;
+    const kept: LogEntry[][] = [];
+    for (const group of groups) {
+      const matched = group.filter(
+        ({ channelKey, value }) =>
+          find(pattern, textOf(value, filter.formats[channelKey])).length > 0,
+      );
+      if (matched.length === 0) continue;
+      // A matched line that continues a sample leads the sample's kept lines.
+      if (matched[0].continuation === true)
+        matched[0] = { ...matched[0], continuation: false };
+      kept.push(matched);
+    }
+    return kept;
   }
 
   // Evicts the newest entries past maxEntries, which a later read finds again. The cut
