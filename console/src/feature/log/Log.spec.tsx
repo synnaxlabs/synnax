@@ -30,6 +30,7 @@ const methodsZ = {
 };
 
 const seeks = vi.fn();
+const ranges = vi.fn();
 
 // The real worker needs a canvas. The log renders its empty content without one.
 class WorkerStub
@@ -39,6 +40,10 @@ class WorkerStub
   static readonly TYPE = "log";
   override schema = stateZ;
   override methods = methodsZ;
+
+  override afterUpdate(): void {
+    ranges(this.state.range);
+  }
 
   seek(time: string): void {
     seeks(time);
@@ -145,6 +150,12 @@ describe("Log tab content", () => {
       const { key, store } = await dropRange();
       await waitFor(() => expect(seeks).toHaveBeenCalledWith(DROPPED.start));
       expect(docOf(store, key)).toMatchObject({ hold: true, range: DROPPED });
+    });
+
+    it("gives the dropped range to the log", async () => {
+      ranges.mockClear();
+      await dropRange();
+      await waitFor(() => expect(ranges).toHaveBeenLastCalledWith(DROPPED));
     });
 
     it("clears the range when the log resumes", async () => {
