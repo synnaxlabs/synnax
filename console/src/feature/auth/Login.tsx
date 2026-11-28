@@ -33,9 +33,9 @@ import { deep, errors } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
-import { display } from "@/feature/auth/brand";
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
+import { OIDC } from "@/platform/credential/oidc";
 import { CSS } from "@/platform/css";
 import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
@@ -217,7 +217,7 @@ export const Login = (): ReactElement => {
         if (mounted.current)
           dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
       },
-      `Failed to log in with ${display(login).label}`,
+      `Failed to log in with ${OIDC.display(login).label}`,
     );
   };
 
@@ -366,7 +366,7 @@ export const Login = (): ReactElement => {
                   >
                     <Icon.Colored>
                       {providers.map((login) => {
-                        const { label, icon } = display(login);
+                        const { label, icon } = OIDC.display(login);
                         return (
                           <Button.Button
                             key={login.provider}

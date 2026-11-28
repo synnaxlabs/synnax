@@ -163,6 +163,36 @@ describe("OIDC section", () => {
     expect(screen.queryByText(`Link ${PROVIDER.provider}`)).toBeNull();
   });
 
+  it("should draw each provider's logo in brand color", async () => {
+    const gitlab: auth.OIDCLogin = {
+      provider: "GitLab",
+      issuer: "https://gitlab.com",
+      authorizationEndpoint: "https://gitlab.com/oauth/authorize",
+      clientId: "synnax",
+    };
+    const microsoft: auth.OIDCLogin = {
+      provider: "Microsoft",
+      issuer: "https://login.microsoftonline.com",
+      authorizationEndpoint: "https://login.microsoftonline.com/acme/authorize",
+      clientId: "synnax",
+    };
+    const { client } = await open({
+      providers: [gitlab, microsoft],
+      links: [{ ...createLink(LOCAL_SUBJECT), issuer: microsoft.issuer }],
+    });
+    await renderLocal(client, LOCAL_SUBJECT);
+    const link = await screen.findByRole("button", { name: "Link GitLab" });
+    expect(link.querySelector("svg")?.style.color).toEqual("rgb(226, 67, 41)");
+    const row = (await screen.findByText("Microsoft")).closest("div");
+    const parts = Array.from(row?.querySelectorAll<SVGGElement>("svg g") ?? []);
+    expect(parts.map((part) => part.style.color)).toEqual([
+      "rgb(242, 80, 34)",
+      "rgb(127, 186, 0)",
+      "rgb(0, 164, 239)",
+      "rgb(255, 185, 0)",
+    ]);
+  });
+
   it("should name an account without a label by its ID", async () => {
     const { client } = await open({
       links: [{ ...createLink(LOCAL_SUBJECT), label: "" }],
