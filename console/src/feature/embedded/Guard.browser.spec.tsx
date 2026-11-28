@@ -218,7 +218,7 @@ describe("Embedded.Guard API key for scripts", () => {
   it("should replace and delete a saved key that has expired", async () => {
     await deleteKeysCreatedByTest(client);
     const { token, key } = await client.auth.apiKeys.create({
-      name: "expired",
+      name: "Scripts on this computer",
       expires: TimeStamp.now().add(TimeSpan.milliseconds(500)),
     });
     await sleep.sleep(TimeSpan.seconds(1));
@@ -282,6 +282,47 @@ describe("Embedded.Guard API key for scripts", () => {
     );
     await createScriptClient(file.apiKey ?? "").auth.sessions.retrieve();
     await createScriptClient(first).auth.sessions.retrieve();
+  });
+
+  it("should save a new key when the window wakes past the renewal", async () => {
+    await deleteKeysCreatedByTest(client);
+    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
+    onTestFinished(() => limit.mockRestore());
+    limit.mockResolvedValue({
+      max: TimeSpan.hours(1),
+      skew: TimeSpan.ZERO,
+      uncertainty: TimeSpan.ZERO,
+    });
+    const { file, handlers } = createDiscoveryFile();
+    mockSupervisor(() => live, handlers);
+    await renderGuard();
+    const first = await waitFor(() => {
+      if (file.apiKey == null) throw new Error("no key saved");
+      return file.apiKey;
+    });
+    // A computer that slept past the renewal: the timer has not fired.
+    const real = TimeStamp.now.bind(TimeStamp);
+    const now = vi
+      .spyOn(TimeStamp, "now")
+      .mockImplementation(() => real().add(TimeSpan.minutes(55)));
+    onTestFinished(() => now.mockRestore());
+    fireEvent.focus(window);
+    await waitFor(() => {
+      if (file.apiKey === first) throw new Error("key not renewed on wake");
+    });
+  });
+
+  it("should delete the expired keys for scripts", async () => {
+    await deleteKeysCreatedByTest(client);
+    const { key } = await client.auth.apiKeys.create({
+      name: "Scripts on this computer",
+      expires: TimeStamp.now().add(TimeSpan.milliseconds(500)),
+    });
+    await sleep.sleep(TimeSpan.seconds(1));
+    const { handlers } = createDiscoveryFile();
+    mockSupervisor(() => live, handlers);
+    await renderGuard();
+    await expect.poll(async () => await retrieveKeyIDs(client)).not.toContain(key.key);
   });
 
   it("should report a failed key save once and retry with backoff", async () => {

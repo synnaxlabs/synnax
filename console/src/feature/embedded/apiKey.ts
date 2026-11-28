@@ -29,17 +29,6 @@ const recordKey = (token: string): auth.apiKey.Key | null => {
   }
 };
 
-/** @returns the caller's record of the key that token holds, or null if it has none. */
-const findRecord = async (
-  client: Synnax,
-  token: string,
-): Promise<auth.apiKey.APIKey | null> => {
-  const key = recordKey(token);
-  if (key == null) return null;
-  const keys = await client.auth.apiKeys.retrieve();
-  return keys.find((k) => k.key === key) ?? null;
-};
-
 // The share of its lifetime after which the key is made again, so the scripts on this
 // computer never meet an expired key, whatever the skew between the clocks.
 const RENEW_AT = 0.8;
@@ -97,21 +86,31 @@ const create = async (
  * Makes sure that the saved API key belongs to the caller and that the saved address is
  * that of the running Core. Creates and saves a new key when the saved one is missing,
  * has used most of its lifetime, or the Core does not know it. A new key lives as long
- * as the Core allows. Deletes a replaced key that has expired, and leaves one that
- * still works to expire, so the scripts that use it keep their sessions.
+ * as the Core allows. Leaves a replaced key that still works to expire, so the scripts
+ * that use it keep their sessions, and deletes the caller's expired keys for scripts.
  * @returns The saved API key.
  */
 export const ensure = async (client: Synnax): Promise<Saved> => {
   const saved = await retrieve(client);
-  const record = saved == null ? null : await findRecord(client, saved);
-  if (saved != null && record != null && renewAt(record).after(TimeStamp.now())) {
-    if (await saveAPIKey(saved, saved))
+  const savedKey = saved == null ? null : recordKey(saved);
+  const keys = await client.auth.apiKeys.retrieve();
+  const record = keys.find((k) => k.key === savedKey) ?? null;
+  const now = TimeStamp.now();
+  // A renewal leaves the key it replaces to expire, so expired ones are deleted here.
+  const expired = keys.filter((k) => k.name === NAME && !k.expires.after(now));
+  const deleteExpired = async (): Promise<void> => {
+    if (expired.length > 0)
+      await client.auth.apiKeys.delete(...expired.map((k) => k.key));
+  };
+  if (saved != null && record != null && renewAt(record).after(now)) {
+    if (await saveAPIKey(saved, saved)) {
+      await deleteExpired();
       return { token: saved, renewAt: renewAt(record) };
+    }
   } else {
     const created = await create(client, saved);
     if (created != null) {
-      if (record != null && !record.expires.after(TimeStamp.now()))
-        await client.auth.apiKeys.delete(record.key);
+      await deleteExpired();
       return created;
     }
   }
