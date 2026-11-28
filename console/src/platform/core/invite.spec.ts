@@ -21,6 +21,16 @@ const open = (url: string): void => {
 };
 
 describe("invite links", () => {
+  it.each(["localhost", "app.localhost", "127.0.0.1", "127.4.3.2", "::1", "[::1]"])(
+    "should find that %s is a loopback address",
+    (host) => expect(Core.isLoopback(host)).toBe(true),
+  );
+
+  it.each(["core.example.com", "10.0.0.4", "localhost.example.com", "1270.0.0.1"])(
+    "should find that %s is not a loopback address",
+    (host) => expect(Core.isLoopback(host)).toBe(false),
+  );
+
   it("should put the code in the fragment of the Core's own page", () => {
     const { browser } = Core.createInviteLinks(ADDRESS, CODE);
     expect(browser).toBe(`https://core.example.com:9090/#invite=${CODE}`);
