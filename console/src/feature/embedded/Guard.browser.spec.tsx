@@ -257,12 +257,13 @@ describe("Embedded.Guard API key for scripts", () => {
     expect(Math.round(before.span(saved?.expires ?? before).days)).toBe(7);
   });
 
-  it("should save a new key before the saved one expires", async () => {
+  it("should save a new key before the saved one expires and keep the old one", async () => {
     await deleteKeysCreatedByTest(client);
     const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
     onTestFinished(() => limit.mockRestore());
+    // The renewal comes 8 s in, so the first key still works for 2 s after it.
     limit.mockResolvedValue({
-      max: TimeSpan.seconds(2),
+      max: TimeSpan.seconds(10),
       skew: TimeSpan.ZERO,
       uncertainty: TimeSpan.ZERO,
     });
@@ -277,9 +278,10 @@ describe("Embedded.Guard API key for scripts", () => {
       () => {
         if (file.apiKey === first) throw new Error("key not renewed");
       },
-      { timeout: 10_000 },
+      { timeout: 15_000 },
     );
     await createScriptClient(file.apiKey ?? "").auth.sessions.retrieve();
+    await createScriptClient(first).auth.sessions.retrieve();
   });
 
   it("should report a failed key save once and retry with backoff", async () => {

@@ -97,7 +97,8 @@ const create = async (
  * Makes sure that the saved API key belongs to the caller and that the saved address is
  * that of the running Core. Creates and saves a new key when the saved one is missing,
  * has used most of its lifetime, or the Core does not know it. A new key lives as long
- * as the Core allows. Deletes the key that the new one replaces.
+ * as the Core allows. Deletes a replaced key that has expired, and leaves one that
+ * still works to expire, so the scripts that use it keep their sessions.
  * @returns The saved API key.
  */
 export const ensure = async (client: Synnax): Promise<Saved> => {
@@ -109,7 +110,8 @@ export const ensure = async (client: Synnax): Promise<Saved> => {
   } else {
     const created = await create(client, saved);
     if (created != null) {
-      if (record != null) await client.auth.apiKeys.delete(record.key);
+      if (record != null && !record.expires.after(TimeStamp.now()))
+        await client.auth.apiKeys.delete(record.key);
       return created;
     }
   }
