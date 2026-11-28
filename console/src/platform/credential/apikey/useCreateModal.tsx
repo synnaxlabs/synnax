@@ -62,7 +62,8 @@ const LABELS: Record<Expiry, string> = {
 const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [name, setName] = useState("");
   const [opened] = useState(() => TimeStamp.now());
-  const limit = Credential.APIKey.useLifetime({});
+  // Each open of the dialog reads the limit and the skew again.
+  const limit = Credential.APIKey.useLifetime({ at: Number(opened.valueOf()) });
   // The choices wait for the limit, so a click never picks one the Core refuses.
   const loaded = limit.variant === "success";
   const lifetime = loaded ? limit.data : null;

@@ -12,7 +12,7 @@ import { createEmptyRole, createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Credential } from "@/credential";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -47,8 +47,21 @@ describe("API key queries", () => {
   });
 
   it("should report no lifetime limit when the Core sets none", async () => {
-    const lifetime = renderHook(() => Credential.APIKey.useLifetime({}), { wrapper });
+    const lifetime = renderHook(() => Credential.APIKey.useLifetime({ at: 1 }), {
+      wrapper,
+    });
     await waitFor(() => expect(lifetime.result.current.variant).toBe("success"));
     expect(lifetime.result.current.data).toBeNull();
+  });
+
+  it("should read the limit again for a new time", async () => {
+    const spy = vi.spyOn(client.auth, "retrieveAPIKeyLifetime");
+    const { result, rerender } = renderHook(
+      ({ at }: { at: number }) => Credential.APIKey.useLifetime({ at }),
+      { wrapper, initialProps: { at: 2 } },
+    );
+    await waitFor(() => expect(result.current.variant).toBe("success"));
+    rerender({ at: 3 });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
   });
 });
