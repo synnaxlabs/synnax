@@ -175,11 +175,11 @@ func (c *core) commit(r *log.Commit) error {
 	clear(c.keys)
 	var clock uint32
 	for i, slot := range r.Slots {
+		if err := checkOrder(r, i); err != nil {
+			return err
+		}
 		s := c.segments[slot.Segment]
 		switch {
-		case i > 0 && slot.Segment <= r.Slots[i-1].Segment:
-			return refuse("commit slot %d names segment %d, not above segment %d", i,
-				slot.Segment, r.Slots[i-1].Segment)
 		case s == nil || !s.dur.created:
 			return refuse("commit names segment %d, which no create made", slot.Segment)
 		case s.dur.sealed:
@@ -189,13 +189,8 @@ func (c *core) commit(r *log.Commit) error {
 				s.vis.Clock)
 		case c.keys.Contains(s.key):
 			return refuse("commit names two segments of key %d", s.key)
-		case slot.Length <= s.dur.length:
-			return refuse("commit gives segment %d length %d, not above %d",
-				slot.Segment, slot.Length, s.dur.length)
 		}
-		err := checkGrow(slot.Segment, s.key, s.dur.pointers, r, s.dur.length,
-			slot.Length)
-		if err != nil {
+		if err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length); err != nil {
 			return err
 		}
 		if p, ok := c.channels[s.key].overlaps(first, last, true); ok {
@@ -214,10 +209,9 @@ func (c *core) commit(r *log.Commit) error {
 	}
 	for _, slot := range r.Slots {
 		s := c.segments[slot.Segment]
-		p, extended := grow(s.dur.pointers, telem.Alignment(r.Alignment), first, last,
-			s.dur.length, slot.Length, r.Samples)
-		s.dur.pointers = extend(s.dur.pointers, p, extended, true)
-		s.dur.span = s.dur.span.cover(p)
+		var p Pointer
+		s.dur.pointers, s.dur.span, p = growView(s.dur.pointers, s.dur.span,
+			s.dur.length, r, slot, true)
 		ch := c.channels[s.key]
 		ch.durSpan = ch.durSpan.cover(p)
 		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC

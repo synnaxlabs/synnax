@@ -279,24 +279,53 @@ func grow(
 	}, false
 }
 
-// checkGrow checks the pointer that a commit leaves last in the pointers ptrs of
-// segment id of key, which end at from: its stamps go on after the stretch that it
-// extends, and its shape passes checkShape.
+// checkOrder checks that slot i of c names a segment above the slot before it.
+func checkOrder(c *log.Commit, i int) error {
+	if i > 0 && c.Slots[i].Segment <= c.Slots[i-1].Segment {
+		return refuse("commit slot %d names segment %d, not above segment %d", i,
+			c.Slots[i].Segment, c.Slots[i-1].Segment)
+	}
+	return nil
+}
+
+// checkGrow checks slot of c against one view of its segment of key, whose pointers
+// ptrs end at length: the slot grows the length, the stamps of c go on after the
+// stretch that it extends, and the pointer that it leaves last passes checkShape.
 func checkGrow(
-	id uint64,
+	c *log.Commit,
+	slot log.Slot,
 	key uint32,
 	ptrs []Pointer,
-	c *log.Commit,
-	from, to uint32,
+	length uint32,
 ) error {
+	if slot.Length <= length {
+		return refuse("commit gives segment %d length %d, not above %d",
+			slot.Segment, slot.Length, length)
+	}
 	first := telem.TimeStamp(c.First)
 	p, extended := grow(ptrs, telem.Alignment(c.Alignment), first,
-		telem.TimeStamp(c.Last), from, to, c.Samples)
+		telem.TimeStamp(c.Last), length, slot.Length, c.Samples)
 	if extended && first <= ptrs[len(ptrs)-1].Last {
 		return refuse("commit of key %d at %d goes back inside its stretch, which "+
 			"reaches %d", key, first, ptrs[len(ptrs)-1].Last)
 	}
-	return checkShape(id, key, p)
+	return checkShape(slot.Segment, key, p)
+}
+
+// growView returns the pointers ptrs and span sp of one view of a segment, which ends
+// at length, after slot of c, with the pointer that c leaves last. It changes the last
+// pointer of ptrs in place only when inPlace is true.
+func growView(
+	ptrs []Pointer,
+	sp span,
+	length uint32,
+	c *log.Commit,
+	slot log.Slot,
+	inPlace bool,
+) ([]Pointer, span, Pointer) {
+	p, extended := grow(ptrs, telem.Alignment(c.Alignment), telem.TimeStamp(c.First),
+		telem.TimeStamp(c.Last), length, slot.Length, c.Samples)
+	return extend(ptrs, p, extended, inPlace), sp.cover(p), p
 }
 
 // checkShape checks that pointer p of segment id of key holds at least one byte for

@@ -447,20 +447,15 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	}
 	first, last := telem.TimeStamp(c.First), telem.TimeStamp(c.Last)
 	for i, slot := range c.Slots {
+		if err := checkOrder(c, i); err != nil {
+			return err
+		}
 		seg := s.core.segments[slot.Segment]
-		switch {
-		case i > 0 && slot.Segment <= c.Slots[i-1].Segment:
-			return refuse("commit slot %d names segment %d, not above segment %d", i,
-				slot.Segment, c.Slots[i-1].Segment)
-		case seg == nil || seg.holder != w || w.held[seg.key] != seg:
+		if seg == nil || seg.holder != w || w.held[seg.key] != seg {
 			return refuse("commit names segment %d, which the writer does not hold",
 				slot.Segment)
-		case slot.Length <= seg.vis.Length:
-			return refuse("commit gives segment %d length %d, not above %d",
-				slot.Segment, slot.Length, seg.vis.Length)
 		}
-		err := checkGrow(slot.Segment, seg.key, seg.vis.Pointers, c, seg.vis.Length,
-			slot.Length)
+		err := checkGrow(c, slot, seg.key, seg.vis.Pointers, seg.vis.Length)
 		if err != nil {
 			return err
 		}
@@ -499,10 +494,9 @@ func (s *State) commitVisible(w *Writer, c *log.Commit) error {
 	}
 	for _, slot := range c.Slots {
 		seg := s.core.segments[slot.Segment]
-		p, extended := grow(seg.vis.Pointers, telem.Alignment(c.Alignment), first, last,
-			seg.vis.Length, slot.Length, c.Samples)
-		seg.vis.Pointers = extend(seg.vis.Pointers, p, extended, false)
-		seg.visSpan = seg.visSpan.cover(p)
+		var p Pointer
+		seg.vis.Pointers, seg.visSpan, p = growView(seg.vis.Pointers, seg.visSpan,
+			seg.vis.Length, c, slot, false)
 		seg.vis.Length, seg.vis.TailCRC = slot.Length, slot.TailCRC
 		ch := s.core.channels[seg.key]
 		ch.visSpan = ch.visSpan.cover(p)
