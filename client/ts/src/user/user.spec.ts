@@ -13,7 +13,12 @@ import { beforeAll, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { role } from "@/access/role";
-import { AccessDeniedError, AuthError, NotFoundError, ValidationError } from "@/index";
+import {
+  AccessDeniedError,
+  NotFoundError,
+  RepeatedUsernameError,
+  ValidationError,
+} from "@/index";
 import { query } from "@/query";
 import {
   createEmptyRole,
@@ -298,7 +303,7 @@ describe("User", () => {
       const { username } = await createTestUser(client, { role: empty.key });
       const { user: u } = await createTestUser(client, { role: empty.key });
       await expect(client.users.changeUsername(u.key, username)).rejects.toThrow(
-        AuthError,
+        RepeatedUsernameError,
       );
     });
     test("should refuse a user with no password", async () => {
