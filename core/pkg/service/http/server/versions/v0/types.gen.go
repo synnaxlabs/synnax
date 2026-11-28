@@ -1006,6 +1006,8 @@ func (s Server) Validate() error {
 	v.LessThanEq("timeout", s.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)
 	v.LessThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 64)
+	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
+	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(s.Scheme.Validate(), "scheme") })
 	v.Exec(func() error { return validate.PathedError(s.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(s.HealthCheck.Validate(), "health_check") })

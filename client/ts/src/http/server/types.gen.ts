@@ -290,9 +290,15 @@ export const serverZ = z.object({
   /** healthCheck is the request that the Driver checks the server with. */
   healthCheck: healthCheckZ.prefault({}),
   /** reads bind the values that read tasks poll to channels. */
-  reads: readZ.array().default(() => []),
+  reads: readZ
+    .array()
+    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** writes bind the requests that write tasks send to channels. */
-  writes: writeZ.array().default(() => []),
+  writes: writeZ
+    .array()
+    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
 });

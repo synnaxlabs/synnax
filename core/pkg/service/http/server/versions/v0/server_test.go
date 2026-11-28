@@ -245,6 +245,15 @@ var _ = Describe("Server", func() {
 		Entry("an unknown health check method", func(s *v0.Server) {
 			s.HealthCheck.Method = "FETCH"
 		}, "method"),
+		Entry("two reads that write one channel", func(s *v0.Server) {
+			s.Reads = []v0.Read{read("/a"), read("/b")}
+		}, "reads"),
+		Entry("two writes that one channel sends", func(s *v0.Server) {
+			s.Writes = []v0.Write{
+				{Request: v0.Request{Method: http.MethodPost, Path: "/a"}, Channel: 3},
+				{Request: v0.Request{Method: http.MethodPost, Path: "/b"}, Channel: 3},
+			}
+		}, "writes"),
 	)
 
 	DescribeTable("Should accept a valid address and pointer",

@@ -267,9 +267,11 @@ Server struct {
     }
     reads                   Read[] = [] {
         @doc value "bind the values that read tasks poll to channels."
+        @validate unique channel
     }
     writes                  Write[] = [] {
         @doc value "bind the requests that write tasks send to channels."
+        @validate unique channel
     }
     status                  Status?        {
         @doc value  "is the current connection status of the server."

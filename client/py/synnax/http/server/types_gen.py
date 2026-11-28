@@ -259,8 +259,12 @@ class Server(BaseModel):
     max_concurrent_requests: int = Field(default=6, ge=1, le=64)
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     health_check: HealthCheck = Field(default_factory=lambda: HealthCheck())
-    reads: list[Read] = Field(default_factory=list)
-    writes: list[Write] = Field(default_factory=list)
+    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
+    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
     status: Status | None = None
 
     @_override
