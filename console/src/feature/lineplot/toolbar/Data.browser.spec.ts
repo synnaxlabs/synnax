@@ -9,6 +9,8 @@
 
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { Ranger } from "@synnaxlabs/pluto";
 import {
   dynamicWindow,
   staticWindow,
@@ -18,6 +20,7 @@ import {
 } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement, type DragEvent, type ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { client, renderLinePlot } from "@/feature/lineplot/testutil";
@@ -333,6 +336,37 @@ describe("lineplot/toolbar/Data", () => {
         return only;
       });
       fireEvent.click(option);
+      await expectRanges(key, [{ variant: "key", key: created.key }]);
+    });
+
+    it("adds a range dropped on the ranges trigger as a key reference", async () => {
+      const created = await createTestRange(client);
+      const RangeSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source" });
+        return createElement("button", {
+          "aria-label": "Drag range",
+          onDragStart: (event: DragEvent) =>
+            startDrag({
+              event,
+              items: [Ranger.createHaulItem(created.payload)],
+              preview: null,
+            }),
+        });
+      };
+      const WithSource = (): ReactElement =>
+        createElement(
+          Haul.Provider,
+          null,
+          createElement(RangeSource),
+          createElement(Toolbar),
+        );
+      const { key } = await renderLinePlot(WithSource, { linePlot: { ranges: [] } });
+      const drag = { dataTransfer: new DataTransfer() };
+      fireEvent.dragStart(
+        await screen.findByRole("button", { name: "Drag range" }),
+        drag,
+      );
+      fireEvent.drop(screen.getByRole("button", { name: "Ranges" }), drag);
       await expectRanges(key, [{ variant: "key", key: created.key }]);
     });
 
