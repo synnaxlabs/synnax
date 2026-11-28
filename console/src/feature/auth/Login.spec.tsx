@@ -583,6 +583,25 @@ describe("Auth login", () => {
       expect(store.getState()[Session.Link.SLICE_NAME].invite).not.toBeNull();
     });
 
+    it("should say that the invited user already has a password", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+        passwordSet: true,
+      });
+      const { container, store } = await renderLogin(core, undefined, BETA, {
+        core: core.key,
+        code: INVITE_CODE,
+      });
+      await redeemWithPassword();
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).textContent).toContain(
+          "This user already has a password. Log in with it instead.",
+        ),
+      );
+      expect(store.getState().core.selected).toBeUndefined();
+    });
+
     it("should drop a refusal once the person cancels the invite", async () => {
       const { core } = await serveInvites({
         methods: ["password", "oidc"],

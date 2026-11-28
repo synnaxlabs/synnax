@@ -19,6 +19,7 @@ import {
   RepeatedUsernameError,
   SessionEndedError,
   user,
+  ValidationError,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -81,10 +82,14 @@ const errorMessage = (status: connection.Status): string | undefined => {
   return error.message;
 };
 
-const refusalMessage = (error: unknown): string =>
-  RepeatedUsernameError.matches(error)
-    ? "This username is taken. Choose another one."
-    : errors.fromUnknown(error).message;
+const refusalMessage = (error: unknown): string => {
+  if (RepeatedUsernameError.matches(error))
+    return "This username is taken. Choose another one.";
+  // a redeem's form fields are never empty, so the user already has a password
+  if (ValidationError.matches(error))
+    return "This user already has a password. Log in with it instead.";
+  return errors.fromUnknown(error).message;
+};
 
 const FAILURE_MESSAGES: Record<Core.Purpose, string> = {
   login: "Failed to log in",
