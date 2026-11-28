@@ -147,6 +147,33 @@ var _ = Describe("Delete on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
 	}
+	// segments returns the segment files of data.
+	segments := func() int {
+		GinkgoHelper()
+		n := 0
+		for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(data), 10))) {
+			if strings.HasSuffix(e.Name(), ".seg") {
+				n++
+			}
+		}
+		return n
+	}
+
+	// writeApart writes 10 and 11, then 20 and 21 to a second segment of each key. A
+	// later session appends to an open segment, so the open after a crash seals the
+	// first one, and the second session starts a new one.
+	writeApart := func(ctx context.Context) {
+		GinkgoHelper()
+		write(ctx, 10, 11)
+		crashed := &holdFS{FS: xfs.NewMem()}
+		Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		fs = crashed
+		open(ctx)
+		write(ctx, 20, 21)
+		Expect(segments()).To(Equal(2))
+	}
 	values := func(ctx context.Context, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
 		var out []int64
@@ -341,8 +368,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should read no sample that a delete took at an automatic Next after a seek "+
 		"that finds no range", func(ctx SpecContext) {
-		write(ctx, 10, 11)
-		write(ctx, 20, 21)
+		writeApart(ctx)
 		// holder keeps the file of the segment that the delete empties.
 		holder := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -521,31 +547,9 @@ var _ = Describe("Delete on the pointer log", func() {
 		Entry("in blocks far apart", 17, 3*segment.BlockSize/64+50),
 	)
 
-	// segments returns the segment files of data.
-	segments := func() int {
-		GinkgoHelper()
-		n := 0
-		for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(data), 10))) {
-			if strings.HasSuffix(e.Name(), ".seg") {
-				n++
-			}
-		}
-		return n
-	}
-
 	It("Should unlink a segment that a delete leaves empty once no read may use it",
 		func(ctx SpecContext) {
-			write(ctx, 10, 11)
-			// A later session appends to an open segment, so the open after a crash
-			// seals the first one, and the second session starts a new one.
-			crashed := &holdFS{FS: xfs.NewMem()}
-			Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
-			stop()
-			Expect(db.Close()).To(Succeed())
-			fs = crashed
-			open(ctx)
-			write(ctx, 20, 21)
-			Expect(segments()).To(Equal(2))
+			writeApart(ctx)
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data},
@@ -562,8 +566,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		"its last seek, and unlink it once the read seeks again", func(
 		ctx SpecContext,
 	) {
-		write(ctx, 10, 11)
-		write(ctx, 20, 21)
+		writeApart(ctx)
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
@@ -582,8 +585,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete empties while a read that seeks on "+
 		"stays open", func(ctx SpecContext) {
-		write(ctx, 10, 11)
-		write(ctx, 20, 21)
+		writeApart(ctx)
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
@@ -599,8 +601,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete empties while a read with a key that a "+
 		"Drop took seeks on", func(ctx SpecContext) {
-		write(ctx, 10, 11)
-		write(ctx, 20, 21)
+		writeApart(ctx)
 		clock, other, gone := GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
 		on := []cesium.ChannelKey{clock, other, gone}
