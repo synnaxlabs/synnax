@@ -241,6 +241,52 @@ describe("Log toolbar channels tab", () => {
       expect(dropHighlight(target)).toBe("strong");
     });
 
+    const channelsOf = async (key: log.Key): Promise<channel.Key[]> =>
+      (await client.logs.retrieve(key)).channels.map((e) => e.channel);
+
+    const addRowSelect = (): HTMLElement => {
+      const trigger = screen.getByText("Add channel").closest("button");
+      assertDefined(trigger);
+      return trigger;
+    };
+
+    const dropOn = (target: HTMLElement): void => {
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
+      fireEvent.drop(target, DRAG);
+    };
+
+    it("should swap a row's channel for a free channel dropped on its select", async () => {
+      const [a, b, free] = await Promise.all([
+        createChannel(),
+        createChannel(),
+        createChannel(),
+      ]);
+      const { key } = await renderWithSource([a, b], free);
+      const [bCh] = await client.channels.retrieve([b]);
+      dropOn(await selectOf(bCh.name));
+      await waitFor(async () => expect(await channelsOf(key)).toEqual([a, free]));
+    });
+
+    it("should add a free channel dropped on the add row", async () => {
+      const [a, free] = await Promise.all([createChannel(), createChannel()]);
+      const { key } = await renderWithSource([a], free);
+      const [aCh] = await client.channels.retrieve([a]);
+      await selectOf(aCh.name);
+      dropOn(addRowSelect());
+      await waitFor(async () => expect(await channelsOf(key)).toEqual([a, free]));
+    });
+
+    it("should not add a channel in the log dropped on the add row", async () => {
+      const a = await createChannel();
+      const { key } = await renderWithSource([a], a);
+      const [aCh] = await client.channels.retrieve([a]);
+      await selectOf(aCh.name);
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
+      expect(dropHighlight(addRowSelect())).toBe("none");
+      fireEvent.drop(addRowSelect(), DRAG);
+      await expectAlways(async () => expect(await channelsOf(key)).toEqual([a]));
+    });
+
     it("should not take a channel in the log on another row's select", async () => {
       const [a, b] = await Promise.all([createChannel(), createChannel()]);
       const { key } = await renderWithSource([a, b], a);
