@@ -84,15 +84,15 @@ func MigrateWriteEndpoint(
 }
 
 // acceptedHeaders returns the headers of hs with a name and a value, in a new slice.
-func acceptedHeaders(hs []Header) []Header {
-	return slices.DeleteFunc(slices.Clone(hs), func(h Header) bool {
+func acceptedHeaders(hs []http.Header) []http.Header {
+	return slices.DeleteFunc(slices.Clone(hs), func(h http.Header) bool {
 		return h.Name == "" || h.Value == ""
 	})
 }
 
 // acceptedQueryParams returns the query parameters of qs with a name, in a new slice.
-func acceptedQueryParams(qs []QueryParam) []QueryParam {
-	return slices.DeleteFunc(slices.Clone(qs), func(q QueryParam) bool {
+func acceptedQueryParams(qs []http.QueryParam) []http.QueryParam {
+	return slices.DeleteFunc(slices.Clone(qs), func(q http.QueryParam) bool {
 		return q.Parameter == ""
 	})
 }
