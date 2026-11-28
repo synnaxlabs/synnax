@@ -132,8 +132,8 @@ func (v *logView) load() {
 }
 
 // freeze freezes each live key that the load in next drops, and every live key when the
-// load drops the clock or cuts its stamps. Cover holds the segments of a frozen key in
-// place of its use of the last load.
+// load drops the clock or cuts its stamps. Cover holds the segment and part files of a
+// frozen key in place of its use of the last load.
 func (v *logView) freeze() {
 	last, next := v.chs[0], v.next[0]
 	all := last != nil && (next == nil || next.Cuts != last.Cuts)
@@ -141,7 +141,7 @@ func (v *logView) freeze() {
 	for i, ch := range v.chs {
 		if !v.frozen[i] && (all || (ch != nil && v.next[i] == nil)) {
 			if ch != nil {
-				v.e.hold(ch.Segments)
+				v.e.hold(v.files(i))
 			}
 			v.frozen[i] = true
 			n++
@@ -151,6 +151,20 @@ func (v *logView) freeze() {
 		v.release(v.cur, n)
 		v.live -= n
 	}
+}
+
+// files returns the names of the segment and part files of the key at index i, which a
+// read of its last load may use.
+func (v *logView) files(i int) []string {
+	ch, parts := v.chs[i], v.parts[i]
+	names := make([]string, 0, len(ch.Segments)+len(parts))
+	for _, seg := range ch.Segments {
+		names = append(names, segmentName(v.keys[i], seg.ID))
+	}
+	for _, p := range parts {
+		names = append(names, p.Name())
+	}
+	return names
 }
 
 // use adds n uses of the load of count.
@@ -195,7 +209,7 @@ func (v *logView) close() error {
 	}
 	for i, frozen := range v.frozen {
 		if frozen && v.chs[i] != nil {
-			v.e.unhold(v.chs[i].Segments)
+			v.e.unhold(v.files(i))
 		}
 	}
 	err := v.err

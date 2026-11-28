@@ -371,16 +371,14 @@ type partedRequest struct {
 	generation uint64
 	tags       []Tag
 	ranges     []Range
-	swap       func()
+	swap       func(count uint64)
 }
 
 // fail drops the request: the state failed, and later calls return its error.
 func (*partedRequest) fail(error) {}
 
 func (r *partedRequest) run(s *State) {
-	// The swap changes the parts that a load pins, so it opens the count of publishes.
-	s.core.count.begin()
-	r.swap()
+	r.swap(s.core.endCount())
 	changed := set.New[uint32]()
 	for _, t := range r.tags {
 		seg, ok := s.core.segments[t.Segment.ID]
@@ -432,16 +430,17 @@ func sameRecord(a, b Segment) bool {
 
 // Parted queues what the head of generation holds once it commits: the tags of the
 // records that its switch wrote to parts, and the part range of each key that parts
-// hold. The owner first calls swap, which makes the parts of the head readable. swap
-// runs on a step of the owner, so it must return at once and not wait on the state.
-// The owner then tags each sealed segment whose record is still the one that its part
-// holds, gives each key its range in the head or none, and drops the kills from before
+// hold. The owner first calls swap, which makes the parts of the head readable, with
+// the publish count from which no Load sees the parts that the head drops. swap runs on
+// a step of the owner, so it must return at once and not wait on the state. The owner
+// then tags each sealed segment whose record is still the one that its part holds,
+// gives each key its range in the head or none, and drops the kills from before
 // generation, which the head holds as dead marks. Parted does not wait for the owner.
 func (s *State) Parted(
 	generation uint64,
 	tags []Tag,
 	ranges []Range,
-	swap func(),
+	swap func(count uint64),
 ) error {
 	return s.enqueue(&partedRequest{
 		generation: generation,

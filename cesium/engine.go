@@ -85,13 +85,13 @@ type engine struct {
 	cover struct {
 		sync.Mutex
 		covered uint64
-		dead    []state.Dead
+		dead    []coverFile
 		// advanced is closed and replaced each time covered rises.
 		advanced chan struct{}
 		// reads holds the publish counts that reads registered, in rising order, and
-		// held counts the reads that froze each segment.
+		// held counts the reads that froze each file, by name.
 		reads []readCount
-		held  map[uint64]int
+		held  map[string]int
 		// unlinking counts the segments of each key that free took and whose unlink has
 		// not ended. unlinked is closed and replaced each time an unlink ends.
 		unlinking map[ChannelKey]int
@@ -140,7 +140,7 @@ func openEngine(o *options) (*engine, error) {
 	}
 	e.cover.advanced = make(chan struct{})
 	e.cover.unlinking = map[ChannelKey]int{}
-	e.cover.held = map[uint64]int{}
+	e.cover.held = map[string]int{}
 	e.cover.unlinked = make(chan struct{})
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
@@ -271,18 +271,21 @@ func (e *engine) recover(r *recovery) (err error) {
 }
 
 // parted hands what a new head holds to the state, which makes its parts readable for
-// the Channels that it publishes with their ranges.
+// the Channels that it publishes with their ranges, and gives cover the parts that the
+// head drops, with the publish count from which no Load sees them.
 func (e *engine) parted(
 	generation uint64,
 	parts []checkpoint.Part,
+	dropped []string,
 	tags []state.Tag,
 	ranges []state.Range,
 ) {
-	swap := func() {
+	swap := func(count uint64) {
 		e.parts.Lock()
 		e.parts.older = e.parts.live
 		e.parts.live = headParts{generation: generation, parts: parts}
 		e.parts.Unlock()
+		e.pushParts(dropped, count)
 	}
 	if err := e.state.Parted(generation, tags, ranges, swap); err != nil {
 		e.ins.L.Error("state refused what a head holds", zap.Error(err))

@@ -19,12 +19,55 @@ import (
 	"go.uber.org/zap"
 )
 
+// coverFile is a file that a read may use, which cover removes once the log covers
+// sequence and no read may use it: none holds it, and none registered a count below
+// count.
+type coverFile struct {
+	name string
+	// key is the key of a segment file, which the unlinks in flight of the key count,
+	// or 0 for a part.
+	key ChannelKey
+	// segment is the identity of a segment file, whose read handles the removal closes
+	// first, or 0 for a part, which no read handle holds.
+	segment         uint64
+	count, sequence uint64
+}
+
 // pushDead takes dead, which the owner of the state pushes from its step, into cover,
 // and unlinks on the executor each dead segment that the log covers and that no read
 // may use.
 func (e *engine) pushDead(dead []state.Dead) {
+	files := make([]coverFile, len(dead))
+	for i, d := range dead {
+		files[i] = coverFile{
+			name:     segmentName(d.Key, d.Segment),
+			key:      d.Key,
+			segment:  d.Segment,
+			count:    d.Count,
+			sequence: d.Sequence,
+		}
+	}
+	e.push(files)
+}
+
+// pushParts takes the part files of names, which no Load sees from count on, into
+// cover. A head that is durable already drops them, so no log entry has to cover them.
+func (e *engine) pushParts(names []string, count uint64) {
+	files := make([]coverFile, len(names))
+	for i, name := range names {
+		files[i] = coverFile{name: name, count: count}
+	}
+	e.push(files)
+}
+
+// push takes files into cover, and unlinks on the executor each that the log covers
+// and that no read may use.
+func (e *engine) push(files []coverFile) {
+	if len(files) == 0 {
+		return
+	}
 	e.cover.Lock()
-	e.cover.dead = append(e.cover.dead, dead...)
+	e.cover.dead = append(e.cover.dead, files...)
 	free := e.free()
 	e.cover.Unlock()
 	e.unlinkLater(free)
@@ -97,7 +140,7 @@ func (e *engine) unregister(count uint64) {
 		e.cover.Unlock()
 		panic(errors.Newf("cesium: unregister of count %d, which no read holds", count))
 	}
-	var free []state.Dead
+	var free []coverFile
 	if e.cover.reads[i].reads--; e.cover.reads[i].reads == 0 {
 		e.cover.reads = slices.Delete(e.cover.reads, i, i+1)
 		if i == 0 {
@@ -108,19 +151,19 @@ func (e *engine) unregister(count uint64) {
 	e.unlinkLater(free)
 }
 
-// free takes out of cover and returns each dead segment that the log covers and that no
-// read may use: no read holds it or a count below that of the segment. The caller holds
+// free takes out of cover and returns each file that the log covers and that no read
+// may use: no read holds it or a count below that of the file. The caller holds
 // e.cover, and passes the result to unlink.
-func (e *engine) free() []state.Dead {
-	var free []state.Dead
+func (e *engine) free() []coverFile {
+	var free []coverFile
 	waiting := e.cover.dead[:0]
-	for _, d := range e.cover.dead {
-		if d.Sequence < e.cover.covered && e.cover.held[d.Segment] == 0 &&
-			(len(e.cover.reads) == 0 || e.cover.reads[0].count >= d.Count) {
-			free = append(free, d)
-			e.cover.unlinking[d.Key]++
+	for _, f := range e.cover.dead {
+		if f.sequence < e.cover.covered && e.cover.held[f.name] == 0 &&
+			(len(e.cover.reads) == 0 || e.cover.reads[0].count >= f.count) {
+			free = append(free, f)
+			e.cover.unlinking[f.key]++
 		} else {
-			waiting = append(waiting, d)
+			waiting = append(waiting, f)
 		}
 	}
 	e.cover.dead = waiting
@@ -145,23 +188,23 @@ func (e *engine) waitUnlinks(ctx context.Context, busy func() bool) error {
 	}
 }
 
-// hold keeps the files of segs, the segments of a Channel that a read froze, until
-// unhold.
-func (e *engine) hold(segs []state.Segment) {
+// hold keeps the files of names, the segment and part files of a Channel that a read
+// froze, until unhold.
+func (e *engine) hold(names []string) {
 	e.cover.Lock()
 	defer e.cover.Unlock()
-	for _, seg := range segs {
-		e.cover.held[seg.ID]++
+	for _, name := range names {
+		e.cover.held[name]++
 	}
 }
 
-// unhold drops a hold of segs, and unlinks on the executor each dead segment that the
-// log covers and that no read may use after it.
-func (e *engine) unhold(segs []state.Segment) {
+// unhold drops a hold of names, and unlinks on the executor each file that the log
+// covers and that no read may use after it.
+func (e *engine) unhold(names []string) {
 	e.cover.Lock()
-	for _, seg := range segs {
-		if e.cover.held[seg.ID]--; e.cover.held[seg.ID] == 0 {
-			delete(e.cover.held, seg.ID)
+	for _, name := range names {
+		if e.cover.held[name]--; e.cover.held[name] == 0 {
+			delete(e.cover.held, name)
 		}
 	}
 	free := e.free()
@@ -169,40 +212,40 @@ func (e *engine) unhold(segs []state.Segment) {
 	e.unlinkLater(free)
 }
 
-// unlinkLater unlinks dead, which free took, on the executor, and logs the error.
-func (e *engine) unlinkLater(dead []state.Dead) {
-	if len(dead) == 0 {
+// unlinkLater unlinks files, which free took, on the executor, and logs the error of
+// each file that it fails to remove.
+func (e *engine) unlinkLater(files []coverFile) {
+	if len(files) == 0 {
 		return
 	}
-	e.exec(func() {
-		if err := e.unlink(dead); err != nil {
+	e.exec(func() { e.unlink(files) })
+}
+
+// unlink closes the read handles of each segment file of files, which free took, and
+// removes each file. It tries every removal, logs each that fails, and then ends the
+// unlink of each file.
+func (e *engine) unlink(files []coverFile) {
+	for _, f := range files {
+		err := e.fs.Remove(f.name)
+		if f.segment != 0 {
+			err = errors.Join(e.closeHandle(f.key, f.segment), err)
+		}
+		if err != nil {
 			e.ins.L.Error(
 				"failed to unlink the file of a dead segment",
+				zap.Uint32("key", uint32(f.key)),
+				zap.String("file", f.name),
 				zap.Error(err),
 			)
 		}
-	})
-}
-
-// unlink closes the read handles of each segment of dead, which free took, and removes
-// its file. It tries every removal, and then ends the unlink of each segment.
-func (e *engine) unlink(dead []state.Dead) error {
-	errs := make([]error, 0, 2*len(dead))
-	for _, d := range dead {
-		errs = append(
-			errs,
-			e.closeHandle(d.Key, d.Segment),
-			e.fs.Remove(segmentName(d.Key, d.Segment)),
-		)
 	}
 	e.cover.Lock()
-	for _, d := range dead {
-		if e.cover.unlinking[d.Key]--; e.cover.unlinking[d.Key] == 0 {
-			delete(e.cover.unlinking, d.Key)
+	for _, f := range files {
+		if e.cover.unlinking[f.key]--; e.cover.unlinking[f.key] == 0 {
+			delete(e.cover.unlinking, f.key)
 		}
 	}
 	close(e.cover.unlinked)
 	e.cover.unlinked = make(chan struct{})
 	e.cover.Unlock()
-	return errors.Join(errs...)
 }
