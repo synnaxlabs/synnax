@@ -4091,7 +4091,7 @@ TEST(ArcBlockedWrites, WarnsUntilTheTaskGetsControl) {
     };
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         last().message,
-        "Writes blocked",
+        std::string("Writes blocked"),
         std::chrono::seconds(5),
         std::chrono::milliseconds(5)
     );
@@ -4109,13 +4109,73 @@ TEST(ArcBlockedWrites, WarnsUntilTheTaskGetsControl) {
     EXPECT_EQ(warnings, 1);
 
     ASSERT_NIL(holder.close());
+    const auto message_after_read = [&] {
+        read_control();
+        return last().message;
+    };
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        (read_control(), last().message),
-        "Idle",
+        message_after_read(),
+        std::string("Started task"),
         std::chrono::seconds(5),
         std::chrono::milliseconds(20)
     );
     EXPECT_EQ(last().variant, synnax::status::VARIANT_SUCCESS);
     task->stop("stop", true);
+}
+
+/// @brief it should keep a channel blocked until a write to it goes through, and report
+/// each change of holder once.
+TEST(ArcBlockedWrites, TracksEachChannelUntilItsNextWrite) {
+    const x::control::Subject arc{.key = "arc", .name = "Arc"};
+    const x::control::Subject first{.key = "first", .name = "First"};
+    const x::control::Subject second{.key = "second", .name = "Second"};
+    auto states = std::make_shared<control::States>();
+    states->set({{.subject = first, .resource = 1, .authority = 1}});
+    std::vector<std::vector<blocked::State>> changes;
+    blocked::Tracker tracker(states, [&changes](const auto &b) {
+        changes.push_back(b);
+    });
+    const auto frame = [](const synnax::channel::Key key) {
+        x::telem::Frame fr;
+        fr.emplace(key, x::telem::Series(std::uint8_t(1)));
+        return fr;
+    };
+
+    tracker.wrote(frame(1), arc);
+    tracker.wrote(frame(1), arc);
+    tracker.wrote(frame(2), arc);
+    ASSERT_EQ(changes.size(), 1);
+    ASSERT_EQ(changes[0].size(), 1);
+    EXPECT_EQ(changes[0][0].subject.name, "First");
+
+    states->set({{.subject = second, .resource = 1, .authority = 1}});
+    tracker.wrote(frame(1), arc);
+    ASSERT_EQ(changes.size(), 2);
+    EXPECT_EQ(changes[1][0].subject.name, "Second");
+
+    states->set({});
+    tracker.wrote(frame(1), arc);
+    ASSERT_EQ(changes.size(), 3);
+    EXPECT_TRUE(changes[2].empty());
+    tracker.reset();
+    EXPECT_EQ(changes.size(), 3);
+}
+
+/// @brief it should name each holder and its channels, and fall back to "Another
+/// writer" for a holder with no name.
+TEST(ArcBlockedWrites, WarningNamesTheHolders) {
+    const auto w = blocked::warning(
+        {{.subject = {.key = "a", .name = "Schematic 1"}, .resource = 1},
+         {.subject = {.key = "b"}, .resource = 2},
+         {.subject = {.key = "a", .name = "Schematic 1"}, .resource = 3}},
+        {{1, "valve"}, {2, "vent"}, {3, "press"}}
+    );
+    EXPECT_EQ(w.message, "Writes blocked");
+    EXPECT_EQ(
+        w.description,
+        "Schematic 1 controls valve, press. Another writer controls vent. The task "
+        "cannot write to these channels until it gets control."
+    );
+    EXPECT_TRUE(blocked::warning({}, {}).empty());
 }
 }
