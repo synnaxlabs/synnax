@@ -63,10 +63,10 @@ var _ = Describe("Unresolved", func() {
 		func(ctx SpecContext, node string) {
 			s := newServer(read("ns=2;s=Temp"), write(node))
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).
-				To(MatchError(And(
+				To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("unresolved.1.node")),
-				)))
+				))
 		},
 		Entry("a namespace URI", "nsu=urn:plc;s=Valve"),
 		Entry("namespace 0", "ns=0;i=7"),
