@@ -77,8 +77,8 @@ func (pr *partReader) partsOf(kp *state.Parts) []checkpoint.Part {
 	return head.parts[lo : hi+1]
 }
 
-// preload returns the live part records of key that reach first to last, and with
-// timed the live part records of other keys that name key as their clock.
+// preload returns the live part records of key that reach first to last, and with timed
+// the live part records of other keys that name key as their clock.
 func (pr *partReader) preload(
 	key uint32,
 	first, last telem.TimeStamp,
@@ -149,6 +149,10 @@ func readable(ch *state.Channel) *state.Channel {
 	GinkgoHelper()
 	if ch = canonOf(ch); ch != nil && ch.Segments == nil && ch.Parts == nil {
 		return nil
+	}
+	// Cuts counts the cuts since the state opened, so a replay starts it again.
+	if ch != nil {
+		ch.Cuts = 0
 	}
 	return ch
 }
@@ -238,8 +242,7 @@ var _ = Describe(
 			func() {
 				const size = 4 << 20
 				// reached counts what the workload reached over every run key, so the
-				// check
-				// fails when it stops reaching the window it exists for.
+				// check fails when it stops reaching the window it exists for.
 				var reached struct{ tagged, inWindow, replaces, drops, loaded int }
 				for runKey := range uint64(64) {
 					rnd := rand.New(rand.NewPCG(runKey, 11))
@@ -248,9 +251,9 @@ var _ = Describe(
 					heads := xfs.NewMem()
 					var (
 						mu sync.Mutex
-						// handed counts the entries handed to the log, by the
-						// workload and by the state, and settled the entries that came
-						// back durable or refused.
+						// handed counts the entries handed to the log, by the workload
+						// and by the state, and settled the entries that came back
+						// durable or refused.
 						handed, settled atomic.Int64
 						entries         []durableEntry
 						failed          error
@@ -289,17 +292,19 @@ var _ = Describe(
 						Parted: func(
 							generation uint64,
 							parts []checkpoint.Part,
+							_ []string,
 							tags []state.Tag,
 							ranges []state.Range,
 						) {
-							swap := func() { live.swap(generation, parts) }
+							swap := func(uint64) { live.swap(generation, parts) }
 							mu.Lock()
 							reached.tagged += len(tags)
 							mu.Unlock()
 							fail(st.Parted(generation, tags, ranges, swap))
 						},
 					}))
-					cfg := config(&appended{})
+					buried := &appended{}
+					cfg := config(buried)
 					cfg.Append = func(e *log.Entry) {
 						handed.Add(1)
 						l.Append(e)
@@ -349,8 +354,7 @@ var _ = Describe(
 						MustSucceed(l.Append(&e).Wait())
 					}
 					// withPreloads runs op with the preloads of keys, and again while
-					// it
-					// returns ErrStale, as the engine does.
+					// it returns ErrStale, as the engine does.
 					withPreloads := func(
 						keys []uint32,
 						first, last telem.TimeStamp,
@@ -370,8 +374,7 @@ var _ = Describe(
 						points []livePoint
 						// from holds the newest head of each point, and copies the
 						// files of the checkpointer when each head lands, since later
-						// switches clean
-						// older heads.
+						// switches clean older heads.
 						from       []uint64
 						copies     = map[uint64]xfs.FS{}
 						dead       []state.Dead
@@ -386,7 +389,7 @@ var _ = Describe(
 						Eventually(func() bool {
 							return settled.Load() == handed.Load()
 						}).Should(BeTrue())
-						dead = append(dead, MustSucceed(st.TakeDead())...)
+						dead = append(dead, buried.takeDead(st)...)
 						if parting {
 							return
 						}
@@ -405,8 +408,7 @@ var _ = Describe(
 					both := []uint32{5, 6}
 					// write opens a writer on both keys from start, seals what a closed
 					// writer left, and commits one to three runs of stamps, one for
-					// each
-					// sample, then may seal.
+					// each sample, then may seal.
 					write := func(start telem.TimeStamp) telem.TimeStamp {
 						GinkgoHelper()
 						var w *state.Writer
@@ -417,8 +419,14 @@ var _ = Describe(
 							false,
 							func(pre []state.Preload) error {
 								var err error
+								// The writer reads the channels after each Drop, as the
+								// engine does, so it may write a key that a Drop took.
 								w, err = st.OpenWriter(ctx, state.WriterConfig{
-									Keys: keys, Clock: 5, Start: start, Bounded: true,
+									Keys:    keys,
+									Clock:   5,
+									Start:   start,
+									Bounded: true,
+									Drops:   st.Drops(),
 								}, pre...)
 								return err
 							},
@@ -479,8 +487,7 @@ var _ = Describe(
 					}
 					// deleteRange deletes the stamps of key 6 from lo to hi. The stamp
 					// of each sample is the first stamp of its pointer plus its place
-					// in it, so
-					// the cuts follow from the edges.
+					// in it, so the cuts follow from the edges.
 					deleteRange := func(lo, hi telem.TimeStamp) {
 						GinkgoHelper()
 						var d *state.Delete
@@ -541,8 +548,7 @@ var _ = Describe(
 						point("a Drop")
 					}
 					// replace rewrites a candidate of key 6 into a new segment that
-					// holds
-					// only its live samples, as a compaction does.
+					// holds only its live samples, as a compaction does.
 					replace := func(start telem.TimeStamp) {
 						GinkgoHelper()
 						snap := MustSucceed(st.Snapshot())
@@ -570,6 +576,7 @@ var _ = Describe(
 									Keys:  keys[1:],
 									Clock: 5,
 									Start: start,
+									Drops: st.Drops(),
 								}, pre...)
 								return err
 							},
@@ -599,8 +606,7 @@ var _ = Describe(
 						point("a Replace")
 					}
 					// part runs the held step of the checkpointer, which writes the
-					// head and
-					// its parts, then hands the Parted to the state.
+					// head and its parts, then hands the Parted to the state.
 					part := func() {
 						GinkgoHelper()
 						(<-steps)()
@@ -612,8 +618,7 @@ var _ = Describe(
 					}
 					point("the open")
 					// written holds the start and the stamp count of each writer, so
-					// most
-					// deletes cut samples.
+					// most deletes cut samples.
 					var written []telem.TimeRange
 					for i := range 32 {
 						if parting {
@@ -705,8 +710,7 @@ var _ = Describe(
 						got, want := canonOf(durable), canonOf(p.durable)
 						// The checkpointer owns the part limit: a head carries it, and
 						// the live state keeps the value it opened with, of which a
-						// switch takes
-						// the larger.
+						// switch takes the larger.
 						got.Limits.Parts, want.Limits.Parts = 0, 0
 						Expect(got.Kills).To(Equal(want.Kills), at("kills"))
 						Expect(
