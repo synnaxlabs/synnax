@@ -415,6 +415,25 @@ TEST(StatesTest, SetAppliesUpdatesThatLandDuringTheRead) {
     ASSERT_TRUE(states.is_authorized(2, ARC));
 }
 
+/// @brief it should return the state of each channel of a frame that another subject
+/// controls.
+TEST(StatesTest, DeniedReturnsTheChannelsOfOtherSubjects) {
+    States states;
+    states.set(
+        {{.subject = OPERATOR, .resource = 1, .authority = 200},
+         {.subject = ARC, .resource = 2, .authority = 200}}
+    );
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(std::uint8_t(1)));
+    fr.emplace(2, x::telem::Series(std::uint8_t(1)));
+    fr.emplace(3, x::telem::Series(std::uint8_t(1)));
+    const auto denied = states.denied(fr, ARC);
+    ASSERT_EQ(denied.size(), 1);
+    ASSERT_EQ(denied[0].resource, 1);
+    ASSERT_EQ(denied[0].subject.name, "operator");
+    ASSERT_EQ(states.denied(fr, OPERATOR).size(), 1);
+}
+
 /// @brief it should ignore a read that began before a stream restart and lands after
 /// the read of the new run.
 TEST(StatesTest, SetIgnoresAReadThatARestartOutdated) {

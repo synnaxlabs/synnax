@@ -4232,4 +4232,107 @@ TEST(ArcExitStatus, KnownAndEmptyVariants) {
     EXPECT_EQ(s.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(s.description, EXIT_DESCRIPTION);
 }
+
+/// @brief it should warn while another writer at equal authority controls the channels
+/// of the task, and clear the warning when that writer releases control.
+TEST(ArcBlockedWrites, WarnsUntilTheTaskGetsControl) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto idx = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("blocked_idx"),
+        x::telem::TIMESTAMP_T,
+        0,
+        true
+    ));
+    auto cmd = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("blocked_cmd"),
+        x::telem::INT64_T,
+        idx.key,
+        false
+    ));
+    auto holder = ASSERT_NIL_P(client->telem.open_writer(
+        synnax::framer::WriterConfig{
+            .channels = {idx.key, cmd.key},
+            .subject = x::control::Subject{.key = "holder", .name = "Schematic 1"},
+        }
+    ));
+
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("blocked")}};
+    prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func write_cmd() {\n    " + cmd.name +
+                   " = 1\n}\ninterval(period=20ms) -> write_cmd()\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("blocked_rack"))
+    );
+    synnax::task::Task meta{
+        .rack = rack.key,
+        .name = "blocked_arc",
+        .type = "arc_runtime",
+    };
+    meta.config = nlohmann::json{{"arc_key", prog.key.to_string()}};
+    auto parser = x::json::Parser(meta.config);
+    auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+
+    // The Driver mirrors the control state of the Core. A read of it stands in for the
+    // stream of control updates.
+    auto states = std::make_shared<control::States>();
+    const auto read_control = [&] {
+        states->set(ASSERT_NIL_P(client->control.retrieve({idx.key, cmd.key})));
+    };
+    read_control();
+    auto ctx = std::make_shared<task::MockContext>(client, states);
+    auto task = ASSERT_NIL_P(
+        arc::Task::create(
+            meta,
+            ctx,
+            cfg,
+            std::make_shared<bypass::pipeline::WriterFactory>(
+                std::make_shared<pipeline::SynnaxWriterFactory>(client),
+                std::make_shared<bypass::Bus>(),
+                states,
+                0
+            ),
+            pipeline::testutil::simple_streamer_factory(
+                {},
+                std::make_shared<std::vector<x::telem::Frame>>()
+            )
+        )
+    );
+    task->start("start");
+    const auto last = [&ctx] {
+        const auto statuses = ctx->snapshot();
+        return statuses.empty() ? synnax::task::Status{} : statuses.back();
+    };
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        last().message,
+        "Writes blocked",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    const auto blocked = last();
+    EXPECT_EQ(blocked.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(blocked.details.running);
+    EXPECT_EQ(
+        blocked.description,
+        "Schematic 1 controls " + idx.name + ", " + cmd.name +
+            ". The task cannot write to these channels until it gets control."
+    );
+    const auto warnings = std::ranges::count_if(ctx->snapshot(), [](const auto &s) {
+        return s.message == "Writes blocked";
+    });
+    EXPECT_EQ(warnings, 1);
+
+    ASSERT_NIL(holder.close());
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        (read_control(), last().message),
+        "Idle",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(20)
+    );
+    EXPECT_EQ(last().variant, synnax::status::VARIANT_SUCCESS);
+    task->stop("stop", true);
+}
 }
