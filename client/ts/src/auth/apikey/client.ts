@@ -88,7 +88,10 @@ export interface New {
   subject?: resource.ID;
   /** A label that tells the subject's keys apart. */
   name: string;
-  /** When the key stops logging in. Defaults to TimeStamp.MAX, which never expires. */
+  /**
+   * When the key stops logging in. Defaults to TimeStamp.MAX, which never expires. A
+   * Core with a lifetime limit refuses that default: use {@link longestExpiry}.
+   */
   expires?: CrudeTimeStamp;
 }
 
@@ -119,7 +122,8 @@ export class Client {
    * @throws {ValidationError} when the name is empty.
    * @throws {AccessDeniedError} when the caller may not create a key for the subject.
    * @throws {NotFoundError} when the subject does not exist.
-   * @throws {PathError} when the expiry is not in the future.
+   * @throws {PathError} when the expiry is not in the future, or is later than the
+   * Core's lifetime limit allows.
    */
   async create(key: New): Promise<{ token: string; key: APIKey }> {
     return await this.client.send(CREATE_ENDPOINT, key, createReqZ, createResZ);
