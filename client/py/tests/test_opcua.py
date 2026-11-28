@@ -553,6 +553,22 @@ class TestOPCServerResource:
         with pytest.raises(ValidationError):
             sy.opcua.server.Server.model_validate({**self.SERVER, "rack": 0})
 
+    def test_rejects_a_certificate_login_with_a_nil_certificate(self) -> None:
+        """Should require the certificate of a certificate login."""
+        with pytest.raises(ValidationError):
+            sy.opcua.server.Server.model_validate(
+                {
+                    **self.SERVER,
+                    "connection": {
+                        **self.SERVER["connection"],
+                        "auth": {
+                            "type": "certificate",
+                            "certificate": "00000000-0000-0000-0000-000000000000",
+                        },
+                    },
+                }
+            )
+
     def test_resource_id(self) -> None:
         """Should name the server by its key under the opcua_server type."""
         assert sy.opcua.server.resource_id(self.KEY).type == "opcua_server"

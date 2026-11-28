@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan } from "@synnaxlabs/x";
+import { TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { opcua } from "@/opcua";
@@ -93,6 +93,15 @@ describe("serverZ", () => {
       },
     ],
     ["no rack", { rack: 0 }],
+    [
+      "a certificate login with a nil certificate",
+      {
+        connection: {
+          ...SERVER.connection,
+          auth: { type: "certificate", certificate: uuid.ZERO },
+        },
+      },
+    ],
     ["a read without an index", { reads: [{ node: "i=85", channel: 2 }] }],
     ["a write without a node", { writes: [{ node: "", channel: 3 }] }],
   ];

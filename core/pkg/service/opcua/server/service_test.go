@@ -230,9 +230,9 @@ var _ = Describe("Service", func() {
 					{Node: "nsu=urn:plc;s=Pump", Channel: 2},
 				}
 			}),
-			Entry("a string identifier over 4096 bytes", func(s *server.Server) {
+			Entry("a node ID over 4096 bytes", func(s *server.Server) {
 				s.Writes = []server.Write{
-					{Node: "nsu=urn:plc;s=" + strings.Repeat("a", 4097), Channel: 2},
+					{Node: "nsu=urn:plc;s=" + strings.Repeat("a", 4083), Channel: 2},
 				}
 			}),
 			Entry("two writes to one node", func(s *server.Server) {
@@ -287,7 +287,7 @@ var _ = Describe("Service", func() {
 						Channel: 2,
 					},
 					{
-						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4096),
+						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4082),
 						Index:   1,
 						Channel: 3,
 					},

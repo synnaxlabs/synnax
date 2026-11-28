@@ -86,7 +86,12 @@ export const certificateAuthZ = z.object({
    * certificate is the user certificate to log in with. It holds a private key and is
    * not the certificate that secures the channel.
    */
-  certificate: certificate.keyZ.min(1, "Certificate is required"),
+  certificate: certificate.keyZ
+    .min(1, "Certificate is required")
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Certificate is required",
+    ),
 });
 export interface CertificateAuth extends z.infer<typeof certificateAuthZ> {}
 
@@ -123,7 +128,12 @@ export interface FirstUseServerTrust extends z.infer<typeof firstUseServerTrustZ
 export const pinnedServerTrustZ = z.object({
   type: z.literal("pinned"),
   /** certificate is the only server certificate that the Driver trusts. */
-  certificate: certificate.keyZ.min(1, "Certificate is required"),
+  certificate: certificate.keyZ
+    .min(1, "Certificate is required")
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Certificate is required",
+    ),
 });
 export interface PinnedServerTrust extends z.infer<typeof pinnedServerTrustZ> {}
 

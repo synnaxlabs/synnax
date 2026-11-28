@@ -39,8 +39,7 @@ type Writer struct {
 
 // prepare validates s and normalizes the node ID of each binding. Beyond the schema
 // rules, it refuses a bracketed endpoint host that is not an IPv6 address, a malformed
-// field path, two reads on one node, field, and index, two reads into one channel, and
-// two writes to one node or from one channel.
+// field path, two reads on one node, field, and index, and two writes to one node.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -74,17 +73,10 @@ func prepareReads(v *validate.Validator, reads []Read) {
 		index       channel.Key
 	}
 	keys := make(set.Set[readKey], len(reads))
-	channels := make(set.Set[channel.Key], len(reads))
 	for i := range reads {
 		r := &reads[i]
 		path := fmt.Sprintf("reads.%d", i)
 		v.Ternary(path+".field", !validFieldPath(r.Field), "is not a valid field path")
-		v.Ternary(
-			path+".channel",
-			channels.Contains(r.Channel),
-			"duplicates the channel of another read",
-		)
-		channels.Add(r.Channel)
 		node, err := normalizeNode(r.Node)
 		if err != nil {
 			v.Exec(func() error { return validate.PathedError(err, path+".node") })
@@ -99,16 +91,9 @@ func prepareReads(v *validate.Validator, reads []Read) {
 
 func prepareWrites(v *validate.Validator, writes []Write) {
 	nodes := make(set.Set[string], len(writes))
-	channels := make(set.Set[channel.Key], len(writes))
 	for i := range writes {
 		w := &writes[i]
 		path := fmt.Sprintf("writes.%d", i)
-		v.Ternary(
-			path+".channel",
-			channels.Contains(w.Channel),
-			"duplicates the channel of another write",
-		)
-		channels.Add(w.Channel)
 		node, err := normalizeNode(w.Node)
 		if err != nil {
 			v.Exec(func() error { return validate.PathedError(err, path+".node") })
