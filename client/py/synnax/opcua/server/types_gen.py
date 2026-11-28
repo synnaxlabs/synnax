@@ -101,7 +101,7 @@ class CertificateAuth(BaseModel):
     """Logs in with a user certificate."""
 
     type: Literal["certificate"] = "certificate"
-    certificate: certificate_.Key
+    certificate: Annotated[certificate_.Key, AfterValidator(validate.non_nil_uuid)]
 
 
 # Is how the Driver logs in to the server.
@@ -123,7 +123,7 @@ class PinnedServerTrust(BaseModel):
     """Trusts one stored server certificate."""
 
     type: Literal["pinned"] = "pinned"
-    certificate: certificate_.Key
+    certificate: Annotated[certificate_.Key, AfterValidator(validate.non_nil_uuid)]
 
 
 class ValidationDisabledServerTrust(BaseModel):
@@ -324,7 +324,7 @@ class Server(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    rack: rack_.Key = Field(ge=0, le=4294967295)
+    rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     connection: Connection
     reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
