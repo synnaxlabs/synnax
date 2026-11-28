@@ -38,7 +38,12 @@ const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement
   if (expires.equals(TimeStamp.MAX)) return <Text.Text>Never</Text.Text>;
   if (!expires.after(now)) return <Text.Text status="error">Expired</Text.Text>;
   return (
-    <Text.Text color={9} overflow="fade" title={expires.toString("dateTime", "local")}>
+    <Text.Text
+      color={9}
+      variant="numeric"
+      overflow="fade"
+      title={expires.toString("dateTime", "local")}
+    >
       {relative(expires, now)}
     </Text.Text>
   );
