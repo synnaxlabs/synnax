@@ -977,6 +977,7 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
     );
 
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     task->start("test_start");
     const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
     ASSERT_NE(warning, nullptr);
@@ -990,8 +991,6 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should stop a program whose cycle uses its whole loop budget.
@@ -1343,6 +1342,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         )
     );
 
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     task->start("test_start");
     const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
     ASSERT_NE(warning, nullptr);
@@ -1356,8 +1356,6 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcErrorHandling, RestartAfterWasmTrap) {
@@ -1451,6 +1449,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
     );
 
+    x::defer::defer stop([&] { task->stop("test_stop_2", true); });
     task->start("test_start_1");
     ASSERT_NE(wait_for_status(*ctx, synnax::status::VARIANT_WARNING), nullptr);
     EXPECT_EQ(
@@ -1489,8 +1488,6 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
         }
     }
     EXPECT_TRUE(found_output) << "Task should produce output after restart from trap";
-
-    task->stop("test_stop_2", true);
 }
 
 TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
