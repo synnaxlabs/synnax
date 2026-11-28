@@ -116,6 +116,21 @@ func List(typ resolution.Type, table *resolution.Table) ([]Matcher, error) {
 		m.Pointer = f.Optional && !typemap.Nilable(f.Type, table)
 		out = append(out, m)
 	}
+	funcs := set.New(lo.Map(out, func(m Matcher, _ int) string { return m.Func })...)
+	for _, m := range out {
+		if m.Optional && funcs.Contains(m.HasFunc()) {
+			return nil, errors.Newf(
+				"%s: the matcher %s of field %s clashes with the presence matcher of "+
+					"the optional field %s",
+				typ.QualifiedName,
+				m.HasFunc(),
+				lo.Must(lo.Find(out, func(o Matcher) bool {
+					return o.Func == m.HasFunc()
+				})).Field.Name,
+				m.Field.Name,
+			)
+		}
+	}
 	return out, nil
 }
 
