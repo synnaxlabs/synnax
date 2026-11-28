@@ -36,28 +36,19 @@ type damage struct {
 func (e *engine) checkTail(key ChannelKey, seg state.Segment) (damage, bool, error) {
 	h := e.budget.Open(e.fs, segmentName(key, seg.ID))
 	s := e.committed(key, seg)
-	from, damaged, lost, err := s.Damage(h)
+	from, damaged, err := s.Damage(h)
 	if err = errors.Join(err, h.Close()); err != nil || !damaged {
 		return damage{}, false, err
 	}
 	e.survived(errors.Wrapf(
 		place.ErrCorrupt,
-		"segment %d of key %d may be damaged from stream offset %d of its length %d",
+		"segment %d of key %d may be damaged, and its repair keeps the samples before "+
+			"stream offset %d of its length %d",
 		seg.ID,
 		key,
 		from,
 		seg.Length,
 	))
-	if lost {
-		e.survived(errors.Wrapf(
-			place.ErrCorrupt,
-			"segment %d of key %d keeps the samples of its last full block before "+
-				"stream offset %d with no check, since the block lost its trailer",
-			seg.ID,
-			key,
-			from,
-		))
-	}
 	return damage{key: key, seg: seg, from: from}, true, nil
 }
 
@@ -296,8 +287,9 @@ func (e *engine) stampAt(
 					int64(a.SampleIndex()-q.Alignment.SampleIndex())*8
 				b := make([]byte, 8)
 				h := e.budget.Open(e.fs, segmentName(clock, seg.ID))
-				s := e.committed(clock, seg)
-				err := s.ReadStored(h, b, off)
+				rd := e.reader()
+				err := rd.Read(h, e.committed(clock, seg), b, off)
+				e.readers.Put(rd)
 				if err = errors.Join(err, h.Close()); err != nil {
 					return 0, err
 				}
