@@ -59,6 +59,7 @@ export {
   PlanChangedError,
   ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
   RouteError,
   SessionEndedError,
   UnauthorizedError,
