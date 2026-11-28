@@ -141,8 +141,8 @@ struct Config {
     synnax::Config connection;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
-    /// @brief the directory that holds the persisted state file. Integrations keep
-    /// their own files, such as certificates, inside it.
+    /// @brief the state directory of the Driver. Integrations keep their own files,
+    /// such as certificates, inside it.
     std::filesystem::path state_dir;
     /// @brief the folder of the rack's file secrets and certificate keys. Empty when
     /// none is set. The file browser gives only the names of what it holds.

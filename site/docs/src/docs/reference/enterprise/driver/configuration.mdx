@@ -39,7 +39,7 @@ rights. Without the service, commands use the path of the user.
 
 | Operating system          | Path                                                               |
 | ------------------------- | ------------------------------------------------------------------ |
-| Linux, NI Linux Real-Time | `/var/lib/synnax-driver/persisted-state.json`                      |
+| Linux, NI Linux Real-Time | `/var/lib/synnax-driver/state/persisted-state.json`                |
 | Windows, service          | `C:\ProgramData\synnax-driver\persisted-state.json`                |
 | Windows                   | `%LOCALAPPDATA%\synnax-driver\persisted-state.json`                |
 | macOS, service            | `/Library/Application Support/synnax-driver/persisted-state.json`  |
@@ -47,6 +47,15 @@ rights. Without the service, commands use the path of the user.
 
 `install` moves the login and the OPC UA certificates in the path of the user to the
 path of the computer, when the path of the computer holds no login yet.
+
+The Driver writes the state file to a temporary file, then renames it over the old one,
+so a crash or power loss never leaves a partial file. The user that runs the Driver
+must be able to write the directory of the state file. On Linux, the state file is in a
+`state` directory that the service user owns, because the service user cannot write the
+state directory above it. Before Driver 0.63, the state file was at
+`/var/lib/synnax-driver/persisted-state.json`. When root runs `install`, `login`,
+`start`, or `clear`, the Driver moves that file to the new path. It keeps the file when
+the new path holds a file already.
 
 The `--state-file` flag of `start --standalone`, `login`, and `clear` sets a different
 path. The service always uses the default path.
@@ -74,10 +83,11 @@ path starts at the working directory.
 Only `install` and `login` change the owners and modes of existing paths, and only when
 root runs them:
 
-- At the default path on Linux, when a `synnax` user exists, they give the directory to
-  root and the `synnax` group with mode `0751`. They give the state file to the `synnax`
-  user with mode `0600`. They create the `opcua` directory if it is missing and give it
-  to the `synnax` user with mode `0700`.
+- At the default path on Linux, when a `synnax` user exists, they give
+  `/var/lib/synnax-driver` to root and the `synnax` group with mode `0751`. They create
+  the `state` and `opcua` directories in it if they are missing and give them to the
+  `synnax` user with mode `0700`. They give the state file to the `synnax` user with
+  mode `0600`.
 - At the default path without a `synnax` user, such as on macOS, they set a state
   directory that root owns to `0700`. They replace a state file that another user owns
   with a copy that root owns, with mode `0600`.
