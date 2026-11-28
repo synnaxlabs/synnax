@@ -221,7 +221,7 @@ Field groups per make:
   `mux80_attached`. `model` never changes.
 - **EtherCAT master**: identity `interface`, `slaves Slave.Key[]` in bus order.
 - **EtherCAT slave**: identity `serial`, `vendor_id`, `product_code`, `revision`,
-  `master Master.Key`, `pdos`; configuration `identifier`, `enabled`,
+  `master Master.Key`, `pdos`; configuration `identifier`, `disabled`,
   `startup_parameters`, `read_index`, `write_state_index`, input and output channel
   maps.
 - **OPC UA server**: identity `rack`, `name`, and `connection` (`auth`, `security`, and
