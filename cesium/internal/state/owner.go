@@ -46,6 +46,10 @@ type Config struct {
 	OnHead func(generation uint64, s *Snapshot)
 	// Generation is the generation of the head that Open loads, from 1.
 	Generation uint64
+	// OnDead gets the Deads of the segments that a request or a replayed entry took out
+	// of the state, once it ends, on a step of the owner. It must return at once. A nil
+	// OnDead gets nothing.
+	OnDead func(dead []Dead)
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -101,6 +105,10 @@ type State struct {
 	parked []request
 	// rep is the Replace in flight, or nil.
 	rep *replacing
+	// sealing maps the segment of each Seal that the log has yet to make durable or
+	// refuse to the writer that logs it, or to nil for the owner, so the owner logs no
+	// second Seal of the segment.
+	sealing map[uint64]*Writer
 }
 
 // Open returns the state of the durable state head, in replay mode. It returns an error
@@ -116,6 +124,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		wake:    make(chan struct{}, 1),
 		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
+		sealing: map[uint64]*Writer{},
 	}
 	if err := s.core.load(head, cfg.Generation); err != nil {
 		return nil, err
@@ -132,6 +141,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 // returns an error for a record that breaks a rule, or log.ErrUnknown for one this
 // binary does not apply.
 func (s *State) Replay(sequence uint64, records []log.Record, pre ...Preload) error {
+	defer s.pushDead()
 	defer s.core.count.end()
 	return s.core.apply(sequence, records, pre)
 }
@@ -205,7 +215,8 @@ func (s *State) drain() {
 	s.failWaiting(err)
 }
 
-// run is one step of the owner: it runs every queued request.
+// run is one step of the owner: it runs every queued request, and ends the publish
+// count after each.
 func (s *State) run() {
 	s.mu.Lock()
 	queue, closed := s.mu.queue, s.mu.closed
@@ -217,14 +228,28 @@ func (s *State) run() {
 			continue
 		}
 		r.run(s)
+		s.core.count.end()
+		s.pushDead()
 	}
 	if err := s.Err(); err != nil {
 		s.failWaiting(err)
 	} else if closed {
 		s.failWaiting(errClosed)
 	}
-	s.core.count.end()
 	s.stepped <- closed
+}
+
+// pushDead hands the Deads of the request that just ended to OnDead. Only the owner
+// calls it.
+func (s *State) pushDead() {
+	if len(s.core.dead) == 0 {
+		return
+	}
+	dead := s.core.dead
+	s.core.dead = nil
+	if s.cfg.OnDead != nil {
+		s.cfg.OnDead(dead)
+	}
 }
 
 // enqueue queues r, or returns the error that refuses it.
@@ -308,9 +333,10 @@ func (s *State) Channel(key uint32) *Channel {
 }
 
 // Load sets each of chs to the visible state of the key of keys at its index, from one
-// step of the owner, or to nil for a key that the state holds no segment of. It loads
-// them all again while the owner publishes between its loads. It returns the publish
-// count of the loads, which Unchanged takes. chs must be as long as keys.
+// request of the owner, or to nil for a key that the state holds no segment of. It
+// loads them all again while the owner publishes between its loads. It returns the
+// publish count of the loads, which is at or past a Count read before the call. chs
+// must be as long as keys.
 func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
 	for {
 		count := s.core.count.n.Load()
@@ -327,9 +353,9 @@ func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
 	}
 }
 
-// Unchanged reports whether the owner published nothing since the loads of Load that
-// returned count.
-func (s *State) Unchanged(count uint64) bool { return s.core.count.n.Load() == count }
+// Count returns the publish count of the owner, which is odd while a request publishes
+// and grows by two with each request that publishes. It takes no lock.
+func (s *State) Count() uint64 { return s.core.count.n.Load() }
 
 type durableRequest struct {
 	sequence uint64
@@ -343,6 +369,7 @@ func (r *durableRequest) run(s *State) {
 		s.fail(err)
 		return
 	}
+	s.sealDeleted(r.records)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}
@@ -364,16 +391,14 @@ type partedRequest struct {
 	generation uint64
 	tags       []Tag
 	ranges     []Range
-	swap       func()
+	swap       func(count uint64)
 }
 
 // fail drops the request: the state failed, and later calls return its error.
 func (*partedRequest) fail(error) {}
 
 func (r *partedRequest) run(s *State) {
-	// The swap changes the parts that a load pins, so it opens the count of publishes.
-	s.core.count.begin()
-	r.swap()
+	r.swap(s.core.endCount())
 	s.core.head = r.generation
 	changed := set.New[uint32]()
 	var (
@@ -438,16 +463,17 @@ func sameRecord(a, b Segment) bool {
 
 // Parted queues what the head of generation holds once it commits: the tags of the
 // records that its switch wrote to parts, and the part range of each key that parts
-// hold. The owner first calls swap, which makes the parts of the head readable. swap
-// runs on a step of the owner, so it must return at once and not wait on the state.
-// The owner then tags each sealed segment whose record is still the one that its part
-// holds, gives each key its range in the head or none, and drops the kills from before
+// hold. The owner first calls swap, which makes the parts of the head readable, with
+// the publish count from which no Load sees the parts that the head drops. swap runs on
+// a step of the owner, so it must return at once and not wait on the state. The owner
+// then tags each sealed segment whose record is still the one that its part holds,
+// gives each key its range in the head or none, and drops the kills from before
 // generation, which the head holds as dead marks. Parted does not wait for the owner.
 func (s *State) Parted(
 	generation uint64,
 	tags []Tag,
 	ranges []Range,
-	swap func(),
+	swap func(count uint64),
 ) error {
 	return s.enqueue(&partedRequest{
 		generation: generation,
@@ -455,6 +481,93 @@ func (s *State) Parted(
 		ranges:     ranges,
 		swap:       swap,
 	})
+}
+
+// sealDeleted logs the Seal of each open segment that no writer holds, that a Tombstone
+// of records left with no live pointer, and whose Seal is not in flight, so its file
+// goes once the Seal is durable. The entry may use the delete reserve, since on a full
+// disk no switch comes to seal the segment. It first forgets the Seals among records.
+func (s *State) sealDeleted(records []log.Record) {
+	var e log.Entry
+	for _, rec := range records {
+		switch r := rec.(type) {
+		case *log.Seal:
+			delete(s.sealing, r.Segment)
+		case *log.Tombstone:
+			ch := s.core.channels[r.Key]
+			if ch == nil {
+				continue
+			}
+			sealed := false
+			for _, seg := range ch.segs {
+				_, inFlight := s.sealing[seg.vis.ID]
+				if seg.holder != nil || seg.dur.sealed || !seg.dur.created ||
+					len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 || inFlight {
+					continue
+				}
+				seg.vis.Sealed, sealed = true, true
+				s.sealing[seg.vis.ID] = nil
+				e.AddDeleteSeal(&log.Seal{
+					Segment: seg.vis.ID,
+					Length:  seg.dur.length,
+					TailCRC: seg.dur.tailCRC,
+				})
+			}
+			if sealed {
+				ch.publish()
+			}
+		}
+	}
+	if e.Len() > 0 {
+		s.cfg.Append(&e)
+	}
+}
+
+type timedRequest struct {
+	clock uint32
+	keys  set.Set[uint32]
+	done  chan error
+}
+
+func (r *timedRequest) fail(err error) { r.done <- err }
+
+func (r *timedRequest) run(s *State) {
+	r.keys = set.Set[uint32]{}
+	for seg := range s.core.clocks[r.clock] {
+		if seg.dur.created && seg.vis.Part == 0 {
+			r.keys.Add(seg.key)
+		}
+	}
+	r.done <- nil
+}
+
+// Timed returns the keys of the segments that a durable Create made with clock as their
+// clock and that no part holds. A preload gives the live part records on a clock.
+func (s *State) Timed(clock uint32) (set.Set[uint32], error) {
+	r := &timedRequest{clock: clock, done: make(chan error, 1)}
+	if err := s.enqueue(r); err != nil {
+		return nil, err
+	}
+	if err := wait(s, r.done); err != nil {
+		return nil, err
+	}
+	return r.keys, nil
+}
+
+type settleRequest struct{ done chan error }
+
+func (r *settleRequest) fail(err error) { r.done <- err }
+
+func (r *settleRequest) run(*State) { r.done <- nil }
+
+// Settle returns once the owner ran every request queued before the call, or with the
+// error of a failed or closed state.
+func (s *State) Settle() error {
+	r := &settleRequest{done: make(chan error, 1)}
+	if err := s.enqueue(r); err != nil {
+		return err
+	}
+	return wait(s, r.done)
 }
 
 // Drops returns the count of the Drop records that the state applied.
@@ -477,38 +590,9 @@ type Dead struct {
 	// Sequence is the entry whose record took the segment out of the state, or 0 when
 	// no durable record named the segment.
 	Sequence uint64
-}
-
-type deadRequest struct {
-	dead []Dead
-	done chan error
-}
-
-func (r *deadRequest) fail(err error) { r.done <- err }
-
-func (r *deadRequest) run(s *State) {
-	r.dead, s.core.dead = s.core.dead, nil
-	s.core.hasDead.Store(false)
-	r.done <- nil
-}
-
-// HasDead reports whether TakeDead has segments to return. It is safe to call from any
-// goroutine.
-func (s *State) HasDead() bool { return s.core.hasDead.Load() }
-
-// TakeDead returns the segments that left the state since the last call: by a Drop, or
-// by a Tombstone, a Seal, or a Restart that left them sealed with no durable pointer or
-// with no durable byte. The database unlinks their files once the log covers the record
-// that took them out and no reader pins them.
-func (s *State) TakeDead() ([]Dead, error) {
-	r := &deadRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return nil, err
-	}
-	if err := wait(s, r.done); err != nil {
-		return nil, err
-	}
-	return r.dead, nil
+	// Count is the publish count from which no Load sees the segment: the count at the
+	// end of the request of the owner that took it out of what readers see.
+	Count uint64
 }
 
 // checkCommits runs checkViews on each key that a Commit of records names.

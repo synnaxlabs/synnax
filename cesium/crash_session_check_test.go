@@ -252,11 +252,12 @@ func (e *crashSessionEngine) Close() error {
 var _ = DescribeTable("Crash harness, pointer log, one writer",
 	func(ctx SpecContext, profile crash.Profile) {
 		MustSucceed(crash.Run(ctx, crash.Config{
-			Open:    openCrashSessionEngine(checkedReads(profile)...),
-			Commits: 8,
-			Stride:  1,
-			Profile: profile,
-			Corrupt: func(err error) bool { return errors.Is(err, place.ErrCorrupt) },
+			Open:      openCrashSessionEngine(checkedReads(profile)...),
+			Commits:   8,
+			Stride:    1,
+			Profile:   profile,
+			Corrupt:   func(err error) bool { return errors.Is(err, place.ErrCorrupt) },
+			LossStart: segmentLossStart,
 		}))
 	},
 	Entry("Durable, Strict", crash.Strict),
@@ -335,9 +336,9 @@ var _ = Describe("Check: a bad tail of a data key's segment at open", func() {
 			}
 			return b
 		}
-		// The 4-byte lengths of record 1 fill the first 4 KiB disk block of the length
-		// segment, so record 2 alone has samples in the block after it.
-		first := payload(1, 4096/4)
+		// The 4-byte lengths of record 1 fill the first checked block of the length
+		// segment, so record 2 alone has samples in the unfinished block after it.
+		first := payload(1, segment.BlockSize/4)
 		MustSucceed(e.Commit(ctx, crash.Record{ID: 1, Payload: first}, 0))
 		other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{otherClock, otherData},
@@ -365,7 +366,8 @@ var _ = Describe("Check: a bad tail of a data key's segment at open", func() {
 			os.O_RDWR,
 		))
 		size := MustSucceed(f.Stat()).Size()
-		MustSucceed(f.WriteAt(make([]byte, size-4096), 4096))
+		tail := segment.Config{}.FileOffset(segment.BlockSize)
+		MustSucceed(f.WriteAt(make([]byte, size-tail), tail))
 		Expect(f.Close()).To(Succeed())
 		re := MustSucceed(newCrashSessionEngine(ctx, image))
 		DeferCleanup(func() { Expect(re.Close()).To(Succeed()) })

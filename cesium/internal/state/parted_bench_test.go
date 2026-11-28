@@ -27,12 +27,12 @@ func BenchmarkParted(b *testing.B) {
 				b.StartTimer()
 				if err := s.Parted(2, tags, []state.Range{
 					{Key: 5, Oldest: 1, Newest: 1},
-				}, func() {}); err != nil {
+				}, func(uint64) {}); err != nil {
 					b.Fatal(err)
 				}
-				// TakeDead waits for the owner to run the Parted step, at a small fixed
+				// Settle waits for the owner to run the Parted step, at a small fixed
 				// cost.
-				if _, err := s.TakeDead(); err != nil {
+				if err := s.Settle(); err != nil {
 					b.Fatal(err)
 				}
 				b.StopTimer()
@@ -77,7 +77,7 @@ func runSealed(b *testing.B, n int) (*state.State, []state.Tag, chan error) {
 	go func() { done <- s.Run(b.Context()) }()
 	// Run ends replay mode before its first step, so a step here keeps that work out
 	// of the timer.
-	if _, err := s.TakeDead(); err != nil {
+	if err := s.Settle(); err != nil {
 		b.Fatal(err)
 	}
 	return s, tags, done

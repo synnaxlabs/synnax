@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -58,7 +59,8 @@ type compactor struct {
 // rewrite is the copy of an old segment into a new one.
 type rewrite struct {
 	old state.Segment
-	cfg segment.Config
+	// seg is the committed part of old, which the rewrite reads.
+	seg segment.Committed
 	src *segment.Handle
 	w   *segment.Writer
 	// ptrs are the pointers of the copy, at their offsets in the new segment.
@@ -149,11 +151,21 @@ func (c *compactor) close() {
 // of a failed state.
 func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	key := cand.Key
-	old, ok := c.e.pinSegment(key, cand.Segment)
-	if !ok {
+	// The count keeps the file of the old segment until the copy ends, though the
+	// Replace takes it out of the state.
+	count := c.e.register()
+	defer c.e.unregister(count)
+	ch := c.e.state.Channel(key)
+	if ch == nil {
 		return nil
 	}
-	defer c.e.unpin(held{segments: []uint64{old.ID}})
+	i := slices.IndexFunc(ch.Segments, func(s state.Segment) bool {
+		return s.ID == cand.Segment
+	})
+	if i < 0 {
+		return nil
+	}
+	old := ch.Segments[i]
 	id, err := c.e.state.NewID()
 	if err != nil {
 		if c.e.state.Err() != nil {
@@ -167,9 +179,6 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	copied := err == nil
 	if copied {
 		if err = c.e.state.Replace(r); err == nil {
-			if err = c.e.reap(); err != nil {
-				c.e.ins.L.Error("unlink of a rewritten segment failed", zap.Error(err))
-			}
 			return nil
 		}
 	}
@@ -213,8 +222,8 @@ func (c *compactor) copyLive(
 	if err != nil {
 		return nil, errors.Join(err, src.Close())
 	}
-	cfg := c.e.segmentConfig(old)
-	newCfg := cfg
+	seg := c.e.committed(key, old)
+	newCfg := seg.Config
 	newCfg.ID = id
 	ptrs := make([]log.Pointer, len(old.Pointers))
 	for i, p := range old.Pointers {
@@ -228,7 +237,7 @@ func (c *compactor) copyLive(
 	}
 	c.rw = rewrite{
 		old:  old,
-		cfg:  cfg,
+		seg:  seg,
 		src:  src,
 		w:    segment.NewWriter(dst, newCfg),
 		ptrs: ptrs,
@@ -264,14 +273,8 @@ func (c *compactor) copyBlocks() error {
 	last := rw.old.Pointers[len(rw.old.Pointers)-1]
 	b := (int64(rw.old.Pointers[rw.ptr].Offset) + rw.done) / segment.BlockSize
 	blocks := min(jobBlocks, int64(last.Offset+last.Length-1)/segment.BlockSize-b+1)
-	slot := rw.cfg.FileOffset(segment.BlockSize)
-	n, err := rw.cfg.ReadChecked(
-		rw.src,
-		c.buf[:blocks*slot],
-		b,
-		int64(rw.old.Length),
-		rw.old.TailCRC,
-	)
+	slot := rw.seg.FileOffset(segment.BlockSize)
+	n, err := rw.seg.ReadChecked(rw.src, c.buf[:blocks*slot], b)
 	if err != nil {
 		return err
 	}

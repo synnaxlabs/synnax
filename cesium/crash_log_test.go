@@ -12,11 +12,14 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,7 +36,11 @@ func runLog(
 ) crash.Result {
 	GinkgoHelper()
 	return MustSucceed(crash.Run(ctx, crash.Config{
-		Open:           openCrashEnginePerRecord(ack, checkedReads(profile)...),
+		// The smallest log keeps the scan of the log at each recovery short.
+		Open: openCrashEnginePerRecord(
+			ack,
+			append(checkedReads(profile), cesium.WithLogFileSize(log.MinFileSize))...,
+		),
 		Commits:        8,
 		Stride:         1,
 		Profile:        profile,
@@ -41,7 +48,20 @@ func runLog(
 		Corrupt: func(err error) bool {
 			return errors.Is(err, place.ErrCorrupt)
 		},
+		LossStart: segmentLossStart,
 	}))
+}
+
+// segmentLossStart returns the start of the checked block of a segment file that holds
+// file offset at, since a repair drops a damaged block whole. The crash engines write
+// keys of fixed density only, so each block ends in the fixed trailer. A file of
+// another kind loses only the disk block at at.
+func segmentLossStart(path string, at int64) int64 {
+	if !strings.HasSuffix(path, ".seg") {
+		return at
+	}
+	stride := segment.Config{}.FileOffset(segment.BlockSize)
+	return at / stride * stride
 }
 
 // checkedReads returns the options that check reads when profile corrupts or faults the

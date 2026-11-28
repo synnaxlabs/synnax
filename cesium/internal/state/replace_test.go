@@ -168,9 +168,13 @@ var _ = Describe("Rewrites", func() {
 	})
 
 	Describe("Replace", func() {
-		var s *state.State
+		var (
+			s *state.State
+			a *appended
+		)
 		BeforeEach(func() {
-			s = MustSucceed(state.Open(config(&appended{}), sample()))
+			a = &appended{}
+			s = MustSucceed(state.Open(config(a), sample()))
 			Expect(s.Replay(10, []log.Record{seal, cut})).To(Succeed())
 		})
 		// expectReplaced expects segment 9 in place of segment 3.
@@ -184,8 +188,8 @@ var _ = Describe("Rewrites", func() {
 					pointer(1, 2, 30, 30, 4, 4, 1),
 				},
 			}}))
-			// The Replace of each caller is entry 11.
-			Expect(s.TakeDead()).
+			// The file goes once the log covers the entry of the Replace.
+			Expect(uncounted(a.takeDead(s))).
 				To(Equal([]state.Dead{{Segment: 3, Key: 6, Sequence: 11}}))
 			Expect(candidates(s)).To(BeEmpty())
 		}

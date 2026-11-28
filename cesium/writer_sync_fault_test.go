@@ -11,22 +11,24 @@ package cesium_test
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var errSyncFault = xerrors.New("sync fault")
@@ -40,14 +42,19 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		cancel    context.CancelFunc
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
+		logs      *observer.ObservedLogs
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
+		ins, observed := alamostestutil.ObservedInstrumentation(zapcore.ErrorLevel)
+		logs = observed
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(syncFaultFS{FS: mem, faults: &faults}),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithInstrumentation(ins),
 		))
 		var runCtx context.Context
 		runCtx, cancel = context.WithCancel(context.Background())
@@ -123,25 +130,17 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}
 		return values
 	}
-	running := func() {
-		GinkgoHelper()
-		select {
-		case err := <-ran:
-			Fail("Run ended: " + fmt.Sprint(err))
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
 
 	It("Should keep running after a failed directory sync of a new segment, and sync "+
 		"the directory at the next segment", func(ctx SpecContext) {
 		faults.dirs.Store(true)
 		Expect(write(ctx, 10, 11, 12)).To(MatchError(errSyncFault))
-		running()
+		Consistently(ran).ShouldNot(Receive())
 		faults.dirs.Store(false)
 		before := faults.synced.Load()
 		Expect(write(ctx, 20, 21)).To(Succeed())
 		Expect(faults.synced.Load()).To(BeNumerically(">", before))
-		running()
+		Consistently(ran).ShouldNot(Receive())
 		Expect(stored(ctx)).To(Equal([]int64{20, 21}))
 	})
 
@@ -155,10 +154,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		faults.logSyncs.Store(true)
 		faults.lose.Store(lost)
 		Expect(write(ctx, 20, 21)).To(MatchError(errSyncFault))
-		running()
+		Consistently(ran).ShouldNot(Receive())
 		faults.logSyncs.Store(false)
 		Expect(write(ctx, 30, 31)).To(MatchError(errSyncFault))
-		running()
+		Consistently(ran).ShouldNot(Receive())
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)
 		Expect(stored(ctx)).To(Equal(want))
@@ -176,6 +175,24 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("that the disk lost", true, []int64{10, 11, 12}),
 	)
 
+	It("Should log a failed log sync once, and a full log disk not at all", func(
+		ctx SpecContext,
+	) {
+		const failed = "the log failed a sync"
+		Expect(write(ctx, 10, 11, 12)).To(Succeed())
+		faults.logFull.Store(true)
+		Expect(write(ctx, 20, 21)).To(MatchError(syscall.ENOSPC))
+		faults.logFull.Store(false)
+		Expect(logs.FilterMessageSnippet(failed).Len()).To(BeZero())
+		faults.logSyncs.Store(true)
+		Expect(write(ctx, 30, 31)).To(MatchError(errSyncFault))
+		Expect(write(ctx, 40, 41)).To(MatchError(errSyncFault))
+		Expect(logs.FilterMessageSnippet(failed).Len()).To(Equal(1))
+		faults.logSyncs.Store(false)
+		Expect(shut()).To(MatchError(errSyncFault))
+		open(ctx)
+	})
+
 	DescribeTable("Should fail only the write that a full disk refuses, and write "+
 		"again with no restart once space frees", func(
 		ctx SpecContext,
@@ -184,10 +201,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(write(ctx, 10, 11, 12)).To(Succeed())
 		full.Store(true)
 		Expect(write(ctx, 20, 21)).To(MatchError(syscall.ENOSPC))
-		running()
+		Consistently(ran).ShouldNot(Receive())
 		full.Store(false)
 		Expect(write(ctx, 30, 31)).To(Succeed())
-		running()
+		Consistently(ran).ShouldNot(Receive())
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 30, 31}))
 	},
 		Entry("on a segment", &faults.segmentsFull),

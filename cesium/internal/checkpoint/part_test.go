@@ -304,6 +304,7 @@ var _ = Describe("Part hand-off", func() {
 			Parted: func(
 				generation uint64,
 				parts []checkpoint.Part,
+				_ []string,
 				tags []state.Tag,
 				ranges []state.Range,
 			) {

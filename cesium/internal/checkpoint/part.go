@@ -22,6 +22,9 @@ import (
 // partName returns the file name of the part id.
 func partName(id uint64) string { return fmt.Sprintf("%016x.part", id) }
 
+// Name returns the name of the file of p in the root.
+func (p Part) Name() string { return partName(p.ID) }
+
 // encodePart returns the bytes of the part id that the switch of generation writes in
 // database db, which holds channels, and the record of it that a head holds.
 func encodePart(db, id, generation uint64, channels []*state.Channel) ([]byte, Part) {
