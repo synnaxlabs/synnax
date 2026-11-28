@@ -33,6 +33,23 @@ std::size_t count_files(const std::filesystem::path &dir) {
     return n;
 }
 
+#ifndef _WIN32
+/// @brief calls fn while writes past size bytes of a file fail.
+template<typename F>
+auto with_file_size_limit(const rlim_t size, F fn) {
+    rlimit previous{};
+    getrlimit(RLIMIT_FSIZE, &previous);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit limit = previous;
+    limit.rlim_cur = size;
+    setrlimit(RLIMIT_FSIZE, &limit);
+    auto result = fn();
+    setrlimit(RLIMIT_FSIZE, &previous);
+    std::signal(SIGXFSZ, handler);
+    return result;
+}
+#endif
+
 class StoreTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -146,16 +163,10 @@ TEST_F(StoreTest, CertPermissions) {
 TEST_F(StoreTest, RegenerateKeepsIdentityWhenWriteFails) {
     Store store(StoreConfig{.dir = this->dir});
     const auto id = ASSERT_NIL_P(store.current());
-    rlimit previous{};
-    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &previous), 0);
-    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
-    rlimit limit = previous;
-    limit.rlim_cur = 16;
-    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &limit), 0);
-    auto [_, err] = store.regenerate();
-    setrlimit(RLIMIT_FSIZE, &previous);
-    std::signal(SIGXFSZ, handler);
-    ASSERT_OCCURRED_AS(err, errors::DRIVER_CERTIFICATE_FAILED);
+    ASSERT_OCCURRED_AS_P(
+        with_file_size_limit(16, [&] { return store.regenerate(); }),
+        errors::DRIVER_CERTIFICATE_FAILED
+    );
     ASSERT_EQ(this->cert_count(), 1);
     ASSERT_EQ(this->key_count(), 1);
     Store reopened(StoreConfig{.dir = this->dir});
