@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
@@ -333,6 +334,12 @@ type Transport struct {
 	MQTTBrokerUpdate freighter.UnaryServer[mqttbroker.UpdateRequest, struct{}]
 	MQTTBrokerDelete freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
 
+	// MODBUS SERVER
+	ModbusServerRetrieve freighter.UnaryServer[
+		modbusserver.RetrieveRequest,
+		modbusserver.RetrieveResponse,
+	]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -432,6 +439,7 @@ type Layer struct {
 	Device         *device.Service
 	NIDevice       *nidevice.Service
 	NIChassis      *nichassis.Service
+	ModbusServer   *modbusserver.Service
 	OPCUAServer    *server.Service
 	HTTPServer     *httpserver.Service
 	LabJackDevice  *labjackdevice.Service
@@ -676,6 +684,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.OPCUAServerUpdate,
 		t.OPCUAServerDispatch,
 		t.OPCUAServerDelete,
+
+		// MODBUS SERVER
+		t.ModbusServerRetrieve,
 
 		// HTTP SERVER
 		t.HTTPServerCreate,
@@ -1013,6 +1024,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
 	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
+
+	// MODBUS SERVER
+	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
 
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
@@ -1356,6 +1370,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
 		Server: cfg.Service.HTTP.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.ModbusServer, err = modbusserver.NewService(modbusserver.ServiceConfig{
+		Server: cfg.Service.Modbus.Servers,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err
