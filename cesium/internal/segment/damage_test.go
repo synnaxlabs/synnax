@@ -52,9 +52,7 @@ var _ = Describe("Damage", func() {
 		h := budget.Open(fs, "3.seg")
 		defer func() { Expect(h.Close()).To(Succeed()) }()
 		s := segment.Committed{Config: c, Length: length, TailCRC: crc}
-		from, damaged, err := s.Damage(h)
-		Expect(err).ToNot(HaveOccurred())
-		return from, damaged
+		return MustSucceed2(s.Damage(h))
 	}
 	variable, _ := samples(10, 3*segment.BlockSize, 7, 2*segment.BlockSize+60, 5)
 
@@ -64,8 +62,7 @@ var _ = Describe("Damage", func() {
 		defer func() { Expect(h.Close()).To(Succeed()) }()
 		s := segment.Committed{Config: cfg, Length: length, TailCRC: crc}
 		r := &flipReader{ReaderAt: h, at: 50, left: -1}
-		from, damaged, err := s.Damage(r)
-		Expect(err).ToNot(HaveOccurred())
+		from, damaged := MustSucceed2(s.Damage(r))
 		Expect(damaged).To(BeTrue())
 		Expect(from).To(BeZero())
 		Expect(r.reads).To(Equal(2))
@@ -126,7 +123,7 @@ var _ = Describe("Cut", func() {
 		budget *segment.Budget
 		h      *segment.Handle
 	)
-	stream, starts := samples(10, 5, 300, 7)
+	stream, _ := samples(10, 5, 300, 7)
 	BeforeEach(func() {
 		fs = xfs.NewMem()
 		budget = MustSucceed(segment.NewBudget(4, 4, segment.GoExecutor))
@@ -153,10 +150,17 @@ var _ = Describe("Cut", func() {
 	)
 
 	DescribeTable(
-		"Should stop at the first variable-density sample with a byte at or after the "+
-			"damage, reading no byte from it on",
-		func(k uint32, from int64, wantK uint32) {
-			f := MustSucceed(fs.Open("3.seg", os.O_RDWR))
+		"Should stop at the first variable-density sample with a byte at or after a "+
+			"block edge, reading no byte from it on",
+		func(sizes []int, k, wantK uint32) {
+			stream, starts := samples(sizes...)
+			h := MustSucceed(budget.CreateHeld(fs, "4.seg"))
+			DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
+			w := segment.NewWriter(h, varCfg)
+			Expect(w.Write(stream)).To(Succeed())
+			w.Commit()
+			from := int64(segment.BlockSize)
+			f := MustSucceed(fs.Open("4.seg", os.O_RDWR))
 			garbage := make([]byte, int64(len(stream))-from)
 			for i := range garbage {
 				garbage[i] = 0xFF
@@ -164,14 +168,15 @@ var _ = Describe("Cut", func() {
 			MustSucceed(f.WriteAt(garbage, varCfg.FileOffset(from)))
 			Expect(f.Close()).To(Succeed())
 			s := segment.Committed{Config: varCfg, Length: int64(len(stream))}
-			gotK, off := MustSucceed2(s.Cut(h, 0, 4, k, from))
+			gotK, off := MustSucceed2(s.Cut(h, 0, uint32(len(sizes)), k, from))
 			Expect(gotK).To(Equal(wantK))
 			Expect(off).To(Equal(starts[wantK]))
 		},
-		Entry("inside a sample body", uint32(4), starts[2]+10, uint32(2)),
-		Entry("on a sample start", uint32(4), starts[2], uint32(2)),
-		Entry("inside a sample length", uint32(4), starts[2]+2, uint32(2)),
-		Entry("at the end of a sample", uint32(4), starts[2]-1, uint32(1)),
-		Entry("before sample k", uint32(1), starts[3], uint32(1)),
+		// Each layout puts the block edge where the entry names it.
+		Entry("inside a sample body", []int{10, 65530, 7}, uint32(3), uint32(1)),
+		Entry("on a sample start", []int{10, 65518, 7}, uint32(3), uint32(2)),
+		Entry("inside a sample length", []int{10, 65516, 7}, uint32(3), uint32(2)),
+		Entry("at the end of a sample", []int{10, 65519, 7}, uint32(3), uint32(1)),
+		Entry("before sample k", []int{10, 65530, 7}, uint32(1), uint32(1)),
 	)
 })
