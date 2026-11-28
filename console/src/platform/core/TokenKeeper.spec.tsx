@@ -84,6 +84,36 @@ describe("Core.TokenKeeper", () => {
     await waitFor(() => expect(result.current?.token).toMatch(/^sys_/));
     expect(result.current?.sessionCookie).toBeUndefined();
     expect(result.current?.sessionPersistent).toBe(true);
+    const token = result.current?.token ?? "";
+    const stored = Object.values(sessionStorage).join();
+    expect(stored).not.toContain(token);
+    expect(stored).not.toContain("sys_");
+  });
+
+  it("should forget the tab's token on the dev server once the Core rejects it", async () => {
+    mocks.engine = "web";
+    mocks.coreSelectable = true;
+    onTestFinished(() => {
+      mocks.engine = "tauri";
+      mocks.coreSelectable = undefined;
+      sessionStorage.clear();
+    });
+    const admin = createTestClient();
+    const role = await createEmptyRole(admin);
+    const username = `rejected-${id.create()}`;
+    const { user: u } = await createTestUser(admin, {
+      role: role.key,
+      username,
+      password: "pass",
+    });
+    const core = createCore("Local", { username, password: "pass" });
+    const first = await renderKeeper(core);
+    await waitFor(() => expect(sessionStorage).toHaveLength(1));
+    first.unmount();
+    const sessions = await admin.auth.sessions.retrieve([user.resourceID(u.key)]);
+    await admin.auth.sessions.delete(...sessions.map((s) => s.key));
+    await renderKeeper({ ...core, password: "" });
+    await waitFor(() => expect(sessionStorage).toHaveLength(0));
   });
 
   it("should forget the tab's token on the dev server at log out", async () => {

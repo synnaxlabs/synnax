@@ -26,8 +26,70 @@ const addressOf = ({ host, port, secure, username }: Address): string =>
  */
 export const accountOf = (core: Target): string => `${addressOf(core)}#${core.key}`;
 
-// The dev server has no keychain, so its sessions last as long as the tab.
+// The dev server has no keychain, so its sessions last as long as the tab. The tab
+// keeps each token sealed with a key that scripts cannot export.
 const storageKey = (core: Target): string => `synnax-session-token:${accountOf(core)}`;
+
+const CIPHER = { name: "AES-GCM", length: 256 } as const;
+const IV_LENGTH = 12;
+const KEY_DB = "synnax-session-key";
+const KEY_STORE = "keys";
+const KEY_ID = "token";
+
+// Resolves the stored sealing key, and stores fresh in its place when there is none.
+const storedKey = async (fresh?: CryptoKey): Promise<CryptoKey | undefined> => {
+  const open = indexedDB.open(KEY_DB, 1);
+  open.onupgradeneeded = () => open.result.createObjectStore(KEY_STORE);
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () =>
+      reject(new Error(`failed to open ${KEY_DB}`, { cause: open.error }));
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(KEY_STORE, fresh == null ? "readonly" : "readwrite");
+      const store = tx.objectStore(KEY_STORE);
+      const get = store.get(KEY_ID);
+      get.onsuccess = () => {
+        if (get.result == null && fresh != null) store.put(fresh, KEY_ID);
+      };
+      tx.oncomplete = () => resolve(get.result ?? fresh);
+      tx.onabort = tx.onerror = () =>
+        reject(new Error(`${KEY_DB} transaction failed`, { cause: tx.error }));
+    });
+  } finally {
+    db.close();
+  }
+};
+
+const readTabToken = async (core: Target): Promise<string | undefined> => {
+  const sealed = sessionStorage.getItem(storageKey(core));
+  if (sealed == null) return undefined;
+  const key = await storedKey();
+  if (key == null) throw new Error("the key that sealed the session token is gone");
+  const bytes = Uint8Array.from(atob(sealed), (c) => c.charCodeAt(0));
+  const plain = await crypto.subtle.decrypt(
+    { name: CIPHER.name, iv: bytes.subarray(0, IV_LENGTH) },
+    key,
+    bytes.subarray(IV_LENGTH),
+  );
+  return new TextDecoder().decode(plain);
+};
+
+const writeTabToken = async (core: Target, token: string): Promise<void> => {
+  const fresh = await crypto.subtle.generateKey(CIPHER, false, ["encrypt", "decrypt"]);
+  const key = (await storedKey(fresh)) ?? fresh;
+  const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
+  const sealed = await crypto.subtle.encrypt(
+    { name: CIPHER.name, iv },
+    key,
+    new TextEncoder().encode(token),
+  );
+  const bytes = new Uint8Array(IV_LENGTH + sealed.byteLength);
+  bytes.set(iv);
+  bytes.set(new Uint8Array(sealed), IV_LENGTH);
+  sessionStorage.setItem(storageKey(core), btoa(String.fromCharCode(...bytes)));
+};
 
 /** Reports whether this tab holds a session token for the Core, on the dev server. */
 export const tabHoldsToken = (core: Target): boolean =>
@@ -42,8 +104,7 @@ export const tabHoldsToken = (core: Target): boolean =>
  */
 export const readToken = async (core: Target): Promise<string | undefined> => {
   if (!Session.Runtime.CORE_SELECTABLE) return undefined;
-  if (Session.Runtime.ENGINE !== "tauri")
-    return sessionStorage.getItem(storageKey(core)) ?? undefined;
+  if (Session.Runtime.ENGINE !== "tauri") return await readTabToken(core);
   const token = await invoke<string | null>("keychain_get", {
     account: accountOf(core),
   });
@@ -58,7 +119,7 @@ export const readToken = async (core: Target): Promise<string | undefined> => {
 export const writeToken = async (core: Target, token: string): Promise<void> => {
   if (!Session.Runtime.CORE_SELECTABLE) return;
   if (Session.Runtime.ENGINE !== "tauri") {
-    sessionStorage.setItem(storageKey(core), token);
+    await writeTabToken(core, token);
     return;
   }
   await invoke("keychain_set", { account: accountOf(core), secret: token });
@@ -74,9 +135,8 @@ export const writeToken = async (core: Target, token: string): Promise<void> => 
 export const deleteToken = async (core: Target, expected?: string): Promise<void> => {
   if (!Session.Runtime.CORE_SELECTABLE) return;
   if (Session.Runtime.ENGINE !== "tauri") {
-    const key = storageKey(core);
-    if (expected == null || sessionStorage.getItem(key) === expected)
-      sessionStorage.removeItem(key);
+    if (expected == null || (await readTabToken(core)) === expected)
+      sessionStorage.removeItem(storageKey(core));
     return;
   }
   await invoke("keychain_delete", { account: accountOf(core), expected });
