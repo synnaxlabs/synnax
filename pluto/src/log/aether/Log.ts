@@ -664,17 +664,27 @@ export class Log
   private loadNearEdges(stalled = false): void {
     if (!this.state.visible) return;
     const { wrapped } = this.internal.telem;
-    const { scrolling, search } = this.state;
     const { offset } = this.scrollState;
-    const bottom = scrolling ? offset : this.entries.length;
-    const unfilled =
-      search.filtered &&
-      this.internal.pattern != null &&
-      bottom < this.calcRowCapacity(this.internal.lineHeight);
-    const near = scrolling && !stalled;
-    if (unfilled || (near && offset - this.visibleLineCount <= LOAD_MARGIN))
+    const near = this.state.scrolling && !stalled;
+    if (
+      (this.filtered && this.unfilled()) ||
+      (near && offset - this.visibleLineCount <= LOAD_MARGIN)
+    )
       wrapped.loadOlder?.();
     if (near && this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+  }
+
+  private get filtered(): boolean {
+    return this.state.search.filtered && this.internal.pattern != null;
+  }
+
+  // Returns whether the rows of every entry fit in the view with rows to spare.
+  private unfilled(): boolean {
+    const capacity = this.calcRowCapacity(this.internal.lineHeight);
+    let rows = 0;
+    for (let i = 0; i < this.entries.length && rows < capacity; i++)
+      rows += this.layoutEntry(i).rows + (this.startsDay(i) ? 1 : 0);
+    return rows < capacity;
   }
 
   private syncNewLines(): void {
@@ -687,10 +697,12 @@ export class Log
     if (newLines !== this.state.newLines) this.setState((s) => ({ ...s, newLines }));
   }
 
-  // A loading log is not empty, since its stored entries have not arrived yet.
+  // A loading log is not empty, since its stored entries have not arrived yet. Nor is a
+  // filtered log with older samples left to search.
   private syncStatus(s: status.Status): void {
     const loading = s.variant === "loading";
-    const empty = this.entries.length === 0 && !loading;
+    const searching = this.filtered && this.internal.telem.wrapped.exhausted === false;
+    const empty = this.entries.length === 0 && !loading && !searching;
     const blank = this.entries.length === 0 && loading;
     const searchedTo = this.searchedTo();
     if (
@@ -704,9 +716,8 @@ export class Log
   }
 
   private searchedTo(): string {
-    const { text, mode, filtered } = this.state.search;
     const { reached, exhausted } = this.internal.telem.wrapped;
-    if (!filtered || compile({ text, mode }) == null || exhausted !== false) return "";
+    if (!this.filtered || exhausted !== false) return "";
     return reached?.valueOf().toString() ?? "";
   }
 

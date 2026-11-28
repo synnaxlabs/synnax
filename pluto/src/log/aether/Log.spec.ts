@@ -259,6 +259,15 @@ describe("log/aether/Log", () => {
       expect(leaf.state.empty).toBe(false);
     });
 
+    it("should not be empty while a filter has older samples to search", () => {
+      const { leaf, source, updateState } = setup([]);
+      updateState({ search: { text: "err", filtered: true } });
+      expect(leaf.state.empty).toBe(false);
+      source.exhausted = true;
+      source.notify();
+      expect(leaf.state.empty).toBe(true);
+    });
+
     it("should set empty to true when the source loads no entries", () => {
       const { leaf, source } = setup([]);
       source.status = telem.LOADING_STATUS;
@@ -1742,6 +1751,24 @@ describe("log/aether/Log", () => {
       expect(source.loadOlderCalls).toBeGreaterThan(calls);
     });
 
+    it("should wait for a scroll after a stalled page when matches fill the view", () => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = {
+        region: REGION_500,
+        empty: false,
+        visible: true,
+        search: { text: "1", filtered: true },
+      };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 100_000, scrolling: true });
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBe(calls);
+    });
+
     it("should read newer entries when the paused view nears the newest", () => {
       expect(pause(0).loadNewerCalls).toBeGreaterThan(0);
     });
@@ -1836,15 +1863,15 @@ describe("log/aether/Log", () => {
 
     it("should read back to the first sample when no line matches", async () => {
       const { core, source, leaf } = open((i) => `ok ${i}`);
-      // Every state the log sends while it reads, which must never show it empty.
-      let early = false;
+      // Every state the log sends while it reads must show it loading.
+      let gap = false;
       const setState = leaf.setState.bind(leaf);
       vi.spyOn(leaf, "setState").mockImplementation((next) => {
         setState(next);
-        if (leaf.state.empty && !source.exhausted) early = true;
+        if (!leaf.state.blank && !source.exhausted) gap = true;
       });
       await expect.poll(() => source.exhausted, POLL).toBe(true);
-      expect(early).toBe(false);
+      expect(gap).toBe(false);
       const { reads } = core;
       await sleep.sleep(TimeSpan.milliseconds(50));
       expect(core.reads).toBe(reads);
