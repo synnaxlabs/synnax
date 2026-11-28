@@ -543,29 +543,6 @@ export const useDrop = ({
   return { onDragOver: handleDragOver, onDrop: handleDrop };
 };
 
-/** Props for {@link useDragAndDrop}; `type`/`key` serve as both source and target. */
-export interface UseDragAndDropProps
-  extends
-    Omit<UseDragProps, "source">,
-    Omit<UseDropProps, "target">,
-    optional.Optional<Item, "key"> {}
-
-/** Return value of {@link useDragAndDrop}. */
-export interface UseDragAndDropReturn extends UseDragReturn, UseDropReturn {}
-
-/** Wires an element up as both a drag source and a drop target of `type`. */
-export const useDragAndDrop = ({
-  type,
-  key,
-  ...rest
-}: UseDragAndDropProps): UseDragAndDropReturn => {
-  const generatedKey = useId();
-  const sourceAndTarget: Item = { key: key ?? generatedKey, type };
-  const dragProps = useDrag(sourceAndTarget);
-  const dropProps = useDrop({ ...rest, ...sourceAndTarget });
-  return { ...dragProps, ...dropProps };
-};
-
 /** Return value of {@link useDragOver}. */
 export interface UseDragOverReturn {
   /** Whether a drag is over the element or one of its children. */
@@ -631,6 +608,32 @@ export const useDropTarget = (props: UseDropProps): UseDropTargetReturn => {
     "data-droppable": droppable ? true : undefined,
     "data-drag-over": droppable && over ? true : undefined,
   };
+};
+
+/** Props for {@link useDragAndDrop}; `type`/`key` serve as both source and target. */
+export interface UseDragAndDropProps
+  extends
+    Omit<UseDragProps, "source">,
+    Omit<UseDropProps, "target">,
+    optional.Optional<Item, "key"> {}
+
+/** Return value of {@link useDragAndDrop}. */
+export interface UseDragAndDropReturn extends UseDragReturn, UseDropTargetReturn {}
+
+/**
+ * Wires an element up as both a drag source and a drop target of `type`, highlighted as
+ * {@link useDropTarget} highlights it.
+ */
+export const useDragAndDrop = ({
+  type,
+  key,
+  ...rest
+}: UseDragAndDropProps): UseDragAndDropReturn => {
+  const generatedKey = useId();
+  const sourceAndTarget: Item = { key: key ?? generatedKey, type };
+  const dragProps = useDrag(sourceAndTarget);
+  const dropProps = useDropTarget({ ...rest, ...sourceAndTarget });
+  return { ...dragProps, ...dropProps };
 };
 
 /** {@link CanDrop} matching any drag containing at least one item of `type`. */

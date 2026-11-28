@@ -11,7 +11,6 @@ import "@/feature/lineplot/RangeSelect.css";
 
 import { lineplot, NotFoundError, type ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -377,8 +376,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const span = rolling == null ? undefined : new TimeSpan(rolling.window.timeSpan);
   const setRanges = (ranges: ranger.Ref[]) =>
     dispatch(lineplot.setRanges({ ranges: dedupe(ranges) }));
-  const dragging = Haul.useDraggingState();
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "line_plot_range_select",
     canDrop: Ranger.canDropHaulItem,
     onDrop: ({ items }) => {
@@ -460,7 +458,6 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
             icon={<Icon.Range />}
             placeholder="Select ranges"
             aria-label="Ranges"
-            className={PCSS.cls(PCSS.dropRegion(Ranger.canDropHaulItem(dragging)))}
           >
             {renderTag}
           </Select.MultipleTrigger>

@@ -208,7 +208,6 @@ export const MultipleTrigger = <
       onSuccessfulDrop: handleSuccessfulDrop,
     });
   };
-  const dragging = Haul.useDraggingState();
   const showAddButton = variant === "text" && value.length !== 0 && preview !== true;
   const itemStatus = Input.useItemStatus({});
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void =>
@@ -257,7 +256,6 @@ export const MultipleTrigger = <
       onKeyDown={handleKeyDown}
       {...dropProps}
       className={CSS.cls(
-        CSS.dropRegion(canDrop(dragging)),
         CSS.BE("dialog", "trigger"),
         CSS.BM("variant", variant),
         className,

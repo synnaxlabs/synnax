@@ -49,16 +49,6 @@
             2
     );
 
-    &.lyra-haul-drop-region {
-        background: var(--haul-background);
-        border-color: var(--haul-border-color);
-        border-radius: var(--pluto-border-radius);
-    }
-
-    &.pluto-dragging-over {
-        border-color: var(--pluto-primary-z);
-    }
-
     &.lyra--direction-y {
         min-width: 100%;
         min-height: 3rem;

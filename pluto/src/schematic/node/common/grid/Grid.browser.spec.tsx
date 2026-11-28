@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { dropHighlight, renderThemed } from "@synnaxlabs/lyra/styletest";
 import type { location } from "@synnaxlabs/x";
 import { fireEvent, render, renderHook } from "@testing-library/react";
 import { type Node, ReactFlowProvider, ResizeControlVariant } from "@xyflow/react";
@@ -518,8 +519,8 @@ describe("Grid drag-and-drop", () => {
     expect(onMoveX).not.toHaveBeenCalled();
   });
 
-  it("should expose dragging visuals while a drag is in progress", () => {
-    const { container } = render(
+  it("should highlight each slot during a drag and strongly the one under it", async () => {
+    await renderThemed(
       <GridHost editable nodeKey={NODE_KEY}>
         <Grid.Item itemKey="x" location="top">
           <div data-testid="x">X</div>
@@ -529,33 +530,40 @@ describe("Grid drag-and-drop", () => {
         </Grid.Item>
       </GridHost>,
     );
-    const top = slot(container, "top") as HTMLElement;
-    const right = slot(container, "right") as HTMLElement;
-    expect(top.className).not.toContain("pluto-dragging");
-    expect(right.className).not.toContain("pluto-dragging");
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    expect(top.className).toContain("pluto-dragging");
-    expect(right.className).toContain("pluto-dragging");
-    expect(top.className).toContain("lyra-haul-drop-region");
+    const top = slot(document.body, "top") as HTMLElement;
+    const right = slot(document.body, "right") as HTMLElement;
+    expect(dropHighlight(right)).toBe("none");
+    fireEvent.dragStart(draggable(document.body, "x"), DRAG);
+    expect(dropHighlight(top)).toBe("light");
+    expect(getComputedStyle(top).position).toBe("absolute");
+    fireEvent.dragEnter(right, DRAG);
+    expect(dropHighlight(right)).toBe("strong");
+    expect(dropHighlight(top)).toBe("light");
+    fireEvent.dragLeave(right, DRAG);
+    expect(dropHighlight(right)).toBe("light");
   });
 
-  it("should mark the hovered slot with the dragging-over class and clear it on dragLeave", () => {
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top">
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
+  it("should not highlight a slot for a drag from another node's grid", async () => {
+    await renderThemed(
+      <>
+        <GridHost editable nodeKey={NODE_KEY}>
+          <Grid.Item itemKey="x" location="top">
+            <div data-testid="x">X</div>
+          </Grid.Item>
+        </GridHost>
+        <GridHost editable nodeKey="node-2">
+          <Grid.Item itemKey="y" location="top">
+            <div data-testid="y">Y</div>
+          </Grid.Item>
+        </GridHost>
+      </>,
     );
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    const right = slot(container, "right") as HTMLElement;
-    fireEvent.dragOver(right, { screenX: 1, screenY: 1 });
-    expect(right.className).toContain("pluto-dragging-over");
-    fireEvent.dragLeave(right);
-    expect(right.className).not.toContain("pluto-dragging-over");
+    fireEvent.dragStart(draggable(document.body, "x"), DRAG);
+    const other = document.querySelector<HTMLElement>(
+      '[data-id="node-2"] .pluto-grid__item.lyra--location-top',
+    );
+    expect(other).not.toBeNull();
+    expect(dropHighlight(other as HTMLElement)).toBe("none");
   });
 
   it("should not register dragstart handlers on items in static (non-editable) mode", () => {

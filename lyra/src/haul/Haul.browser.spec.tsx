@@ -15,7 +15,7 @@ import { page } from "vitest/browser";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
-import { renderThemed, resolve, treatment } from "@/styletest";
+import { dropHighlight, renderThemed, treatment } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 
 const ITEMS: Haul.Item[] = [{ type: "cat", key: "whiskers" }];
@@ -261,9 +261,6 @@ describe("Haul.useDropTarget", () => {
     return <div data-testid="target" style={{ width: 100, height: 100 }} {...props} />;
   };
 
-  const background = (el: Element): string =>
-    getComputedStyle(el, "::before").getPropertyValue("background-color");
-
   it("should highlight a target lightly during a drag and strongly under it", async () => {
     await renderThemed(
       <Haul.Provider>
@@ -272,16 +269,13 @@ describe("Haul.useDropTarget", () => {
       </Haul.Provider>,
     );
     const target = screen.getByTestId("target");
-    const light = resolve("var(--haul-background)", "background-color");
-    const strong = resolve("var(--pluto-gray-l8-40)", "background-color");
-    expect(light).not.toBe(strong);
-    expect(background(target)).toBe(resolve("transparent", "background-color"));
+    expect(dropHighlight(target)).toBe("none");
     fireEvent.dragStart(screen.getByTestId("source"), DRAG);
-    expect(background(target)).toBe(light);
+    expect(dropHighlight(target)).toBe("light");
     fireEvent.dragEnter(target, DRAG);
-    expect(background(target)).toBe(strong);
+    expect(dropHighlight(target)).toBe("strong");
     fireEvent.dragLeave(target, DRAG);
-    expect(background(target)).toBe(light);
+    expect(dropHighlight(target)).toBe("light");
   });
 });
 
