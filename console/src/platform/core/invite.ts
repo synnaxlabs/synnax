@@ -27,6 +27,17 @@ const fragment = (code: string): string =>
 const urlHost = (host: string): string =>
   host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
 
+/** Reports whether host is a loopback address, which reaches no other computer. */
+export const isLoopback = (host: string): boolean => {
+  const bare = host.replace(/^\[|\]$/g, "").toLowerCase();
+  return (
+    bare === "localhost" ||
+    bare.endsWith(".localhost") ||
+    bare === "::1" ||
+    /^127(\.\d{1,3}){3}$/.test(bare)
+  );
+};
+
 /** Links that open a Console on the Core with an invite code filled in. */
 export interface InviteLinks {
   /** Opens the web Console that the Core serves. */
