@@ -10,13 +10,14 @@
 import { DataType, log } from "@synnaxlabs/client";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { Log } from "@/feature/log";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";
 import { Vis } from "@/platform/vis";
+import { Session } from "@/session";
 import { installMissingGPU } from "@/testutil";
 
 const stateZ = z.looseObject({});
@@ -28,6 +29,17 @@ class WorkerStub extends aether.Leaf<typeof stateZ> {
 }
 
 const REGISTRY = { [WorkerStub.TYPE]: WorkerStub };
+
+// Reports lines that streamed in while the log is paused.
+class StreamedWorker extends aether.Leaf<typeof stateZ> {
+  static readonly TYPE = "log";
+  override schema = stateZ;
+
+  override afterUpdate(): void {
+    if (this.state.empty === false) return;
+    this.setState((s) => ({ ...s, empty: false, newLines: 3 }));
+  }
+}
 
 const { Content } = Log.TABS[log.TYPE_RESOURCE_ID.type];
 
@@ -54,6 +66,24 @@ describe("Log tab content", () => {
     });
     expect(await screen.findByText("No data received yet")).toBeDefined();
     expect(screen.queryByText("Configure channels")).toBeNull();
+  });
+
+  it("shows no count of new lines while paused", async () => {
+    const ch = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.STRING,
+      virtual: true,
+    });
+    const { key, store } = await renderLog(Content, {
+      additionalRegistry: { [StreamedWorker.TYPE]: StreamedWorker },
+      log: { channels: [log.channelEntryZ.parse({ channel: ch.key })] },
+    });
+    act(() => {
+      store.dispatch(Session.Log.setHold({ key, hold: true }));
+    });
+    expect(await screen.findByLabelText("Pause scrolling")).toBeDefined();
+    await act(async () => {});
+    expect(screen.queryByText(/new lines?$/)).toBeNull();
   });
 
   describe("when the canvas has no GPU", () => {
