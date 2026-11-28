@@ -442,8 +442,7 @@ var _ = Describe("OIDC invites", func() {
 				Error().
 				To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx)).To(HaveLen(1))
-			Expect(authSvc.Login(ctx, passwordProof(carol.Name, "p"))).Error().
-				ToNot(HaveOccurred())
+			login(ctx, passwordProof(carol.Name, "p"))
 		})
 		It("Should refuse an empty password", func(
 			ctx SpecContext,
