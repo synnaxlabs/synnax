@@ -116,6 +116,14 @@ if [ "$reached" -ne 1 ]; then
     fail "the Driver never reached the Core"
 fi
 
+echo "Checking that root owns the service binary..."
+for path in /var/lib/synnax-driver/bin /var/lib/synnax-driver/bin/synnax-driver; do
+    owner=$(stat -c '%U:%G %a' "$path")
+    if [ "$owner" != "root:root 755" ]; then
+        fail "$path is $owner, not root:root 755"
+    fi
+done
+
 restarts=$(systemctl show -p NRestarts --value synnax-driver)
 if [ "$restarts" != "0" ]; then
     fail "the unit restarted $restarts times"
