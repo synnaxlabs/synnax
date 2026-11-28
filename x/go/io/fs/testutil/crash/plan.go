@@ -30,18 +30,25 @@ type plan struct {
 	// survival sets what a crash keeps of the state that is not durable.
 	survival fault.CrashConfig
 	// fills is true when the disk of the workload fills after commit fillAfter, zero
-	// for the open, with room bytes left.
-	fills     bool
-	fillAfter int
-	room      int64
-	runKey    uint64
-	profile   Profile
+	// for the open, with room bytes left. frees is true when it frees again after
+	// commit freeAfter.
+	fills, frees         bool
+	fillAfter, freeAfter int
+	room                 int64
+	// later holds the sync faults that Run arms after commit laterAfter, when armsLater
+	// is true, in place of at the open.
+	later      fault.Config
+	armsLater  bool
+	laterAfter int
+	runKey     uint64
+	profile    Profile
+	lossStart  func(path string, at int64) int64
 }
 
 func newPlan(cfg Config) plan {
 	rng := rand.New(rand.NewPCG(cfg.RunKey, uint64(cfg.Profile)))
 	rate := func(rates ...float64) float64 { return rates[rng.IntN(len(rates))] }
-	p := plan{runKey: cfg.RunKey, profile: cfg.Profile}
+	p := plan{runKey: cfg.RunKey, profile: cfg.Profile, lossStart: cfg.LossStart}
 	mixed := cfg.Profile == Mixed
 	if cfg.Profile == Partial || mixed {
 		p.survival = fault.CrashConfig{
@@ -52,22 +59,35 @@ func newPlan(cfg Config) plan {
 		}
 	}
 	// Run arms the faults of the workload once the engine opens. One sync from then
-	// fails for sure, and the disk fills after a commit of the second half, with less
-	// room than the payload of the next commit, so each fault fires on any engine.
-	if cfg.Profile == SyncErrors || mixed {
-		p.workload.SyncErrorRate = rate(0.02, 0.1, 0.3)
-		p.workload.EvictionRate = rate(0, 0.5, 1)
-		durable := 0
-		for _, ack := range wants(cfg.RunKey, cfg.Commits) {
-			durable += btoi(ack == Durable)
-		}
-		p.workload.SyncErrorAt = 1 + uint64(rng.IntN(max(durable/2, 1)))
-	}
+	// fails for sure, and the disk fills with less room than the payload of the next
+	// commit, so each fault fires on any engine. Under SyncErrors and FullDisk the disk
+	// fills after a commit of the second half. A fault such as a failed sync of a log
+	// can fail every later write, so under Mixed the disk fills after a commit of the
+	// first half and frees after the next commit, and the sync faults arm only then.
+	acks := wants(cfg.RunKey, cfg.Commits)
 	if cfg.Profile == FullDisk || mixed {
 		p.fillAfter = cfg.Commits/2 + rng.IntN(max((cfg.Commits+1)/2, 1))
+		if mixed {
+			p.fillAfter = 1 + rng.IntN(max(cfg.Commits/2, 1))
+			p.frees, p.freeAfter = true, p.fillAfter+1
+		}
 		next := payloadSize(cfg.RunKey, uint64(p.fillAfter+1))
 		p.room = rng.Int64N(int64(next))
 		p.fills = true
+	}
+	if cfg.Profile == SyncErrors || mixed {
+		syncs := &p.workload
+		if mixed {
+			syncs, p.armsLater, p.laterAfter = &p.later, true, p.freeAfter
+			acks = acks[p.freeAfter:]
+		}
+		syncs.SyncErrorRate = rate(0.02, 0.1, 0.3)
+		syncs.EvictionRate = rate(0, 0.5, 1)
+		durable := 0
+		for _, ack := range acks {
+			durable += btoi(ack == Durable)
+		}
+		syncs.SyncErrorAt = 1 + uint64(rng.IntN(max(durable/2, 1)))
 	}
 	if cfg.Profile == OneTimeReadFaults || cfg.Profile == RepeatedReadFaults || mixed {
 		p.image.ReadCorruptionRate = rate(0.05, 0.2, 0.5)
@@ -113,22 +133,7 @@ func (p plan) spoil(image *fault.FS, c *counter, event int) (rules, error) {
 		spans []span
 	)
 	if p.profile == NewCorruption {
-		// One block of the unit is zeros, as a block that the disk never wrote is. The
-		// engine can lose each commit from the first Sync that changed the first block
-		// of the range that holds it.
-		i := rng.IntN(len(c.unit))
-		s := c.unit[i]
-		block := s.From/blockSize + rng.Int64N((s.To-1)/blockSize-s.From/blockSize+1)
-		stale := span{
-			path: last.path,
-			from: block * blockSize,
-			to:   min((block+1)*blockSize, last.to),
-		}
-		if stale.to <= stale.from {
-			return strictRules, nil
-		}
-		r.exemptFrom = c.lossFrom[i]
-		return r, change(image, stale, func(b []byte) { clear(b) })
+		return p.zeroBlock(image, c, last, rng, r)
 	}
 	for _, file := range slices.Sorted(maps.Keys(held)) {
 		s := held[file]
@@ -150,6 +155,38 @@ func (p plan) spoil(image *fault.FS, c *counter, event int) (rules, error) {
 		r = strictRules
 	}
 	return r, err
+}
+
+// zeroBlock makes one block of the unit in image zeros, as a block that the disk never
+// wrote is, and returns r with the commits that the engine can lose: each one from the
+// first Sync that changed the first block of the range that holds it, or of the block
+// at Config.LossStart.
+func (p plan) zeroBlock(
+	image *fault.FS,
+	c *counter,
+	last span,
+	rng *rand.Rand,
+	r rules,
+) (rules, error) {
+	i := rng.IntN(len(c.unit))
+	s := c.unit[i]
+	block := s.From/blockSize + rng.Int64N((s.To-1)/blockSize-s.From/blockSize+1)
+	stale := span{
+		path: last.path,
+		from: block * blockSize,
+		to:   min((block+1)*blockSize, last.to),
+	}
+	if stale.to <= stale.from {
+		return strictRules, nil
+	}
+	r.exemptFrom = c.lossFrom[i]
+	if p.lossStart != nil {
+		block = p.lossStart(last.path, stale.from) / blockSize
+		if first, ok := c.files[c.last].first[block]; ok {
+			r.exemptFrom = min(r.exemptFrom, first)
+		}
+	}
+	return r, change(image, stale, func(b []byte) { clear(b) })
 }
 
 // files puts each file under dir in image into held, by the ID of the file: its path

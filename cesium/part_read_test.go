@@ -367,8 +367,8 @@ var _ = Describe("Reads through parts", func() {
 		Expect(read()).To(Equal(want))
 	})
 
-	It("Should read a part that two switches leave out while a load that pins it "+
-		"reads it", func(ctx SpecContext) {
+	It("Should keep a part that two switches leave out for a read that loaded before "+
+		"them, and remove it once that read ends", func(ctx SpecContext) {
 		gate := &gateFS{FS: xfs.NewMem()}
 		db := partedDB(ctx, gate)
 		stop := StartRun(db.Run)
@@ -410,19 +410,63 @@ var _ = Describe("Reads through parts", func() {
 		Expect(gate.Exists(part)).To(BeTrue())
 		close(gate.release)
 		Expect(<-sought).To(BeTrue())
-		samples := 0
-		for iter.Next(cesium.AutoSpan) {
-			for _, s := range iter.Value().Get(idx).Series {
-				samples += int(s.Len())
-			}
-		}
-		Expect(iter.Error()).ToNot(HaveOccurred())
-		Expect(samples).To(Equal(30))
+		// A read that loads after the switches does not use the part.
+		later := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{idx},
+		}))
+		Expect(later.SeekFirst()).To(BeTrue())
+		Expect(samplesOf(iter, idx)).To(Equal(30))
 		Expect(iter.Close()).To(Succeed())
-		// With the pin gone, the next switch removes the part.
-		Expect(switchLog(db, gate, 6)).To(Succeed())
-		waitHead(gate, 6)
 		Eventually(func() (bool, error) { return gate.Exists(part) }).Should(BeFalse())
+		Expect(samplesOf(later, idx)).To(Equal(30))
+		Expect(later.Close()).To(Succeed())
+	})
+
+	It("Should keep the parts of a key that a Drop froze in a read, across the "+
+		"switches that leave them out", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		db := partedDB(ctx, fs)
+		stop := StartRun(db.Run)
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key:      idx,
+				Name:     "time",
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: data, Name: "data", Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		writeParted(ctx, db, fs, idx, data, 2, 15)
+		part := partFile(fs)
+		stop()
+		Expect(db.Close()).To(Succeed())
+
+		db = partedDB(ctx, fs)
+		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(StartRun(db.Run))
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: keys,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
+		// The seek after the Drop freezes data, so the read keeps its files.
+		Expect(iter.SeekFirst()).To(BeTrue())
+		for generation := uint64(4); generation <= 5; generation++ {
+			Expect(switchLog(db, fs, generation)).To(Succeed())
+			waitHead(fs, generation)
+		}
+		// The seek after the switches moves the clock past them, so only the hold of
+		// the frozen key keeps the part.
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(fs.Exists(part)).To(BeTrue())
+		Expect(samplesOf(iter, data)).To(Equal(30))
+		Expect(iter.Close()).To(Succeed())
+		Eventually(func() (bool, error) { return fs.Exists(part) }).Should(BeFalse())
 	})
 })
 
@@ -690,3 +734,23 @@ var _ = Describe("Claims over parts", func() {
 		))
 	})
 })
+
+// samplesOf reads iter to its end, and returns the samples of key that it read.
+func samplesOf(
+	iter interface {
+		Next(span telem.TimeSpan) bool
+		Value() cesium.Frame
+		Error() error
+	},
+	key cesium.ChannelKey,
+) int {
+	GinkgoHelper()
+	n := 0
+	for iter.Next(cesium.AutoSpan) {
+		for _, s := range iter.Value().Get(key).Series {
+			n += int(s.Len())
+		}
+	}
+	Expect(iter.Error()).ToNot(HaveOccurred())
+	return n
+}

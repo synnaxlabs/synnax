@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -51,7 +52,7 @@ func (db *DB) dropLog(ctx context.Context, keys []ChannelKey) error {
 	}
 	// The Drop of each key checks the part records that name it as their clock.
 	for _, k := range dropped {
-		if _, err = db.engine.withPreloads(
+		if _, err := db.engine.withPreloads(
 			nil,
 			[]ChannelKey{k},
 			telem.TimeStampMin,
@@ -70,16 +71,17 @@ func (db *DB) dropLog(ctx context.Context, keys []ChannelKey) error {
 	if err != nil {
 		return err
 	}
+	// Once Settle returns, the state has pushed the Deads of the Drop into cover.
+	err = db.engine.state.Settle()
 	for _, k := range dropped {
 		delete(db.mu.channels, k)
 		delete(db.mu.hiddenChannels, k)
 	}
-	if err = db.engine.waitCovered(ctx, sequence); err != nil {
-		return err
+	if waitErr := db.engine.waitCovered(ctx, sequence); waitErr != nil {
+		return errors.Join(err, waitErr)
 	}
-	err = db.engine.reap()
 	for _, k := range dropped {
-		err = errors.Join(err, db.removeLogDir(k))
+		err = errors.Join(err, db.removeLogDir(ctx, k))
 	}
 	return err
 }
@@ -89,42 +91,42 @@ func (db *DB) dropLog(ctx context.Context, keys []ChannelKey) error {
 // caller holds db.mu.
 func (db *DB) dropOrder(keys []ChannelKey) ([]ChannelKey, error) {
 	dropping := set.New(keys...)
-	snapshot, err := db.engine.state.Snapshot()
-	if err != nil {
-		return nil, err
-	}
 	var dropped, clocks []ChannelKey
 	for _, k := range keys {
 		ch, live := db.mu.channels[k]
 		if !live {
 			ch, live = db.mu.hiddenChannels[k]
 		}
-		stored := db.engine.state.Channel(k)
-		if !live && stored == nil {
+		if !live && db.engine.state.Channel(k) == nil {
 			continue
 		}
-		own, err := db.engine.preload(k, telem.TimeStampMin, telem.TimeStampMax, true)
+		timed, err := db.engine.state.Timed(k)
 		if err != nil {
 			return nil, err
 		}
-		if !ch.IsIndex && !timesItself(stored, own.Segments, k) {
+		if !ch.IsIndex && !timed.Contains(k) {
 			dropped = append(dropped, k)
 			continue
 		}
-		if !db.indexUsedOutside(k, dropping) &&
-			!clockStoredOutside(snapshot, own.Users, k, dropping) {
+		timed.Remove(k)
+		if !db.indexUsedOutside(k, dropping) && timed.IsSubsetOf(dropping) {
 			clocks = append(clocks, k)
 		}
 	}
 	return append(dropped, clocks...), nil
 }
 
-// removeLogDir closes the read handles of the files in the directory of a dropped key
-// that no reader pins, then removes those files, and the directory once it is empty.
-// The Drop gave the segments of the key to the engine, which unlinks each pinned file
-// once the log covers the Drop and no reader pins it. A directory that a reader keeps
-// goes at a later Sweep, as the directory of a torn key.
-func (db *DB) removeLogDir(key ChannelKey) error {
+// removeLogDir removes the files of a dropped key but its segment files, which the
+// engine unlinks, and then the directory once no segment file is left in it. It waits
+// for the unlinks of the key in flight, or returns the error of ctx. A segment that a
+// read may still use keeps its file, and a later Sweep removes the directory that it or
+// ctx leaves.
+func (db *DB) removeLogDir(ctx context.Context, key ChannelKey) error {
+	if err := db.engine.waitUnlinks(ctx, func() bool {
+		return db.engine.cover.unlinking[key] > 0
+	}); err != nil {
+		return err
+	}
 	dir := keyToDirName(key)
 	infos, err := db.fs.List(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -133,18 +135,13 @@ func (db *DB) removeLogDir(key ChannelKey) error {
 	if err != nil {
 		return err
 	}
-	pinned := db.engine.pinnedFiles(key)
-	if err = db.engine.closeHandles(key, pinned); err != nil {
-		return err
-	}
 	kept := false
 	for _, info := range infos {
-		name := path.Join(dir, info.Name())
-		if pinned(name) {
+		if strings.HasSuffix(info.Name(), ".seg") {
 			kept = true
 			continue
 		}
-		if err = db.fs.Remove(name); err != nil {
+		if err = db.fs.Remove(path.Join(dir, info.Name())); err != nil {
 			return err
 		}
 	}
@@ -155,41 +152,6 @@ func (db *DB) removeLogDir(key ChannelKey) error {
 		return err
 	}
 	return db.fs.SyncDir("")
-}
-
-// timesItself reports whether a stored segment of key has key as its clock: a segment
-// of ch, the stored channel of key, that no part holds, or a part record of parted.
-func timesItself(ch *state.Channel, parted []state.Segment, key ChannelKey) bool {
-	clocked := func(seg state.Segment) bool { return seg.Clock == key }
-	if ch != nil && slices.ContainsFunc(ch.Segments, func(seg state.Segment) bool {
-		return seg.Part == 0 && clocked(seg)
-	}) {
-		return true
-	}
-	return slices.ContainsFunc(parted, clocked)
-}
-
-// clockStoredOutside reports whether a stored segment of a key outside dropping has
-// clock as its clock: a segment of s that no part holds, or a part record of users.
-func clockStoredOutside(
-	s *state.Snapshot,
-	users []state.User,
-	clock ChannelKey,
-	dropping set.Set[ChannelKey],
-) bool {
-	for _, ch := range s.Channels {
-		if ch.Key == clock || dropping.Contains(ch.Key) {
-			continue
-		}
-		for _, seg := range ch.Segments {
-			if seg.Part == 0 && seg.Clock == clock {
-				return true
-			}
-		}
-	}
-	return slices.ContainsFunc(users, func(u state.User) bool {
-		return !dropping.Contains(u.Key)
-	})
 }
 
 // indexUsedOutside reports whether a channel outside dropping, open or kept, uses
@@ -212,7 +174,7 @@ func (db *DB) decideLog(
 	ctx context.Context,
 	records set.Set[ChannelKey],
 ) (set.Set[ChannelKey], error) {
-	if err := db.removeTorn(records); err != nil {
+	if err := db.removeTorn(ctx, records); err != nil {
 		return nil, err
 	}
 	snapshot, err := db.engine.state.Snapshot()
@@ -278,14 +240,14 @@ func (db *DB) clearIntents(intents, records set.Set[ChannelKey]) error {
 	return db.engine.intend(cleared, true)
 }
 
-// removeTorn removes the directory of each torn key outside records. The caller holds
-// db.mu.
-func (db *DB) removeTorn(records set.Set[ChannelKey]) error {
+// removeTorn removes the directory of each torn key outside records, or returns the
+// error of ctx. The caller holds db.mu.
+func (db *DB) removeTorn(ctx context.Context, records set.Set[ChannelKey]) error {
 	for k := range db.mu.torn {
 		if records.Contains(k) {
 			continue
 		}
-		if err := db.removeLogDir(k); err != nil {
+		if err := db.removeLogDir(ctx, k); err != nil {
 			return err
 		}
 		db.mu.torn.Remove(k)
