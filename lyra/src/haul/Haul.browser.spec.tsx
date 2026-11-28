@@ -15,7 +15,7 @@ import { page } from "vitest/browser";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
-import { renderThemed, treatment } from "@/styletest";
+import { renderThemed, resolve, treatment } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 
 const ITEMS: Haul.Item[] = [{ type: "cat", key: "whiskers" }];
@@ -238,6 +238,50 @@ describe("Haul", () => {
       fireEvent.dragStart(screen.getByRole("treeitem", { name: "c" }), DRAG);
       expect(dimmed()).toEqual(["c"]);
     });
+  });
+});
+
+describe("Haul.useDropTarget", () => {
+  const CatSource = (): ReactElement => {
+    const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+    return (
+      <button
+        data-testid="source"
+        onDragStart={(event) => startDrag({ event, items: ITEMS, preview: null })}
+      />
+    );
+  };
+
+  const Target = (): ReactElement => {
+    const props = Haul.useDropTarget({
+      type: "test-target",
+      canDrop: Haul.canDropOfType("cat"),
+      onDrop: ({ items }) => items,
+    });
+    return <div data-testid="target" style={{ width: 100, height: 100 }} {...props} />;
+  };
+
+  const background = (el: Element): string =>
+    getComputedStyle(el, "::before").getPropertyValue("background-color");
+
+  it("should highlight a target lightly during a drag and strongly under it", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <CatSource />
+        <Target />
+      </Haul.Provider>,
+    );
+    const target = screen.getByTestId("target");
+    const light = resolve("var(--haul-background)", "background-color");
+    const strong = resolve("var(--pluto-gray-l8-40)", "background-color");
+    expect(light).not.toBe(strong);
+    expect(background(target)).toBe(resolve("transparent", "background-color"));
+    fireEvent.dragStart(screen.getByTestId("source"), DRAG);
+    expect(background(target)).toBe(light);
+    fireEvent.dragEnter(target, DRAG);
+    expect(background(target)).toBe(strong);
+    fireEvent.dragLeave(target, DRAG);
+    expect(background(target)).toBe(light);
   });
 });
 
