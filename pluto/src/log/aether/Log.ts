@@ -912,7 +912,11 @@ export class Log
       : 0;
     this.scrollState.offset = Math.max(this.calcMinOffset(lineHeight), lo);
     this.scrollState.tail = 0;
-    if (!reached && telem.wrapped.exhausted === false) return;
+    // Reads that reached the time hold every line after it, so the oldest line the
+    // filter kept is the place to stop.
+    const readTo = telem.wrapped.reached?.valueOf();
+    const readPast = readTo != null && readTo <= time;
+    if (!reached && !readPast && telem.wrapped.exhausted === false) return;
     this.seeking = null;
     // A view that lands on the newest entry starts there, as a pause does.
     Object.assign(this.scrollState, {

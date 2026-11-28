@@ -1348,6 +1348,18 @@ describe("log/aether/Log", () => {
       expect(leaf.state.position).toBe(positionOf(entries[150 + bottom]));
     });
 
+    it("should stop at the oldest entry once the reads pass the position", () => {
+      const { leaf, source } = setup(entries.slice(150), REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      source.reached = entries[90].timestamp;
+      source.notify();
+      leaf.render();
+      const bottom = leaf.state.rowEntries.at(-1) ?? -1;
+      expect(leaf.state.position).toBe(positionOf(entries[150 + bottom]));
+    });
+
     it("should leave the view to a wheel that moves while the log waits", () => {
       const { h, leaf, source } = setup(entries.slice(150), REGION_500, {
         scrolling: true,
