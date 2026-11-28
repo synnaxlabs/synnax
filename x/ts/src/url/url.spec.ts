@@ -44,6 +44,21 @@ describe("URL", () => {
       "https://localhost:8080/api/test",
     );
   });
+
+  test("URL - bracket an IPv6 host", () => {
+    const endpoint = new url.URL({ host: "::1", port: 9090, protocol: "http" });
+    expect(endpoint.toString()).toEqual("http://[::1]:9090");
+  });
+
+  test("URL - keep an already bracketed IPv6 host", () => {
+    const endpoint = new url.URL({ host: "[fe80::1]", port: 9090, protocol: "http" });
+    expect(endpoint.child("api").toString()).toEqual("http://[fe80::1]:9090/api");
+  });
+
+  test("URL - keep an IPv4 host unbracketed", () => {
+    const endpoint = new url.URL({ host: "127.0.0.1", port: 9090, protocol: "http" });
+    expect(endpoint.toString()).toEqual("http://127.0.0.1:9090");
+  });
 });
 
 describe("buildQueryString", () => {
