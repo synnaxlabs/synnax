@@ -34,7 +34,12 @@ export const credentialsZ = z.object({
   /** username is the user name to authenticate with. */
   username: z.string().min(1, "Username is required"),
   /** password is the secret that holds the password. */
-  password: secret.keyZ.min(1, "Password is required"),
+  password: secret.keyZ
+    .min(1, "Password is required")
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Password is required",
+    ),
 });
 export interface Credentials extends z.infer<typeof credentialsZ> {}
 
@@ -48,7 +53,9 @@ export const readZ = z.object({
    */
   recordKey: z.string().min(1).optional(),
   /** message is the ICD message that the values of the records hold. */
-  message: icd.messageKeyZ.min(1, "Message is required"),
+  message: icd.messageKeyZ
+    .min(1, "Message is required")
+    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Message is required"),
   /** pointer is the JSON Pointer to the value in the message. */
   pointer: z.string().default(""),
   /** index is the index channel of the channel. */

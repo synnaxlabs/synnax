@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Annotated, Literal, TypeAlias, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from synnax import (
     certificate,
@@ -25,6 +25,7 @@ from synnax import (
     status as status_,
 )
 from synnax.resource import ID
+from x import validate
 
 Key: TypeAlias = UUID
 
@@ -50,7 +51,7 @@ class Credentials(BaseModel):
     """
 
     username: str = Field(min_length=1)
-    password: secret.Key
+    password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
 
 
 class Read(BaseModel):
@@ -68,7 +69,7 @@ class Read(BaseModel):
 
     topic: str = Field(min_length=1)
     record_key: str | None = Field(default=None, min_length=1)
-    message: icd.MessageKey
+    message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
     pointer: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)

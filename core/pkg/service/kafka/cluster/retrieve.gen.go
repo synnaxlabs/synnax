@@ -57,9 +57,9 @@ func newIndexes() indexes {
 			Targets: func(e *Cluster) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Cluster, from, to rack.Key) {
-				if e.Rack == from {
-					e.Rack = to
+			Retarget: func(e *Cluster, to map[rack.Key]rack.Key) {
+				if t, ok := to[e.Rack]; ok {
+					e.Rack = t
 				}
 			},
 		}),
@@ -91,10 +91,10 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Cluster, from, to channel.Key) {
+			Retarget: func(e *Cluster, to map[channel.Key]channel.Key) {
 				for i3 := range e.Reads {
-					if e.Reads[i3].Index == from {
-						e.Reads[i3].Index = to
+					if t, ok := to[e.Reads[i3].Index]; ok {
+						e.Reads[i3].Index = t
 					}
 				}
 			},
@@ -127,10 +127,10 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Cluster, from, to channel.Key) {
+			Retarget: func(e *Cluster, to map[channel.Key]channel.Key) {
 				for i3 := range e.Reads {
-					if e.Reads[i3].Channel == from {
-						e.Reads[i3].Channel = to
+					if t, ok := to[e.Reads[i3].Channel]; ok {
+						e.Reads[i3].Channel = t
 					}
 				}
 			},
