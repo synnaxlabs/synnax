@@ -58,6 +58,19 @@ var _ = Describe("Damage", func() {
 	}
 	variable, _ := samples(10, 3*segment.BlockSize, 7, 2*segment.BlockSize+60, 5)
 
+	It("Should find damage in a committed tail whose every read fails", func() {
+		length, crc := commit(cfg, pattern(100))
+		h := budget.Open(fs, "3.seg")
+		defer func() { Expect(h.Close()).To(Succeed()) }()
+		s := segment.Committed{Config: cfg, Length: length, TailCRC: crc}
+		r := &flipReader{ReaderAt: h, at: 50, left: -1}
+		from, damaged, _, err := s.Damage(r)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(damaged).To(BeTrue())
+		Expect(from).To(BeZero())
+		Expect(r.reads).To(Equal(2))
+	})
+
 	DescribeTable("Should find no damage in an intact segment",
 		func(c segment.Config, stream []byte) {
 			length, crc := commit(c, stream)
