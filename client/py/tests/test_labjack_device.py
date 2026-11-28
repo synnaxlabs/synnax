@@ -157,6 +157,18 @@ class TestDeviceClient:
         assert len(rest) == 1
         assert rest[0].key != first[0].key
 
+    def test_retrieve_name_order(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should sort the devices by name and page through them in that order."""
+        client.labjack.devices.create(
+            [new_device(rack, "C"), new_device(rack, "A"), new_device(rack, "B")]
+        )
+        order = labjack.device.Order(field="name", descending=True)
+        first = client.labjack.devices.retrieve(rack=rack.key, order=order, limit=2)
+        assert [d.name for d in first] == ["C", "B"]
+        after = labjack.device.Cursor(key=first[-1].key, name=first[-1].name)
+        rest = client.labjack.devices.retrieve(rack=rack.key, order=order, after=after)
+        assert [d.name for d in rest] == ["A"]
+
     def test_retrieve_none_key(self, client: sy.Synnax) -> None:
         """Should raise a ValidationError for a None key."""
         missing: Any = None
