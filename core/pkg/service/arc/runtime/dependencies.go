@@ -35,6 +35,8 @@ type Dependencies struct {
 	// ChannelDigests holds the key, data type, and index for every channel the program
 	// touches.
 	ChannelDigests []stlchannels.Digest
+	// Names holds the name of every channel the program touches.
+	Names map[channel.Key]string
 }
 
 func retrieveChannels(
@@ -100,7 +102,9 @@ func NewDependencies(
 		return Dependencies{}, err
 	}
 	channelDigests := make([]stlchannels.Digest, 0, len(channels))
+	names := make(map[channel.Key]string, len(channels))
 	for _, ch := range channels {
+		names[ch.Key()] = ch.Name
 		channelDigests = append(channelDigests, stlchannels.Digest{
 			Key:      uint32(ch.Key()),
 			Name:     ch.Name,
@@ -118,5 +122,6 @@ func NewDependencies(
 		Reads:          reads,
 		Writes:         writes,
 		ChannelDigests: lo.Uniq(channelDigests),
+		Names:          names,
 	}, nil
 }

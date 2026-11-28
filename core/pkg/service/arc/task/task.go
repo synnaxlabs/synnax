@@ -200,6 +200,11 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	}
 	drt.startReading = timer.Now()
 	drt.writeKeys = deps.Writes.Slice()
+	if len(drt.writeKeys) > 0 {
+		if drt.blocked, err = t.openBlocked(ctx, deps, &closers); err != nil {
+			return nil, err
+		}
+	}
 	pipeline := plumber.New()
 	ticker, err := t.newTicker(drt)
 	if err != nil {
@@ -227,22 +232,22 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err = in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
-	if err = t.connectWriter(ctx, pipeline, deps.Writes); err != nil {
+	if err = t.connectWriter(ctx, pipeline, drt.writeKeys); err != nil {
 		return nil, err
 	}
 	t.sCtx = sCtx
 	// Closers run in reverse order, so the writer stops after the runtime has ended.
-	scopesCtx, stopScopes := context.WithCancel(context.Background())
-	scopesDone := make(chan struct{})
-	go func() {
-		defer close(scopesDone)
-		t.writeScopes(scopesCtx, scopes)
-	}()
+	statusCtx, stopStatus := context.WithCancel(context.Background())
+	var statusWG sync.WaitGroup
+	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
+	if drt.blocked != nil {
+		statusWG.Go(func() { t.writeBlocked(statusCtx, drt.blocked) })
+	}
 	closers = append(
 		closers,
 		xio.CloserFunc(func() error {
-			stopScopes()
-			<-scopesDone
+			stopStatus()
+			statusWG.Wait()
 			return nil
 		}),
 		signal.NewGracefulShutdown(sCtx, cancel),
@@ -594,19 +599,16 @@ func (in input) flow(
 	return ctx.Err()
 }
 
-// connectWriter adds a writer of the channels in writes to pipeline, fed by the
-// runtime. It adds nothing when writes is empty.
+// connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It adds
+// nothing when writeKeys is empty.
 func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,
-	writes set.Set[channel.Key],
+	writeKeys channel.Keys,
 ) error {
-	if len(writes) == 0 {
+	if len(writeKeys) == 0 {
 		return nil
 	}
-	// Critical: ToSlice is extracted from a map, so we need to convert it to a slice
-	// ONCE in order go guarantee stable order.
-	writeKeys := writes.Slice()
 	writerCfg := framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name: t.prog.Name,
@@ -905,6 +907,25 @@ func (t *impl) setScopes(ctx context.Context, paths [][]string) {
 	}
 }
 
+// writeBlocked shows a warning while writes are blocked, at each change of the blocked
+// channels, until ctx ends.
+func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-b.changed:
+		}
+		// A stop waits for the write in progress instead of canceling it.
+		wCtx := context.WithoutCancel(ctx)
+		if description := b.description(); description != "" {
+			t.warn(wCtx, blockedMessage, description)
+		} else if err := t.status.Resolve(wCtx, blockedMessage); err != nil {
+			t.factoryCfg.L.Error("failed to clear warning status", zap.Error(err))
+		}
+	}
+}
+
 func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 	nodeType := nodeKey
 	if n, ok := t.prog.Program.Nodes.Find(nodeKey); ok {
@@ -956,7 +977,10 @@ type dataRuntime struct {
 	// code calls without a node Context, returns the same value as everything else.
 	timeMod   *time.Host
 	writeKeys channel.Keys
-	state     state
+	// blocked tracks the written channels that other writers control. It is nil when
+	// the program writes no channels.
+	blocked *blocked
+	state   state
 	// budget limits the loop iterations and function calls of each cycle.
 	budget runtime.Budget
 	// errorLogs limits the log lines of each node.
@@ -992,6 +1016,7 @@ func (d *dataRuntime) next(
 	fr, highest, changed := d.state.channel.Flush(telem.Frame[uint32]{}, cycle.Now)
 	d.clock.Advance(highest)
 	if changed && d.Out != nil {
+		d.blocked.wrote(fr)
 		req := framer.WriterRequest{
 			Frame:   frame.NewFromStorage(fr),
 			Command: framer.WriterCommandWrite,
