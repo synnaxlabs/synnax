@@ -328,6 +328,25 @@ describe("NI device", async () => {
       );
     });
 
+    it("should apply the null chassis of an identity update to a cache", async () => {
+      const d = await create();
+      await other.ni.devices.retrieve({ key: d.key });
+      await waitForStreamLive(other.connection);
+      await client.ni.devices.update(d.key, {
+        group: "identity",
+        rack: rack.key,
+        serial: "NULLCHASSIS",
+        resourceName: d.resourceName,
+        model: d.model,
+      });
+      await expect
+        .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
+        .toBe("NULLCHASSIS");
+      expect(
+        expectLive(other.ni.devices.watch(d.key).getCached()).chassis,
+      ).toBeUndefined();
+    });
+
     it("should keep the last of several dispatches after the echoes arrive", async () => {
       const d = await create();
       await other.ni.devices.retrieve({ key: d.key });
