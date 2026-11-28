@@ -305,6 +305,35 @@ var _ = Describe("StatusHandler", func() {
 		})
 	})
 
+	Describe("Resolve", func() {
+		BeforeEach(func(ctx SpecContext) {
+			Expect(handler.Send(
+				ctx, "cmd-1", status.VariantSuccess, true, "Started task", "",
+			)).To(Succeed())
+			Expect(handler.Warn(ctx, driver.Warning{
+				Message:     "Writes blocked",
+				Description: "Schematic 1 controls valve.",
+			})).To(Succeed())
+		})
+
+		It("Should restore the status that a warning with message replaced",
+			func(ctx SpecContext) {
+				Expect(handler.Resolve(ctx, "Writes blocked")).To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				Expect(stat.Message).To(Equal("Started task"))
+				Expect(stat.Details.Running).To(BeTrue())
+			},
+		)
+
+		It("Should keep a warning with another message", func(ctx SpecContext) {
+			Expect(handler.Resolve(ctx, "Node failed")).To(Succeed())
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantWarning))
+			Expect(stat.Message).To(Equal("Writes blocked"))
+		})
+	})
+
 	Describe("SendRunning", func() {
 		data := msgpack.EncodedJSON{"scopes": []any{}}
 

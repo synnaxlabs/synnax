@@ -115,6 +115,22 @@ func (h *StatusHandler) Warn(ctx context.Context, w Warning) error {
 func (h *StatusHandler) clearWarning(ctx context.Context) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.restore(ctx)
+}
+
+// Resolve restores the status that the active warning replaced, when that warning has
+// message. Otherwise it writes nothing. A failed write leaves the warning active.
+func (h *StatusHandler) Resolve(ctx context.Context, message string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stat.Message != message {
+		return nil
+	}
+	return h.restore(ctx)
+}
+
+// restore restores the status that the active warning replaced. Requires mu.
+func (h *StatusHandler) restore(ctx context.Context) error {
 	if h.stat.Variant != status.VariantWarning {
 		return nil
 	}

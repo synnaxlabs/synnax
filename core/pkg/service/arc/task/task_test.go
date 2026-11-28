@@ -2287,7 +2287,7 @@ var _ = Describe("Task", Ordered, func() {
 				holder := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.NewString(), Name: "Schematic 1"},
+					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
 					100,
 				)
 				key := startTask(ctx, ch, 100)
@@ -2303,7 +2303,7 @@ var _ = Describe("Task", Ordered, func() {
 
 		It("Should name a holder with no name as another writer", func(ctx SpecContext) {
 			ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
-			holder := openHolder(ctx, ch, control.Subject{Key: uuid.NewString()}, 100)
+			holder := openHolder(ctx, ch, control.Subject{Key: uuid.New().String()}, 100)
 			defer func() { Expect(holder.Close()).To(Succeed()) }()
 			key := startTask(ctx, ch, 100)
 			Eventually(matchBlocked(ctx, key, fmt.Sprintf(
@@ -2320,7 +2320,7 @@ var _ = Describe("Task", Ordered, func() {
 			holder := openHolder(
 				ctx,
 				ch,
-				control.Subject{Key: uuid.NewString(), Name: "Schematic 1"},
+				control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
 				100,
 			)
 			defer func() { Expect(holder.Close()).To(Succeed()) }()
