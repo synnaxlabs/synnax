@@ -209,15 +209,16 @@ one bundle per OS: the Core binary and the four Driver binaries (about 310 MB to
 `synnax update --file` loads the Drivers from it.
 
 At each connect, a Driver on another minor than the Core's Driver, or on an older patch,
-downloads the Core's Driver, checks the signature, and replaces itself, as the Console
-does (§3.3). A newer Driver hotfix stays. It never updates while tasks run. A Core
-update ends each Driver's stream, so the Driver stops its tasks and reconnects
-(`driver/task/manager.cpp:201`, `driver/rack/rack.cpp:38-53`). The version check and the
-update run at that connect, before any task starts again.
+downloads the Core's Driver, checks the signature, and replaces itself (on Linux,
+through a root oneshot), as the Console does (§3.3). A newer Driver hotfix stays. It
+never updates while tasks run. A Core update ends each Driver's stream, so the Driver
+stops its tasks and reconnects (`driver/task/manager.cpp:201`,
+`driver/rack/rack.cpp:38-53`). The version check and the update run at that connect,
+before any task starts again.
 
 | Platform    | Restart after the replace                                     |
 | ----------- | ------------------------------------------------------------- |
-| Linux       | Exits non-zero, and systemd restarts it.                      |
+| Linux       | A root oneshot replaces the binary and restarts the unit.     |
 | NI Linux RT | Runs `execv` on the new binary; nothing supervises it.        |
 | Windows     | A new Windows service restarts it.                            |
 | macOS       | A new launchd service with `KeepAlive` restarts it.           |
@@ -228,12 +229,14 @@ creates the folder and makes `/usr/local/bin/synnax-driver` a link to the new bi
 the commands on `PATH` run the binary that the service runs. Root owns the folder and
 the binary (`0755`), and the unit does not list the folder in `StateDirectory`, so
 nothing that the `synnax` user can write runs as root. To update, the Driver puts the
-new binary in its state directory. A systemd path unit then starts a root oneshot that
-checks the signature and replaces the binary. On macOS and Windows, the service runs as
-root or LocalSystem, so `install` copies the binary to a folder that only admins can
-change, and the Driver replaces it there. The NI Linux RT init script runs the Driver as
-root (`driver/daemon/daemon_nilinuxrt.cpp:110-112`), so its binary stays in
-`/usr/local/bin/synnax-driver`.
+new binary in its state directory and exits 0, so systemd does not start the old binary
+again. A systemd path unit then starts a root oneshot. It asks the Core for its Driver
+version, refuses a file whose signature or trusted comment does not name that Linux
+Driver, replaces the binary, and starts the unit again. On macOS and Windows, the
+service runs as root or LocalSystem, so `install` copies the binary to a folder that
+only admins can change, and the Driver replaces it there. The NI Linux RT init script
+runs the Driver as root (`driver/daemon/daemon_nilinuxrt.cpp:110-112`), so its binary
+stays in `/usr/local/bin/synnax-driver`.
 
 Today an early shutdown exits 0 (`driver/cmd/start.cpp:64`), so systemd does not restart
 it; that changes to a non-zero exit. Release builds sign the Core and Driver binaries
