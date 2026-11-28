@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type PropsWithChildren, type ReactElement, useState } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { Settings } from "@/app/settings";
 import { Account } from "@/feature/account";
@@ -20,13 +20,17 @@ import { Core } from "@/platform/core";
 
 const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => {
   // a provider link reloads the page, so its return opens the Settings it left
-  const [linkReturn] = useState(Core.isLinkReturn);
+  const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen(Core.isLinkReturn);
   return (
     <Auth.Guard>
       <Version.Guard location={window.location}>
         <License.Guard>
           <Auth.ConnectionGuard>
-            <Project.Guard Settings={Settings.Splash} settingsOpen={linkReturn}>
+            <Project.Guard
+              Settings={Settings.Splash}
+              settingsOpen={settingsOpen}
+              onSettingsOpenChange={setSettingsOpen}
+            >
               {children}
             </Project.Guard>
           </Auth.ConnectionGuard>
@@ -36,13 +40,22 @@ const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => {
   );
 };
 
-const DesktopGuard = ({ children }: PropsWithChildren): ReactElement => (
-  <Account.Guard>
-    <Embedded.Guard>
-      <Project.Guard Settings={Settings.Splash}>{children}</Project.Guard>
-    </Embedded.Guard>
-  </Account.Guard>
-);
+const DesktopGuard = ({ children }: PropsWithChildren): ReactElement => {
+  const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen();
+  return (
+    <Account.Guard>
+      <Embedded.Guard>
+        <Project.Guard
+          Settings={Settings.Splash}
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={setSettingsOpen}
+        >
+          {children}
+        </Project.Guard>
+      </Embedded.Guard>
+    </Account.Guard>
+  );
+};
 
 /**
  * Holds the workspace back until the session has a licensed Core on the Console's minor
