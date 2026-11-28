@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -52,13 +53,18 @@ type Config struct {
 	// own of 64 MiB.
 	Cache *Cache
 	// Parted, when set, gets the generation of each new head once it commits, the
-	// parts that it names, the tags of the records that its switch wrote to parts, and
-	// the part range of each key. It runs on the executor and must not wait for
-	// another of its jobs.
-	Parted func(generation uint64, parts []Part, tags []state.Tag, ranges []state.Range)
-	// Pinned, when set, returns the parts that readers pin, which a switch keeps until
-	// a later switch finds them unpinned. It must not wait for the executor.
-	Pinned func() []uint64
+	// parts that it names, the file names of the parts that neither it nor the head
+	// before it names, the tags of the records that its switch wrote to parts, and the
+	// part range of each key. The checkpointer leaves the dropped parts in the root for
+	// Parted's caller to remove, once no read may use them. It runs on the executor and
+	// must not wait for another of its jobs.
+	Parted func(
+		generation uint64,
+		parts []Part,
+		dropped []string,
+		tags []state.Tag,
+		ranges []state.Range,
+	)
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -89,8 +95,11 @@ type Checkpointer struct {
 	}
 	step    func()
 	stepped chan bool
-	// index holds the parts that the last head names. Only a step touches it.
+	// index holds the parts that the last head names, and named the parts that it or
+	// the
+	// head before it names. Only a step touches them.
 	index *Index
+	named set.Set[uint64]
 	// cleaned is true once the clean against the head of recovery ran.
 	cleaned bool
 }
@@ -110,6 +119,7 @@ func New(cfg Config) (*Checkpointer, error) {
 	if c.index == nil {
 		c.index = &Index{}
 	}
+	c.named = c.index.ids()
 	if c.cfg.PartSize == 0 {
 		c.cfg.PartSize = defaultPartSize
 	}
@@ -187,7 +197,13 @@ func (c *Checkpointer) run() {
 	if !c.cleaned {
 		c.cleaned = true
 		if c.cfg.Live != 0 {
-			err := clean(c.cfg.FS, c.cfg.Live, c.index.ids())
+			// No read names a part that neither head names, so the clean after recovery
+			// removes those parts.
+			named, unnamed, err := clean(c.cfg.FS, c.cfg.Live, c.index.ids())
+			if named != nil {
+				c.named = named
+			}
+			err = errors.Join(err, removeParts(c.cfg.FS, unnamed))
 			c.mu.Lock()
 			c.mu.err = err
 			c.mu.Unlock()
@@ -241,14 +257,20 @@ func (c *Checkpointer) write(h head) error {
 		return c.undo(written, err)
 	}
 	c.index = pl.index
+	named, _, err := clean(c.cfg.FS, h.generation, c.index.ids())
+	var dropped []string
+	if named != nil {
+		for id := range c.named {
+			if !named.Contains(id) {
+				dropped = append(dropped, partName(id))
+			}
+		}
+		c.named = named
+	}
 	if c.cfg.Parted != nil {
-		c.cfg.Parted(h.generation, refs, pl.tags(), ranges)
+		c.cfg.Parted(h.generation, refs, dropped, pl.tags(), ranges)
 	}
-	keep := c.index.ids()
-	if c.cfg.Pinned != nil {
-		keep.Add(c.cfg.Pinned()...)
-	}
-	return errors.Join(pl.err, clean(c.cfg.FS, h.generation, keep))
+	return errors.Join(pl.err, err)
 }
 
 // undo removes the parts of a failed switch, then syncs the root.
