@@ -550,3 +550,6 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
   master.
 - The retention period for quarantined rows.
 - How the OPC UA connect form keeps a pin that the scanner wrote after the form loaded.
+- Binding ownership: whether the resource or the task holds each binding, and what a
+  shipped Kafka `""` ("Any key") read record migrates to. An absent `record_key` does
+  not match other keys, so no rule exists yet that keeps its keyed records.
