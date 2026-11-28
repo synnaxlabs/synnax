@@ -344,7 +344,7 @@ export const Login = (): ReactElement => {
       } catch (e) {
         if (!mounted.current) return;
         setRedeeming(false);
-        setRedeemRefusal(refusalMessage(e));
+        if (attempt === attempts.current) setRedeemRefusal(refusalMessage(e));
         return;
       }
       if (mounted.current) setRedeeming(false);
