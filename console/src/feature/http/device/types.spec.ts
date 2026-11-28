@@ -391,21 +391,20 @@ describe("HTTP Device Properties", () => {
       expect(result.healthCheck.path).toBe("/health");
     });
 
-    it("should accept a stored health check header with an empty name or value", () => {
-      const headers = [
-        { name: "X-Key", value: "" },
-        { name: "", value: "abc" },
-      ];
+    it("should drop a stored health check header with an empty name", () => {
       const result = HTTP.Device.propertiesZ.parse({
         ...HTTP.Device.ZERO_PROPERTIES,
         healthCheck: {
           method: "GET",
           path: "/health",
-          headers,
+          headers: [
+            { name: "X-Key", value: "" },
+            { name: "", value: "abc" },
+          ],
           validateResponse: false,
         },
       });
-      expect(result.healthCheck.headers).toEqual(headers);
+      expect(result.healthCheck.headers).toEqual([{ name: "X-Key", value: "" }]);
     });
 
     it("should reject validateResponse true without response field", () => {
