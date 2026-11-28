@@ -168,10 +168,6 @@ func (c *keyEntry) checkViews() {
 			panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
 		}
 		visSpan, durSpan = visSpan.join(s.visSpan), durSpan.join(s.dur.span)
-		if s.holder != nil && s.holder.held[s.key] != s {
-			panic(errors.Newf("state: the holder of segment %d does not hold it",
-				s.vis.ID))
-		}
 		if s.vis.Sealed {
 			sealed = append(sealed, s.vis)
 		} else {
@@ -191,12 +187,7 @@ func (c *keyEntry) checkViews() {
 	if c.visSpan != visSpan || c.durSpan != durSpan {
 		panic(errors.Newf("state: span of key %d is stale", c.key))
 	}
-	for _, cl := range c.claims {
-		if h := cl.w.held[c.key]; h != nil && h.holder != cl.w {
-			panic(errors.Newf("state: a writer holds segment %d of key %d, which "+
-				"names another holder", h.vis.ID, c.key))
-		}
-	}
+	c.checkHolders()
 	if !slices.Equal(c.open, opens) ||
 		!slices.EqualFunc(c.sealed, sealed, sameSegment) {
 		panic(errors.Newf("state: open or sealed segments of key %d are stale", c.key))
@@ -204,6 +195,23 @@ func (c *keyEntry) checkViews() {
 	for _, segs := range [][]Segment{vis, dur} {
 		if err := checkApart(NewChannel(c.key, segs...)); err != nil {
 			panic(err)
+		}
+	}
+}
+
+// checkHolders panics when the holder of a segment of c and the segments that its
+// writer holds disagree.
+func (c *keyEntry) checkHolders() {
+	for _, s := range c.segs {
+		if s.holder != nil && s.holder.held[s.key] != s {
+			panic(errors.Newf("state: the holder of segment %d does not hold it",
+				s.vis.ID))
+		}
+	}
+	for _, cl := range c.claims {
+		if h := cl.w.held[c.key]; h != nil && h.holder != cl.w {
+			panic(errors.Newf("state: a writer holds segment %d of key %d, which "+
+				"names another holder", h.vis.ID, c.key))
 		}
 	}
 }
