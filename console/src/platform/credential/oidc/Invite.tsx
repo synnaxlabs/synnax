@@ -164,7 +164,14 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
             Copy this invite code now. You won't see it again.
           </Text.Text>
           <Code.Snippet label="Invite code" code={[[token]]} />
-          {core != null && <CopyLinks links={Core.createInviteLinks(core, token)} />}
+          {core != null &&
+            (Core.isLoopback(core.host) ? (
+              <Text.Text level="small" color={9}>
+                This Core's address works only on this computer, so share the code.
+              </Text.Text>
+            ) : (
+              <CopyLinks links={Core.createInviteLinks(core, token)} />
+            ))}
         </Flex.Box>
       )}
     </Flex.Box>
