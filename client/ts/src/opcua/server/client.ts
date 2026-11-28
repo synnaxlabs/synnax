@@ -260,7 +260,7 @@ export class Client extends query.Retriever<
    * Applies the actions to the cached server until the Core echoes them, and sends them
    * to the Core to apply in one transaction. Each action edits only its path, so
    * concurrent edits to different fields both survive. Paths and values take the
-   * snake_case form that the Core stores.
+   * snake_case form that the Core stores. An empty list does nothing and sends nothing.
    * @throws {Error} if the cached server cannot hold an action, before any send.
    * @throws {NotFoundError} if the server does not exist.
    * @throws {ValidationError} if an action fails or the result is invalid.
