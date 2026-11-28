@@ -471,11 +471,14 @@ export class Log
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => {
       const { data, status } = this.internal.telem.value();
+      // A filtered page can keep no lines, so only a page that added lines reads the
+      // next one. A scroll reads on from there.
+      const added = data.length !== this.entries.length || data[0] !== this.entries[0];
       this.entries = data;
       this.reanchor();
       this.syncStatus(status);
       this.syncNewLines();
-      this.loadNearEdges();
+      if (added) this.loadNearEdges();
       if (this.state.visible) this.requestRender();
     });
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
@@ -485,8 +488,9 @@ export class Log
     this.requestRender();
   }
 
+  // A log out of view reads no pages.
   private loadNearEdges(): void {
-    if (!this.state.scrolling) return;
+    if (!this.state.scrolling || !this.state.visible) return;
     const { wrapped } = this.internal.telem;
     const { offset } = this.scrollState;
     if (offset - this.visibleLineCount <= LOAD_MARGIN) wrapped.loadOlder?.();

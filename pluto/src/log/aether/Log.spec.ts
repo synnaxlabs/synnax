@@ -1215,6 +1215,27 @@ describe("log/aether/Log", () => {
       expect(pause(20_000).loadOlderCalls).toBeGreaterThan(0);
     });
 
+    it("should read no older entries while the log is out of view", () => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: false };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 20_000, scrolling: true });
+      source.notify();
+      expect(source.loadOlderCalls).toBe(0);
+    });
+
+    it("should read no further after a page that adds no lines", () => {
+      const source = pause(20_000);
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBe(calls);
+      source.setEntries([makeEntry(-1), ...source.value().data]);
+      source.notify();
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+    });
+
     it("should read newer entries when the paused view nears the newest", () => {
       expect(pause(0).loadNewerCalls).toBeGreaterThan(0);
     });
