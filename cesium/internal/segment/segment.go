@@ -102,27 +102,29 @@ func NewWriter(h *Handle, cfg Config) *Writer {
 // diskBlock is the unit that a crash during a sync can zero as a whole.
 const diskBlock = 4096
 
-// Damage checks every committed byte of the open segment s in r that shares a disk
-// block with its end, since a crash during the next sync can zero that disk block. It
-// checks the tail against s.TailCRC, and the last full block against its trailer when
-// the disk block starts in it, and reads a block that fails its check once more, as a
-// Reader does. When a block fails twice, it returns the stream offset of the disk
-// block's first data byte and true, and whether the disk block holds the trailer of
-// the last full block, which is then lost.
-func (s *Committed) Damage(
-	r io.ReaderAt,
-) (from int64, damaged, lostTrailer bool, err error) {
+// Damage checks the committed bytes of the open segment s in r that a crash during the
+// next sync can zero: the tail against s.TailCRC, and the last full block against its
+// trailer when the disk block of the end starts in it. It reads a block that fails its
+// check once more, as a Reader does. When a block fails twice, it returns true and the
+// stream offset that a repair cuts s to: the end of the last full block that passes,
+// since a repair keeps every sample that a checked block holds.
+func (s *Committed) Damage(r io.ReaderAt) (from int64, damaged bool, err error) {
 	tail := s.Length - s.Length%BlockSize
-	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
-	lostTrailer = tail > 0 && disk < s.FileOffset(tail)
 	err = s.readTwice(r, tail, make([]byte, s.Length-tail), checkData)
-	if err == nil && lostTrailer {
-		err = s.readTwice(r, tail-BlockSize, s.fullBlock(), checkTrailer)
-	}
 	if errors.Is(err, place.ErrCorrupt) {
-		return s.streamOffset(disk), true, lostTrailer, nil
+		from, damaged, err = tail, true, nil
 	}
-	return 0, false, false, corruptIfShort(err)
+	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
+	if err == nil && tail > 0 && disk < s.FileOffset(tail) {
+		err = s.readTwice(r, tail-BlockSize, s.fullBlock(), checkTrailer)
+		if errors.Is(err, place.ErrCorrupt) {
+			return tail - BlockSize, true, nil
+		}
+	}
+	if err != nil {
+		return 0, false, corruptIfShort(err)
+	}
+	return from, damaged, nil
 }
 
 // fullBlock returns a buffer for a full block of s and its trailer.
@@ -147,19 +149,10 @@ func (s *Committed) checkTrailer(fileOff int64, b []byte) error {
 	return nil
 }
 
-// streamOffset returns the stream offset of the first data byte of c at or after file
-// offset x.
-func (c Config) streamOffset(x int64) int64 {
-	stride := BlockSize + c.trailer()
-	if in := x % stride; in < BlockSize {
-		return x/stride*BlockSize + in
-	}
-	return (x/stride + 1) * BlockSize
-}
-
 // Cut returns the position and stream offset of the first sample of the pointer of s at
 // stream offset off, with n samples, that is sample k or that has a byte at or after
-// stream offset from, whichever comes first. It reads only bytes before both.
+// stream offset from, whichever comes first. It reads only bytes before both, through a
+// Reader, so each block that it reads passes its check.
 func (s *Committed) Cut(
 	r io.ReaderAt,
 	off int64,
@@ -177,12 +170,13 @@ func (s *Committed) Cut(
 		return k, off + int64(k)*size, nil
 	}
 	buf := make([]byte, BlockSize)
+	rd := NewReader()
 	var lo, hi int64
 	x := off
 	for j := range k {
 		if x < lo || x+lengthSize > hi {
 			lo, hi = x, min(x+BlockSize, from)
-			if err := s.ReadStored(r, buf[:hi-lo], lo); err != nil {
+			if err := rd.Read(r, *s, buf[:hi-lo], lo); err != nil {
 				return 0, 0, err
 			}
 		}
