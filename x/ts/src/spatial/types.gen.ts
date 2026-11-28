@@ -159,6 +159,18 @@ export interface Bounds<T extends numeric.Value = number> {
 }
 
 /**
+ * Endpoints is the pair of values at the two ends of a display scale. Either may be the
+ * greater, so a lower above upper draws the scale inverted.
+ */
+export const endpointsZ = z.object({
+  /** lower is the value at the start of the scale. */
+  lower: z.number(),
+  /** upper is the value at the end of the scale. */
+  upper: z.number(),
+});
+export interface Endpoints extends z.infer<typeof endpointsZ> {}
+
+/**
  * ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
  * value space, such as the range of a hardware input. Go validation refuses a lower
  * that is not below upper. The TypeScript binding is generic over T; other languages

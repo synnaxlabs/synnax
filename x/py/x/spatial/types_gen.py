@@ -231,6 +231,19 @@ class Bounds(BaseModel):
     upper: float
 
 
+class Endpoints(BaseModel):
+    """Is the pair of values at the two ends of a display scale. Either may be the
+    greater, so a lower above upper draws the scale inverted.
+
+    Attributes:
+        lower: Is the value at the start of the scale.
+        upper: Is the value at the end of the scale.
+    """
+
+    lower: float
+    upper: float
+
+
 class ClosedBounds(BaseModel):
     """Is a nonempty closed interval [lower, upper] over an ordered numeric value space,
     such as the range of a hardware input. Go validation refuses a lower that is not
