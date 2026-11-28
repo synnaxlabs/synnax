@@ -126,7 +126,7 @@ public:
     }
 
     /// @brief forgets every blocked channel.
-    void reset() {
+    void clear() {
         std::lock_guard lock(this->mu);
         if (this->channels.empty()) return;
         this->channels.clear();

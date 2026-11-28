@@ -4452,7 +4452,7 @@ TEST(ArcBlockedWrites, TracksEachChannelUntilItsNextWrite) {
     tracker.wrote(frame(1));
     ASSERT_EQ(changes.size(), 3);
     EXPECT_TRUE(changes[2].empty());
-    tracker.reset();
+    tracker.clear();
     EXPECT_EQ(changes.size(), 3);
 }
 

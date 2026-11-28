@@ -483,10 +483,11 @@ TEST(StatesTest, UnwatchStopsCalls) {
 TEST(StatesTest, HolderReturnsTheStateOfAChannel) {
     States states;
     states.set({{.subject = OPERATOR, .resource = 1, .authority = 200}});
-    const auto holder = states.holder(1);
-    ASSERT_TRUE(holder.has_value());
-    ASSERT_EQ(holder->subject, OPERATOR);
-    ASSERT_EQ(holder->authority, 200);
+    const auto holder = states.holder(1).value_or(
+        x::control::State<synnax::channel::Key>{}
+    );
+    ASSERT_EQ(holder.subject, OPERATOR);
+    ASSERT_EQ(holder.authority, 200);
     ASSERT_FALSE(states.holder(2).has_value());
 }
 
