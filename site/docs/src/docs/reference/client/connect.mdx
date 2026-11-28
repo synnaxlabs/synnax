@@ -721,8 +721,10 @@ A Node.js script does not exit until you close the client.
 >
   How long after the Core sent its last keep-alive that arrived a stream read raises
   `Unreachable`. The read fails up to 500 ms after the timeout. The timeout must be
-  longer than the interval, and long enough to receive the largest message, such as an
-  iterator frame, on the slowest link. Use 0 to wait with no limit. A number is seconds.
+  longer than the interval. The Core sends a large message in parts of at most
+  `--stream-part-size` (1 MiB), so the timeout must also be long enough to receive one
+  part, and the data that the link buffers, on the slowest link. Use 0 to wait with no
+  limit. A number is seconds.
 </Field.Item>
 
 <Field.Item name="max_retries" id="python-max-retries" type="int" default="3">
