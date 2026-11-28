@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -95,6 +96,102 @@ var _ = Describe("Chunked time", func() {
 			bounds = append(bounds, s.AlignmentBounds())
 		}
 		Expect(bounds).To(ContainElement(values[0].AlignmentBounds()))
+	})
+
+	It("Should read the time of a chunk past Cesium's default chunk of stamps", func(
+		ctx SpecContext,
+	) {
+		const n = 100_001
+		index := &channel.Channel{
+			Name:     "long_index",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, index)
+		})).To(Succeed())
+		data := &channel.Channel{
+			Name:       "long_data",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, data)
+		})).To(Succeed())
+		stamps := make([]telem.TimeStamp, n)
+		for i := range stamps {
+			stamps[i] = 100*telem.SecondTS + telem.TimeStamp(i)
+		}
+		keys := channel.Keys{index.Key(), data.Key()}
+		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start: stamps[0],
+			Keys:  keys,
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(make([]float32, n)),
+		}))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+			Keys:      channel.Keys{data.Key()},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: 2 * n,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		Expect(fr.Get(data.Key()).Len()).To(BeEquivalentTo(n))
+		Expect(fr.Get(index.Key()).Len()).To(BeEquivalentTo(n))
+	})
+
+	It("Should read the time of a strided chunk at the stride of its data", func(
+		ctx SpecContext,
+	) {
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+			Keys:      channel.Keys{d1.Key()},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: 3,
+			Reduction: telem.Reduction{Variant: telem.StrideReduction{Factor: 2}},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		values := fr.Get(d1.Key()).Series
+		Expect(values).To(HaveLen(1))
+		Expect(values[0].AlignmentMultiple).To(BeEquivalentTo(2))
+		stamps := fr.Get(idx.Key()).Series
+		Expect(stamps).To(HaveLen(1))
+		Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
+		Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 3)))
+	})
+
+	It("Should read the time of a limited read that sends a chunk size", func(
+		ctx SpecContext,
+	) {
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+			Keys:      channel.Keys{d1.Key()},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: 3,
+			Reduction: telem.Reduction{Variant: telem.LimitReduction{
+				Aggregation: telem.AggregationMinMax,
+				PointLimit:  4,
+			}},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		values := fr.Get(d1.Key()).Series
+		Expect(values).ToNot(BeEmpty())
+		bounds := make([]telem.AlignmentBounds, 0, len(values))
+		for _, s := range fr.Get(idx.Key()).Series {
+			bounds = append(bounds, s.AlignmentBounds())
+		}
+		for _, v := range values {
+			Expect(bounds).To(ContainElement(v.AlignmentBounds()))
+		}
 	})
 
 	It("Should read the time of the earliest samples of a data channel", func(
