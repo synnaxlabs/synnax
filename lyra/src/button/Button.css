@@ -476,12 +476,17 @@
         }
     }
 
-    &.lyra-haul-drop-region {
+    /* A button paints the drop highlight as its own fill and border. */
+    &[data-droppable] {
         /* stylelint-disable declaration-no-important -- a drop target keeps its drop
            colors while hovered or pressed */
-        --pluto-btn-bg: var(--haul-background) !important;
-        --pluto-btn-border-color: var(--haul-border-color) !important;
+        --pluto-btn-bg: var(--pluto-drop-region-background) !important;
+        --pluto-btn-border-color: var(--pluto-drop-region-border-color) !important;
         /* stylelint-enable declaration-no-important */
+
+        &::before {
+            content: none;
+        }
     }
 
     /* We use the flex selector that is always present in order to increase specificity
