@@ -473,6 +473,64 @@ describe("local server", () => {
     await expect.poll(() => received).toEqual([0, 1, 2]);
   });
 
+  describe("parts", () => {
+    const PART_MARKER = JSON.stringify({ type: "part" });
+
+    // Sends the message in parts of at most size bytes, with a marker before each part
+    // but the last.
+    const sendParts = (
+      ws: WebSocket,
+      payload: z.infer<typeof messageSchema>,
+      size: number,
+      between: () => void = () => {},
+    ): void => {
+      const encoded = Buffer.from(JSON.stringify({ type: "data", payload }));
+      for (let start = 0; start < encoded.length; start += size) {
+        const end = start + size;
+        if (end < encoded.length) ws.send(PART_MARKER);
+        ws.send(encoded.subarray(start, end));
+        between();
+      }
+    };
+
+    test("should join the parts of a message", async () => {
+      const stream = await dial({});
+      const { ws } = await connected;
+      const message = "x".repeat(1000);
+      sendParts(ws, { id: 1, message }, 64);
+      sendData(ws, { id: 2 });
+      expect(await stream.receive()).toEqual({ id: 1, message });
+      expect(await stream.receive()).toEqual({ id: 2 });
+    });
+
+    test("should join parts with keep-alives between them", async () => {
+      sendOpenAck = (ws) => {
+        sendKeepAlive(ws);
+        ws.send(OPEN_ACK);
+      };
+      const stream = await dial({}, undefined, {
+        interval: TimeSpan.milliseconds(50),
+        timeout: TimeSpan.milliseconds(200),
+      });
+      const { ws } = await connected;
+      const message = "x".repeat(1000);
+      sendParts(ws, { id: 1, message }, 64, () => sendKeepAlive(ws));
+      expect(await stream.receive()).toEqual({ id: 1, message });
+    });
+
+    test("should fail the stream when unjoined parts pass the limit", async () => {
+      const stream = await dial({ receiveQueueLimit: 1024 });
+      const { ws } = await connected;
+      const closed = new Promise((resolve) => ws.on("close", resolve));
+      for (let i = 0; i < 10; i++) {
+        ws.send(PART_MARKER);
+        ws.send(Buffer.alloc(256));
+      }
+      await closed;
+      await expect(stream.receive()).rejects.toThrow(ReceiveOverflow);
+    });
+  });
+
   describe("keep-alive", () => {
     const TIMEOUT = TimeSpan.milliseconds(200);
     const DETECT_MARGIN = TimeSpan.seconds(1);

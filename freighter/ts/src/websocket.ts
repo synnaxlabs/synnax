@@ -67,7 +67,10 @@ export type WebsocketMessage<P = unknown> = {
 export interface FlowControl {
   /** Bytes the socket may buffer before send waits for them to go out. */
   sendHighWaterMark: number;
-  /** Bytes of unread messages a stream may hold before it fails. */
+  /**
+   * Bytes of unread messages and of message parts not yet joined that a stream may
+   * hold before it fails.
+   */
   receiveQueueLimit: number;
 }
 
@@ -119,9 +122,14 @@ const resolveKeepAlive = ({
 };
 
 const KEEP_ALIVE_PARAM = "keep_alive";
-// The server sends a keep-alive as a text frame and every other message as a binary
-// frame. Elapsed is the nanoseconds since the stream started, on the server's clock.
-const keepAliveZ = z.object({ type: z.literal("keep_alive"), elapsed: z.number() });
+// The server sends keep-alives and part markers as text frames, and every other message
+// as a binary frame. Elapsed is the nanoseconds since the stream started, on the
+// server's clock. A part marker says that the next binary frame is a part of a message,
+// and that more parts follow it. The last part has no marker.
+const textMessageZ = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("keep_alive"), elapsed: z.number() }),
+  z.object({ type: z.literal("part") }),
+]);
 
 // The most that the server clock may run slower than the local clock, as a fraction.
 const MAX_CLOCK_DRIFT = 1e-3;
@@ -166,6 +174,9 @@ class WebSocketStream<
   private clockOffset = Infinity;
   private stallTimer?: ReturnType<typeof setTimeout>;
   private keepsAlive = false;
+  private nextIsPart = false;
+  private parts: ArrayBuffer[] = [];
+  private partBytes = 0;
 
   constructor(
     ws: Socket,
@@ -324,6 +335,8 @@ class WebSocketStream<
     this.ws.close();
     this.receiveDataQueue.length = 0;
     this.receiveQueueBytes = 0;
+    this.parts = [];
+    this.partBytes = 0;
     this.serverClosed = err;
     this.addMessage({ type: "close", error: errors.encode(err) });
   }
@@ -334,11 +347,32 @@ class WebSocketStream<
   }
 
   private onMessage(ev: { data: ArrayBuffer | string }): void {
-    if (typeof ev.data !== "string") return this.addMessage(ev.data);
-    const keepAlive = parseKeepAlive(ev.data);
-    if (keepAlive == null)
-      return this.fail(new Error(`unexpected text message: ${ev.data}`));
-    this.onKeepAlive(TimeSpan.nanoseconds(keepAlive.elapsed));
+    if (typeof ev.data !== "string") return this.onBinary(ev.data);
+    const msg = parseTextMessage(ev.data);
+    if (msg == null) return this.fail(new Error(`unexpected text message: ${ev.data}`));
+    if (msg.type === "part") this.nextIsPart = true;
+    else this.onKeepAlive(TimeSpan.nanoseconds(msg.elapsed));
+  }
+
+  private onBinary(data: ArrayBuffer): void {
+    if (!this.nextIsPart && this.parts.length === 0) return this.addMessage(data);
+    this.parts.push(data);
+    this.partBytes += data.byteLength;
+    if (this.nextIsPart) {
+      this.nextIsPart = false;
+      const { receiveQueueLimit } = this.flowControl;
+      if (this.receiveQueueBytes + this.partBytes > receiveQueueLimit) this.overflow();
+      return;
+    }
+    const joined = new Uint8Array(this.partBytes);
+    let offset = 0;
+    for (const part of this.parts) {
+      joined.set(new Uint8Array(part), offset);
+      offset += part.byteLength;
+    }
+    this.parts = [];
+    this.partBytes = 0;
+    this.addMessage(joined.buffer);
   }
 
   // A page that resumes from a freeze receives the messages held during the freeze all
@@ -369,9 +403,9 @@ class WebSocketStream<
 
 const CLOSE_NORMAL = 1000;
 
-const parseKeepAlive = (data: string): z.infer<typeof keepAliveZ> | null => {
+const parseTextMessage = (data: string): z.infer<typeof textMessageZ> | null => {
   try {
-    return keepAliveZ.parse(JSON.parse(data));
+    return textMessageZ.parse(JSON.parse(data));
   } catch {
     return null;
   }
