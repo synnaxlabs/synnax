@@ -117,4 +117,13 @@ var _ = Describe("Part tags", func() {
 		).To(Succeed())
 		Expect(segment().Part).To(BeZero())
 	})
+
+	It("Should leave a key out of the keys on its clock once a part holds each of its "+
+		"segments", func() {
+		Expect(MustSucceed(s.Timed(5)).Contains(6)).To(BeTrue())
+		tags := []state.Tag{{Part: 7, Segment: segment()}}
+		Expect(s.Parted(1, tags, nil, func(uint64) {})).To(Succeed())
+		MustSucceed(s.Snapshot())
+		Expect(MustSucceed(s.Timed(5)).Contains(6)).To(BeFalse())
+	})
 })
