@@ -28,12 +28,13 @@ const client = createTestClient();
 
 describe("LabJack device tree item", async () => {
   const rack = await client.racks.create({ name: uniqueName("labjack_rack") });
+  let serial = rack.key * 10;
   const renderDeviceTree = async (): Promise<string> => {
     const name = uniqueName("labjack_dev");
     await client.labjack.devices.create({
       rack: rack.key,
       name,
-      serial: Math.floor(Math.random() * 4e9),
+      serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
       ports: { model: "t7" },
@@ -58,6 +59,12 @@ describe("LabJack device tree item", async () => {
   it("should list the device on the rack", async () => {
     const name = await renderDeviceTree();
     expect(await findTreeRow(name)).not.toBeNull();
+  });
+
+  it("should show the connection of the device as its location", async () => {
+    const name = await renderDeviceTree();
+    const row = await findTreeRow(name);
+    await waitFor(() => expect(row.textContent).toContain("LJM_ctUSB"));
   });
 
   it("should show a rename from another client", async () => {
