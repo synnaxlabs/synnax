@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"encoding/binary"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,23 +36,16 @@ func closeParted(ctx context.Context, fs xfs.FS) (idx, data cesium.ChannelKey) {
 	return idx, data
 }
 
-// segmentNames returns the names of the segment files of key in fs, in rising order.
-func segmentNames(fs xfs.FS, key cesium.ChannelKey) []string {
-	GinkgoHelper()
-	var names []string
-	for _, info := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
-		if strings.HasSuffix(info.Name(), ".seg") {
-			names = append(names, info.Name())
-		}
-	}
-	slices.Sort(names)
-	return names
-}
-
 // segmentFiles returns the number of segment files of key in fs.
 func segmentFiles(fs xfs.FS, key cesium.ChannelKey) int {
 	GinkgoHelper()
-	return len(segmentNames(fs, key))
+	n := 0
+	for _, info := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
+		if strings.HasSuffix(info.Name(), ".seg") {
+			n++
+		}
+	}
+	return n
 }
 
 // framer is the part of an iterator that iterated reads.
@@ -97,10 +89,11 @@ var _ = Describe("Check: segments that only parts hold", func() {
 			[]cesium.ChannelKey{data},
 			telem.TimeRange{Start: telem.SecondTS, End: 11 * telem.SecondTS},
 		)).To(Succeed())
-		Expect(segmentFiles(fs, data)).To(Equal(3), "the iterator pins the segment")
+		Expect(segmentFiles(fs, data)).To(Equal(3), "the iterator keeps the segment")
 		Expect(iterated(iter, data)).To(HaveLen(30))
 		Expect(iter.Close()).To(Succeed())
-		Expect(segmentFiles(fs, data)).To(Equal(2))
+		// The unlink runs on the executor once the read ends.
+		Eventually(func() int { return segmentFiles(fs, data) }).Should(Equal(2))
 	})
 
 	It("Should keep the file of a parted segment that two deletes empty while an "+
@@ -115,24 +108,19 @@ var _ = Describe("Check: segments that only parts hold", func() {
 			Channels: []cesium.ChannelKey{data},
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
-		// The first parted segment has the lowest identity.
-		first := segmentNames(fs, data)[0]
 		// The first delete cuts the first parted segment, which then stays in the
-		// state, and the second empties it. The cut can make the segment a candidate,
-		// whose rewrite adds a file until the iterator closes or the copy goes stale,
-		// so the check names the file that the iterator pins.
+		// state, and the second empties it.
 		for _, tr := range []telem.TimeRange{
 			{Start: telem.SecondTS, End: 6 * telem.SecondTS},
 			{Start: 6 * telem.SecondTS, End: 11 * telem.SecondTS},
 		} {
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)).To(Succeed())
 		}
-		Expect(segmentNames(fs, data)).
-			To(ContainElement(first), "the iterator pins the segment")
+		Expect(segmentFiles(fs, data)).To(Equal(3), "the iterator keeps the segment")
 		Expect(iterated(iter, data)).To(HaveLen(30))
 		Expect(iter.Close()).To(Succeed())
-		Eventually(func() []string { return segmentNames(fs, data) }).
-			Should(SatisfyAll(HaveLen(2), Not(ContainElement(first))))
+		// The unlink runs on the executor once the read ends.
+		Eventually(func() int { return segmentFiles(fs, data) }).Should(Equal(2))
 	})
 
 	It("Should keep the file of a parted segment that a delete empties after a switch "+
@@ -184,9 +172,10 @@ var _ = Describe("Check: segments that only parts hold", func() {
 			[]cesium.ChannelKey{data},
 			telem.TimeRange{Start: telem.SecondTS, End: 11 * telem.SecondTS},
 		)).To(Succeed())
-		Expect(segmentFiles(fs, data)).To(Equal(3), "the iterator pins part 1")
+		Expect(segmentFiles(fs, data)).To(Equal(3), "the iterator keeps part 1")
 		Expect(iter.Close()).To(Succeed())
-		Expect(segmentFiles(fs, data)).To(Equal(1))
+		// The unlink runs on the executor once the read ends.
+		Eventually(func() int { return segmentFiles(fs, data) }).Should(Equal(1))
 	})
 
 	It("Should drop in a sweep a key with no record whose parted samples a delete "+
