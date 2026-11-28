@@ -859,6 +859,20 @@ std::shared_ptr<const synnax::task::Status> find_status_by_variant(
     return nullptr;
 }
 
+/// @brief waits for a status with variant in ctx, and returns a copy of it, or null on
+/// timeout. The flusher sends one status per window, so a status can wait a window
+/// behind the scopes status of the program.
+std::shared_ptr<const synnax::task::Status>
+wait_for_status(task::MockContext &ctx, const std::string &variant) {
+    std::shared_ptr<const synnax::task::Status> status;
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        (status = find_status_by_variant(ctx.snapshot(), variant)) != nullptr,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    return status;
+}
+
 void expect_status(
     const synnax::task::Status &status,
     const std::string &expected_variant,
@@ -964,14 +978,8 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_TRUE(
-        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_WARNING) !=
-        nullptr
-    );
-    const auto warning = find_status_by_variant(
-        ctx->snapshot(),
-        synnax::status::VARIANT_WARNING
-    );
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
     expect_status(*warning, synnax::status::VARIANT_WARNING, true);
     EXPECT_EQ(warning->message, "Node failed");
     EXPECT_TRUE(warning->description.starts_with("The divide_by_zero node failed: "));
@@ -1336,14 +1344,8 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_TRUE(
-        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_WARNING) !=
-        nullptr
-    );
-    const auto warning = find_status_by_variant(
-        ctx->snapshot(),
-        synnax::status::VARIANT_WARNING
-    );
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
     expect_status(*warning, synnax::status::VARIANT_WARNING, true);
     EXPECT_EQ(warning->message, "Node failed");
     EXPECT_EQ(
@@ -1450,10 +1452,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     );
 
     task->start("test_start_1");
-    ASSERT_EVENTUALLY_TRUE(
-        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_WARNING) !=
-        nullptr
-    );
+    ASSERT_NE(wait_for_status(*ctx, synnax::status::VARIANT_WARNING), nullptr);
     EXPECT_EQ(
         find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
