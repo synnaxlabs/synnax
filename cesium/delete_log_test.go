@@ -174,6 +174,33 @@ var _ = Describe("Delete on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
 	}
+	// segments returns the segment files of data.
+	segments := func() int {
+		GinkgoHelper()
+		n := 0
+		for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(data), 10))) {
+			if strings.HasSuffix(e.Name(), ".seg") {
+				n++
+			}
+		}
+		return n
+	}
+
+	// writeApart writes 10 and 11, then 20 and 21 to a second segment of each key. A
+	// later session appends to an open segment, so the open after a crash seals the
+	// first one, and the second session starts a new one.
+	writeApart := func(ctx context.Context) {
+		GinkgoHelper()
+		write(ctx, 10, 11)
+		crashed := &holdFS{FS: xfs.NewMem()}
+		Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		fs = crashed
+		open(ctx)
+		write(ctx, 20, 21)
+		Expect(segments()).To(Equal(2))
+	}
 	values := func(ctx context.Context, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
 		var out []int64
@@ -205,30 +232,36 @@ var _ = Describe("Delete on the pointer log", func() {
 				SeekGE(stamp telem.TimeStamp) bool
 				Next(span telem.TimeSpan) bool
 				Value() cesium.Frame
+				Error() error
 				Close() error
 			}
 		)
-		// writeAll writes the stamps from second from, ten of them, to idx, and the
-		// seconds as values to data and more.
-		writeAll := func(ctx context.Context, from int) {
+		// writeOn writes the stamps from second from, ten of them, to idx, and the
+		// seconds as values to each key of on after idx, its first.
+		writeOn := func(ctx context.Context, from int, on ...cesium.ChannelKey) {
 			GinkgoHelper()
 			seconds := make([]telem.TimeStamp, 10)
 			ints := make([]int64, 10)
 			for i := range seconds {
 				seconds[i], ints[i] = telem.TimeStamp(from+i), int64(from+i)
 			}
+			series := make([]telem.Series, len(on))
+			series[0] = telem.NewSeriesSecondsTSV(seconds...)
+			for i := range on[1:] {
+				series[i+1] = telem.NewSeries(ints)
+			}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: all,
+				Channels: on,
 				Clock:    idx,
 				Start:    telem.TimeStamp(from) * telem.SecondTS,
 			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(all, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(ints),
-				telem.NewSeries(ints),
-			}), nil))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(on, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close()).To(Succeed())
+		}
+		writeAll := func(ctx context.Context, from int) {
+			GinkgoHelper()
+			writeOn(ctx, from, all...)
 		}
 		BeforeEach(func(ctx SpecContext) {
 			more = GenerateChannelKey()
@@ -281,6 +314,71 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(step(5 * telem.Second)).To(Equal(both(20, 21, 22, 23, 24)))
 		})
 
+		// seconds returns the seconds from first up to end.
+		seconds := func(first, end int64) []int64 {
+			out := make([]int64, 0, end-first)
+			for s := first; s < end; s++ {
+				out = append(out, s)
+			}
+			return out
+		}
+
+		It("Should keep reading a key that a Drop takes from its last load, while "+
+			"another key on its clock reads new samples", func(ctx SpecContext) {
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(step(3 * telem.Second)).To(Equal(both(10, 11, 12)))
+			Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
+			writeOn(ctx, 20, idx, more)
+			Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
+			Expect(step(17 * telem.Second)).To(Equal(map[cesium.ChannelKey][]int64{
+				data: seconds(13, 20),
+				more: seconds(13, 30),
+			}))
+			Expect(iter.Error()).ToNot(HaveOccurred())
+		})
+
+		It("Should keep the stamps of a key that a Drop took once a delete cuts them "+
+			"from the clock", func(ctx SpecContext) {
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(step(3 * telem.Second)).To(Equal(both(10, 11, 12)))
+			Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
+			writeOn(ctx, 20, idx, more)
+			Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
+			Expect(step(2 * telem.Second)).To(Equal(both(13, 14)))
+			Expect(
+				db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx, more}, span(15, 18)),
+			).To(Succeed())
+			writeOn(ctx, 30, idx, more)
+			Expect(iter.SeekGE(15 * telem.SecondTS)).To(BeTrue())
+			Expect(step(25 * telem.Second)).To(Equal(map[cesium.ChannelKey][]int64{
+				data: seconds(15, 20),
+				more: seconds(15, 30),
+			}))
+			Expect(iter.Error()).ToNot(HaveOccurred())
+		})
+
+		It("Should read every key from its last load once a delete cuts stamps of the "+
+			"clock, and no sample written after", func(ctx SpecContext) {
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(step(3 * telem.Second)).To(Equal(both(10, 11, 12)))
+			Expect(db.DeleteTimeRange(ctx, all, span(13, 16))).To(Succeed())
+			writeAll(ctx, 20)
+			Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
+			Expect(step(17 * telem.Second)).To(Equal(both(seconds(13, 20)...)))
+			Expect(iter.SeekGE(20 * telem.SecondTS)).To(BeFalse())
+			Expect(iter.Error()).ToNot(HaveOccurred())
+		})
+
+		It("Should keep reading every key of a clock that a Drop takes with them",
+			func(ctx SpecContext) {
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(step(3 * telem.Second)).To(Equal(both(10, 11, 12)))
+				Expect(db.Drop(ctx, all)).To(Succeed())
+				Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
+				Expect(step(7 * telem.Second)).To(Equal(both(seconds(13, 20)...)))
+				Expect(iter.Error()).ToNot(HaveOccurred())
+			})
+
 		It("Should leave out the samples that a delete of one key takes between two "+
 			"steps at a seek of the second", func(ctx SpecContext) {
 			Expect(iter.SeekFirst()).To(BeTrue())
@@ -297,8 +395,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should read no sample that a delete took at an automatic Next after a seek "+
 		"that finds no range", func(ctx SpecContext) {
-		write(ctx, 10, 11)
-		write(ctx, 20, 21)
+		writeApart(ctx)
 		// holder keeps the file of the segment that the delete empties.
 		holder := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -477,43 +574,23 @@ var _ = Describe("Delete on the pointer log", func() {
 		Entry("in blocks far apart", 17, 3*segment.BlockSize/64+50),
 	)
 
-	It("Should unlink a segment that a delete leaves empty once no reader pins it",
+	It("Should unlink a segment that a delete leaves empty once no read may use it",
 		func(ctx SpecContext) {
-			write(ctx, 10, 11)
-			// A later session appends to an open segment, so the open after a crash
-			// seals the first one, and the second session starts a new one.
-			crashed := &holdFS{FS: xfs.NewMem()}
-			Expect(xfs.CopyDir(fs, crashed, "")).To(Succeed())
-			stop()
-			Expect(db.Close()).To(Succeed())
-			fs = crashed
-			open(ctx)
-			write(ctx, 20, 21)
-			dir := strconv.FormatUint(uint64(data), 10)
-			segments := func() int {
-				n := 0
-				for _, e := range MustSucceed(fs.List(dir)) {
-					if strings.HasSuffix(e.Name(), ".seg") {
-						n++
-					}
-				}
-				return n
-			}
-			Expect(segments()).To(Equal(2))
+			writeApart(ctx)
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data},
 			}))
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(db.DeleteTimeRange(ctx, keys, span(0, 15))).To(Succeed())
-			Expect(segments()).To(Equal(2), "the iterator pins the empty segment")
+			Expect(segments()).To(Equal(2), "the read uses the empty segment")
 			Expect(iter.Close()).To(Succeed())
-			Expect(segments()).To(Equal(1))
+			Eventually(segments).Should(Equal(1))
 			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))
 		})
 
 	It(
-		"Should log a failed removal at the last unpin of a dropped key, keep its "+
+		"Should log a failed removal after the last read of a dropped key, keep its "+
 			"error out of every read, and leave the file to the next open",
 		func(ctx SpecContext) {
 			write(ctx, 10, 11)
@@ -542,12 +619,12 @@ var _ = Describe("Delete on the pointer log", func() {
 			dir := strconv.FormatUint(uint64(data), 10)
 			fs.failRemoves(dir, xerrors.New("remove failed"))
 			Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
-			// A seek loads the view again, which unpins the segments of the dropped
-			// key.
+			// A seek loads the view again, which releases its use of the segments of
+			// the dropped key.
 			iter.SeekFirst()
 			Expect(iter.Error()).ToNot(HaveOccurred())
 			Expect(iter.Close()).To(Succeed())
-			const message = "Failed to remove the file of a dead segment"
+			const message = "failed to unlink the file of a dead segment"
 			entries := logs.FilterMessage(message).All()
 			Expect(entries).ToNot(BeEmpty())
 			fields := entries[0].ContextMap()
@@ -568,7 +645,91 @@ var _ = Describe("Delete on the pointer log", func() {
 		},
 	)
 
-	It("Should finish a read that pinned the segments of a key across its Drop",
+	It("Should keep a segment that a delete empties while a read steps on ranges of "+
+		"its last seek, and unlink it once the read seeks again", func(
+		ctx SpecContext,
+	) {
+		writeApart(ctx)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
+			To(Succeed())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
+		Expect(segments()).To(Equal(2), "the read steps on the ranges of its seek")
+		Expect(iter.SeekGE(20 * telem.SecondTS)).To(BeTrue())
+		Eventually(segments).Should(Equal(1))
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](20, 21))
+	})
+
+	It("Should unlink a segment that a delete empties while a read that seeks on "+
+		"stays open", func(ctx SpecContext) {
+		writeApart(ctx)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
+			To(Succeed())
+		Eventually(func(g Gomega) int {
+			g.Expect(iter.SeekFirst()).To(BeTrue())
+			return segments()
+		}).Should(Equal(1))
+	})
+
+	It("Should unlink a segment that a delete empties while a read with a key that a "+
+		"Drop took seeks on", func(ctx SpecContext) {
+		writeApart(ctx)
+		clock, other, gone := GenerateChannelKey(), GenerateChannelKey(),
+			GenerateChannelKey()
+		on := []cesium.ChannelKey{clock, other, gone}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: clock, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{
+				Key: other, Name: "other", Index: clock, DataType: telem.Int64T,
+			},
+			cesium.Channel{
+				Key: gone, Name: "gone", Index: clock, DataType: telem.Int64T,
+			},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: on,
+			Clock:    clock,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(on, []telem.Series{
+			telem.NewSeriesSecondsTSV(10),
+			telem.NewSeriesV[int64](10),
+			telem.NewSeriesV[int64](10),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: on[1:],
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.Drop(ctx, []cesium.ChannelKey{gone})).To(Succeed())
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
+			To(Succeed())
+		Eventually(func(g Gomega) int {
+			g.Expect(iter.SeekFirst()).To(BeTrue())
+			return segments()
+		}).Should(Equal(1))
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(gone).Series[0]).To(MatchSeriesDataV[int64](10))
+	})
+
+	It("Should finish a read that loaded the segments of a key before its Drop",
 		func(ctx SpecContext) {
 			write(ctx, 10, 11)
 			write(ctx, 20, 21)
@@ -590,7 +751,8 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(got).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(iter.Close()).To(Succeed())
 			dir := strconv.FormatUint(uint64(data), 10)
-			Expect(fs.List(dir)).To(BeEmpty(), "the last reader unlinks the segments")
+			Eventually(fs.List).WithArguments(dir).
+				Should(BeEmpty(), "the last reader unlinks the segments")
 		})
 
 	It(
