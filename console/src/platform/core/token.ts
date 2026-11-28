@@ -36,8 +36,13 @@ const KEY_DB = "synnax-session-key";
 const KEY_STORE = "keys";
 const KEY_ID = "token";
 
+interface SealingKey {
+  id: string;
+  key: CryptoKey;
+}
+
 // Resolves the stored sealing key, and stores fresh in its place when there is none.
-const storedKey = async (fresh?: CryptoKey): Promise<CryptoKey | undefined> => {
+const storedKey = async (fresh?: SealingKey): Promise<SealingKey | undefined> => {
   const open = indexedDB.open(KEY_DB, 1);
   open.onupgradeneeded = () => open.result.createObjectStore(KEY_STORE);
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -62,27 +67,32 @@ const storedKey = async (fresh?: CryptoKey): Promise<CryptoKey | undefined> => {
   }
 };
 
+// An entry is the id of the key that sealed it, a dot, and the base64 of IV + sealed.
 const readTabToken = async (core: Target): Promise<string | undefined> => {
-  const sealed = sessionStorage.getItem(storageKey(core));
-  if (sealed == null) return undefined;
-  const key = await storedKey();
-  // clearing the origin's IndexedDB alone loses the key, and with it the session
-  if (key == null) {
+  const entry = sessionStorage.getItem(storageKey(core));
+  if (entry == null) return undefined;
+  const [id, sealed] = entry.split(".");
+  const stored = await storedKey();
+  // clearing the origin's IndexedDB loses the key, and with it the session
+  if (stored?.id !== id) {
     sessionStorage.removeItem(storageKey(core));
     return undefined;
   }
   const bytes = Uint8Array.from(atob(sealed), (c) => c.charCodeAt(0));
   const plain = await crypto.subtle.decrypt(
     { name: CIPHER.name, iv: bytes.subarray(0, IV_LENGTH) },
-    key,
+    stored.key,
     bytes.subarray(IV_LENGTH),
   );
   return new TextDecoder().decode(plain);
 };
 
 const writeTabToken = async (core: Target, token: string): Promise<void> => {
-  const fresh = await crypto.subtle.generateKey(CIPHER, false, ["encrypt", "decrypt"]);
-  const key = (await storedKey(fresh)) ?? fresh;
+  const fresh = {
+    id: crypto.randomUUID(),
+    key: await crypto.subtle.generateKey(CIPHER, false, ["encrypt", "decrypt"]),
+  };
+  const { id, key } = (await storedKey(fresh)) ?? fresh;
   const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
   const sealed = await crypto.subtle.encrypt(
     { name: CIPHER.name, iv },
@@ -92,7 +102,10 @@ const writeTabToken = async (core: Target, token: string): Promise<void> => {
   const bytes = new Uint8Array(IV_LENGTH + sealed.byteLength);
   bytes.set(iv);
   bytes.set(new Uint8Array(sealed), IV_LENGTH);
-  sessionStorage.setItem(storageKey(core), btoa(String.fromCharCode(...bytes)));
+  sessionStorage.setItem(
+    storageKey(core),
+    `${id}.${btoa(String.fromCharCode(...bytes))}`,
+  );
 };
 
 /** Reports whether this tab holds a session token for the Core, on the dev server. */
