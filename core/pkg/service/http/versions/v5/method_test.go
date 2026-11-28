@@ -112,6 +112,7 @@ var _ = Describe("Removed method quarantine", func() {
 		)
 	}
 	migrate := func(ctx SpecContext, namespace string, m gorp.Migration) {
+		GinkgoHelper()
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: ins,
 			DB:              db,
