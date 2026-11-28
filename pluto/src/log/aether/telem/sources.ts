@@ -296,13 +296,13 @@ export class StreamMultiChannelLog
    * Drops the entries so that older pages read the stored samples at or before time,
    * and newer reads the samples after it. Does nothing when the entries reach the time,
    * and returns to the newest samples when the time is past them. Entries of channels
-   * that store nothing do not come back. A live log with no entries does not move.
+   * that store nothing do not come back.
    */
   seek(time: TimeStamp): void {
     const { entries } = this;
     const t = time.valueOf();
     if (entries.length === 0) {
-      if (this.live) return;
+      if (this.live) return this.drop(t, [{ start: t, end: t, counts: new Map() }]);
       const unread = this.unread.filter(({ end }) => end > t);
       if (unread.length === 0) return this.resume();
       unread[0].start = t;
@@ -634,7 +634,11 @@ export class StreamMultiChannelLog
       results.forEach((r, i) => {
         const key = missing[i];
         if (r.status === "fulfilled") {
-          this.metas.set(key, toMeta(r.value));
+          const meta = toMeta(r.value);
+          // A channel that resolves after a seek pages back from the seek's time.
+          if (!this.live && meta.stored)
+            meta.oldest = { time: this.unread[0].start + 1n, alignment: null };
+          this.metas.set(key, meta);
           this.unresolved.delete(key);
           return;
         }

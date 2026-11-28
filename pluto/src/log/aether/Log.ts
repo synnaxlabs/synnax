@@ -362,10 +362,11 @@ export class Log
     });
     i.theme = theming.use(ctx);
     i.draw2d = new Draw2D(i.render[CANVAS], i.theme);
+    let restored: string | null = null;
     if (this.renderKey === "") {
       this.renderKey = `${this.type}-${this.key}`;
       if (this.state.scrolling && this.state.position !== "")
-        this.seeking = BigInt(this.state.position);
+        restored = this.state.position;
     }
 
     i.textColor = this.state.color ?? i.theme.colors.gray.l11;
@@ -409,6 +410,7 @@ export class Log
     // Always call setChannels — the source short-circuits if unchanged. This handles
     // both initial setup (where prevState === state) and subsequent changes.
     i.telem.wrapped.setChannels?.(channelKeys);
+    if (restored != null) this.seek(restored);
     const { data } = i.telem.value();
     this.entries = data;
 

@@ -1576,6 +1576,32 @@ describe("StreamMultiChannelLog", () => {
         expect(valuesOf(entriesOf(log), a).at(-1)).toBe(textOf(core, a, 1)[0]);
       });
 
+      it("should read around a time it moves to before it holds entries", async () => {
+        const core = deep();
+        const [a] = core.data.map((c) => c.key);
+        const pages: TimeRange[] = [];
+        const client = connect(core, {
+          readLatest: async (keys, count, tr) => {
+            if (tr.end.valueOf() !== TimeStamp.MAX.valueOf()) pages.push(tr);
+            return core.readLatest(keys, count, tr);
+          },
+        });
+        const log = open(core, client, { channels: [a] }, undefined, 2_000);
+        const time = timesOf(core, STORED)[1_000];
+        log.seek(new TimeStamp(time));
+        expect(log.live).toBe(false);
+        await until(
+          () => log.loadOlder(),
+          () => entriesOf(log).length > 0,
+        );
+        // The first page reads back from the time, never from the newest samples.
+        expect(pages[0].end.valueOf()).toBe(time + 1n);
+        for (const { end } of pages)
+          expect(end.valueOf()).toBeLessThanOrEqual(time + 1n);
+        expect(stampsOf(entriesOf(log)).at(-1)).toBe(time);
+        expectRun(core, a, log);
+      });
+
       it("should read from a newer time inside the unread spans", async () => {
         const core = deep();
         const [a] = core.data.map((c) => c.key);

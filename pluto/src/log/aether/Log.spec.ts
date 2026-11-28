@@ -1080,6 +1080,16 @@ describe("log/aether/Log", () => {
       expect(leaf.scrollState).toMatchObject({ offset: 121, tail: 0 });
     });
 
+    it("should move the source to the position of a log that mounts paused", () => {
+      const { source } = setup([], REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      expect(source.seeks.map((t) => t.valueOf().toString())).toEqual([
+        positionOf(entries[100]),
+      ]);
+    });
+
     it("should stay at the last entry of a time that entries share", () => {
       const shared = [...entries.slice(0, 121), makeEntry(120), ...entries.slice(121)];
       const { leaf, source } = setup(shared, REGION_500, {
