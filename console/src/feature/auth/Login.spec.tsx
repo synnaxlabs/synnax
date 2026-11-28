@@ -133,7 +133,7 @@ const rejected = (error: Error): connection.Status => ({
 const BACK = ".console-login__back";
 const ERROR = ".console-login__error";
 const GHOST = "console--ghost";
-const USERNAME_PLACEHOLDER = "synnax";
+const USERNAME_LABEL = "Username";
 
 // The desktop specs leave out the session's client: it connects through the keychain,
 // which the session wrapper bypasses.
@@ -209,13 +209,13 @@ describe("Auth login", () => {
     await renderLogin();
     expect(await screen.findByText(ALPHA.name)).toBeTruthy();
     expect(screen.getByText(BETA.name)).toBeTruthy();
-    expect(screen.queryByPlaceholderText(USERNAME_PLACEHOLDER)).toBeNull();
+    expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
   });
 
   it("should advance to the credentials with the Core's saved username", async () => {
     await renderLogin();
     fireEvent.click(await screen.findByText(BETA.name));
-    const username = await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+    const username = await screen.findByLabelText(USERNAME_LABEL);
     assert(username instanceof HTMLInputElement);
     expect(username.value).toBe(BETA.username);
     expect(screen.queryByText(ALPHA.name)).toBeNull();
@@ -228,7 +228,7 @@ describe("Auth login", () => {
     fireEvent.click(await screen.findByText(ALPHA.name));
     await answered;
     await expectAlways(() => {
-      expect(screen.queryByPlaceholderText(USERNAME_PLACEHOLDER)).not.toBeNull();
+      expect(screen.queryByLabelText(USERNAME_LABEL)).not.toBeNull();
       expect(screen.queryByText("No way to log in")).toBeNull();
     });
   });
@@ -237,7 +237,7 @@ describe("Auth login", () => {
     await renderLogin(await serveAuth(["api_key"]));
     fireEvent.click(await screen.findByText(ALPHA.name));
     expect(await screen.findByText("No way to log in")).toBeTruthy();
-    expect(screen.queryByPlaceholderText(USERNAME_PLACEHOLDER)).toBeNull();
+    expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
   });
 
   it("should keep the password form when the Core has no methods endpoint", async () => {
@@ -247,7 +247,7 @@ describe("Auth login", () => {
     fireEvent.click(await screen.findByText(ALPHA.name));
     await answered;
     await expectAlways(() => {
-      expect(screen.queryByPlaceholderText(USERNAME_PLACEHOLDER)).not.toBeNull();
+      expect(screen.queryByLabelText(USERNAME_LABEL)).not.toBeNull();
       expect(screen.queryByText("No way to log in")).toBeNull();
     });
   });
@@ -277,7 +277,7 @@ describe("Auth login", () => {
     await renderLogin(core);
     fireEvent.click(await screen.findByText(ALPHA.name));
     expect(await screen.findByText("Log in with company-sso")).toBeTruthy();
-    expect(screen.getByPlaceholderText(USERNAME_PLACEHOLDER)).toBeTruthy();
+    expect(screen.getByLabelText(USERNAME_LABEL)).toBeTruthy();
     expect(screen.getByText("or")).toBeTruthy();
   });
 
@@ -297,7 +297,7 @@ describe("Auth login", () => {
     fireEvent.click(await screen.findByText(ALPHA.name));
     expect(await screen.findByText("Log in with company-sso")).toBeTruthy();
     expect(screen.queryByText("No way to log in")).toBeNull();
-    expect(screen.queryByPlaceholderText(USERNAME_PLACEHOLDER)).toBeNull();
+    expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
     expect(screen.queryByText("or")).toBeNull();
   });
 
@@ -435,10 +435,10 @@ describe("Auth login", () => {
   it("should return to the Core list from the credentials", async () => {
     const { container } = await renderLogin();
     fireEvent.click(await screen.findByText(ALPHA.name));
-    await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+    await screen.findByLabelText(USERNAME_LABEL);
     fireEvent.click(getBySelector(container, BACK));
     expect(await screen.findByText(BETA.name)).toBeTruthy();
-    expect(screen.queryByPlaceholderText(USERNAME_PLACEHOLDER)).toBeNull();
+    expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
   });
 
   const renderRejected = async (error: Error): Promise<HTMLElement> => {
@@ -460,7 +460,7 @@ describe("Auth login", () => {
       </Auth.ConnectionGuard>,
       { wrapper },
     );
-    await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+    await screen.findByLabelText(USERNAME_LABEL);
     return container;
   };
 
