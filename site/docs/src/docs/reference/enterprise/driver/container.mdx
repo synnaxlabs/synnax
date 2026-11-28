@@ -70,6 +70,8 @@ its directory must be writable. Put the directory on a volume:
   `/var/lib/synnax-driver` to root and the `synnax` group with mode `0751`, and the
   `state` directory and state file that it creates to the `synnax` user with modes
   `0700` and `0600`.
+- Mount the directory, not the state file alone. The Driver replaces the file with a
+  rename, and a rename over a file mount fails, so the Driver does not start.
 - If the state file exists, the user of the Driver must own it, and other users must not
   be able to read it, or the Driver does not start. Set the file to mode `0600`.
 - With `fsGroup` and the default `fsGroupChangePolicy` of `Always`, the kubelet makes
