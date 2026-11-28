@@ -12,7 +12,6 @@ package types
 import (
 	"bytes"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -297,11 +296,7 @@ func (p *Plugin) addTypes(
 		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
 			continue
 		}
-		ed, err := p.processEnum(e)
-		if err != nil {
-			return err
-		}
-		data.Enums = append(data.Enums, ed)
+		data.Enums = append(data.Enums, processEnum(e))
 	}
 	for _, entry := range structs {
 		if omit.IsSkipped(entry, "pb") {
@@ -351,46 +346,38 @@ func deriveGoPackage(outputPath, repoRoot string) string {
 	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
-func (p *Plugin) processEnum(e resolution.Type) (enumData, error) {
+func processEnum(e resolution.Type) enumData {
 	form, ok := e.Form.(resolution.EnumForm)
 	if !ok {
-		return enumData{Name: e.Name}, nil
+		return enumData{Name: e.Name}
 	}
-	if form.IsIntEnum && len(form.Values) > 0 && form.Values[0].IntValue() != 0 {
-		return enumData{}, errors.Newf(
-			"enum %s cannot be written to protobuf: its first member %s has value "+
-				"%d, and proto3 needs the first member to be 0",
-			e.Name, form.Values[0].Name, form.Values[0].IntValue(),
-		)
-	}
-
 	ed := enumData{
 		Name:   e.Name,
 		Doc:    doc.Get(e.Domains),
-		Values: make([]enumValueData, 0, len(form.Values)),
+		Values: make([]enumValueData, 0, len(form.Values)+1),
 	}
-
 	prefix := toScreamingSnake(e.Name) + "_"
-
+	unspecified := prefix + "UNSPECIFIED"
+	// Translators map members by name, so numbers need not match member values. An
+	// unset proto3 field reads as 0, which names no member unless the enum declares
+	// its own unspecified member first.
+	offset := 1
+	first := ""
+	if len(form.Values) > 0 {
+		first = prefix + toScreamingSnake(form.Values[0].Name)
+	}
+	if first == unspecified {
+		offset = 0
+	} else {
+		ed.Values = append(ed.Values, enumValueData{Name: unspecified})
+	}
 	for i, v := range form.Values {
-		number := i // Default to sequential for string enums
-		if n, ok := v.Value.(int64); ok {
-			if n < math.MinInt32 || n > math.MaxInt32 {
-				return enumData{}, errors.Newf(
-					"enum %s cannot be written to protobuf: its member %s has value "+
-						"%d, and proto3 needs every member to fit in int32",
-					e.Name, v.Name, n,
-				)
-			}
-			number = int(n)
-		}
 		ed.Values = append(ed.Values, enumValueData{
 			Name:   prefix + toScreamingSnake(v.Name),
-			Number: number,
+			Number: i + offset,
 		})
 	}
-
-	return ed, nil
+	return ed
 }
 
 func (p *Plugin) processStruct(

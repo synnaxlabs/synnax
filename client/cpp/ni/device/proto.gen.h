@@ -66,7 +66,7 @@ terminal_config_from_pb(::service::ni_device::pb::TerminalConfig pb) {
         case ::service::ni_device::pb::TERMINAL_CONFIG_PSEUDO_DIFF:
             return {TERMINAL_CONFIG_PSEUDO_DIFF, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized TerminalConfig protobuf value")};
+            return {{}, x::errors::Error("unrecognized TerminalConfig protobuf value")};
     }
 }
 
@@ -207,7 +207,7 @@ ai_channel_type_from_pb(::service::ni_device::pb::AIChannelType pb) {
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT:
             return {AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized AIChannelType protobuf value")};
+            return {{}, x::errors::Error("unrecognized AIChannelType protobuf value")};
     }
 }
 
@@ -239,7 +239,7 @@ ao_channel_type_from_pb(::service::ni_device::pb::AOChannelType pb) {
         case ::service::ni_device::pb::AO_CHANNEL_TYPE_AO_VOLTAGE:
             return {AO_CHANNEL_TYPE_AO_VOLTAGE, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized AOChannelType protobuf value")};
+            return {{}, x::errors::Error("unrecognized AOChannelType protobuf value")};
     }
 }
 
@@ -303,7 +303,7 @@ ci_channel_type_from_pb(::service::ni_device::pb::CIChannelType pb) {
         case ::service::ni_device::pb::CI_CHANNEL_TYPE_CI_DUTY_CYCLE:
             return {CI_CHANNEL_TYPE_CI_DUTY_CYCLE, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized CIChannelType protobuf value")};
+            return {{}, x::errors::Error("unrecognized CIChannelType protobuf value")};
     }
 }
 
@@ -325,7 +325,7 @@ order_field_from_pb(::api::ni_device::pb::OrderField pb) {
         case ::api::ni_device::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 

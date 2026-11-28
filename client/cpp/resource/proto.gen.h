@@ -155,7 +155,7 @@ type_from_pb(::service::resource::pb::Type pb) {
         case ::service::resource::pb::TYPE_KAFKA_CLUSTER:
             return {TYPE_KAFKA_CLUSTER, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Type protobuf value")};
+            return {{}, x::errors::Error("unrecognized Type protobuf value")};
     }
 }
 
