@@ -451,7 +451,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			return err
 		}
 		seg := s.core.segments[slot.Segment]
-		if seg == nil || seg.holder != w || w.held[seg.key] != seg {
+		if seg == nil || seg.holder != w {
 			return refuse("commit names segment %d, which the writer does not hold",
 				slot.Segment)
 		}

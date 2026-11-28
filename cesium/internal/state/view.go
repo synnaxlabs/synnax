@@ -148,7 +148,8 @@ func (c *keyEntry) respan() {
 }
 
 // checkViews panics when the views, spans, or open and sealed lists of c break an
-// invariant. It runs only in a build with invariants.
+// invariant, or when the holder of a segment and the segments its writer holds
+// disagree. It runs only in a build with invariants.
 func (c *keyEntry) checkViews() {
 	if !invariants.Enabled {
 		return
@@ -168,6 +169,10 @@ func (c *keyEntry) checkViews() {
 			panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
 		}
 		visSpan, durSpan = visSpan.join(s.visSpan), durSpan.join(s.dur.span)
+		if s.holder != nil && s.holder.held[s.key] != s {
+			panic(errors.Newf("state: the holder of segment %d does not hold it",
+				s.vis.ID))
+		}
 		if s.vis.Sealed {
 			sealed = append(sealed, s.vis)
 		} else {
@@ -186,6 +191,12 @@ func (c *keyEntry) checkViews() {
 	}
 	if c.visSpan != visSpan || c.durSpan != durSpan {
 		panic(errors.Newf("state: span of key %d is stale", c.key))
+	}
+	for _, cl := range c.claims {
+		if h := cl.w.held[c.key]; h != nil && h.holder != cl.w {
+			panic(errors.Newf("state: a writer holds segment %d of key %d, which "+
+				"names another holder", h.vis.ID, c.key))
+		}
 	}
 	if !slices.Equal(c.open, opens) ||
 		!slices.EqualFunc(c.sealed, sealed, sameSegment) {
