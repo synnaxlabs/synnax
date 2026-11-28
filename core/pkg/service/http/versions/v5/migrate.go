@@ -15,6 +15,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -125,6 +126,68 @@ func noteLift(
 	}
 }
 
+// QuarantinedReadEndpointsKVPrefix is the KV key prefix under which ReadMigration
+// stages the read endpoints that use TRACE or CONNECT, which v5 removes. The rest of
+// the key is the config key as a string, and the value is the v4 endpoints as JSON.
+const QuarantinedReadEndpointsKVPrefix = "sy_http_read_quarantined_endpoints/"
+
+// QuarantinedReadEndpointsKVKey returns the KV key of the quarantined read endpoints of
+// the config with the given key.
+func QuarantinedReadEndpointsKVKey(key uuid.UUID) []byte {
+	return []byte(QuarantinedReadEndpointsKVPrefix + key.String())
+}
+
+// QuarantinedWriteEndpointsKVPrefix is QuarantinedReadEndpointsKVPrefix for write
+// endpoints, staged by WriteMigration.
+const QuarantinedWriteEndpointsKVPrefix = "sy_http_write_quarantined_endpoints/"
+
+// QuarantinedWriteEndpointsKVKey returns the KV key of the quarantined write endpoints
+// of the config with the given key.
+func QuarantinedWriteEndpointsKVKey(key uuid.UUID) []byte {
+	return []byte(QuarantinedWriteEndpointsKVPrefix + key.String())
+}
+
+func removedMethod(m v4.Method) bool {
+	return m == v4.MethodTrace || m == v4.MethodConnect
+}
+
+// quarantine stages the endpoints of the config with key config that use a removed
+// method under kvKey, logs a warning for each one, and returns the other endpoints.
+func quarantine[E any](
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	kvKey []byte,
+	config uuid.UUID,
+	endpoints []E,
+	describe func(E) (key string, method v4.Method),
+) ([]E, error) {
+	kept, removed := lo.FilterReject(endpoints, func(ep E, _ int) bool {
+		_, m := describe(ep)
+		return !removedMethod(m)
+	})
+	if len(removed) == 0 {
+		return endpoints, nil
+	}
+	b, err := json.Marshal(removed)
+	if err != nil {
+		return nil, errors.Wrapf(err, "config %s", config)
+	}
+	if err = tx.Set(ctx, kvKey, b); err != nil {
+		return nil, err
+	}
+	for _, ep := range removed {
+		key, m := describe(ep)
+		ins.L.Warn(
+			"quarantined an HTTP endpoint that uses a removed method",
+			zap.Stringer("config", config),
+			zap.String("endpoint", key),
+			zap.String("method", string(m)),
+		)
+	}
+	return kept, nil
+}
+
 // StagedFieldsKVPrefix is the KV key prefix under which ReadMigration stages the fields
 // of each config. The rest of the key is the config key as a string, and the value is
 // the InlineRead that holds the fields, as JSON.
@@ -137,10 +200,11 @@ func StagedFieldsKVKey(key uuid.UUID) []byte {
 }
 
 // ReadMigration lifts each stored v4 read config to v5. The v5 shape does not store
-// Inline, so ReadMigration stages it under StagedFieldsKVPrefix.
+// Inline, so ReadMigration stages it under StagedFieldsKVPrefix. It moves each endpoint
+// that uses TRACE or CONNECT to QuarantinedReadEndpointsKVPrefix and logs a warning.
 var ReadMigration = migrate.New(
 	"v63_http_read_stage",
-	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+	func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 		var olds []v4.ReadConfig
 		if err := gorp.NewRetrieve[uuid.UUID, v4.ReadConfig]().
 			Entries(&olds).
@@ -149,6 +213,18 @@ var ReadMigration = migrate.New(
 		}
 		news := make([]ReadConfig, len(olds))
 		for i, old := range olds {
+			var err error
+			if old.Endpoints, err = quarantine(
+				ctx,
+				tx,
+				ins,
+				QuarantinedReadEndpointsKVKey(old.Key),
+				old.Key,
+				old.Endpoints,
+				func(ep v4.ReadEndpoint) (string, v4.Method) { return ep.Key, ep.Method },
+			); err != nil {
+				return err
+			}
 			cfg, err := MigrateReadConfig(ctx, old)
 			if err != nil {
 				return errors.Wrapf(err, "config %s", old.Key)
@@ -181,10 +257,12 @@ func StagedWriteFieldsKVKey(key uuid.UUID) []byte {
 }
 
 // WriteMigration lifts each stored v4 write config to v5. The v5 shape does not store
-// Inline, so WriteMigration stages it under StagedWriteFieldsKVPrefix.
+// Inline, so WriteMigration stages it under StagedWriteFieldsKVPrefix. It moves each
+// endpoint that uses TRACE or CONNECT to QuarantinedWriteEndpointsKVPrefix and logs a
+// warning.
 var WriteMigration = migrate.New(
 	"v63_http_write_stage",
-	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+	func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 		var olds []v4.WriteConfig
 		if err := gorp.NewRetrieve[uuid.UUID, v4.WriteConfig]().
 			Entries(&olds).
@@ -193,6 +271,18 @@ var WriteMigration = migrate.New(
 		}
 		news := make([]WriteConfig, len(olds))
 		for i, old := range olds {
+			var err error
+			if old.Endpoints, err = quarantine(
+				ctx,
+				tx,
+				ins,
+				QuarantinedWriteEndpointsKVKey(old.Key),
+				old.Key,
+				old.Endpoints,
+				func(ep v4.WriteEndpoint) (string, v4.Method) { return ep.Key, ep.Method },
+			); err != nil {
+				return err
+			}
 			cfg, err := MigrateWriteConfig(ctx, old)
 			if err != nil {
 				return errors.Wrapf(err, "config %s", old.Key)
