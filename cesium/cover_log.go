@@ -233,7 +233,7 @@ func (e *engine) unlink(files []coverFile) {
 		if err = errors.Join(err, e.fs.Remove(f.name)); err != nil {
 			e.ins.L.Error(
 				"failed to unlink the file of a dead segment",
-				zap.Uint32("key", uint32(f.key)),
+				zap.Uint32("key", f.key),
 				zap.String("file", f.name),
 				zap.Error(err),
 			)

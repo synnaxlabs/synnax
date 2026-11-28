@@ -304,7 +304,7 @@ func clean(
 // removeParts removes the part of each of ids from the root fs. It tries every removal,
 // then syncs the root.
 func removeParts(fs xfs.FS, ids set.Set[uint64]) error {
-	var errs []error
+	errs := make([]error, 0, len(ids))
 	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		errs = append(errs, fs.Remove(partName(id)))
 	}
