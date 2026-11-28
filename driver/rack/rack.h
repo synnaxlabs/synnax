@@ -277,7 +277,8 @@ struct Config {
     static x::errors::Error clear_persisted_state(x::args::Parser &args);
 
     /// @brief sets the owner and mode of the persisted state without opening it. Only
-    /// root commands call it, and without root it changes nothing. As root on Linux, it
+    /// root commands call it. First, on Linux, it moves the state file from the path of
+    /// older Drivers. Without root, it changes no owner or mode. As root on Linux, it
     /// gives the state to the service user. With a --state-file, it changes only that
     /// file. Skips state that does not exist. On Windows, it creates the state
     /// directory for LocalSystem and the administrators alone, and returns an error

@@ -155,8 +155,8 @@ open_kv(x::args::Parser &parser) {
         }
     );
     if (err) return {kv, err};
-    // State that this run created is not the operator's, so root gives it to the Linux
-    // service user, as login does. An existing directory keeps its mode and owner.
+    // State that this run created or moved is not the operator's, so root gives it to
+    // the Linux service user, as login does.
     if (parser.field<std::string>("--state-file", "").empty() && !file_existed)
         if (auto sec_err = state::secure(path, !dir_existed)) return {nullptr, sec_err};
     return {kv, x::errors::NIL};

@@ -102,7 +102,7 @@ give_dir(const int dir_fd, const std::string &name, const passwd &user) {
 /// @brief gives the state directory of the computer to root, with read access for the
 /// service user, and gives the OPC UA directory and the directory of the state file in
 /// it to the service user. The service can then replace its files but cannot put a
-/// link in the state directory for root to follow. Skips a missing state directory.
+/// link next to bin/. Skips a missing state directory.
 x::errors::Error give_state_dirs(const passwd &user) {
     FD dir{
         open(machine_dir().c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -243,9 +243,18 @@ x::errors::Error secure(const fs::path &path, const bool dedicated) {
         if (errno == ENOENT) return x::errors::NIL;
         return errno_error("failed to open state file");
     }
-    if (service_user != nullptr &&
-        (fchown(file.fd, service_user->pw_uid, service_user->pw_gid) != 0 ||
-         fchmod(file.fd, S_IRUSR | S_IWUSR) != 0))
+    if (service_user == nullptr) return x::errors::NIL;
+    // The service user can put a hard link to any file in its directory.
+    struct stat st{};
+    if (fstat(file.fd, &st) != 0) return errno_error("failed to read state file");
+    if (!S_ISREG(st.st_mode) || st.st_nlink != 1 ||
+        (st.st_uid != 0 && st.st_uid != service_user->pw_uid))
+        return x::errors::Error(
+            STATE_ERROR,
+            "refused to give " + path.string() + " to the service user"
+        );
+    if (fchown(file.fd, service_user->pw_uid, service_user->pw_gid) != 0 ||
+        fchmod(file.fd, S_IRUSR | S_IWUSR) != 0)
         return errno_error("failed to give state file to the service user");
     return x::errors::NIL;
 }
