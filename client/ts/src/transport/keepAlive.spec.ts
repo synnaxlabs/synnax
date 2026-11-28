@@ -111,4 +111,23 @@ describe("stream keep-alive", () => {
     },
     SPEC_TIMEOUT,
   );
+
+  it("should receive a frame that takes longer than the timeout on a slow link", async () => {
+    const { proxy, client: proxied } = await createProxiedTestClient({
+      streamKeepAlive: KEEP_ALIVE,
+      onRetry: () => {},
+    });
+    const ch = await newVirtualChannel(client);
+    const streamer = await proxied.openStreamer(ch.key);
+    // 32 MiB at 4 MiB/s takes 8 s, more than the timeout.
+    proxy.limitBandwidth(4 * 1024 * 1024);
+    const data = new Float64Array(4 * 1024 * 1024).fill(1);
+    await using writer = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: ch.key,
+    });
+    await writer.write(ch.key, data);
+    expect((await streamer.read()).get(ch.key).length).toEqual(data.length);
+    streamer.close();
+  }, 30_000);
 });
