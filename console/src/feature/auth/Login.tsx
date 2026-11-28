@@ -53,13 +53,11 @@ const credentialsZ = z.object({
 });
 
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "synnax",
   autoFocus: true,
   size: "large",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "seldon",
   type: "password",
   size: "large",
 };
