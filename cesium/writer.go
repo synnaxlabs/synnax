@@ -77,9 +77,8 @@ func (w *Writer) Sync() error {
 }
 
 // persist persists each index before the data channels it indexes, as Commit commits
-// them, so a reopen never sees data that its index cannot resolve. It persists the
-// index
-// of a group that another writer writes through the DB of the index.
+// them, so a reopen never sees data that its index cannot resolve. The index of a group
+// that another writer writes persists through its DB.
 func (w *Writer) persist() error {
 	for _, idx := range w.internal {
 		if idx.writingToIdx {

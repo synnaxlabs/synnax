@@ -220,9 +220,8 @@ func (db *DB) UnmarkClosed() { db.closed.Store(false) }
 func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
 
 // Persist writes the index of db to disk, so that a reopen sees every commit made
-// before
-// the call. It needs no writer, and is safe to call concurrently with the methods of
-// any writer of db.
+// before the call. It needs no writer, and is safe to call concurrently with the
+// methods of any writer of db.
 func (db *DB) Persist() error { return db.idx.persist() }
 
 // Close closes the DB. Close should not be called concurrently with any other DB
