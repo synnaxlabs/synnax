@@ -37,9 +37,7 @@ const RULES: Notifications.Rules = {
   channel: Channel.NOTIFICATION_RULE,
   device: Device.NOTIFICATION_RULE,
   ...(FLAGS.typedNIDevices ? { ni_device: NI.Device.NOTIFICATION_RULE } : {}),
-  ...(FLAGS.typedModbusServers
-    ? { modbus_server: Modbus.Server.NOTIFICATION_RULE }
-    : {}),
+  modbus_server: Modbus.Server.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(Device.INTEGRATIONS, [
     FileBrowser.TASK_TYPE,
