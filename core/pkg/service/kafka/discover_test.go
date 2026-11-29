@@ -790,6 +790,43 @@ var _ = Describe("Discover", func() {
 					Expect(t.Records[0].Offset).To(Equal(int64(19)))
 				},
 			)
+
+			It(
+				"Should drop records past 16 MiB from the topic that holds the most bytes",
+				func(ctx SpecContext) {
+					large, small := uniqueTopic(), uniqueTopic()
+					Expect(cluster.CreateTopic(large, 1, nil)).To(Succeed())
+					Expect(cluster.CreateTopic(small, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					big := strings.Repeat("x", 900<<10)
+					for range 30 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic: large,
+							Value: fmt.Appendf(nil, `{"big":%q}`, big),
+						}).FirstErr()).To(Succeed())
+					}
+					for i := range 10 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic: small,
+							Value: fmt.Appendf(nil, `{"v":%d}`, i),
+						}).FirstErr()).To(Succeed())
+					}
+					samples, truncated := sampleWith(ctx, map[string]any{
+						"topics": []string{large, small},
+						"count":  40,
+						"newest": true,
+					})
+					Expect(truncated).To(BeTrue())
+					newest := make([]int64, 18)
+					for i := range newest {
+						newest[i] = int64(29 - i)
+					}
+					Expect(offsetsOf(samples[0])).To(Equal(newest))
+					Expect(offsetsOf(samples[1])).To(Equal([]int64{
+						9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+					}))
+				},
+			)
 		})
 
 		It("Should not wait for the fetch timeout on a topic written in transactions",
