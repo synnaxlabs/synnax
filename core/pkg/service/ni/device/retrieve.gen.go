@@ -14,6 +14,7 @@ package device
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -544,24 +545,35 @@ func newIndexes() indexes {
 				return targets
 			},
 			Locate: func(e *Device, t channel.Key) []string {
-				for k7, v8 := range e.DigitalOutput {
-					for k9, v10 := range v8.Lines {
-						if v10.Command == t {
-							return []string{"digital_output", fmt.Sprint(k7), "lines", fmt.Sprint(k9), "command"}
+				for k10, v11 := range e.DigitalOutput {
+					for k12, v13 := range v11.Lines {
+						if v13.Command == t {
+							return []string{"digital_output", fmt.Sprint(k10), "lines", fmt.Sprint(k12), "command"}
 						}
 					}
 				}
 				return nil
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Detach: func(e *Device, t channel.Key) {
 				for k4, v3 := range e.DigitalOutput {
-					for k6, v5 := range v3.Lines {
-						if t, ok := to[v5.Command]; ok {
-							v5.Command = t
+					maps.DeleteFunc(v3.Lines, func(_ uint8, v5 channel.CommandStatePair) bool {
+						if v5.Command == t {
+							return true
 						}
-						v3.Lines[k6] = v5
-					}
+						return false
+					})
 					e.DigitalOutput[k4] = v3
+				}
+			},
+			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+				for k7, v6 := range e.DigitalOutput {
+					for k9, v8 := range v6.Lines {
+						if t, ok := to[v8.Command]; ok {
+							v8.Command = t
+						}
+						v6.Lines[k9] = v8
+					}
+					e.DigitalOutput[k7] = v6
 				}
 			},
 		}),
