@@ -44,6 +44,8 @@ func (cv *Connection) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&cv.SessionTimeout, c.Next(), func(def *Connection) {
 			cv.SessionTimeout = def.SessionTimeout
 		})
+	case "read_node_timeout":
+		return patch.OptionalValue(&cv.ReadNodeTimeout, c.Next())
 	default:
 		return c.UnknownField()
 	}
