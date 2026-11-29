@@ -196,7 +196,9 @@ export class Client extends query.Retriever<
   /**
    * Creates the servers, or replaces the servers whose keys exist. The Core gives each
    * new server an unknown status.
-   * @throws {ValidationError} if a server is invalid or its rack does not exist.
+   * @throws {Error} if a server does not parse, before any send.
+   * @throws {ValidationError} if the Core refuses a server, such as one whose rack does
+   * not exist.
    */
   async create(server: New, opts?: query.WriteOptions): Promise<Server>;
   async create(servers: New[], opts?: query.WriteOptions): Promise<Server[]>;
@@ -234,7 +236,8 @@ export class Client extends query.Retriever<
    * Applies the actions to the cached server until the Core echoes them, and sends them
    * to the Core to apply in one transaction. Paths and values take the snake_case form
    * that the Core stores.
-   * @throws {Error} if the cached server cannot hold an action, before any send.
+   * @throws {Error} if the cached server cannot hold an action, or an edited field does
+   * not parse, before any send.
    * @throws {NotFoundError} if the server does not exist.
    * @throws {ValidationError} if an action fails or the result is invalid.
    */
