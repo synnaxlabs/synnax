@@ -131,6 +131,24 @@ var _ = Describe("Resume", func() {
 		Expect(h.Close()).To(Succeed())
 		return int64(length), crc
 	}
+	It("Should resume a segment that no commit wrote from the start sum of block 0",
+		func() {
+			h := MustSucceed(budget.CreateHeld(fs, "3.seg"))
+			Expect(h.Close()).To(Succeed())
+			h = MustSucceed(budget.OpenHeld(fs, "3.seg"))
+			// The state stores a TailCRC of 0 for a segment that no commit wrote.
+			w := MustSucceed(segment.Resume(h, segment.Committed{Config: cfg}))
+			Expect(w.Write(pattern(100))).To(Succeed())
+			length, crc := w.Commit()
+			Expect(h.Close()).To(Succeed())
+			h = MustSucceed(budget.OpenHeld(fs, "3.seg"))
+			defer func() { Expect(h.Close()).To(Succeed()) }()
+			s := segment.Committed{Config: cfg, Length: int64(length), TailCRC: crc}
+			_, damaged := MustSucceed2(s.Damage(h))
+			Expect(damaged).To(BeFalse())
+			Expect(crc).To(Equal(placeAt(cfg, 0).Sum(pattern(100))))
+		})
+
 	// flip flips a byte of the segment name of c at stream offset off.
 	flip := func(c segment.Config, name string, off int64) {
 		GinkgoHelper()
