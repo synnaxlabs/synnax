@@ -11,6 +11,7 @@ package checkpoint_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"sync"
 	"time"
@@ -304,4 +305,28 @@ var _ = Describe("Checkpointer", func() {
 			},
 		)
 	}
+})
+
+var _ = Describe("Clean at open", func() {
+	It(
+		"Should remove a part that no head names once Run starts, with no switch",
+		func() {
+			fs := xfs.NewMem()
+			stray := fmt.Sprintf("%016x.part", 99)
+			f := MustSucceed(fs.Open(stray, os.O_CREATE|os.O_RDWR))
+			Expect(f.Close()).To(Succeed())
+			c := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:       fs,
+				DB:       db,
+				LogSize:  logSize,
+				Prepared: (&prepared{}).on,
+				Executor: goExec,
+				Live:     1,
+			}))
+			start(c)
+			Eventually(
+				func() (bool, error) { return fs.Exists(stray) },
+			).Should(BeFalse())
+		},
+	)
 })

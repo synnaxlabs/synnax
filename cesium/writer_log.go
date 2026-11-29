@@ -456,12 +456,7 @@ func (w *logWriter) resume(lk *logKey, seg state.Segment) error {
 	if err != nil {
 		return err
 	}
-	sw, err := segment.Resume(h, segment.Committed{
-		Config:  w.segmentConfig(lk, seg.ID),
-		Key:     lk.ch.Key,
-		Length:  int64(seg.Length),
-		TailCRC: seg.TailCRC,
-	})
+	sw, err := segment.Resume(h, w.e.committed(lk.ch.Key, seg))
 	if err != nil {
 		return errors.Join(err, h.Close())
 	}
