@@ -13,6 +13,7 @@ import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/http"
+import "schemas/x/net"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -285,16 +286,12 @@ Server struct {
         @doc value "is the URL scheme that the Driver reaches the server with."
         @patch
     }
-    host                    string         {
-        @doc value         "is the hostname or IP address of the server."
-        @go validate       pattern "^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$" "Host must be a hostname or an IP address, with no scheme, port, or path"
+    address                 net.Address    {
+        @doc value """
+            is the address of the server. An absent port takes the default of the
+            scheme.
+        """
         @patch
-        @validate required
-    }
-    port                    uint16?        {
-        @doc value    "is the TCP port. Absent takes the default port of the scheme."
-        @patch
-        @validate min 1
     }
     base_path               string = "" {
         @doc value   "is the path that prefixes the path of every request."
@@ -381,14 +378,11 @@ Identity struct {
     scheme                  Scheme = https {
         @doc value "is the URL scheme that the Driver reaches the server with."
     }
-    host                    string         {
-        @doc value         "is the hostname or IP address of the server."
-        @go validate       pattern "^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$" "Host must be a hostname or an IP address, with no scheme, port, or path"
-        @validate required
-    }
-    port                    uint16?        {
-        @doc value    "is the TCP port. Absent takes the default port of the scheme."
-        @validate min 1
+    address                 net.Address    {
+        @doc value """
+            is the address of the server. An absent port takes the default of the
+            scheme.
+        """
     }
     base_path               string = "" {
         @doc value   "is the path that prefixes the path of every request."
