@@ -79,10 +79,10 @@ var _ = Describe("Migrate", func() {
 		),
 		Entry("an unresolved channel unchanged",
 			v3.ReadChannel{Variant: v3.UnresolvedReadChannel{
-				BaseReadChannel: readBase, Pdo: "Value",
+				BaseReadChannel: readBase, PDO: "Value",
 			}},
 			v4.ReadChannel{Variant: v4.UnresolvedReadChannel{
-				BaseReadChannel: readBase, Pdo: "Value",
+				BaseReadChannel: readBase, PDO: "Value",
 			}},
 		),
 	)
@@ -109,10 +109,10 @@ var _ = Describe("Migrate", func() {
 		),
 		Entry("an unresolved channel unchanged",
 			v3.WriteChannel{Variant: v3.UnresolvedWriteChannel{
-				BaseWriteChannel: writeBase, Pdo: "Output",
+				BaseWriteChannel: writeBase, PDO: "Output",
 			}},
 			v4.WriteChannel{Variant: v4.UnresolvedWriteChannel{
-				BaseWriteChannel: writeBase, Pdo: "Output",
+				BaseWriteChannel: writeBase, PDO: "Output",
 			}},
 		),
 	)
@@ -184,7 +184,7 @@ var _ = Describe("Migrate", func() {
 					BaseReadChannel: readBase, DataType: "int16", Scale: none,
 				}},
 				{Variant: v3.UnresolvedReadChannel{
-					BaseReadChannel: readBase, Pdo: "Value",
+					BaseReadChannel: readBase, PDO: "Value",
 				}},
 			},
 		}))
@@ -193,7 +193,7 @@ var _ = Describe("Migrate", func() {
 				BaseReadChannel: readBase, DataType: new(telem.Int16T), Scale: none,
 			}},
 			{Variant: v4.UnresolvedReadChannel{
-				BaseReadChannel: readBase, Pdo: "Value",
+				BaseReadChannel: readBase, PDO: "Value",
 			}},
 		}))
 	})
@@ -214,7 +214,7 @@ var _ = Describe("Migrate", func() {
 	DescribeTable("ResolveReadConfig",
 		func(ctx SpecContext, pdo string, expected *telem.DataType) {
 			cfg := v4.ReadConfig{Channels: []v4.ReadChannel{{
-				Variant: v4.UnresolvedReadChannel{BaseReadChannel: readBase, Pdo: pdo},
+				Variant: v4.UnresolvedReadChannel{BaseReadChannel: readBase, PDO: pdo},
 			}}}
 			Expect(v4.ResolveReadConfig(ctx, nil, findSlaves, &cfg)).To(Succeed())
 			entry, ok := cfg.Channels[0].Variant.(v4.EntryReadChannel)
@@ -231,7 +231,7 @@ var _ = Describe("Migrate", func() {
 				{
 					Variant: v4.UnresolvedWriteChannel{
 						BaseWriteChannel: writeBase,
-						Pdo:              pdo,
+						PDO:              pdo,
 					},
 				},
 			}}
@@ -249,7 +249,7 @@ var _ = Describe("Migrate", func() {
 			return v4.ReadConfig{Channels: []v4.ReadChannel{{
 				Variant: v4.UnresolvedReadChannel{
 					BaseReadChannel: readBase,
-					Pdo:             "Missing",
+					PDO:             "Missing",
 				},
 			}}}
 		}
@@ -257,7 +257,7 @@ var _ = Describe("Migrate", func() {
 			return v4.WriteConfig{Channels: []v4.WriteChannel{{
 				Variant: v4.UnresolvedWriteChannel{
 					BaseWriteChannel: writeBase,
-					Pdo:              "Missing",
+					PDO:              "Missing",
 				},
 			}}}
 		}
