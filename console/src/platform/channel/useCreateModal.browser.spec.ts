@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, group, NotFoundError } from "@synnaxlabs/client";
+import { DataType, group, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { Analytics } from "@/platform/analytics";
@@ -31,6 +31,8 @@ import { CaptureStatuses, pickOption } from "@/testutil";
 const client = createTestClient();
 
 interface OpenModalOptions {
+  /** The client of the modal. Defaults to the client of the specs. */
+  client?: Synnax;
   analytics?: Analytics.Sink;
   params?: Channel.CreateParams;
   /** Receives the status notifications on each change. */
@@ -38,6 +40,7 @@ interface OpenModalOptions {
 }
 
 const openModal = async ({
+  client: modalClient = client,
   analytics,
   params,
   onStatuses,
@@ -46,7 +49,7 @@ const openModal = async ({
     Channel.useCreateModal,
     params == null ? [] : [params],
     {
-      client,
+      client: modalClient,
       analytics,
       extra:
         onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
@@ -328,7 +331,10 @@ describe("useCreateModal", () => {
             variant: "error",
             name: taken.name,
             message: "Failed to create channel",
-            description: `A channel named "${taken.name}" already exists in folder "${folder.name}". Pick another name.`,
+            // The Core's refusal follows as the cause.
+            description: expect.stringContaining(
+              `A channel named "${taken.name}" already exists in folder "${folder.name}". Pick another name.: `,
+            ),
           }),
         ),
       );
@@ -357,9 +363,54 @@ describe("useCreateModal", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: `A channel named "${taken.name}" already exists at the top. Pick another name.`,
+            description: expect.stringContaining(
+              `A channel named "${taken.name}" already exists at the top. Pick another name.`,
+            ),
           }),
         ),
+      );
+    });
+
+    it("should show the Core's refusal when the lookup of the holder fails", async () => {
+      const folder = await createFolder();
+      const taken = await client.channels.create({
+        name: uniqueName("taken"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: folder.key,
+      });
+      let lookupsFail = false;
+      const failing = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (lookupsFail && ctx.target.endsWith("/channel/retrieve"))
+              throw new Error("lookup failed");
+            return await next(ctx);
+          },
+        ],
+      });
+      onTestFinished(async () => await failing.close());
+      let statuses: Status.NotificationSpec[] = [];
+      await openModal({
+        client: failing,
+        params: { group: folder.key },
+        onStatuses: (next) => (statuses = next),
+      });
+      createVirtual(taken.name);
+      lookupsFail = true;
+      await clickCreate();
+      await waitFor(() =>
+        expect(statuses).toContainEqual(
+          expect.objectContaining({
+            message: "Failed to create channel",
+            description: expect.stringContaining(
+              `channel with name '${taken.name}' already exists`,
+            ),
+          }),
+        ),
+      );
+      expect(statuses.map(({ description }) => description).join()).not.toContain(
+        "lookup failed",
       );
     });
 
@@ -380,7 +431,9 @@ describe("useCreateModal", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: `A folder named "${sibling.name}" already exists in folder "${folder.name}". Pick another name.`,
+            description: expect.stringContaining(
+              `A folder named "${sibling.name}" already exists in folder "${folder.name}". Pick another name.`,
+            ),
           }),
         ),
       );

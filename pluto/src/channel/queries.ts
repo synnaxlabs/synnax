@@ -227,7 +227,10 @@ const updateForm = async ({
       set(formPath.key, ch.key);
     } catch (exc) {
       if (!UniqueViolationError.matches(exc)) throw errors.fromUnknown(exc);
-      throw new ValidationError(await describeTakenName(client, values));
+      // A failed lookup of the holder leaves the refusal as the Core sent it.
+      const description = await describeTakenName(client, values).catch(() => null);
+      if (description == null) throw errors.fromUnknown(exc);
+      throw new ValidationError(description, { cause: exc });
     }
     return;
   }
