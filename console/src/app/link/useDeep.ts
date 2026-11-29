@@ -28,8 +28,6 @@ import { Session } from "@/session";
 const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
 const useNoLinks = () => ({});
 const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
-const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
-const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
 
 // Keyed by the resource type, the segment after the cluster key in a deep link.
 const useLinks = (): void => {
@@ -37,7 +35,7 @@ const useLinks = (): void => {
     arc: Arc.useLink(),
     channel: Channel.useLink(),
     device: Device.useLink(),
-    ...useHTTPLinks(),
+    http_server: HTTP.Server.useLink(),
     icd: ICD.useLink(),
     lineplot: LinePlot.useLink(),
     log: Log.useLink(),

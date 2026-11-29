@@ -48,7 +48,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedNIDevices
     ? { ...NI.Chassis.TREE_ITEMS, ...NI.Device.TREE_ITEMS }
     : {}),
-  ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
+  ...HTTP.Server.TREE_ITEMS,
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

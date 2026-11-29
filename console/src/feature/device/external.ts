@@ -14,7 +14,6 @@ import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
 import { Sift } from "@/feature/sift";
-import { FLAGS } from "@/flags";
 import type { Command } from "@/platform/command";
 
 export * from "@/feature/device/Connect";
@@ -29,7 +28,7 @@ export * from "@/platform/device/external";
 export const COMMANDS: Command.Command[] = [
   ...CONNECT_COMMANDS,
   CREATE_RACK_COMMAND,
-  ...(FLAGS.typedHTTPServers ? HTTP.Server.COMMANDS : HTTP.Device.COMMANDS),
+  ...HTTP.Server.COMMANDS,
   ...Kafka.Device.COMMANDS,
   ...Modbus.Device.COMMANDS,
   ...MQTT.Device.COMMANDS,
