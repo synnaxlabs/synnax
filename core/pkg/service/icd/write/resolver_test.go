@@ -35,9 +35,6 @@ import (
 
 const modeKey channel.Key = 3
 
-// missingField is the key of a field that no message holds.
-var missingField = uuid.New()
-
 var (
 	gain = icd.BinaryField{Variant: icd.FloatBinaryField{
 		BinaryBaseField: icd.BinaryBaseField{
@@ -392,20 +389,6 @@ var _ = Describe("Resolver", func() {
 				writeOf(counts, valueOf(unit.Base().Key, icd.UnsignedWriteValue{})),
 				"targets.0.message: message Counts binds no channels",
 			),
-			Entry("a binding to a field that the message lacks",
-				writeOf(counts, channelOf(missingField, valueKey, nil)),
-				"targets.0.message.bindings.0.field: field "+missingField.String()+
-					" does not exist",
-			),
-			Entry("a field with two bindings",
-				writeOf(
-					counts,
-					channelOf(gain.Base().Key, valueKey, nil),
-					channelOf(gain.Base().Key, modeKey, nil),
-				),
-				"targets.0.message.bindings.1.field: field gain has more than one "+
-					"binding",
-			),
 			Entry("a value of another kind than its field",
 				writeOf(
 					counts,
@@ -476,10 +459,14 @@ var _ = Describe("Resolver", func() {
 				"targets.0.message.bindings.1.value: field rate: 60 decodes to 120, "+
 					"which is above the max 100: validation error",
 			),
-			Entry("a binding to the field that holds the identifier",
-				writeOf(actuator, channelOf(actuatorID.Base().Key, valueKey, nil)),
-				"targets.0.message.bindings.0.field: field id holds the identifier, "+
-					"so it takes no binding",
+			Entry("a value for the field that holds the identifier",
+				writeOf(
+					actuator,
+					channelOf(selector.Base().Key, valueKey, nil),
+					valueOf(actuatorID.Base().Key, icd.UnsignedWriteValue{Value: 7}),
+				),
+				"targets.0.message.bindings.1.field: field id holds the identifier, "+
+					"so it takes no value",
 			),
 			Entry("a channel on a field that a fixed multiplexor never selects",
 				writeOf(
@@ -536,8 +523,8 @@ var _ = Describe("Resolver", func() {
 		) {
 			key := temp.Base().Key.String()
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(empty, bind(temp))))).
-				To(MatchError("targets.0.message.bindings.0.field: field " + key +
-					" does not exist"))
+				To(MatchError("targets.0.message: message Empty: field " + key +
+					" does not exist: validation error"))
 		})
 
 		It("Should look up each channel that a binding names once", func(

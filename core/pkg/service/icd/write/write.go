@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -109,9 +108,9 @@ func built[E encoder](e E, err error) (encoder, error) {
 
 // bind returns p with the value of each value binding of wm as the default of its
 // field, and the codec binding of each channel binding, in binding order. dataTypes is
-// as in newEncoder. bind returns a validation error at the path of a binding that names
-// no field of p, a field that a binding before it names, or the identifier field, or
-// that holds a value its field cannot send.
+// as in newEncoder. bind returns a validation error at the path of a value binding that
+// names no field of p, a field that another binding names, or the identifier field, or
+// that holds a value its field cannot send. The encoder checks the channel bindings.
 func bind(
 	wm icd.WriteMessage,
 	p icd.Payload,
@@ -122,38 +121,41 @@ func bind(
 	for i, f := range fields {
 		at[f.key] = i
 	}
-	bound := make(set.Set[icd.FieldKey], len(wm.Bindings))
+	counts := make(map[icd.FieldKey]int, len(wm.Bindings))
+	for _, b := range wm.Bindings {
+		counts[b.Base().Field]++
+	}
 	var bindings []codec.Binding
 	for j, b := range wm.Bindings {
-		pathed := func(err error, segments ...string) error {
-			path := slices.Concat([]string{"bindings", strconv.Itoa(j)}, segments)
-			return validate.PathedError(err, path...)
+		pathed := func(err error, segment string) error {
+			return validate.PathedError(err, "bindings", strconv.Itoa(j), segment)
 		}
 		key := b.Base().Field
 		i, ok := at[key]
-		switch {
-		case !ok:
-			return icd.Payload{}, nil, pathed(
-				validate.Errorf("field %s does not exist", key), "field",
-			)
-		case bound.Contains(key):
-			return icd.Payload{}, nil, pathed(validate.Errorf(
-				"field %s has more than one binding", fields[i].name,
-			), "field")
-		case fields[i].identifier:
-			return icd.Payload{}, nil, pathed(validate.Errorf(
-				"field %s holds the identifier, so it takes no binding", fields[i].name,
-			), "field")
-		}
-		bound.Add(key)
 		switch v := b.Variant.(type) {
 		case icd.ChannelWriteBinding:
 			dt, found := dataTypes[v.Channel]
-			if !found {
+			// The encoder refuses a binding to a field that does not exist.
+			if !found && ok {
 				dt = lo.FromPtrOr(v.DataType, fields[i].dataType())
 			}
 			bindings = append(bindings, codec.Binding{Field: key, DataType: dt})
 		case icd.ValueWriteBinding:
+			switch {
+			case !ok:
+				return icd.Payload{}, nil, pathed(
+					validate.Errorf("field %s does not exist", key), "field",
+				)
+			case counts[key] > 1:
+				return icd.Payload{}, nil, pathed(validate.Errorf(
+					"field %s has more than one binding", fields[i].name,
+				), "field")
+			case fields[i].identifier:
+				return icd.Payload{}, nil, pathed(validate.Errorf(
+					"field %s holds the identifier, so it takes no value",
+					fields[i].name,
+				), "field")
+			}
 			var err error
 			if p, err = withFieldValue(p, i, v.Value); err != nil {
 				return icd.Payload{}, nil, pathed(err, "value")

@@ -60,12 +60,12 @@ type binaryEncodeField struct {
 // NewBinaryEncoder returns an encoder of the payloads of m. Each binding names a field
 // that takes a sample, in sample order, and every other field takes its default. The
 // identifier field takes the identifier's value, and a CAN identifier is not encoded.
-// Each binding must name a field of m, with at most one binding per field and none on
-// the identifier field. It returns an error wrapping validate.ErrValidation when m has
-// an invalid identifier, a field's layout, default, or multiplexor is invalid, a bound
-// field has a zero scale, a field's channel does not hold numbers, a scaled field's
-// channel does not hold floats, a field that the multiplexors can select has no binding
-// and no default, or a fixed multiplexor value never selects a bound field.
+// It returns an error wrapping validate.ErrValidation when m has an invalid identifier,
+// a binding names no field, a field has two bindings, a binding names the identifier
+// field, a field's layout, default, or multiplexor is invalid, a bound field has a zero
+// scale, a field's channel does not hold numbers, a scaled field's channel does not
+// hold floats, a field that the multiplexors can select has no binding and no default,
+// or a fixed multiplexor value never selects a bound field.
 func NewBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 	e, err := newBinaryEncoder(m)
 	if err != nil {
@@ -75,8 +75,10 @@ func NewBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 }
 
 func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
-	bound := bindingIndexes(m.Bindings)
-	var err error
+	bound, err := bindingIndexes(m.Payload.Fields, binaryBase, m.Bindings)
+	if err != nil {
+		return nil, err
+	}
 	byKey := make(map[icd.FieldKey]icd.BinaryField, len(m.Payload.Fields))
 	for _, f := range m.Payload.Fields {
 		byKey[binaryKey(f)] = f
@@ -95,6 +97,13 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 	if id != nil {
 		if _, err = identifierBits(*id, m.Payload); err != nil {
 			return nil, errors.Wrap(err, "identifier")
+		}
+		if _, ok := bound[id.Field]; ok {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"field %s holds the identifier, so it cannot take a channel",
+				byKey[id.Field].Base().Name,
+			)
 		}
 	}
 	e := &BinaryEncoder{
@@ -120,6 +129,8 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 	}
 	return e, nil
 }
+
+func binaryBase(f icd.BinaryField) icd.BaseField { return f.Base().BaseField }
 
 // addField sets field i of e to f, the field of binding, or -1 for none. id is the
 // identifier of m, or nil.
