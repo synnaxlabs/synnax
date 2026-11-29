@@ -14,7 +14,7 @@ Claude runs `oracle sync` itself. Before every sync, install the latest CLI firs
 bash oracle/install.sh --cli-only --no-path && oracle sync
 ```
 
-`./oracle/install.sh` is the ONLY blessed way to install oracle — never `go install`,
+`./oracle/install.sh` is the ONLY blessed way to install Oracle — never `go install`,
 `go build`, or a hand-copied binary. It installs one global binary at
 `~/.local/bin/oracle`; always reinstall from the same worktree you sync in, every time,
 or generator logic and schemas disagree.
@@ -57,7 +57,7 @@ or generator logic and schemas disagree.
   sync, and the `versions` gate errors on the drift naming the version files as
   authority. A `@doc` or `@resource type` on a kept declaration that the chain lacks
   fails sync and check, and the error names the version file to move it to.
-- **A resource is versioned iff its data is gorp-persisted.** Never version derived
+- **A resource is versioned iff its data is Gorp-persisted.** Never version derived
   artifacts. A resource that stops being persisted ENDS its chain with a tombstone: an
   empty v(N+1).oracle (header and a comment only) records that everything was removed at
   N+1. An ended chain keeps every earlier version frozen (packages, codecs, fixture
@@ -265,17 +265,20 @@ bound the fill must not overwrite.
 Grouping only changes Go. TypeScript, Python, and C++ fill from key presence at decode
 and never overwrite a value the caller sent.
 
-## Go-only field rules
+## Cross-field rules
 
-`@go validate lt <field> ["message"]` on a number field requires it to be less than
-another required number field of the same type in its struct, such as a `min_val` below
-a `max_val`. Only Go checks it, in the struct's `Validate`: clients must still read a
-stored value that breaks it. The analyzer rejects it on a type, in a struct with a type
-parameter that has no default, and on fields it cannot compare.
+`@<lang> validate lt <field> ["message"]` on a number field, for `go`, `ts`, `py`, or
+`cpp`, requires it to be less than another required number field of the same type in its
+struct, such as a `min_val` below a `max_val`. Each language checks only the rules
+tagged for it: Go in `Validate`, Zod with a `.refine`, Pydantic with a model validator,
+and C++ in `parse`. Tag a language only when its clients may refuse a stored value that
+breaks the rule. The analyzer rejects it on a type, in a struct with a type parameter
+that has no default, and on fields it cannot compare.
 
-`@go validate pattern "<regex>" ["message"]` on a required string field requires it to
-match a Go regular expression. It is Go only for the same reason. The analyzer rejects
-it on other fields and on a regex Go cannot compile.
+`@go validate pattern "<regex>" ["message"]` on a string field requires it to match a Go
+regular expression, and an optional field only when present. Only Go checks it, so
+clients must still read a stored value that breaks it. The analyzer rejects it on other
+fields and on a regex Go cannot compile.
 
 ## Contextual validation
 
@@ -360,3 +363,5 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
   radius and get explicit user sign-off first.
 - Schema migrations: `oracle migrate` scaffolds the next version file; sync then
   regenerates `migrate.gen.go`, the frozen packages, and the live projection.
+- A task schema may import a device schema, never the reverse; protocol types that both
+  use (HTTP methods, headers) live in `schemas/x`.

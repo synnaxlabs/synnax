@@ -105,7 +105,7 @@ func encode(db, generation uint64, s *state.Snapshot) []byte {
 	}
 	for i, off := 0, uint64(bodyStart); off < l.chunks; i, off = i+1, off+chunkSize {
 		end := min(off+chunkSize, l.chunks)
-		sum := place.Head(db, generation, off).Sum(b[off:end])
+		sum := place.Head(db, generation, off, formatVersion).Sum(b[off:end])
 		binary.LittleEndian.PutUint32(b[l.chunks+4*uint64(i):], sum)
 	}
 	putSector(b, &l, db, generation, s)
@@ -167,9 +167,9 @@ func putSector(b []byte, l *layout, db, generation uint64, s *state.Snapshot) {
 	putLE64(h[64:], l.length, l.table)
 	binary.LittleEndian.PutUint32(h[80:], sectionCount)
 	binary.LittleEndian.PutUint64(h[88:], l.chunks)
-	tableCRC := place.Head(db, generation, l.chunks).Sum(b[l.chunks:])
+	tableCRC := place.Head(db, generation, l.chunks, formatVersion).Sum(b[l.chunks:])
 	binary.LittleEndian.PutUint32(h[96:], tableCRC)
-	sum := place.Head(db, generation, 0).Sum(h[:sectorCRC])
+	sum := place.Head(db, generation, 0, formatVersion).Sum(h[:sectorCRC])
 	binary.LittleEndian.PutUint32(h[sectorCRC:], sum)
 }
 

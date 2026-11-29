@@ -105,7 +105,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type ChangeRequest struct {
 	auth.Credentials
 	// NewPassword is the password that replaces the proven one.
-	NewPassword string `json:"new_password" msgpack:"new_password"`
+	NewPassword string `json:"new_password"`
 }
 
 // PrepareChange checks the credentials of req and hashes its new password. It returns
@@ -145,7 +145,7 @@ func (s *Service) Change(
 // CreateRequest gives a user its first password.
 type CreateRequest struct {
 	// Subject is the user to give the password. Empty means the caller.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Credentials is the username and password to create for the user.
 	auth.Credentials
 }
@@ -250,22 +250,22 @@ func (s *Service) Create(
 // SetRequest sets a user's password.
 type SetRequest struct {
 	// Subject is the user whose password to set. Empty means the caller.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Password is the new password.
-	Password string `json:"password" msgpack:"password"`
+	Password string `json:"password"`
 	// CurrentPassword is required when the caller changes its own password.
-	CurrentPassword string `json:"current_password" msgpack:"current_password"`
+	CurrentPassword string `json:"current_password"`
 	// Cookie asks for the new token in a cookie, as a session create request does.
-	Cookie bool `json:"cookie" msgpack:"cookie"`
+	Cookie bool `json:"cookie"`
 }
 
 // SetResponse is the session that replaces the caller's, when the password change
 // ended it.
 type SetResponse struct {
 	// Token is empty when Session is nil or the token went to a cookie.
-	Token string `json:"token" msgpack:"token"`
+	Token string `json:"token"`
 	// Session is the new session, or nil when the caller's session did not end.
-	Session *auth.Session `json:"session,omitempty" msgpack:"session,omitempty"`
+	Session *auth.Session `json:"session,omitempty"`
 }
 
 // PrepareSet hashes the new password of req. It first checks the current password that
@@ -365,9 +365,9 @@ func (s *Service) Set(
 // RetrieveRequest selects passwords to list. Empty fields mean the caller's.
 type RetrieveRequest struct {
 	// Subjects limits the result to these subjects' passwords.
-	Subjects []resource.ID `json:"subjects" msgpack:"subjects"`
+	Subjects []resource.ID `json:"subjects"`
 	// Usernames limits the result to the passwords with these usernames.
-	Usernames []string `json:"usernames" msgpack:"usernames"`
+	Usernames []string `json:"usernames"`
 }
 
 // Holders implements bind.Held.
@@ -376,7 +376,7 @@ func (r RetrieveRequest) Holders() []resource.ID { return r.Subjects }
 // RetrieveResponse lists passwords without their hashes.
 type RetrieveResponse struct {
 	// Passwords are the passwords that matched.
-	Passwords []Password `json:"passwords" msgpack:"passwords"`
+	Passwords []Password `json:"passwords"`
 }
 
 // Retrieve lists the caller's password in snap, or the passwords of the given subjects

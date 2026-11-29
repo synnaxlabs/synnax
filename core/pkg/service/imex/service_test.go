@@ -62,11 +62,11 @@ func namelessEnvelope() imex.Envelope {
 }
 
 type testEntry struct {
-	Key      string `json:"key"       msgpack:"key"`
-	Name     string `json:"name"      msgpack:"name"`
-	FieldOne string `json:"field_one" msgpack:"field_one"`
-	FieldTwo int    `json:"field_two" msgpack:"field_two"`
-	Parent   string `json:"parent"    msgpack:"parent"`
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	FieldOne string `json:"field_one"`
+	FieldTwo int    `json:"field_two"`
+	Parent   string `json:"parent"`
 }
 
 var _ gorp.Entry[string] = testEntry{}
@@ -74,7 +74,7 @@ var _ gorp.Entry[string] = testEntry{}
 func (e testEntry) GorpKey() string { return e.Key }
 
 // EncodeOrc implements orc.SelfEncoder so the entry can persist through the
-// production gorp codec, which requires it.
+// production Gorp codec, which requires it.
 func (e testEntry) EncodeOrc(w *orc.Writer) error {
 	w.String(e.Key)
 	w.String(e.Name)

@@ -331,6 +331,9 @@ func processStructDecl(
 	if err = addFilterInput(typ, &sd, table, data); err != nil {
 		return structData{}, err
 	}
+	if !sd.Skip && !sd.IsAlias {
+		addLessThanValidators(typ, &sd, table, data)
+	}
 	// The alias keeps a field named override from shadowing the decorator in the
 	// class body.
 	if sd.KeyField != "" && !sd.Skip && !sd.IsAlias {
@@ -685,6 +688,38 @@ func hashableKey(field resolution.Field) bool {
 	return key.HasKey(field) && !field.Optional
 }
 
+// addLessThanValidators appends to sd a Pydantic validator for each `@py validate lt`
+// rule on the fields of typ, inherited fields included.
+func addLessThanValidators(
+	typ resolution.Type,
+	sd *structData,
+	table *resolution.Table,
+	data *templateData,
+) {
+	fields, _ := resolution.RecordFields(typ, table)
+	for _, f := range fields {
+		lt := validation.LessThan(f.Domains, "py")
+		if lt == nil {
+			continue
+		}
+		message := lt.Message
+		if message == "" {
+			message = "must be less than " + lt.Field
+		}
+		name, other := fieldName(f.Name), fieldName(lt.Field)
+		data.imports.addPydantic("model_validator")
+		data.imports.addTyping("Self")
+		if sd.Validators != "" {
+			sd.Validators += "\n\n"
+		}
+		sd.Validators += fmt.Sprintf(`    @model_validator(mode="after")
+    def _check_%s_lt(self) -> Self:
+        if not self.%s < self.%s:
+            raise ValueError(%s)
+        return self`, name, name, other, strconv.Quote(f.Name+": "+message))
+	}
+}
+
 func processStruct(
 	entry resolution.Type,
 	table *resolution.Table,
@@ -1010,12 +1045,29 @@ func processField(
 		fd.Alias = wireName
 	}
 
-	fd.PyType = typeToPython(field.Type, table, data)
 	// The Core mints a key, so a client sends its zero value on create. An optional
 	// field is never required.
 	_, isKey := field.Domains["key"]
+	rules := validation.FieldRules(field, table)
+	timeSpan := telem.IsTimeSpan(field.Type, table, "py")
+	nonNilUUID := rules.Required && !isKey && !field.Optional &&
+		resolution.PrimitiveBase(field.Type, table) == "uuid"
+	fd.PyType = annotateChecks(
+		typeToPython(field.Type, table, data),
+		rules,
+		timeSpan,
+		nonNilUUID,
+		data,
+	)
+	// Pydantic's multiple_of divides a TimeSpan by a plain int, which TimeSpan refuses,
+	// so annotateChecks checks a TimeSpan step instead.
+	if timeSpan && rules.MultipleOf != nil {
+		withoutStep := *rules
+		withoutStep.MultipleOf = nil
+		rules = &withoutStep
+	}
 	fieldConstraints := collectValidation(
-		validation.FieldRules(field, table),
+		rules,
 		field.Default,
 		field.Type,
 		!isKey && !field.Optional,
@@ -1069,6 +1121,41 @@ func processField(
 	return fd
 }
 
+// annotateChecks wraps pyType in Annotated with an AfterValidator for each rule that
+// pydantic's own Field constraints cannot state. timeSpan reports whether the field is
+// a telem.TimeSpan, whose step pydantic cannot check. nonNilUUID refuses the nil UUID.
+func annotateChecks(
+	pyType string,
+	rules *validation.Rules,
+	timeSpan bool,
+	nonNilUUID bool,
+	data *templateData,
+) string {
+	var checks []string
+	if nonNilUUID {
+		checks = append(checks, "non_nil_uuid")
+	}
+	if timeSpan && rules.MultipleOf != nil {
+		checks = append(checks, fmt.Sprintf("multiple_of(%d)", rules.MultipleOf.Int))
+	}
+	if rules.MaxBytes != nil {
+		checks = append(checks, fmt.Sprintf("max_bytes(%d)", *rules.MaxBytes))
+	}
+	if rules.Unique != nil {
+		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(*rules.Unique)))
+	}
+	if len(checks) == 0 {
+		return pyType
+	}
+	data.imports.addTyping("Annotated")
+	data.imports.addPydantic("AfterValidator")
+	module := data.imports.addModuleImport("x", "validate")
+	validators := lo.Map(checks, func(c string, _ int) string {
+		return "AfterValidator(" + module + "." + c + ")"
+	})
+	return fmt.Sprintf("Annotated[%s, %s]", pyType, strings.Join(validators, ", "))
+}
+
 // requiredInPython reports whether a Python model must be given field: it is not
 // optional and has no default.
 func requiredInPython(field resolution.Field, table *resolution.Table) bool {
@@ -1114,7 +1201,7 @@ func orderBounds(constraints []string) {
 		switch {
 		case strings.HasPrefix(c, "ge="), strings.HasPrefix(c, "gt="):
 			return 1
-		case strings.HasPrefix(c, "le="):
+		case strings.HasPrefix(c, "le="), strings.HasPrefix(c, "multiple_of="):
 			return 2
 		case c == "allow_inf_nan=False":
 			return 3
@@ -1272,6 +1359,12 @@ func appendNumberConstraints(
 	}
 	if rules.Max != nil {
 		constraints = append(constraints, boundConstraint("le", *rules.Max))
+	}
+	if rules.MultipleOf != nil {
+		constraints = append(
+			constraints,
+			boundConstraint("multiple_of", *rules.MultipleOf),
+		)
 	}
 	isFloat := primitive == "float32" || primitive == "float64"
 	if isFloat && (len(constraints) > 0 || rules.Finite) {

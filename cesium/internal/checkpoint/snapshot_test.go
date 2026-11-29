@@ -109,10 +109,17 @@ func reseal(b []byte) []byte {
 		end := min(off+chunkSize, chunks)
 		binary.LittleEndian.PutUint32(
 			b[at:],
-			place.Head(dbID, gen, off).Sum(b[off:end]),
+			place.Head(dbID, gen, off, 1).Sum(b[off:end]),
 		)
 	}
-	binary.LittleEndian.PutUint32(b[96:], place.Head(dbID, gen, chunks).Sum(b[chunks:]))
-	binary.LittleEndian.PutUint32(b[508:], place.Head(dbID, gen, 0).Sum(b[:508]))
+	binary.LittleEndian.PutUint32(
+		b[96:],
+		place.Head(dbID, gen, chunks, 1).Sum(b[chunks:]),
+	)
+	version := binary.LittleEndian.Uint16(b[8:])
+	binary.LittleEndian.PutUint32(
+		b[508:],
+		place.Head(dbID, gen, 0, version).Sum(b[:508]),
+	)
 	return b
 }

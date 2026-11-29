@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <fstream>
 #include <system_error>
 
+#include "x/cpp/fs/file.h"
 #include "x/cpp/fs/fs.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -25,6 +25,8 @@ const std::string FILE_NAME = "Synnax Driver";
 constexpr auto DIR_PERMISSIONS = std::filesystem::perms::owner_all;
 constexpr auto KEY_PERMISSIONS = std::filesystem::perms::owner_read |
                                  std::filesystem::perms::owner_write;
+constexpr auto CERT_PERMISSIONS = KEY_PERMISSIONS | std::filesystem::perms::group_read |
+                                  std::filesystem::perms::others_read;
 
 x::errors::Error failed(const std::string &action, const std::filesystem::path &path) {
     return {
@@ -33,29 +35,16 @@ x::errors::Error failed(const std::string &action, const std::filesystem::path &
     };
 }
 
-/// @brief writes the file through a temporary file, so a crash never leaves a partial
-/// file at the path.
 x::errors::Error write_file(
     const std::filesystem::path &path,
     const std::string &data,
-    const std::optional<std::filesystem::perms> perms = std::nullopt
+    const std::filesystem::perms mode
 ) {
-    auto tmp = path;
-    tmp += ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return failed("write", tmp);
-        if (perms.has_value()) {
-            std::error_code ec;
-            std::filesystem::permissions(tmp, *perms, ec);
-            if (ec) return failed("set permissions on", tmp);
-        }
-        out.write(data.data(), static_cast<std::streamsize>(data.size()));
-        if (!out) return failed("write", tmp);
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) return failed("write", path);
+    if (const auto err = x::fs::create(path, data, mode))
+        return {
+            errors::DRIVER_CERTIFICATE_FAILED,
+            "Failed to write " + path.string() + ": " + err.message()
+        };
     return x::errors::NIL;
 }
 
@@ -140,7 +129,11 @@ x::errors::Error Store::issue(const std::string &application_uri) {
     if (const auto
             key_err = write_file(this->key_path(id), id.private_key, KEY_PERMISSIONS))
         return key_err;
-    if (const auto cert_err = write_file(this->cert_path(id), id.certificate.der()))
+    if (const auto cert_err = write_file(
+            this->cert_path(id),
+            id.certificate.der(),
+            CERT_PERMISSIONS
+        ))
         return cert_err;
     this->identities.push_back(std::move(id));
     return x::errors::NIL;

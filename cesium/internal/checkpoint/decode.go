@@ -69,7 +69,8 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 		table:  binary.LittleEndian.Uint64(s[72:]),
 		chunks: binary.LittleEndian.Uint64(s[88:]),
 	}
-	want := place.Head(h.DB, generation, 0).Sum(s[:sectorCRC])
+	version := binary.LittleEndian.Uint16(s[8:])
+	want := place.Head(h.DB, generation, 0, version).Sum(s[:sectorCRC])
 	if !bytes.Equal(s[:8], magic) || binary.LittleEndian.Uint32(s[sectorCRC:]) != want {
 		return Header{}, corrupt("header sector fails its check")
 	}
@@ -77,8 +78,8 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 		return Header{}, corrupt("header sector names generation %d, not %d",
 			h.Generation, generation)
 	}
-	if v := binary.LittleEndian.Uint16(s[8:]); v != formatVersion {
-		return Header{}, errors.Wrapf(errUnknown, "head format version %d", v)
+	if version != formatVersion {
+		return Header{}, errors.Wrapf(errUnknown, "head format version %d", version)
 	}
 	if s[10] != kindHead {
 		return Header{}, corrupt("header sector has kind %d, not a head", s[10])
@@ -114,7 +115,8 @@ func chunkCount(h Header) uint64 {
 
 func checkChunkTable(b []byte, h Header) error {
 	want := binary.LittleEndian.Uint32(b[96:])
-	if place.Head(h.DB, h.Generation, h.chunks).Sum(b[h.chunks:h.Length]) != want {
+	table := place.Head(h.DB, h.Generation, h.chunks, formatVersion)
+	if table.Sum(b[h.chunks:h.Length]) != want {
 		return corrupt("chunk table fails its check")
 	}
 	return nil
@@ -129,7 +131,7 @@ func chunkRange(h Header, i uint64) (lo, hi uint64) {
 func checkChunk(b []byte, h Header, i uint64) error {
 	lo, hi := chunkRange(h, i)
 	want := binary.LittleEndian.Uint32(b[h.chunks+4*i:])
-	if place.Head(h.DB, h.Generation, lo).Sum(b[lo:hi]) != want {
+	if place.Head(h.DB, h.Generation, lo, formatVersion).Sum(b[lo:hi]) != want {
 		return corrupt("chunk at %d fails its check", lo)
 	}
 	return nil

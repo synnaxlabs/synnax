@@ -78,11 +78,11 @@ func reference(c segment.Config, stream []byte, starts []int64) []byte {
 			continue
 		}
 		var pos uint32
-		off := segment.NoStart
+		off := noStart
 		for _, s := range starts {
 			if s < int64(lo) {
 				pos++
-			} else if s < int64(hi) && off == segment.NoStart {
+			} else if s < int64(hi) && off == noStart {
 				off = uint32(s - int64(lo))
 			}
 		}

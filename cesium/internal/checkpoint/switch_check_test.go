@@ -211,7 +211,7 @@ var _ = Describe("Switch check", func() {
 			binary.LittleEndian.PutUint64(b[72:], chunks-216)
 			binary.LittleEndian.PutUint32(b[80:], 9)
 			binary.LittleEndian.PutUint64(b[88:], chunks)
-			binary.LittleEndian.PutUint32(b[508:], place.Head(7, 3, 0).Sum(b[:508]))
+			binary.LittleEndian.PutUint32(b[508:], place.Head(7, 3, 0, 1).Sum(b[:508]))
 			fs := xfs.NewMem()
 			f := MustSucceed(fs.Open(checkpoint.Name(3), os.O_CREATE|os.O_RDWR))
 			MustSucceed(f.Write(b))

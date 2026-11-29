@@ -747,7 +747,7 @@ func processEnum(e resolution.Type) enumData {
 	values := make([]enumValueData, 0, len(form.Values))
 	for _, v := range form.Values {
 		values = append(values, enumValueData{
-			Name:     naming.ToPascalCase(v.Name),
+			Name:     naming.GetEnumValueName(v),
 			Doc:      doc.Get(v.Domains),
 			Value:    v.StringValue(),
 			IntValue: v.IntValue(),
@@ -980,7 +980,8 @@ func addFieldMethods(
 	if chk, ok := goPatternCheck(field, parent, data); ok {
 		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
 	}
-	if step, ok := goRecurseStep(field, fd, validateRule); ok {
+	// The embedded parent already reaches a field that only restates its default.
+	if step, ok := goRecurseStep(field, fd, validateRule); ok && !defaultOnly {
 		sd.ValidateRecurse = append(sd.ValidateRecurse, step)
 	}
 }
@@ -998,9 +999,7 @@ func addMethodImports(sd *structData, data *templateData) {
 		len(sd.ValidateRecurse) > 0 {
 		data.AddExternal(validateImportPath)
 	}
-	if hasSliceRecurse(sd.ValidateRecurse) {
-		data.AddExternal(strconvImportPath)
-	}
+	addRecurseImports(sd.ValidateRecurse, data)
 }
 
 // validateToAny errors when @go to_any marks a struct that its ToAny method cannot
@@ -1697,6 +1696,10 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	v.MaxLength("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "min_bytes"}}
 	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "max_bytes"}}
+	v.MaxBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "unique"}}
+	v.Unique("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
 {{- else if eq .Kind "ge"}}
 	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
@@ -1705,6 +1708,8 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	v.LessThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "finite"}}
 	v.Finite("{{.FieldName}}", {{$val}})
+{{- else if eq .Kind "multiple_of"}}
+	v.MultipleOf("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "lt"}}
 	v.Ternary("{{.FieldName}}", !({{$val}} < {{$s.Receiver}}.{{.Arg}}), {{.Message}})
 {{- else if eq .Kind "pattern"}}
@@ -1737,7 +1742,7 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	}
 {{- else if eq (printf "%s" .Kind) "map"}}
 	for key, value := range {{$s.Receiver}}.{{.GoName}} {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", key) })
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", {{.Key}}) })
 	}
 {{- end}}
 {{- end}}
@@ -1841,6 +1846,10 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 	v.MaxLength("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "min_bytes"}}
 	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "max_bytes"}}
+	v.MaxBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "unique"}}
+	v.Unique("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
 {{- else if eq .Kind "ge"}}
 	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
@@ -1849,6 +1858,8 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 	v.LessThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "finite"}}
 	v.Finite("{{.FieldName}}", {{$val}})
+{{- else if eq .Kind "multiple_of"}}
+	v.MultipleOf("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "lt"}}
 	v.Ternary("{{.FieldName}}", !({{$val}} < {{$vt.Receiver}}.{{.Arg}}), {{.Message}})
 {{- else if eq .Kind "pattern"}}
@@ -1881,7 +1892,7 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 	}
 {{- else if eq (printf "%s" .Kind) "map"}}
 	for key, value := range {{$vt.Receiver}}.{{.GoName}} {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", key) })
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", {{.Key}}) })
 	}
 {{- end}}
 {{- end}}

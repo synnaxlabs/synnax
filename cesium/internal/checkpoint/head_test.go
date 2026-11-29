@@ -66,11 +66,11 @@ var _ = Describe("Head", func() {
 		Expect(b[100:508]).To(Equal(make([]byte, 408)))
 		Expect(b[512:4096]).To(Equal(make([]byte, 3584)))
 		Expect(binary.LittleEndian.Uint32(b[508:])).
-			To(Equal(place.Head(db, generation, 0).Sum(b[:508])))
+			To(Equal(place.Head(db, generation, 0, 1).Sum(b[:508])))
 		Expect(binary.LittleEndian.Uint32(b[96:])).
-			To(Equal(place.Head(db, generation, chunks).Sum(b[chunks:])))
+			To(Equal(place.Head(db, generation, chunks, 1).Sum(b[chunks:])))
 		Expect(binary.LittleEndian.Uint32(b[chunks:])).
-			To(Equal(place.Head(db, generation, 4096).Sum(b[4096:chunks])))
+			To(Equal(place.Head(db, generation, 4096, 1).Sum(b[4096:chunks])))
 		sizes := []uint32{48, 1, 24, 20, 32, 36, 80, 4, 4}
 		counts := []uint64{0, 0, 0, 3, 5, 5, 0, 2, 2}
 		for kind := 1; kind <= 9; kind++ {
@@ -153,7 +153,7 @@ var _ = Describe("Head", func() {
 	It("Should refuse a header sector that names another generation", func() {
 		b := checkpoint.Encode(db, generation, sample(2))
 		binary.LittleEndian.PutUint64(b[24:], generation+1)
-		sum := place.Head(db, generation, 0).Sum(b[:508])
+		sum := place.Head(db, generation, 0, 1).Sum(b[:508])
 		binary.LittleEndian.PutUint32(b[508:], sum)
 		Expect(decode(b)).Error().To(And(
 			MatchError(place.ErrCorrupt),
