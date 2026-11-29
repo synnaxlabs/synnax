@@ -193,7 +193,7 @@ const SelectScheme = (props: Select.ButtonsProps<http.server.SchemeType>) => (
   </Select.Buttons>
 );
 
-/** An empty port takes the default of the scheme. */
+/** An empty port, held as NaN in the input, takes the default of the scheme. */
 const PortField = (): ReactElement => (
   <Form.Field<number | undefined>
     path={formPath.address.port}
@@ -207,8 +207,7 @@ const PortField = (): ReactElement => (
         {...PORT_INPUT_PROPS}
         value={value ?? NaN}
         emptyValue={NaN}
-        onChange={onChange}
-        onClear={() => onChange(undefined)}
+        onChange={(port) => onChange(Number.isNaN(port) ? undefined : port)}
       />
     )}
   </Form.Field>
