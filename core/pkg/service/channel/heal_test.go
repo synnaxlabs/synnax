@@ -1,0 +1,191 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package channel_test
+
+import (
+	"slices"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+// healHolder holds a channel through a weak link that a heal can retarget.
+type healHolder struct {
+	Key     string
+	Channel channel.Key
+}
+
+func (h healHolder) GorpKey() string { return h.Key }
+
+func healHolderRef() *gorp.KeyReference[string, healHolder, channel.Key] {
+	type config = gorp.KeyReferenceConfig[string, healHolder, channel.Key]
+	return gorp.NewKeyReference(config{
+		Name:     "channel",
+		Table:    "channel",
+		OnDelete: gorp.Weak,
+		Kind:     gorp.Use,
+		Targets:  func(h *healHolder) []channel.Key { return []channel.Key{h.Channel} },
+		Retarget: func(h *healHolder, to map[channel.Key]channel.Key) {
+			if t, ok := to[h.Channel]; ok {
+				h.Channel = t
+			}
+		},
+	})
+}
+
+var _ = Describe("Heal", Ordered, func() {
+	var (
+		db       *gorp.DB
+		svc      *channel.Service
+		groupSvc *group.Service
+		// displays retarget in a heal, and bindings keep the deleted key.
+		displays, bindings *gorp.Table[string, healHolder]
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		// The holders have no generated codec, so the store encodes with msgpack.
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		StartRun(db.Run)
+		var cfg channel.ServiceConfig
+		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
+		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
+		svc = MustOpen(channel.OpenService(ctx, cfg))
+		open := func(name string) *gorp.Table[string, healHolder] {
+			return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+				DB:         db,
+				Name:       name,
+				References: []gorp.Reference[string, healHolder]{healHolderRef()},
+			}))
+		}
+		displays, bindings = open("display"), open("binding")
+	})
+
+	createFolder := func(ctx SpecContext) group.Group {
+		GinkgoHelper()
+		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &g)
+		})).To(Succeed())
+		return g
+	}
+	create := func(ctx SpecContext, name string, g group.Group) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:     name,
+			Group:    &g.Key,
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	type holders = *gorp.Table[string, healHolder]
+	hold := func(ctx SpecContext, t holders, k channel.Key) string {
+		GinkgoHelper()
+		key := UniqueChannelName()
+		Expect(t.NewCreate().
+			Entry(&healHolder{Key: key, Channel: k}).
+			Exec(ctx, db)).To(Succeed())
+		return key
+	}
+	held := func(ctx SpecContext, t holders, key string) channel.Key {
+		GinkgoHelper()
+		var h healHolder
+		Expect(t.NewRetrieve().
+			Where(gorp.MatchKeys[string, healHolder](key)).
+			Entry(&h).
+			Exec(ctx, db)).To(Succeed())
+		return h.Channel
+	}
+	del := func(ctx SpecContext, k channel.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, k, false)
+		})).To(Succeed())
+	}
+	tombstoneKeys := func(ctx SpecContext) []channel.Key {
+		GinkgoHelper()
+		var ts []channel.Tombstone
+		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
+			Entries(&ts).
+			Exec(ctx, db)).To(Succeed())
+		keys := make([]channel.Key, len(ts))
+		for i, t := range ts {
+			keys[i] = t.Key
+		}
+		slices.Sort(keys)
+		return keys
+	}
+
+	It("Should wait to heal a create until Heal runs", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		dead := create(ctx, UniqueChannelName(), g)
+		display := hold(ctx, displays, dead.Key())
+		del(ctx, dead.Key())
+		live := create(ctx, dead.Name, g)
+		Expect(held(ctx, displays, display)).To(Equal(dead.Key()))
+		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+		Expect(svc.Heal(ctx)).To(Succeed())
+		Expect(held(ctx, displays, display)).To(Equal(live.Key()))
+		Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
+	})
+
+	It("Should move the links that Retargets accepts onto a new channel", func(
+		ctx SpecContext,
+	) {
+		g := createFolder(ctx)
+		dead := create(ctx, UniqueChannelName(), g)
+		display := hold(ctx, displays, dead.Key())
+		binding := hold(ctx, bindings, dead.Key())
+		del(ctx, dead.Key())
+		live := create(ctx, dead.Name, g)
+		Expect(held(ctx, displays, display)).To(Equal(live.Key()))
+		Expect(held(ctx, bindings, binding)).To(Equal(dead.Key()))
+		Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
+	})
+
+	It("Should leave the tombstone of another folder's path", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		other := createFolder(ctx)
+		dead := create(ctx, UniqueChannelName(), g)
+		display := hold(ctx, displays, dead.Key())
+		del(ctx, dead.Key())
+		create(ctx, dead.Name, other)
+		Expect(held(ctx, displays, display)).To(Equal(dead.Key()))
+		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+	})
+
+	It("Should leave a tombstone that a plain rename puts a channel on", func(
+		ctx SpecContext,
+	) {
+		g := createFolder(ctx)
+		dead := create(ctx, UniqueChannelName(), g)
+		display := hold(ctx, displays, dead.Key())
+		del(ctx, dead.Key())
+		live := create(ctx, UniqueChannelName(), g)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
+		})).To(Succeed())
+		Expect(held(ctx, displays, display)).To(Equal(dead.Key()))
+		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+	})
+})

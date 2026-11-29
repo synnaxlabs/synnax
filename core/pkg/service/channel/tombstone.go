@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -204,4 +205,118 @@ func after(prev, next []Rewire) []Rewire {
 		n--
 	}
 	return append(slices.Clone(prev[:n]), next...)
+}
+
+// heal moves the links that cfg.Retargets accepts from the deleted channel of each
+// tombstone at the path of one of channels onto that channel, and deletes those
+// tombstones. A tombstone's list drops, since before a rewire it holds only gaps. Until
+// Heal runs, heal records the channels for Heal instead.
+func (w Writer) heal(ctx context.Context, channels []Channel) error {
+	moves, err := w.takenTombstones(ctx, channels)
+	if err != nil || len(moves) == 0 {
+		return err
+	}
+	if !w.svc.healing.Load() {
+		w.svc.mu.Lock()
+		for _, k := range moves {
+			w.svc.mu.pending = append(w.svc.mu.pending, k)
+		}
+		w.svc.mu.Unlock()
+		return nil
+	}
+	only := w.svc.cfg.Retargets
+	if only == nil {
+		only = func(gorp.ReferenceID) bool { return false }
+	}
+	if err = w.svc.table.Retarget(
+		ctx,
+		w.tx,
+		moves,
+		gorp.RetargetOnly(only),
+		gorp.RetargetFromMissing(),
+	); err != nil {
+		return err
+	}
+	dead := make([]Key, 0, len(moves))
+	for k := range moves {
+		dead = append(dead, k)
+	}
+	return w.svc.tombstones.table.NewDelete().
+		Where(gorp.MatchKeys[Key, Tombstone](dead...)).
+		Exec(ctx, w.tx)
+}
+
+// takenTombstones maps the deleted channel of each tombstone at the path of one of
+// channels to the channel that holds the path.
+func (w Writer) takenTombstones(
+	ctx context.Context,
+	channels []Channel,
+) (map[Key]Key, error) {
+	if len(channels) == 0 {
+		return nil, nil
+	}
+	at := make(map[path]Key, len(channels))
+	paths := make([]path, len(channels))
+	for i, c := range channels {
+		paths[i], _ = tombstonePath(&Tombstone{Name: c.Name, Group: c.Group})
+		at[paths[i]] = c.Key()
+	}
+	var taken []Tombstone
+	if err := w.svc.tombstones.table.NewRetrieve().
+		Where(w.svc.tombstones.paths.Filter(paths...)).
+		Entries(&taken).
+		Exec(ctx, w.tx); err != nil {
+		return nil, err
+	}
+	if len(taken) == 0 {
+		return nil, nil
+	}
+	moves := make(map[Key]Key, len(taken))
+	for _, t := range taken {
+		p, _ := tombstonePath(&t)
+		moves[t.Key] = at[p]
+	}
+	return moves, nil
+}
+
+// created returns the channels of channels whose keys written holds.
+func created(channels []Channel, written Keys) []Channel {
+	if len(written) == len(channels) {
+		return channels
+	}
+	keys := set.New(written...)
+	out := make([]Channel, 0, len(written))
+	for _, c := range channels {
+		if keys.Contains(c.Key()) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Heal heals each channel that took a tombstone path before it ran, and makes each
+// later create heal at once. Call it once every table that holds links to channels has
+// opened.
+func (s *Service) Heal(ctx context.Context) error {
+	s.healing.Store(true)
+	s.mu.Lock()
+	pending := s.mu.pending
+	s.mu.pending = nil
+	s.mu.Unlock()
+	if len(pending) == 0 {
+		return nil
+	}
+	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
+		// A pending channel's create can have rolled back, so a missing key is no
+		// error.
+		var channels []Channel
+		if err := s.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, Channel](pending...)).
+			SkipMissingKeys().
+			Entries(&channels).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		return s.NewWriter(tx).heal(ctx, channels)
+	})
 }
