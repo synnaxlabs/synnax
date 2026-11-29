@@ -10,6 +10,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/ethercat/slave/json.gen.h"
+#include "client/cpp/ethercat/slave/proto.gen.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::ethercat::slave {
@@ -172,5 +173,74 @@ TEST(RetrieveRequest, RoundTrips) {
     ASSERT_EQ(parsed.to_json(), req.to_json());
     ASSERT_EQ(parsed.limit, 5U);
     ASSERT_TRUE(parsed.include_status);
+}
+
+/// @brief it should round trip a slave with startup parameters, bindings, and op
+/// modes through protobuf.
+TEST(Slave, RoundTripsThroughProto) {
+    x::json::Parser in(valid_slave());
+    auto s = Slave::parse(in);
+    ASSERT_NIL(in.error());
+    Int8StartupParameter filter;
+    filter.index = 0x8000;
+    filter.sub_index = 1;
+    filter.name = "Filter";
+    filter.value = -5;
+    Uint64StartupParameter mask;
+    mask.index = 0x8010;
+    mask.sub_index = 2;
+    mask.name = "Mask";
+    mask.value = 9223372036854775809ULL;
+    s.startup_parameters = {filter, mask};
+    s.read_bindings.push_back(
+        {.index = 0x6000, .sub_index = 0x11, .samples = SAMPLES_SCALED, .channel = 7}
+    );
+    s.write_bindings.push_back({.index = 0x7000, .sub_index = 1, .command = 8});
+    s.op_modes.push_back(
+        {.name = "DC", .assign_activate = 0x300, .sync0_shift = x::telem::TimeSpan(-5)}
+    );
+    s.op_mode = OpModeChoice{.index = 0, .assign_activate = 0x300};
+    const auto pb = ASSERT_NIL_P(s.to_proto());
+    const auto parsed = ASSERT_NIL_P(Slave::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), s.to_json());
+}
+
+/// @brief it should round trip a where tree through protobuf.
+TEST(Where, RoundTripsThroughProto) {
+    Where where;
+    where.and_ = std::vector{Where{.serial = 1001}};
+    where.or_ = std::vector{Where{.name = "EL3102"}};
+    where.not_ = Where{.master = x::uuid::create()};
+    const auto pb = ASSERT_NIL_P(where.to_proto());
+    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), where.to_json());
+}
+
+/// @brief it should round trip a retrieve request through protobuf.
+TEST(RetrieveRequest, RoundTripsThroughProto) {
+    const auto req = RetrieveRequest::from(
+        Where{.name = "EL3102"},
+        RetrieveOptions{.search_term = "EL", .limit = 5, .include_status = true}
+    );
+    const auto pb = ASSERT_NIL_P(req.to_proto());
+    const auto parsed = ASSERT_NIL_P(RetrieveRequest::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), req.to_json());
+}
+
+/// @brief it should reject a startup parameter or an update with no variant set.
+TEST(Slave, RejectsProtoUnionWithoutVariant) {
+    ASSERT_OCCURRED_AS_P(
+        startup_parameter_from_proto(::service::ethercat_slave::pb::StartupParameter{}),
+        x::errors::VALIDATION
+    );
+    ASSERT_OCCURRED_AS_P(
+        update_from_proto(::service::ethercat_slave::pb::Update{}),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should reject a read binding with an unknown samples value.
+TEST(Slave, RejectsUnknownSamplesInProto) {
+    ASSERT_TRUE(samples_to_pb("unknown").second);
 }
 }
