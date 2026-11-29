@@ -21,6 +21,7 @@ from synnax.modbus.server.actions_gen import (
     remove,
     set,
 )
+from synnax.modbus.server.client import Client
 from synnax.modbus.server.types_gen import (
     PARITY_EVEN,
     PARITY_NONE,
@@ -83,6 +84,7 @@ __all__ = [
     "BaudRate",
     "BitValue",
     "BitWriteValue",
+    "Client",
     "CoilLocation",
     "CoilWriteLocation",
     "Connection",
