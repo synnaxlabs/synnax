@@ -200,6 +200,14 @@ type filterInfo struct {
 	// Ref is the reference the field holds, if it carries @ref. The generated filter
 	// then routes through the reference's index.
 	Ref *refInfo
+	// Value reads the field's value from an entry e, after Guard holds.
+	Value string
+	// Guard is the condition, joined by &&, that e holds the field. It is empty when
+	// every entry holds it.
+	Guard string
+	// HasFunc is the matcher that selects entries by whether they hold the field. It
+	// is empty when the field is not optional.
+	HasFunc string
 }
 
 // indexInfo holds extracted data about an @index-annotated field. Emitted as a
@@ -726,6 +734,9 @@ func (c *fieldCollector) addFilterOrIndex(
 			IsSlice:        filter.Kind == matcher.Element,
 			IndexFieldName: indexField,
 			IndexTextual:   indexTextual,
+			Value:          filter.Value(),
+			Guard:          filter.Guard(),
+			HasFunc:        lo.Ternary(filter.Optional, filter.HasFunc(), ""),
 		})
 	}
 	return nil
@@ -814,7 +825,15 @@ func (c *fieldCollector) addIndexes(
 		Kind:        "lookup",
 	}
 	fieldIndexes := []indexInfo{base}
-	if plugindomain.HasExprFromField(field, "index", "sorted") {
+	sorted := plugindomain.HasExprFromField(field, "index", "sorted")
+	if field.Optional && !sorted {
+		return "", false, errors.Newf(
+			"%s: a lookup index cannot hold the optional field %s",
+			c.typ.QualifiedName,
+			field.Name,
+		)
+	}
+	if sorted {
 		if fieldIndexes, err = c.sortedIndexes(field, base); err != nil {
 			return "", false, err
 		}
@@ -1329,7 +1348,7 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return e.{{.Access}} == v, nil
+			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
 	}
@@ -1340,7 +1359,7 @@ func {{.Func}}(v {{.GoType}}) Filter {
 func {{.Func}}(v {{.ElemGoType}}) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return slices.Contains(e.{{.Access}}, v), nil
+			return slices.Contains({{.Value}}, v), nil
 		})
 	}
 }
@@ -1353,14 +1372,14 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(compare.TextKey(string(v))),
 			gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-				return e.{{.Access}} == v, nil
+				return {{.Guard}}{{.Value}} == v, nil
 			}),
 		)
 {{- else if .IndexFieldName}}
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return e.{{.Access}} == v, nil
+			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
 	}
@@ -1380,7 +1399,7 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(keys...),
 			gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-				return want.Contains(e.{{.Access}}), nil
+				return {{.Guard}}want.Contains({{.Value}}), nil
 			}),
 		)
 {{- else if .IndexFieldName}}
@@ -1388,9 +1407,20 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 {{- else}}
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return want.Contains(e.{{.Access}}), nil
+			return {{.Guard}}want.Contains({{.Value}}), nil
 		})
 {{- end}}
+	}
+}
+{{end}}
+{{- if .HasFunc}}
+// {{.HasFunc}} returns a filter for {{$ret.Noun | pluralize}} that hold a
+// {{.GoName}} when has is true, and hold none when has is false.
+func {{.HasFunc}}(has bool) Filter {
+	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
+		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
+			return (e.{{.Access}} != nil) == has, nil
+		})
 	}
 }
 {{end}}

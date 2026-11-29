@@ -101,7 +101,7 @@ describe("Uses", () => {
       group: "configuration",
       name: dev.name,
       identifier: "",
-      analogInput: { index: 0, temperature: ch.key, channels: {} },
+      analogInput: { temperature: ch.key, channels: {} },
       analogOutput: {},
       counterInput: {},
       digitalInput: {},

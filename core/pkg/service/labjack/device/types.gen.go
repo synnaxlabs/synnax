@@ -12,14 +12,9 @@
 package device
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
-	"regexp"
+	"github.com/synnaxlabs/x/filter"
 )
 
 // Key uniquely identifies a LabJack device.
@@ -49,6 +44,226 @@ const (
 	ConnectionWifi Connection = versions.ConnectionWifi
 )
 
+// AnalogOutputPort is an analog output port of a LabJack device.
+type AnalogOutputPort = versions.AnalogOutputPort
+
+const (
+	AnalogOutputPortDac0 AnalogOutputPort = versions.AnalogOutputPortDac0
+	AnalogOutputPortDac1 AnalogOutputPort = versions.AnalogOutputPortDac1
+)
+
+// T4AnalogInputPort is an analog input port of a T4.
+type T4AnalogInputPort = versions.T4AnalogInputPort
+
+const (
+	T4AnalogInputPortAin0  T4AnalogInputPort = versions.T4AnalogInputPortAin0
+	T4AnalogInputPortAin1  T4AnalogInputPort = versions.T4AnalogInputPortAin1
+	T4AnalogInputPortAin2  T4AnalogInputPort = versions.T4AnalogInputPortAin2
+	T4AnalogInputPortAin3  T4AnalogInputPort = versions.T4AnalogInputPortAin3
+	T4AnalogInputPortAin4  T4AnalogInputPort = versions.T4AnalogInputPortAin4
+	T4AnalogInputPortAin5  T4AnalogInputPort = versions.T4AnalogInputPortAin5
+	T4AnalogInputPortAin6  T4AnalogInputPort = versions.T4AnalogInputPortAin6
+	T4AnalogInputPortAin7  T4AnalogInputPort = versions.T4AnalogInputPortAin7
+	T4AnalogInputPortAin8  T4AnalogInputPort = versions.T4AnalogInputPortAin8
+	T4AnalogInputPortAin9  T4AnalogInputPort = versions.T4AnalogInputPortAin9
+	T4AnalogInputPortAin10 T4AnalogInputPort = versions.T4AnalogInputPortAin10
+	T4AnalogInputPortAin11 T4AnalogInputPort = versions.T4AnalogInputPortAin11
+)
+
+// T4DigitalPort is a digital port of a T4.
+type T4DigitalPort = versions.T4DigitalPort
+
+const (
+	T4DigitalPortDio4  T4DigitalPort = versions.T4DigitalPortDio4
+	T4DigitalPortDio5  T4DigitalPort = versions.T4DigitalPortDio5
+	T4DigitalPortDio6  T4DigitalPort = versions.T4DigitalPortDio6
+	T4DigitalPortDio7  T4DigitalPort = versions.T4DigitalPortDio7
+	T4DigitalPortDio8  T4DigitalPort = versions.T4DigitalPortDio8
+	T4DigitalPortDio9  T4DigitalPort = versions.T4DigitalPortDio9
+	T4DigitalPortDio10 T4DigitalPort = versions.T4DigitalPortDio10
+	T4DigitalPortDio11 T4DigitalPort = versions.T4DigitalPortDio11
+	T4DigitalPortDio12 T4DigitalPort = versions.T4DigitalPortDio12
+	T4DigitalPortDio13 T4DigitalPort = versions.T4DigitalPortDio13
+	T4DigitalPortDio14 T4DigitalPort = versions.T4DigitalPortDio14
+	T4DigitalPortDio15 T4DigitalPort = versions.T4DigitalPortDio15
+	T4DigitalPortDio16 T4DigitalPort = versions.T4DigitalPortDio16
+	T4DigitalPortDio17 T4DigitalPort = versions.T4DigitalPortDio17
+	T4DigitalPortDio18 T4DigitalPort = versions.T4DigitalPortDio18
+	T4DigitalPortDio19 T4DigitalPort = versions.T4DigitalPortDio19
+)
+
+// T7AnalogInputPort is an analog input port of a T7. AIN48 and up need a Mux80.
+type T7AnalogInputPort = versions.T7AnalogInputPort
+
+const (
+	T7AnalogInputPortAin0   T7AnalogInputPort = versions.T7AnalogInputPortAin0
+	T7AnalogInputPortAin1   T7AnalogInputPort = versions.T7AnalogInputPortAin1
+	T7AnalogInputPortAin2   T7AnalogInputPort = versions.T7AnalogInputPortAin2
+	T7AnalogInputPortAin3   T7AnalogInputPort = versions.T7AnalogInputPortAin3
+	T7AnalogInputPortAin4   T7AnalogInputPort = versions.T7AnalogInputPortAin4
+	T7AnalogInputPortAin5   T7AnalogInputPort = versions.T7AnalogInputPortAin5
+	T7AnalogInputPortAin6   T7AnalogInputPort = versions.T7AnalogInputPortAin6
+	T7AnalogInputPortAin7   T7AnalogInputPort = versions.T7AnalogInputPortAin7
+	T7AnalogInputPortAin8   T7AnalogInputPort = versions.T7AnalogInputPortAin8
+	T7AnalogInputPortAin9   T7AnalogInputPort = versions.T7AnalogInputPortAin9
+	T7AnalogInputPortAin10  T7AnalogInputPort = versions.T7AnalogInputPortAin10
+	T7AnalogInputPortAin11  T7AnalogInputPort = versions.T7AnalogInputPortAin11
+	T7AnalogInputPortAin12  T7AnalogInputPort = versions.T7AnalogInputPortAin12
+	T7AnalogInputPortAin13  T7AnalogInputPort = versions.T7AnalogInputPortAin13
+	T7AnalogInputPortAin48  T7AnalogInputPort = versions.T7AnalogInputPortAin48
+	T7AnalogInputPortAin49  T7AnalogInputPort = versions.T7AnalogInputPortAin49
+	T7AnalogInputPortAin50  T7AnalogInputPort = versions.T7AnalogInputPortAin50
+	T7AnalogInputPortAin51  T7AnalogInputPort = versions.T7AnalogInputPortAin51
+	T7AnalogInputPortAin52  T7AnalogInputPort = versions.T7AnalogInputPortAin52
+	T7AnalogInputPortAin53  T7AnalogInputPort = versions.T7AnalogInputPortAin53
+	T7AnalogInputPortAin54  T7AnalogInputPort = versions.T7AnalogInputPortAin54
+	T7AnalogInputPortAin55  T7AnalogInputPort = versions.T7AnalogInputPortAin55
+	T7AnalogInputPortAin56  T7AnalogInputPort = versions.T7AnalogInputPortAin56
+	T7AnalogInputPortAin57  T7AnalogInputPort = versions.T7AnalogInputPortAin57
+	T7AnalogInputPortAin58  T7AnalogInputPort = versions.T7AnalogInputPortAin58
+	T7AnalogInputPortAin59  T7AnalogInputPort = versions.T7AnalogInputPortAin59
+	T7AnalogInputPortAin60  T7AnalogInputPort = versions.T7AnalogInputPortAin60
+	T7AnalogInputPortAin61  T7AnalogInputPort = versions.T7AnalogInputPortAin61
+	T7AnalogInputPortAin62  T7AnalogInputPort = versions.T7AnalogInputPortAin62
+	T7AnalogInputPortAin63  T7AnalogInputPort = versions.T7AnalogInputPortAin63
+	T7AnalogInputPortAin64  T7AnalogInputPort = versions.T7AnalogInputPortAin64
+	T7AnalogInputPortAin65  T7AnalogInputPort = versions.T7AnalogInputPortAin65
+	T7AnalogInputPortAin66  T7AnalogInputPort = versions.T7AnalogInputPortAin66
+	T7AnalogInputPortAin67  T7AnalogInputPort = versions.T7AnalogInputPortAin67
+	T7AnalogInputPortAin68  T7AnalogInputPort = versions.T7AnalogInputPortAin68
+	T7AnalogInputPortAin69  T7AnalogInputPort = versions.T7AnalogInputPortAin69
+	T7AnalogInputPortAin70  T7AnalogInputPort = versions.T7AnalogInputPortAin70
+	T7AnalogInputPortAin71  T7AnalogInputPort = versions.T7AnalogInputPortAin71
+	T7AnalogInputPortAin72  T7AnalogInputPort = versions.T7AnalogInputPortAin72
+	T7AnalogInputPortAin73  T7AnalogInputPort = versions.T7AnalogInputPortAin73
+	T7AnalogInputPortAin74  T7AnalogInputPort = versions.T7AnalogInputPortAin74
+	T7AnalogInputPortAin75  T7AnalogInputPort = versions.T7AnalogInputPortAin75
+	T7AnalogInputPortAin76  T7AnalogInputPort = versions.T7AnalogInputPortAin76
+	T7AnalogInputPortAin77  T7AnalogInputPort = versions.T7AnalogInputPortAin77
+	T7AnalogInputPortAin78  T7AnalogInputPort = versions.T7AnalogInputPortAin78
+	T7AnalogInputPortAin79  T7AnalogInputPort = versions.T7AnalogInputPortAin79
+	T7AnalogInputPortAin80  T7AnalogInputPort = versions.T7AnalogInputPortAin80
+	T7AnalogInputPortAin81  T7AnalogInputPort = versions.T7AnalogInputPortAin81
+	T7AnalogInputPortAin82  T7AnalogInputPort = versions.T7AnalogInputPortAin82
+	T7AnalogInputPortAin83  T7AnalogInputPort = versions.T7AnalogInputPortAin83
+	T7AnalogInputPortAin84  T7AnalogInputPort = versions.T7AnalogInputPortAin84
+	T7AnalogInputPortAin85  T7AnalogInputPort = versions.T7AnalogInputPortAin85
+	T7AnalogInputPortAin86  T7AnalogInputPort = versions.T7AnalogInputPortAin86
+	T7AnalogInputPortAin87  T7AnalogInputPort = versions.T7AnalogInputPortAin87
+	T7AnalogInputPortAin88  T7AnalogInputPort = versions.T7AnalogInputPortAin88
+	T7AnalogInputPortAin89  T7AnalogInputPort = versions.T7AnalogInputPortAin89
+	T7AnalogInputPortAin90  T7AnalogInputPort = versions.T7AnalogInputPortAin90
+	T7AnalogInputPortAin91  T7AnalogInputPort = versions.T7AnalogInputPortAin91
+	T7AnalogInputPortAin92  T7AnalogInputPort = versions.T7AnalogInputPortAin92
+	T7AnalogInputPortAin93  T7AnalogInputPort = versions.T7AnalogInputPortAin93
+	T7AnalogInputPortAin94  T7AnalogInputPort = versions.T7AnalogInputPortAin94
+	T7AnalogInputPortAin95  T7AnalogInputPort = versions.T7AnalogInputPortAin95
+	T7AnalogInputPortAin96  T7AnalogInputPort = versions.T7AnalogInputPortAin96
+	T7AnalogInputPortAin97  T7AnalogInputPort = versions.T7AnalogInputPortAin97
+	T7AnalogInputPortAin98  T7AnalogInputPort = versions.T7AnalogInputPortAin98
+	T7AnalogInputPortAin99  T7AnalogInputPort = versions.T7AnalogInputPortAin99
+	T7AnalogInputPortAin100 T7AnalogInputPort = versions.T7AnalogInputPortAin100
+	T7AnalogInputPortAin101 T7AnalogInputPort = versions.T7AnalogInputPortAin101
+	T7AnalogInputPortAin102 T7AnalogInputPort = versions.T7AnalogInputPortAin102
+	T7AnalogInputPortAin103 T7AnalogInputPort = versions.T7AnalogInputPortAin103
+	T7AnalogInputPortAin104 T7AnalogInputPort = versions.T7AnalogInputPortAin104
+	T7AnalogInputPortAin105 T7AnalogInputPort = versions.T7AnalogInputPortAin105
+	T7AnalogInputPortAin106 T7AnalogInputPort = versions.T7AnalogInputPortAin106
+	T7AnalogInputPortAin107 T7AnalogInputPort = versions.T7AnalogInputPortAin107
+	T7AnalogInputPortAin108 T7AnalogInputPort = versions.T7AnalogInputPortAin108
+	T7AnalogInputPortAin109 T7AnalogInputPort = versions.T7AnalogInputPortAin109
+	T7AnalogInputPortAin110 T7AnalogInputPort = versions.T7AnalogInputPortAin110
+	T7AnalogInputPortAin111 T7AnalogInputPort = versions.T7AnalogInputPortAin111
+	T7AnalogInputPortAin112 T7AnalogInputPort = versions.T7AnalogInputPortAin112
+	T7AnalogInputPortAin113 T7AnalogInputPort = versions.T7AnalogInputPortAin113
+	T7AnalogInputPortAin114 T7AnalogInputPort = versions.T7AnalogInputPortAin114
+	T7AnalogInputPortAin115 T7AnalogInputPort = versions.T7AnalogInputPortAin115
+	T7AnalogInputPortAin116 T7AnalogInputPort = versions.T7AnalogInputPortAin116
+	T7AnalogInputPortAin117 T7AnalogInputPort = versions.T7AnalogInputPortAin117
+	T7AnalogInputPortAin118 T7AnalogInputPort = versions.T7AnalogInputPortAin118
+	T7AnalogInputPortAin119 T7AnalogInputPort = versions.T7AnalogInputPortAin119
+	T7AnalogInputPortAin120 T7AnalogInputPort = versions.T7AnalogInputPortAin120
+	T7AnalogInputPortAin121 T7AnalogInputPort = versions.T7AnalogInputPortAin121
+	T7AnalogInputPortAin122 T7AnalogInputPort = versions.T7AnalogInputPortAin122
+	T7AnalogInputPortAin123 T7AnalogInputPort = versions.T7AnalogInputPortAin123
+	T7AnalogInputPortAin124 T7AnalogInputPort = versions.T7AnalogInputPortAin124
+	T7AnalogInputPortAin125 T7AnalogInputPort = versions.T7AnalogInputPortAin125
+	T7AnalogInputPortAin126 T7AnalogInputPort = versions.T7AnalogInputPortAin126
+	T7AnalogInputPortAin127 T7AnalogInputPort = versions.T7AnalogInputPortAin127
+)
+
+// T7DigitalPort is a digital port of a T7.
+type T7DigitalPort = versions.T7DigitalPort
+
+const (
+	T7DigitalPortDio0  T7DigitalPort = versions.T7DigitalPortDio0
+	T7DigitalPortDio1  T7DigitalPort = versions.T7DigitalPortDio1
+	T7DigitalPortDio2  T7DigitalPort = versions.T7DigitalPortDio2
+	T7DigitalPortDio3  T7DigitalPort = versions.T7DigitalPortDio3
+	T7DigitalPortDio4  T7DigitalPort = versions.T7DigitalPortDio4
+	T7DigitalPortDio5  T7DigitalPort = versions.T7DigitalPortDio5
+	T7DigitalPortDio6  T7DigitalPort = versions.T7DigitalPortDio6
+	T7DigitalPortDio7  T7DigitalPort = versions.T7DigitalPortDio7
+	T7DigitalPortDio8  T7DigitalPort = versions.T7DigitalPortDio8
+	T7DigitalPortDio9  T7DigitalPort = versions.T7DigitalPortDio9
+	T7DigitalPortDio10 T7DigitalPort = versions.T7DigitalPortDio10
+	T7DigitalPortDio11 T7DigitalPort = versions.T7DigitalPortDio11
+	T7DigitalPortDio12 T7DigitalPort = versions.T7DigitalPortDio12
+	T7DigitalPortDio13 T7DigitalPort = versions.T7DigitalPortDio13
+	T7DigitalPortDio14 T7DigitalPort = versions.T7DigitalPortDio14
+	T7DigitalPortDio15 T7DigitalPort = versions.T7DigitalPortDio15
+	T7DigitalPortDio16 T7DigitalPort = versions.T7DigitalPortDio16
+	T7DigitalPortDio17 T7DigitalPort = versions.T7DigitalPortDio17
+	T7DigitalPortDio18 T7DigitalPort = versions.T7DigitalPortDio18
+	T7DigitalPortDio19 T7DigitalPort = versions.T7DigitalPortDio19
+	T7DigitalPortDio20 T7DigitalPort = versions.T7DigitalPortDio20
+	T7DigitalPortDio21 T7DigitalPort = versions.T7DigitalPortDio21
+	T7DigitalPortDio22 T7DigitalPort = versions.T7DigitalPortDio22
+)
+
+// T8AnalogInputPort is an analog input port of a T8.
+type T8AnalogInputPort = versions.T8AnalogInputPort
+
+const (
+	T8AnalogInputPortAin0 T8AnalogInputPort = versions.T8AnalogInputPortAin0
+	T8AnalogInputPortAin1 T8AnalogInputPort = versions.T8AnalogInputPortAin1
+	T8AnalogInputPortAin2 T8AnalogInputPort = versions.T8AnalogInputPortAin2
+	T8AnalogInputPortAin3 T8AnalogInputPort = versions.T8AnalogInputPortAin3
+	T8AnalogInputPortAin4 T8AnalogInputPort = versions.T8AnalogInputPortAin4
+	T8AnalogInputPortAin5 T8AnalogInputPort = versions.T8AnalogInputPortAin5
+	T8AnalogInputPortAin6 T8AnalogInputPort = versions.T8AnalogInputPortAin6
+	T8AnalogInputPortAin7 T8AnalogInputPort = versions.T8AnalogInputPortAin7
+)
+
+// T8DigitalPort is a digital port of a T8.
+type T8DigitalPort = versions.T8DigitalPort
+
+const (
+	T8DigitalPortDio0  T8DigitalPort = versions.T8DigitalPortDio0
+	T8DigitalPortDio1  T8DigitalPort = versions.T8DigitalPortDio1
+	T8DigitalPortDio2  T8DigitalPort = versions.T8DigitalPortDio2
+	T8DigitalPortDio3  T8DigitalPort = versions.T8DigitalPortDio3
+	T8DigitalPortDio4  T8DigitalPort = versions.T8DigitalPortDio4
+	T8DigitalPortDio5  T8DigitalPort = versions.T8DigitalPortDio5
+	T8DigitalPortDio6  T8DigitalPort = versions.T8DigitalPortDio6
+	T8DigitalPortDio7  T8DigitalPort = versions.T8DigitalPortDio7
+	T8DigitalPortDio8  T8DigitalPort = versions.T8DigitalPortDio8
+	T8DigitalPortDio9  T8DigitalPort = versions.T8DigitalPortDio9
+	T8DigitalPortDio10 T8DigitalPort = versions.T8DigitalPortDio10
+	T8DigitalPortDio11 T8DigitalPort = versions.T8DigitalPortDio11
+	T8DigitalPortDio12 T8DigitalPort = versions.T8DigitalPortDio12
+	T8DigitalPortDio13 T8DigitalPort = versions.T8DigitalPortDio13
+	T8DigitalPortDio14 T8DigitalPort = versions.T8DigitalPortDio14
+	T8DigitalPortDio15 T8DigitalPort = versions.T8DigitalPortDio15
+	T8DigitalPortDio16 T8DigitalPort = versions.T8DigitalPortDio16
+	T8DigitalPortDio17 T8DigitalPort = versions.T8DigitalPortDio17
+	T8DigitalPortDio18 T8DigitalPort = versions.T8DigitalPortDio18
+	T8DigitalPortDio19 T8DigitalPort = versions.T8DigitalPortDio19
+)
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = versions.CommandStatePair
+
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -74,199 +289,22 @@ type T8Ports = versions.T8Ports
 // Device is a LabJack T-series device.
 type Device = versions.Device
 
-var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
-
-// Identity holds the device fields that the scanner owns.
-type Identity struct {
-	// Rack is the key of the rack the device is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
-	// Serial is the serial number of the device.
-	Serial uint32 `json:"serial" msgpack:"serial"`
-	// Connection is the connection the scanner last found the device on.
-	Connection Connection `json:"connection" msgpack:"connection"`
-	// Model is the model of the device. An update cannot change it.
-	Model Model `json:"model" msgpack:"model"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (i Identity) Validate() error {
-	v := validate.New("Identity")
-	v.Ternaryf("connection", !i.Connection.IsValid(), "invalid connection: %v", i.Connection)
-	v.Ternaryf("model", !i.Model.IsValid(), "invalid model: %v", i.Model)
-	v.NonZero("rack", i.Rack)
-	v.NonZero("serial", i.Serial)
-	return v.Error()
-}
-
-// Configuration holds the device fields that the user owns.
-type Configuration struct {
-	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
-	// Identifier is the prefix of the device's channel names. The device is
-	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
-	// ReadIndex is the index channel of the channels that the device reads into.
-	ReadIndex channel.Key `json:"read_index" msgpack:"read_index"`
-	// WriteStateIndex is the index channel of the state channels of the device's
-	// outputs.
-	WriteStateIndex channel.Key `json:"write_state_index" msgpack:"write_state_index"`
-	// Ports holds the configuration that depends on the model. Its model must be the
-	// model of the stored device.
-	Ports Ports `json:"ports" msgpack:"ports"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c Configuration) Validate() error {
-	v := validate.New("Configuration")
-	v.NotEmptyString("name", c.Name)
-	v.Ternary("identifier", !validatePattern0.MatchString(string(c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
-	v.Exec(func() error { return validate.PathedError(c.Ports.Validate(), "ports") })
-	return v.Error()
-}
-
-// UpdateType is the "group" value that selects a variant of Update.
-type UpdateType string
-
-const (
-	// IdentityUpdateType writes the fields that the scanner owns.
-	IdentityUpdateType UpdateType = "identity"
-	// ConfigurationUpdateType replaces the fields that the user owns. A client sends
-	// the whole group, because a field it leaves out is cleared.
-	ConfigurationUpdateType UpdateType = "configuration"
-)
-
-// UpdateVariant is implemented by every Update variant.
-type UpdateVariant interface {
-	isUpdateVariant()
-}
-
-// IdentityUpdate writes the fields that the scanner owns.
-type IdentityUpdate struct {
-	Identity
-}
-
-func (IdentityUpdate) isUpdateVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (i IdentityUpdate) Validate() error {
-	v := validate.New("IdentityUpdate")
-	v.Exec(i.Identity.Validate)
-	return v.Error()
-}
-
-// ConfigurationUpdate replaces the fields that the user owns. A client sends the whole
-// group, because a field it leaves out is cleared.
-type ConfigurationUpdate struct {
-	Configuration
-}
-
-func (ConfigurationUpdate) isUpdateVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c ConfigurationUpdate) Validate() error {
-	v := validate.New("ConfigurationUpdate")
-	v.Exec(c.Configuration.Validate)
-	return v.Error()
-}
-
-// Update is a write to one field group of a device.
-type Update struct {
-	Variant UpdateVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "group" tag injected.
-func (u Update) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case IdentityUpdate:
-		return json.MarshalEncode(enc, struct {
-			Type UpdateType `json:"group"`
-			IdentityUpdate
-		}{Type: IdentityUpdateType, IdentityUpdate: v})
-	case ConfigurationUpdate:
-		return json.MarshalEncode(enc, struct {
-			Type UpdateType `json:"group"`
-			ConfigurationUpdate
-		}{Type: ConfigurationUpdateType, ConfigurationUpdate: v})
-	default:
-		return errors.Newf("Update: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "group" field.
-func (u *Update) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type UpdateType `json:"group"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case IdentityUpdateType:
-		var v struct {
-			Type UpdateType `json:"group"`
-			IdentityUpdate
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.IdentityUpdate
-	case ConfigurationUpdateType:
-		var v struct {
-			Type UpdateType `json:"group"`
-			ConfigurationUpdate
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.ConfigurationUpdate
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Update: unknown group %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Group returns the group of the active variant, or an empty group when there is none.
-func (u Update) Group() UpdateType {
-	switch u.Variant.(type) {
-	case IdentityUpdate:
-		return IdentityUpdateType
-	case ConfigurationUpdate:
-		return ConfigurationUpdateType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Update) Validate() error {
-	v := validate.New("Update")
-	v.Ternary("group", u.Variant == nil, "required")
-	switch variant := u.Variant.(type) {
-	case IdentityUpdate:
-		v.Exec(variant.Validate)
-	case ConfigurationUpdate:
-		v.Exec(variant.Validate)
-	}
-	return v.Error()
+// Where is a filter that selects LabJack devices.
+type Where struct {
+	// And matches when every child matches.
+	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	// Or matches when any child matches.
+	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	// Not matches when the child does not match.
+	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	// Key selects by key.
+	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Name selects by name.
+	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Serial selects by serial.
+	Serial *filter.Ordered[uint32] `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	// Model selects by model.
+	Model *filter.Set[Model] `json:"model,omitzero" msgpack:"model,omitempty"`
+	// Rack selects by rack.
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
 }
