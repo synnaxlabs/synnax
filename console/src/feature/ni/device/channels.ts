@@ -296,14 +296,14 @@ const writeTyped = async <K extends ChannelKind>(
   const stored = await client.ni.devices.retrieve({ key });
   const merged = MERGE[kind](TYPED_CHANNELS[kind](stored), before, after);
   const written = { ...stored, ...TO_TYPED[kind](merged) };
-  const actions = patch.diff(ni.device.deviceZ, stored, written);
-  if (actions.length > 0)
-    await client.ni.devices.dispatch(
-      key,
-      actions.map((a) =>
-        patch.camelToSnake(a, { schema: ni.device.deviceZ, data: stored }),
-      ),
-    );
+  // The Core sets a map with number keys only as a whole, so one set writes the kind.
+  await client.ni.devices.dispatch(
+    key,
+    patch.camelToSnake(
+      { type: "set", set: { path: [kind], value: written[kind], guards: [] } },
+      { schema: ni.device.deviceZ, data: stored },
+    ),
+  );
   // A typed map without a device-level index drops an index that has no channels.
   const index = indexOf(merged);
   if (primitive.isNonZero(index) && indexOf(TYPED_CHANNELS[kind](written)) !== index)
