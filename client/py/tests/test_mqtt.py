@@ -532,7 +532,7 @@ class TestMQTTBrokerResource:
     def test_applies_the_defaults(self) -> None:
         """Should parse a broker and fill in its defaults."""
         broker = sy.mqtt.broker.Broker.model_validate(self.BROKER)
-        assert isinstance(broker.transport, sy.mqtt.broker.TcpTransport)
+        assert isinstance(broker.transport, sy.mqtt.broker.TCPTransport)
         assert isinstance(broker.auth, sy.mqtt.broker.NoneAuth)
         assert broker.port is None
         assert broker.client_id is None
@@ -596,7 +596,7 @@ class TestMQTTBrokerResource:
                 "auth": {"type": "username", "username": "admin", "password": password},
             }
         )
-        assert isinstance(broker.transport, sy.mqtt.broker.TlsTransport)
+        assert isinstance(broker.transport, sy.mqtt.broker.TLSTransport)
         assert broker.transport.ca_certificate is None
         assert broker.transport.certificate_validation_disabled is False
         assert isinstance(broker.auth, sy.mqtt.broker.UsernameAuth)
