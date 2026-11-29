@@ -86,7 +86,7 @@ std::string URL::to_string() const {
 }
 
 std::string URL::host_address() const {
-    const auto host = ip.find(':') == std::string::npos ? ip : "[" + ip + "]";
+    const auto host = ip.contains(':') ? "[" + ip + "]" : ip;
     return host + ":" + std::to_string(port);
 }
 }
