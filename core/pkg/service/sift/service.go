@@ -14,7 +14,9 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -26,10 +28,14 @@ import (
 // ServiceConfig is the configuration for opening a Service.
 type ServiceConfig struct {
 	alamos.Instrumentation
-	// DB is the database config records are stored in.
+	// DB is the database config records and environments are stored in.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Signals publishes environment changes.
+	//
+	// [OPTIONAL]
+	Signals *signals.Provider
 }
 
 var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
@@ -38,6 +44,7 @@ var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Signals = override.Nil(c.Signals, other.Signals)
 	return c
 }
 
@@ -48,8 +55,10 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service stores the configuration records of Sift tasks.
+// Service stores Sift environments and the configuration records of Sift tasks.
 type Service struct {
+	// Environments stores Sift environments.
+	Environments *environment.Service
 	// Scan stores sift_scan task configuration records.
 	Scan *config.Service[ScanConfig]
 	// Stream stores sift_stream task configuration records.
@@ -66,6 +75,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
+	if s.Environments, err = environment.OpenService(ctx, environment.ServiceConfig{
+		DB:              cfg.DB,
+		Signals:         cfg.Signals,
+		Instrumentation: cfg.Instrumentation,
+	}); !ok(err, s.Environments) {
+		return nil, err
+	}
 	if s.Scan, err = config.OpenService(
 		ctx, config.ServiceConfig[ScanConfig]{
 			DB:              cfg.DB,

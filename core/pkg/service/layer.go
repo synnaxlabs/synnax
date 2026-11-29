@@ -313,7 +313,8 @@ type Layer struct {
 	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
 	// types.
 	MQTT *mqtt.Service
-	// Sift owns the stored configuration records of the Sift task types.
+	// Sift owns the Sift environments and the stored configuration records of the Sift
+	// task types.
 	Sift *sift.Service
 	// File owns the stored configuration records of the file browser task type.
 	File *file.Service
@@ -1112,6 +1113,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
+		Signals:         l.Signals,
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
@@ -1214,6 +1216,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),
+			resource.TypeSiftEnvironment: l.Sift.Environments.Resources(),
 			resource.TypeStatus:          l.Status.Resources(),
 			resource.TypeTable:           l.Table.Resources(),
 			resource.TypeTask:            l.Task.Resources(),

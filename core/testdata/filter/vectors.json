@@ -3443,5 +3443,271 @@
         "expected": []
       }
     ]
+  },
+  "sift_environments": {
+    "records": {
+      "a": {
+        "key": "00000000-0000-4000-8000-00000000070a",
+        "rack": 65538,
+        "name": "Boiler Environment",
+        "address": {
+          "host": "boiler.example.com"
+        },
+        "transport": {
+          "type": "plaintext"
+        },
+        "api_key": "00000000-0000-4000-8000-0000000007ee"
+      },
+      "b": {
+        "key": "00000000-0000-4000-8000-00000000070b",
+        "rack": 65538,
+        "name": "Pump Environment",
+        "address": {
+          "host": "pump.example.com"
+        },
+        "transport": {
+          "type": "plaintext"
+        },
+        "api_key": "00000000-0000-4000-8000-0000000007ee"
+      },
+      "c": {
+        "key": "00000000-0000-4000-8000-00000000070c",
+        "rack": 131073,
+        "name": "Gateway",
+        "address": {
+          "host": "gateway.example.com"
+        },
+        "transport": {
+          "type": "plaintext"
+        },
+        "api_key": "00000000-0000-4000-8000-0000000007ee"
+      }
+    },
+    "cases": [
+      {
+        "name": "an empty where matches every environment",
+        "where": {},
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "key eq",
+        "where": {
+          "key": {
+            "eq": "00000000-0000-4000-8000-00000000070a"
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "key in",
+        "where": {
+          "key": {
+            "in": [
+              "00000000-0000-4000-8000-00000000070a",
+              "00000000-0000-4000-8000-00000000070c"
+            ]
+          }
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "an empty key in matches nothing",
+        "where": {
+          "key": {
+            "in": []
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "a missing key matches nothing",
+        "where": {
+          "key": {
+            "eq": "00000000-0000-4000-8000-0000000007ff"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "a missing key leaves the other keys",
+        "where": {
+          "key": {
+            "in": [
+              "00000000-0000-4000-8000-00000000070a",
+              "00000000-0000-4000-8000-0000000007ff"
+            ]
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "name eq",
+        "where": {
+          "name": {
+            "eq": "Pump Environment"
+          }
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "name in",
+        "where": {
+          "name": {
+            "in": ["Boiler Environment", "Gateway"]
+          }
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "name contains",
+        "where": {
+          "name": {
+            "contains": "Environment"
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "name contains compares case",
+        "where": {
+          "name": {
+            "contains": "environment"
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "name starts_with",
+        "where": {
+          "name": {
+            "starts_with": "Gat"
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "name eq ignores case",
+        "where": {
+          "name": {
+            "eq": "boiler environment",
+            "case_insensitive": true
+          }
+        },
+        "expected": ["a"]
+      },
+      {
+        "name": "name regex",
+        "where": {
+          "name": {
+            "regex": "Environment$"
+          }
+        },
+        "expected": ["a", "b"],
+        "server_computed": true
+      },
+      {
+        "name": "rack eq",
+        "where": {
+          "rack": {
+            "eq": 65538
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "rack in",
+        "where": {
+          "rack": {
+            "in": [131073]
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "the slots on one node are ANDed",
+        "where": {
+          "name": {
+            "contains": "Environment"
+          },
+          "rack": {
+            "eq": 65538
+          },
+          "key": {
+            "eq": "00000000-0000-4000-8000-00000000070b"
+          }
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "an empty and matches every environment",
+        "where": {
+          "and": []
+        },
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "an empty or matches nothing",
+        "where": {
+          "or": []
+        },
+        "expected": []
+      },
+      {
+        "name": "and",
+        "where": {
+          "and": [
+            {
+              "rack": {
+                "eq": 65538
+              }
+            },
+            {
+              "not": {
+                "name": {
+                  "eq": "Boiler Environment"
+                }
+              }
+            }
+          ]
+        },
+        "expected": ["b"]
+      },
+      {
+        "name": "or",
+        "where": {
+          "or": [
+            {
+              "rack": {
+                "eq": 131073
+              }
+            },
+            {
+              "name": {
+                "eq": "Boiler Environment"
+              }
+            }
+          ]
+        },
+        "expected": ["a", "c"]
+      },
+      {
+        "name": "not",
+        "where": {
+          "not": {
+            "name": {
+              "contains": "Environment"
+            }
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "not of an empty node matches nothing",
+        "where": {
+          "not": {}
+        },
+        "expected": []
+      }
+    ]
   }
 }

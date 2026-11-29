@@ -65,6 +65,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
@@ -325,6 +326,12 @@ type Transport struct {
 		mqttbroker.RetrieveResponse,
 	]
 
+	// SIFT ENVIRONMENT
+	SiftEnvironmentRetrieve freighter.UnaryServer[
+		environment.RetrieveRequest,
+		environment.RetrieveResponse,
+	]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -438,6 +445,8 @@ type Layer struct {
 	Batch          *batch.Service
 	binder         *bind.Service
 	config         config.LayerConfig
+
+	SiftEnvironment *environment.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -693,6 +702,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveUpdate,
 		t.EtherCATSlaveDelete,
+
+		// SIFT ENVIRONMENT
+		t.SiftEnvironmentRetrieve,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -1028,6 +1040,11 @@ func (l *Layer) BindTo(t Transport) {
 	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
+	// SIFT ENVIRONMENT
+	t.SiftEnvironmentRetrieve.BindHandler(
+		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
+	)
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1337,6 +1354,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
 		Server: cfg.Service.HTTP.Servers,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.SiftEnvironment, err = environment.NewService(environment.ServiceConfig{
+		Environment: cfg.Service.Sift.Environments,
+		Status:      cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}

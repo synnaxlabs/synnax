@@ -11,6 +11,7 @@ import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
+import "schemas/x/filter"
 import "schemas/x/net"
 
 @go output "core/pkg/service/sift/environment"
@@ -90,4 +91,13 @@ Environment struct {
     @go migrate
     @resource type "sift_environment"
     @retrieve
+}
+
+Where filter Environment {
+    key
+    name
+    rack
+
+    @doc value         "is a filter that selects Sift environments."
+    @go request_output "core/pkg/api/sift/environment"
 }

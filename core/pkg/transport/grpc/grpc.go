@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
+	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
@@ -225,6 +226,12 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// STATUS
 	t.StatusRename = noop.UnaryServer[apistatus.RenameRequest, struct{}]{}
+
+	// SIFT ENVIRONMENT
+	t.SiftEnvironmentRetrieve = noop.UnaryServer[
+		environment.RetrieveRequest,
+		environment.RetrieveResponse,
+	]{}
 
 	// RANGE
 	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, struct{}]{}
