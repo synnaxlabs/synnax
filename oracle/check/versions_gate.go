@@ -850,9 +850,9 @@ func addMembers(ref resolution.TypeRef, ns string, found set.Set[string]) {
 	}
 }
 
-// aliasedGoRules names the type-level @go expressions that generate Go methods or
-// fields.
-var aliasedGoRules = set.New("to_any", "fields", "imports")
+// aliasedGoRules names the type-level @go expressions that generate Go methods,
+// fields, or the checks of the fields that the type types.
+var aliasedGoRules = set.New("to_any", "fields", "imports", "validate")
 
 // checkAliasedRules fails when the current version aliases a type from a frozen definer
 // and the live type's @validate, @default, or @go method rules differ from the

@@ -876,22 +876,22 @@ func goLessThanCheck(
 	}, true
 }
 
-// goPatternCheck returns the check of the pattern rule that field sets for Go, which an
-// optional field passes when absent. parent is the field that field restates a default
-// of, or nil. A restated field that keeps its parent's rule has no check, since the
-// embedded parent's Validate checks it.
+// goPatternCheck returns the check of the pattern rule that field or its type chain
+// sets for Go, which an optional field passes when absent. parent is the field that
+// field restates a default of, or nil. A restated field that keeps its parent's rule
+// has no check, since the embedded parent's Validate checks it.
 func goPatternCheck(
 	field resolution.Field,
 	parent *resolution.Field,
 	data *templateData,
 ) (constraintCheckData, bool) {
-	m := validation.Matches(field.Domains, "go")
+	m := validation.FieldMatches(field, data.table, "go")
 	if m == nil {
 		return constraintCheckData{}, false
 	}
 	if parent != nil {
-		if inherited := validation.Matches(parent.Domains, "go"); inherited != nil &&
-			*inherited == *m {
+		inherited := validation.FieldMatches(*parent, data.table, "go")
+		if inherited != nil && *inherited == *m {
 			return constraintCheckData{}, false
 		}
 	}
@@ -1049,7 +1049,7 @@ func validateHasOwn(f resolution.Field, data *templateData) bool {
 	}
 	return len(goConstraintChecks(f, false, probe)) > 0 ||
 		validation.LessThan(f.Domains, "go") != nil ||
-		validation.Matches(f.Domains, "go") != nil
+		validation.FieldMatches(f, data.table, "go") != nil
 }
 
 // methodRule selects the types that emit a recursive method.

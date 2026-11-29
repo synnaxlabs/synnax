@@ -276,9 +276,11 @@ breaks the rule. The analyzer rejects it on a type, in a struct with a type para
 that has no default, and on fields it cannot compare.
 
 `@go validate pattern "<regex>" ["message"]` on a string field requires it to match a Go
-regular expression, and an optional field only when present. Only Go checks it, so
-clients must still read a stored value that breaks it. The analyzer rejects it on other
-fields and on a regex Go cannot compile.
+regular expression, and an optional field only when present. On an alias or a distinct
+string type, such as `payload.Pointer`, it applies to every field of that type. Only Go
+checks it, so clients must still read a stored value that breaks it. The analyzer
+rejects it on other fields and types, on a regex Go cannot compile, and on a field or
+type whose type already sets one.
 
 ## Contextual validation
 
