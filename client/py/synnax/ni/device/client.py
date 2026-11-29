@@ -184,7 +184,7 @@ class Client:
 
     def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
         """Applies actions to an NI device, in order, in one transaction. Each action
-        edits only its path, so concurrent edits to different fields both survive.
+        edits only its path, so fields that no action names keep their stored values.
 
         :param key: The key of the device.
         :param actions: The actions to apply, such as ``ni.device.set``. Paths take the
