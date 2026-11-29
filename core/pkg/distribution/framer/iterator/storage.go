@@ -84,20 +84,19 @@ func (s *Service) newStorage(
 	reqT.Transform = newStorageRequestTranslator()
 	resT := &confluence.LinearTransform[cesium.IteratorResponse, Response]{}
 	resT.Transform = translateResponse
+	var resOpts []confluence.Option
+	if st != nil {
+		resT.Transform = st.translate
+		resOpts = append(resOpts, confluence.DeferErr(st.reader.Close))
+	}
 	pipe.SetSegment[cesium.IteratorRequest, cesium.IteratorResponse]("storage", iter)
 	pipe.SetSegment[Request, cesium.IteratorRequest]("requests", reqT)
-	pipe.SetSegment[cesium.IteratorResponse, Response]("responses", resT)
+	pipe.SetSegment[cesium.IteratorResponse, Response]("responses", resT, resOpts...)
 	pipe.MustConnect[cesium.IteratorRequest]("requests", "storage", 1)
 	pipe.MustConnect[cesium.IteratorResponse]("storage", "responses", 1)
 	seg := &plumber.Segment[Request, Response]{Pipeline: pipe}
 	lo.Must0(seg.RouteInletTo("requests"))
-	if st == nil {
-		lo.Must0(seg.RouteOutletFrom("responses"))
-		return seg, nil
-	}
-	pipe.SetSegment[Response, Response]("time", st)
-	pipe.MustConnect[Response]("responses", "time", 1)
-	lo.Must0(seg.RouteOutletFrom("time"))
+	lo.Must0(seg.RouteOutletFrom("responses"))
 	return seg, nil
 }
 

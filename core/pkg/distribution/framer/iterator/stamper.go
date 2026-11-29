@@ -15,10 +15,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -27,7 +25,6 @@ import (
 // through its own samples, so the read leaves the clocks out of its storage keys
 // instead of reading them beside their data.
 type stamper struct {
-	confluence.AbstractLinear[Response, Response]
 	// reader reads the stamps of the clocks of the timed keys.
 	reader    *cesium.Iterator
 	untimed   set.Set[channel.Key]
@@ -36,8 +33,10 @@ type stamper struct {
 }
 
 func newStamper(ts *cesium.DB, cfg Config, clocks channel.Keys) (*stamper, error) {
+	// The stamps of a series come unreduced from anywhere in time, since a read can
+	// move its bounds.
 	it, err := ts.OpenIterator(cesium.IteratorConfig{
-		Bounds:   cfg.Bounds,
+		Bounds:   telem.TimeRangeMax,
 		Channels: clocks.Uint32(),
 	})
 	if err != nil {
@@ -51,31 +50,17 @@ func newStamper(ts *cesium.DB, cfg Config, clocks channel.Keys) (*stamper, error
 	}, nil
 }
 
-// Flow implements confluence.Flow.
-func (st *stamper) Flow(ctx signal.Context, opts ...confluence.Option) {
-	o := confluence.NewOptions(opts)
-	o.AttachClosables(st.Out)
-	ctx.Go(func(ctx context.Context) (err error) {
-		defer func() { err = errors.Combine(err, st.reader.Close()) }()
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case res, ok := <-st.In.Outlet():
-				if !ok {
-					return nil
-				}
-				if res.Variant == ResponseVariantData {
-					if res.Frame, err = st.time(res.Frame); err != nil {
-						return err
-					}
-				}
-				if err = signal.SendUnderContext(ctx, st.Out.Inlet(), res); err != nil {
-					return err
-				}
-			}
-		}
-	}, o.Signal...)
+// translate translates res and adds the time of each timed series of a data response.
+func (st *stamper) translate(
+	ctx context.Context,
+	res cesium.IteratorResponse,
+) (Response, bool, error) {
+	out, ok, err := translateResponse(ctx, res)
+	if err != nil || out.Variant != ResponseVariantData {
+		return out, ok, err
+	}
+	out.Frame, err = st.time(out.Frame)
+	return out, ok, err
 }
 
 // time returns fr with the time of each of its timed series that fr does not already
@@ -104,8 +89,7 @@ func (st *stamper) stampsOf(
 	key, clock channel.Key,
 	s telem.Series,
 ) (telem.Series, error) {
-	st.reader.SetBounds(s.TimeRange)
-	if st.reader.SeekFirst() && st.reader.Next(s.TimeRange.Span()) {
+	if st.reader.SeekGE(s.TimeRange.Start) && st.reader.Next(s.TimeRange.Span()) {
 		bounds := s.AlignmentBounds()
 		held := frame.NewFromStorage(st.reader.Value()).Get(clock)
 		for _, stamps := range held.Series {
