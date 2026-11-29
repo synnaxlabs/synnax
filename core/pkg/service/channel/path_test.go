@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -32,13 +33,16 @@ import (
 // builds.
 const pathVectorsPath = "../../../testdata/paths/vectors.json"
 
+type pathCase struct {
+	Name    string   `json:"name"`
+	Folders []string `json:"folders"`
+	Channel string   `json:"channel"`
+	Path    string   `json:"path"`
+}
+
 type pathVectors struct {
-	Cases []struct {
-		Name    string   `json:"name"`
-		Folders []string `json:"folders"`
-		Channel string   `json:"channel"`
-		Path    string   `json:"path"`
-	} `json:"cases"`
+	Description string     `json:"description"`
+	Cases       []pathCase `json:"cases"`
 }
 
 var _ = Describe("Paths", Ordered, func() {
@@ -245,15 +249,16 @@ var _ = Describe("Paths", Ordered, func() {
 		Expect(keysAt(ctx, db, MustSucceed(channel.MatchWhere(w)))).To(HaveLen(1))
 	})
 
-	It("Should build the path of each case that the TypeScript client shares", func(
-		ctx SpecContext,
-	) {
-		var vectors pathVectors
-		Expect(json.Unmarshal(MustSucceed(os.ReadFile(pathVectorsPath)), &vectors)).
-			To(Succeed())
-		Expect(vectors.Cases).ToNot(BeEmpty())
-		for i, c := range vectors.Cases {
-			By(c.Name)
+	var vectors pathVectors
+	Expect(json.Unmarshal(
+		MustSucceed(os.ReadFile(pathVectorsPath)),
+		&vectors,
+		json.RejectUnknownMembers(true),
+	)).To(Succeed())
+	Expect(vectors.Cases).ToNot(BeEmpty())
+	DescribeTable(
+		"Should build the path of each case that the TypeScript client shares",
+		func(ctx SpecContext, i int, c pathCase) {
 			top, suffix := UniqueChannelName(), "_"+strconv.Itoa(i)
 			var key channel.Key
 			want := top + "." + c.Path + suffix
@@ -277,8 +282,11 @@ var _ = Describe("Paths", Ordered, func() {
 				Exec(ctx, db)).To(Succeed())
 			paths := MustSucceed(channel.Paths(ctx, db, []channel.Channel{ch}))
 			Expect(channel.PathTexts(paths)).To(Equal([]string{want}))
-		}
-	})
+		},
+		lo.Map(vectors.Cases, func(c pathCase, i int) TableEntry {
+			return Entry(c.Name, i, c)
+		}),
+	)
 })
 
 var _ = Describe("Paths over stored duplicates", func() {
