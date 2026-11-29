@@ -33,15 +33,19 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores each broker's status.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Secret holds the password of each broker.
+	//
 	// [REQUIRED]
 	Secret *secret.Service
 	// Certificate holds the TLS certificates of each broker.
+	//
 	// [REQUIRED]
 	Certificate *certificate.Service
 	// Rack holds the racks that connect to brokers.
+	//
 	// [REQUIRED]
 	Rack *rack.Service
 	// Signals publishes sy_mqtt_broker_set and sy_mqtt_broker_delete.
