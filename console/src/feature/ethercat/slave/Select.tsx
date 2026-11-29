@@ -1,0 +1,90 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { ethercat } from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
+import { List } from "@synnaxlabs/lyra/list";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
+import { deep, primitive } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
+
+import { useRetrieve } from "@/feature/ethercat/slave/queries";
+import type { Device } from "@/platform/device";
+
+const root = deep.path<{
+  config: { channels: (ethercat.ReadChannel | ethercat.WriteChannel)[] };
+}>();
+
+const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
+  const item = List.useItem<ethercat.slave.Key, ethercat.slave.Slave>(props.itemKey);
+  if (item == null) return null;
+  return (
+    <Select.Item {...props} align="center" justify="between">
+      <Text.Text el="span" overflow="fade">
+        {item.name}
+      </Text.Text>
+      <PDevice.StatusIndicator status={item.status} tooltipLocation="left" />
+    </Select.Item>
+  );
+};
+
+const BASE_QUERY = { includeStatus: true } as const;
+
+// A task runs on one bus, so the list keeps the slaves of the master of the first
+// channel's slave.
+const SelectList = ({
+  value,
+  onChange,
+  resourceName = "EtherCAT slave",
+  ...rest
+}: Device.SelectListProps): ReactElement => {
+  const channels = Form.useFieldValue(root.config.channels, { optional: true }) ?? [];
+  const first = channels.find(({ device }) => !primitive.isZero(device))?.device;
+  const { data: firstSlave } = useRetrieve(first == null ? null : { key: first });
+  const master = firstSlave?.master;
+  const { data, getItem, subscribe, status, more, search } = Flux.useList<
+    ethercat.slave.RetrieveRequest,
+    ethercat.slave.Slave,
+    ethercat.slave.RetrieveSingleParams
+  >((client) => client.ethercat.slaves, {
+    name: "EtherCAT slaves",
+    query:
+      master == null
+        ? BASE_QUERY
+        : { ...BASE_QUERY, where: { master: { eq: master } } },
+    itemQuery: (key: ethercat.slave.Key) => ({ ...BASE_QUERY, key }),
+  });
+  return (
+    <Select.Single<ethercat.slave.Key, ethercat.slave.Slave | undefined>
+      {...rest}
+      resourceName={resourceName}
+      value={value}
+      onChange={onChange}
+      data={data}
+      getItem={getItem}
+      subscribe={subscribe}
+      onFetchMore={more}
+      onSearch={search}
+      status={status}
+    >
+      {({ key, ...p }) => <ListItem key={key} {...p} />}
+    </Select.Single>
+  );
+};
+
+/** Lists and reads EtherCAT slaves from the typed slave table. */
+export const SELECT_SOURCE: Device.SelectSource = {
+  List: SelectList,
+  retrieve: async (client, key) => {
+    const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });
+    return { rack, configured: identifier !== "" };
+  },
+};

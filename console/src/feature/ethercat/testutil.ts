@@ -33,11 +33,12 @@ export const createMaster = async (
 export const createSlave = async (
   client: Synnax,
   master: ethercat.master.Master,
+  name: string = uniqueName("ethercat_slave"),
 ): Promise<ethercat.slave.Slave> =>
   await client.ethercat.slaves.create({
     rack: master.rack,
     master: master.key,
-    name: uniqueName("ethercat_slave"),
+    name,
     serial: 1,
     vendorId: 2,
     productCode: 203304018,
