@@ -65,6 +65,33 @@ describe("Group select", () => {
     expect(end?.clientWidth).toEqual(0);
   });
 
+  it("should show the groups above right after the name in a wide trigger", async () => {
+    const outer = await createGroup();
+    const inner = await createGroup(outer);
+    const c = await render(
+      <div style={{ width: "600px" }}>
+        <Group.SelectSingle value={inner.key} onChange={vi.fn()} />
+      </div>,
+      { wrapper: Wrapper },
+    );
+    const parents = () =>
+      c.container.querySelector<HTMLElement>(`.pluto-group__trigger .${PARENTS_CLASS}`);
+    await expect.poll(parents).not.toBeNull();
+    const label = c.container.querySelector<HTMLElement>(
+      ".pluto-group__trigger .lyra-select__label",
+    );
+    const el = parents();
+    if (label == null || el == null) throw new Error("trigger has no name or parents");
+    const name = document.createRange();
+    name.selectNodeContents(label);
+    const room =
+      label.getBoundingClientRect().right -
+      name.getBoundingClientRect().right -
+      parseFloat(getComputedStyle(label).paddingRight);
+    expect(room).toBeLessThan(1);
+    expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+  });
+
   it("should show the groups above the selected group in the trigger", async () => {
     const outer = await createGroup();
     const inner = await createGroup(outer);

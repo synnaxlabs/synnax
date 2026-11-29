@@ -20,9 +20,10 @@
     flex-shrink: 1000;
 }
 
-/* The groups above in a trigger take only the room that the name leaves, so a long
-   chain never widens the trigger. */
+/* The groups above in a trigger follow the name and take only the room that it leaves,
+   so a long chain never widens the trigger. */
 .pluto-group__trigger {
+    --pluto-select-label-grow: 0;
     --pluto-select-end-flex: 1 1 0;
     --pluto-select-end-contain: inline-size;
 }
