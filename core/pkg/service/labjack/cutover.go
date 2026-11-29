@@ -141,6 +141,13 @@ func (s *Service) move(
 		}
 		return err
 	}
+	if d.Group != nil {
+		ins.L.Warn(
+			"a LabJack device left its group because typed devices have no groups",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+		)
+	}
 	id := next.ResourceID()
 	if err = legacy.CarryStatus[device.StatusDetails](
 		ctx, tx, statuses, d.Key, id,
