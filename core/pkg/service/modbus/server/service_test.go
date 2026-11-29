@@ -464,17 +464,30 @@ var _ = Describe("Service", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			prefix = uuid.New().String()
-			for _, name := range []string{"Valve", "amber", "Breaker"} {
-				s := newServer()
-				s.Name = prefix + name
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				breaker = s
-			}
+			var created []server.Key
+			// A sorted walk reads committed entries, so the servers commit.
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				for _, name := range []string{"Valve", "amber", "Breaker"} {
+					s := newServer()
+					s.Name = prefix + name
+					if err := svc.NewWriter(tx).Create(ctx, &s); err != nil {
+						return err
+					}
+					created = append(created, s.Key)
+					breaker = s
+				}
+				return nil
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, created...)
+				})).To(Succeed())
+			})
 		})
 		names := func(ctx context.Context, o server.Order) []string {
 			GinkgoHelper()
 			var res []server.Server
-			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, tx)).
+			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, db)).
 				To(Succeed())
 			return lo.FilterMap(res, func(s server.Server, _ int) (string, bool) {
 				return strings.CutPrefix(s.Name, prefix)
