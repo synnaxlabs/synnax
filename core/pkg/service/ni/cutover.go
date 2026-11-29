@@ -300,6 +300,13 @@ func (c cutover) succeed(
 		resource.ID,
 	) error,
 ) error {
+	if d.Group != nil {
+		c.ins.L.Warn(
+			"an NI device left its group because typed devices have no groups",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+		)
+	}
 	if err := carry(ctx, c.tx, c.statuses, d.Key, id); err != nil {
 		return err
 	}
