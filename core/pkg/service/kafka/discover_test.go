@@ -52,11 +52,13 @@ type browsedTopic struct {
 type sampledTopic struct {
 	Topic   string `json:"topic"`
 	Records []struct {
-		Offset  int64               `json:"offset"`
-		Key     string              `json:"key"`
-		Headers []map[string]string `json:"headers"`
-		Format  payload.Format      `json:"format"`
-		Payload string              `json:"payload"`
+		Partition int32               `json:"partition"`
+		Offset    int64               `json:"offset"`
+		Time      telem.TimeStamp     `json:"time"`
+		Key       string              `json:"key"`
+		Headers   []map[string]string `json:"headers"`
+		Format    payload.Format      `json:"format"`
+		Payload   string              `json:"payload"`
 	} `json:"records"`
 	Shapes  []xjson.Shape `json:"shapes"`
 	Error   string        `json:"error"`
@@ -417,6 +419,19 @@ var _ = Describe("Discover", func() {
 	})
 
 	Describe("Sample", func() {
+		// sampleWith samples the suite's cluster with args and returns the data that
+		// answers it.
+		sampleWith := func(ctx context.Context, args map[string]any) ([]sampledTopic, bool) {
+			GinkgoHelper()
+			var res struct {
+				Topics    []sampledTopic `json:"topics"`
+				Truncated bool           `json:"truncated"`
+			}
+			args["device"] = createDevice(ctx, clusterProperties()).Key
+			expectAnswered(command(ctx, "sample", args, &res))
+			return res.Topics, res.Truncated
+		}
+
 		// sample samples topics of the suite's cluster and returns the data that
 		// answers it.
 		sample := func(
@@ -425,17 +440,31 @@ var _ = Describe("Discover", func() {
 			count int,
 		) ([]sampledTopic, bool) {
 			GinkgoHelper()
-			var res struct {
-				Topics    []sampledTopic `json:"topics"`
-				Truncated bool           `json:"truncated"`
-			}
-			stat := command(ctx, "sample", map[string]any{
-				"device": createDevice(ctx, clusterProperties()).Key,
-				"topics": topics,
+			return sampleWith(ctx, map[string]any{"topics": topics, "count": count})
+		}
+
+		// sampleNewest samples the newest count records of topic.
+		sampleNewest := func(
+			ctx context.Context,
+			topic string,
+			count int,
+		) (sampledTopic, bool) {
+			GinkgoHelper()
+			samples, truncated := sampleWith(ctx, map[string]any{
+				"topics": []string{topic},
 				"count":  count,
-			}, &res)
-			expectAnswered(stat)
-			return res.Topics, res.Truncated
+				"newest": true,
+			})
+			return samples[0], truncated
+		}
+
+		// offsetsOf returns the offset of each record of t.
+		offsetsOf := func(t sampledTopic) []int64 {
+			offsets := make([]int64, len(t.Records))
+			for i, r := range t.Records {
+				offsets[i] = r.Offset
+			}
+			return offsets
 		}
 
 		It("Should sample a cluster with a seed broker that does not answer",
@@ -553,11 +582,7 @@ var _ = Describe("Discover", func() {
 					produceJSON(ctx, cl, topic, "", map[string]int{"v": i})
 				}
 				samples, _ := sample(ctx, []string{topic}, count)
-				offsets := make([]int64, len(samples[0].Records))
-				for i, r := range samples[0].Records {
-					offsets[i] = r.Offset
-				}
-				Expect(offsets).To(Equal(expected))
+				Expect(offsetsOf(samples[0])).To(Equal(expected))
 			},
 			Entry("a count of one", 1, []int64{49}),
 			Entry("a count that splits evenly", 9,
@@ -565,6 +590,73 @@ var _ = Describe("Discover", func() {
 			Entry("a count that does not split evenly", 10,
 				[]int64{0, 1, 2, 3, 24, 25, 26, 47, 48, 49}),
 		)
+
+		Describe("Newest", func() {
+			It("Should read only the newest records of a partition, newest first",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					for i := range 50 {
+						produceJSON(ctx, cl, topic, "", map[string]int{"v": i})
+					}
+					t, truncated := sampleNewest(ctx, topic, 10)
+					Expect(truncated).To(BeFalse())
+					Expect(offsetsOf(t)).
+						To(Equal([]int64{49, 48, 47, 46, 45, 44, 43, 42, 41, 40}))
+				},
+			)
+
+			It("Should keep the newest records in an answer that does not fit",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					pad := strings.Repeat("x", 15<<10)
+					for i := range 80 {
+						produceJSON(
+							ctx,
+							cl,
+							topic,
+							"",
+							map[string]any{"v": i, "pad": pad},
+						)
+					}
+					t, truncated := sampleNewest(ctx, topic, 80)
+					Expect(truncated).To(BeTrue())
+					offsets := offsetsOf(t)
+					Expect(len(offsets)).To(BeNumerically("<", 80))
+					for i, offset := range offsets {
+						Expect(offset).To(Equal(int64(79 - i)))
+					}
+				},
+			)
+
+			It("Should list the records of every partition newest first",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 2, nil)).To(Succeed())
+					cl := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
+					base := time.Now().Add(-time.Minute)
+					for i := range 6 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(i % 2),
+							Timestamp: base.Add(time.Duration(i) * time.Second),
+							Value:     fmt.Appendf(nil, `{"v":%d}`, i),
+						}).FirstErr()).To(Succeed())
+					}
+					t, _ := sampleNewest(ctx, topic, 6)
+					placed := make([][2]int64, len(t.Records))
+					for i, r := range t.Records {
+						placed[i] = [2]int64{int64(r.Partition), r.Offset}
+					}
+					Expect(placed).To(Equal([][2]int64{
+						{1, 2}, {0, 2}, {1, 1}, {0, 1}, {1, 0}, {0, 0},
+					}))
+				},
+			)
+		})
 
 		It("Should not wait for the fetch timeout on a topic written in transactions",
 			func(ctx SpecContext) {

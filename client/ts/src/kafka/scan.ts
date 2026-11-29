@@ -62,6 +62,11 @@ export const sampleArgsZ = z.object({
   topics: z.array(z.string()),
   /** count is the most records to read from each topic. Defaults to 100. */
   count: z.number().optional(),
+  /**
+   * newest is true to read only the newest records of each partition, and to list the
+   * records of each topic newest first.
+   */
+  newest: z.boolean().optional(),
 });
 
 export interface SampleArgs extends z.input<typeof sampleArgsZ> {}
@@ -91,6 +96,10 @@ export interface SampledRecord extends z.infer<typeof sampledRecordZ> {}
 /** The records that a sample read from one topic, and the shapes of their values. */
 export const sampledTopicZ = z.object({
   topic: z.string(),
+  /**
+   * records are the records read, sorted by partition and offset, or newest first when
+   * the sample reads the newest records.
+   */
   records: z.array(sampledRecordZ),
   /** shapes group the records read by the set of fields that their values hold. */
   shapes: z.array(json.shapeZ),
