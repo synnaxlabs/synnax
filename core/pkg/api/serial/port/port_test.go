@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apiport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -47,7 +48,13 @@ var _ = Describe("Service", func() {
 			Rack: svc.Rack.EmbeddedKey,
 			Name: "Scale",
 			Path: "/dev/ttyUSB0",
-			Line: port.Line{BaudRate: 9600, DataBits: 8},
+			Line: port.Line{
+				BaudRate:    9600,
+				DataBits:    8,
+				Parity:      port.ParityNone,
+				StopBits:    port.StopBitsOne,
+				FlowControl: port.FlowControlNone,
+			},
 		}
 		for _, override := range overrides {
 			override(&p)
@@ -70,9 +77,9 @@ var _ = Describe("Service", func() {
 			return svc.Serial.Ports.NewWriter(tx).Delete(ctx, key)
 		})).To(Succeed())
 	}
-	createPort := func(ctx SpecContext) port.Port {
+	createPort := func(ctx SpecContext, overrides ...func(*port.Port)) port.Port {
 		GinkgoHelper()
-		p := newPort()
+		p := newPort(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Serial.Ports.NewWriter(tx).Create(ctx, &p)
 		})).To(Succeed())
@@ -88,6 +95,26 @@ var _ = Describe("Service", func() {
 			Exec(ctx, db)).To(Succeed())
 		return p
 	}
+
+	Describe("NewService", func() {
+		DescribeTable("Should reject a config missing a required field",
+			func(field string, unset func(*apiport.ServiceConfig)) {
+				cfg := apiport.ServiceConfig{Port: svc.Serial.Ports, Status: svc.Status}
+				unset(&cfg)
+				Expect(apiport.NewService(cfg)).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("port", "port", func(c *apiport.ServiceConfig) { c.Port = nil }),
+			Entry("status", "status", func(c *apiport.ServiceConfig) { c.Status = nil }),
+		)
+
+		It("Should let a later config override an earlier one", func() {
+			base := apiport.ServiceConfig{Port: svc.Serial.Ports}
+			Expect(apiport.NewService(base, apiport.ServiceConfig{
+				Status: svc.Status,
+			})).ToNot(BeNil())
+		})
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
@@ -132,7 +159,140 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Replace", func() {
+		It("Should replace an existing port", func(ctx SpecContext) {
+			p := createPort(ctx)
+			grantWrites(ctx, p.Rack)
+			p.Name = "Replaced"
+			MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apiport.CreateRequest{Ports: []port.Port{p}},
+			))
+			Expect(retrievePort(ctx, p.Key).Name).To(Equal("Replaced"))
+		})
+
+		It("Should not replace a port without update access", func(ctx SpecContext) {
+			p := createPort(ctx)
+			grant(ctx, u, []access.Action{access.ActionCreate}, portType, statusType)
+			grant(
+				ctx,
+				u,
+				[]access.Action{access.ActionUpdate},
+				statusType,
+				p.Rack.ResourceID(),
+			)
+			replaced := p
+			replaced.Name = "Replaced"
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apiport.CreateRequest{Ports: []port.Port{replaced}},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrievePort(ctx, p.Key).Name).To(Equal(p.Name))
+		})
+	})
+
 	Describe("Retrieve", func() {
+		byKeys := func(keys ...port.Key) *port.Where {
+			return &port.Where{Key: &filter.Set[port.Key]{In: keys}}
+		}
+
+		It("Should reject a named port when retrieve is not granted", func(
+			ctx SpecContext,
+		) {
+			key := createPort(ctx).Key
+			Expect(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiport.RetrieveRequest{
+					Where: &port.Where{Key: &filter.Set[port.Key]{Eq: &key}},
+				},
+			)).Error().To(MatchError(access.ErrDenied))
+		})
+
+		It("Should find a port by its name", func(ctx SpecContext) {
+			p := createPort(ctx, func(p *port.Port) { p.Name = "Pump scale" })
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiport.RetrieveRequest{SearchTerm: "pump scale"},
+			))
+			Expect(lo.Map(res.Ports, func(p port.Port, _ int) port.Key {
+				return p.Key
+			})).To(ContainElement(p.Key))
+		})
+
+		It("Should cap the results at the limit", func(ctx SpecContext) {
+			a := createPort(ctx)
+			b := createPort(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiport.RetrieveRequest{
+					Where: byKeys(a.Key, b.Key),
+					Limit: new(uint32(1)),
+				},
+			))
+			Expect(res.Ports).To(HaveLen(1))
+		})
+
+		It("Should page past the after key", func(ctx SpecContext) {
+			a := createPort(ctx)
+			b := createPort(ctx)
+			grantRetrieve(ctx)
+			authed := testutil.AuthedCtx(ctx, u)
+			req := apiport.RetrieveRequest{
+				Where: byKeys(a.Key, b.Key),
+				Limit: new(uint32(1)),
+			}
+			first := MustSucceed(retrieve(authed, req))
+			Expect(first.Ports).To(HaveLen(1))
+			req.After = &apiport.Cursor{Key: first.Ports[0].Key}
+			second := MustSucceed(retrieve(authed, req))
+			Expect(second.Ports).To(HaveLen(1))
+			Expect(second.Ports[0].Key).ToNot(Equal(first.Ports[0].Key))
+		})
+
+		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
+			p := createPort(ctx)
+			grantRetrieve(ctx)
+			Expect(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiport.RetrieveRequest{
+					SearchTerm: p.Name,
+					After:      &apiport.Cursor{Key: p.Key},
+				},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return a path error for a malformed where", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			Expect(retrieve(testutil.AuthedCtx(ctx, u), apiport.RetrieveRequest{
+				Where: &port.Where{Name: &filter.String{Regex: new("(a")}},
+			})).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(validate.PathError{}),
+				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
+				MatchError(validate.ErrValidation),
+			))
+		})
+
+		It("Should return no ports for a zero limit", func(ctx SpecContext) {
+			createPort(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiport.RetrieveRequest{Limit: new(uint32(0))},
+			))
+			Expect(res.Ports).To(BeEmpty())
+		})
+
+		It("Should return no ports for a missing key", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiport.RetrieveRequest{Where: byKeys(uuid.New())},
+			))
+			Expect(res.Ports).To(BeEmpty())
+		})
+
 		It("Should attach the status", func(ctx SpecContext) {
 			p := createPort(ctx)
 			grantRetrieve(ctx)
