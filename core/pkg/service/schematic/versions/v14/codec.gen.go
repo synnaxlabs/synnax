@@ -96,11 +96,6 @@ func (ec EdgeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-	case SecondaryEdgeConfig:
-		w.String("secondary")
-		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
-			return err
-		}
 	case JacketedEdgeConfig:
 		w.String("jacketed")
 		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
@@ -118,6 +113,21 @@ func (ec EdgeConfig) EncodeOrc(w *orc.Writer) error {
 		}
 	case DataEdgeConfig:
 		w.String("data")
+		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
+			return err
+		}
+	case ConnectionEdgeConfig:
+		w.String("connection")
+		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
+			return err
+		}
+	case HoseEdgeConfig:
+		w.String("hose")
+		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
+			return err
+		}
+	case CapillaryEdgeConfig:
+		w.String("capillary")
 		if err := v.SegmentedEdgeConfig.EncodeOrc(w); err != nil {
 			return err
 		}
@@ -146,12 +156,6 @@ func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		ec.Variant = v
-	case "secondary":
-		var v SecondaryEdgeConfig
-		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
-			return err
-		}
-		ec.Variant = v
 	case "jacketed":
 		var v JacketedEdgeConfig
 		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
@@ -176,8 +180,95 @@ func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		ec.Variant = v
+	case "connection":
+		var v ConnectionEdgeConfig
+		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		ec.Variant = v
+	case "hose":
+		var v HoseEdgeConfig
+		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		ec.Variant = v
+	case "capillary":
+		var v CapillaryEdgeConfig
+		if err := v.SegmentedEdgeConfig.DecodeOrc(r); err != nil {
+			return err
+		}
+		ec.Variant = v
 	default:
 		return errors.Newf("EdgeConfig: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (el EdgeLabel) EncodeOrc(w *orc.Writer) error {
+	w.String(el.Text)
+	w.String(string(el.Level))
+	w.Bool(el.Positions != nil)
+	if el.Positions != nil {
+		w.Uint32(uint32(len(el.Positions)))
+		for i := range el.Positions {
+			if err := el.Positions[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (el *EdgeLabel) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if el.Text, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		el.Level = text.Level(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			el.Positions = make([]EdgeLabelPosition, n)
+			for i := range el.Positions {
+				if err = el.Positions[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (elp EdgeLabelPosition) EncodeOrc(w *orc.Writer) error {
+	w.Float64(float64(elp.Along))
+	w.Bool(elp.Below)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (elp *EdgeLabelPosition) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if elp.Along, err = r.Float64(); err != nil {
+		return err
+	}
+	if elp.Below, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -2296,6 +2387,18 @@ func (sec SegmentedEdgeConfig) EncodeOrc(w *orc.Writer) error {
 		}
 	}
 	w.Uint8(uint8(sec.StrokeWidth))
+	w.Bool(sec.Bends != nil)
+	if sec.Bends != nil {
+		w.Uint32(uint32(len(sec.Bends)))
+		for i := range sec.Bends {
+			if err := sec.Bends[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	if err := sec.Label.EncodeOrc(w); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -2334,6 +2437,27 @@ func (sec *SegmentedEdgeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	if sec.StrokeWidth, err = r.Uint8(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			sec.Bends = make([]spatial.XY, n)
+			for i := range sec.Bends {
+				if err = sec.Bends[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err = sec.Label.DecodeOrc(r); err != nil {
 		return err
 	}
 	return nil

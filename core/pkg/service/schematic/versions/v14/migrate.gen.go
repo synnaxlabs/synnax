@@ -57,7 +57,7 @@ func autoMigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 }
 
 func autoMigrateEdge(ctx context.Context, old v13.Edge) (Edge, error) {
-	config, err := autoMigrateEdgeConfig(ctx, old.Config)
+	config, err := MigrateEdgeConfig(ctx, old.Config)
 	if err != nil {
 		return Edge{}, err
 	}
@@ -297,14 +297,6 @@ func autoMigrateEdgeConfig(ctx context.Context, old v13.EdgeConfig) (EdgeConfig,
 			return EdgeConfig{}, err
 		}
 		return EdgeConfig{Variant: ElectricEdgeConfig{
-			SegmentedEdgeConfig: segmentedEdgeConfig,
-		}}, nil
-	case v13.SecondaryEdgeConfig:
-		segmentedEdgeConfig, err := MigrateSegmentedEdgeConfig(ctx, variant.SegmentedEdgeConfig)
-		if err != nil {
-			return EdgeConfig{}, err
-		}
-		return EdgeConfig{Variant: SecondaryEdgeConfig{
 			SegmentedEdgeConfig: segmentedEdgeConfig,
 		}}, nil
 	case v13.JacketedEdgeConfig:

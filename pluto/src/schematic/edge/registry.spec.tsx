@@ -24,11 +24,13 @@ const NODES: Node[] = [
 const VARIANTS: Edge.Variant[] = [
   "pipe",
   "electric",
-  "secondary",
   "jacketed",
   "hydraulic",
   "pneumatic",
   "data",
+  "connection",
+  "hose",
+  "capillary",
 ];
 
 interface RenderOptions {

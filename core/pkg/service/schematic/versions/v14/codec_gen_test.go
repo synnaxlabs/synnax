@@ -41,6 +41,12 @@ var (
 		}}),
 		Segments:    []v14.Segment{{Direction: spatial.Direction("x"), Length: 5.5}},
 		StrokeWidth: 7,
+		Bends:       []spatial.XY{{X: 8.5, Y: 9.5}},
+		Label: v14.EdgeLabel{
+			Text:      "test_11",
+			Level:     text.Level("h1"),
+			Positions: []v14.EdgeLabelPosition{{Along: 14.5, Below: true}},
+		},
 	}
 	fullyPopulatedLabeledConfig = v14.LabeledConfig{
 		Label: v14.LabelConfig{
@@ -129,6 +135,12 @@ var _ = Describe("Codec", func() {
 						StrokeColor: nil,
 						Segments:    []v14.Segment{},
 						StrokeWidth: 0,
+						Bends:       []spatial.XY{},
+						Label: v14.EdgeLabel{
+							Text:      "",
+							Level:     text.Level(""),
+							Positions: []v14.EdgeLabelPosition{},
+						},
 					},
 				}},
 			}),
@@ -147,11 +159,56 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("pipe variant", v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("electric variant", v14.EdgeConfig{Variant: v14.ElectricEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
-			Entry("secondary variant", v14.EdgeConfig{Variant: v14.SecondaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("jacketed variant", v14.EdgeConfig{Variant: v14.JacketedEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("hydraulic variant", v14.EdgeConfig{Variant: v14.HydraulicEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("pneumatic variant", v14.EdgeConfig{Variant: v14.PneumaticEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("data variant", v14.EdgeConfig{Variant: v14.DataEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("connection variant", v14.EdgeConfig{Variant: v14.ConnectionEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("hose variant", v14.EdgeConfig{Variant: v14.HoseEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("capillary variant", v14.EdgeConfig{Variant: v14.CapillaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+		)
+	})
+	Describe("EdgeLabel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.EdgeLabel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.EdgeLabel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.EdgeLabel{
+				Text:      "test_1",
+				Level:     text.Level("h1"),
+				Positions: []v14.EdgeLabelPosition{{Along: 4.5, Below: true}},
+			}),
+			Entry("zero values", v14.EdgeLabel{
+				Text:      "",
+				Level:     text.Level(""),
+				Positions: []v14.EdgeLabelPosition{},
+			}),
+			Entry("empty collections", v14.EdgeLabel{
+				Text:      "test_1",
+				Level:     text.Level("h1"),
+				Positions: []v14.EdgeLabelPosition{},
+			}),
+		)
+	})
+	Describe("EdgeLabelPosition", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.EdgeLabelPosition) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.EdgeLabelPosition
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.EdgeLabelPosition{Along: 1.5, Below: false}),
+			Entry("zero values", v14.EdgeLabelPosition{Along: 0, Below: false}),
 		)
 	})
 	Describe("FormatConfig", func() {
@@ -673,6 +730,12 @@ var _ = Describe("Codec", func() {
 				StrokeColor: nil,
 				Segments:    []v14.Segment{},
 				StrokeWidth: 0,
+				Bends:       []spatial.XY{},
+				Label: v14.EdgeLabel{
+					Text:      "",
+					Level:     text.Level(""),
+					Positions: []v14.EdgeLabelPosition{},
+				},
 			}),
 			Entry("empty collections", v14.SegmentedEdgeConfig{
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
@@ -680,6 +743,12 @@ var _ = Describe("Codec", func() {
 				}}),
 				Segments:    []v14.Segment{},
 				StrokeWidth: 5,
+				Bends:       []spatial.XY{},
+				Label: v14.EdgeLabel{
+					Text:      "test_7",
+					Level:     text.Level("h1"),
+					Positions: []v14.EdgeLabelPosition{},
+				},
 			}),
 		)
 	})
@@ -799,6 +868,44 @@ func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v14.EdgeConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeEdgeLabel(b *testing.B) {
+	seed := v14.EdgeLabel{
+		Text:      "test_1",
+		Level:     text.Level("h1"),
+		Positions: []v14.EdgeLabelPosition{{Along: 4.5, Below: true}},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.EdgeLabel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeEdgeLabelPosition(b *testing.B) {
+	seed := v14.EdgeLabelPosition{Along: 1.5, Below: false}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.EdgeLabelPosition
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1097,6 +1204,12 @@ func FuzzDecodeEdge(f *testing.F) {
 					StrokeColor: nil,
 					Segments:    []v14.Segment{},
 					StrokeWidth: 0,
+					Bends:       []spatial.XY{},
+					Label: v14.EdgeLabel{
+						Text:      "",
+						Level:     text.Level(""),
+						Positions: []v14.EdgeLabelPosition{},
+					},
 				},
 			}},
 		}
@@ -1146,14 +1259,6 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.EdgeConfig{Variant: v14.SecondaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v14.EdgeConfig{Variant: v14.JacketedEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1185,6 +1290,30 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 		}
 		f.Add(w.Bytes())
 	}
+	{
+		seed := v14.EdgeConfig{Variant: v14.ConnectionEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeConfig{Variant: v14.HoseEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeConfig{Variant: v14.CapillaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var decoded v14.EdgeConfig
 		r := orc.NewReader(nil)
@@ -1197,6 +1326,104 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.EdgeConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeEdgeLabel(f *testing.F) {
+	{
+		seed := v14.EdgeLabel{
+			Text:      "test_1",
+			Level:     text.Level("h1"),
+			Positions: []v14.EdgeLabelPosition{{Along: 4.5, Below: true}},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeLabel{
+			Text:      "",
+			Level:     text.Level(""),
+			Positions: []v14.EdgeLabelPosition{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeLabel{
+			Text:      "test_1",
+			Level:     text.Level("h1"),
+			Positions: []v14.EdgeLabelPosition{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.EdgeLabel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.EdgeLabel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeEdgeLabelPosition(f *testing.F) {
+	{
+		seed := v14.EdgeLabelPosition{Along: 1.5, Below: false}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeLabelPosition{Along: 0, Below: false}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.EdgeLabelPosition
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.EdgeLabelPosition
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -1970,6 +2197,12 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 			StrokeColor: nil,
 			Segments:    []v14.Segment{},
 			StrokeWidth: 0,
+			Bends:       []spatial.XY{},
+			Label: v14.EdgeLabel{
+				Text:      "",
+				Level:     text.Level(""),
+				Positions: []v14.EdgeLabelPosition{},
+			},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1984,6 +2217,12 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 			}}),
 			Segments:    []v14.Segment{},
 			StrokeWidth: 5,
+			Bends:       []spatial.XY{},
+			Label: v14.EdgeLabel{
+				Text:      "test_7",
+				Level:     text.Level("h1"),
+				Positions: []v14.EdgeLabelPosition{},
+			},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

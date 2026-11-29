@@ -43,7 +43,11 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 // pipeCfg constructs a pipe edge config. hex is optional.
 func pipeCfg(hex string) schematic.EdgeConfig {
 	GinkgoHelper()
-	cfg := schematic.SegmentedEdgeConfig{Segments: []schematic.Segment{}}
+	cfg := schematic.SegmentedEdgeConfig{
+		Segments: []schematic.Segment{},
+		Bends:    []spatial.XY{},
+		Label:    schematic.EdgeLabel{Positions: []schematic.EdgeLabelPosition{}},
+	}
 	if hex != "" {
 		cfg.StrokeColor = fixedColor(hex)
 	}
@@ -57,6 +61,8 @@ func electricCfg() schematic.EdgeConfig {
 	return defaults.Fill(schematic.EdgeConfig{Variant: schematic.ElectricEdgeConfig{
 		SegmentedEdgeConfig: schematic.SegmentedEdgeConfig{
 			Segments: []schematic.Segment{},
+			Bends:    []spatial.XY{},
+			Label:    schematic.EdgeLabel{Positions: []schematic.EdgeLabelPosition{}},
 		},
 	}})
 }
