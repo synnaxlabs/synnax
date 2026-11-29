@@ -28,6 +28,6 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 // types under test. Its shape mirrors the per-service Action union (a
 // discriminator plus a payload) without depending on any concrete service.
 type testAction struct {
-	Type    string `json:"type"    msgpack:"type"`
-	Payload string `json:"payload" msgpack:"payload"`
+	Type    string `json:"type"`
+	Payload string `json:"payload"`
 }

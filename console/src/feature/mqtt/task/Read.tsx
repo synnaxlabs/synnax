@@ -903,7 +903,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
     source.messages.flatMap((read, r) => {
       const message = ICD.messageOf(messages, source, r);
       if (message == null) return [];
-      const fields = ICD.readFields(ICD.jsonFields(message), read);
+      const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
       return [{ source, read: r, message, fields }];
     }),
   );

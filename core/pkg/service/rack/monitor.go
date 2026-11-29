@@ -341,7 +341,8 @@ func (m *monitor) handleChange(
 			resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
 			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-			resource.TypeEnumeration:
+			resource.TypeEnumeration,
+			resource.TypeMqttBroker:
 		}
 	}
 }
