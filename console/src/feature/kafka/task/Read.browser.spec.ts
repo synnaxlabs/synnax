@@ -2508,6 +2508,171 @@ describe("Kafka read form", () => {
       await dialog.findByText("Fits 2 messages");
     });
 
+    describe("picking across ICDs", () => {
+      interface Held {
+        rec: Kafka.Task.ReadRecord;
+        /** The name of the ICD of rec. */
+        name: string;
+        /** The key of the flow message of the ICD of rec, if any. */
+        flow?: icd.MessageKey;
+      }
+
+      /**
+       * Renders a task whose record of the key oven-1 reads a temperature, while the
+       * records of oven-4 and oven-6 read a pressure, each in an ICD of its own. With
+       * flow, each of those ICDs also holds a message of a flow.
+       */
+      const renderTie = async ({ flow = false }: { flow?: boolean } = {}) => {
+        const heldOf = async (key: string): Promise<Held> => {
+          const rec = await createRecord({
+            fields: [createField("pressure", "float")],
+            recordKey: key,
+          });
+          const { name } = await client.icds.retrieve(rec.icd);
+          if (!flow) return { rec, name };
+          const message: icd.Message = {
+            key: uuid.create(),
+            name: "flow",
+            payload: { format: "json", fields: [createField("flow", "float")] },
+          };
+          await client.icds.dispatch(
+            rec.icd,
+            icd.insert({
+              path: ["messages"],
+              value: message,
+              after: rec.messages[0].message,
+            }),
+          );
+          return { rec, name, flow: message.key };
+        };
+        const x = await heldOf("oven-4");
+        const y = await heldOf("oven-6");
+        const rendered = await renderRead({
+          fields: [createField("temperature", "float")],
+          recordKey: "oven-1",
+          records: [x.rec, y.rec],
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        return { ...rendered, x, y };
+      };
+
+      /** @returns a shape of key with a float at /name for each of names. */
+      const floatsOf = (key: string, count: number, ...names: string[]) => ({
+        sources: [key],
+        fields: names.map((name) => createInferredField(`/${name}`, "float", "number")),
+        index: -1,
+        count,
+        present: -1,
+      });
+
+      /** @returns the records of the task once it holds count of them. */
+      const recordsOf = async (key: string, count: number) =>
+        await waitFor(async () => {
+          const next = await retrieveRecords(key);
+          expect(next).toHaveLength(count);
+          return next;
+        });
+
+      it("should read a message of another ICD that the user picks on a tie", async () => {
+        const { draft, dev, y } = await renderTie();
+        const dialog = await openAddData(dev, {
+          data: sampleOf(floatsOf("oven-2", 1, "pressure")),
+        });
+        await dialog.findByText("Fits 2 messages");
+        expect(messageOf("oven-2")).toBe("New message");
+        await pickMessage("oven-2", `oven-6 of ${y.name}`);
+        await waitFor(() => expect(messageOf("oven-2")).toBe(`oven-6 of ${y.name}`));
+        expect(dialog.queryByText("Fits 2 messages")).toBeNull();
+        fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        const records = await recordsOf(draft.key, 4);
+        const added = records.find(({ recordKey }) => recordKey === "oven-2");
+        expect(added?.icd).toBe(y.rec.icd);
+        expect(added?.messages.map(({ message }) => message)).toEqual([
+          y.rec.messages[0].message,
+        ]);
+      });
+
+      it("should move the shapes of a key to the ICD of the latest pick", async () => {
+        const { draft, dev, x, y } = await renderTie({ flow: true });
+        const dialog = await openAddData(dev, {
+          data: sampleOf(
+            floatsOf("oven-2", 1, "pressure"),
+            floatsOf("oven-2", 2, "flow"),
+          ),
+        });
+        await pickMessage("oven-2 · 1", `oven-4 of ${x.name}`);
+        await waitFor(() =>
+          expect(messageOf("oven-2 · 1")).toBe(`oven-4 of ${x.name}`),
+        );
+        expect(messageOf("oven-2 · 2")).toBe(`flow of ${x.name}`);
+        await pickMessage("oven-2 · 2", `flow of ${y.name}`);
+        await waitFor(() =>
+          expect(messageOf("oven-2 · 1")).toBe(`oven-6 of ${y.name}`),
+        );
+        await dialog.findByText("Moved with oven-2 · 2 records");
+        fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const records = await recordsOf(draft.key, 4);
+        const added = records.find(({ recordKey }) => recordKey === "oven-2");
+        expect(added?.icd).toBe(y.rec.icd);
+        expect(added?.messages.map(({ message }) => message).sort()).toEqual(
+          [y.rec.messages[0].message, y.flow].sort(),
+        );
+      });
+
+      it("should give the other keys their best fit in the ICD that a pick chose", async () => {
+        const { draft, dev, y } = await renderTie({ flow: true });
+        const dialog = await openAddData(dev, {
+          data: sampleOf(
+            floatsOf("oven-2", 1, "pressure"),
+            floatsOf("oven-5", 1, "flow"),
+            floatsOf("oven-7", 1, "level"),
+          ),
+        });
+        expect(await dialog.findAllByText("Fits 2 messages")).toHaveLength(2);
+        await pickMessage("oven-2", `oven-6 of ${y.name}`);
+        await waitFor(() => expect(messageOf("oven-5")).toBe(`flow of ${y.name}`));
+        expect(dialog.queryByText("Fits 2 messages")).toBeNull();
+        fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+        const records = await recordsOf(draft.key, 6);
+        for (const key of ["oven-2", "oven-5", "oven-7"])
+          expect(records.find(({ recordKey }) => recordKey === key)?.icd).toBe(
+            y.rec.icd,
+          );
+        const { messages } = await client.icds.retrieve(y.rec.icd);
+        expect(messages.map(({ name }) => name)).toEqual([
+          "oven-6",
+          "flow",
+          "oven oven-7",
+        ]);
+      });
+
+      it("should keep a pick in one ICD when a later pick of another key chose another", async () => {
+        const { draft, dev, x, y } = await renderTie({ flow: true });
+        const dialog = await openAddData(dev, {
+          data: sampleOf(
+            floatsOf("oven-2", 1, "pressure"),
+            floatsOf("oven-5", 1, "flow"),
+          ),
+        });
+        await pickMessage("oven-5", `flow of ${x.name}`);
+        await waitFor(() => expect(messageOf("oven-5")).toBe(`flow of ${x.name}`));
+        await pickMessage("oven-2", `oven-6 of ${y.name}`);
+        await waitFor(() => expect(messageOf("oven-2")).toBe(`oven-6 of ${y.name}`));
+        expect(messageOf("oven-5")).toBe(`flow of ${x.name}`);
+        expect(dialog.queryByText(/^Moved with/)).toBeNull();
+        fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const records = await recordsOf(draft.key, 5);
+        const icdOf = (key: string) =>
+          records.find(({ recordKey }) => recordKey === key)?.icd;
+        expect(icdOf("oven-5")).toBe(x.rec.icd);
+        expect(icdOf("oven-2")).toBe(y.rec.icd);
+      });
+    });
+
     it("should add a new message when a held message has no timestamp field for the index", async () => {
       const time = icd.jsonFieldZ.parse({
         name: "time",
