@@ -229,12 +229,6 @@
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/successor",
-      "name": "Set",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
-    },
-    {
-      "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
       "name": "Quarantine",
       "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
@@ -247,9 +241,9 @@
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/successor",
-      "name": "Retrieve",
-      "caller": "sy-5127-ni-task-device-keys"
+      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
+      "name": "TypedKey",
+      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
     }
   ]
 }
