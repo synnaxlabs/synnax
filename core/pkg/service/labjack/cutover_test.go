@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -32,6 +33,9 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -41,10 +45,11 @@ var _ = Describe("Cutover", func() {
 		rackKey  rack.Key
 		channels *channel.Service
 		devices  *legacy.Service
+		groups   *group.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: node.DB}))
+		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: node.DB}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
@@ -212,6 +217,27 @@ var _ = Describe("Cutover", func() {
 		Entry("T7", "LJM_dtT7", device.ModelT7),
 		Entry("T8", "LJM_dtT8", device.ModelT8),
 	)
+
+	It("Should warn when a device leaves its group", func(ctx SpecContext) {
+		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
+		g := group.Group{Name: "Pumps", Parent: new(rackKey.ResourceID())}
+		Expect(groups.NewWriter(node.DB).Create(ctx, &g)).To(Succeed())
+		Expect(devices.NewWriter(node.DB).SetGroup(ctx, &g.Key, d.Key)).
+			To(Succeed())
+		core, logs := observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:              node.DB,
+			Status:          stat,
+			Legacy:          devices,
+			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+		}))
+		Expect(logs.FilterMessageSnippet("left its group").
+			FilterField(zap.String("key", d.Key)).
+			Len()).To(Equal(1))
+	})
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
