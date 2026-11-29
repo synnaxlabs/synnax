@@ -206,16 +206,17 @@ var _ = Describe("Files", func() {
 
 			Describe("Prepare", func() {
 				// prepare makes the file of log 4 through an owner of logs of size
-				// bytes, and returns the error that its Prepared hook reports.
+				// bytes, and returns the error that it reports to OnPrepared.
 				prepare := func(size int64) error {
 					GinkgoHelper()
-					p := &prepared{}
+					p := &calls{}
 					c := MustSucceed(checkpoint.New(checkpoint.Config{
-						FS:       fs,
-						DB:       db,
-						LogSize:  size,
-						Prepared: p.on,
-						Executor: goExec,
+						FS:         fs,
+						DB:         db,
+						LogSize:    size,
+						OnPrepared: p.on,
+						OnFailed:   noFailure,
+						Executor:   goExec,
 					}))
 					start(c)
 					c.Prepare(4)

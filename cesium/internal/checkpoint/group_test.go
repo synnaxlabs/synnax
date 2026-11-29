@@ -52,10 +52,11 @@ var _ = Describe("Group commit", func() {
 				FS:      fs,
 				DB:      db,
 				LogSize: logSize,
-				Prepared: func(next uint64, err error) {
+				OnPrepared: func(next uint64, err error) {
 					l.Prepared(next, err)
 					ready <- next
 				},
+				OnFailed: noFailure,
 				Executor: goExec,
 			}))
 			l = MustSucceed(log.Start(log.Config{
@@ -84,7 +85,7 @@ var _ = Describe("Group commit", func() {
 			}
 			DeferCleanup(func() {
 				Expect(l.Close()).To(Succeed())
-				Expect(cp.Close()).To(Succeed())
+				cp.Close()
 				Expect(st.Close()).To(Succeed())
 				owners.Wait()
 			})

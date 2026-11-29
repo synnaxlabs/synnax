@@ -29,14 +29,30 @@ const maxLogs = 16
 // Config is the configuration of an owner.
 type Config struct {
 	// FS is the root of the database.
+	//
+	// [REQUIRED]
 	FS xfs.FS
 	// DB is the identity of the database.
+	//
+	// [OPTIONAL]
 	DB uint64
 	// LogSize is the size of each new log file.
+	//
+	// [REQUIRED]
 	LogSize int64
-	// Prepared reports that the file of a log is ready, or why it is not.
-	Prepared func(next uint64, err error)
+	// OnPrepared reports that the file of a log is ready, or why it is not.
+	//
+	// [REQUIRED]
+	OnPrepared func(next uint64, err error)
+	// OnFailed gets the generation and error of each head that fails, on the step of
+	// the owner, and must return at once. It also gets a failed clean, where the head
+	// of generation stands and the next switch tries the removals again.
+	//
+	// [REQUIRED]
+	OnFailed func(generation uint64, err error)
 	// Executor runs each step of the owner. It must run every function it gets.
+	//
+	// [REQUIRED]
 	Executor func(f func())
 }
 
@@ -46,7 +62,8 @@ func (c Config) validate() error {
 	v := validate.New("checkpoint.Config")
 	v.NotNil("fs", c.FS)
 	v.Positive("log_size", c.LogSize)
-	v.NotNil("prepared", c.Prepared)
+	v.NotNil("on_prepared", c.OnPrepared)
+	v.NotNil("on_failed", c.OnFailed)
 	v.NotNil("executor", c.Executor)
 	return v.Error()
 }
@@ -63,7 +80,6 @@ type Owner struct {
 		sync.Mutex
 		prepare []uint64
 		heads   []head
-		err     error
 		closed  bool
 	}
 	stepped chan bool
@@ -90,8 +106,8 @@ func (o *Owner) signal() {
 }
 
 // Prepare queues the file of the log of generation next and the removal of a leftover
-// head of that generation. It reports the result to the Prepared hook: an error that
-// wraps ErrDiskFull when the root holds maxLogs logs below next.
+// head of that generation. It reports the result to OnPrepared: an error that wraps
+// ErrDiskFull when the root holds maxLogs logs below next.
 func (o *Owner) Prepare(next uint64) {
 	o.mu.Lock()
 	o.mu.prepare = append(o.mu.prepare, next)
@@ -106,19 +122,13 @@ type head struct {
 
 // Head queues the head of the log of generation and then the removal of the heads and
 // logs that the switch no longer needs. The head holds s, the durable state at the
-// switch. A failed head leaves the older head and its logs in place.
+// switch. A failed head leaves the older head and its logs in place, and goes to
+// OnFailed.
 func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 	o.mu.Lock()
 	o.mu.heads = append(o.mu.heads, head{generation: generation, snapshot: s})
 	o.mu.Unlock()
 	o.signal()
-}
-
-// err returns the error of the last head, or nil once a later head succeeds.
-func (o *Owner) err() error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.mu.err
 }
 
 // Run runs one step of the owner each time work is queued, until Close or until ctx is
@@ -145,13 +155,12 @@ func (o *Owner) run() {
 	o.mu.prepare, o.mu.heads = nil, nil
 	o.mu.Unlock()
 	for _, next := range prepare {
-		o.cfg.Prepared(next, o.prepare(next))
+		o.cfg.OnPrepared(next, o.prepare(next))
 	}
 	for _, h := range heads {
-		err := o.write(h)
-		o.mu.Lock()
-		o.mu.err = err
-		o.mu.Unlock()
+		if err := o.write(h); err != nil {
+			o.cfg.OnFailed(h.generation, err)
+		}
 	}
 	o.stepped <- closed
 }
@@ -193,13 +202,11 @@ func countLogs(fs xfs.FS, below uint64) (int, error) {
 	return n, nil
 }
 
-// Close stops the owner after its queued work, waits for Run to return, and returns the
-// error of the last head, or nil once a later head succeeds.
-func (o *Owner) Close() error {
+// Close stops the owner after its queued work and waits for Run to return.
+func (o *Owner) Close() {
 	o.mu.Lock()
 	o.mu.closed = true
 	o.mu.Unlock()
 	o.signal()
 	<-o.exit
-	return o.err()
 }

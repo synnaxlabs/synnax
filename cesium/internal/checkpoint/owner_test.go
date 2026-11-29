@@ -43,24 +43,30 @@ func goExec(f func()) {
 	}()
 }
 
-// prepared records what an owner reports to its Prepared hook.
-type prepared struct {
-	mu   sync.Mutex
-	next []uint64
-	errs []error
+// calls records the calls of an owner hook that gets a generation and an error.
+type calls struct {
+	mu          sync.Mutex
+	generations []uint64
+	errs        []error
 }
 
-func (p *prepared) on(next uint64, err error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.next = append(p.next, next)
-	p.errs = append(p.errs, err)
+func (c *calls) on(generation uint64, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generations = append(c.generations, generation)
+	c.errs = append(c.errs, err)
 }
 
-func (p *prepared) count() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.next)
+func (c *calls) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.generations)
+}
+
+// noFailure fails the spec for a head that fails.
+func noFailure(generation uint64, err error) {
+	GinkgoHelper()
+	Expect(err).ToNot(HaveOccurred(), "head %d", generation)
 }
 
 // start runs c until the spec ends.
@@ -70,7 +76,7 @@ func start(c *checkpoint.Owner) {
 	ran := make(chan error, 1)
 	go func() { ran <- c.Run(ctx) }()
 	DeferCleanup(func() {
-		Expect(c.Close()).To(Succeed())
+		c.Close()
 		Eventually(ran).Should(Receive(BeNil()))
 		cancel()
 	})
@@ -81,10 +87,11 @@ var _ = Describe("Owner", func() {
 		"Should refuse a config with a field that is not set",
 		func(change func(*checkpoint.Config), field string) {
 			cfg := checkpoint.Config{
-				FS:       xfs.NewMem(),
-				LogSize:  logSize,
-				Prepared: func(uint64, error) {},
-				Executor: goExec,
+				FS:         xfs.NewMem(),
+				LogSize:    logSize,
+				OnPrepared: func(uint64, error) {},
+				OnFailed:   func(uint64, error) {},
+				Executor:   goExec,
 			}
 			change(&cfg)
 			Expect(checkpoint.New(cfg)).Error().To(SatisfyAll(
@@ -94,16 +101,26 @@ var _ = Describe("Owner", func() {
 		},
 		Entry("file system", func(c *checkpoint.Config) { c.FS = nil }, "fs"),
 		Entry("log size", func(c *checkpoint.Config) { c.LogSize = 0 }, "log_size"),
-		Entry("prepared", func(c *checkpoint.Config) { c.Prepared = nil }, "prepared"),
+		Entry(
+			"on prepared",
+			func(c *checkpoint.Config) { c.OnPrepared = nil },
+			"on_prepared",
+		),
+		Entry(
+			"on failed",
+			func(c *checkpoint.Config) { c.OnFailed = nil },
+			"on_failed",
+		),
 		Entry("executor", func(c *checkpoint.Config) { c.Executor = nil }, "executor"),
 	)
 
 	It("Should return the error of ctx from Run when ctx is done", func() {
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:       xfs.NewMem(),
-			LogSize:  logSize,
-			Prepared: func(uint64, error) {},
-			Executor: goExec,
+			FS:         xfs.NewMem(),
+			LogSize:    logSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   noFailure,
+			Executor:   goExec,
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		ran := make(chan error, 1)
@@ -112,57 +129,23 @@ var _ = Describe("Owner", func() {
 		Eventually(ran).Should(Receive(MatchError(context.Canceled)))
 	})
 
-	Describe("Close", func() {
-		// closeAfter queues a head of each of gs on a running owner, then returns the
-		// error of Close. A leftover file fails the head of generation 2.
-		closeAfter := func(gs ...uint64) error {
-			GinkgoHelper()
-			fs := xfs.NewMem()
-			leftover := MustSucceed(
-				fs.Open(checkpoint.Name(2), os.O_CREATE|os.O_RDWR),
-			)
-			Expect(leftover.Close()).To(Succeed())
-			c := MustSucceed(checkpoint.New(checkpoint.Config{
-				FS:       fs,
-				DB:       db,
-				LogSize:  logSize,
-				Prepared: func(uint64, error) {},
-				Executor: goExec,
-			}))
-			ran := make(chan error, 1)
-			go func() { ran <- c.Run(context.Background()) }()
-			for _, g := range gs {
-				c.Head(g, sample(2))
-			}
-			err := c.Close()
-			Eventually(ran).Should(Receive(BeNil()))
-			return err
-		}
-
-		It("Should return the error of the last head", func() {
-			Expect(closeAfter(2)).To(MatchError(ContainSubstring("exists")))
-		})
-
-		It("Should return nil after a later head succeeds", func() {
-			Expect(closeAfter(2, 3)).To(Succeed())
-		})
-	})
-
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			var (
-				fs xfs.FS
-				p  *prepared
-				c  *checkpoint.Owner
+				fs     xfs.FS
+				p      *calls
+				failed *calls
+				c      *checkpoint.Owner
 			)
 			BeforeEach(func() {
-				fs, p = makeFS(), &prepared{}
+				fs, p, failed = makeFS(), &calls{}, &calls{}
 				c = MustSucceed(checkpoint.New(checkpoint.Config{
-					FS:       fs,
-					DB:       db,
-					LogSize:  logSize,
-					Prepared: p.on,
-					Executor: goExec,
+					FS:         fs,
+					DB:         db,
+					LogSize:    logSize,
+					OnPrepared: p.on,
+					OnFailed:   failed.on,
+					Executor:   goExec,
 				}))
 				start(c)
 			})
@@ -177,7 +160,7 @@ var _ = Describe("Owner", func() {
 				Expect(f.Close()).To(Succeed())
 				c.Prepare(4)
 				Eventually(p.count).WithTimeout(fileTimeout).Should(Equal(1))
-				Expect(p.next).To(Equal([]uint64{4}))
+				Expect(p.generations).To(Equal([]uint64{4}))
 				Expect(p.errs).To(Equal([]error{nil}))
 				Expect(
 					MustSucceed(fs.Stat(log.Name(4))).Size(),
@@ -210,8 +193,8 @@ var _ = Describe("Owner", func() {
 				},
 			)
 
-			It("Should leave the older head and its logs when a head fails, until a "+
-				"later head", func() {
+			It("Should report a failed head, and leave the older head and its logs "+
+				"until a later head", func() {
 				for _, g := range []uint64{1, 2, 3} {
 					Expect(log.Prepare(fs, g, logSize)).To(Succeed())
 				}
@@ -231,6 +214,36 @@ var _ = Describe("Owner", func() {
 					To(MatchError(checkpoint.ErrIncomplete))
 				Expect(exists(checkpoint.Name(1))).To(BeTrue(), "the newest older head")
 				Expect(exists(log.Name(1))).To(BeTrue())
+				Expect(failed.generations).To(Equal([]uint64{2}))
+				Expect(failed.errs[0]).To(MatchError(ContainSubstring("exists")))
+			})
+
+			It("Should report a failed clean and keep the head that it wrote", func() {
+				for _, g := range []uint64{1, 2} {
+					Expect(log.Prepare(fs, g, logSize)).To(Succeed())
+				}
+				empty := checkpoint.Encode(db, 1, &state.Snapshot{Sequence: 1})
+				Expect(checkpoint.Write(fs, 1, empty)).To(Succeed())
+				faults := newOpFS(fs)
+				faults.failRead = checkpoint.Name(1)
+				f := &calls{}
+				fc := MustSucceed(checkpoint.New(checkpoint.Config{
+					FS:         faults,
+					DB:         db,
+					LogSize:    logSize,
+					OnPrepared: func(uint64, error) {},
+					OnFailed:   f.on,
+					Executor:   goExec,
+				}))
+				start(fc)
+				fc.Head(2, sample(2))
+				Eventually(f.count).WithTimeout(fileTimeout).Should(Equal(1))
+				Expect(f.generations).To(Equal([]uint64{2}))
+				Expect(f.errs[0]).To(MatchError(errRead))
+				_, s := MustSucceed2(checkpoint.Read(fs, 2))
+				Expect(s.Sequence).To(Equal(sample(2).Sequence))
+				Expect(exists(checkpoint.Name(1))).To(BeTrue())
+				Expect(exists(log.Name(1))).To(BeTrue())
 			})
 
 			It("Should remove a whole log file whose sync fails, and make it again at "+
@@ -238,13 +251,14 @@ var _ = Describe("Owner", func() {
 				Expect(log.Prepare(fs, 4, logSize)).To(Succeed())
 				faults := newOpFS(fs)
 				faults.failSync = 1
-				q := &prepared{}
+				q := &calls{}
 				fc := MustSucceed(checkpoint.New(checkpoint.Config{
-					FS:       faults,
-					DB:       db,
-					LogSize:  logSize,
-					Prepared: q.on,
-					Executor: goExec,
+					FS:         faults,
+					DB:         db,
+					LogSize:    logSize,
+					OnPrepared: q.on,
+					OnFailed:   noFailure,
+					Executor:   goExec,
 				}))
 				start(fc)
 				fc.Prepare(4)
@@ -308,10 +322,11 @@ var _ = Describe("Owner", func() {
 					FS:      fs,
 					DB:      db,
 					LogSize: logSize,
-					Prepared: func(next uint64, err error) {
+					OnPrepared: func(next uint64, err error) {
 						l.Prepared(next, err)
 						ready <- next
 					},
+					OnFailed: noFailure,
 					Executor: goExec,
 				}))
 				l = MustSucceed(log.Start(log.Config{
@@ -343,7 +358,7 @@ var _ = Describe("Owner", func() {
 				}
 				DeferCleanup(func() {
 					Expect(l.Close()).To(Succeed())
-					Expect(cp.Close()).To(Succeed())
+					cp.Close()
 					Expect(st.Close()).To(Succeed())
 					wg.Wait()
 				})
