@@ -1193,11 +1193,11 @@ describe("MQTT read form", () => {
     dialog.getByText(`Found no task where rack = ${dev.rack} and type = "mqtt_scan"`);
   });
 
-  it("should focus the topic of a topic added by name", async () => {
+  it("should focus the topic of the prompt that adds a topic by name", async () => {
     await renderRead();
     const dialog = await openAddData();
     fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-    const topic = await screen.findByPlaceholderText("plant/line1/telemetry");
+    const topic = await screen.findByPlaceholderText("Topic");
     await waitFor(() => expect(document.activeElement).toBe(topic));
   });
 
@@ -1205,14 +1205,10 @@ describe("MQTT read form", () => {
     const { draft } = await renderRead();
     const dialog = await openAddData();
     fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-    const topic = await screen.findByPlaceholderText("plant/line1/telemetry");
-    await waitFor(async () =>
-      expect(await retrieveEntries(draft.key)).toMatchObject([
-        { type: "plain", topic: "" },
-      ]),
-    );
-    fireEvent.change(topic, { target: { value: "plant/kiln" } });
-    fireEvent.blur(topic);
+    fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+      target: { value: "plant/kiln" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(async () =>
       expect(await retrieveEntries(draft.key)).toMatchObject([
         { type: "plain", topic: "plant/kiln" },
@@ -2564,16 +2560,10 @@ describe("MQTT read form", () => {
     const addTopic = async (taskKey: string, topic: string) => {
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-      // The new topic has no name until the input sets one.
-      const input = await waitFor(() => {
-        const [empty] = screen
-          .getAllByPlaceholderText<HTMLInputElement>("plant/line1/telemetry")
-          .filter(({ value }) => value === "");
-        if (empty == null) throw new Error("no new topic");
-        return empty;
+      fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+        target: { value: topic },
       });
-      fireEvent.change(input, { target: { value: topic } });
-      fireEvent.blur(input);
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
       return await waitFor(async () => {
         const entry = (await retrieveEntries(taskKey)).find(
           (e) => e.type === "plain" && e.topic === topic,
@@ -2637,7 +2627,7 @@ describe("MQTT read form", () => {
       ]);
       const { draft } = await renderRead();
       const entry = await addTopic(draft.key, TOPIC);
-      await pickMessageFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () => expect(await messageKeys(entry.icd)).toEqual([]));
     });
 
@@ -2654,7 +2644,7 @@ describe("MQTT read form", () => {
         ).toMatchObject({ fields: [{ name: "Field 1" }] }),
       );
       await openTopic();
-      await pickMessageFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).icd).toBe(shared.key),
       );
@@ -2674,14 +2664,14 @@ describe("MQTT read form", () => {
       const oven = await addTopic(draft.key, TOPIC);
       const made = oven.messages[0].message;
       await openTopic("plant/stove");
-      await pickMessageFormat("plant/stove", "Untitled", home);
+      await pickMessageFormat("plant/stove", TOPIC, home);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).messages).toMatchObject([
           { message: made },
         ]),
       );
       await openTopic();
-      await pickMessageFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[1]).icd).toBe(shared.key),
       );
@@ -2853,7 +2843,7 @@ describe("MQTT read form", () => {
     it("should delete a message with no fields that the task made when a new message replaces it", async () => {
       const { draft } = await renderRead();
       const entry = await addTopic(draft.key, TOPIC);
-      await pickNewMessage("Untitled", "New JSON message");
+      await pickNewMessage(TOPIC, "New JSON message");
       await waitFor(async () => {
         const keys = await messageKeys(entry.icd);
         expect(keys).toHaveLength(1);
@@ -3052,6 +3042,10 @@ describe("MQTT read form", () => {
       const { draft } = await renderRead({ entries: [lone, pump, twin] });
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
+      fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+        target: { value: "plant/pump/3" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(async () => {
         const entries = (await retrieveEntries(draft.key)).map(plainOf);
         expect(entries).toHaveLength(4);

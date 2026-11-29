@@ -14,6 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { math } from "@synnaxlabs/x";
 import pluralize from "pluralize";
@@ -29,7 +30,7 @@ import {
 import type { HeldEntry } from "@/feature/mqtt/task/types";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
-import type { Modals } from "@/platform/modals";
+import { Modals } from "@/platform/modals";
 
 type Mode = "topics" | "sparkplug";
 
@@ -97,6 +98,24 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
   const picks: Picks = { topics: topicPicks, tags: tagPicks, format };
 
   const add = (extra: () => E[]) => close([...kind.create(picks, entries), ...extra()]);
+  const promptTopic = Modals.useRename();
+  const handleError = Status.useErrorHandler();
+  // A topic added by name is named first, so a cancel creates no message.
+  const addTopic = (term: string, create: (topic: string, picks: Picks) => E) =>
+    handleError(async () => {
+      const topic =
+        term !== ""
+          ? term
+          : (
+              await promptTopic({
+                title: "Add topic",
+                label: "Topic",
+                action: "Add",
+                icon: <Icon.Logo.MQTT />,
+              })
+            )?.trim();
+      if (topic != null && topic !== "") add(() => [create(topic, picks)]);
+    }, "Failed to add topic");
 
   const entryCount =
     kind.whole === true
@@ -131,7 +150,7 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
             unlistedHint={kind.unlistedHint}
             value={topicPicks}
             onChange={setTopicPicks}
-            onAddByName={(topic) => add(() => [createTopic(topic, picks)])}
+            onAddByName={(term) => addTopic(term, createTopic)}
           >
             {kind.formatPickable === true && (
               <Flex.Box y empty className={CSS.BE("mqtt-discover", "format")}>

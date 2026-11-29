@@ -203,9 +203,16 @@ const openAddTargets = async () => {
 
 const TOPIC_PLACEHOLDER = "plant/line1/valve/set";
 
-const addTopic = async (): Promise<void> => {
+/** Opens the prompt of Add a topic by name. @returns its Topic input. */
+const promptTopic = async (): Promise<HTMLElement> => {
   const dialog = await openAddTargets();
   fireEvent.click(await dialog.findByRole("button", { name: "Add a topic by name" }));
+  return await screen.findByPlaceholderText("Topic");
+};
+
+const addTopic = async (topic = "plant/kiln/set"): Promise<void> => {
+  fireEvent.change(await promptTopic(), { target: { value: topic } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
   await screen.findByText("Publish");
 };
 
@@ -433,17 +440,74 @@ describe("MQTT Write form", () => {
   });
 
   describe("the topic of a plain target", () => {
-    it("should take focus when the target is added by name", async () => {
+    it("should focus the topic of the prompt that adds a topic by name", async () => {
       await renderWrite();
-      await addTopic();
-      const topic = await screen.findByPlaceholderText(TOPIC_PLACEHOLDER);
+      const topic = await promptTopic();
       await waitFor(() => expect(document.activeElement).toBe(topic));
+    });
+
+    it("should create no message until the topic prompt confirms", async () => {
+      const { ic, message, target } = await createFormatTarget([
+        createField("setpoint", "float"),
+      ]);
+      const { draft } = await renderWrite([target]);
+      fireEvent.change(await promptTopic(), { target: { value: "plant/kiln/set" } });
+      expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
+      expect(await retrieveTargets(draft.key)).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(async () =>
+        expect((await client.icds.retrieve({ key: ic.key })).messages).toMatchObject([
+          { key: message.key },
+          { name: "plant/kiln/set", payload: { format: "json", fields: [] } },
+        ]),
+      );
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          { topic: "plant/valve/set" },
+          { topic: "plant/kiln/set" },
+        ]),
+      );
+    });
+
+    it("should add nothing when the topic prompt is cancelled", async () => {
+      const { ic, target } = await createFormatTarget([
+        createField("setpoint", "float"),
+      ]);
+      const { draft } = await renderWrite([target]);
+      await promptTopic();
+      // The prompt opens over the dialog, so its close button comes last.
+      fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+      await waitFor(() => expect(screen.queryByPlaceholderText("Topic")).toBeNull());
+      expect(screen.getByPlaceholderText("Search topics")).toBeTruthy();
+      expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
+      expect(await retrieveTargets(draft.key)).toHaveLength(1);
+    });
+
+    it("should trim the topic that the prompt adds", async () => {
+      const { draft } = await renderWrite();
+      await addTopic("  plant/kiln/set  ");
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          { topic: "plant/kiln/set" },
+        ]),
+      );
+    });
+
+    it("should add nothing when the prompt holds only spaces", async () => {
+      const { ic, target } = await createFormatTarget([
+        createField("setpoint", "float"),
+      ]);
+      const { draft } = await renderWrite([target]);
+      fireEvent.change(await promptTopic(), { target: { value: "   " } });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => expect(screen.queryByPlaceholderText("Topic")).toBeNull());
+      expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
+      expect(await retrieveTargets(draft.key)).toHaveLength(1);
     });
 
     it("should name the message of a target added by name", async () => {
       const { draft } = await renderWrite();
-      await addTopic();
-      await setTopic("plant/kiln/set");
+      await addTopic("plant/kiln/set");
       await waitFor(async () =>
         expect(await messageNameOf(draft.key)).toBe("plant/kiln/set"),
       );
@@ -451,7 +515,7 @@ describe("MQTT Write form", () => {
 
     it("should keep the name that a user gave the message", async () => {
       const { draft } = await renderWrite();
-      await addTopic();
+      await addTopic("plant/kiln");
       const [target] = await waitForPlain(draft.key);
       await client.icds.dispatch(
         target.icd,
