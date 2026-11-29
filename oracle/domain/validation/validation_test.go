@@ -654,6 +654,7 @@ var _ = Describe("FieldMatches", func() {
 		}
 	}
 	newTable := func() *resolution.Table {
+		GinkgoHelper()
 		table := resolution.NewTable()
 		Expect(table.Add(resolution.Type{
 			Name:          "Pointer",
