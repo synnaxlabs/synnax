@@ -189,6 +189,15 @@ var _ = Describe("Unresolved", func() {
 				}},
 			},
 		}, "unresolved.0.key"),
+		Entry("a read whose key is not its channel", server.Server{
+			Name:       "PLC",
+			Connection: newConnection("opc.tcp://plc:4840"),
+			Unresolved: []server.Unresolved{
+				{Variant: server.ReadUnresolved{
+					Read: server.Read{Key: "4", Node: "ns=2;s=A", Index: 1, Channel: 2},
+				}},
+			},
+		}, "unresolved.0.key"),
 		Entry("a read with a malformed field path", server.Server{
 			Name:       "PLC",
 			Connection: newConnection("opc.tcp://plc:4840"),
