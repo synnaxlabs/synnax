@@ -24,13 +24,14 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/payload/json.gen.h"
 #include "x/cpp/telem/telem.h"
 
 namespace synnax::http::server {
 
 inline BaseResponse BaseResponse::parse(x::json::Parser parser) {
     return BaseResponse{
-        .pointer = parser.field<std::string>("pointer"),
+        .pointer = parser.field<::x::payload::Pointer>("pointer"),
     };
 }
 
@@ -113,7 +114,7 @@ inline x::json::json ReadRequest::to_json() const {
 inline Read Read::parse(x::json::Parser parser) {
     return Read{
         .request = parser.field<ReadRequest>("request"),
-        .pointer = parser.field<std::string>("pointer", ""),
+        .pointer = parser.field<::x::payload::Pointer>("pointer", ""),
         .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };

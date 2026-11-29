@@ -25,6 +25,7 @@ import (
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -422,7 +423,7 @@ func (u Auth) Validate() error {
 // BaseResponse carries the fields that every expected response shares.
 type BaseResponse struct {
 	// Pointer is the JSON Pointer to the value in the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -847,7 +848,7 @@ type Read struct {
 	// Request is the request whose responses hold the value.
 	Request ReadRequest `json:"request" msgpack:"request"`
 	// Pointer is the JSON Pointer to the value in the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// Index is the index channel of the channel.
 	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.

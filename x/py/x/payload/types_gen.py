@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import BaseModel, Field
 
@@ -97,6 +97,8 @@ FORMAT_BINARY: Literal["binary"] = "binary"
 
 
 Format = Literal["json", "text", "binary"]
+
+Pointer: TypeAlias = str
 
 
 class FloatEntry(BaseModel):
