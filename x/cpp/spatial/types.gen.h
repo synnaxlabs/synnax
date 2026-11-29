@@ -26,6 +26,7 @@ struct XY;
 struct Dimensions;
 struct SignedDimensions;
 struct ClientXY;
+struct Endpoints;
 struct Viewport;
 struct CornerLocation;
 struct StickyUnits;
@@ -144,6 +145,18 @@ struct Bounds {
     double upper = 0;
 
     static Bounds parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Endpoints is the pair of values at the two ends of a display scale. Either
+/// may be the greater, so a lower above upper draws the scale inverted.
+struct Endpoints {
+    /// @brief lower is the value at the start of the scale.
+    double lower = 0;
+    /// @brief upper is the value at the end of the scale.
+    double upper = 0;
+
+    static Endpoints parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
