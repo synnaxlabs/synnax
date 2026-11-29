@@ -12,7 +12,6 @@ import type { ComponentType } from "react";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
-import { LabJack } from "@/feature/labjack";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
@@ -77,11 +76,6 @@ const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
 
 export const HARDWARE: Hardware[] = [
   NI_HARDWARE,
-  {
-    ...LabJack.Device.HARDWARE,
-    ContextMenuItems: LabJack.ContextMenuItems,
-    useCreateRead: LabJack.Task.useCreateRead,
-  },
   {
     ...EtherCAT.Device.HARDWARE,
     ContextMenuItems: EtherCAT.ContextMenuItems,
