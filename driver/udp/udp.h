@@ -14,14 +14,12 @@
 #include <utility>
 
 #include "client/cpp/udp/types.gen.h"
-#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
 #include "driver/task/task.h"
-#include "driver/transport/connection.h"
+#include "driver/transport/transport.h"
 
 namespace driver::udp {
 /// @brief INTEGRATION_NAME is the name of the UDP integration.
@@ -43,35 +41,17 @@ const x::telem::TimeSpan RESOLVE_TIMEOUT = 2 * x::telem::SECOND;
 using Device = bus::Device<synnax::udp::Properties>;
 
 /// @brief Devices shares the socket of each UDP device among the tasks on the device.
-/// It is safe for concurrent use.
-class Devices {
-    transport::Connections connections;
+using Devices = bus::Devices<synnax::udp::Properties>;
 
-public:
-    /// @brief acquires the socket of dev, and binds it when no task on dev holds it
-    /// open. A remote host that does not resolve does not fail, since each turn on the
-    /// socket opens it again.
-    /// @returns transport::CONFIG_ERROR when the properties of dev are invalid, when
-    /// another socket holds the local port, or when another task holds dev with other
-    /// properties.
-    std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
-    acquire(const Device &dev);
-};
+/// @brief binds the socket of props. A remote host that does not resolve does not
+/// fail, since each turn on the socket opens it again.
+/// @returns transport::CONFIG_ERROR when props are invalid, or when another socket
+/// holds the local port.
+std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
+open(const synnax::udp::Properties &props);
 
-/// @brief Factory configures the tasks that read and send ICD messages on UDP sockets.
-/// The tasks on one device share its socket.
-class Factory final : public task::Factory {
-    std::shared_ptr<Devices> devices = std::make_shared<Devices>();
-    bus::Readers readers{"UDP"};
-
-public:
-    std::string name() override { return INTEGRATION_NAME; }
-
-    std::pair<std::unique_ptr<task::Task>, bool> configure_task(
-        const std::shared_ptr<task::Context> &ctx,
-        const synnax::task::Task &task,
-        const std::string &cmd_key,
-        x::breaker::Breaker &cancel
-    ) override;
-};
+/// @brief creates the factory of the tasks that read and send ICD messages on UDP
+/// sockets. The tasks on one device share its socket. A write task on a device with no
+/// remote fails to configure.
+std::unique_ptr<task::Factory> create_factory();
 }

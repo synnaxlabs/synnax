@@ -114,8 +114,8 @@ protected:
     );
     Peer peer;
     std::uint16_t port = free_port();
-    std::shared_ptr<Devices> devices = std::make_shared<Devices>();
-    bus::Readers readers{"UDP"};
+    std::shared_ptr<Devices> devices = std::make_shared<Devices>(open);
+    bus::ReadClaims claims{"UDP"};
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::unique_ptr<common::ReadTask> reader;
@@ -169,7 +169,7 @@ protected:
             common::unlimited_retry_config(t.name),
             std::make_unique<bus::Source>(
                 this->acquire(),
-                ASSERT_NIL_P(this->readers.claim("device", t)),
+                ASSERT_NIL_P(this->claims.claim("device", t)),
                 std::move(receiver),
                 std::vector{channels.at(2)},
                 true
@@ -322,7 +322,7 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
 
 /// @brief it should fail to acquire a device whose local port another device holds.
 TEST(Devices, FailsOnDeviceWhosePortIsHeld) {
-    Devices devices;
+    Devices devices(open);
     Device first{.key = "first", .name = "first"};
     first.props.local_address = "127.0.0.1";
     first.props.local_port = free_port();
@@ -340,7 +340,7 @@ TEST(Devices, FailsOnDeviceWhosePortIsHeld) {
 /// @brief it should acquire a device whose remote host does not resolve, and report the
 /// failed resolve on its turn.
 TEST(Devices, AcquiresDeviceWhoseRemoteDoesNotResolve) {
-    Devices devices;
+    Devices devices(open);
     Device dev{.key = "unresolved", .name = "unresolved"};
     dev.props.local_address = "127.0.0.1";
     dev.props.local_port = free_port();
@@ -358,7 +358,7 @@ TEST(Devices, AcquiresDeviceWhoseRemoteDoesNotResolve) {
 /// name each.
 TEST(UDPFactory, NamesMissingFields) {
     x::breaker::Breaker cancel;
-    Factory factory;
+    const auto factory = create_factory();
     for (const auto &[type, description]:
          std::vector<std::pair<std::string, std::string>>{
              {READ_TASK_TYPE,
@@ -370,7 +370,7 @@ TEST(UDPFactory, NamesMissingFields) {
          }) {
         const auto ctx = std::make_shared<task::MockContext>(nullptr);
         cancel.start();
-        const auto [tsk, handled] = factory.configure_task(
+        const auto [tsk, handled] = factory->configure_task(
             ctx,
             synnax::task::Task{.name = "t", .type = type},
             "start-cmd",

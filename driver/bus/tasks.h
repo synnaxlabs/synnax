@@ -159,9 +159,9 @@ public:
 /// Its source shares the connection that acquire gives with the other tasks on the
 /// device.
 /// @param cfg the options of the task.
-/// @param readers holds the device for the task.
+/// @param claims holds the device for the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
-/// error of icd::Receiver::create, and the error of Readers::claim.
+/// error of icd::Receiver::create, and the error of ReadClaims::claim.
 std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
@@ -169,7 +169,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::vector<synnax::icd::ReadEntry> &entries,
     const std::string &device,
     Acquire acquire,
-    Readers &readers
+    ReadClaims &claims
 );
 
 /// @brief configures a write task that sends targets to a device. Its sink shares the
@@ -184,63 +184,4 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const std::vector<synnax::icd::WriteTarget> &targets,
     Acquire acquire
 );
-
-/// @brief configures a read task whose config is a Config, on a device whose properties
-/// are Properties.
-/// @param readers holds the device for the task.
-/// @param acquire gives the Acquire of the connection to the device.
-/// @returns VALIDATION when the config names no device or no entry, the error of the
-/// retrieve of the device, and the error of configure_entries.
-template<typename Config, typename Properties>
-std::pair<common::ConfigureResult, x::errors::Error> configure_read(
-    const std::shared_ptr<task::Context> &ctx,
-    const synnax::task::Task &task,
-    Readers &readers,
-    const std::function<Acquire(const Device<Properties> &)> &acquire
-) {
-    x::json::Parser parser(task.config);
-    const auto cfg = Config::parse(parser);
-    if (cfg.device.empty()) parser.field_err("device", "this field is required");
-    if (cfg.entries.empty())
-        parser.field_err("entries", "at least one entry is required");
-    if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
-    auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
-    if (err) return {common::ConfigureResult{}, err};
-    return configure_entries(
-        ctx,
-        task,
-        cfg,
-        cfg.entries,
-        dev.key,
-        acquire(dev),
-        readers
-    );
-}
-
-/// @brief configures a write task whose config is a Config, on a device whose
-/// properties are Properties.
-/// @param acquire gives the Acquire of the connection to the device.
-/// @param check returns the error that keeps the task from sending to the device.
-/// @returns VALIDATION when the config names no device or no target, the error of the
-/// retrieve of the device, the error of check, and the error of configure_targets.
-template<typename Config, typename Properties>
-std::pair<common::ConfigureResult, x::errors::Error> configure_write(
-    const std::shared_ptr<task::Context> &ctx,
-    const synnax::task::Task &task,
-    const std::function<Acquire(const Device<Properties> &)> &acquire,
-    const std::function<x::errors::Error(const Device<Properties> &)> &check =
-        [](const Device<Properties> &) { return x::errors::NIL; }
-) {
-    x::json::Parser parser(task.config);
-    const auto cfg = Config::parse(parser);
-    if (cfg.device.empty()) parser.field_err("device", "this field is required");
-    if (cfg.targets.empty())
-        parser.field_err("targets", "at least one target is required");
-    if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
-    auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
-    if (err) return {common::ConfigureResult{}, err};
-    if (const auto check_err = check(dev))
-        return {common::ConfigureResult{}, check_err};
-    return configure_targets(ctx, task, cfg, cfg.targets, acquire(dev));
-}
 }

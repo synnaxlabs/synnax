@@ -38,13 +38,14 @@ protected:
     std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
         this->client
     );
-    Factory factory;
+    std::unique_ptr<task::Factory> factory = create_factory();
     synnax::device::Device dev;
 
     void SetUp() override {
         const auto rack = ASSERT_NIL_P(this->client->racks.create("udp_configure"));
         synnax::udp::Properties props;
         props.local_address = "127.0.0.1";
+        props.local_port = 5031;
         this->dev = synnax::device::Device{
             .key = make_unique_channel_name("udp_device"),
             .rack = rack.key,
@@ -67,7 +68,7 @@ protected:
         cfg.device = this->dev.key;
         cfg.entries = {entry};
         this->cancel.start();
-        auto [tsk, handled] = this->factory.configure_task(
+        auto [tsk, handled] = this->factory->configure_task(
             this->ctx,
             synnax::task::Task{
                 .key = x::uuid::create(),
@@ -139,7 +140,7 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnDeviceWithNoRemote) {
         {.icd = x::uuid::create(), .message = {.message = x::uuid::create()}}
     };
     this->cancel.start();
-    const auto [tsk, handled] = this->factory.configure_task(
+    const auto [tsk, handled] = this->factory->configure_task(
         this->ctx,
         synnax::task::Task{
             .key = x::uuid::create(),
