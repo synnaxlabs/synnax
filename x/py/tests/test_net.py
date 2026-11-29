@@ -10,7 +10,7 @@
 import pytest
 from pydantic import ValidationError
 
-from x.net import Address, host_port
+from x.net import Address, BindAddress, Endpoint, host_port
 
 
 class TestAddress:
@@ -114,3 +114,61 @@ class TestHostPort:
     def test_formats(self, host: str, port: int, expected: str) -> None:
         """Should join the host and port, with an IPv6 host in brackets."""
         assert host_port(host, port) == expected
+
+
+class TestEndpoint:
+    """Tests for the network endpoint type."""
+
+    def test_parses_a_host_and_a_port(self) -> None:
+        """Should keep the host and the port."""
+        endpoint = Endpoint.model_validate({"host": "fe80::1%eth0", "port": 502})
+        assert endpoint.host == "fe80::1%eth0"
+        assert endpoint.port == 502
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            {"port": 502},
+            {"host": "plc:502", "port": 502},
+            {"host": "[::1]", "port": 502},
+            {"host": "plc"},
+            {"host": "plc", "port": 0},
+        ],
+    )
+    def test_rejects_an_invalid_endpoint(self, endpoint: dict[str, object]) -> None:
+        """Should reject no host, a host that is not a host, and no or a zero port."""
+        with pytest.raises(ValidationError):
+            Endpoint.model_validate(endpoint)
+
+
+class TestBindAddress:
+    """Tests for the bind address type."""
+
+    @pytest.mark.parametrize(
+        "bind",
+        [
+            {},
+            {"host": "10.0.0.1"},
+            {"host": "::"},
+            {"host": "fe80::1%eth0"},
+            {"port": 5000},
+        ],
+    )
+    def test_accepts_a_valid_bind_address(self, bind: dict[str, object]) -> None:
+        """Should accept an absent or IP literal host and an absent or nonzero port."""
+        BindAddress.model_validate(bind)
+
+    @pytest.mark.parametrize(
+        "bind",
+        [
+            {"host": "localhost"},
+            {"host": "[::1]"},
+            {"host": "10.0.0.256"},
+            {"host": ""},
+            {"port": 0},
+        ],
+    )
+    def test_rejects_an_invalid_bind_address(self, bind: dict[str, object]) -> None:
+        """Should reject a hostname, brackets, a bad IP address, and port 0."""
+        with pytest.raises(ValidationError):
+            BindAddress.model_validate(bind)

@@ -15,3 +15,10 @@ import "github.com/synnaxlabs/x/net/versions/v0"
 
 // Address is a host and an optional TCP port that a client connects to.
 type Address = v0.Address
+
+// Endpoint is a host and a port that a client connects to, for a protocol with no
+// default port.
+type Endpoint = v0.Endpoint
+
+// BindAddress is the local IP address and port that a socket binds.
+type BindAddress = v0.BindAddress

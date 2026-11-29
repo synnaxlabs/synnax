@@ -92,3 +92,47 @@ describe("addressZ", () => {
     ]);
   });
 });
+
+describe("endpointZ", () => {
+  it("should parse a host and a port", () => {
+    expect(net.endpointZ.parse({ host: "fe80::1%eth0", port: 502 })).toEqual({
+      host: "fe80::1%eth0",
+      port: 502,
+    });
+  });
+
+  const INVALID: [string, Record<string, unknown>][] = [
+    ["no host", { port: 502 }],
+    ["a host with a port", { host: "plc:502", port: 502 }],
+    ["a bracketed host", { host: "[::1]", port: 502 }],
+    ["no port", { host: "plc" }],
+    ["port 0", { host: "plc", port: 0 }],
+  ];
+  it.each(INVALID)("should reject %s", (_, endpoint) => {
+    expect(net.endpointZ.safeParse(endpoint).success).toBe(false);
+  });
+});
+
+describe("bindAddressZ", () => {
+  const VALID: [string, Record<string, unknown>][] = [
+    ["nothing", {}],
+    ["an IPv4 address", { host: "10.0.0.1" }],
+    ["the IPv6 any address", { host: "::" }],
+    ["an IPv6 address with a zone", { host: "fe80::1%eth0" }],
+    ["a port", { port: 5000 }],
+  ];
+  it.each(VALID)("should accept %s", (_, bind) => {
+    expect(net.bindAddressZ.parse(bind)).toEqual(bind);
+  });
+
+  const INVALID: [string, Record<string, unknown>][] = [
+    ["a hostname", { host: "localhost" }],
+    ["a bracketed IPv6 address", { host: "[::1]" }],
+    ["an IPv4 octet over 255", { host: "10.0.0.256" }],
+    ["an empty host", { host: "" }],
+    ["port 0", { port: 0 }],
+  ];
+  it.each(INVALID)("should reject %s", (_, bind) => {
+    expect(net.bindAddressZ.safeParse(bind).success).toBe(false);
+  });
+});
