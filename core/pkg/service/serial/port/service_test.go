@@ -147,6 +147,19 @@ var _ = Describe("Service", func() {
 			Expect(MustSucceed(retrieveStatus(ctx, s.Key)).Name).To(Equal("Compass"))
 		})
 
+		It("Should move the status with the port to another rack", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			other := rack.Rack{Name: "Other"}
+			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(svc.NewWriter(tx).
+				Apply(ctx, s.Key, set([]string{"rack"}, other.Key))).
+				To(Succeed())
+			Expect(MustSucceed(retrieveStatus(ctx, s.Key)).Details.Rack).
+				To(Equal(other.Key))
+		})
+
 		It("Should refuse more than 8 data bits", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(svc.NewWriter(tx).
