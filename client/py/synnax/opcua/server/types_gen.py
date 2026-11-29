@@ -421,8 +421,8 @@ class IdentityUpdate(Identity):
 
 
 class ConfigurationUpdate(Configuration):
-    """Replaces the bindings of the server. A client sends the whole group, because a
-    field it leaves out is cleared.
+    """Replaces the reads and writes of the server and keeps the unresolved bindings as
+    stored. A client sends the whole group, because a field it leaves out is cleared.
     """
 
     group: Literal["configuration"] = "configuration"

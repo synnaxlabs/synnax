@@ -442,8 +442,9 @@ struct IdentityUpdate : public Identity {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief ConfigurationUpdate replaces the bindings of the server. A client sends the
-/// whole group, because a field it leaves out is cleared.
+/// @brief ConfigurationUpdate replaces the reads and writes of the server and keeps the
+/// unresolved bindings as stored. A client sends the whole group, because a field it
+/// leaves out is cleared.
 struct ConfigurationUpdate : public Configuration {
     std::string group = "configuration";
 

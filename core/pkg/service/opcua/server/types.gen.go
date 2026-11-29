@@ -228,8 +228,9 @@ type UpdateType string
 const (
 	// IdentityUpdateType writes the rack, name, and connection of the server.
 	IdentityUpdateType UpdateType = "identity"
-	// ConfigurationUpdateType replaces the bindings of the server. A client sends the
-	// whole group, because a field it leaves out is cleared.
+	// ConfigurationUpdateType replaces the reads and writes of the server and keeps the
+	// unresolved bindings as stored. A client sends the whole group, because a field it
+	// leaves out is cleared.
 	ConfigurationUpdateType UpdateType = "configuration"
 )
 
@@ -258,8 +259,9 @@ func (i IdentityUpdate) Validate() error {
 	return v.Error()
 }
 
-// ConfigurationUpdate replaces the bindings of the server. A client sends the whole
-// group, because a field it leaves out is cleared.
+// ConfigurationUpdate replaces the reads and writes of the server and keeps the
+// unresolved bindings as stored. A client sends the whole group, because a field it
+// leaves out is cleared.
 type ConfigurationUpdate struct {
 	Configuration
 }

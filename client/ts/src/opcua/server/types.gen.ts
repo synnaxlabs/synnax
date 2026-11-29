@@ -446,8 +446,9 @@ export const identityUpdateZ = identityZ.extend({
 export interface IdentityUpdate extends z.infer<typeof identityUpdateZ> {}
 
 /**
- * ConfigurationUpdate replaces the bindings of the server. A client sends the whole
- * group, because a field it leaves out is cleared.
+ * ConfigurationUpdate replaces the reads and writes of the server and keeps the
+ * unresolved bindings as stored. A client sends the whole group, because a field it
+ * leaves out is cleared.
  */
 export const configurationUpdateZ = configurationZ.extend({
   group: z.literal("configuration"),
