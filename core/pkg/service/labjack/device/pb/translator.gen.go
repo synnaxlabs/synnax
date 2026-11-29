@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // CommandStatePairToPB converts CommandStatePair to CommandStatePair.
@@ -1114,6 +1115,8 @@ func PortsFromPB(pb *Ports) (device.Ports, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Ports: no variant set")
 	}
 	return r, nil
 }
