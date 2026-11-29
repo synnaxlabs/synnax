@@ -83,6 +83,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
 const TreeItem = Tree.createItem({
   icon: <Icon.Logo.Modbus />,
   typeName: "Modbus server",
+  linkable: true,
   Content,
   ContextMenu: TreeContextMenu,
 });
