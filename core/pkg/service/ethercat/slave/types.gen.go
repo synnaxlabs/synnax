@@ -181,8 +181,8 @@ type Identity struct {
 	Revision uint32 `json:"revision" msgpack:"revision"`
 	// Master is the master on whose bus the slave sits.
 	Master master.Key `json:"master" msgpack:"master"`
-	// Pdos are the PDO entries that the scan found on the slave.
-	Pdos PDOs `json:"pdos" msgpack:"pdos"`
+	// PDOs are the PDO entries that the scan found on the slave.
+	PDOs PDOs `json:"pdos" msgpack:"pdos"`
 	// OpModes are the synchronization modes that the slave lists in its SII.
 	OpModes []OpMode `json:"op_modes" msgpack:"op_modes"`
 	// SwitchedAt is when the Driver last switched the slave to Synnax only. Absent when
@@ -196,7 +196,7 @@ func (i Identity) Validate() error {
 	v := validate.New("Identity")
 	v.NonZero("rack", i.Rack)
 	v.NonZero("master", i.Master)
-	v.Exec(func() error { return validate.PathedError(i.Pdos.Validate(), "pdos") })
+	v.Exec(func() error { return validate.PathedError(i.PDOs.Validate(), "pdos") })
 	return v.Error()
 }
 

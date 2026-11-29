@@ -47,21 +47,21 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.InputEntry{
 				Name:      "test_1",
-				PdoName:   new(string("test_2")),
+				PDOName:   new(string("test_2")),
 				Index:     4,
 				SubIndex:  5,
 				BitLength: 6,
 				DataType:  telem.DataType("test_6"),
-				PdoIndex:  8,
+				PDOIndex:  8,
 			}),
 			Entry("zero values", v0.InputEntry{
 				Name:      "",
-				PdoName:   nil,
+				PDOName:   nil,
 				Index:     0,
 				SubIndex:  0,
 				BitLength: 0,
 				DataType:  telem.DataType(""),
-				PdoIndex:  0,
+				PDOIndex:  0,
 			}),
 		)
 	})
@@ -134,21 +134,21 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.OutputEntry{
 				Name:      "test_1",
-				PdoName:   new(string("test_2")),
+				PDOName:   new(string("test_2")),
 				Index:     4,
 				SubIndex:  5,
 				BitLength: 6,
 				DataType:  telem.DataType("test_6"),
-				PdoIndex:  8,
+				PDOIndex:  8,
 			}),
 			Entry("zero values", v0.OutputEntry{
 				Name:      "",
-				PdoName:   nil,
+				PDOName:   nil,
 				Index:     0,
 				SubIndex:  0,
 				BitLength: 0,
 				DataType:  telem.DataType(""),
-				PdoIndex:  0,
+				PDOIndex:  0,
 			}),
 		)
 	})
@@ -165,7 +165,7 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.PDOEntry{
 				Name:      "test_1",
-				PdoName:   new(string("test_2")),
+				PDOName:   new(string("test_2")),
 				Index:     4,
 				SubIndex:  5,
 				BitLength: 6,
@@ -173,7 +173,7 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("zero values", v0.PDOEntry{
 				Name:      "",
-				PdoName:   nil,
+				PDOName:   nil,
 				Index:     0,
 				SubIndex:  0,
 				BitLength: 0,
@@ -196,23 +196,23 @@ var _ = Describe("Codec", func() {
 				Inputs: []v0.InputEntry{
 					{
 						Name:      "test_2",
-						PdoName:   new(string("test_3")),
+						PDOName:   new(string("test_3")),
 						Index:     5,
 						SubIndex:  6,
 						BitLength: 7,
 						DataType:  telem.DataType("test_7"),
-						PdoIndex:  9,
+						PDOIndex:  9,
 					},
 				},
 				Outputs: []v0.OutputEntry{
 					{
 						Name:      "test_10",
-						PdoName:   new(string("test_11")),
+						PDOName:   new(string("test_11")),
 						Index:     13,
 						SubIndex:  14,
 						BitLength: 15,
 						DataType:  telem.DataType("test_15"),
-						PdoIndex:  17,
+						PDOIndex:  17,
 					},
 				},
 			}),
@@ -265,27 +265,27 @@ var _ = Describe("Codec", func() {
 				ProductCode: 7,
 				Revision:    8,
 				Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-				Pdos: v0.PDOs{
+				PDOs: v0.PDOs{
 					Inputs: []v0.InputEntry{
 						{
 							Name:      "test_11",
-							PdoName:   new(string("test_12")),
+							PDOName:   new(string("test_12")),
 							Index:     14,
 							SubIndex:  15,
 							BitLength: 16,
 							DataType:  telem.DataType("test_16"),
-							PdoIndex:  18,
+							PDOIndex:  18,
 						},
 					},
 					Outputs: []v0.OutputEntry{
 						{
 							Name:      "test_19",
-							PdoName:   new(string("test_20")),
+							PDOName:   new(string("test_20")),
 							Index:     22,
 							SubIndex:  23,
 							BitLength: 24,
 							DataType:  telem.DataType("test_24"),
-							PdoIndex:  26,
+							PDOIndex:  26,
 						},
 					},
 				},
@@ -343,7 +343,7 @@ var _ = Describe("Codec", func() {
 				ProductCode:       0,
 				Revision:          0,
 				Master:            uuid.Nil(),
-				Pdos:              v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
+				PDOs:              v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 				OpModes:           []v0.OpMode{},
 				SwitchedAt:        nil,
 				Identifier:        "",
@@ -364,7 +364,7 @@ var _ = Describe("Codec", func() {
 				ProductCode: 7,
 				Revision:    8,
 				Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-				Pdos:        v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
+				PDOs:        v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 				OpModes:     []v0.OpMode{},
 				SwitchedAt:  new(telem.TimeStamp(14)),
 				Identifier:  "test_14",
@@ -485,12 +485,12 @@ var _ = Describe("Codec", func() {
 func BenchmarkEncodeDecodeInputEntry(b *testing.B) {
 	seed := v0.InputEntry{
 		Name:      "test_1",
-		PdoName:   new(string("test_2")),
+		PDOName:   new(string("test_2")),
 		Index:     4,
 		SubIndex:  5,
 		BitLength: 6,
 		DataType:  telem.DataType("test_6"),
-		PdoIndex:  8,
+		PDOIndex:  8,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -557,12 +557,12 @@ func BenchmarkEncodeDecodeOpModeChoice(b *testing.B) {
 func BenchmarkEncodeDecodeOutputEntry(b *testing.B) {
 	seed := v0.OutputEntry{
 		Name:      "test_1",
-		PdoName:   new(string("test_2")),
+		PDOName:   new(string("test_2")),
 		Index:     4,
 		SubIndex:  5,
 		BitLength: 6,
 		DataType:  telem.DataType("test_6"),
-		PdoIndex:  8,
+		PDOIndex:  8,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -582,7 +582,7 @@ func BenchmarkEncodeDecodeOutputEntry(b *testing.B) {
 func BenchmarkEncodeDecodePDOEntry(b *testing.B) {
 	seed := v0.PDOEntry{
 		Name:      "test_1",
-		PdoName:   new(string("test_2")),
+		PDOName:   new(string("test_2")),
 		Index:     4,
 		SubIndex:  5,
 		BitLength: 6,
@@ -608,23 +608,23 @@ func BenchmarkEncodeDecodePDOs(b *testing.B) {
 		Inputs: []v0.InputEntry{
 			{
 				Name:      "test_2",
-				PdoName:   new(string("test_3")),
+				PDOName:   new(string("test_3")),
 				Index:     5,
 				SubIndex:  6,
 				BitLength: 7,
 				DataType:  telem.DataType("test_7"),
-				PdoIndex:  9,
+				PDOIndex:  9,
 			},
 		},
 		Outputs: []v0.OutputEntry{
 			{
 				Name:      "test_10",
-				PdoName:   new(string("test_11")),
+				PDOName:   new(string("test_11")),
 				Index:     13,
 				SubIndex:  14,
 				BitLength: 15,
 				DataType:  telem.DataType("test_15"),
-				PdoIndex:  17,
+				PDOIndex:  17,
 			},
 		},
 	}
@@ -675,27 +675,27 @@ func BenchmarkEncodeDecodeSlave(b *testing.B) {
 		ProductCode: 7,
 		Revision:    8,
 		Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-		Pdos: v0.PDOs{
+		PDOs: v0.PDOs{
 			Inputs: []v0.InputEntry{
 				{
 					Name:      "test_11",
-					PdoName:   new(string("test_12")),
+					PDOName:   new(string("test_12")),
 					Index:     14,
 					SubIndex:  15,
 					BitLength: 16,
 					DataType:  telem.DataType("test_16"),
-					PdoIndex:  18,
+					PDOIndex:  18,
 				},
 			},
 			Outputs: []v0.OutputEntry{
 				{
 					Name:      "test_19",
-					PdoName:   new(string("test_20")),
+					PDOName:   new(string("test_20")),
 					Index:     22,
 					SubIndex:  23,
 					BitLength: 24,
 					DataType:  telem.DataType("test_24"),
-					PdoIndex:  26,
+					PDOIndex:  26,
 				},
 			},
 		},
@@ -822,12 +822,12 @@ func FuzzDecodeInputEntry(f *testing.F) {
 	{
 		seed := v0.InputEntry{
 			Name:      "test_1",
-			PdoName:   new(string("test_2")),
+			PDOName:   new(string("test_2")),
 			Index:     4,
 			SubIndex:  5,
 			BitLength: 6,
 			DataType:  telem.DataType("test_6"),
-			PdoIndex:  8,
+			PDOIndex:  8,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -838,12 +838,12 @@ func FuzzDecodeInputEntry(f *testing.F) {
 	{
 		seed := v0.InputEntry{
 			Name:      "",
-			PdoName:   nil,
+			PDOName:   nil,
 			Index:     0,
 			SubIndex:  0,
 			BitLength: 0,
 			DataType:  telem.DataType(""),
-			PdoIndex:  0,
+			PDOIndex:  0,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -981,12 +981,12 @@ func FuzzDecodeOutputEntry(f *testing.F) {
 	{
 		seed := v0.OutputEntry{
 			Name:      "test_1",
-			PdoName:   new(string("test_2")),
+			PDOName:   new(string("test_2")),
 			Index:     4,
 			SubIndex:  5,
 			BitLength: 6,
 			DataType:  telem.DataType("test_6"),
-			PdoIndex:  8,
+			PDOIndex:  8,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -997,12 +997,12 @@ func FuzzDecodeOutputEntry(f *testing.F) {
 	{
 		seed := v0.OutputEntry{
 			Name:      "",
-			PdoName:   nil,
+			PDOName:   nil,
 			Index:     0,
 			SubIndex:  0,
 			BitLength: 0,
 			DataType:  telem.DataType(""),
-			PdoIndex:  0,
+			PDOIndex:  0,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1036,7 +1036,7 @@ func FuzzDecodePDOEntry(f *testing.F) {
 	{
 		seed := v0.PDOEntry{
 			Name:      "test_1",
-			PdoName:   new(string("test_2")),
+			PDOName:   new(string("test_2")),
 			Index:     4,
 			SubIndex:  5,
 			BitLength: 6,
@@ -1051,7 +1051,7 @@ func FuzzDecodePDOEntry(f *testing.F) {
 	{
 		seed := v0.PDOEntry{
 			Name:      "",
-			PdoName:   nil,
+			PDOName:   nil,
 			Index:     0,
 			SubIndex:  0,
 			BitLength: 0,
@@ -1091,23 +1091,23 @@ func FuzzDecodePDOs(f *testing.F) {
 			Inputs: []v0.InputEntry{
 				{
 					Name:      "test_2",
-					PdoName:   new(string("test_3")),
+					PDOName:   new(string("test_3")),
 					Index:     5,
 					SubIndex:  6,
 					BitLength: 7,
 					DataType:  telem.DataType("test_7"),
-					PdoIndex:  9,
+					PDOIndex:  9,
 				},
 			},
 			Outputs: []v0.OutputEntry{
 				{
 					Name:      "test_10",
-					PdoName:   new(string("test_11")),
+					PDOName:   new(string("test_11")),
 					Index:     13,
 					SubIndex:  14,
 					BitLength: 15,
 					DataType:  telem.DataType("test_15"),
-					PdoIndex:  17,
+					PDOIndex:  17,
 				},
 			},
 		}
@@ -1215,27 +1215,27 @@ func FuzzDecodeSlave(f *testing.F) {
 			ProductCode: 7,
 			Revision:    8,
 			Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-			Pdos: v0.PDOs{
+			PDOs: v0.PDOs{
 				Inputs: []v0.InputEntry{
 					{
 						Name:      "test_11",
-						PdoName:   new(string("test_12")),
+						PDOName:   new(string("test_12")),
 						Index:     14,
 						SubIndex:  15,
 						BitLength: 16,
 						DataType:  telem.DataType("test_16"),
-						PdoIndex:  18,
+						PDOIndex:  18,
 					},
 				},
 				Outputs: []v0.OutputEntry{
 					{
 						Name:      "test_19",
-						PdoName:   new(string("test_20")),
+						PDOName:   new(string("test_20")),
 						Index:     22,
 						SubIndex:  23,
 						BitLength: 24,
 						DataType:  telem.DataType("test_24"),
-						PdoIndex:  26,
+						PDOIndex:  26,
 					},
 				},
 			},
@@ -1300,7 +1300,7 @@ func FuzzDecodeSlave(f *testing.F) {
 			ProductCode:       0,
 			Revision:          0,
 			Master:            uuid.Nil(),
-			Pdos:              v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
+			PDOs:              v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 			OpModes:           []v0.OpMode{},
 			SwitchedAt:        nil,
 			Identifier:        "",
@@ -1328,7 +1328,7 @@ func FuzzDecodeSlave(f *testing.F) {
 			ProductCode: 7,
 			Revision:    8,
 			Master:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-			Pdos:        v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
+			PDOs:        v0.PDOs{Inputs: []v0.InputEntry{}, Outputs: []v0.OutputEntry{}},
 			OpModes:     []v0.OpMode{},
 			SwitchedAt:  new(telem.TimeStamp(14)),
 			Identifier:  "test_14",
