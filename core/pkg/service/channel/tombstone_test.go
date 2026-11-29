@@ -283,6 +283,49 @@ var _ = Describe("Tombstone", Ordered, func() {
 		})
 	})
 
+	Describe("Tombstones", func() {
+		It("Should return the tombstones of the named folders only", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			other := createFolder(ctx)
+			dead := deleteHeld(ctx, channel.Channel{Group: &g.Key})
+			deleteHeld(ctx, channel.Channel{Group: &other.Key})
+			Expect(MustSucceed(svc.Tombstones(ctx, db, g.Key))).To(ConsistOf(
+				HaveField("Key", dead.Key()),
+			))
+		})
+	})
+
+	Describe("Replaced", func() {
+		// replaced plans the delete of a channel at the path of a tombstone and returns
+		// the tombstones that the delete replaces.
+		replaced := func(ctx SpecContext, live channel.Channel) []channel.Tombstone {
+			GinkgoHelper()
+			keys := channel.Keys{live.Key()}
+			_, effects := MustSucceed2(svc.PlanDelete(ctx, db, keys))
+			return MustSucceed(svc.Replaced(ctx, db, keys, effects.Weak))
+		}
+
+		It("Should return the tombstone at the path of a held channel that it deletes",
+			func(ctx SpecContext) {
+				g := createFolder(ctx)
+				dead := deleteHeld(ctx, channel.Channel{Group: &g.Key})
+				live := create(ctx, channel.Channel{Name: dead.Name, Group: &g.Key})
+				hold(ctx, live.Key())
+				Expect(replaced(ctx, live)).To(ConsistOf(HaveField("Key", dead.Key())))
+			})
+
+		It("Should return none when nothing holds the deleted channel", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := deleteHeld(ctx, channel.Channel{Group: &g.Key})
+			live := create(ctx, channel.Channel{Name: dead.Name, Group: &g.Key})
+			Expect(replaced(ctx, live)).To(BeEmpty())
+		})
+	})
+
 	Describe("MirrorTables", func() {
 		It("Should name each table that a delete writes beside the channel", func(
 			ctx SpecContext,
