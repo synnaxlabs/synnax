@@ -73,12 +73,12 @@ type (
 	// CreateRequest carries the devices to create or replace.
 	CreateRequest struct {
 		// Devices are the devices to store. A nil key mints a new one.
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
 	}
 	// CreateResponse carries the created devices with their keys.
 	CreateResponse struct {
 		// Devices are the stored devices, without their statuses.
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
 	}
 )
 
@@ -165,7 +165,7 @@ func (s *Service) Dispatch(
 // DeleteRequest carries the keys of the devices to delete.
 type DeleteRequest struct {
 	// Keys selects the devices to delete.
-	Keys []device.Key `json:"keys" msgpack:"keys"`
+	Keys []device.Key `json:"keys"`
 }
 
 // Delete removes the given devices with their statuses.
