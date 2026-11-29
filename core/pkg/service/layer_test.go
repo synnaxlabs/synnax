@@ -94,6 +94,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/spatial"
@@ -1518,8 +1519,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Rack: layer.Rack.EmbeddedKey,
 			Name: "Pump Gateway",
 			Connection: modbusserver.Connection{Variant: modbusserver.TCPConnection{
-				Host: "pump",
-				Port: 502,
+				Address: net.Address{Host: "pump"},
 			}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
