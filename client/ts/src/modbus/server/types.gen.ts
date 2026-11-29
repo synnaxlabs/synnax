@@ -480,9 +480,15 @@ export interface Server extends z.infer<typeof serverZ> {}
 /** Configuration holds the server fields that the task forms own. */
 export const configurationZ = z.object({
   /** reads bind the values that read tasks read to their channels. */
-  reads: readZ.array().default(() => []),
+  reads: readZ
+    .array()
+    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** writes bind the values that write tasks write to their command channels. */
-  writes: writeZ.array().default(() => []),
+  writes: writeZ
+    .array()
+    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
+    .default(() => []),
 });
 export interface Configuration extends z.infer<typeof configurationZ> {}
 export interface New extends z.input<typeof serverZ> {}

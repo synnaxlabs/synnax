@@ -455,8 +455,12 @@ class Configuration(BaseModel):
         writes: Bind the values that write tasks write to their command channels.
     """
 
-    reads: list[Read] = Field(default_factory=list)
-    writes: list[Write] = Field(default_factory=list)
+    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
+    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
 
 
 class RetrieveResponse(BaseModel):
