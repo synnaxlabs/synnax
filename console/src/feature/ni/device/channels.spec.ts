@@ -253,10 +253,10 @@ describe("NI.Device read channels with typed devices", () => {
   });
 });
 
-describe("NI.Device.useReadTargets with typed devices", () => {
+describe("NI.Device.useTargets with typed devices", () => {
   it("should return undefined for no keys", async () => {
     const wrapper = await createAsyncSynnaxWrapper({ client: null });
-    const { result } = renderHook(() => NI.Device.useReadTargets([], "analogInput"), {
+    const { result } = renderHook(() => NI.Device.useTargets([], "analogInput"), {
       wrapper,
     });
     expect(result.current).toBeUndefined();
@@ -267,10 +267,10 @@ describe("NI.Device.useReadTargets with typed devices", () => {
     const index = await createIndex();
     const ai2 = await createData(index);
     const after = { index, channels: { "2": ai2 } };
-    await NI.Device.writeReadChannels(client, dev.key, "analogInput", EMPTY, after);
+    await NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, after);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(
-      () => NI.Device.useReadTargets([dev.key], "analogInput"),
+      () => NI.Device.useTargets([dev.key], "analogInput"),
       { wrapper },
     );
     await waitFor(() => expect(result.current).toHaveLength(1));
@@ -282,10 +282,10 @@ describe("NI.Device.useReadTargets with typed devices", () => {
     const index = await createIndex();
     const ctr0 = await createData(index);
     const after = { index, channels: { "0": ctr0 } };
-    await NI.Device.writeReadChannels(client, dev.key, "counterInput", EMPTY, after);
+    await NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, after);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(
-      () => NI.Device.useReadTargets([dev.key], "counterInput"),
+      () => NI.Device.useTargets([dev.key], "counterInput"),
       { wrapper },
     );
     await waitFor(() => expect(result.current).toHaveLength(1));
