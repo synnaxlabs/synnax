@@ -29,12 +29,27 @@ var _ = Describe("Translator", func() {
 			Expect(pb.RetrieveRequestFromPB(translated)).To(Equal(req))
 		},
 		Entry("that selects every enumeration", enumeration.RetrieveRequest{}),
-		Entry("that selects keys", enumeration.RetrieveRequest{
+		Entry("that filters, searches, orders, and pages", enumeration.RetrieveRequest{
 			Where: &serviceenumeration.Where{
-				Key: &filter.Set[serviceenumeration.Key]{
-					In: []serviceenumeration.Key{uuid.New(), uuid.New()},
+				Or: []serviceenumeration.Where{
+					{Key: &filter.Set[serviceenumeration.Key]{Eq: new(uuid.New())}},
+					{Key: &filter.Set[serviceenumeration.Key]{
+						In: []serviceenumeration.Key{uuid.New(), uuid.New()},
+					}},
 				},
+				And: []serviceenumeration.Where{
+					{Name: &filter.String{Contains: new("Break")}},
+				},
+				Not: &serviceenumeration.Where{Name: &filter.String{Eq: new("Valve")}},
 			},
+			SearchTerm: "breaker",
+			Order: &enumeration.Order{
+				Field:      enumeration.OrderFieldName,
+				Descending: true,
+			},
+			After:       &enumeration.Cursor{Key: uuid.New(), Name: new("Breaker")},
+			Limit:       new(uint32(10)),
+			IncludeUses: true,
 		}),
 	)
 
@@ -49,4 +64,29 @@ var _ = Describe("Translator", func() {
 		translated := MustSucceed(pb.RetrieveResponseToPB(res))
 		Expect(pb.RetrieveResponseFromPB(translated)).To(Equal(res))
 	})
+
+	DescribeTable("Should reject a cursor key that is not a UUID",
+		func(check func()) { check() },
+		Entry("in a cursor", func() {
+			Expect(pb.CursorFromPB(&pb.Cursor{Key: "breaker"})).Error().
+				To(MatchError("invalid uuid"))
+		}),
+		Entry("in a retrieve request", func() {
+			Expect(pb.RetrieveRequestFromPB(&pb.RetrieveRequest{
+				After: &pb.Cursor{Key: "breaker"},
+			})).Error().To(MatchError("invalid uuid"))
+		}),
+	)
+
+	DescribeTable("Should reject an order field that it does not know",
+		func(check func()) { check() },
+		Entry("to protobuf", func() {
+			Expect(pb.OrderToPB(enumeration.Order{Field: "color"})).Error().
+				To(MatchError("unrecognized enumeration.OrderField value: color"))
+		}),
+		Entry("from protobuf", func() {
+			Expect(pb.OrderFromPB(&pb.Order{Field: pb.OrderField(7)})).Error().
+				To(MatchError("unrecognized OrderField value: 7"))
+		}),
+	)
 })

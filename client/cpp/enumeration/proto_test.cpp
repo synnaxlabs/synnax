@@ -15,6 +15,7 @@
 #include "client/cpp/enumeration/proto.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::enumeration {
 namespace {
@@ -71,6 +72,53 @@ TEST(RetrieveRequest, RoundTripsProto) {
     const auto req = parse<RetrieveRequest>({{"where", {{"key", {{"in", {KEY}}}}}}});
     ASSERT_EQ(req.where.value().key.value().in.value().size(), 1);
     expect_round_trips(req);
+}
+
+/// @brief it should round trip a retrieve request that filters, searches, orders, and
+/// pages through protobuf.
+TEST(RetrieveRequest, RoundTripsEveryFieldProto) {
+    const auto req = parse<RetrieveRequest>({
+        {"where",
+         {{"or", {{{"key", {{"eq", KEY}}}}, {{"key", {{"in", {COLOR_KEY}}}}}}},
+          {"and", {{{"name", {{"contains", "Break"}}}}}},
+          {"not", {{"name", {{"eq", "Valve"}}}}}}},
+        {"search_term", "breaker"},
+        {"order", {{"field", "name"}, {"descending", true}}},
+        {"after", {{"key", KEY}, {"name", "Breaker"}}},
+        {"limit", 10},
+        {"include_uses", true},
+    });
+    const auto &where = req.where.value();
+    ASSERT_EQ(where.or_.value().size(), 2);
+    ASSERT_EQ(where.and_.value().size(), 1);
+    ASSERT_EQ(req.order.value().field, ORDER_FIELD_NAME);
+    ASSERT_EQ(req.after.value().name.value(), "Breaker");
+    ASSERT_EQ(req.limit.value(), 10);
+    ASSERT_TRUE(req.include_uses);
+    expect_round_trips(req);
+}
+
+/// @brief it should reject a cursor key that is not a UUID.
+TEST(Cursor, RejectsInvalidKeyFromProto) {
+    ::api::enumeration::pb::Cursor pb;
+    pb.set_key("breaker");
+    const auto [_, err] = Cursor::from_proto(pb);
+    ASSERT_OCCURRED_AS(err, x::uuid::INVALID);
+    ASSERT_EQ(err.data(), "Invalid UUID string at position 1: hex digit expected");
+}
+
+/// @brief it should reject an order field that it does not know, in either direction.
+TEST(Order, RejectsUnknownFieldProto) {
+    ASSERT_OCCURRED_AS_P(
+        Order{.field = "color"}.to_proto(),
+        x::errors::Error("unrecognized OrderField value: color")
+    );
+    ::api::enumeration::pb::Order pb;
+    pb.set_field(static_cast<::api::enumeration::pb::OrderField>(7));
+    ASSERT_OCCURRED_AS_P(
+        Order::from_proto(pb),
+        x::errors::Error("unrecognized OrderField protobuf value")
+    );
 }
 
 /// @brief it should round trip a retrieve response through protobuf.
