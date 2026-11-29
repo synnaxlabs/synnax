@@ -1053,10 +1053,10 @@ func goLessThanCheck(
 	}, true
 }
 
-// goPattern returns the pattern rule that field sets for Go: its @go validate pattern,
-// or else the @validate pattern of the field and its type chain.
+// goPattern returns the pattern rule that field sets for Go: the @go validate pattern
+// of the field or its type chain, or else their @validate pattern.
 func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
-	if m := validation.Matches(field.Domains, "go"); m != nil {
+	if m := validation.FieldMatches(field, table, "go"); m != nil {
 		return m
 	}
 	rules := validation.FieldRules(field, table)

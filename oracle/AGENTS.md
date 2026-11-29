@@ -298,8 +298,11 @@ is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an u
 lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
 whitespace sets. Use it for a format that every client must refuse, such as a host.
 `@go validate pattern` is the same rule for Go only, so clients still read a stored
-value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
-compile.
+value that breaks it. Use it for a format that a portable regex cannot state, such as a
+JSON Pointer. On an alias or a distinct string type, such as `payload.Pointer`, it
+applies to every field of that type. The analyzer rejects a field or type with both
+rules, a regex Go cannot compile, and a Go pattern on a field or type whose type
+already sets one.
 
 `{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
 without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such

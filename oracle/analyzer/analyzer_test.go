@@ -1950,6 +1950,22 @@ Node union on variant {
 				Name = string { @validate pattern "^[a-z]+$" }
 				Short = Name { @validate pattern "^[a-c]+$" }
 			`, "test.Short has a pattern rule, but its type already sets one"),
+			Entry("on a field whose type sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Entry struct {
+					value Pointer { @go validate pattern "^/a" }
+				}
+			`, "test.Entry.value has a pattern rule, but its type already sets one"),
+			Entry("on a type whose target sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Short Pointer { @go validate pattern "^/a" }
+			`, "test.Short has a pattern rule, but its type already sets one"),
+			Entry("on a Go type that is not a string", `
+				Count = int32 { @go validate pattern "^1" }
+			`, "test.Count has a pattern rule, but only a string can"),
+			Entry("on a Go type with a regex that is not valid", `
+				Pointer = string { @go validate pattern "^(a" }
+			`, "test.Pointer has a pattern rule that is not valid"),
 		)
 
 		It("Should report an inherited pattern conflict once", func() {
@@ -1983,6 +1999,18 @@ Node union on variant {
 				Name = string { @validate pattern "^[a-z]+$" }
 				Entry struct {
 					value Name { @validate max_length 8 }
+				}
+			`),
+			Entry("on an alias that a field uses for Go", `
+				Pointer = string { @go validate pattern "^/" "starts with /" }
+				Entry struct {
+					value Pointer
+				}
+			`),
+			Entry("on a distinct type that a field uses for Go", `
+				Pointer string { @go validate pattern "^/" }
+				Entry struct {
+					value Pointer?
 				}
 			`),
 		)

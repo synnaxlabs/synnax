@@ -1459,6 +1459,37 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should check the pattern that the type of a field sets", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pointer = string {
+					@go validate pattern "^/" "starts with /"
+				}
+
+				Device struct {
+					pointer Pointer
+					backup Pointer?
+				}
+
+				Child struct extends Device {
+					pointer Pointer = "/a"
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(strings.Count(content, "regexp.MustCompile(")).To(Equal(1))
+			Expect(strings.Count(content, `v.Ternary("pointer"`)).To(Equal(1))
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"v.Ternary(\"pointer\", "+
+					"!validatePattern0.MatchString(string(d.Pointer)), "+
+					"\"starts with /\")",
+				"v.Ternary(\"backup\", "+
+					"!validatePattern0.MatchString(string(*d.Backup)), "+
+					"\"starts with /\")",
+			)
+		})
+
 		It("Should check the pattern of an optional string only when present", func() {
 			source := `
 				@go output "core/pkg/service/x"

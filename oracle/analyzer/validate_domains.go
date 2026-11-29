@@ -561,19 +561,17 @@ func validateFiniteRules(table *resolution.Table, diag *diagnostics.Files) {
 var comparisonLangs = []string{"go", "ts", "py", "cpp"}
 
 // validateComparisonRules errors on a `@<lang> validate` rule that is not lt <field>
-// or, for Go, pattern "<regex>", on one outside a struct field, on an lt rule in a
-// struct with a type parameter that has no default or whose field and compared field
-// are not two required numbers of one type in the same struct, and on a pattern rule
-// outside a string or with a bad regex.
+// or, for Go, pattern "<regex>", on an lt rule outside a struct field, on a pattern
+// rule outside a struct field, an alias, or a distinct type, on an lt rule in a struct
+// with a type parameter that has no default or whose field and compared field are not
+// two required numbers of one type in the same struct, and on a pattern rule outside a
+// string or with a bad regex.
 func validateComparisonRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
 		var problems []string
 		for _, lang := range comparisonLangs {
 			if _, set := t.Domains[lang].Expressions.Find("validate"); set {
-				problems = append(problems, fmt.Sprintf(
-					"%s has a @%s validate rule, but only a struct field can have one",
-					t.QualifiedName, lang,
-				))
+				problems = append(problems, typeComparisonProblems(t, lang, table)...)
 			}
 			if form, ok := t.Form.(resolution.StructForm); ok {
 				problems = append(
@@ -586,6 +584,26 @@ func validateComparisonRules(table *resolution.Table, diag *diagnostics.Files) {
 			diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
 		}
 	}
+}
+
+// typeComparisonProblems returns the problems of the @<lang> validate rule on the type
+// t. Only a Go pattern rule on an alias or a distinct type is valid.
+func typeComparisonProblems(
+	t resolution.Type,
+	lang string,
+	table *resolution.Table,
+) []string {
+	switch t.Form.(type) {
+	case resolution.AliasForm, resolution.DistinctForm:
+		if m := validation.Matches(t.Domains, lang); m != nil && lang == "go" {
+			ref := resolution.TypeRef{Name: t.QualifiedName}
+			return matchProblems(t.QualifiedName, t.Domains, ref, *m, table)
+		}
+	}
+	return []string{fmt.Sprintf(
+		"%s has a @%s validate rule, but only a struct field can have one",
+		t.QualifiedName, lang,
+	)}
 }
 
 // structComparisonProblems returns the problems of the @<lang> validate rules on the
@@ -610,7 +628,10 @@ func structComparisonProblems(
 					"%s has a pattern rule, but %s is generic", name, t.QualifiedName,
 				))
 			case declared:
-				problems = append(problems, matchProblems(name, f, *m, table)...)
+				problems = append(
+					problems,
+					matchProblems(name, f.Domains, f.Type, *m, table)...,
+				)
 			}
 			continue
 		}
@@ -656,17 +677,19 @@ func structComparisonProblems(
 const patternArgsProblem = ` has a pattern rule, but it takes a "regex" and an ` +
 	`optional "message"`
 
-// matchProblems returns the problems of the pattern rule m on the field f named name.
+// matchProblems returns the problems of the pattern rule m that domains set on the
+// field or type named name, whose type is ref.
 func matchProblems(
 	name string,
-	f resolution.Field,
+	domains map[string]resolution.Domain,
+	ref resolution.TypeRef,
 	m validation.Match,
 	table *resolution.Table,
 ) []string {
-	if resolution.PrimitiveBase(f.Type, table) != "string" {
+	if resolution.PrimitiveBase(ref, table) != "string" {
 		return []string{name + " has a pattern rule, but only a string can"}
 	}
-	expr, _ := f.Domains["go"].Expressions.Find("validate")
+	expr, _ := domains["go"].Expressions.Find("validate")
 	for _, v := range expr.Values[1:] {
 		if v.Kind != resolution.ValueKindString {
 			return []string{name + patternArgsProblem}
@@ -706,9 +729,9 @@ func typeName(ref resolution.TypeRef, table *resolution.Table) string {
 }
 
 // validatePatternRules errors on a @validate pattern that is malformed or not on a
-// string, on a field whose @go validate pattern would hide a @validate pattern of the
-// field or its type, and on a field or a type that sets a pattern rule when its type
-// chain already sets one.
+// string, on a field or a type that would carry both a @validate and a @go validate
+// pattern, and on a field or a type that sets a pattern rule when its type chain
+// already sets one of the same kind.
 func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
 		report := func(p string) {
@@ -721,8 +744,18 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 				report(p)
 			}
 			chain := validation.TypeChain(ref, table)
-			if hasPattern(t.Domains) && len(chain) > 0 &&
-				validation.TypeRules(chain[1:]).Pattern != nil {
+			if len(chain) == 0 {
+				continue
+			}
+			typePattern := validation.TypeRules(chain[1:]).Pattern != nil
+			if (hasGoPattern(t.Domains) && (hasPattern(t.Domains) || typePattern)) ||
+				(hasPattern(t.Domains) && goPatternIn(chain[1:])) {
+				report(
+					t.QualifiedName + " has both a @validate and a @go validate pattern rule",
+				)
+			}
+			if (hasPattern(t.Domains) && typePattern) ||
+				(hasGoPattern(t.Domains) && goPatternIn(chain[1:])) {
 				report(
 					t.QualifiedName + " has a pattern rule, but its type already sets one",
 				)
@@ -730,14 +763,17 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 		case resolution.StructForm:
 			for _, f := range resolution.OwnedFields(t, form, table) {
 				name := t.QualifiedName + "." + f.Name
-				typePattern := validation.TypeRules(
-					validation.TypeChain(f.Type, table),
-				).Pattern != nil
-				if validation.Matches(f.Domains, "go") != nil &&
-					(hasPattern(f.Domains) || typePattern) {
+				chain := validation.TypeChain(f.Type, table)
+				typePattern := validation.TypeRules(chain).Pattern != nil
+				typeGoPattern := goPatternIn(chain)
+				if (hasGoPattern(f.Domains) && (hasPattern(f.Domains) || typePattern)) ||
+					(hasPattern(f.Domains) && typeGoPattern) {
 					report(
 						name + " has both a @validate and a @go validate pattern rule",
 					)
+				}
+				if hasGoPattern(f.Domains) && typeGoPattern {
+					report(name + " has a pattern rule, but its type already sets one")
 				}
 				if !hasPattern(f.Domains) {
 					continue
@@ -996,6 +1032,17 @@ func nonPortableSyntax(pattern string) string {
 		}
 	}
 	return ""
+}
+
+func hasGoPattern(domains map[string]resolution.Domain) bool {
+	return validation.Matches(domains, "go") != nil
+}
+
+// goPatternIn reports whether a type of chain sets a Go pattern rule.
+func goPatternIn(chain []resolution.Type) bool {
+	return lo.ContainsBy(chain, func(t resolution.Type) bool {
+		return hasGoPattern(t.Domains)
+	})
 }
 
 // validateByteRules errors on a max_bytes rule on a field or a type that is not a
