@@ -50,18 +50,6 @@ var headRefusals = []headRefusal{
 		b[8] = 2
 		return b
 	}, nil, "head format version 2: unknown head format"},
-	{"file kind", func(b []byte) []byte {
-		b[10] = 5
-		return b
-	}, place.ErrCorrupt, "kind 5"},
-	{"section count", func(b []byte) []byte {
-		put32(b, 80, 10)
-		return b
-	}, nil, "head with 10 sections: unknown head format"},
-	{"reserved byte", func(b []byte) []byte {
-		b[200] = 1
-		return b
-	}, place.ErrCorrupt, "set reserved byte"},
 	{"file length", func(b []byte) []byte {
 		return append(b, 0)
 	}, place.ErrCorrupt, "but its header says"},

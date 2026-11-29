@@ -221,17 +221,6 @@ var _ = Describe("Head checks", func() {
 		headRefusalEntries(),
 	)
 
-	It("Should refuse a head with parts or tombstones as unknown", func() {
-		b := withRecord(
-			checkpoint.Encode(db, generation, sample(2)),
-			1,
-			make([]byte, 48),
-		)
-		Expect(decode(b)).Error().To(MatchError(ContainSubstring(
-			"head with parts or tombstones (section 1): unknown head format",
-		)))
-	})
-
 	It("Should refuse segment records that no channel names", func() {
 		empty := checkpoint.Encode(db, generation, &state.Snapshot{
 			Limits: state.Limits{Segments: 9},

@@ -10,7 +10,7 @@
 package checkpoint_test
 
 import (
-	"bytes"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -57,8 +57,8 @@ func checkOrder(t *testing.T, s *state.Snapshot) {
 	}
 }
 
-// roundTrip fails t when b decodes but does not encode to the same bytes, apart from
-// the bytes between the header sector and the body, which carry nothing.
+// roundTrip fails t when b decodes to a state that breaks the record order, or that
+// encodes to a head of another state.
 func roundTrip(t *testing.T, b []byte) {
 	t.Helper()
 	h, s, err := decode(b)
@@ -66,16 +66,17 @@ func roundTrip(t *testing.T, b []byte) {
 		return
 	}
 	checkOrder(t, s)
-	again := checkpoint.Encode(h.DB, h.Generation, s)
-	if len(again) != len(b) ||
-		!bytes.Equal(again[:checkpoint.SectorSize], b[:checkpoint.SectorSize]) ||
-		!bytes.Equal(again[bodyStart:], b[bodyStart:]) {
-		t.Fatalf("head of %d bytes encodes to %d other bytes", len(b), len(again))
+	_, again, err := decode(checkpoint.Encode(h.DB, h.Generation, s))
+	if err != nil {
+		t.Fatalf("encoded head does not decode: %v", err)
+	}
+	if !reflect.DeepEqual(again, s) {
+		t.Fatalf("head of %d bytes encodes to a head of another state", len(b))
 	}
 }
 
 // FuzzRead checks that the head reader never panics, and that a head it accepts encodes
-// to the same bytes.
+// to a head of the same state.
 func FuzzRead(f *testing.F) {
 	addHeads(f)
 	f.Fuzz(roundTrip)

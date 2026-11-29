@@ -40,13 +40,9 @@ const (
 	// noPart is the part index of a channel that no part holds.
 	noPart        uint32 = 0xFFFFFFFF
 	flagSealed    uint8  = 1
-	sectionParts         = 1
-	sectionDead          = 2
-	sectionKills         = 3
 	sectionChans         = 4
 	sectionSegs          = 5
 	sectionPtrs          = 6
-	sectionTombs         = 7
 	sectionClocks        = 8
 	sectionIntent        = 9
 	sectionCount         = 9

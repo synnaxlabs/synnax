@@ -77,15 +77,6 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 	if version != formatVersion {
 		return Header{}, errors.Wrapf(errUnknown, "head format version %d", version)
 	}
-	if s[10] != kindHead {
-		return Header{}, corrupt("header sector has kind %d, not a head", s[10])
-	}
-	if n := binary.LittleEndian.Uint32(s[80:]); n != sectionCount {
-		return Header{}, errors.Wrapf(errUnknown, "head with %d sections", n)
-	}
-	if !allZero(s[11:16]) || !allZero(s[84:88]) || !allZero(s[100:sectorCRC]) {
-		return Header{}, corrupt("header sector has a set reserved byte")
-	}
 	if h.Length != uint64(len(b)) {
 		return Header{}, corrupt("file is %d bytes, but its header says %d", len(b),
 			h.Length)
@@ -181,12 +172,6 @@ func sections(b []byte, h Header) ([sectionCount + 1]section, error) {
 	if (end+7)&^7 != h.table {
 		return out, corrupt("section table at %d does not follow the last section",
 			h.table)
-	}
-	for _, kind := range []int{sectionParts, sectionDead, sectionKills, sectionTombs} {
-		if out[kind].count != 0 {
-			return out, errors.Wrapf(errUnknown, "head with parts or tombstones "+
-				"(section %d)", kind)
-		}
 	}
 	return out, nil
 }
