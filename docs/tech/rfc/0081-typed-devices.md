@@ -258,8 +258,9 @@ into each integration's write config under its typed key.
 
 - **Kafka**: a present `record_key`, never empty, matches that key. An absent one
   matches any key that no other read of the topic claims, keyless records included. The
-  reader tries the exact key first, then the absent entry. A topic has at most one
-  absent entry.
+  reader tries the exact key first, then the absent entry. A topic, message, and pointer
+  have at most one absent entry, which key uniqueness already gives, so a shipped `""`
+  read with many channels or messages migrates with no extra rule.
 
 ### 4.2 Core services
 
