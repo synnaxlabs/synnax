@@ -26,7 +26,7 @@ import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPDevice } from "@/feature/http/testutil";
-import { pickMessageFormat } from "@/platform/icd/testutil";
+import { createICDReaderClient, pickMessageFormat } from "@/platform/icd/testutil";
 import {
   deployAndAwaitTask,
   findDetailsButton,
@@ -197,6 +197,26 @@ describe("Write", () => {
     const details = await findDetailsPane();
     await within(details).findByText("No endpoint selected");
     expect(within(details).queryByRole("button", { name: "Add endpoint" })).toBeNull();
+  });
+
+  it("should refuse to add an endpoint when the user cannot update the ICD of the endpoints", async () => {
+    const field = createField("value", "float");
+    const { ic, message } = await createFormat([field]);
+    const { draft } = await renderWrite(
+      [createEndpoint("e1", "/valve", ic, message, [field])],
+      undefined,
+      await createICDReaderClient(client),
+    );
+    const add = await findListButton("Add endpoint");
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.pointerOver(add, { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      `New messages go to ${ic.name}, which you cannot edit`,
+    );
+    fireEvent.click(add);
+    expect(await retrieveEndpoints(draft.key)).toHaveLength(1);
+    const [saved] = await client.icds.retrieve([ic.key]);
+    expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
   });
 
   it("should rename the message of an endpoint after its new method and path", async () => {

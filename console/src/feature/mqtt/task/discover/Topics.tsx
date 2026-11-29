@@ -464,6 +464,8 @@ export interface TopicPickerProps {
   value: TopicPicks;
   onChange: (value: TopicPicks) => void;
   onAddByName: (topic: string) => void;
+  /** Set, turns off adding a topic by name and says why. */
+  addByNameDisabledReason?: string;
   /** Shows at the foot of the list, such as a field that every pick shares. */
   children?: ReactNode;
 }
@@ -478,6 +480,7 @@ export const TopicPicker = ({
   value,
   onChange,
   onAddByName,
+  addByNameDisabledReason,
   children,
 }: TopicPickerProps) => {
   const [term, setTerm] = useState("");
@@ -584,7 +587,11 @@ export const TopicPicker = ({
   else pane = <ICD.Picker.Notice message="Select a topic to see what it sends." />;
 
   const addByName = (
-    <ICD.Picker.SideAction hint={unlistedHint} onClick={() => onAddByName(trimmed)}>
+    <ICD.Picker.SideAction
+      hint={unlistedHint}
+      disabledReason={addByNameDisabledReason}
+      onClick={() => onAddByName(trimmed)}
+    >
       {trimmed === "" ? "Add a topic by name" : `Add “${trimmed}” as a topic`}
     </ICD.Picker.SideAction>
   );

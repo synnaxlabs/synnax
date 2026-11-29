@@ -252,6 +252,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const formats = ICD.useFormats();
   const targets = PForm.useFieldListUtils(root.config.targets);
   const all = PForm.useFieldValue(root.config.targets);
+  const addDisabledReason = ICD.useAddDisabledReason(all);
   const addTargets = useAddTargetsModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const specs = all
@@ -345,6 +346,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
       label: keyLabel,
       formats,
       home: ICD.mostRead(held),
+      addDisabledReason,
     });
     if (result == null || result.whole.length === 0) return;
     const { whole, format } = result;

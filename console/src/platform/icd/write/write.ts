@@ -9,13 +9,15 @@
 
 import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Access, ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 
 import { bindingDataType, encodes } from "@/platform/icd/dataType";
 import { ZERO_DEFAULTS } from "@/platform/icd/default";
 import {
   appendFields,
+  editable,
+  type EditParams,
   formatOf,
   type Formats,
   type Inserter,
@@ -180,20 +182,6 @@ const takesWriteTime = (field: icd.JSONField): field is icd.TimestampJSONField =
 /** @returns field, sending the write time when it is a timestamp with no default. */
 const sendWriteTime = (field: icd.JSONField): icd.JSONField =>
   takesWriteTime(field) ? { ...field, default: ZERO_DEFAULTS.timestamp } : field;
-
-export interface EditParams {
-  client: Synnax | null;
-  /** The open forms of the ICDs that the targets send messages of. */
-  formats: Formats;
-  icd: icd.Key;
-}
-
-/** @returns whether the user can edit the ICD, through its open form or on the Core. */
-export const editable = ({ client, formats, icd: key }: EditParams): boolean => {
-  const form = formats.get(key);
-  if (form != null) return form.mode === "normal";
-  return Access.updateGranted({ client, id: icd.resourceID(key) });
-};
 
 /**
  * @returns whether send gives field of the ICD the "now" default: it is a timestamp

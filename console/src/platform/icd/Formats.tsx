@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
+import { icd, type Synnax } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Access, ICD as PICD } from "@synnaxlabs/pluto";
+import { Access, ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import {
   createContext,
@@ -22,7 +22,7 @@ import {
 } from "react";
 
 import { fieldNames } from "@/platform/icd/fieldNames";
-import { fieldsPath, jsonFields, type Messages } from "@/platform/icd/read";
+import { fieldsPath, jsonFields, type Messages, mostRead } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
 /** The form that edits an ICD. */
@@ -83,6 +83,36 @@ export const useMessage = (
     optional: true,
     ctx: formatOf(useFormats(), icdKey),
   });
+
+export interface EditParams {
+  client: Synnax | null;
+  /** The open forms of the ICDs that the targets send messages of. */
+  formats: Formats;
+  icd: icd.Key;
+}
+
+/** @returns whether the user can edit the ICD, through its open form or on the Core. */
+export const editable = ({ client, formats, icd: key }: EditParams): boolean => {
+  const form = formats.get(key);
+  if (form != null) return form.mode === "normal";
+  return Access.updateGranted({ client, id: icd.resourceID(key) });
+};
+
+/**
+ * @returns why an add cannot make a message in the ICD of the most entries: the user
+ * cannot edit it. Undefined when the user can, or when no entry has an ICD, so the add
+ * makes a new one.
+ */
+export const useAddDisabledReason = (
+  entries: { icd: icd.Key }[],
+): string | undefined => {
+  const client = PSynnax.use();
+  const formats = useFormats();
+  const home = mostRead(entries);
+  if (home == null || editable({ client, formats, icd: home })) return undefined;
+  const name = formats.get(home)?.value().name ?? "the ICD";
+  return `New messages go to ${name}, which you cannot edit`;
+};
 
 /** @returns a message of an open ICD, or undefined when the ICD has none. */
 export const heldMessage = (

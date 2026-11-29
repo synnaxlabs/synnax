@@ -174,6 +174,8 @@ export interface SideActionProps extends Pick<
 > {
   /** Shows under the button, which then leads its {@link Side}. */
   hint?: string;
+  /** Set, turns off the button and says why. */
+  disabledReason?: string;
 }
 
 /**
@@ -183,6 +185,7 @@ export interface SideActionProps extends Pick<
 export const SideAction = ({
   children,
   hint,
+  disabledReason,
   ...rest
 }: SideActionProps): ReactElement => {
   const button = (
@@ -190,6 +193,8 @@ export const SideAction = ({
       variant="text"
       size="small"
       className={CSS.BE("icd-picker", "side-action")}
+      disabled={disabledReason != null}
+      tooltip={disabledReason}
       {...rest}
     >
       <Icon.Add />
@@ -244,6 +249,8 @@ export interface FooterProps extends PropsWithChildren {
   idle: string;
   /** Shows that the add waits, such as for a search to finish. */
   loading?: boolean;
+  /** Set, turns off the add button and says why. */
+  disabledReason?: string;
   onAdd: () => void;
   onCancel: () => void;
 }
@@ -253,6 +260,7 @@ export const Footer = ({
   counts,
   idle,
   loading = false,
+  disabledReason,
   onAdd,
   onCancel,
   children,
@@ -265,7 +273,8 @@ export const Footer = ({
       </Button.Button>
       <Button.Button
         variant="filled"
-        disabled={counts.every(([, count]) => count === 0)}
+        disabled={disabledReason != null || counts.every(([, count]) => count === 0)}
+        tooltip={disabledReason}
         status={loading ? "loading" : undefined}
         onClick={onAdd}
       >

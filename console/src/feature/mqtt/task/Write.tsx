@@ -361,6 +361,7 @@ const Targets = ({
   const list = PForm.useFieldListUtils(root.config.targets);
   const targets = PForm.useFieldValue(root.config.targets);
   const plain = targets.filter((t) => t.type === "plain");
+  const addDisabledReason = ICD.useAddDisabledReason(plain);
   const discover = useDiscoverModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const specs = targets
@@ -416,6 +417,7 @@ const Targets = ({
     const additions = await discover({
       device,
       entries: list.value().map(heldEntry),
+      addDisabledReason,
     });
     if (additions == null || additions.length === 0) return;
     const inferred = additions.filter(isDraft).filter(({ format }) => format == null);
