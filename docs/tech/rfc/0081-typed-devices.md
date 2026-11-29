@@ -463,6 +463,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    An EtherCAT slave row also converts, with a warning per drop:
    - Nanosecond integers become spans. A zero `switched_at` or cycle, an empty mode or
      PDO name, and a zero state or index channel become absent.
+   - A SYNC0 or SYNC1 cycle that is negative or does not fit in `uint32` nanoseconds is
+     dropped with its op mode choice.
    - `disabled` is `!enabled`, and a missing `enabled` is `true`. Bad identifiers clear.
    - Startup parameters take their `data_type` variant; out-of-range ones are dropped.
    - PDO entries without a PDO index in the range of their direction are dropped.
