@@ -1524,6 +1524,34 @@ describe("Kafka read form", () => {
         expect((await client.icds.retrieve(key)).messages).toHaveLength(2);
     });
 
+    it("should read the message that fits a new kind for a key whose sibling reads it", async () => {
+      const pump = await createRpmRecord();
+      const fault = createFault(pump.messages[0].message);
+      await client.icds.dispatch(pump.icd, fault.insert);
+      const reading = kafka.readRecordZ.parse({
+        ...pump,
+        messages: [...pump.messages, { message: fault.message.key }],
+      });
+      const valve = kafka.readRecordZ.parse({
+        ...pump,
+        key: uuid.create(),
+        recordKey: "valve",
+      });
+      const { draft, dev } = await renderRead({ records: [reading, valve] });
+      const dialog = await openAddData(dev, {
+        data: sampleOf({ ...createKind("/fault"), sources: ["pump", "valve"] }),
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: /^Add \d+ field/ }));
+      const records = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[1].messages).toHaveLength(2);
+        return next;
+      });
+      expect(records[1].messages[1].message).toBe(fault.message.key);
+      expect((await client.icds.retrieve(pump.icd)).messages).toHaveLength(2);
+    });
+
     it("should not read a held message for a new kind that would take another kind of the record", async () => {
       const rec = await createRpmRecord();
       const time = createTimeField();
