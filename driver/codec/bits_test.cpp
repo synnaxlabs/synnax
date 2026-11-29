@@ -111,11 +111,14 @@ TEST(RawBits, GiveTwosComplementBits) {
     using Unsigned = icd::UnsignedBinaryField;
     constexpr auto max = std::numeric_limits<std::uint64_t>::max();
     EXPECT_EQ(raw_bits(integer_field<Signed>(8), integer(-1)), max);
-    EXPECT_EQ(raw_bits(integer_field<Signed>(8), unsigned_value(127)), 127);
-    EXPECT_EQ(raw_bits(integer_field<Unsigned>(8), integer(255)), 255);
     EXPECT_EQ(
-        raw_bits(integer_field<Unsigned>(32), unsigned_value(1U << 31)),
-        1U << 31
+        raw_bits(integer_field<Signed>(8), unsigned_value(127)),
+        std::uint64_t{127}
+    );
+    EXPECT_EQ(raw_bits(integer_field<Unsigned>(8), integer(255)), std::uint64_t{255});
+    EXPECT_EQ(
+        raw_bits(integer_field<Unsigned>(32), unsigned_value(std::uint64_t{1} << 31)),
+        std::uint64_t{1} << 31
     );
     EXPECT_EQ(raw_bits(integer_field<Unsigned>(64), unsigned_value(max)), max);
     EXPECT_EQ(
