@@ -22,7 +22,7 @@ import (
 var _ = Describe("TLS", func() {
 	It("Should apply the defaults", func() {
 		var t v0.TLS
-		Expect(json.Unmarshal([]byte(`{}`), &t)).To(Succeed())
+		t.SetDefaults()
 		Expect(t).To(Equal(v0.TLS{
 			ServerTrust: v0.ServerTrust{Variant: v0.SystemRootsServerTrust{}},
 		}))
@@ -47,5 +47,28 @@ var _ = Describe("TLS", func() {
 		Entry("with validation disabled", v0.TLS{
 			ServerTrust: v0.ServerTrust{Variant: v0.ValidationDisabledServerTrust{}},
 		}),
+	)
+})
+
+var _ = Describe("Transport", func() {
+	It("Should fill the TLS defaults of a TLS transport", func() {
+		var t v0.Transport
+		Expect(json.Unmarshal([]byte(`{"type":"tls"}`), &t)).To(Succeed())
+		Expect(t).To(Equal(v0.Transport{Variant: v0.TLSTransport{TLS: v0.TLS{
+			ServerTrust: v0.ServerTrust{Variant: v0.SystemRootsServerTrust{}},
+		}}}))
+	})
+
+	DescribeTable("Should round trip a transport through JSON",
+		func(t v0.Transport) {
+			var fromJSON v0.Transport
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(t)), &fromJSON)).
+				To(Succeed())
+			Expect(fromJSON).To(Equal(t))
+		},
+		Entry("in plain text", v0.Transport{Variant: v0.PlaintextTransport{}}),
+		Entry("over TLS", v0.Transport{Variant: v0.TLSTransport{TLS: v0.TLS{
+			ServerTrust: v0.ServerTrust{Variant: v0.ValidationDisabledServerTrust{}},
+		}}}),
 	)
 })
