@@ -287,7 +287,8 @@ type Layer struct {
 	LabJack *labjack.Service
 	// Modbus owns the stored configuration records of the Modbus task types.
 	Modbus *modbus.Service
-	// EtherCAT owns the stored configuration records of the EtherCAT task types.
+	// EtherCAT owns the EtherCAT masters and the stored configuration records of the
+	// EtherCAT task types.
 	EtherCAT *ethercat.Service
 	// HTTP owns the HTTP servers and the stored configuration records of the HTTP task
 	// types.
@@ -1019,6 +1020,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("ethercat"),
 		DB:              cfg.Distribution.DB,
 		Device:          l.Device,
+		Signals:         l.Signals,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1186,6 +1188,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeDevice:          l.Device.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
+			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
