@@ -25,7 +25,7 @@ export const useReceive = (
   const handleRef = useSyncedRef(handle);
   const receive = async (urls: string[]): Promise<void> => {
     await handleRef.current(urls);
-    deps.markHandled(urls);
+    await deps.markHandled(urls);
   };
 
   useAsyncEffect(async (signal) => {
