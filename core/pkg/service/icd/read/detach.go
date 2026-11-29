@@ -21,10 +21,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Detach returns msgs, which read messages of ic, without each binding or index of a
+// detach returns msgs, which read messages of ic, without each binding or index of a
 // field that its message lacks. It leaves a read of a message that ic lacks as it is,
-// for the check to report. Detach reports whether it changed msgs.
-func Detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
+// for the check to report. detach reports whether it changed msgs.
+func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 	changed := false
 	out := slices.Clone(msgs)
 	for j, rm := range out {
@@ -58,20 +58,8 @@ func Detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 	return out, true
 }
 
-// ICDs returns each ICD of keys that exists, read through snap.
-func (r Resolver) ICDs(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []icd.Key,
-) (map[icd.Key]icd.ICD, error) {
-	return r.icds.NewRetrieve().
-		Where(icd.MatchKeys(lo.Uniq(keys)...)).
-		SkipMissingKeys().
-		ByKey(ctx, snap)
-}
-
 // DetachEach detaches the reads of each of items from its ICD, read through snap, as
-// Detach does. of returns the ICD and the reads of an item, and false for an item that
+// detach does. of returns the ICD and the reads of an item, and false for an item that
 // reads no ICD. with returns an item with the given reads. DetachEach skips an item
 // whose ICD does not exist, and reports whether it changed items.
 func DetachEach[T any](
@@ -91,7 +79,10 @@ func DetachEach[T any](
 	if len(keys) == 0 {
 		return false, nil
 	}
-	icds, err := r.ICDs(ctx, snap, keys)
+	icds, err := r.icds.NewRetrieve().
+		Where(icd.MatchKeys(lo.Uniq(keys)...)).
+		SkipMissingKeys().
+		ByKey(ctx, snap)
 	if err != nil {
 		return false, err
 	}
@@ -102,7 +93,7 @@ func DetachEach[T any](
 		if !ok || !found {
 			continue
 		}
-		if detached, did := Detach(ic, msgs); did {
+		if detached, did := detach(ic, msgs); did {
 			changed = true
 			items[i] = with(item, detached)
 		}

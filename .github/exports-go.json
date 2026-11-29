@@ -58,6 +58,18 @@
       "receiver": "Text",
       "name": "Decode",
       "caller": "sy-6979-text-reads"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/read",
+      "name": "DetachEach",
+      "caller": "sy-6990-fix-http-mqtt-kafka-tasks"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/write",
+      "name": "DetachEach",
+      "caller": "sy-6990-fix-http-mqtt-kafka-tasks"
     }
   ]
 }
