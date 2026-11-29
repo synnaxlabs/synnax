@@ -59,7 +59,7 @@ func (s *Service) NameErrors(
 	if len(labels) == 0 {
 		return err
 	}
-	return named{err: err, msg: label(err, labels)}
+	return named{err: err, labels: labels, msg: render(err, nil, labels)}
 }
 
 // addErrorKeys adds the key of each cesium.ChannelError in err to keys.
@@ -78,43 +78,55 @@ func addErrorKeys(keys set.Set[Key], err error) {
 	}
 }
 
-// label returns the message of err with each cesium.ChannelError whose key labels holds
-// reading that label in place of its key.
-func label(err error, labels map[Key]string) string {
+// render returns the message of err without ref, as errors.MessageWithout does, with
+// each cesium.ChannelError whose key labels holds reading that label in place of its
+// key. A nil ref removes nothing.
+func render(err, ref error, labels map[Key]string) string {
+	ce, ok := errors.AsType[cesium.ChannelError](err)
+	if !ok {
+		return errors.MessageWithout(err, ref)
+	}
 	if multi, ok := err.(interface{ Unwrap() []error }); ok {
-		members := multi.Unwrap()
-		messages := make([]string, len(members))
-		for i, member := range members {
-			messages[i] = label(member, labels)
+		var messages []string
+		for _, member := range multi.Unwrap() {
+			if msg := render(member, ref, labels); msg != "" {
+				messages = append(messages, msg)
+			}
 		}
 		return strings.Join(messages, "\n")
 	}
 	msg := err.Error()
 	// An error with the message of the first channel error in it adds no text to that
 	// channel error, so it reads as that channel error.
-	if ce, ok := errors.AsType[cesium.ChannelError](err); ok && msg == ce.Error() {
-		if l, ok := labels[Key(ce.Key)]; ok {
-			return l + ": " + label(ce.Err, labels)
+	if l, ok := labels[Key(ce.Key)]; ok && msg == ce.Error() {
+		if causeMsg := render(ce.Err, ref, labels); causeMsg != "" {
+			return l + ": " + causeMsg
 		}
+		return l
 	}
 	wrapper, ok := err.(interface{ Unwrap() error })
 	if !ok {
 		return msg
 	}
 	cause := wrapper.Unwrap()
-	if cause == nil {
+	prefix, ok := strings.CutSuffix(msg, cause.Error())
+	if !ok {
 		return msg
 	}
-	if prefix, ok := strings.CutSuffix(msg, cause.Error()); ok {
-		return prefix + label(cause, labels)
+	if prefix != "" && !strings.HasSuffix(prefix, ": ") {
+		return prefix + render(cause, nil, labels)
 	}
-	return msg
+	if causeMsg := render(cause, ref, labels); causeMsg != "" {
+		return prefix + causeMsg
+	}
+	return strings.TrimSuffix(prefix, ": ")
 }
 
-// named is err with a message that names its channels.
+// named is err with a message that names its channels by labels.
 type named struct {
-	err error
-	msg string
+	err    error
+	labels map[Key]string
+	msg    string
 }
 
 // Error implements error.
@@ -122,3 +134,7 @@ func (n named) Error() string { return n.msg }
 
 // Unwrap returns the error that n names.
 func (n named) Unwrap() error { return n.err }
+
+// MessageWithout returns the message of n without ref, as errors.MessageWithout returns
+// the message of n.err.
+func (n named) MessageWithout(ref error) string { return render(n.err, ref, n.labels) }

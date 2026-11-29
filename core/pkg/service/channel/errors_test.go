@@ -67,6 +67,19 @@ var _ = Describe("NameErrors", func() {
 		Expect(named).To(MatchError(err))
 		Expect(MustBeOk(errors.AsType[cesium.ChannelError](named)).Key).
 			To(Equal(uint32(idx.Key())))
+		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
+			fmt.Sprintf("write failed: channel %q: bad write", idx.Name),
+		))
+	})
+
+	It("Should leave only the name of a channel whose error is the reference", func(
+		ctx SpecContext,
+	) {
+		err := cesium.ChannelError{Key: uint32(idx.Key()), Err: validate.ErrValidation}
+		named := svc.NameErrors(ctx, errors.Wrap(err, "write failed"), nil)
+		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
+			fmt.Sprintf("write failed: channel %q", idx.Name),
+		))
 	})
 
 	It("Should name a channel that has no record as deleted", func(ctx SpecContext) {
@@ -109,6 +122,13 @@ var _ = Describe("NameErrors", func() {
 		Expect(named).To(MatchError(validate.ErrValidation))
 		Expect(MustBeOk(errors.AsType[cesium.ChannelError](named)).Key).
 			To(Equal(uint32(idx.Key())))
+		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
+			fmt.Sprintf(
+				"channel %q: bad write\ndeleted channel <%d>: bad write",
+				idx.Name,
+				missing,
+			),
+		))
 	})
 
 	It("Should name each channel of a channel error inside another", func(

@@ -750,7 +750,17 @@ var _ = Describe("Framer", func() {
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		})
 
-		It("Should send the error of a write to the client", func(ctx SpecContext) {
+		It("Should send the error of a write to the client as a validation error", func(
+			ctx SpecContext,
+		) {
+			validating := MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+				Namer:   namer,
+				DB:      db,
+				Framer:  framerSvc,
+				Channel: channelSvc,
+				RBAC:    rbacSvc,
+				Errors:  errors.NewCodec(validate.ErrorProvider()),
+			}))
 			index := createIndex(ctx)
 			data := channel.Channel{
 				Name:       UniqueChannelName(),
@@ -763,7 +773,7 @@ var _ = Describe("Framer", func() {
 			keys := channel.Keys{index.Key(), data.Key()}
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
-			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
+			go func() { done <- validating.Write(rootCtx(ctx), server) }()
 			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
 				ControlSubject: control.Subject{Key: "lengths"},
 				Keys:           keys,
@@ -780,12 +790,14 @@ var _ = Describe("Framer", func() {
 				}),
 			})).To(Succeed())
 			res := MustSucceed(client.Receive())
-			Expect(res.Err.Data).To(ContainSubstring(
+			Expect(res.Err.Type).To(Equal("sy.validation"))
+			Expect(res.Err.Data).To(Equal(fmt.Sprintf(
 				"channel %q: frame must have the same length for all series. The "+
 					"rest of the series in the frame have length 3, while the series "+
-					"for the channel has length 2.",
+					"for the channel has length 2. See "+
+					"https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
 				data.Name,
-			))
+			)))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(SatisfyAll(
 				MatchError(validate.ErrValidation),
