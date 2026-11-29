@@ -199,8 +199,9 @@ interface EntryDetailsProps {
 }
 
 /**
- * The poll of an entry. An entry that reads one message also shows its format and
- * timestamp, which each message of an entry that reads several shows on its own.
+ * The details of an entry and its poll. An entry that reads one message also shows its
+ * format and timestamp, which each message of an entry that reads several shows on its
+ * own.
  */
 const EntryDetails = ({
   entry,
