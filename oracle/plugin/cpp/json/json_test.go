@@ -120,10 +120,10 @@ var _ = Describe("C++ JSON Plugin", func() {
 				"#include <regex>",
 				`Device result{`,
 				`static const std::regex name_pattern(R"re(^[a-z]+$)re");`,
-				"if (!std::regex_match(result.name, name_pattern))\n"+
+				"if (!std::regex_search(result.name, name_pattern))\n"+
 					`        parser.field_err("name", "lowercase only");`,
 				"if (result.tag.has_value() && "+
-					"!std::regex_match(*result.tag, tag_pattern))\n"+
+					"!std::regex_search(*result.tag, tag_pattern))\n"+
 					`        parser.field_err("tag", "must match ^t");`,
 			)
 		})

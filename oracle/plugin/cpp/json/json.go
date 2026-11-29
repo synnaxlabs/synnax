@@ -388,10 +388,10 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		data.AddSystem("regex")
 		member := "result." + memberName(f)
 		patternVar := memberName(f) + "_pattern"
-		invalid := fmt.Sprintf("!std::regex_match(%s, %s)", member, patternVar)
+		invalid := fmt.Sprintf("!std::regex_search(%s, %s)", member, patternVar)
 		if f.Optional {
 			invalid = fmt.Sprintf(
-				"%s.has_value() && !std::regex_match(*%s, %s)",
+				"%s.has_value() && !std::regex_search(*%s, %s)",
 				member, member, patternVar,
 			)
 		}
