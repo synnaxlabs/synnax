@@ -71,13 +71,74 @@ TEST(Client, DispatchesTheBusOrder) {
     const std::vector order{x::uuid::create(), x::uuid::create()};
     ASSERT_NIL(client.ethercat.masters.dispatch(
         m.key,
-        {set(SetPayload{
-            .path = {"slaves"},
-            .value = x::json::json{order[0].to_string(), order[1].to_string()},
-        })}
+        {set(
+            SetPayload{
+                .path = {"slaves"},
+                .value = x::json::json{order[0].to_string(), order[1].to_string()},
+            }
+        )}
     ));
     const auto got = ASSERT_NIL_P(client.ethercat.masters.retrieve(m.key));
     ASSERT_EQ(got.slaves, order);
     ASSERT_EQ(got.name, "Bus");
+}
+
+/// @brief it should create a batch of masters and set the key of each.
+TEST(Client, CreatesABatch) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "ethercat_master_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    std::vector masters{
+        Master{.rack = r.key, .name = "A", .interface = unique_interface()},
+        Master{.rack = r.key, .name = "B", .interface = unique_interface()},
+    };
+    ASSERT_NIL(client.ethercat.masters.create(masters));
+    for (const auto &m: masters) {
+        const auto got = ASSERT_NIL_P(client.ethercat.masters.retrieve(m.key));
+        ASSERT_EQ(got.name, m.name);
+        ASSERT_EQ(got.interface, m.interface);
+    }
+}
+
+/// @brief it should retrieve the one master that a filter selects.
+TEST(Client, RetrievesOneByFilter) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "ethercat_master_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    auto m = Master{.rack = r.key, .name = "Bus", .interface = unique_interface()};
+    ASSERT_NIL(client.ethercat.masters.create(m));
+    const auto got = ASSERT_NIL_P(client.ethercat.masters.retrieve(
+        Where{.interface = m.interface},
+        x::filter::one
+    ));
+    ASSERT_EQ(got.key, m.key);
+}
+
+/// @brief it should return NOT_FOUND for a dispatch to a key that no master has.
+TEST(Client, DispatchToMissingKeyIsNotFound) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ethercat.masters.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "Bus"})}
+        ),
+        x::errors::NOT_FOUND
+    );
+}
+
+/// @brief it should return VALIDATION for an action that the master cannot hold.
+TEST(Client, DispatchOfInvalidActionIsValidation) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "ethercat_master_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    auto m = Master{.rack = r.key, .name = "Bus", .interface = unique_interface()};
+    ASSERT_NIL(client.ethercat.masters.create(m));
+    ASSERT_OCCURRED_AS(
+        client.ethercat.masters.dispatch(
+            m.key,
+            {set(SetPayload{.path = {"slaves"}, .value = "not a list"})}
+        ),
+        x::errors::VALIDATION
+    );
 }
 }

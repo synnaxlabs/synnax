@@ -332,6 +332,10 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     ni_chassis_update->use(mw);
     ni_chassis_dispatch->use(mw);
     ni_chassis_delete->use(mw);
+    ethercat_master_create->use(mw);
+    ethercat_master_retrieve->use(mw);
+    ethercat_master_dispatch->use(mw);
+    ethercat_master_delete->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);
