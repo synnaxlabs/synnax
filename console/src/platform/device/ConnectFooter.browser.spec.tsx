@@ -9,23 +9,30 @@
 
 import type { status } from "@synnaxlabs/client";
 import { Modal } from "@synnaxlabs/lyra/modal";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
-import { findButton, pressEscape, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  findButton,
+  pressEscape,
+  pressSaveTrigger,
+  renderModalOpener,
+} from "@/platform/modals/testutil";
 import type { Rack } from "@/platform/rack";
 
 interface FooterParams {
   variant: status.Variant;
   onBack: () => void;
+  onConnect?: () => void;
   reason?: Rack.BlockedReason;
 }
 
 const Footer: Modals.Content<FooterParams, void> = ({
   variant,
   onBack,
+  onConnect = () => {},
   reason,
   close,
 }) => (
@@ -33,7 +40,7 @@ const Footer: Modals.Content<FooterParams, void> = ({
     <Device.ConnectFooter
       reason={reason ?? null}
       variant={variant}
-      onConnect={() => {}}
+      onConnect={onConnect}
       onCancel={() => close()}
       onBack={onBack}
     />
@@ -61,6 +68,15 @@ describe("ConnectFooter", () => {
     await renderModalOpener(useOpen, [{ variant: "success", onBack: vi.fn(), reason }]);
     expect(await screen.findByText("Driver not running")).toBeTruthy();
     expect(screen.getByText("Start the Driver on Node 1.")).toBeTruthy();
+  });
+
+  it("should connect on the save shortcut", async () => {
+    const onConnect = vi.fn();
+    await renderModalOpener(useOpen, [
+      { variant: "success", onBack: vi.fn(), onConnect },
+    ]);
+    await act(async () => pressSaveTrigger());
+    expect(onConnect).toHaveBeenCalledOnce();
   });
 
   it("should close the dialog on Cancel", async () => {
