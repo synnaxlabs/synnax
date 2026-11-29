@@ -134,8 +134,10 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[task.Key, task.Action]
 
-// DispatchResponse carries the actions the Core added to a dispatch: a set of the new
-// config hash, after a set of the stored config when storing changed it.
+// DispatchResponse carries the actions the Core added to a dispatch: a set of the stored
+// config when storing changed it, then a set of the new config hash, then a set of the
+// rack when the edited config moves the task to the rack of its devices. Dispatch
+// returns a validation error when those devices are on more than one rack.
 type DispatchResponse = actions.DispatchResponse[task.Action]
 
 // Dispatch applies the action sequence to the target task in tx. Subscribers to the
