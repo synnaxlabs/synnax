@@ -57,6 +57,6 @@
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-ni-write-device",
+  "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
   "state_rate": 123.5
 }
