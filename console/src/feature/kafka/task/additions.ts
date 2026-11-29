@@ -104,6 +104,7 @@ export type MessagesOf = (icdKey: icd.Key) => icd.Message[];
 interface MessageRead {
   /** The position of the message in the reads of the record. */
   read: number;
+  message: icd.MessageKey;
   name: string;
   match?: icd.JSONMatch;
   /** The fields that the record reads in the message, by pointer. */
@@ -116,6 +117,8 @@ export interface Reads {
   messages: Map<string, MessageRead[]>;
   /** The keys with a record that reads no JSON message. */
   jsonless: Set<string>;
+  /** The ICD of the record of each key. */
+  icds: Map<string, icd.Key>;
 }
 
 /** @returns what a record reads in each of its JSON messages. */
@@ -130,6 +133,7 @@ const messageReads = (record: ReadRecord, held: icd.Message[]): MessageRead[] =>
     return [
       {
         read,
+        message,
         name,
         match: payload.match,
         fields: new Map(fields.map((f) => [f.pointer, f])),
@@ -150,11 +154,12 @@ const messagesOfKey = ({ messages }: Reads, key: string): MessageRead[] =>
  * records.
  */
 export const readsOf = (records: ReadRecord[], messagesOf: MessagesOf): Reads => {
-  const reads: Reads = { messages: new Map(), jsonless: new Set() };
+  const reads: Reads = { messages: new Map(), jsonless: new Set(), icds: new Map() };
   for (const record of records) {
     if (record.disabled) continue;
     const own = messageReads(record, messagesOf(record.icd));
     if (own.length === 0) reads.jsonless.add(record.recordKey);
+    reads.icds.set(record.recordKey, record.icd);
     map.getOrInsert(reads.messages, record.recordKey, () => []).push(...own);
   }
   return reads;
@@ -197,6 +202,26 @@ export const blockOf = (
 export const isExtendable = (shape: json.Shape, reads: Reads): boolean =>
   !shape.sources.some((key) => reads.jsonless.has(key)) &&
   blockOf(shape, reads) == null;
+
+/**
+ * @returns the messages that the records of the keys of shape read, by ICD, for each
+ * ICD whose records read no message that the Core gives the documents of shape. A pick
+ * of shape gives those records a message for its kind.
+ */
+export const kindsOf = (
+  shape: json.Shape,
+  { messages, icds }: Reads,
+): Map<icd.Key, Set<icd.MessageKey>> => {
+  const kinds = new Map<icd.Key, Set<icd.MessageKey>>();
+  for (const key of shape.sources) {
+    const own = messages.get(key);
+    const icdKey = icds.get(key);
+    if (own == null || icdKey == null || routeOf(shape, own).message != null) continue;
+    const read = map.getOrInsert(kinds, icdKey, () => new Set());
+    for (const { message } of own) read.add(message);
+  }
+  return kinds;
+};
 
 /**
  * @returns the pointers that every key of a shape reads in the message that the Core
@@ -295,6 +320,21 @@ export const isReusable = (shape: json.Shape, fields: icd.JSONField[]): boolean 
 };
 
 /**
+ * @returns the field of fields that holds the values of f, a field of a shape whose
+ * timestamp is stamp. Only a timestamp field at its pointer holds stamp.
+ */
+const holderOf = (
+  fields: icd.JSONField[],
+  f: json.InferredField,
+  stamp?: json.InferredField,
+): icd.JSONField | undefined =>
+  fields.find((h) =>
+    f === stamp
+      ? h.pointer === f.pointer && h.type === "timestamp"
+      : ICD.Reuse.covers(h, f.pointer),
+  );
+
+/**
  * @returns an addition whose records read the message of fit for the free keys of
  * shape. The records read the picked and carried fields, indexed by the timestamp of
  * the shape. The message gains each of those fields that it lacks.
@@ -313,16 +353,11 @@ const reuse = (
 ): Addition => {
   const gained = map.getOrInsert(appends, message.key, () => []);
   const stamp = shape.index == null ? undefined : shape.fields[shape.index];
-  const holderOf = (f: json.InferredField) =>
-    [...ICD.jsonFields(message), ...gained].find((h) =>
-      f === stamp
-        ? h.pointer === f.pointer && h.type === "timestamp"
-        : ICD.Reuse.covers(h, f.pointer),
-    );
+  const holds = () => [...ICD.jsonFields(message), ...gained];
   const read = shape.fields.filter(
     (f) => f === stamp || pointers.has(f.pointer) || carried.has(f.pointer),
   );
-  const lacking = read.filter((f) => holderOf(f) == null);
+  const lacking = read.filter((f) => holderOf(holds(), f, stamp) == null);
   const names = ICD.fieldNames(
     lacking.map(({ pointer }) => pointer),
     [...ICD.jsonFields(message), ...gained].map(({ name }) => name),
@@ -334,7 +369,8 @@ const reuse = (
     return f === stamp ? created : withInput(created, f, shape, defaults, inputs);
   });
   gained.push(...appended);
-  const index = stamp == null ? undefined : holderOf(stamp)?.key;
+  const fields = holds();
+  const index = stamp == null ? undefined : holderOf(fields, stamp, stamp)?.key;
   return {
     message,
     shape: json.shapeKey(shape),
@@ -342,7 +378,7 @@ const reuse = (
     appended,
     recordKeys,
     ...(index == null ? {} : { index }),
-    fields: unique.unique(read.flatMap((f) => holderOf(f)?.key ?? [])),
+    fields: unique.unique(read.flatMap((f) => holderOf(fields, f, stamp)?.key ?? [])),
   };
 };
 
@@ -355,7 +391,7 @@ export const uniqueName = (base: string, taken: icd.Message[]): string => {
   return `${base} ${n}`;
 };
 
-/** The ICD message that the new records of a free shape read. */
+/** The ICD message that the records of a shape read, new records or those of a kind. */
 export interface Target {
   icd: icd.Key;
   /** The message of icd that fits the shape. Absent, the shape gets a new message. */
@@ -496,7 +532,10 @@ export const createRecords = (additions: Addition[], home?: icd.Key): ReadRecord
   );
 };
 
-/** Picks that a message gains, because records of the task read the message already. */
+/**
+ * Picks that a held message gains, because records of the task read it already, or
+ * start to read it for a kind that they read no message of.
+ */
 export interface Extension {
   icd: icd.Key;
   message: icd.MessageKey;
@@ -504,6 +543,8 @@ export interface Extension {
   fields: icd.JSONField[];
   /** The field keys that each record starts to bind, by record and read index. */
   bindings: { record: string; read: number; fields: icd.FieldKey[] }[];
+  /** The read of the message that each record starts, by record. */
+  reads: { record: string; read: icd.ReadMessage }[];
 }
 
 /** An extension while it collects the picks of each shape. */
@@ -526,11 +567,67 @@ export interface KindMessage {
 }
 
 /**
+ * Starts a read on record of the held message of fit, for the picked fields of shape
+ * and its timestamp. The draft of the message gains each of those fields that it lacks.
+ * @returns false, changing nothing, when the message as its draft leaves it no longer
+ * fits shape.
+ * @throws if held has no message of fit.
+ */
+const readHeld = (
+  shape: json.Shape,
+  picked: json.InferredField[],
+  record: ReadRecord,
+  { message: { key } }: ICD.Reuse.Fit,
+  held: icd.Message[],
+  drafts: Map<icd.MessageKey, Draft>,
+): boolean => {
+  const message = held.find((m) => m.key === key);
+  if (message == null) throw new Error(`No held message has the key ${key}`);
+  const draft = drafts.get(key) ?? {
+    icd: record.icd,
+    message: key,
+    added: [],
+    bindings: [],
+    reads: [],
+  };
+  const holds = () => [
+    ...ICD.jsonFields(message),
+    ...draft.added.map(({ field }) => field),
+  ];
+  if (!isReusable(shape, holds())) return false;
+  drafts.set(key, draft);
+  const stamp = shape.index == null ? undefined : shape.fields[shape.index];
+  const read = shape.fields.filter((f) => f === stamp || picked.includes(f));
+  const lacking = read.filter((f) => holderOf(holds(), f, stamp) == null);
+  const names = ICD.fieldNames(
+    lacking.map(({ pointer }) => pointer),
+    holds().map(({ name }) => name),
+  );
+  draft.added.push(
+    ...lacking.map((f, i) => ({
+      field: ICD.createReadField(f, names[i]),
+      picks: [{ f, shape }],
+    })),
+  );
+  const fields = holds();
+  const index = stamp == null ? undefined : holderOf(fields, stamp, stamp)?.key;
+  const bound = read.flatMap((f) => holderOf(fields, f, stamp)?.key ?? []);
+  draft.reads.push({
+    record: record.key,
+    read: readOf(message, index, unique.unique(bound)),
+  });
+  return true;
+};
+
+/**
  * @returns the picks that the enabled records of the task gain, in the message that the
- * Core gives the documents of each picked shape. A message gains each picked field that
- * it does not hold, once for all of its records. A record starts to read each picked
- * field that it does not read in that message. When no message of a record takes a
- * shape, the records of its ICD start to read a new message for the kind.
+ * Core gives the documents of each picked shape, and the keys of the shapes whose
+ * records start to read a held message. A message gains each picked field that it does
+ * not hold, once for all of its records. A record starts to read each picked field that
+ * it does not read in that message. When no message of a record takes a shape, the
+ * records of its ICD start to read the message of its target in that ICD, else a new
+ * message for the kind.
+ * @param targets - The targets of the kind of each shape, by shape key.
  * @throws if a picked shape is not extendable.
  */
 export const createExtensions = (
@@ -541,11 +638,14 @@ export const createExtensions = (
   records: ReadRecord[],
   messagesOf: MessagesOf,
   nameOf: (recordKey: string) => string,
-): { extensions: Extension[]; kinds: KindMessage[] } => {
+  targets: Map<string, Target[]>,
+): { extensions: Extension[]; kinds: KindMessage[]; reused: Set<string> } => {
   const drafts = new Map<icd.MessageKey, Draft>();
   const kinds = new Map<string, KindMessage>();
+  const reused = new Set<string>();
   for (const shape of shapes) {
-    const pointers = picks.get(json.shapeKey(shape));
+    const shapeKey = json.shapeKey(shape);
+    const pointers = picks.get(shapeKey);
     if (pointers == null) continue;
     for (const record of records) {
       if (record.disabled || !shape.sources.includes(record.recordKey)) continue;
@@ -556,30 +656,31 @@ export const createExtensions = (
       const { message: routed, split, matches } = routeOf(shape, own);
       if (split != null || matches != null)
         throw new Error(
-          `Record ${record.key} has no one message for shape ${json.shapeKey(shape)}`,
+          `Record ${record.key} has no one message for shape ${shapeKey}`,
         );
       const picked = shape.fields.filter(
         (f) => pointers.has(f.pointer) && routed?.fields.has(f.pointer) !== true,
       );
       if (picked.length === 0) continue;
       if (routed == null) {
-        const kind = map.getOrInsert(
-          kinds,
-          `${record.icd}\n${json.shapeKey(shape)}`,
-          () => {
-            const made = [...kinds.values()].filter(({ icd }) => icd === record.icd);
-            const taken = [...held, ...made.map(({ message }) => message)];
-            return createKindMessage(
-              shape,
-              picked,
-              record,
-              taken,
-              nameOf,
-              defaults,
-              inputs,
-            );
-          },
-        );
+        const fit = targets.get(shapeKey)?.find(({ icd: k }) => k === record.icd)?.fit;
+        if (fit != null && readHeld(shape, picked, record, fit, held, drafts)) {
+          reused.add(shapeKey);
+          continue;
+        }
+        const kind = map.getOrInsert(kinds, `${record.icd}\n${shapeKey}`, () => {
+          const made = [...kinds.values()].filter(({ icd }) => icd === record.icd);
+          const taken = [...held, ...made.map(({ message }) => message)];
+          return createKindMessage(
+            shape,
+            picked,
+            record,
+            taken,
+            nameOf,
+            defaults,
+            inputs,
+          );
+        });
         kind.records.push(record.key);
         continue;
       }
@@ -590,6 +691,7 @@ export const createExtensions = (
         message,
         added: [],
         bindings: [],
+        reads: [],
       }));
       for (const a of draft.added)
         a.picks.push(
@@ -630,7 +732,7 @@ export const createExtensions = (
         : withInput(built, input.f, input.shape, defaults, inputs);
     }),
   }));
-  return { extensions, kinds: [...kinds.values()] };
+  return { extensions, kinds: [...kinds.values()], reused };
 };
 
 /** @returns a message of the picked fields of shape and its timestamp, unread. */

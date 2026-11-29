@@ -639,8 +639,8 @@ const Records: FC<RecordsProps> = ({
   };
 
   /**
-   * Puts new fields in messages that records read, and messages for new kinds in the
-   * ICDs of records. Then it reads them on those records.
+   * Puts new fields in held messages, and messages for new kinds in the ICDs of
+   * records. Then it reads them on those records.
    */
   const extend = (extensions: Extension[], kinds: KindMessage[]) =>
     ctx.batch(() => {
@@ -657,7 +657,7 @@ const Records: FC<RecordsProps> = ({
           ctx.set(path, [...ctx.get(path).value, read]);
         }
       }
-      for (const { icd: icdKey, message, fields, bindings } of extensions) {
+      for (const { icd: icdKey, message, fields, bindings, reads } of extensions) {
         const format = ICD.formatOf(formats, icdKey);
         let after = ICD.jsonFields(ICD.heldMessage(formats, icdKey, message)).at(
           -1,
@@ -674,6 +674,10 @@ const Records: FC<RecordsProps> = ({
             ...ctx.get(path).value,
             ...keys.map((field) => icd.readBindingZ.parse({ field })),
           ]);
+        }
+        for (const { record, read } of reads) {
+          const path = pathOf(record).messages;
+          ctx.set(path, [...ctx.get(path).value, read]);
         }
       }
     });
