@@ -4459,10 +4459,48 @@ var _ = Describe("Writer Behavior", func() {
 								ContainSubstring(fmt.Sprintf(
 									"channel <%d>: received no data for index "+
 										"channel, which must be provided when writing "+
-										"to its data channels: validation error",
+										"to its data channels: channel <%d>: "+
+										"validation error",
 									idx,
+									data,
 								)),
 							))
+						},
+					)
+
+					Specify(
+						"Frame With Data Channels but without Index",
+						func(ctx SpecContext) {
+							other := GenerateChannelKey()
+							Expect(db.CreateChannel(ctx, cesium.Channel{
+								Key:      other,
+								Name:     "Fuller",
+								DataType: telem.Float32T,
+								Index:    idx,
+							})).To(Succeed())
+							w := MustSucceed(db.OpenWriter(
+								ctx,
+								cesium.WriterConfig{
+									Channels: []cesium.ChannelKey{idx, data, other},
+									Start:    10 * telem.SecondTS,
+								},
+							))
+							Expect(w.Write(ctx, telem.MultiFrame(
+								[]cesium.ChannelKey{data, other},
+								[]telem.Series{
+									telem.NewSeriesV[float32](10, 11),
+									telem.NewSeriesV[float32](12, 13),
+								},
+							))).Error().To(MatchError(validate.ErrValidation))
+							Expect(w.Close()).To(MatchError(ContainSubstring(
+								"channel <%d>: received no data for index channel, "+
+									"which must be provided when writing to its "+
+									"data channels: channel <%d>: validation "+
+									"error\nchannel <%d>: validation error",
+								idx,
+								min(data, other),
+								max(data, other),
+							)))
 						},
 					)
 				})
