@@ -1,0 +1,58 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { ethercat } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { EtherCAT } from "@/feature/ethercat";
+import { createMaster } from "@/feature/ethercat/testutil";
+import { Tree } from "@/platform/tree";
+import {
+  createHostItems,
+  findTreeRow,
+  HOST_ID,
+  renderLiveTree,
+} from "@/platform/tree/testutil";
+
+const client = createTestClient();
+
+describe("EtherCAT master tree item", async () => {
+  const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
+  const renderMasterTree = async (master: ethercat.master.Master): Promise<void> => {
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.ethercat.masters,
+            { where: { key: { eq: master.key } } },
+            Tree.toResource("ethercat_master"),
+          ),
+        ]),
+        ...EtherCAT.Master.TREE_ITEMS,
+      },
+    });
+    await findTreeRow(master.name);
+  };
+
+  it("should list the master and show a rename from another client", async () => {
+    const master = await createMaster(client, rack.key);
+    await renderMasterTree(master);
+    const renamed = uniqueName("renamed");
+    await createTestClient().ethercat.masters.dispatch(
+      master.key,
+      ethercat.master.set({ path: ["name"], value: renamed }),
+    );
+    await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
+  });
+});

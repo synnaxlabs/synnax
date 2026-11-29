@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, type ethercat, type Synnax } from "@synnaxlabs/client";
+import { device, type ethercat, type rack, type Synnax } from "@synnaxlabs/client";
 import { id, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 
 import { Device } from "@/feature/ethercat/device";
 import { Task } from "@/feature/ethercat/task";
@@ -16,6 +17,32 @@ import { Task } from "@/feature/ethercat/task";
 /** Builds a Core-safe device identifier (2-12 chars, letter first). */
 export const createIdentifier = (): string =>
   `s${id.create().replace(/[^a-zA-Z0-9]/g, "")}`.slice(0, 12);
+
+/** Creates a typed master with a unique name and interface on the rack. */
+export const createMaster = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<ethercat.master.Master> =>
+  await client.ethercat.masters.create({
+    rack,
+    name: uniqueName("ethercat_master"),
+    interface: createIdentifier(),
+  });
+
+/** Creates a typed slave with a unique name and serial on the bus of the master. */
+export const createSlave = async (
+  client: Synnax,
+  master: ethercat.master.Master,
+): Promise<ethercat.slave.Slave> =>
+  await client.ethercat.slaves.create({
+    rack: master.rack,
+    master: master.key,
+    name: uniqueName("ethercat_slave"),
+    serial: Math.floor(Math.random() * 2 ** 31),
+    vendorId: 2,
+    productCode: 203304018,
+    revision: 1,
+  });
 
 export const STATUS_ENTRY: ethercat.PDOEntry = {
   name: "Status",
