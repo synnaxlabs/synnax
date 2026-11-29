@@ -94,6 +94,7 @@ class Client:
         :param key: The key of the device.
         :param name: The new name of the device.
         :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If the name is empty.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         self.dispatch(key, action)

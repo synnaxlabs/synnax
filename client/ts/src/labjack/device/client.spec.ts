@@ -291,6 +291,16 @@ describe("LabJack device", async () => {
       expect(retrieved.serial).toBe(d.serial);
     });
 
+    it("should refuse an empty name and restore the cached name", async () => {
+      const d = await create();
+      await expect(client.labjack.devices.rename(d.key, "")).rejects.toThrow(
+        ValidationError,
+      );
+      expect(expectLive(client.labjack.devices.watch(d.key).getCached()).name).toBe(
+        d.name,
+      );
+    });
+
     it("should set a channel map of the ports", async () => {
       const d = await create();
       const ch = await client.channels.create({
