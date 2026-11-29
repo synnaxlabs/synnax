@@ -821,13 +821,13 @@ describe("Schematic toolbar Properties", () => {
         createConfig: (key) =>
           key === "n1" ? createLineNodeConfig() : createValveConfig(),
       });
-      await screen.findByText("Line labels");
+      await screen.findByText("Line label");
       expect(screen.queryByText("Arrange")).toBeNull();
     });
 
     it("shows the line sections and no arrange controls for lines alone", async () => {
       await renderLines({ selected: ["e1", "e2"] });
-      await screen.findByText("Line labels");
+      await screen.findByText("Line label");
       expect(screen.getByText("Line style")).toBeTruthy();
       expect(screen.getByText("Route")).toBeTruthy();
       expect(screen.queryByText("Arrange")).toBeNull();
@@ -840,7 +840,7 @@ describe("Schematic toolbar Properties", () => {
         selected: ["e1", "e2"],
         e1: { label, segments },
       });
-      await screen.findByText("Line labels");
+      await screen.findByText("Line label");
       fireEvent.click(screen.getByText("Pipe"));
       fireEvent.click(await screen.findByText("Hose"));
       await expect
@@ -851,7 +851,7 @@ describe("Schematic toolbar Properties", () => {
 
     it("sets the width of every selected line", async () => {
       const { key, result } = await renderLines({ selected: ["e1", "e2"] });
-      await screen.findByText("Line labels");
+      await screen.findByText("Line label");
       const width = getInputByItemLabel(result.container, "Width");
       fireEvent.change(width, { target: { value: "4" } });
       fireEvent.blur(width);
@@ -860,7 +860,7 @@ describe("Schematic toolbar Properties", () => {
 
     it("writes the label text to every selected line", async () => {
       const { key, result } = await renderLines({ selected: ["e1", "e2"] });
-      await screen.findByText("Line labels");
+      await screen.findByText("Line label");
       fireEvent.change(getInputByItemLabel(result.container, "Text"), {
         target: { value: "N2" },
       });
@@ -872,9 +872,27 @@ describe("Schematic toolbar Properties", () => {
         ]);
     });
 
+    it("shows Mixed for different label texts and writes a new one to all", async () => {
+      const { key, result } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { label: { text: "O2", level: "small", positions: [] } },
+      });
+      await screen.findByText("Line label");
+      const input = getInputByItemLabel(result.container, "Text");
+      expect(input.value).toBe("");
+      expect(input.placeholder).toBe("Mixed");
+      fireEvent.change(input, { target: { value: "N2" } });
+      await expect
+        .poll(async () => await linesOf(key, "label"))
+        .toEqual([
+          { text: "N2", level: "small", positions: [] },
+          { text: "N2", level: "small", positions: [] },
+        ]);
+    });
+
     it("sets the label size of every selected line", async () => {
       const { key } = await renderLines({ selected: ["e1", "e2"] });
-      await screen.findByText("Line labels");
+      await screen.findByText("Line label");
       fireEvent.click(screen.getByText("XL"));
       await expect
         .poll(async () => await linesOf(key, "label"))
@@ -900,7 +918,7 @@ describe("Schematic toolbar Properties", () => {
 
     it("keeps line labels out of the symbol label section", async () => {
       const { key, result } = await renderLines({ selected: ["e1", "n1", "n2"] });
-      await screen.findByText("Line labels");
+      await screen.findByText("Line label");
       const input = getInputByItemLabel(result.container, "Wrap width");
       fireEvent.change(input, { target: { value: "200" } });
       fireEvent.blur(input);

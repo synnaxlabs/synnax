@@ -43,6 +43,7 @@ export const LineSections = ({
     onChange(Array.from(configs, ([key, base]) => ({ key, base, next: fn(base) })));
   const editLabel = (label: Partial<schematic.EdgeLabel>): void =>
     edit((c) => ({ ...c, label: { ...c.label, ...label } }));
+  const mixedText = all.some((c) => c.label.text !== first.label.text);
   const manualCount = all.filter(manualOf).length;
   const handleReset = () => edit((c) => ({ ...c, bends: [], segments: [] }));
   return (
@@ -64,10 +65,11 @@ export const LineSections = ({
           />
         </Input.Item>
       </Form.Section>
-      <Form.Section title="Line labels">
+      <Form.Section title="Line label">
         <Input.Item label="Text" padHelpText={false}>
           <Input.Text
-            value={first.label.text}
+            value={mixedText ? "" : first.label.text}
+            placeholder={mixedText ? "Mixed" : undefined}
             onChange={(text) => editLabel({ text })}
             selectOnFocus
           />
@@ -79,20 +81,12 @@ export const LineSections = ({
           />
         </Input.Item>
       </Form.Section>
-      <Form.Section
-        title="Route"
-        actions={
-          manualCount > 0 && (
-            <Schematic.Edge.Segmented.ResetRoute onClick={handleReset} />
-          )
+      <Schematic.Edge.Segmented.RouteSection
+        manual={
+          manualCount === 0 ? false : manualCount === all.length ? true : undefined
         }
-      >
-        <Schematic.Edge.Segmented.RouteField
-          manual={
-            manualCount === 0 ? false : manualCount === all.length ? true : undefined
-          }
-        />
-      </Form.Section>
+        onReset={handleReset}
+      />
     </>
   );
 };

@@ -66,54 +66,48 @@ export const SelectVariant = (props: SelectVariantProps): ReactElement => (
   </Select.Simple>
 );
 
-export interface RouteFieldProps {
+export interface RouteSectionProps {
   /** Whether a person drew or dragged any part of the path. Absent when mixed. */
   manual?: boolean;
+  /** Called when the person resets the path so that the router draws it. */
+  onReset: () => void;
 }
 
-/** Tells whether the router draws a line's path. */
-export const RouteField = ({ manual }: RouteFieldProps): ReactElement => (
-  <Input.Item label="Path" padHelpText={false}>
-    <Text.Text level="p" className={CSS.BE("schematic-edge-form", "route")}>
-      {manual == null ? "Mixed" : manual ? "Manual" : "Automatic"}
-    </Text.Text>
-  </Input.Item>
-);
-
-export interface ResetRouteProps {
-  onClick: () => void;
-}
-
-/** Drops the drawn path of a line, so that the router draws it. */
-export const ResetRoute = ({ onClick }: ResetRouteProps): ReactElement => (
-  <Button.Button
-    variant="text"
-    size="small"
-    onClick={onClick}
-    tooltip="Let the router draw the path"
+/** Tells whether the router draws the path of one or more lines, and resets it. */
+export const RouteSection = ({ manual, onReset }: RouteSectionProps): ReactElement => (
+  <Base.Section
+    title="Route"
+    actions={
+      manual !== false && (
+        <Button.Button
+          variant="text"
+          size="small"
+          onClick={onReset}
+          tooltip="Let the router draw the path"
+        >
+          <Icon.Reset />
+          Reset
+        </Button.Button>
+      )
+    }
   >
-    <Icon.Reset />
-    Reset
-  </Button.Button>
+    <Input.Item label="Path" padHelpText={false}>
+      <Text.Text level="p" className={CSS.BE("schematic-edge-form", "route")}>
+        {manual == null ? "Mixed" : manual ? "Manual" : "Automatic"}
+      </Text.Text>
+    </Input.Item>
+  </Base.Section>
 );
 
-const RouteSection = (): ReactElement => {
+const Route = (): ReactElement => {
   const { set } = Base.useContext();
   const drawn = Base.useFieldValue(path.bends).length > 0;
   const dragged = Base.useFieldValue(path.segments).length > 0;
-  const manual = drawn || dragged;
   const handleReset = () => {
     set(path.bends, []);
     set(path.segments, []);
   };
-  return (
-    <Base.Section
-      title="Route"
-      actions={manual && <ResetRoute onClick={handleReset} />}
-    >
-      <RouteField manual={manual} />
-    </Base.Section>
-  );
+  return <RouteSection manual={drawn || dragged} onReset={handleReset} />;
 };
 
 /** Edits a line: its type, color, and width, its label, and its path. */
@@ -144,6 +138,6 @@ export const Form = (): ReactElement => (
         )}
       </Base.Field>
     </Base.Section>
-    <RouteSection />
+    <Route />
   </Base.Sections>
 );
