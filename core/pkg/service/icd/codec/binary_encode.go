@@ -95,7 +95,7 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 		}
 	}
 	if id != nil {
-		if _, err = identifierBits(*id, m.Payload); err != nil {
+		if _, _, err = identifierBits(*id, m.Payload); err != nil {
 			return nil, errors.Wrap(err, "identifier")
 		}
 		if _, ok := bound[id.Field]; ok {
@@ -155,7 +155,7 @@ func (e *BinaryEncoder) addField(
 		return err
 	}
 	if id != nil && id.Field == binaryKey(f) {
-		field.fallback, field.defaulted = uint64(int64(id.Value)), true
+		field.fallback, field.defaulted = icd.RawBits(f, id.Value)
 	} else if field.condition, err = e.muxes.resolve(f.Base(), byKey); err != nil {
 		return err
 	}

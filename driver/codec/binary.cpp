@@ -129,18 +129,12 @@ std::pair<BitRange, x::errors::Error> identifier_bits(
                     std::to_string(*p.length) + "-byte payload"
             ),
         };
-    const bool is_signed = std::holds_alternative<icd::IntegerBinaryField>(f);
-    const std::int64_t v = id.value;
-    const auto n = b.bit_length;
-    const bool fits = is_signed ? n >= 64 || (v >= -(std::int64_t{1} << (n - 1)) &&
-                                              v < (std::int64_t{1} << (n - 1)))
-                                : v >= 0 && (n >= 63 || v < (std::int64_t{1} << n));
-    if (!fits)
+    if (!raw_bits(f, id.value).has_value())
         return {
             BitRange{},
             x::errors::Error(
                 CONFIG_ERROR,
-                context + ": " + std::to_string(v) + " is out of range for field " +
+                context + ": " + to_string(id.value) + " is out of range for field " +
                     b.name
             ),
         };
@@ -418,22 +412,18 @@ x::errors::Error Binary::route(
         "message " + m.name + ": identifier"
     );
     if (err) return err;
-    const std::int64_t v = id.value;
-    const auto n = bits.width();
     auto h = std::ranges::find(this->headers, bits, &Header::bits);
     if (h == this->headers.end()) {
         this->headers.push_back({.bits = bits});
         h = std::prev(this->headers.end());
     }
-    const auto raw = n >= 64
-                       ? static_cast<std::uint64_t>(v)
-                       : static_cast<std::uint64_t>(v) & ((std::uint64_t{1} << n) - 1);
+    const auto raw = *raw_bits(*fields.at(id.field), id.value);
     const auto [it, inserted] = h->messages.try_emplace(raw, i);
     if (!inserted)
         return x::errors::Error(
             CONFIG_ERROR,
             "messages " + this->messages[it->second].name + " and " + m.name +
-                " match the same identifier value " + std::to_string(v)
+                " match the same identifier value " + to_string(id.value)
         );
     return x::errors::NIL;
 }
@@ -700,9 +690,7 @@ BinaryEncoder::create(const BinaryMessage &m) {
             enc.bound[found->second] = enc.fields.size();
         }
         if (id != nullptr && id->field == b.key)
-            field.fallback = static_cast<std::uint64_t>(
-                static_cast<std::int64_t>(id->value)
-            );
+            field.fallback = raw_bits(f, id->value);
         else {
             auto [condition, mux_err] = enc.muxes.resolve(b, by_key);
             if (mux_err) return {BinaryEncoder{}, as_config(mux_err, context)};

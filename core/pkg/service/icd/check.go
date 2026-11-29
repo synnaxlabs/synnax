@@ -601,13 +601,15 @@ func (c *checker) checkIdentifier(
 			)
 		case !integral(f):
 			c.addf(pathOf(idPath, "field"), "the identifier must be an integer field")
-		case validBitLength(f.Base().BitLength) && !fits(int64(id.Value), f):
-			c.addf(
-				pathOf(idPath, "value"),
-				"value %d does not fit the field %q",
-				id.Value,
-				f.Base().Name,
-			)
+		case validBitLength(f.Base().BitLength) && id.Value.Variant != nil:
+			if _, fit := RawBits(f, id.Value); !fit {
+				c.addf(
+					pathOf(idPath, "value"),
+					"value %s does not fit the field %q",
+					id.Value,
+					f.Base().Name,
+				)
+			}
 		}
 	}
 }
@@ -801,9 +803,38 @@ func integral(f BinaryField) bool {
 func fits(v int64, f BinaryField) bool {
 	n := f.Base().BitLength
 	if _, ok := f.Variant.(UnsignedBinaryField); ok {
-		return v >= 0 && (n == 64 || v < int64(1)<<n)
+		return v >= 0 && (n >= 63 || v < int64(1)<<n)
 	}
 	return n == 64 || (v >= -(int64(1)<<(n-1)) && v < int64(1)<<(n-1))
+}
+
+// RawBits returns the bits that f, an integer field of a valid bit length, holds for v,
+// and false when f cannot hold v.
+func RawBits(f BinaryField, v RawValue) (uint64, bool) {
+	n := f.Base().BitLength
+	var raw uint64
+	switch x := v.Variant.(type) {
+	case IntegerRawValue:
+		if !fits(int64(x.Value), f) {
+			return 0, false
+		}
+		raw = uint64(x.Value)
+	case UnsignedRawValue:
+		raw = uint64(x.Value)
+		width := n
+		if _, signed := f.Variant.(IntegerBinaryField); signed {
+			width--
+		}
+		if width < 64 && raw >= 1<<width {
+			return 0, false
+		}
+	default:
+		panic(errors.Newf("icd: unknown raw value %T", x))
+	}
+	if n < 64 {
+		raw &= 1<<n - 1
+	}
+	return raw, true
 }
 
 // lastByte returns the index of the last payload byte that f, of a valid bit length,

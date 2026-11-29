@@ -91,7 +91,7 @@ Identifier union on type {
         field FieldKey {
             @doc value "is the key of the message field that holds the identifier."
         }
-        value int32 = 0 {
+        value RawValue {
             @doc value "is the raw value the field must hold."
         }
 
@@ -942,5 +942,28 @@ BinaryBaseField struct extends BaseField {
     }
 
     @doc value  "carries the parts every binary field shares."
+    @go marshal
+}
+
+RawValue union on type {
+    integer {
+        value payload.Integer {
+            @doc value "is the signed value."
+        }
+
+        @doc value "is a signed integer."
+    }
+    unsigned {
+        value payload.Unsigned {
+            @doc value "is the unsigned value."
+        }
+
+        @doc value "is an unsigned integer."
+    }
+
+    @doc value  """
+        is a raw value of an integer binary field. It matches a decoded value that is
+        the same number, whatever its variant.
+    """
     @go marshal
 }

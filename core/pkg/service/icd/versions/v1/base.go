@@ -9,7 +9,24 @@
 
 package v1
 
-import "slices"
+import (
+	"slices"
+	"strconv"
+
+	"github.com/synnaxlabs/x/errors"
+)
+
+// String returns v in decimal.
+func (v RawValue) String() string {
+	switch x := v.Variant.(type) {
+	case IntegerRawValue:
+		return strconv.FormatInt(int64(x.Value), 10)
+	case UnsignedRawValue:
+		return strconv.FormatUint(uint64(x.Value), 10)
+	default:
+		panic(errors.Newf("icd: unknown raw value %T", x))
+	}
+}
 
 // FieldBases returns the parts every field of p shares, in field order, with a zero
 // BaseField for a field with no variant. It returns nil when p has no format.

@@ -417,7 +417,16 @@ func fieldsOf(p icd.Payload) []field {
 				}
 			}
 			if id != nil && id.Field == b.Key {
-				out.identifier, out.fixed = true, new(int64(id.Value))
+				var fixed int64
+				switch v := id.Value.Variant.(type) {
+				case icd.IntegerRawValue:
+					fixed = int64(v.Value)
+				case icd.UnsignedRawValue:
+					fixed = int64(v.Value)
+				default:
+					panic(errors.Newf("write: unknown raw value %T", v))
+				}
+				out.identifier, out.fixed = true, &fixed
 			}
 			out.defaulted = out.defaulted || out.fixed != nil
 			return out

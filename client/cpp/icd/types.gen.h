@@ -293,6 +293,51 @@ using WriteValue = std::variant<
 WriteValue parse_write_value(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const WriteValue &value);
 
+/// @brief IntegerRawValue is a signed integer.
+struct IntegerRawValue {
+    std::string type = "integer";
+    /// @brief value is the signed value.
+    ::x::payload::Integer value = 0;
+
+    static IntegerRawValue parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::RawValueIntegerPayload;
+    [[nodiscard]] std::
+        pair<::service::icd::pb::RawValueIntegerPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<IntegerRawValue, x::errors::Error>
+    from_proto(const ::service::icd::pb::RawValueIntegerPayload &pb);
+};
+
+/// @brief UnsignedRawValue is an unsigned integer.
+struct UnsignedRawValue {
+    std::string type = "unsigned";
+    /// @brief value is the unsigned value.
+    ::x::payload::Unsigned value = 0;
+
+    static UnsignedRawValue parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::RawValueUnsignedPayload;
+    [[nodiscard]] std::
+        pair<::service::icd::pb::RawValueUnsignedPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<UnsignedRawValue, x::errors::Error>
+    from_proto(const ::service::icd::pb::RawValueUnsignedPayload &pb);
+};
+
+/// @brief RawValue is a raw value of an integer binary field. It matches a decoded
+/// value that is the same number, whatever its variant.
+using RawValue = std::variant<IntegerRawValue, UnsignedRawValue>;
+
+RawValue parse_raw_value(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const RawValue &value);
+[[nodiscard]] std::pair<::service::icd::pb::RawValue, x::errors::Error>
+to_proto(const RawValue &value);
+std::pair<RawValue, x::errors::Error>
+raw_value_from_proto(const ::service::icd::pb::RawValue &pb);
+
 /// @brief Where is a filter that selects ICDs.
 struct Where {
     /// @brief and_ matches when every child matches.
@@ -406,61 +451,6 @@ struct WriteBaseBinding {
     static WriteBaseBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief CANIdentifier matches a CAN frame by arbitration identifier.
-struct CANIdentifier {
-    std::string type = "can";
-    /// @brief id is the CAN arbitration identifier.
-    std::uint32_t id = 0;
-    /// @brief extended is true when the identifier is a 29-bit extended identifier.
-    bool extended = false;
-    /// @brief fd is true when the message is sent as a CAN FD frame.
-    bool fd = false;
-    /// @brief bitrate_switched is true when a CAN FD frame switches to the data
-    /// bitrate.
-    bool bitrate_switched = false;
-    /// @brief mask is the bit mask applied to both identifiers before matching. When
-    /// absent the identifiers must match exactly.
-    std::optional<std::uint32_t> mask;
-
-    static CANIdentifier parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::icd::pb::IdentifierCanPayload;
-    [[nodiscard]] std::pair<::service::icd::pb::IdentifierCanPayload, x::errors::Error>
-    to_proto() const;
-    static std::pair<CANIdentifier, x::errors::Error>
-    from_proto(const ::service::icd::pb::IdentifierCanPayload &pb);
-};
-
-/// @brief FieldIdentifier matches a binary frame by the raw value of one of its fields.
-struct FieldIdentifier {
-    std::string type = "field";
-    /// @brief field is the key of the message field that holds the identifier.
-    FieldKey field;
-    /// @brief value is the raw value the field must hold.
-    std::int32_t value = 0;
-
-    static FieldIdentifier parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::icd::pb::IdentifierFieldPayload;
-    [[nodiscard]] std::
-        pair<::service::icd::pb::IdentifierFieldPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<FieldIdentifier, x::errors::Error>
-    from_proto(const ::service::icd::pb::IdentifierFieldPayload &pb);
-};
-
-/// @brief Identifier selects which frames on a bus belong to a binary message.
-using Identifier = std::variant<CANIdentifier, FieldIdentifier>;
-
-Identifier parse_identifier(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Identifier &value);
-[[nodiscard]] std::pair<::service::icd::pb::Identifier, x::errors::Error>
-to_proto(const Identifier &value);
-std::pair<Identifier, x::errors::Error>
-identifier_from_proto(const ::service::icd::pb::Identifier &pb);
 
 /// @brief FloatJSONMatch matches a JSON number equal to a float.
 struct FloatJSONMatch : public JSONBaseMatch {
@@ -599,6 +589,61 @@ struct Checksum {
     static std::pair<Checksum, x::errors::Error>
     from_proto(const ::service::icd::pb::Checksum &pb);
 };
+
+/// @brief CANIdentifier matches a CAN frame by arbitration identifier.
+struct CANIdentifier {
+    std::string type = "can";
+    /// @brief id is the CAN arbitration identifier.
+    std::uint32_t id = 0;
+    /// @brief extended is true when the identifier is a 29-bit extended identifier.
+    bool extended = false;
+    /// @brief fd is true when the message is sent as a CAN FD frame.
+    bool fd = false;
+    /// @brief bitrate_switched is true when a CAN FD frame switches to the data
+    /// bitrate.
+    bool bitrate_switched = false;
+    /// @brief mask is the bit mask applied to both identifiers before matching. When
+    /// absent the identifiers must match exactly.
+    std::optional<std::uint32_t> mask;
+
+    static CANIdentifier parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::IdentifierCanPayload;
+    [[nodiscard]] std::pair<::service::icd::pb::IdentifierCanPayload, x::errors::Error>
+    to_proto() const;
+    static std::pair<CANIdentifier, x::errors::Error>
+    from_proto(const ::service::icd::pb::IdentifierCanPayload &pb);
+};
+
+/// @brief FieldIdentifier matches a binary frame by the raw value of one of its fields.
+struct FieldIdentifier {
+    std::string type = "field";
+    /// @brief field is the key of the message field that holds the identifier.
+    FieldKey field;
+    /// @brief value is the raw value the field must hold.
+    RawValue value;
+
+    static FieldIdentifier parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::IdentifierFieldPayload;
+    [[nodiscard]] std::
+        pair<::service::icd::pb::IdentifierFieldPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<FieldIdentifier, x::errors::Error>
+    from_proto(const ::service::icd::pb::IdentifierFieldPayload &pb);
+};
+
+/// @brief Identifier selects which frames on a bus belong to a binary message.
+using Identifier = std::variant<CANIdentifier, FieldIdentifier>;
+
+Identifier parse_identifier(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Identifier &value);
+[[nodiscard]] std::pair<::service::icd::pb::Identifier, x::errors::Error>
+to_proto(const Identifier &value);
+std::pair<Identifier, x::errors::Error>
+identifier_from_proto(const ::service::icd::pb::Identifier &pb);
 
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
 struct RetrieveOptions {

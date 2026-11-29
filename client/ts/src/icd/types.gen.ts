@@ -250,6 +250,43 @@ export const WRITE_VALUE_SCHEMAS: {
   bytes: bytesWriteValueZ,
 };
 
+/** IntegerRawValue is a signed integer. */
+export const integerRawValueZ = z.object({
+  type: z.literal("integer"),
+  /** value is the signed value. */
+  value: payload.integerZ,
+});
+export interface IntegerRawValue extends z.infer<typeof integerRawValueZ> {}
+
+/** UnsignedRawValue is an unsigned integer. */
+export const unsignedRawValueZ = z.object({
+  type: z.literal("unsigned"),
+  /** value is the unsigned value. */
+  value: payload.unsignedZ,
+});
+export interface UnsignedRawValue extends z.infer<typeof unsignedRawValueZ> {}
+
+export const RAW_VALUE_TYPES = ["integer", "unsigned"] as const;
+export const rawValueTypeZ = z.enum(RAW_VALUE_TYPES);
+export type RawValueType = z.infer<typeof rawValueTypeZ>;
+
+/**
+ * RawValue is a raw value of an integer binary field. It matches a decoded value that
+ * is the same number, whatever its variant.
+ */
+export const rawValueZ = z.discriminatedUnion("type", [
+  integerRawValueZ,
+  unsignedRawValueZ,
+]);
+export type RawValue = IntegerRawValue | UnsignedRawValue;
+
+export const RAW_VALUE_SCHEMAS: {
+  [K in RawValueType]: z.ZodType<Extract<RawValue, { type: K }>>;
+} = {
+  integer: integerRawValueZ,
+  unsigned: unsignedRawValueZ,
+};
+
 /** FloatJSONMatch matches a JSON number equal to a float. */
 export const floatJSONMatchZ = jsonBaseMatchZ.extend({
   type: z.literal("float"),
@@ -530,7 +567,7 @@ export const fieldIdentifierZ = z.object({
   /** field is the key of the message field that holds the identifier. */
   field: fieldKeyZ,
   /** value is the raw value the field must hold. */
-  value: z.int32().default(0),
+  value: rawValueZ,
 });
 export interface FieldIdentifier extends z.infer<typeof fieldIdentifierZ> {}
 
