@@ -850,9 +850,9 @@ func addMembers(ref resolution.TypeRef, ns string, found set.Set[string]) {
 	}
 }
 
-// aliasedGoRules names the type-level @go expressions that generate Go methods,
-// fields, or the checks of the fields that the type types.
-var aliasedGoRules = set.New("to_any", "fields", "imports", "validate")
+// aliasedGoRules names the type-level @go expressions that generate Go methods or
+// fields.
+var aliasedGoRules = set.New("to_any", "fields", "imports")
 
 // checkAliasedRules fails when the current version aliases a type from a frozen definer
 // and the live type's @validate, @default, or @go method rules differ from the
@@ -1036,6 +1036,9 @@ func ruleDrift(live, frozen resolution.Type, goRules bool) []string {
 	if goRules && goRulesKey(live) != goRulesKey(frozen) {
 		drift = append(drift, "@go method rules on "+live.Name)
 	}
+	if goValidateKey(live.Domains) != goValidateKey(frozen.Domains) {
+		drift = append(drift, "@go validate on "+live.Name)
+	}
 	for _, d := range []string{"validate", "default"} {
 		if exprsKey(live.Domains[d].Expressions) !=
 			exprsKey(frozen.Domains[d].Expressions) {
@@ -1068,17 +1071,17 @@ func ruleDrift(live, frozen resolution.Type, goRules bool) []string {
 				drift = append(drift, "@"+d+" on "+live.Name+"."+f.Name)
 			}
 		}
-		if goValidateKey(f) != goValidateKey(fr) {
+		if goValidateKey(f.Domains) != goValidateKey(fr.Domains) {
 			drift = append(drift, "@go validate on "+live.Name+"."+f.Name)
 		}
 	}
 	return drift
 }
 
-// goValidateKey returns a comparable key of f's `@go validate` rules.
-func goValidateKey(f resolution.Field) string {
+// goValidateKey returns a comparable key of the `@go validate` rules in domains.
+func goValidateKey(domains map[string]resolution.Domain) string {
 	return exprsKey(lo.Filter(
-		f.Domains["go"].Expressions,
+		domains["go"].Expressions,
 		func(e resolution.Expression, _ int) bool { return e.Name == "validate" },
 	))
 }
