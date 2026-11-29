@@ -34,14 +34,9 @@ type Header struct {
 	DB uint64
 	// Generation is the generation of the head.
 	Generation uint64
-	// Sequence is the sequence of the last log entry that the head covers.
-	Sequence uint64
-	// Limits are the limits of the state that the head holds.
-	Limits state.Limits
-	// Length is the length of the file.
-	Length uint64
-	table  uint64
-	chunks uint64
+	length     uint64
+	table      uint64
+	chunks     uint64
 }
 
 func corrupt(format string, args ...any) error {
@@ -59,15 +54,9 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 	h := Header{
 		DB:         binary.LittleEndian.Uint64(s[16:]),
 		Generation: binary.LittleEndian.Uint64(s[24:]),
-		Sequence:   binary.LittleEndian.Uint64(s[32:]),
-		Limits: state.Limits{
-			Segments:   binary.LittleEndian.Uint64(s[40:]),
-			Alignments: binary.LittleEndian.Uint64(s[48:]),
-			Parts:      binary.LittleEndian.Uint64(s[56:]),
-		},
-		Length: binary.LittleEndian.Uint64(s[64:]),
-		table:  binary.LittleEndian.Uint64(s[72:]),
-		chunks: binary.LittleEndian.Uint64(s[88:]),
+		length:     binary.LittleEndian.Uint64(s[64:]),
+		table:      binary.LittleEndian.Uint64(s[72:]),
+		chunks:     binary.LittleEndian.Uint64(s[88:]),
 	}
 	version := binary.LittleEndian.Uint16(s[8:])
 	want := place.Head(h.DB, generation, 0, version).Sum(s[:sectorCRC])
@@ -77,18 +66,18 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 	if version != formatVersion {
 		return Header{}, errors.Wrapf(errUnknown, "head format version %d", version)
 	}
-	if h.Length != uint64(len(b)) {
+	if h.length != uint64(len(b)) {
 		return Header{}, corrupt("file is %d bytes, but its header says %d", len(b),
-			h.Length)
+			h.length)
 	}
-	if h.table < bodyStart || h.table > h.Length || h.chunks > h.Length ||
+	if h.table < bodyStart || h.table > h.length || h.chunks > h.length ||
 		h.chunks != h.table+sectionCount*tableEntry ||
-		h.Length-h.chunks != 4*chunkCount(h) {
+		h.length-h.chunks != 4*chunkCount(h) {
 		return Header{}, corrupt(
 			"section table at %d and chunk table at %d do not fit a file of %d bytes",
 			h.table,
 			h.chunks,
-			h.Length,
+			h.length,
 		)
 	}
 	return h, nil
@@ -103,7 +92,7 @@ func chunkCount(h Header) uint64 {
 func checkChunkTable(b []byte, h Header) error {
 	want := binary.LittleEndian.Uint32(b[96:])
 	table := place.Head(h.DB, h.Generation, h.chunks, formatVersion)
-	if table.Sum(b[h.chunks:h.Length]) != want {
+	if table.Sum(b[h.chunks:h.length]) != want {
 		return corrupt("chunk table fails its check")
 	}
 	return nil
@@ -181,7 +170,14 @@ func parse(b []byte, h Header) (*state.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &state.Snapshot{Sequence: h.Sequence, Limits: h.Limits}
+	s := &state.Snapshot{
+		Sequence: binary.LittleEndian.Uint64(b[32:]),
+		Limits: state.Limits{
+			Segments:   binary.LittleEndian.Uint64(b[40:]),
+			Alignments: binary.LittleEndian.Uint64(b[48:]),
+			Parts:      binary.LittleEndian.Uint64(b[56:]),
+		},
+	}
 	if s.Channels, err = parseChannels(b, secs); err != nil {
 		return nil, err
 	}

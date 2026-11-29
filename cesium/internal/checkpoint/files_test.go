@@ -57,8 +57,8 @@ var _ = Describe("Files", func() {
 							"write " + name + " 0 512",
 							"sync " + name,
 						}))
-						h, s := MustSucceed2(checkpoint.Read(fs, generation))
-						Expect(h.Sequence).To(Equal(uint64(77)))
+						_, s := MustSucceed2(checkpoint.Read(fs, generation))
+						Expect(s.Sequence).To(Equal(uint64(77)))
 						Expect(s.Channels).To(HaveLen(3))
 					},
 				)

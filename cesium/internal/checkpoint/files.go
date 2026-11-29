@@ -127,7 +127,7 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 		return h, nil, err
 	}
 	err = again(checkChunkTable(b, h), func() error {
-		if err := readRange(h.chunks, h.Length); err != nil {
+		if err := readRange(h.chunks, h.length); err != nil {
 			return err
 		}
 		return checkChunkTable(b, h)
