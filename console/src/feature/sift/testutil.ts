@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, rack, secret, Synnax } from "@synnaxlabs/client";
+import type { device, rack, secret, sift, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 import { Device } from "@/feature/sift/device";
@@ -46,3 +46,15 @@ export const createSiftDevice = async (
     },
     Device.SCHEMAS,
   );
+
+/** Creates a Sift environment on the live Core, with a new API key. */
+export const createEnvironment = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<sift.environment.Environment> =>
+  await client.sift.environments.create({
+    rack,
+    name: uniqueName("sift_env"),
+    address: { host: "api.siftstack.com" },
+    apiKey: (await createAPIKey(client)).key,
+  });
