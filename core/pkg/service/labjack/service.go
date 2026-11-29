@@ -46,6 +46,8 @@ type ServiceConfig struct {
 	Signals *signals.Provider
 	// Device reads the device of a read task, whose model sets the ranges its analog
 	// channels can take.
+	//
+	// [REQUIRED]
 	Device *legacydevice.Service
 	alamos.Instrumentation
 }
