@@ -814,6 +814,82 @@ var _ = Describe("Layer", func() {
 		),
 	)
 
+	It("Should quarantine a v0.56 HTTP read task whose endpoint uses TRACE",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			markTaskChain(ctx, db, "v56_task_uuid_key")
+			key := uuid.New()
+			config := map[string]any{"endpoints": []any{map[string]any{
+				"key":    "ep",
+				"method": "TRACE",
+				"path":   "/level",
+			}}}
+			Expect(gorp.WrapWriter[taskv2.Key, taskv2.Task](db).Set(ctx, taskv2.Task{
+				Key:    key,
+				Name:   "Tank farm",
+				Type:   "http_read",
+				Config: config,
+			})).To(Succeed())
+			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			_, closer := MustSucceed2(db.Get(taskv3.QuarantineKVKey(key)))
+			Expect(closer.Close()).To(Succeed())
+			By("Refusing an import of the config")
+			var env imex.Envelope
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+				map[string]any{"version": 0, "type": "http_read", "name": "Tank farm"},
+				config,
+			))), &env)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				return err
+			})).To(MatchError(validate.ErrValidation))
+		},
+	)
+
+	It("Should quarantine a v0.62 HTTP read endpoint that uses TRACE",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			markTaskChain(ctx, db, "v62_task_drop_snapshot")
+			key := uuid.New()
+			config := map[string]any{"endpoints": []any{
+				map[string]any{
+					"key":    "ep",
+					"method": "GET",
+					"path":   "/level",
+					"fields": []any{map[string]any{
+						"key":       "level",
+						"pointer":   "/level",
+						"data_type": "float64",
+					}},
+				},
+				map[string]any{"key": "echo", "method": "TRACE", "path": "/echo"},
+			}}
+			Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+				ctx,
+				taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
+			)).To(Succeed())
+			Expect(storeReadConfigV4(ctx, db, key, config)).To(Succeed())
+			MustOpen(svctestutil.OpenLayer(ctx, node))
+			var cfg http.ReadConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			Expect(cfg.Endpoints).To(HaveLen(1))
+			Expect(cfg.Endpoints[0].Messages).To(HaveLen(1))
+			b, closer := MustSucceed2(
+				db.Get(httpv5.QuarantinedReadEndpointsKVKey(key)),
+			)
+			var staged []httpv4.ReadEndpoint
+			Expect(json.Unmarshal(b, &staged)).To(Succeed())
+			Expect(closer.Close()).To(Succeed())
+			Expect(staged).To(HaveLen(1))
+			Expect(staged[0].Key).To(Equal("echo"))
+		},
+	)
+
 	DescribeTable(
 		"Should move the channel and fields of a stored HTTP write config into an ICD",
 		func(
