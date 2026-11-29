@@ -48,13 +48,19 @@ describe("bridge", () => {
   const over = tube("o", 10, { x: 0, y: 50 }, { x: 100, y: 50 });
 
   it("should cut a box across the line passed over, clear of each side", () => {
-    const d = bridge(over, { at: { x: 50, y: 50 }, under: 10, direction: { x: 0, y: 1 } });
+    const d = bridge(over, {
+      at: { x: 50, y: 50 },
+      under: 10,
+      direction: { x: 0, y: 1 },
+    });
     expect(d).toBe("M44,42L56,42L56,58L44,58Z");
   });
 
   it("should run the sides of the cut along a line passed over at a slant", () => {
     const direction = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
-    const [a, b, c, d] = corners(bridge(over, { at: { x: 50, y: 50 }, under: 10, direction }));
+    const [a, b, c, d] = corners(
+      bridge(over, { at: { x: 50, y: 50 }, under: 10, direction }),
+    );
     expect([a.y, b.y, c.y, d.y]).toEqual([42, 42, 58, 58]);
     expect(c.x - b.x).toBeCloseTo(c.y - b.y);
     expect(d.x - a.x).toBeCloseTo(d.y - a.y);
