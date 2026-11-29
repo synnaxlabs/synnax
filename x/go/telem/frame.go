@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // Frame is a performance-optimized record of numeric keys to series.
@@ -262,17 +261,15 @@ func (f Frame[K]) RawKeyAt(i int) K {
 }
 
 var (
-	_ json.MarshalerTo      = Frame[int8]{}
-	_ json.UnmarshalerFrom  = &Frame[int8]{}
-	_ msgpack.CustomEncoder = Frame[int8]{}
-	_ msgpack.CustomDecoder = &Frame[int8]{}
+	_ json.MarshalerTo     = Frame[int8]{}
+	_ json.UnmarshalerFrom = &Frame[int8]{}
 )
 
 // serializableFrame is a helper type for serializing the Frame to encoded
 // representations.
 type serializableFrame[K comparable] struct {
-	Keys   []K      `json:"keys"   msgpack:"keys"`
-	Series []Series `json:"series" msgpack:"series"`
+	Keys   []K      `json:"keys"`
+	Series []Series `json:"series"`
 }
 
 // MarshalJSONTo implements json.MarshalerTo to handle data masking.
@@ -288,117 +285,6 @@ func (f Frame[K]) MarshalJSONTo(enc *jsontext.Encoder) error {
 func (f *Frame[K]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	var frame serializableFrame[K]
 	if err := json.UnmarshalDecode(dec, &frame); err != nil {
-		return err
-	}
-	*f = Frame[K]{keys: frame.Keys, series: frame.Series}
-	return nil
-}
-
-// EncodeMsgpack implements msgpack.CustomEncoder to handle data masking. It writes the
-// map of each series by hand, with the keys of the struct tags of Series, and leaves
-// out a zero clock.
-func (f Frame[K]) EncodeMsgpack(enc *msgpack.Encoder) error {
-	if err := enc.EncodeMapLen(2); err != nil {
-		return err
-	}
-	if err := enc.EncodeString("keys"); err != nil {
-		return err
-	}
-	if err := enc.Encode(f.KeysSlice()); err != nil {
-		return err
-	}
-	if err := enc.EncodeString("series"); err != nil {
-		return err
-	}
-	series := f.SeriesSlice()
-	if series == nil {
-		return enc.EncodeNil()
-	}
-	if err := enc.EncodeArrayLen(len(series)); err != nil {
-		return err
-	}
-	for i := range series {
-		if err := encodeSeriesMsgpack(enc, &series[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// encodeSeriesMsgpack writes the msgpack map of s with no allocation.
-func encodeSeriesMsgpack(enc *msgpack.Encoder, s *Series) error {
-	fields := 4
-	if s.AlignmentMultiple != 0 {
-		fields++
-	}
-	if s.Clock != 0 {
-		fields++
-	}
-	if err := enc.EncodeMapLen(fields); err != nil {
-		return err
-	}
-	if err := encodeTimeRangeMsgpack(enc, s.TimeRange); err != nil {
-		return err
-	}
-	if err := enc.EncodeString("data_type"); err != nil {
-		return err
-	}
-	if err := enc.EncodeString(string(s.DataType)); err != nil {
-		return err
-	}
-	if err := enc.EncodeString("data"); err != nil {
-		return err
-	}
-	if err := enc.EncodeBytes(s.Data); err != nil {
-		return err
-	}
-	if err := enc.EncodeString("alignment"); err != nil {
-		return err
-	}
-	if err := enc.EncodeUint64(uint64(s.Alignment)); err != nil {
-		return err
-	}
-	if s.AlignmentMultiple != 0 {
-		if err := enc.EncodeString("alignment_multiple"); err != nil {
-			return err
-		}
-		if err := enc.EncodeUint32(s.AlignmentMultiple); err != nil {
-			return err
-		}
-	}
-	if s.Clock != 0 {
-		if err := enc.EncodeString("clock"); err != nil {
-			return err
-		}
-		return enc.EncodeUint32(s.Clock)
-	}
-	return nil
-}
-
-func encodeTimeRangeMsgpack(enc *msgpack.Encoder, tr TimeRange) error {
-	if err := enc.EncodeString("time_range"); err != nil {
-		return err
-	}
-	if err := enc.EncodeMapLen(2); err != nil {
-		return err
-	}
-	if err := enc.EncodeString("start"); err != nil {
-		return err
-	}
-	if err := enc.EncodeInt64(int64(tr.Start)); err != nil {
-		return err
-	}
-	if err := enc.EncodeString("end"); err != nil {
-		return err
-	}
-	return enc.EncodeInt64(int64(tr.End))
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder. It replaces the receiver whole, so a
-// mask left over from an earlier value cannot filter the decoded entries.
-func (f *Frame[K]) DecodeMsgpack(dec *msgpack.Decoder) error {
-	var frame serializableFrame[K]
-	if err := dec.Decode(&frame); err != nil {
 		return err
 	}
 	*f = Frame[K]{keys: frame.Keys, series: frame.Series}

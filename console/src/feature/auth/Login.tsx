@@ -53,13 +53,11 @@ const credentialsZ = z.object({
 });
 
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "synnax",
   autoFocus: true,
   size: "large",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "seldon",
   type: "password",
   size: "large",
 };
@@ -140,7 +138,7 @@ export const useCompleteBrowserLogin = (): void => {
  * the active Core rejects auth. Each submit is a new login, with a new client.
  */
 export const Login = (): ReactElement => {
-  const message = errorMessage(Synnax.useConnectionStatus());
+  const status = Synnax.useConnectionStatus();
   const servingCore = Core.detectConnection();
   const cores = Session.Core.useSelectMany();
   const activeKey = Session.Core.useSelectSelectedKey();
@@ -152,6 +150,9 @@ export const Login = (): ReactElement => {
     servingCore != null || activeKey != null ? "login" : "cores",
   );
   const target = servingCore ?? selectedCore;
+  // leaving the form ends the attempt the status reports on
+  const [left, setLeft] = useState(false);
+  const message = left ? undefined : errorMessage(status);
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
   const loadedProviders = useProviders(target, oidcAccepted);
@@ -199,8 +200,9 @@ export const Login = (): ReactElement => {
         )
           throw new Error("The Core's address changed during the login. Log in again.");
         // a user who left the login surface has moved on
-        if (mounted.current)
-          dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
+        if (!mounted.current) return;
+        setLeft(false);
+        dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
       },
       `Failed to log in with ${display(login).label}`,
     );
@@ -216,6 +218,7 @@ export const Login = (): ReactElement => {
     if (!methods.validate() || coreToConnect == null) return;
     const credentials = methods.value();
     const { key } = coreToConnect;
+    setLeft(false);
     dispatch(
       Session.Core.set({
         ...coreToConnect,
@@ -270,7 +273,10 @@ export const Login = (): ReactElement => {
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
-              onClick={() => setStep("cores")}
+              onClick={() => {
+                setLeft(true);
+                setStep("cores");
+              }}
             >
               <Icon.Arrow.Left />
             </Button.Button>

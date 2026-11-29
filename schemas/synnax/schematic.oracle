@@ -357,10 +357,10 @@ NodeConfig union on variant {
         position     spatial.XY = { x = 0, y = 0 } {
             @doc value "is the offset of the gauge contents within the symbol."
         }
-        stroke_color color.Ref?           {
+        stroke_color color.Ref?         {
             @doc value "is the color of the gauge arc, a named color or a fixed color."
         }
-        bounds       spatial.ClosedBounds = { lower = 0, upper = 100 } {
+        bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
             @doc value "is the numeric range displayed by the gauge."
         }
         bar_width    uint16 = 10 {
@@ -998,7 +998,7 @@ Where filter Schematic {
 }
 
 ScaleIndicatorConfig struct extends NumericTelemConfig, StalenessConfig {
-    bounds       spatial.ClosedBounds = { lower = 0, upper = 100 } {
+    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
         @doc value "is the numeric range the indicator maps onto its extent."
     }
     level_color  color.Ref?            {

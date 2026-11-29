@@ -50,19 +50,19 @@ const (
 // Request is a request to an Iterator.
 type Request struct {
 	// Keys should only be set when opening the Iterator.
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// Bounds should be set during calls to SetBounds.
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Bounds telem.TimeRange `json:"bounds"`
 	// Stamp should be set during calls to SeekLE and SeekGE.
-	Stamp telem.TimeStamp `json:"stamp" msgpack:"stamp"`
+	Stamp telem.TimeStamp `json:"stamp"`
 	// Span should be set during calls to Next and Prev.
-	Span telem.TimeSpan `json:"span" msgpack:"span"`
+	Span telem.TimeSpan `json:"span"`
 	// ChunkSize should only be set when opening the Iterator.
-	ChunkSize int64 `json:"chunk_size" msgpack:"chunk_size"`
+	ChunkSize int64 `json:"chunk_size"`
 	// Reduction should only be set when opening the Iterator.
-	Reduction telem.Reduction `json:"reduction" msgpack:"reduction"`
+	Reduction telem.Reduction `json:"reduction"`
 	// Command is the command to execute on the Iterator.
-	Command Command `json:"command" msgpack:"command"`
+	Command Command `json:"command"`
 }
 
 //go:generate go tool stringer -type=ResponseVariant
@@ -83,18 +83,18 @@ const (
 type Response struct {
 	// Error is only relevant for variant AckResponse. It is an error returned during a
 	// call to Iterator.Error
-	Error error `json:"error" msgpack:"error"`
+	Error error `json:"error"`
 	// Frame is only relevant for DataResponse. It is the data returned by the Iterator.
-	Frame frame.Frame `json:"frame" msgpack:"frame"`
+	Frame frame.Frame `json:"frame"`
 	// SeqNum is the position of the request that triggered the response, counting the
 	// requests of the iterator from 0.
-	SeqNum int `json:"seq_num" msgpack:"seq_num"`
+	SeqNum int `json:"seq_num"`
 	// Variant is the type of response returned.
-	Variant ResponseVariant `json:"variant" msgpack:"variant"`
+	Variant ResponseVariant `json:"variant"`
 	// Command is the command that produced this response. It is non-zero only for
 	// acknowledgment responses.
-	Command Command `json:"command" msgpack:"command"`
+	Command Command `json:"command"`
 	// Ack is only relevant for variant AckResponse. Is true if the Iterator
 	// successfully executed the request.
-	Ack bool `json:"ack" msgpack:"ack"`
+	Ack bool `json:"ack"`
 }
