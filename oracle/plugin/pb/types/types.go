@@ -475,7 +475,6 @@ func (p *Plugin) processFields(
 	return nil
 }
 
-// pbInts returns the positive integer values of the @pb expression of the given name.
 // hasLegacyNumbers reports whether an enum declares @pb legacy_numbers, which keeps the
 // numbers a stable release shipped: member values for an int enum, positions from 0 for
 // a string enum, and no unspecified member.
@@ -488,6 +487,7 @@ func hasLegacyNumbers(e resolution.Type) bool {
 	return ok
 }
 
+// pbInts returns the positive integer values of the @pb expression of the given name.
 func pbInts(domains map[string]resolution.Domain, name string) ([]int, error) {
 	d, ok := domains["pb"]
 	if !ok {

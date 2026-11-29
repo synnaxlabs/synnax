@@ -116,8 +116,8 @@ Type enum {
         @doc value "identifies a Kafka cluster."
     }
 
-    @doc value "is the type of the resource."
-    @pb
+    @doc value         "is the type of the resource."
+    @pb legacy_numbers
 }
 
 ID struct {
