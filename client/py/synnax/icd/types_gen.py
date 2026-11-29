@@ -107,7 +107,7 @@ class ConstantTimestampDefault(BaseModel):
 
 
 class NowTimestampDefault(BaseModel):
-    """Is the time of each read or write."""
+    """Is the time of each write. A read ignores it."""
 
     type: Literal["now"] = "now"
 
@@ -127,7 +127,7 @@ class ConstantUUIDDefault(BaseModel):
 
 
 class RandomUUIDDefault(BaseModel):
-    """Is a new random UUID for each read or write."""
+    """Is a new random UUID for each write. A read ignores it."""
 
     type: Literal["random"] = "random"
 

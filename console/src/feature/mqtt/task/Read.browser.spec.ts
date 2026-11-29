@@ -1688,7 +1688,7 @@ describe("MQTT read form", () => {
     expect((box as HTMLInputElement).checked).toBe(false);
   });
 
-  it("should read the time only from a timestamp field with no default", async () => {
+  it("should read the time only from a timestamp field with no constant default", async () => {
     const started = icd.jsonFieldZ.parse({
       name: "started",
       pointer: "/started",
@@ -1708,7 +1708,7 @@ describe("MQTT read form", () => {
     const option = await screen.findByRole("option", { name: /^started/ });
     expect(option.getAttribute("aria-disabled")).toBe("true");
     expect(option.textContent).toContain(
-      "It has a default, so it cannot be the index.",
+      "It has a constant default, so it cannot be the index.",
     );
   });
 

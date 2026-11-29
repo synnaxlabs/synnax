@@ -82,7 +82,7 @@ export interface ConstantTimestampDefault extends z.infer<
   typeof constantTimestampDefaultZ
 > {}
 
-/** NowTimestampDefault is the time of each read or write. */
+/** NowTimestampDefault is the time of each write. A read ignores it. */
 export const nowTimestampDefaultZ = z.object({
   type: z.literal("now"),
 });
@@ -114,7 +114,7 @@ export const constantUUIDDefaultZ = z.object({
 });
 export interface ConstantUUIDDefault extends z.infer<typeof constantUUIDDefaultZ> {}
 
-/** RandomUUIDDefault is a new random UUID for each read or write. */
+/** RandomUUIDDefault is a new random UUID for each write. A read ignores it. */
 export const randomUUIDDefaultZ = z.object({
   type: z.literal("random"),
 });

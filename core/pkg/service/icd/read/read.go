@@ -540,7 +540,9 @@ func checkIndex(
 	case f.kind != payload.KindTimestamp:
 		return validate.Errorf("the index field %s must be a timestamp field", f.name)
 	case f.defaulted:
-		return validate.Errorf("the index field %s cannot take a default", f.name)
+		return validate.Errorf(
+			"the index field %s cannot take a constant default", f.name,
+		)
 	case !slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
 		return b.Field == *rm.Index
 	}):
@@ -601,8 +603,8 @@ func (c Checker) checkBinding(
 type field struct {
 	name string
 	kind payload.Kind
-	// defaulted is true for a timestamp field with a default, which cannot be the
-	// index.
+	// defaulted is true for a timestamp field with a constant default, which cannot be
+	// the index. A now default is the time of a send, so a read ignores it.
 	defaulted bool
 	// unplaced is true for a JSON bytes field with no pointer, which a read cannot
 	// find.
@@ -652,11 +654,14 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	case icd.JSONPayload:
 		for _, f := range v.Fields {
 			b := f.Base()
-			ts, isTimestamp := f.Variant.(icd.TimestampJSONField)
+			var defaulted bool
+			if ts, ok := f.Variant.(icd.TimestampJSONField); ok && ts.Default != nil {
+				_, defaulted = ts.Default.Variant.(icd.ConstantTimestampDefault)
+			}
 			fields[b.Key] = field{
 				name:      b.Name,
 				kind:      f.Type(),
-				defaulted: isTimestamp && ts.Default != nil,
+				defaulted: defaulted,
 				unplaced:  f.Type() == payload.KindBytes && b.Pointer == "",
 				scale:     b.Scale,
 				scaled:    b.Scale != 1 || b.Offset != 0,

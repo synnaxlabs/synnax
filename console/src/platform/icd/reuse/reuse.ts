@@ -10,6 +10,8 @@
 import type { icd } from "@synnaxlabs/client";
 import { json, type payload } from "@synnaxlabs/x";
 
+import { fillsOnRead } from "@/platform/icd/read";
+
 /** A field of the documents of a shape, as a sample shows it. */
 export interface Field extends Pick<
   json.InferredField,
@@ -99,8 +101,8 @@ const takes = (shape: Shape, rule?: icd.JSONMatch): boolean => {
 /**
  * @returns how message fits shape, or nothing when it does not. A JSON message fits
  * when its match rule takes every document of the shape, each of its fields with no
- * default is in every document, each of its fields reads the values it holds, and it
- * holds a field of the shape. It may lack fields of the shape.
+ * default that a read fills is in every document, each of its fields reads the values
+ * it holds, and it holds a field of the shape. It may lack fields of the shape.
  */
 const fit = (shape: Shape, message: icd.Message): Fit | undefined => {
   const { payload } = message;
@@ -108,7 +110,7 @@ const fit = (shape: Shape, message: icd.Message): Fit | undefined => {
   for (const field of payload.fields) {
     const held = shape.fields.filter(({ pointer }) => covers(field, pointer));
     const everywhere = held.some(({ optional }) => optional !== true);
-    if (!everywhere && field.default == null) return undefined;
+    if (!everywhere && !fillsOnRead(field)) return undefined;
     if (!held.every((sampled) => reads(field, sampled))) return undefined;
   }
   const missing = shape.fields

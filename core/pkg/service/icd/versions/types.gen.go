@@ -121,14 +121,14 @@ type TimestampDefaultType = v1.TimestampDefaultType
 const (
 	// ConstantTimestampDefaultType is one fixed timestamp.
 	ConstantTimestampDefaultType TimestampDefaultType = v1.ConstantTimestampDefaultType
-	// NowTimestampDefaultType is the time of each read or write.
+	// NowTimestampDefaultType is the time of each write. A read ignores it.
 	NowTimestampDefaultType TimestampDefaultType = v1.NowTimestampDefaultType
 )
 
 // ConstantTimestampDefault is one fixed timestamp.
 type ConstantTimestampDefault = v1.ConstantTimestampDefault
 
-// NowTimestampDefault is the time of each read or write.
+// NowTimestampDefault is the time of each write. A read ignores it.
 type NowTimestampDefault = v1.NowTimestampDefault
 
 // UUIDDefault is the default of a UUID field.
@@ -143,14 +143,14 @@ type UUIDDefaultType = v1.UUIDDefaultType
 const (
 	// ConstantUUIDDefaultType is one fixed UUID.
 	ConstantUUIDDefaultType UUIDDefaultType = v1.ConstantUUIDDefaultType
-	// RandomUUIDDefaultType is a new random UUID for each read or write.
+	// RandomUUIDDefaultType is a new random UUID for each write. A read ignores it.
 	RandomUUIDDefaultType UUIDDefaultType = v1.RandomUUIDDefaultType
 )
 
 // ConstantUUIDDefault is one fixed UUID.
 type ConstantUUIDDefault = v1.ConstantUUIDDefault
 
-// RandomUUIDDefault is a new random UUID for each read or write.
+// RandomUUIDDefault is a new random UUID for each write. A read ignores it.
 type RandomUUIDDefault = v1.RandomUUIDDefault
 
 // JSONBaseField carries the parts every JSON field shares.

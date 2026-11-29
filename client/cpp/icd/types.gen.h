@@ -120,7 +120,7 @@ struct ConstantTimestampDefault {
     from_proto(const ::service::icd::pb::TimestampDefaultConstantPayload &pb);
 };
 
-/// @brief NowTimestampDefault is the time of each read or write.
+/// @brief NowTimestampDefault is the time of each write. A read ignores it.
 struct NowTimestampDefault {
     std::string type = "now";
 
@@ -162,7 +162,7 @@ struct ConstantUUIDDefault {
     from_proto(const ::service::icd::pb::UUIDDefaultConstantPayload &pb);
 };
 
-/// @brief RandomUUIDDefault is a new random UUID for each read or write.
+/// @brief RandomUUIDDefault is a new random UUID for each write. A read ignores it.
 struct RandomUUIDDefault {
     std::string type = "random";
 

@@ -137,7 +137,7 @@ TimestampDefault union on type {
         @doc value "is one fixed timestamp."
     }
     now {
-        @doc value "is the time of each read or write."
+        @doc value "is the time of each write. A read ignores it."
     }
 
     @doc value  "is the default of a timestamp field."
@@ -153,7 +153,7 @@ UUIDDefault union on type {
         @doc value "is one fixed UUID."
     }
     random {
-        @doc value "is a new random UUID for each read or write."
+        @doc value "is a new random UUID for each write. A read ignores it."
     }
 
     @doc value  "is the default of a UUID field."
