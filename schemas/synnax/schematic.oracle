@@ -15,6 +15,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/symbol"
 import "schemas/x/border"
 import "schemas/x/color"
+import "schemas/x/control"
 import "schemas/x/filter"
 import "schemas/x/notation"
 import "schemas/x/patch"
@@ -272,7 +273,7 @@ LabeledConfig struct {
 }
 
 ControlStateConfig struct {
-    authority        uint8?           {
+    authority        control.Authority? {
         @doc value """
             is the control authority requested when the symbol acquires its command
             channel. Defaults to absolute authority when unset.
