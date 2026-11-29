@@ -672,7 +672,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
 			router,
-			"/api/v1/opcua/server/dispatch",
+			"/api/v1"+api.PathOPCUAServerDispatch,
 		),
 		OPCUAServerDelete: unary[server.DeleteRequest, struct{}](
 			router,
