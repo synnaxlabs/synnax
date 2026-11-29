@@ -709,6 +709,12 @@
       "receiver": "Writer",
       "name": "TakeBack",
       "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/successor",
+      "name": "Retrieve",
+      "caller": "sy-5127-ni-task-device-keys"
     }
   ]
 }
