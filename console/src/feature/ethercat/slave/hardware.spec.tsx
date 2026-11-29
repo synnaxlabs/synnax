@@ -74,7 +74,7 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
       return <span>{slave.suggestIdentifiers("").join(",")}</span>;
     };
     await renderMenuItem(<Suggestions />, { client });
-    await screen.findByText("s1,slot1,e2_s1");
+    await screen.findByText("s2,slot2,e2_s2");
   });
 
   it("should save the name and identifier and keep the other fields", async () => {
@@ -93,6 +93,37 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
       expect(got.name).toBe("Inlet");
       expect(got.identifier).toBe("inlet");
       expect(got.serial).toBe(slave.serial);
+    });
+  });
+
+  it("should suggest nothing for a slave that is not in bus order", async () => {
+    const slave = await createSlave(client, await createMaster(client, rack.key));
+    const Location = () => {
+      const { location, suggestIdentifiers } = EtherCAT.Slave.ADAPTER.use(slave.key);
+      return (
+        <span>{`location:${location};ideas:${suggestIdentifiers("").length}`}</span>
+      );
+    };
+    await renderMenuItem(<Location />, { client });
+    await screen.findByText("location:;ideas:0");
+  });
+
+  it("should change the identifier and keep the name", async () => {
+    const slave = await createSlave(client, await createMaster(client, rack.key));
+    let change:
+      ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
+    const Change = () => {
+      change = EtherCAT.Slave.ADAPTER.useChangeIdentifier();
+      return null;
+    };
+    await renderMenuItem(<Change />, { client });
+    await act(async () => {
+      await change?.updateAsync({ key: slave.key, identifier: "dev2" });
+    });
+    await waitFor(async () => {
+      const got = await client.ethercat.slaves.retrieve({ key: slave.key });
+      expect(got.identifier).toBe("dev2");
+      expect(got.name).toBe(slave.name);
     });
   });
 });

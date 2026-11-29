@@ -23,9 +23,10 @@ import { Device } from "@/platform/device";
 const useConfigurable = (key: ethercat.slave.Key): Device.Configurable => {
   const { name, identifier, master } = useSuspended({ key });
   const { networkName, interface: iface, slaves } = useMaster({ key: master });
-  const position = slaves.indexOf(key);
-  // The Driver lists the slaves of a master in bus order when it scans the bus.
-  const slot = position === -1 ? null : { networkName: networkName || iface, position };
+  const index = slaves.indexOf(key);
+  // The Driver lists the slaves in bus order and numbers their slots from 1.
+  const slot =
+    index === -1 ? null : { networkName: networkName || iface, position: index + 1 };
   return {
     key,
     name,
