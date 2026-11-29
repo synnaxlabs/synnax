@@ -62,6 +62,10 @@ var _ = Describe("Address", func() {
 		Entry("an IPv6 zone", "fe80::1%eth0"),
 		Entry("an IPv4-mapped IPv6 address", "::ffff:10.0.0.1"),
 		Entry("an IPv6 address with an IPv4 tail", "64:ff9b::192.0.2.33"),
+		Entry("a group between :: and an IPv4 tail", "64:ff9b::1:192.0.2.33"),
+		Entry("five groups before :: and an IPv4 tail", "1:2:3:4:5::1.2.3.4"),
+		Entry("a single label that starts with a digit", "3dprinter"),
+		Entry("a last label with digits and a hyphen", "plc.1756-enbt"),
 	)
 
 	DescribeTable("Should reject an invalid host",
@@ -86,6 +90,8 @@ var _ = Describe("Address", func() {
 		Entry("a trailing hyphen", "plc-.example.com"),
 		Entry("a label over 63 characters", strings.Repeat("a", 64)+".com"),
 		Entry("an all-digit last label", "plc.123"),
+		Entry("an all-digit single label", "123"),
+		Entry("six groups and :: before an IPv4 tail", "1:2:3:4:5:6::1.2.3.4"),
 		Entry("an empty zone", "fe80::1%"),
 		Entry("a zone on IPv4", "10.0.0.1%eth0"),
 	)

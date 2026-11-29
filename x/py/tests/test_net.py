@@ -43,6 +43,10 @@ class TestAddress:
             "fe80::1%eth0",
             "::ffff:10.0.0.1",
             "64:ff9b::192.0.2.33",
+            "64:ff9b::1:192.0.2.33",
+            "1:2:3:4:5::1.2.3.4",
+            "3dprinter",
+            "plc.1756-enbt",
         ],
     )
     def test_accepts_a_valid_host(self, host: str) -> None:
@@ -67,6 +71,8 @@ class TestAddress:
             "plc-.example.com",
             "a" * 64 + ".com",
             "plc.123",
+            "123",
+            "1:2:3:4:5:6::1.2.3.4",
             "fe80::1%",
             "10.0.0.1%eth0",
         ],
