@@ -211,14 +211,32 @@ var _ = Describe("Writer take over on the pointer log", func() {
 		})).Error().To(MatchError(opens.err))
 		Expect(opens.open.Load()).To(Equal(before))
 	})
+
+	It("Should take over through a read again when one open of a segment file fails",
+		func(ctx SpecContext) {
+			session(ctx, 10*telem.SecondTS, 100)
+			before := opens.open.Load()
+			opens.err = xerrors.New("open failed")
+			opens.resumes.Store(0)
+			opens.failAt.Store(1)
+			opens.failTo.Store(1)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    20 * telem.SecondTS,
+			}))
+			Expect(w.Close()).To(Succeed())
+			Expect(opens.resumes.Load()).To(BeNumerically(">", 1))
+			Expect(opens.open.Load()).To(Equal(before))
+		})
 })
 
 // segmentOpens counts the open segment files of a segmentOpenFS, and the opens of
 // existing segment files, each of which from the one numbered failAt on fails with err,
-// so a read that reads again fails too.
+// so a read that reads again fails too. A failTo above 0 ends the failures there.
 type segmentOpens struct {
-	open, resumes, failAt atomic.Int64
-	err                   error
+	open, resumes, failAt, failTo atomic.Int64
+	err                           error
 }
 
 type segmentOpenFS struct {
@@ -238,9 +256,12 @@ func (f segmentOpenFS) Open(name string, flag int) (xfs.File, error) {
 	if !strings.HasSuffix(name, ".seg") {
 		return f.FS.Open(name, flag)
 	}
-	if failAt := f.opens.failAt.Load(); flag&os.O_CREATE == 0 &&
-		f.opens.resumes.Add(1) >= failAt && failAt > 0 {
-		return nil, f.opens.err
+	if flag&os.O_CREATE == 0 {
+		n := f.opens.resumes.Add(1)
+		failAt, failTo := f.opens.failAt.Load(), f.opens.failTo.Load()
+		if failAt > 0 && n >= failAt && (failTo == 0 || n <= failTo) {
+			return nil, f.opens.err
+		}
 	}
 	file, err := f.FS.Open(name, flag)
 	if err != nil {

@@ -103,11 +103,11 @@ func NewWriter(h *Handle, cfg Config) *Writer {
 const diskBlock = 4096
 
 // Damage checks the committed bytes of the open segment s in r that a crash during the
-// next sync can zero: the tail against s.TailCRC, and the last full block against its
-// trailer when the disk block of the end starts in it. It reads a block that fails its
-// check once more, as a Reader does. When a block fails twice, it returns true and the
-// stream offset that a repair cuts s to: the end of the last full block that passes,
-// since a repair keeps every sample that a checked block holds.
+// next sync can zero: the tail against its tail checksum, and the last full block
+// against its trailer when the disk block of the end starts in it. It reads a block
+// that fails its check once more, as a Reader does. When a block fails twice, it
+// returns true and the stream offset that a repair cuts s to: the end of the last full
+// block that passes, since a repair keeps every sample that a checked block holds.
 func (s *Committed) Damage(r io.ReaderAt) (from int64, damaged bool, err error) {
 	tail := s.Length - s.Length%BlockSize
 	err = s.readTwice(r, tail, make([]byte, s.Length-tail), checkData)
@@ -159,14 +159,13 @@ func (s *Committed) Cut(
 	n, k uint32,
 	from int64,
 ) (uint32, int64, error) {
+	if from <= off {
+		return 0, off, nil
+	}
 	k = min(k, n)
 	if !s.Variable {
 		size := int64(telem.DataTypeCode(s.DataType).DataType().Density().Size(1))
-		if from > off {
-			k = min(k, uint32((from-off)/size))
-		} else {
-			k = 0
-		}
+		k = min(k, uint32((from-off)/size))
 		return k, off + int64(k)*size, nil
 	}
 	buf := make([]byte, BlockSize)
@@ -195,7 +194,7 @@ func (s *Committed) Cut(
 // against its trailer, and returns an error that wraps place.ErrCorrupt when that check
 // fails.
 func Resume(h *Handle, s Committed) (*Writer, error) {
-	at := cursor{length: s.Length, crc: s.TailCRC, blockOff: NoStart}
+	at := cursor{length: s.Length, crc: s.tailCRC(), blockOff: NoStart}
 	if s.Variable {
 		if err := resumeStarts(h, &s, &at); err != nil {
 			return nil, err

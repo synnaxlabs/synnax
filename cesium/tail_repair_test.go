@@ -185,6 +185,91 @@ var _ = Describe("Repair of damaged segment tails on the pointer log", func() {
 			Expect(stampCount(ctx, restarted)).To(Equal(int64(8192)))
 		})
 
+	It("Should keep the samples of a string key before the cut, and none of a pointer "+
+		"that starts after it", func(ctx SpecContext) {
+		text := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: text, Name: "text", Index: idx, DataType: telem.StringT,
+		})).To(Succeed())
+		keys := []cesium.ChannelKey{idx, text}
+		session := func(start, n, size int) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    stamp(start),
+			}))
+			stamps, values := make([]telem.TimeStamp, n), make([]string, n)
+			for i := range n {
+				stamps[i], values[i] = stamp(start+i), strings.Repeat("x", size)
+			}
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries(stamps),
+				telem.NewSeriesV(values...),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+		}
+		// Ten samples of 8,004 stream bytes cross the full block, and the second
+		// session appends a pointer at 80,040, past the cut at 65,536.
+		session(0, 10, 8000)
+		session(10, 2, 100)
+		cp := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, cp, "")).To(Succeed())
+		zeroEnd(cp, text, 80_248+16)
+		restarted := mustOpenDBOnFS(ctx, cp, cesium.WithPointerLog())
+		fr := MustSucceed(restarted.Read(ctx, telem.TimeRangeMax, text))
+		Expect(fr.Get(text).Len()).To(Equal(int64(8)))
+		Expect(stampCount(ctx, restarted)).To(Equal(int64(8)))
+	})
+
+	It(
+		"Should drop every key of a clock from the lowest cut when the clock's tail and "+
+			"a key's tail both tear",
+		func(ctx SpecContext) {
+			a, b := data, GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: b, Name: "b", Index: idx, DataType: telem.Int64T,
+			})).To(Succeed())
+			session := func(start, n int, keys ...cesium.ChannelKey) {
+				GinkgoHelper()
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    idx,
+					Start:    stamp(start),
+				}))
+				series := make([]telem.Series, len(keys))
+				stamps, values := make([]telem.TimeStamp, n), make([]int64, n)
+				for i := range n {
+					stamps[i], values[i] = stamp(start+i), int64(start+i)
+				}
+				series[0] = telem.NewSeries(stamps)
+				for i := 1; i < len(keys); i++ {
+					series[i] = telem.NewSeries(values)
+				}
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Sync()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			}
+			// The clock holds 14,000 stamps with one full block of 8,192, and b holds
+			// 9,000 samples from alignment 5,000, whose own cut is at alignment 13,192,
+			// past the
+			// cut of the clock.
+			session(0, 5000, idx, a)
+			session(5000, 9000, idx, a, b)
+			cp := xfs.NewMem()
+			Expect(xfs.CopyDir(fs, cp, "")).To(Succeed())
+			zeroEnd(cp, idx, 112_000+4)
+			zeroEnd(cp, b, 72_000+4)
+			restarted := mustOpenDBOnFS(ctx, cp, cesium.WithPointerLog())
+			Expect(stampCount(ctx, restarted)).To(Equal(int64(8192)))
+			Expect(values(ctx, restarted, a)).To(Equal(ints(0, 8192)))
+			Expect(values(ctx, restarted, b)).To(Equal(ints(5000, 8192)))
+		},
+	)
+
 	It("Should drop at a takeover the same samples that an open after a crash drops",
 		func(ctx SpecContext) {
 			w := open(ctx, stamp(0))

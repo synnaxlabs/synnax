@@ -68,6 +68,13 @@ var _ = Describe("Damage", func() {
 		Expect(r.reads).To(Equal(2))
 	})
 
+	It("Should find no damage in a segment that no commit wrote", func() {
+		commit(cfg, nil)
+		// The state stores a TailCRC of 0 for a segment that no commit wrote.
+		_, damaged := damage(cfg, 0, 0)
+		Expect(damaged).To(BeFalse())
+	})
+
 	DescribeTable("Should find no damage in an intact segment",
 		func(c segment.Config, stream []byte) {
 			length, crc := commit(c, stream)
@@ -147,6 +154,18 @@ var _ = Describe("Cut", func() {
 		Entry("on a sample start", uint32(100), int64(120), uint32(5)),
 		Entry("before sample k", uint32(2), int64(123), uint32(2)),
 		Entry("at the pointer start", uint32(100), int64(80), uint32(0)),
+	)
+
+	DescribeTable("Should cut no sample of a pointer that starts at or after from",
+		func(c segment.Config, from int64) {
+			s := segment.Committed{Config: c, Length: int64(len(stream))}
+			gotK, off := MustSucceed2(s.Cut(h, 100, 4, 4, from))
+			Expect(gotK).To(BeZero())
+			Expect(off).To(Equal(int64(100)))
+		},
+		Entry("fixed density, from before the pointer", cfg, int64(50)),
+		Entry("variable density, from before the pointer", varCfg, int64(50)),
+		Entry("variable density, from at the pointer", varCfg, int64(100)),
 	)
 
 	DescribeTable(
