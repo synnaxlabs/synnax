@@ -22,6 +22,7 @@ from synnax.modbus.server.actions_gen import (
     set,
 )
 from synnax.modbus.server.types_gen import (
+    ORDER_FIELD_NAME,
     PARITY_EVEN,
     PARITY_NONE,
     PARITY_ODD,
@@ -48,6 +49,8 @@ from synnax.modbus.server.types_gen import (
     Key,
     Location,
     Number,
+    Order,
+    OrderField,
     Parity,
     Read,
     RegisterBit,
@@ -76,6 +79,7 @@ from synnax.modbus.server.types_gen import (
 )
 
 __all__ = [
+    "ORDER_FIELD_NAME",
     "PARITY_EVEN",
     "PARITY_NONE",
     "PARITY_ODD",
@@ -106,6 +110,8 @@ __all__ = [
     "Location",
     "MovePayload",
     "Number",
+    "Order",
+    "OrderField",
     "Parity",
     "Read",
     "RegisterBit",
