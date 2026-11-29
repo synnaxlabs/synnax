@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
-	thermocouple "github.com/synnaxlabs/x/thermocouple/versions/v0"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
