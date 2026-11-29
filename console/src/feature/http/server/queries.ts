@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { http } from "@synnaxlabs/client";
+import { actions, http, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { z } from "zod";
 
 const RESOURCE_NAME = "HTTP server";
 
@@ -39,4 +40,96 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
     await client.http.servers.delete(data);
     return data;
   },
+});
+
+const IDENTITY_FIELDS = [
+  "rack",
+  "name",
+  "scheme",
+  "address",
+  "basePath",
+  "timeout",
+  "maxConcurrentRequests",
+  "auth",
+  "healthCheck",
+] as const;
+
+const PICKED = {
+  rack: true,
+  name: true,
+  scheme: true,
+  address: true,
+  basePath: true,
+  timeout: true,
+  maxConcurrentRequests: true,
+  auth: true,
+  healthCheck: true,
+} as const;
+
+/** The fields of a server that its connect form edits. An empty key is a new server. */
+export const formSchema = http.server.serverZ.pick(PICKED).extend({
+  key: http.server.keyZ.or(z.literal("")),
+  status: http.server.statusZ.optional(),
+});
+
+export type FormValues = z.infer<typeof formSchema>;
+
+export const formPath = deep.path<FormValues>();
+
+const DEFAULTS = http.server.serverZ
+  .pick({
+    basePath: true,
+    timeout: true,
+    maxConcurrentRequests: true,
+    healthCheck: true,
+  })
+  .parse({});
+
+export const INITIAL_VALUES: FormValues = {
+  ...DEFAULTS,
+  key: "",
+  rack: 0,
+  name: "HTTP server",
+  scheme: { type: "https", certificateValidationDisabled: false },
+  address: { host: "" },
+  auth: { type: "none" },
+};
+
+/**
+ * The connect form of an HTTP server. A save creates the server when the key is empty,
+ * else sets each field that changed.
+ */
+export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
+  name: RESOURCE_NAME,
+  schema: formSchema,
+  initialValues: INITIAL_VALUES,
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) => await client.http.servers.retrieve(query),
+  update: async ({ client, value, set, stored }) => {
+    const { key: formKey, status: _, ...fields } = value();
+    if (stored == null) {
+      // A retried create carries the same key, so it replaces the first server.
+      const key = primitive.isZero(formKey) ? uuid.create() : formKey;
+      set(formPath.key, key);
+      await client.http.servers.create({ ...fields, key });
+      return;
+    }
+    const edits = actions.diffFields(http.server.serverZ, stored, fields, [
+      ...IDENTITY_FIELDS,
+    ]);
+    if (edits.length > 0) await client.http.servers.dispatch(formKey, edits);
+  },
+  mountListeners: ({ client, query: { key }, get, reset, set }) => [
+    client.http.servers.onSet((changed) => {
+      if (changed.key !== key) return;
+      const status = get(formPath.status, { optional: true })?.value;
+      reset(formSchema.parse({ ...changed, status }));
+    }),
+    client.statuses.onSet((changed) => {
+      const { owner } = changed;
+      if (owner == null || !resource.idsEqual(owner, http.server.resourceID(key)))
+        return;
+      set(formPath.status, http.server.statusZ.parse(changed));
+    }),
+  ],
 });
