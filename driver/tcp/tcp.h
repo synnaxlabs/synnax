@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "client/cpp/tcp/json.gen.h"
 #include "client/cpp/tcp/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
