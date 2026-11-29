@@ -11,6 +11,7 @@ package ni
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"regexp"
 	"strconv"
@@ -88,6 +89,8 @@ type legacyProperties struct {
 	CounterInput  legacyIndexed `json:"counterInput"`
 	DigitalInput  legacyIndexed `json:"digitalInput"`
 	DigitalOutput legacyPairs   `json:"digitalOutput"`
+	// Hardware is what a 0.62 Driver read from DAQmx about the device.
+	Hardware jsontext.Value `json:"hardware"`
 }
 
 type cutover struct {
@@ -225,6 +228,29 @@ func (c cutover) moveChassis(
 	)
 }
 
+// hardware decodes raw, the hardware that a 0.62 Driver stored for d. It drops a value
+// that does not decode or is invalid, with a warning, as the Driver reads it again.
+func (c cutover) hardware(d legacy.Device, raw jsontext.Value) *device.Hardware {
+	if len(raw) == 0 || raw.Kind() == 'n' {
+		return nil
+	}
+	var h device.Hardware
+	err := json.Unmarshal(raw, &h)
+	if err == nil {
+		err = h.Validate()
+	}
+	if err != nil {
+		c.ins.L.Warn(
+			"dropped the hardware of an NI device that does not decode",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.Error(err),
+		)
+		return nil
+	}
+	return &h
+}
+
 // detachModules takes the typed devices out of the chassis with key, so that deleting
 // the chassis does not delete them. It returns the devices it took out.
 func (c cutover) detachModules(
@@ -267,6 +293,7 @@ func (c cutover) moveDevice(
 	if err != nil {
 		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
 	}
+	next.Hardware = c.hardware(d, p.Hardware)
 	if d.Parent != nil {
 		if key, ok := c.chassis[*d.Parent]; ok {
 			next.Chassis = &key
@@ -304,7 +331,9 @@ func (c cutover) moveDevice(
 	}
 	w := c.svc.Devices.NewWriter(c.tx)
 	if len(found) > 0 {
-		next.Hardware = found[0].Hardware
+		if found[0].Hardware != nil {
+			next.Hardware = found[0].Hardware
+		}
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}

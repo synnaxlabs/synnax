@@ -294,6 +294,36 @@ var _ = Describe("Cutover", func() {
 			Len()).To(Equal(1))
 	})
 
+	It("Should carry the hardware that the Driver stored", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:  "01BB4F2A",
+			Name: "Module",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"resource_name": "Dev1",
+				"hardware":      map[string]any{"ai_min_rate": 10},
+			},
+		})
+		d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
+		Expect(d.Hardware).ToNot(BeNil())
+		Expect(d.Hardware.AIMinRate).To(Equal(telem.Rate(10)))
+	})
+
+	It("Should drop hardware that is invalid", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:  "01BB4F2A",
+			Name: "Module",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"resource_name": "Dev1",
+				"hardware": map[string]any{
+					"digital_ports": []any{map[string]any{"port": 0, "lines": 99}},
+				},
+			},
+		})
+		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2A").Hardware).To(BeNil())
+	})
+
 	It("Should give a simulated device no serial", func(ctx SpecContext) {
 		createLegacy(ctx, legacy.Device{
 			Key:  "SimDev1",
