@@ -140,7 +140,7 @@ const planMessage = async (
  */
 const deployKinds = async (
   prefix: string,
-  bound: ReturnType<typeof createKinds>,
+  bound: ICD.BoundMessage<ICD.ReadSource>[],
 ): Promise<string[][]> => {
   const plans = await Task.planChannels(client, (planner) => {
     const written = new Set(
@@ -603,6 +603,54 @@ describe("planMessage", () => {
       expect(await deployKinds(prefix, bound)).toEqual([
         [`${prefix}_ts`, `${prefix}_rpm`, `${prefix}_rpm_status`],
         [`${prefix}_time`, `${prefix}_code`, `${prefix}_code_status`],
+      ]);
+    });
+
+    it("should name new channels of the same name after their text and binary messages", async () => {
+      const prefix = uniqueName("src");
+      const messages: icd.Message[] = [
+        {
+          key: uuid.create(),
+          name: "Line",
+          payload: icd.textPayloadZ.parse({
+            format: "text",
+            fields: [
+              icd.textFieldZ.parse({
+                key: uuid.create(),
+                name: "level",
+                encoding: "delimited",
+                position: 1,
+              }),
+            ],
+          }),
+        },
+        {
+          key: uuid.create(),
+          name: "plant/frame",
+          payload: icd.binaryPayloadZ.parse({
+            format: "binary",
+            fields: [
+              icd.binaryFieldZ.parse({
+                key: uuid.create(),
+                name: "level",
+                kind: "float",
+                bitLength: 32,
+              }),
+            ],
+          }),
+        },
+      ];
+      const source = createSource(messages[0]);
+      source.messages.push(createSource(messages[1]).messages[0]);
+      const bound = messages.map((message, read) => ({
+        source,
+        read,
+        message,
+        fields: message.payload.fields,
+      }));
+      expect(await deployKinds(prefix, bound)).toEqual([
+        [`${prefix}_Line_level`],
+        [`${prefix}_plant_frame_level`],
       ]);
     });
   });

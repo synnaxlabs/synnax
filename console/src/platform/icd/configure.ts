@@ -18,6 +18,7 @@ import {
   type Messages,
   readFields,
   type ReadSource,
+  storedKey,
 } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
@@ -76,10 +77,12 @@ const channelNames = ({ source, read, fields }: BoundMessage<ReadSource>): strin
   return indexed ? names : [...names, Task.ARRIVAL_NAME];
 };
 
-// A JSON field stores its channel at its pointer. A text or binary field has none, so
-// it stores its channel at its key, which no pointer can equal.
-const storedKey = (field: Field): string =>
-  "pointer" in field ? field.pointer : field.key;
+// A JSON message tells its kind by the field that only it holds. A text or binary
+// message has no such field, so its name tells it.
+const kindOfMessage = ({ name, payload }: icd.Message): string | undefined => {
+  if (payload.format !== "json") return name;
+  return payload.match?.type === "present" ? kindOf(payload.match.pointer) : undefined;
+};
 
 /** A field that a message reads, with the binding that deploying writes for it. */
 export interface MessageField extends Task.ReadChannelField {
@@ -110,7 +113,7 @@ export interface MessagePlan {
  * and its field takes the channel back.
  * @param reads - The messages that the task reads. When another message of the source
  * names a channel the same, a new channel takes the kind of its message, such as
- * `plant_pump_code_ts`.
+ * `plant_pump_code_ts`, or the name of a text or binary message.
  */
 export const planMessage = (
   planner: Task.Planner,
@@ -125,11 +128,9 @@ export const planMessage = (
   const clashes = new Set(
     reads.filter((b) => b.source === source && b.read !== r).flatMap(channelNames),
   );
-  const match = message.payload.format === "json" ? message.payload.match : undefined;
+  const kind = kindOfMessage(message);
   const kindPrefix =
-    match?.type === "present"
-      ? `${prefix}_${channel.escapeInvalidName(kindOf(match.pointer))}`
-      : prefix;
+    kind == null ? prefix : `${prefix}_${channel.escapeInvalidName(kind)}`;
   const prefixOf = (name: string): string => (clashes.has(name) ? kindPrefix : prefix);
   const held = { ...props?.channels };
   const bindingOf = (f: Field): icd.ReadBinding =>
