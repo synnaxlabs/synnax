@@ -54,11 +54,13 @@ func compareEntries(a, b Entry) int {
 }
 
 // planDelete plans the delete of records, as seen by snap, through the Deleter of each
-// type.
+// type. visible hides the entries that the Deleters hide for reasons beyond their
+// records.
 func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
+	visible func(resource.ID) bool,
 ) (planned, error) {
 	var p planned
 	for t, ids := range byType(records) {
@@ -98,12 +100,15 @@ func (s *Service) planDelete(
 		if b.deleter.Entries == nil {
 			continue
 		}
-		more, err := b.deleter.Entries(ctx, snap, b.removed, b.effects)
+		more, hidden, err := b.deleter.Entries(ctx, snap, b.removed, b.effects, visible)
 		if err != nil {
 			return planned{}, err
 		}
 		p.Entries = append(p.Entries, more...)
 		added = added || len(more) > 0
+		for _, e := range hidden {
+			p.Hidden.count(e.Effect)
+		}
 	}
 	if added {
 		slices.SortFunc(p.Entries, compareEntries)

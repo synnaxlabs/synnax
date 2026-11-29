@@ -128,16 +128,17 @@ func (s *Service) ReplacedEntries(
 	snap gorp.Snapshot,
 	removed []resource.ID,
 	effects gorp.DeleteEffects,
-) ([]impact.Entry, error) {
+	visible func(resource.ID) bool,
+) (shown, hidden []impact.Entry, err error) {
 	keys, err := channel.KeysFromResourceIDs(removed)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	replaced, err := s.cfg.Channel.Replaced(ctx, snap, keys, effects.Weak)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return s.entries(ctx, snap, replaced)
+	return s.entries(ctx, snap, replaced, visible)
 }
 
 // planDelete returns the plan of the delete of groups with no token, and the IDs of
@@ -170,48 +171,59 @@ func (s *Service) planDelete(
 	if err != nil {
 		return impact.Plan{}, nil, err
 	}
-	entries, err := s.entries(ctx, snap, tombstones)
+	shown, hidden, err := s.entries(ctx, snap, tombstones, visible)
 	if err != nil {
 		return impact.Plan{}, nil, err
 	}
-	return impact.Seen(impact.Plan{Entries: entries}, ids, visible), ids, nil
+	p := impact.Seen(impact.Plan{Entries: shown}, ids, visible)
+	p.Hidden.Delete += uint32(len(hidden))
+	return p, ids, nil
 }
 
 // entries returns an entry with the effect delete and its path for each tombstone of
-// tombstones, sorted by record.
+// tombstones, sorted by record. hidden holds the entries of the tombstones whose paths
+// hold a folder that visible hides, and shown the rest.
 func (s *Service) entries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	tombstones []channel.Tombstone,
-) ([]impact.Entry, error) {
+	visible func(resource.ID) bool,
+) (shown, hidden []impact.Entry, err error) {
 	if len(tombstones) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	paths, err := s.paths(ctx, snap, tombstones)
+	paths, unseen, err := s.paths(ctx, snap, tombstones, visible)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	entries := make([]impact.Entry, len(tombstones))
+	shown = make([]impact.Entry, 0, len(tombstones))
 	for i, t := range tombstones {
-		entries[i] = impact.Entry{
+		e := impact.Entry{
 			Record: channel.ResourceID(t.Key),
 			Effect: impact.EffectDelete,
 			Path:   &paths[i],
 		}
+		if unseen != nil && unseen[i] {
+			hidden = append(hidden, e)
+		} else {
+			shown = append(shown, e)
+		}
 	}
-	slices.SortFunc(entries, func(a, b impact.Entry) int {
+	slices.SortFunc(shown, func(a, b impact.Entry) int {
 		return cmp.Compare(a.Record.Key, b.Record.Key)
 	})
-	return entries, nil
+	return shown, hidden, nil
 }
 
 // paths returns the path of each tombstone of tombstones: the names of its folders from
-// the top, then its own name, joined by dots.
+// the top, then its own name, joined by dots. unseen[i] is true when visible hides a
+// folder on the path of tombstones[i], and unseen is nil when it hides none.
 func (s *Service) paths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	tombstones []channel.Tombstone,
-) ([]string, error) {
+	visible func(resource.ID) bool,
+) (paths []string, unseen []bool, err error) {
 	keys := make(set.Set[group.Key])
 	for _, t := range tombstones {
 		if t.Group != nil {
@@ -222,37 +234,43 @@ func (s *Service) paths(
 	if len(keys) > 0 {
 		holding := keys.Slice()
 		var folders []group.Group
-		if err := s.cfg.Group.NewRetrieve().
+		if err = s.cfg.Group.NewRetrieve().
 			Where(group.MatchKeys(holding...)).
 			Entries(&folders).
 			Exec(ctx, snap); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		above, err := s.cfg.Group.Ancestors(ctx, snap, holding...)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, f := range append(folders, above...) {
 			byKey[f.Key] = f
 		}
 	}
-	paths := make([]string, len(tombstones))
+	paths = make([]string, len(tombstones))
 	for i, t := range tombstones {
 		segments := []string{t.Name}
 		for g := t.Group; g != nil; {
 			f := byKey[*g]
 			segments = append(segments, f.Name)
+			if visible != nil && !visible(f.ResourceID()) {
+				if unseen == nil {
+					unseen = make([]bool, len(tombstones))
+				}
+				unseen[i] = true
+			}
 			if f.Parent == nil || f.Parent.Type != resource.TypeGroup {
 				break
 			}
 			parent, err := group.KeyFromResourceID(*f.Parent)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			g = &parent
 		}
 		slices.Reverse(segments)
 		paths[i] = strings.Join(segments, ".")
 	}
-	return paths, nil
+	return paths, unseen, nil
 }

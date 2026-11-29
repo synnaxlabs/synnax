@@ -31,6 +31,7 @@ var _ = Describe("Entries", func() {
 	label, rng := resource.TypeLabel, resource.TypeRange
 	labelOf := func(k string) resource.ID { return resource.ID{Type: label, Key: k} }
 	rangeOf := func(k string) resource.ID { return resource.ID{Type: rng, Key: k} }
+	folder := resource.ID{Type: resource.TypeGroup, Key: "folder"}
 	BeforeEach(func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		entriesErr = nil
@@ -52,22 +53,31 @@ var _ = Describe("Entries", func() {
 					) error {
 						return nil
 					},
-					// Each label delete touches the range of its key.
+					// Each label delete touches the range of its key, in a folder that
+					// visible can hide.
 					Entries: func(
 						_ context.Context,
 						_ gorp.Snapshot,
 						removed []resource.ID,
 						_ gorp.DeleteEffects,
-					) ([]impact.Entry, error) {
-						entries := make([]impact.Entry, len(removed))
-						for i, id := range removed {
-							entries[i] = impact.Entry{
+						visible func(resource.ID) bool,
+					) (shown, hidden []impact.Entry, err error) {
+						if entriesErr != nil {
+							return nil, nil, entriesErr
+						}
+						for _, id := range removed {
+							e := impact.Entry{
 								Record: rangeOf(id.Key),
 								Effect: impact.EffectDelete,
 								Path:   new("folder." + id.Key),
 							}
+							if visible != nil && !visible(folder) {
+								hidden = append(hidden, e)
+							} else {
+								shown = append(shown, e)
+							}
 						}
-						return entries, entriesErr
+						return shown, hidden, nil
 					},
 				},
 			},
@@ -104,6 +114,21 @@ var _ = Describe("Entries", func() {
 			},
 		))
 		Expect(plan.Entries).To(ConsistOf(HaveField("Record", rangeOf("2"))))
+		Expect(plan.Hidden.Delete).To(BeEquivalentTo(1))
+	})
+
+	It("Should count an entry that its Deleter hides beyond its record", func(
+		ctx SpecContext,
+	) {
+		plan := MustSucceed(svc.Plan(
+			ctx,
+			db,
+			[]resource.ID{labelOf("1")},
+			impact.PlanOptions{
+				Visible: func(id resource.ID) bool { return id != folder },
+			},
+		))
+		Expect(plan.Entries).To(BeEmpty())
 		Expect(plan.Hidden.Delete).To(BeEquivalentTo(1))
 	})
 

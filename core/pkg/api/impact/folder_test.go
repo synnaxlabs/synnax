@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -170,6 +171,58 @@ var _ = Describe("Folder deletes", Ordered, func() {
 		Expect(applied).To(Equal(planned))
 		Expect(folderExists(ctx, g.Key)).To(BeFalse())
 	})
+
+	It("Should refuse a stale token with the new plan", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		dead := deleteShown(ctx, g)
+		u := createUser(
+			ctx,
+			[]access.Action{access.ActionRetrieve, access.ActionDelete},
+			g.ResourceID(),
+			channel.ResourceID(dead.Key()),
+		)
+		planned := MustSucceed(plan(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: deleteGroups(g.Key)},
+		))
+		deleteShown(ctx, g)
+		applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: deleteGroups(g.Key),
+			Token:  planned.Token,
+		})
+		Expect(applied).To(BeZero())
+		changed, ok := errors.AsType[impact.PlanChangedError](err)
+		Expect(ok).To(BeTrue())
+		Expect(changed.Plan.Hidden.Delete).To(BeEquivalentTo(1))
+		Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+		Expect(folderExists(ctx, g.Key)).To(BeTrue())
+	})
+
+	It("Should hide a tombstone whose path holds a folder the subject cannot retrieve",
+		func(ctx SpecContext) {
+			parent := createFolder(ctx)
+			g := group.Group{
+				Name:   UniqueChannelName(),
+				Scope:  resource.TypeChannel,
+				Parent: new(parent.ResourceID()),
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Group.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			dead := deleteShown(ctx, g)
+			u := createUser(
+				ctx,
+				[]access.Action{access.ActionRetrieve, access.ActionDelete},
+				g.ResourceID(),
+				channel.ResourceID(dead.Key()),
+			)
+			planned := MustSucceed(plan(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: deleteGroups(g.Key)},
+			))
+			Expect(planned.Entries).To(BeEmpty())
+			Expect(planned.Hidden.Delete).To(BeEquivalentTo(1))
+		})
 
 	It("Should refuse a folder that the subject cannot retrieve", func(
 		ctx SpecContext,

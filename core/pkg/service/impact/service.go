@@ -47,14 +47,17 @@ type Deleter struct {
 	Stop func(ctx context.Context, removed []resource.ID) error
 	// Entries returns the records beyond the holders of removed that the delete
 	// touches, with the effects that Plan returned for removed, such as the tombstones
-	// that a channel delete replaces. Its entries offer no choice. It reads snap only.
-	// Nil adds none.
+	// that a channel delete replaces. Its entries offer no choice. hidden holds the
+	// entries that visible hides for a reason beyond their records, such as a folder on
+	// a tombstone's path, which count in Plan.Hidden. It reads snap only. Nil adds
+	// none.
 	Entries func(
 		ctx context.Context,
 		snap gorp.Snapshot,
 		removed []resource.ID,
 		effects gorp.DeleteEffects,
-	) ([]Entry, error)
+		visible func(resource.ID) bool,
+	) (shown, hidden []Entry, err error)
 }
 
 // ServiceConfig is the configuration for opening an impact service.
@@ -386,7 +389,7 @@ func (s *Service) resolve(
 		deleted = set.New(records...)
 	)
 	for {
-		p, err := s.planDelete(ctx, snap, all)
+		p, err := s.planDelete(ctx, snap, all, chosen.visible)
 		if err != nil {
 			return resolution{}, err
 		}
@@ -411,7 +414,7 @@ func (s *Service) resolve(
 		earlier = append(earlier, p.Entries...)
 		all = append(slices.Clip(all), more...)
 	}
-	applied := Plan{Entries: r.last.Entries, Kept: r.last.Kept}
+	applied := Plan{Entries: r.last.Entries, Kept: r.last.Kept, Hidden: r.last.Hidden}
 	if len(earlier) > 0 {
 		applied.Entries = withEarlier(r.last.Entries, earlier)
 	}
