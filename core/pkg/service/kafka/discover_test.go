@@ -656,6 +656,77 @@ var _ = Describe("Discover", func() {
 					}))
 				},
 			)
+
+			It("Should read each partition when the count is below the partitions",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 3, nil)).To(Succeed())
+					cl := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
+					base := time.Now().Add(-time.Minute)
+					for i := range 6 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(i % 3),
+							Timestamp: base.Add(time.Duration(i) * time.Second),
+							Value:     fmt.Appendf(nil, `{"v":%d}`, i),
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 2)
+					Expect(truncated).To(BeFalse())
+					placed := make([][2]int64, len(t.Records))
+					for i, r := range t.Records {
+						placed[i] = [2]int64{int64(r.Partition), r.Offset}
+					}
+					Expect(placed).To(Equal([][2]int64{{2, 1}, {1, 1}}))
+					Expect(t.Shapes[0].Count).To(Equal(2))
+				},
+			)
+
+			It("Should leave out each record older than one that does not fit",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					for i := range 10 {
+						produceJSON(ctx, cl, topic, "", map[string]int{"v": i})
+					}
+					key := []byte(strings.Repeat("k", 400<<10))
+					for i := range 2 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic: topic,
+							Key:   key,
+							Value: fmt.Appendf(nil, `{"v":%d}`, 10+i),
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 12)
+					Expect(truncated).To(BeTrue())
+					Expect(offsetsOf(t)).To(Equal([]int64{11}))
+				},
+			)
+
+			It("Should hold the newest records at 16 MiB of keys, values, and headers",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+					cl := newKafkaClient()
+					pad := strings.Repeat("x", 300<<10)
+					for i := range 20 {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic: topic,
+							Key:   []byte(pad),
+							Value: fmt.Appendf(nil, `{"v":%d,"pad":%q}`, i, pad),
+							Headers: []kgo.RecordHeader{
+								{Key: "pad", Value: []byte(pad)},
+							},
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 20)
+					Expect(truncated).To(BeTrue())
+					Expect(t.Shapes).To(HaveLen(1))
+					Expect(t.Shapes[0].Count).To(Equal(18))
+					Expect(offsetsOf(t)).To(Equal([]int64{19}))
+				},
+			)
 		})
 
 		It("Should not wait for the fetch timeout on a topic written in transactions",

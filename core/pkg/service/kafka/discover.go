@@ -425,18 +425,19 @@ type sampledTopic struct {
 type sampleResult struct {
 	// Topics are the samples, in the order of the topics of the request.
 	Topics []sampledTopic `json:"topics" msgpack:"topics"`
-	// Truncated is true when the answer leaves out records that the sample read, or
-	// when the sample stopped at 16 MiB of record keys, values, and headers. The shapes
-	// come from every record that the sample holds.
+	// Truncated is true when the answer leaves out records to fit in 1 MiB of JSON, or
+	// when the sample left out records past 16 MiB of record keys, values, and headers.
+	// The shapes come from every record that the sample holds.
 	Truncated bool `json:"truncated" msgpack:"truncated"`
 }
 
 // sampleTopics reads up to args.Count records of each topic of args, in windows spread
-// back in time or, when args.Newest is true, in one window of the newest records of
-// each partition, and infers the shapes of their values. A topic that cannot be read
-// carries the reason and does not stop the others. It holds at most sampleByteLimit
-// bytes of records. The answer keeps the records that driver.Fit keeps, and the shapes
-// come from every record held.
+// back in time or, when args.Newest is true, the newest records by time from one window
+// of the newest records of each partition, and infers the shapes of their values. A
+// topic that cannot be read carries the reason and does not stop the others. It holds
+// at most sampleByteLimit bytes of records. The answer keeps the records that
+// driver.Fit keeps, cut at the first one it leaves out when args.Newest is true, and
+// the shapes come from every record held.
 func sampleTopics(
 	ctx context.Context,
 	props Properties,
@@ -472,18 +473,19 @@ func sampleTopics(
 			errs[topic] = err
 		}
 	}
-	windows, order := int64(sampleWindows), byOffset
-	if args.Newest {
-		windows, order = 1, newestFirst
-	}
 	records, full, err := fetchSamples(
 		ctx,
 		props,
-		sampleRanges(partitions, count, windows),
+		sampleRanges(partitions, count, args.Newest),
+		args.Newest,
 		errs,
 	)
 	if err != nil {
 		return sampleResult{}, err
+	}
+	order := byOffset
+	if args.Newest {
+		order = newestFirst
 	}
 	sampled := make([][]sampledRecord, len(res.Topics))
 	for i := range res.Topics {
@@ -491,13 +493,22 @@ func sampleTopics(
 		if err := errs[t.Topic]; err != nil {
 			t.Error = err.Error()
 		}
-		sampled[i] = shapeTopic(t, records[t.Topic], order)
+		rs := records[t.Topic]
+		slices.SortFunc(rs, order)
+		if args.Newest {
+			// Each partition reads at least one record, so a topic can hold more.
+			rs = rs[:min(int64(len(rs)), count)]
+		}
+		sampled[i] = shapeTopic(t, rs)
 	}
 	kept, truncated, err := driver.Fit(res, sampled)
 	if err != nil {
 		return sampleResult{}, err
 	}
 	for i := range res.Topics {
+		if args.Newest {
+			kept[i] = newestRun(kept[i], sampled[i])
+		}
 		res.Topics[i].Records = kept[i]
 	}
 	res.Truncated = truncated || full
@@ -545,27 +556,53 @@ func newSampleResult(
 	return res, readable
 }
 
-// fetchSamples reads the records of each batch of ranges in turn, until the records
-// read reach the sample byte limit. It sets the first error of each topic in errs
-// and reports whether the records reached the limit.
+// partitionKey names one partition of a topic.
+type partitionKey struct {
+	topic     string
+	partition int32
+}
+
+// fetchSamples reads the records of each batch of ranges in turn, holding at most
+// sampleByteLimit bytes of records. At the limit it stops, or, when newest is true, it
+// drops the oldest records of the partition that holds the most bytes, so that each
+// partition keeps its newest records. It sets the first error of each topic in errs
+// and reports whether it left out records.
 func fetchSamples(
 	ctx context.Context,
 	props Properties,
 	batches [][]fetchRange,
+	newest bool,
 	errs map[string]error,
-) (records map[string][]*kgo.Record, full bool, err error) {
-	records = make(map[string][]*kgo.Record)
-	held := 0
+) (map[string][]*kgo.Record, bool, error) {
+	var (
+		held  = make(map[partitionKey][]*kgo.Record)
+		sizes = make(map[partitionKey]int)
+		total int
+		full  bool
+	)
+	hold := func(r *kgo.Record) {
+		size := recordSize(r)
+		if size > sampleByteLimit ||
+			!newest && (full || total+size > sampleByteLimit) {
+			full = true
+			return
+		}
+		for total+size > sampleByteLimit {
+			full = true
+			k := largestPartition(sizes)
+			n := recordSize(held[k][0])
+			held[k][0] = nil
+			held[k] = held[k][1:]
+			sizes[k] -= n
+			total -= n
+		}
+		k := partitionKey{topic: r.Topic, partition: r.Partition}
+		held[k] = append(held[k], r)
+		sizes[k] += size
+		total += size
+	}
 	for _, ranges := range batches {
-		failed, err := fetch(ctx, props, ranges, func(r *kgo.Record) {
-			size := recordSize(r)
-			if full || held+size > sampleByteLimit {
-				full = true
-				return
-			}
-			held += size
-			records[r.Topic] = append(records[r.Topic], r)
-		})
+		failed, err := fetch(ctx, props, ranges, hold)
 		if err != nil {
 			return nil, false, err
 		}
@@ -574,11 +611,46 @@ func fetchSamples(
 				errs[topic] = err
 			}
 		}
-		if full {
+		if full && !newest {
 			break
 		}
 	}
+	records := make(map[string][]*kgo.Record)
+	for k, rs := range held {
+		records[k.topic] = append(records[k.topic], rs...)
+	}
 	return records, full, nil
+}
+
+// largestPartition returns the partition of sizes that holds the most bytes. A tie
+// goes to the first partition by topic, then by number.
+func largestPartition(sizes map[partitionKey]int) partitionKey {
+	var (
+		largest partitionKey
+		most    = -1
+	)
+	for k, n := range sizes {
+		if c := cmp.Or(
+			cmp.Compare(n, most),
+			cmp.Compare(largest.topic, k.topic),
+			cmp.Compare(largest.partition, k.partition),
+		); c > 0 {
+			largest, most = k, n
+		}
+	}
+	return largest
+}
+
+// newestRun returns the records of kept up to the first record of sampled that
+// driver.Fit left out, so that a newest sample leaves out no record newer than one it
+// keeps.
+func newestRun(kept, sampled []sampledRecord) []sampledRecord {
+	for i, r := range kept {
+		if r.Partition != sampled[i].Partition || r.Offset != sampled[i].Offset {
+			return kept[:i]
+		}
+	}
+	return kept
 }
 
 // byOffset orders records by partition, then by offset.
@@ -599,14 +671,9 @@ func newestFirst(a, b *kgo.Record) int {
 	)
 }
 
-// shapeTopic sorts rs, the records sampled from t, by order, sets the shapes of t, and
-// returns the sampled form of each record.
-func shapeTopic(
-	t *sampledTopic,
-	rs []*kgo.Record,
-	order func(a, b *kgo.Record) int,
-) []sampledRecord {
-	slices.SortFunc(rs, order)
+// shapeTopic sets the shapes of t from rs, the records sampled from it, and returns the
+// sampled form of each record.
+func shapeTopic(t *sampledTopic, rs []*kgo.Record) []sampledRecord {
 	sampled := make([]sampledRecord, len(rs))
 	docs := make([]xjson.Document, len(rs))
 	for j, r := range rs {
@@ -654,10 +721,15 @@ func newSampledRecord(r *kgo.Record) sampledRecord {
 }
 
 // sampleRanges splits count records of each topic among its partitions, and the records
-// of each partition among up to windows windows spread evenly from its start to its
-// end. Each element of topics holds the partitionRanges of one topic. A partition gives
-// one range to each window it reads.
-func sampleRanges(topics [][]fetchRange, count, windows int64) [][]fetchRange {
+// of each partition among up to sampleWindows windows spread evenly from its start to
+// its end. When newest is true, each partition reads one window of at least one of its
+// newest records. Each element of topics holds the partitionRanges of one topic. A
+// partition gives one range to each window it reads.
+func sampleRanges(topics [][]fetchRange, count int64, newest bool) [][]fetchRange {
+	windows, least := int64(sampleWindows), int64(0)
+	if newest {
+		windows, least = 1, 1
+	}
 	ranges := make([][]fetchRange, windows)
 	for _, partitions := range topics {
 		n := int64(len(partitions))
@@ -666,6 +738,7 @@ func sampleRanges(topics [][]fetchRange, count, windows int64) [][]fetchRange {
 			if int64(i) < count%n {
 				budget++
 			}
+			budget = max(budget, least)
 			for w, r := range partitionWindows(p.from, p.to, budget, windows) {
 				r.topic, r.partition = p.topic, p.partition
 				ranges[w] = append(ranges[w], r)
