@@ -15,7 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { math } from "@synnaxlabs/x";
+import { math, payload } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { useState } from "react";
 
@@ -139,6 +139,7 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
                   icdKey={format?.icd}
                   message={format?.message.key}
                   onChange={(icdKey, message) => setFormat({ icd: icdKey, message })}
+                  formats={payload.FORMATS}
                   helpText={FORMAT_HELP}
                   padHelpText
                 />

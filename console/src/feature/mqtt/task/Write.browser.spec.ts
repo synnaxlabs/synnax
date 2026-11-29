@@ -1840,6 +1840,38 @@ describe("MQTT Write form", () => {
       );
     });
 
+    it("should send a picked text message format", async () => {
+      const level = icd.textFieldZ.parse({
+        name: "level",
+        encoding: "delimited",
+        position: 1,
+      });
+      const message = icd.messageZ.parse({
+        name: uniqueName("line"),
+        payload: { format: "text", fields: [level] },
+      });
+      const ic = await client.icds.create({
+        name: uniqueName("valve"),
+        messages: [message],
+      });
+      const { dialog, draft } = await openOnPickedTopic();
+      await pickMessageFormat("Select message format", message.name, ic.name);
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          {
+            type: "plain",
+            topic: TOPIC.topic,
+            icd: ic.key,
+            message: {
+              message: message.key,
+              bindings: [{ type: "channel", field: level.key, channel: 0 }],
+            },
+          },
+        ]),
+      );
+    });
+
     it("should add the inferred format to the ICD of the most targets, numbered when its name is taken", async () => {
       const setpoint = createField("setpoint", "float");
       const held = icd.messageZ.parse({
