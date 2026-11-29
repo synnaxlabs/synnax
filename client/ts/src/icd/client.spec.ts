@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -670,6 +670,60 @@ describe("icd", () => {
           icd.set({ path: ["name"], value: "Renamed" }),
         ),
       ).rejects.toThrow(NotCachedError);
+    });
+  });
+
+  describe("batch", () => {
+    const rename = (name: string): icd.Action =>
+      icd.set({ path: ["name"], value: name });
+
+    it("should create an ICD and insert a message in another in one transaction", async () => {
+      const held = await client.icds.create(createNew("Held"));
+      const create = client.icds.createRequest(createNew("Added"));
+      const [{ key }] = create.payload.icds;
+      const line: icd.Message = {
+        key: uuid.create(),
+        name: "Line",
+        cycleTime: TimeSpan.milliseconds(100),
+        payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+      };
+      await client.batch.send([
+        create,
+        client.icds.dispatchRequest(
+          held.key,
+          icd.insert({ path: ["messages"], value: line }),
+        ),
+      ]);
+      for (const c of [client, createTestClient()]) {
+        expect((await c.icds.retrieve(key)).name).toEqual("Added");
+        const { messages } = await c.icds.retrieve(held.key);
+        expect(messages.map(({ name }) => name)).toEqual(["Line", "Status"]);
+        expect(messages[0].cycleTime).toEqual(TimeSpan.milliseconds(100));
+      }
+    });
+
+    it("should create and change no ICD when a later dispatch fails", async () => {
+      const held = await client.icds.create(createNew("Held"));
+      const create = client.icds.createRequest(createNew("Discarded"));
+      const [{ key }] = create.payload.icds;
+      const missing = uuid.create();
+      await expect(
+        client.batch.send([
+          create,
+          client.icds.dispatchRequest(held.key, rename("Renamed")),
+          client.icds.dispatchRequest(missing, rename("Missing")),
+        ]),
+      ).rejects.toThrow(
+        new NotFoundError(
+          `requests.2: ICDS with keys [${missing}] not found: not found: query`,
+        ),
+      );
+      for (const c of [client, createTestClient()]) {
+        await expect(c.icds.retrieve(key)).rejects.toThrow(
+          new NotFoundError(`icd with key ${key} not found`),
+        );
+        expect((await c.icds.retrieve(held.key)).name).toEqual("Held");
+      }
     });
   });
 
