@@ -711,6 +711,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/modbus/server/update",
 		),
+		ModbusServerDispatch: unary[modbusserver.DispatchRequest, struct{}](
+			router,
+			"/api/v1/modbus/server/dispatch",
+		),
 		ModbusServerDelete: unary[modbusserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/modbus/server/delete",

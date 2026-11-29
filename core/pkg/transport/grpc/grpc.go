@@ -231,6 +231,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		modbusserver.RetrieveResponse,
 	]{}
 	t.ModbusServerUpdate = noop.UnaryServer[modbusserver.UpdateRequest, struct{}]{}
+	t.ModbusServerDispatch = noop.UnaryServer[modbusserver.DispatchRequest, struct{}]{}
 	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
 
 	// MQTT BROKER
