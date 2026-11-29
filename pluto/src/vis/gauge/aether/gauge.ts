@@ -11,8 +11,8 @@ import type { theme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   box,
-  closedBounds,
   color,
+  endpoints,
   location,
   notation,
   scale,
@@ -41,7 +41,7 @@ const gaugeState = staleness.stateZ.extend({
   notation: notation.notationZ.default("standard"),
   location: location.xy.default({ x: "left", y: "center" }),
   units: z.string().default(""),
-  bounds: closedBounds.closedBoundsZ().default({ lower: 0, upper: 100 }),
+  bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
   // New gauge configuration properties
   barWidth: z.number().default(12), // Width of the gauge bar in pixels
 });

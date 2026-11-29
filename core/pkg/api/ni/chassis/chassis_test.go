@@ -31,8 +31,8 @@ import (
 )
 
 var (
-	chassisType = resource.ID{Type: resource.TypeNiChassis}
-	deviceType  = resource.ID{Type: resource.TypeNiDevice}
+	chassisType = resource.ID{Type: resource.TypeNIChassis}
+	deviceType  = resource.ID{Type: resource.TypeNIDevice}
 	statusType  = resource.ID{Type: resource.TypeStatus}
 	allWrites   = []access.Action{
 		access.ActionCreate,
@@ -571,6 +571,36 @@ var _ = Describe("Service", func() {
 			Expect(update(testutil.AuthedCtx(ctx, u), rename(d.Key))).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal(d.Name))
+		})
+	})
+
+	Describe("Dispatch", func() {
+		rename := func(key chassis.Key) apichassis.DispatchRequest {
+			return apichassis.DispatchRequest{
+				Key: key,
+				Actions: []chassis.Action{chassis.NewSetAction(chassis.SetPayload{
+					Path:  []string{"name"},
+					Value: "Renamed",
+				})},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			c := createChassis(ctx)
+			grantWrites(ctx, c.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(c.Key)))
+			got := retrieveChassis(ctx, c.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Serial).To(Equal(c.Serial))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			c := createChassis(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(c.Key))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveChassis(ctx, c.Key).Name).To(Equal(c.Name))
 		})
 	})
 
