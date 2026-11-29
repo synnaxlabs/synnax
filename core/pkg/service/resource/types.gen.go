@@ -87,14 +87,10 @@ const (
 	TypeICD Type = versions.TypeICD
 	// TypeEnumeration identifies an enumeration.
 	TypeEnumeration Type = versions.TypeEnumeration
-<<<<<<< HEAD
 	// TypeMqttBroker identifies an MQTT broker.
 	TypeMqttBroker Type = versions.TypeMqttBroker
-||||||| parent of 3efdd79ef7e (SY-5127: Add the `kafka.Cluster` schema)
-=======
 	// TypeKafkaCluster identifies a Kafka cluster.
 	TypeKafkaCluster Type = versions.TypeKafkaCluster
->>>>>>> 3efdd79ef7e (SY-5127: Add the `kafka.Cluster` schema)
 )
 
 // ID is a unique identifier for a Resource. An example:
