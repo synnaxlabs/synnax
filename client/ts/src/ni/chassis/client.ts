@@ -254,7 +254,7 @@ export class Client extends query.Retriever<
   /**
    * Renames the chassis.
    * @throws {NotFoundError} if the chassis does not exist.
-   * @throws {ValidationError} if the name is empty.
+   * @throws {PathError} if the name is empty.
    */
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
