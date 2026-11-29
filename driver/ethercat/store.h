@@ -131,7 +131,7 @@ D pick(std::vector<D> matches, const D &found) {
 }
 
 /// @brief stores EtherCAT masters in a Core. It matches a found master to a stored
-/// one by its interface on the rack.
+/// one by its rack and interface, since racks reuse interface names.
 class MasterStore final : public common::Store<MasterResource> {
     std::shared_ptr<synnax::Synnax> client;
 
@@ -144,7 +144,7 @@ public:
         client(std::move(client)) {}
 
     [[nodiscard]] std::string match_key(const MasterResource &m) const override {
-        return m.interface;
+        return std::format("{}:{}", m.rack, m.interface);
     }
 
     [[nodiscard]] MasterResource

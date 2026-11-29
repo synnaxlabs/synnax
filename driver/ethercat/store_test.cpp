@@ -43,6 +43,15 @@ TEST(Store, SlaveMergeKeepsSwitchTime) {
     ASSERT_EQ(merged.name, "Thermocouples");
 }
 
+/// @brief it should match a master by its rack and interface.
+TEST(Store, MasterMatchKey) {
+    const MasterStore store(nullptr);
+    const MasterResource a{.rack = 1, .interface = "eth0"};
+    const MasterResource b{.rack = 2, .interface = "eth0"};
+    ASSERT_EQ(store.match_key(a), "1:eth0");
+    ASSERT_NE(store.match_key(a), store.match_key(b));
+}
+
 /// @brief it should match a slave with a serial number by vendor, product, and serial.
 TEST(Store, SlaveMatchKey) {
     const SlaveStore store(nullptr);
