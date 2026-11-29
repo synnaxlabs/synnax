@@ -700,20 +700,20 @@ func (rd *renderer) locateLeaf(
 
 // detachBody returns the code that removes the target t from e, or nothing when the
 // sites of ref hold no array to remove a required field's element from.
-func (rd *renderer) detachBody(ref *walkedRef) (string, error) {
+func (rd *renderer) detachBody(ref *walkedRef) string {
 	mode := ref.sites[0].mode
 	if mode != leafRequired {
-		return rd.detachLeafBody(ref, mode), nil
+		return rd.detachLeafBody(ref, mode)
 	}
 	groups, ok := elemGroups(ref)
 	if !ok {
-		return "", nil
+		return ""
 	}
 	var b strings.Builder
 	for _, g := range groups {
 		rd.detachElemBody(&b, g)
 	}
-	return b.String(), nil
+	return b.String()
 }
 
 // detachLeafBody returns the code that clears or removes the target t at each leaf of
@@ -1159,7 +1159,7 @@ func renderNestedRefs(
 				nr.DetachBody, err = rd.inlineDetachBody(ref)
 			}
 		} else {
-			nr.DetachBody, err = rd.detachBody(ref)
+			nr.DetachBody = rd.detachBody(ref)
 		}
 		if err != nil {
 			return nil, errors.Wrap(err, typ.QualifiedName)

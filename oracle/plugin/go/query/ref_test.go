@@ -1482,6 +1482,32 @@ var _ = Describe("@ref", func() {
 			},
 		)
 
+		It(
+			"Should drop the array elements that hold a required key in each variant",
+			func() {
+				generate(`
+				Pair struct {
+					command channel.Key @ref on_delete restrict @ref kind use
+				}
+				Ports union on model {
+					small {
+						outputs Pair[]
+					}
+					large {
+						outputs Pair[]
+					}
+				}
+			`, `
+				ports Ports
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {",
+						"v4.Outputs = slices.DeleteFunc(v4.Outputs, func(v5 Pair) bool {",
+						"v6.Outputs = slices.DeleteFunc(v6.Outputs, func(v7 Pair) bool {",
+					)
+			},
+		)
+
 		It("Should drop the map entry that holds a required key", func() {
 			generate(`
 				Pair struct {
