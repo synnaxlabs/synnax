@@ -59,6 +59,7 @@ import {
   createStatusConsoleWrapper,
   disableActEnvironment,
   getBySelector,
+  renderWithStatus,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -524,6 +525,68 @@ describe("Auth login", () => {
     expect(screen.getByText("invalid client secret")).toBeTruthy();
   });
 
+  it("should show a Core's login error only on that Core's form", async () => {
+    const { store, setStatus } = await renderWithStatus(
+      <Auth.ConnectionGuard>
+        <span>workspace</span>
+      </Auth.ConnectionGuard>,
+      {
+        client,
+        status: rejected(new InvalidCredentialsError("invalid credentials")),
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
+            order: [ALPHA.key, BETA.key],
+            selected: ALPHA.key,
+          },
+        },
+      },
+    );
+    const note = () => getBySelector(document.body, ERROR);
+    await screen.findByLabelText(USERNAME_LABEL);
+    expect(note().textContent).toBe("Incorrect username or password.");
+    fireEvent.click(getBySelector(document.body, BACK));
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByDisplayValue("grace");
+    expect(note().classList).toContain(GHOST);
+    const password = getBySelector(document.body, "input[type='password']");
+    fireEvent.change(password, { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: /Log in/ }));
+    expect(Session.Core.selectSelectedKey(store.getState())).toBe(BETA.key);
+    setStatus(rejected(new AuthError("Beta refused the login")));
+    expect((await screen.findByText("Beta refused the login")).closest(ERROR)).toBe(
+      note(),
+    );
+  });
+
+  it("should clear a login error when the user leaves the form", async () => {
+    await renderWithStatus(
+      <Auth.ConnectionGuard>
+        <span>workspace</span>
+      </Auth.ConnectionGuard>,
+      {
+        client,
+        status: rejected(new InvalidCredentialsError("invalid credentials")),
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
+            order: [ALPHA.key, BETA.key],
+            selected: ALPHA.key,
+          },
+        },
+      },
+    );
+    const note = () => getBySelector(document.body, ERROR);
+    await screen.findByLabelText(USERNAME_LABEL);
+    expect(note().textContent).toBe("Incorrect username or password.");
+    fireEvent.click(getBySelector(document.body, BACK));
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    await screen.findByDisplayValue("ada");
+    expect(note().classList).toContain(GHOST);
+  });
+
   it("should keep the error space empty before any login", async () => {
     const container = await renderRejected(
       new MissingCredentialsError("no credentials, API key, token, or cookie"),
@@ -607,6 +670,39 @@ describe("Auth login", () => {
       expect(Object.fromEntries(ipc.saved)).toEqual({
         [`http://@127.0.0.1:${core.port}#${core.key}`]: "sys_token",
       });
+    });
+
+    it("should not show another Core's error during a provider login", async () => {
+      const beta = {
+        ...(await serveAuth(["password", "oidc"], [PROVIDER])),
+        key: BETA.key,
+        name: BETA.name,
+      };
+      let waited = false;
+      fakeDesktop(() => (waited = true), "error=access_denied");
+      await renderWithStatus(
+        <Auth.ConnectionGuard>
+          <span>workspace</span>
+        </Auth.ConnectionGuard>,
+        {
+          client,
+          status: rejected(new InvalidCredentialsError("invalid credentials")),
+          preloadedState: {
+            [Session.Core.SLICE_NAME]: {
+              ...Session.Core.ZERO_SLICE_STATE,
+              cores: { [ALPHA.key]: ALPHA, [beta.key]: beta },
+              order: [ALPHA.key, beta.key],
+              selected: ALPHA.key,
+            },
+          },
+        },
+      );
+      await screen.findByLabelText(USERNAME_LABEL);
+      fireEvent.click(getBySelector(document.body, BACK));
+      fireEvent.click(await screen.findByText(BETA.name));
+      fireEvent.click(await screen.findByText("Log in with company-sso"));
+      await vi.waitFor(() => expect(waited).toBe(true));
+      expect(getBySelector(document.body, ERROR).classList).toContain(GHOST);
     });
 
     it("should report a denied provider login as not finished", async () => {
