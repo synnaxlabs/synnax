@@ -106,6 +106,7 @@ describe("endpointZ", () => {
     ["a host with a port", { host: "plc:502", port: 502 }],
     ["a bracketed host", { host: "[::1]", port: 502 }],
     ["no port", { host: "plc" }],
+    ["a host over 253 characters", { host: "a".repeat(254), port: 502 }],
     ["port 0", { host: "plc", port: 0 }],
   ];
   it.each(INVALID)("should reject %s", (_, endpoint) => {

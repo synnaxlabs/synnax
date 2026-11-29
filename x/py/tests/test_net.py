@@ -133,6 +133,7 @@ class TestEndpoint:
             {"host": "[::1]", "port": 502},
             {"host": "plc"},
             {"host": "plc", "port": 0},
+            {"host": "a" * 254, "port": 502},
         ],
     )
     def test_rejects_an_invalid_endpoint(self, endpoint: dict[str, object]) -> None:

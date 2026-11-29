@@ -10,10 +10,15 @@
 package v0_test
 
 import (
+	"encoding/json/v2"
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/x/net/versions/v0"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Endpoint", func() {
@@ -39,10 +44,32 @@ var _ = Describe("Endpoint", func() {
 		Entry("a host with a port", v0.Endpoint{Host: "plc:502", Port: 502}, "host"),
 		Entry("a bracketed host", v0.Endpoint{Host: "[::1]", Port: 502}, "host"),
 		Entry("no port", v0.Endpoint{Host: "plc"}, "port"),
+		Entry(
+			"a host over 253 characters",
+			v0.Endpoint{Host: strings.Repeat("a", 254), Port: 502},
+			"host",
+		),
 	)
 })
 
 var _ = Describe("BindAddress", func() {
+	DescribeTable("Should round trip a bind address",
+		func(b v0.BindAddress) {
+			var fromJSON, fromMsgpack v0.BindAddress
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(b)), &fromJSON)).
+				To(Succeed())
+			Expect(fromJSON).To(Equal(b))
+			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(b)), &fromMsgpack)).
+				To(Succeed())
+			Expect(fromMsgpack).To(Equal(b))
+		},
+		Entry("with nothing", v0.BindAddress{}),
+		Entry("with a host and a port", v0.BindAddress{
+			Host: new("::1"),
+			Port: new(uint16(5000)),
+		}),
+	)
+
 	DescribeTable("Should accept a valid bind address",
 		func(b v0.BindAddress) { Expect(b.Validate()).To(Succeed()) },
 		Entry("nothing, for every interface and any port", v0.BindAddress{}),
