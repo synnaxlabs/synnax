@@ -19,7 +19,7 @@ import (
 
 type message struct {
 	Message string `json:"message"`
-	ID      int    `json:"id"     `
+	ID      int    `json:"id"`
 }
 
 type serverStream = freighter.ServerStream[message, message]

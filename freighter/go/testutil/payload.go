@@ -17,12 +17,12 @@ import (
 
 type Request struct {
 	Message string `json:"message"`
-	ID      int    `json:"id"     `
+	ID      int    `json:"id"`
 }
 
 type Response struct {
 	Message string `json:"message"`
-	ID      int    `json:"id"     `
+	ID      int    `json:"id"`
 }
 
 const WriteDeadline = 20 * time.Millisecond
