@@ -102,12 +102,12 @@ const DetailsTitle = ({ path, model }: DetailsTitleProps) => {
 };
 
 interface ChannelDetailsProps extends Task.Views.DetailsProps<ReadChannel> {
-  device: Device.Device;
+  device: Device.View;
 }
 
 const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
   const ch = PForm.useFieldValue(path);
   const TypeForm = FORMS[model][ch.type];
   return (
@@ -215,12 +215,13 @@ const createNextChannel = (
 };
 
 interface ChannelsFormProps {
-  device: Device.Device;
+  device: Device.View;
 }
 
 const ChannelsForm = ({ device }: ChannelsFormProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
+  const properties = Device.useByKey(device.key)?.properties;
   PForm.useCheck(root.config, uniqueTerminalsZ(model));
   PForm.useCheck(root.config, thermocoupleRateZ(model));
   const createChannel = (channels: ReadChannel[], copy?: string) =>
@@ -233,7 +234,7 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
   );
   const resolve = (c: ReadChannel) => ({
     channel:
-      device.properties[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0,
+      properties?.[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0,
   });
   const detailsTitle = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <DetailsTitle {...p} model={model} />
@@ -271,7 +272,7 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
 };
 
 const Form: FC = PlatformDevice.wrapTaskForm({
-  use: Device.use,
+  use: Device.useView,
   useConfigure,
   useNoneSelected: Device.useNoneSelected,
   Content: ChannelsForm,
