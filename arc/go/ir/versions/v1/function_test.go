@@ -14,8 +14,8 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/arc/ir/versions/v1"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Function", func() {

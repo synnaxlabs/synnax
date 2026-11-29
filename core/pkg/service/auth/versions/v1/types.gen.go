@@ -15,7 +15,7 @@ package v1
 // a user.
 type SecureCredentials struct {
 	// Username is the unique login name the credentials belong to.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// Password is the bcrypt hash of the user's password.
-	Password []byte `json:"password" msgpack:"password"`
+	Password []byte `json:"password"`
 }

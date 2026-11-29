@@ -22,20 +22,20 @@ type Stop = v0.Stop
 // Band is a colored range of values starting at a threshold.
 type Band struct {
 	// Key is the unique identifier for the band.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Threshold is the lowest value, in the value's units, that the band paints.
-	Threshold float64 `json:"threshold" msgpack:"threshold"`
+	Threshold float64 `json:"threshold"`
 	// Color is the fill painted while the value is in the band.
-	Color Color `json:"color" msgpack:"color"`
+	Color Color `json:"color"`
 	// Flashing is true when the fill blinks while the value is in the band.
-	Flashing bool `json:"flashing" msgpack:"flashing"`
+	Flashing bool `json:"flashing"`
 }
 
 // Scale maps a value to a color through threshold bands.
 type Scale struct {
 	// Bands is the list of threshold bands. A band paints values at or above its
 	// threshold and below the next higher threshold.
-	Bands []Band `json:"bands" msgpack:"bands"`
+	Bands []Band `json:"bands"`
 	// Smooth is true when the fill interpolates between band colors.
-	Smooth bool `json:"smooth" msgpack:"smooth"`
+	Smooth bool `json:"smooth"`
 }

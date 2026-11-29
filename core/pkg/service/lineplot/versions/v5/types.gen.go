@@ -147,9 +147,9 @@ func (a AxisKey) IsValid() bool {
 // Title is the plot title configuration.
 type Title struct {
 	// Level is the typography level of the title text.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 	// Visible is whether the title is shown above the plot.
-	Visible bool `json:"visible" msgpack:"visible"`
+	Visible bool `json:"visible"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -188,9 +188,9 @@ func (t Title) Validate() error {
 type Legend struct {
 	// Hidden is whether the legend is hidden. When false (the default), the legend is
 	// shown.
-	Hidden bool `json:"hidden" msgpack:"hidden"`
+	Hidden bool `json:"hidden"`
 	// Position is the anchor position of the legend within the plot container.
-	Position spatial.StickyXY `json:"position" msgpack:"position"`
+	Position spatial.StickyXY `json:"position"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -235,17 +235,17 @@ func (l Legend) Validate() error {
 // carry zero or more channels each.
 type Channels struct {
 	// X1 is the channel rendered on the x1 axis.
-	X1 channel.Key `json:"x1" msgpack:"x1"`
+	X1 channel.Key `json:"x1"`
 	// X2 is the channel rendered on the x2 axis.
-	X2 channel.Key `json:"x2" msgpack:"x2"`
+	X2 channel.Key `json:"x2"`
 	// Y1 are the channels rendered on the y1 axis.
-	Y1 []channel.Key `json:"y1" msgpack:"y1"`
+	Y1 []channel.Key `json:"y1"`
 	// Y2 are the channels rendered on the y2 axis.
-	Y2 []channel.Key `json:"y2" msgpack:"y2"`
+	Y2 []channel.Key `json:"y2"`
 	// Y3 are the channels rendered on the y3 axis.
-	Y3 []channel.Key `json:"y3" msgpack:"y3"`
+	Y3 []channel.Key `json:"y3"`
 	// Y4 are the channels rendered on the y4 axis.
-	Y4 []channel.Key `json:"y4" msgpack:"y4"`
+	Y4 []channel.Key `json:"y4"`
 }
 
 // Ranges binds range keys to each x-axis.
@@ -254,9 +254,9 @@ type Ranges struct {
 	// rather than UUIDs because the console layers synthetic rolling-window ranges
 	// (e.g. "recent", "rolling1m") alongside persisted ranges; the server stores
 	// whatever the client sends.
-	X1 []string `json:"x1" msgpack:"x1"`
+	X1 []string `json:"x1"`
 	// X2 are the range keys plotted against the x2 axis.
-	X2 []string `json:"x2" msgpack:"x2"`
+	X2 []string `json:"x2"`
 }
 
 // ManualBounds controls whether an axis uses a manually-set bound on each side
@@ -265,32 +265,32 @@ type Ranges struct {
 // to the server; when true, Axis.bounds holds the user-set value.
 type ManualBounds struct {
 	// Lower is whether the lower bound is set manually rather than computed from data.
-	Lower bool `json:"lower" msgpack:"lower"`
+	Lower bool `json:"lower"`
 	// Upper is whether the upper bound is set manually rather than computed from data.
-	Upper bool `json:"upper" msgpack:"upper"`
+	Upper bool `json:"upper"`
 }
 
 // Axis is the configuration for a single plot axis.
 type Axis struct {
 	// Key identifies which of the six axes this configuration applies to.
-	Key AxisKey `json:"key" msgpack:"key"`
+	Key AxisKey `json:"key"`
 	// Label is the human-readable label rendered along the axis.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// LabelDirection is the orientation in which the label text is laid out.
-	LabelDirection spatial.Direction `json:"label_direction" msgpack:"label_direction"`
+	LabelDirection spatial.Direction `json:"label_direction"`
 	// LabelLevel is the typography level of the label.
-	LabelLevel text.Level `json:"label_level" msgpack:"label_level"`
+	LabelLevel text.Level `json:"label_level"`
 	// Bounds is the value-space window of the axis. When the matching entry in
 	// manual_bounds is false the field is overwritten locally on every render;
 	// otherwise it is the user-set fixed bound.
-	Bounds spatial.Bounds `json:"bounds" msgpack:"bounds"`
+	Bounds spatial.Bounds `json:"bounds"`
 	// ManualBounds controls per-edge manual bound override.
-	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
+	ManualBounds ManualBounds `json:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
-	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	TickSpacing float64 `json:"tick_spacing"`
 	// Type selects the tick label style. Null means default (linear). X-axes typically
 	// carry "time" when bound to a timestamp channel.
-	Type *TickType `json:"type,omitzero" msgpack:"type,omitempty"`
+	Type *TickType `json:"type,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -335,17 +335,17 @@ func (a Axis) Validate() error {
 // Axes bundles configuration for all six fixed plot axes.
 type Axes struct {
 	// X1 is the x1 axis configuration.
-	X1 Axis `json:"x1" msgpack:"x1"`
+	X1 Axis `json:"x1"`
 	// X2 is the x2 axis configuration.
-	X2 Axis `json:"x2" msgpack:"x2"`
+	X2 Axis `json:"x2"`
 	// Y1 is the y1 axis configuration.
-	Y1 Axis `json:"y1" msgpack:"y1"`
+	Y1 Axis `json:"y1"`
 	// Y2 is the y2 axis configuration.
-	Y2 Axis `json:"y2" msgpack:"y2"`
+	Y2 Axis `json:"y2"`
 	// Y3 is the y3 axis configuration.
-	Y3 Axis `json:"y3" msgpack:"y3"`
+	Y3 Axis `json:"y3"`
 	// Y4 is the y4 axis configuration.
-	Y4 Axis `json:"y4" msgpack:"y4"`
+	Y4 Axis `json:"y4"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -405,20 +405,20 @@ type Line struct {
 	// Key is the line identifier derived from its channel and range assignment. Format
 	// is internal to the client and stable across re-renders so styling overrides
 	// persist.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Label is the user-specified line label. Null means derive from the channel name
 	// at render time; non-null is an override.
-	Label *string `json:"label,omitzero" msgpack:"label,omitempty"`
+	Label *string `json:"label,omitzero"`
 	// Color is the line color. When null, the Console assigns one from the
 	// visualization palette at render time.
-	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Color `json:"color,omitzero"`
 	// StrokeWidth is the line stroke width in pixels.
-	StrokeWidth float64 `json:"stroke_width" msgpack:"stroke_width"`
+	StrokeWidth float64 `json:"stroke_width"`
 	// Downsample is the downsample factor applied before rendering. 1 means render
 	// every sample; higher values render every Nth sample.
-	Downsample uint32 `json:"downsample" msgpack:"downsample"`
+	Downsample uint32 `json:"downsample"`
 	// DownsampleMode selects how the downsample factor is applied.
-	DownsampleMode DownsampleMode `json:"downsample_mode" msgpack:"downsample_mode"`
+	DownsampleMode DownsampleMode `json:"downsample_mode"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -458,22 +458,22 @@ func (l Line) Validate() error {
 // Rule is a horizontal or vertical annotation line drawn over the plot.
 type Rule struct {
 	// Key is the unique rule identifier within the line plot.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Label is the human-readable label rendered alongside the rule.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// Color is the display color of the rule. When null, the Console assigns a default
 	// at render time.
-	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Color `json:"color,omitzero"`
 	// Axis is the axis the rule is anchored to.
-	Axis AxisKey `json:"axis" msgpack:"axis"`
+	Axis AxisKey `json:"axis"`
 	// LineWidth is the rule line width in pixels.
-	LineWidth float64 `json:"line_width" msgpack:"line_width"`
+	LineWidth float64 `json:"line_width"`
 	// LineDash is the dash length in pixels; 0 renders a solid line.
-	LineDash float64 `json:"line_dash" msgpack:"line_dash"`
+	LineDash float64 `json:"line_dash"`
 	// Units is the unit label displayed next to the position value.
-	Units string `json:"units" msgpack:"units"`
+	Units string `json:"units"`
 	// Position is the value-space position of the rule along its anchored axis.
-	Position float64 `json:"position" msgpack:"position"`
+	Position float64 `json:"position"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -513,25 +513,25 @@ func (r Rule) Validate() error {
 // with zoom and pan capabilities.
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Title is the plot title configuration.
-	Title Title `json:"title" msgpack:"title"`
+	Title Title `json:"title"`
 	// Legend is the plot legend configuration.
-	Legend Legend `json:"legend" msgpack:"legend"`
+	Legend Legend `json:"legend"`
 	// Channels binds channel keys to each axis.
-	Channels Channels `json:"channels" msgpack:"channels"`
+	Channels Channels `json:"channels"`
 	// Ranges binds range keys to each x-axis.
-	Ranges Ranges `json:"ranges" msgpack:"ranges"`
+	Ranges Ranges `json:"ranges"`
 	// Axes bundles per-axis configuration.
-	Axes Axes `json:"axes" msgpack:"axes"`
+	Axes Axes `json:"axes"`
 	// Lines holds per-line styling and downsampling configuration. Each entry
 	// corresponds to one channel and range combination produced by the channels and
 	// ranges bindings.
-	Lines []Line `json:"lines" msgpack:"lines"`
+	Lines []Line `json:"lines"`
 	// Rules holds annotation rules drawn over the plot.
-	Rules []Rule `json:"rules" msgpack:"rules"`
+	Rules []Rule `json:"rules"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

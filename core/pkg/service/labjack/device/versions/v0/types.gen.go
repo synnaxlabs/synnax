@@ -372,9 +372,9 @@ func (t T8DigitalPort) IsValid() bool {
 // CommandStatePair is the pair of channels that writes to one port.
 type CommandStatePair struct {
 	// Command is the channel that commands the port.
-	Command channel.Key `json:"command" msgpack:"command"`
+	Command channel.Key `json:"command"`
 	// State is the channel that holds the state of the port.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
+	State *channel.Key `json:"state,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -388,9 +388,9 @@ func (c CommandStatePair) Validate() error {
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the device belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Device is the key of the device.
-	Device Key `json:"device" msgpack:"device"`
+	Device Key `json:"device"`
 }
 
 // Status is the operational status of a device.
@@ -404,13 +404,13 @@ type PortsVariant interface {
 // T4Ports are the ports of a T4.
 type T4Ports struct {
 	// AnalogInput maps an analog input port to the channel that holds its samples.
-	AnalogInput map[T4AnalogInputPort]channel.Key `json:"analog_input" msgpack:"analog_input"`
+	AnalogInput map[T4AnalogInputPort]channel.Key `json:"analog_input"`
 	// AnalogOutput maps an analog output port to the channels that write to it.
-	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output"`
 	// DigitalInput maps a digital port to the channel that holds its samples.
-	DigitalInput map[T4DigitalPort]channel.Key `json:"digital_input" msgpack:"digital_input"`
+	DigitalInput map[T4DigitalPort]channel.Key `json:"digital_input"`
 	// DigitalOutput maps a digital port to the channels that write to it.
-	DigitalOutput map[T4DigitalPort]CommandStatePair `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[T4DigitalPort]CommandStatePair `json:"digital_output"`
 }
 
 func (T4Ports) isPortsVariant() {}
@@ -444,15 +444,15 @@ func (t T4Ports) Validate() error {
 type T7Ports struct {
 	// Mux80Attached is true when a Mux80 is attached, which adds the analog input ports
 	// AIN48 to AIN127.
-	Mux80Attached bool `json:"mux80_attached" msgpack:"mux80_attached"`
+	Mux80Attached bool `json:"mux80_attached"`
 	// AnalogInput maps an analog input port to the channel that holds its samples.
-	AnalogInput map[T7AnalogInputPort]channel.Key `json:"analog_input" msgpack:"analog_input"`
+	AnalogInput map[T7AnalogInputPort]channel.Key `json:"analog_input"`
 	// AnalogOutput maps an analog output port to the channels that write to it.
-	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output"`
 	// DigitalInput maps a digital port to the channel that holds its samples.
-	DigitalInput map[T7DigitalPort]channel.Key `json:"digital_input" msgpack:"digital_input"`
+	DigitalInput map[T7DigitalPort]channel.Key `json:"digital_input"`
 	// DigitalOutput maps a digital port to the channels that write to it.
-	DigitalOutput map[T7DigitalPort]CommandStatePair `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[T7DigitalPort]CommandStatePair `json:"digital_output"`
 }
 
 func (T7Ports) isPortsVariant() {}
@@ -485,13 +485,13 @@ func (t T7Ports) Validate() error {
 // T8Ports are the ports of a T8.
 type T8Ports struct {
 	// AnalogInput maps an analog input port to the channel that holds its samples.
-	AnalogInput map[T8AnalogInputPort]channel.Key `json:"analog_input" msgpack:"analog_input"`
+	AnalogInput map[T8AnalogInputPort]channel.Key `json:"analog_input"`
 	// AnalogOutput maps an analog output port to the channels that write to it.
-	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output"`
 	// DigitalInput maps a digital port to the channel that holds its samples.
-	DigitalInput map[T8DigitalPort]channel.Key `json:"digital_input" msgpack:"digital_input"`
+	DigitalInput map[T8DigitalPort]channel.Key `json:"digital_input"`
 	// DigitalOutput maps a digital port to the channels that write to it.
-	DigitalOutput map[T8DigitalPort]CommandStatePair `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[T8DigitalPort]CommandStatePair `json:"digital_output"`
 }
 
 func (T8Ports) isPortsVariant() {}
@@ -641,29 +641,29 @@ func (u Ports) Validate() error {
 // Device is a LabJack T-series device.
 type Device struct {
 	// Key uniquely identifies the device.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack the device is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Serial is the serial number of the device.
-	Serial uint32 `json:"serial" msgpack:"serial"`
+	Serial uint32 `json:"serial"`
 	// Connection is the connection the scanner last found the device on.
-	Connection Connection `json:"connection" msgpack:"connection"`
+	Connection Connection `json:"connection"`
 	// Identifier is the prefix of the device's channel names. The device is
 	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	Identifier string `json:"identifier"`
 	// ReadIndex is the index channel of the channels that the device reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
+	ReadIndex *channel.Key `json:"read_index,omitzero"`
 	// WriteStateIndex is the index channel of the state channels of the device's
 	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
+	WriteStateIndex *channel.Key `json:"write_state_index,omitzero"`
 	// Status is the current operational status of the device.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 	// Model is the model of the device. It selects the ports the device has.
-	Model Model `json:"model" msgpack:"model"`
+	Model Model `json:"model"`
 	// Ports holds the channel maps and the accessories of the device's model.
-	Ports Ports `json:"ports" msgpack:"ports"`
+	Ports Ports `json:"ports"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

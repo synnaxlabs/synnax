@@ -64,20 +64,20 @@ const (
 // CreatePayload replaces the document with the given created state. Emitted by the Core
 // on create so remote caches ingest new documents; clients never dispatch it.
 type CreatePayload struct {
-	Arc Arc `json:"arc" msgpack:"arc"`
+	Arc Arc `json:"arc"`
 }
 
 // SetNodePayload inserts the node if no node with the same key exists, otherwise
 // replaces the existing node in place. Operates only on the node's position; the node's
 // function type and inputs are set separately via SetNodeInputs.
 type SetNodePayload struct {
-	Node graph.Node `json:"node" msgpack:"node"`
+	Node graph.Node `json:"node"`
 }
 
 // SetNodePositionPayload moves a graph node to a new canvas position.
 type SetNodePositionPayload struct {
-	Key      string     `json:"key" msgpack:"key"`
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Key      string     `json:"key"`
+	Position spatial.XY `json:"position"`
 }
 
 // SetNodeInputsPayload merges the given inputs into the entry for the given key in the
@@ -85,51 +85,51 @@ type SetNodePositionPayload struct {
 // fields absent from the payload are preserved. The node's function type is held under
 // "type".
 type SetNodeInputsPayload struct {
-	Key    string              `json:"key" msgpack:"key"`
-	Inputs msgpack.EncodedJSON `json:"inputs" msgpack:"inputs"`
+	Key    string              `json:"key"`
+	Inputs msgpack.EncodedJSON `json:"inputs"`
 }
 
 // RemoveNodePayload removes the node with the given key along with its inputs entry and
 // any edges connected to it.
 type RemoveNodePayload struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // AddEdgePayload appends the edge to the graph. No-op when an edge with the same source
 // and target handles already exists, so concurrent additions of the same connection
 // converge regardless of differing keys.
 type AddEdgePayload struct {
-	Edge graph.Edge `json:"edge" msgpack:"edge"`
+	Edge graph.Edge `json:"edge"`
 }
 
 // RemoveEdgePayload removes the edge with the given key, if present.
 type RemoveEdgePayload struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // ReconnectEdgePayload rewrites the endpoints of the edge with the given key,
 // preserving its key and kind. No-op when no edge with the key exists.
 type ReconnectEdgePayload struct {
-	Key    string    `json:"key" msgpack:"key"`
-	Source ir.Handle `json:"source" msgpack:"source"`
-	Target ir.Handle `json:"target" msgpack:"target"`
+	Key    string    `json:"key"`
+	Source ir.Handle `json:"source"`
+	Target ir.Handle `json:"target"`
 }
 
 // InsertCharPayload carries a single collaborative-edit character insertion against the
 // module's text. The payload is a sequence CRDT operation; the server relays it to the
 // other editors of the module without interpreting it.
 type InsertCharPayload struct {
-	ID     crdt.ID           `json:"id" msgpack:"id"`
-	Origin crdt.ID           `json:"origin" msgpack:"origin"`
-	Side   spatial.XLocation `json:"side" msgpack:"side"`
-	Char   int32             `json:"char" msgpack:"char"`
+	ID     crdt.ID           `json:"id"`
+	Origin crdt.ID           `json:"origin"`
+	Side   spatial.XLocation `json:"side"`
+	Char   int32             `json:"char"`
 }
 
 // DeleteCharPayload carries a single collaborative-edit character deletion against the
 // module's text. The payload is a sequence CRDT operation; the server relays it to the
 // other editors of the module without interpreting it.
 type DeleteCharPayload struct {
-	ID crdt.ID `json:"id" msgpack:"id"`
+	ID crdt.ID `json:"id"`
 }
 
 // ForgetCharsPayload removes the given already-deleted characters from the module's
@@ -138,13 +138,13 @@ type DeleteCharPayload struct {
 // tombstoned characters. Because the characters are already deleted, and thus
 // invisible, applying it never changes the materialized text.
 type ForgetCharsPayload struct {
-	IDs []crdt.ID `json:"ids" msgpack:"ids"`
+	IDs []crdt.ID `json:"ids"`
 }
 
 // SetDirectoryPayload moves the Arc into the directory with the given key. The root
 // Arcs directory holds the Arcs at the top level.
 type SetDirectoryPayload struct {
-	Directory uuid.UUID `json:"directory" msgpack:"directory"`
+	Directory uuid.UUID `json:"directory"`
 }
 
 // SetPayload replaces the Arc's name, or the value at a path in the graph's node
@@ -164,23 +164,23 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Arc mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type            string                  `json:"type" msgpack:"type"`
-	Create          *CreatePayload          `json:"create,omitzero" msgpack:"create,omitempty"`
-	SetNode         *SetNodePayload         `json:"set_node,omitzero" msgpack:"set_node,omitempty"`
-	SetNodePosition *SetNodePositionPayload `json:"set_node_position,omitzero" msgpack:"set_node_position,omitempty"`
-	SetNodeInputs   *SetNodeInputsPayload   `json:"set_node_inputs,omitzero" msgpack:"set_node_inputs,omitempty"`
-	RemoveNode      *RemoveNodePayload      `json:"remove_node,omitzero" msgpack:"remove_node,omitempty"`
-	AddEdge         *AddEdgePayload         `json:"add_edge,omitzero" msgpack:"add_edge,omitempty"`
-	RemoveEdge      *RemoveEdgePayload      `json:"remove_edge,omitzero" msgpack:"remove_edge,omitempty"`
-	ReconnectEdge   *ReconnectEdgePayload   `json:"reconnect_edge,omitzero" msgpack:"reconnect_edge,omitempty"`
-	InsertChar      *InsertCharPayload      `json:"insert_char,omitzero" msgpack:"insert_char,omitempty"`
-	DeleteChar      *DeleteCharPayload      `json:"delete_char,omitzero" msgpack:"delete_char,omitempty"`
-	ForgetChars     *ForgetCharsPayload     `json:"forget_chars,omitzero" msgpack:"forget_chars,omitempty"`
-	SetDirectory    *SetDirectoryPayload    `json:"set_directory,omitzero" msgpack:"set_directory,omitempty"`
-	Set             *SetPayload             `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove          *RemovePayload          `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert          *InsertPayload          `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move            *MovePayload            `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type            string                  `json:"type"`
+	Create          *CreatePayload          `json:"create,omitzero"`
+	SetNode         *SetNodePayload         `json:"set_node,omitzero"`
+	SetNodePosition *SetNodePositionPayload `json:"set_node_position,omitzero"`
+	SetNodeInputs   *SetNodeInputsPayload   `json:"set_node_inputs,omitzero"`
+	RemoveNode      *RemoveNodePayload      `json:"remove_node,omitzero"`
+	AddEdge         *AddEdgePayload         `json:"add_edge,omitzero"`
+	RemoveEdge      *RemoveEdgePayload      `json:"remove_edge,omitzero"`
+	ReconnectEdge   *ReconnectEdgePayload   `json:"reconnect_edge,omitzero"`
+	InsertChar      *InsertCharPayload      `json:"insert_char,omitzero"`
+	DeleteChar      *DeleteCharPayload      `json:"delete_char,omitzero"`
+	ForgetChars     *ForgetCharsPayload     `json:"forget_chars,omitzero"`
+	SetDirectory    *SetDirectoryPayload    `json:"set_directory,omitzero"`
+	Set             *SetPayload             `json:"set,omitzero"`
+	Remove          *RemovePayload          `json:"remove,omitzero"`
+	Insert          *InsertPayload          `json:"insert,omitzero"`
+	Move            *MovePayload            `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

@@ -36,18 +36,18 @@ const (
 // for reactive control systems. Compiles to WebAssembly for sandboxed execution.
 type Arc struct {
 	// Key is the unique identifier for this module.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the module.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Mode specifies the representation mode for this module. Either "text" for
 	// text-based Arc code or "graph" for visual dataflow.
-	Mode Mode `json:"mode" msgpack:"mode"`
+	Mode Mode `json:"mode"`
 	// Graph is the visual dataflow graph representation of the module.
-	Graph graph.Graph `json:"graph" msgpack:"graph"`
+	Graph graph.Graph `json:"graph"`
 	// Text is the text-based Arc source code.
-	Text text.Text `json:"text" msgpack:"text"`
+	Text text.Text `json:"text"`
 	// Program is the compiled module output including IR and WebAssembly bytecode.
-	Program *program.Program `json:"program,omitzero" msgpack:"program,omitempty"`
+	Program *program.Program `json:"program,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

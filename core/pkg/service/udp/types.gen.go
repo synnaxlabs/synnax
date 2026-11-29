@@ -27,9 +27,9 @@ type WriteConfig = versions.WriteConfig
 // Remote is the address that a UDP device sends datagrams to.
 type Remote struct {
 	// Host is the host name or IP address of the remote.
-	Host string `json:"host" msgpack:"host"`
+	Host string `json:"host"`
 	// Port is the UDP port of the remote.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -44,12 +44,12 @@ func (r Remote) Validate() error {
 // Properties configures the socket of a UDP device.
 type Properties struct {
 	// LocalAddress is the local address to bind. Empty binds all interfaces.
-	LocalAddress string `json:"local_address" msgpack:"local_address"`
+	LocalAddress string `json:"local_address"`
 	// LocalPort is the local port to bind. 0 lets the operating system pick one, and is
 	// valid only on a device with a remote.
-	LocalPort uint16 `json:"local_port" msgpack:"local_port"`
+	LocalPort uint16 `json:"local_port"`
 	// Remote is where the device sends datagrams. Absent when it only receives.
-	Remote *Remote `json:"remote,omitzero" msgpack:"remote,omitempty"`
+	Remote *Remote `json:"remote,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -86,9 +86,9 @@ type InlineWrite = versions.InlineWrite
 // Credentials carries the username and password of a SASL mechanism.
 type Credentials struct {
 	// Username is the SASL username.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// Password is the SASL password.
-	Password string `json:"password" msgpack:"password"`
+	Password string `json:"password"`
 }
 
 // SASLType is the "mechanism" value that selects a variant of SASL.
@@ -265,14 +265,14 @@ func (u SASL) Validate() error {
 // Properties configures the connection to a Kafka cluster device.
 type Properties struct {
 	// Brokers contains the bootstrap broker addresses, as host:port.
-	Brokers []string `json:"brokers" msgpack:"brokers"`
+	Brokers []string `json:"brokers"`
 	// Secure is true when every broker connection uses TLS.
-	Secure bool `json:"secure" msgpack:"secure"`
+	Secure bool `json:"secure"`
 	// CaCertificate is the PEM-encoded certificate authority that signs the brokers'
 	// certificates. Empty trusts the system roots.
-	CaCertificate string `json:"ca_certificate" msgpack:"ca_certificate"`
+	CaCertificate string `json:"ca_certificate"`
 	// Sasl is the authentication the brokers require.
-	Sasl SASL `json:"sasl" msgpack:"sasl"`
+	Sasl SASL `json:"sasl"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

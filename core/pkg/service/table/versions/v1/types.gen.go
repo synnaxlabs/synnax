@@ -22,29 +22,29 @@ type Key = v0.Key
 // Cell is a single cell in a table, identified by key and variant.
 type Cell struct {
 	// Key is the unique identifier for this cell within the table.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Variant is the cell variant identifier (e.g. "text", "value"). The variant
 	// determines the shape of props and which Pluto cell component renders the cell.
-	Variant string `json:"variant" msgpack:"variant"`
+	Variant string `json:"variant"`
 	// Props is the variant-specific cell configuration. The shape is determined by the
 	// variant; the wire format intentionally stores it as an opaque record so new
 	// variants can be added without a schema migration.
-	Props msgpack.EncodedJSON `json:"props" msgpack:"props"`
+	Props msgpack.EncodedJSON `json:"props"`
 }
 
 // Row is a single row in a table, with height and ordered cell keys.
 type Row struct {
 	// Size is the height of the row in pixels.
-	Size float64 `json:"size" msgpack:"size"`
+	Size float64 `json:"size"`
 	// Cells is the ordered list of cell keys in this row from left to right. Each key
 	// points at an entry in the table's cells map.
-	Cells []string `json:"cells" msgpack:"cells"`
+	Cells []string `json:"cells"`
 }
 
 // Column is a single column in a table, with width.
 type Column struct {
 	// Size is the width of the column in pixels.
-	Size float64 `json:"size" msgpack:"size"`
+	Size float64 `json:"size"`
 }
 
 // Table is a tabular data display component for viewing structured telemetry data.
@@ -52,15 +52,15 @@ type Column struct {
 // options.
 type Table struct {
 	// Key is the unique identifier for this table.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the table.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Rows are the table rows in display order, top to bottom.
-	Rows []Row `json:"rows" msgpack:"rows"`
+	Rows []Row `json:"rows"`
 	// Columns are the table columns in display order, left to right.
-	Columns []Column `json:"columns" msgpack:"columns"`
+	Columns []Column `json:"columns"`
 	// Cells contains all cells in the table, keyed by cell key. Cell positions are
 	// derived from rows[*].cells[*] references; cells not referenced by any row are
 	// orphaned and will be pruned on the next structural edit.
-	Cells map[string]Cell `json:"cells" msgpack:"cells"`
+	Cells map[string]Cell `json:"cells"`
 }

@@ -24,9 +24,9 @@ import (
 // truth from which raw is materialized.
 type Document struct {
 	// Inserts are the operations that reconstruct the document's characters.
-	Inserts []crdt.Insert `json:"inserts" msgpack:"inserts"`
+	Inserts []crdt.Insert `json:"inserts"`
 	// Deletes are the operations that tombstone deleted characters.
-	Deletes []crdt.Delete `json:"deletes" msgpack:"deletes"`
+	Deletes []crdt.Delete `json:"deletes"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -43,9 +43,9 @@ func (d Document) Validate() error {
 type Text struct {
 	// Doc is the replicated source of truth for the text. It defaults to empty on
 	// create, in which case the server seeds it from raw.
-	Doc Document `json:"doc" msgpack:"doc"`
+	Doc Document `json:"doc"`
 	// Raw is the materialized Arc source code, derived from doc and not persisted.
-	Raw string                 `json:"raw" msgpack:"raw"`
+	Raw string                 `json:"raw"`
 	AST parser.IProgramContext `json:"-"`
 }
 

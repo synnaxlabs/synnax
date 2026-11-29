@@ -47,14 +47,14 @@ func (s Source) IsValid() bool {
 // Base carries the fields shared by every secret.
 type Base struct {
 	// Key is the unique identifier for this secret.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the secret.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Updated is when the value or file name of the secret last changed.
-	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
+	Updated telem.TimeStamp `json:"updated"`
 	// Uses are the resources that use the secret and that the caller can read, filled
 	// only when a retrieve request asks for them.
-	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	Uses []resource.ID `json:"uses,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -74,7 +74,7 @@ type SecretVariant interface {
 type StoredSecret struct {
 	Base
 	// Value is the value, encrypted with AES-256-GCM under the data key.
-	Value []byte `json:"-" msgpack:"-"`
+	Value []byte `json:"-"`
 }
 
 func (StoredSecret) isSecretVariant() {}
@@ -92,7 +92,7 @@ func (s StoredSecret) Validate() error {
 type FileSecret struct {
 	Base
 	// FileName is the name of the file in the secrets folder of the rack.
-	FileName string `json:"file_name" msgpack:"file_name"`
+	FileName string `json:"file_name"`
 }
 
 func (FileSecret) isSecretVariant() {}

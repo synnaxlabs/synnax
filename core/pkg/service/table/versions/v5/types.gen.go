@@ -62,18 +62,18 @@ type CellConfigVariant interface {
 // TextCellConfig is the configuration for static text cells.
 type TextCellConfig struct {
 	// Value is the text content of the cell.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 	// Level is the typography level of the cell text.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 	// Weight is the font weight of the cell text.
-	Weight float64 `json:"weight" msgpack:"weight"`
+	Weight float64 `json:"weight"`
 	// Align is the alignment of the cell text along the row axis.
-	Align FlexAlignment `json:"align" msgpack:"align"`
+	Align FlexAlignment `json:"align"`
 	// FillColor is the background color of the cell. When absent the theme picks the
 	// fill; a fully transparent value paints nothing.
-	FillColor *color.Color `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Color `json:"fill_color,omitzero"`
 	// TextColor is the color of the cell text. When absent the theme picks the color.
-	TextColor *color.Color `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *color.Color `json:"text_color,omitzero"`
 }
 
 func (TextCellConfig) isCellConfigVariant() {}
@@ -99,32 +99,32 @@ func (t TextCellConfig) Validate() error {
 // ValueCellConfig is the configuration for live telemetry value cells.
 type ValueCellConfig struct {
 	// Channel is the channel whose value the cell displays.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// RollingAverage is the sample window for rolling-average smoothing.
-	RollingAverage int32 `json:"rolling_average" msgpack:"rolling_average"`
+	RollingAverage int32 `json:"rolling_average"`
 	// Precision is the number of decimal places shown. When absent the formatter picks
 	// the precision; zero shows whole numbers.
-	Precision *int32 `json:"precision,omitzero" msgpack:"precision,omitempty"`
+	Precision *int32 `json:"precision,omitzero"`
 	// Notation is the numeric notation used to format the value.
-	Notation notation.Notation `json:"notation" msgpack:"notation"`
+	Notation notation.Notation `json:"notation"`
 	// Redline is the threshold band mapping applied to the background.
-	Redline color.Scale `json:"redline" msgpack:"redline"`
+	Redline color.Scale `json:"redline"`
 	// FillColor is the fill behind the value where no redline band paints. When absent
 	// the cell paints no fill.
-	FillColor *color.Color `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Color `json:"fill_color,omitzero"`
 	// Level is the typography level of the displayed value.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 	// TextColor is the color of the displayed text. When absent the value renders with
 	// a theme-derived legible color.
-	TextColor *color.Color `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *color.Color `json:"text_color,omitzero"`
 	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
+	Units string `json:"units"`
 	// StalenessTimeout is the duration in seconds after which the value is considered
 	// stale.
-	StalenessTimeout float64 `json:"staleness_timeout" msgpack:"staleness_timeout"`
+	StalenessTimeout float64 `json:"staleness_timeout"`
 	// StalenessColor is the color applied when the value is stale. When absent the
 	// value renders with the theme warning color.
-	StalenessColor *color.Color `json:"staleness_color,omitzero" msgpack:"staleness_color,omitempty"`
+	StalenessColor *color.Color `json:"staleness_color,omitzero"`
 }
 
 func (ValueCellConfig) isCellConfigVariant() {}
@@ -249,21 +249,21 @@ type Column = v4.Column
 // options.
 type Table struct {
 	// Key is the unique identifier for this table.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the table.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Rows are the table rows in display order, top to bottom.
-	Rows []Row `json:"rows" msgpack:"rows"`
+	Rows []Row `json:"rows"`
 	// Columns are the table columns in display order, left to right.
-	Columns []Column `json:"columns" msgpack:"columns"`
+	Columns []Column `json:"columns"`
 	// Cells contains all cells in the table, keyed by cell key. Cell positions are
 	// derived from rows[*].cells[*] references; cells not referenced by any row are
 	// orphaned and will be pruned on the next structural edit.
-	Cells map[string]CellConfig `json:"cells" msgpack:"cells"`
+	Cells map[string]CellConfig `json:"cells"`
 	// Group is the group the table sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Project is the project that holds the table.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	Project *project.Key `json:"project,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

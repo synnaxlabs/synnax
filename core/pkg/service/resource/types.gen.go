@@ -108,9 +108,9 @@ type ID = versions.ID
 // Resource is the ID and name of a record of any type.
 type Resource struct {
 	// ID identifies the record.
-	ID ID `json:"id" msgpack:"id"`
+	ID ID `json:"id"`
 	// Name is the human-readable name of the record.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

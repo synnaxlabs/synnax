@@ -16,8 +16,8 @@ package v0
 // reached the stored bytes.
 type Program struct {
 	// WASM is compiled WebAssembly bytecode for sandboxed execution.
-	WASM []byte `json:"wasm" msgpack:"wasm"`
+	WASM []byte `json:"wasm"`
 	// OutputMemoryBases contains memory base addresses for multi-output functions,
 	// mapping function keys to their base addresses.
-	OutputMemoryBases map[string]uint32 `json:"output_memory_bases" msgpack:"output_memory_bases"`
+	OutputMemoryBases map[string]uint32 `json:"output_memory_bases"`
 }

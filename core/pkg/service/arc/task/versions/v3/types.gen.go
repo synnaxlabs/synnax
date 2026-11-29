@@ -49,17 +49,17 @@ func (e ExecutionMode) IsValid() bool {
 type Config struct {
 	task.PersistConfig
 	// ArcKey is the key of the Arc module the task executes.
-	ArcKey arc.Key `json:"arc_key" msgpack:"arc_key"`
+	ArcKey arc.Key `json:"arc_key"`
 	// Hash is the semantic hash of the Arc module at deploy time.
-	Hash string `json:"hash" msgpack:"hash"`
+	Hash string `json:"hash"`
 	// ExecutionMode overrides the runtime's automatic loop mode selection.
-	ExecutionMode ExecutionMode `json:"execution_mode" msgpack:"execution_mode"`
+	ExecutionMode ExecutionMode `json:"execution_mode"`
 	// RtPriority is the thread priority used by real-time loop modes.
-	RtPriority int32 `json:"rt_priority" msgpack:"rt_priority"`
+	RtPriority int32 `json:"rt_priority"`
 	// CPUAffinity pins the loop to a CPU core. -1 selects automatically.
-	CPUAffinity int32 `json:"cpu_affinity" msgpack:"cpu_affinity"`
+	CPUAffinity int32 `json:"cpu_affinity"`
 	// MemoryLocked is true when the runtime's memory is locked to prevent paging.
-	MemoryLocked bool `json:"memory_locked" msgpack:"memory_locked"`
+	MemoryLocked bool `json:"memory_locked"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

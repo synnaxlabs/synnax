@@ -32,16 +32,16 @@ type Status = status.Status[StatusDetails]
 // physical hardware via the Driver system.
 type Rack struct {
 	// Key is the composite identifier for this rack.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the rack.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// TaskCounter is an internal counter used for generating unique local task keys.
-	TaskCounter uint32 `json:"task_counter" msgpack:"task_counter"`
+	TaskCounter uint32 `json:"task_counter"`
 	// Embedded is true if this rack is embedded within the Synnax server process.
-	Embedded bool `json:"embedded" msgpack:"embedded"`
+	Embedded bool `json:"embedded"`
 	// Status is the current operational status of the rack.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 	// Integrations is the list of hardware integrations this rack supports (e.g., "ni",
 	// "opc", "labjack"). An empty or nil list means the rack supports no integrations.
-	Integrations []string `json:"integrations" msgpack:"integrations"`
+	Integrations []string `json:"integrations"`
 }

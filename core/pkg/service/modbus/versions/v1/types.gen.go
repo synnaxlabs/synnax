@@ -29,11 +29,11 @@ import (
 // RegisterValue interprets one or more 16-bit registers as a single typed value.
 type RegisterValue struct {
 	// DataType is the data type the register contents are interpreted as.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// BytesSwapped is true when the byte order within each 16-bit word is swapped.
-	BytesSwapped bool `json:"bytes_swapped" msgpack:"bytes_swapped"`
+	BytesSwapped bool `json:"bytes_swapped"`
 	// WordsSwapped is true when the word order of multi-register values is swapped.
-	WordsSwapped bool `json:"words_swapped" msgpack:"words_swapped"`
+	WordsSwapped bool `json:"words_swapped"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -44,15 +44,15 @@ func (r *RegisterValue) SetDefaults() {
 // BaseReadChannel carries the fields every Modbus read channel shares.
 type BaseReadChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel that samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Address is the Modbus address the channel reads from.
-	Address uint16 `json:"address" msgpack:"address"`
+	Address uint16 `json:"address"`
 }
 
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
@@ -95,7 +95,7 @@ type HoldingRegisterReadChannel struct {
 	BaseReadChannel
 	RegisterValue
 	// StringLength is the length, in characters, when data_type is a string.
-	StringLength int32 `json:"string_length" msgpack:"string_length"`
+	StringLength int32 `json:"string_length"`
 }
 
 func (HoldingRegisterReadChannel) isReadChannelVariant() {}
@@ -110,7 +110,7 @@ type InputRegisterReadChannel struct {
 	BaseReadChannel
 	RegisterValue
 	// StringLength is the length, in characters, when data_type is a string.
-	StringLength int32 `json:"string_length" msgpack:"string_length"`
+	StringLength int32 `json:"string_length"`
 }
 
 func (InputRegisterReadChannel) isReadChannelVariant() {}
@@ -285,15 +285,15 @@ func (u *ReadChannel) SetBase(base BaseReadChannel) {
 // BaseWriteChannel carries the fields every Modbus write channel shares.
 type BaseWriteChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel commands are read from.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Address is the Modbus address the channel writes to.
-	Address uint16 `json:"address" msgpack:"address"`
+	Address uint16 `json:"address"`
 }
 
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
@@ -455,9 +455,9 @@ func (u *WriteChannel) SetBase(base BaseWriteChannel) {
 type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device the task acquires from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Channels are the channels the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -499,7 +499,7 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.WriteConfig
 	// Channels are the channels the task drives.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -48,11 +48,11 @@ type ReadChannelVariant interface {
 type EntryReadChannel struct {
 	BaseReadChannel
 	// Index is the CoE object dictionary index of the PDO entry.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the PDO entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// DataType is the data type of the PDO entry.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 func (EntryReadChannel) isReadChannelVariant() {}
@@ -62,7 +62,7 @@ func (EntryReadChannel) isReadChannelVariant() {}
 type UnresolvedReadChannel struct {
 	BaseReadChannel
 	// PDO is the entry name that matched no single entry on the slave.
-	PDO string `json:"pdo" msgpack:"pdo"`
+	PDO string `json:"pdo"`
 }
 
 func (UnresolvedReadChannel) isReadChannelVariant() {}
@@ -208,11 +208,11 @@ type WriteChannelVariant interface {
 type EntryWriteChannel struct {
 	BaseWriteChannel
 	// Index is the CoE object dictionary index of the PDO entry.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the PDO entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// DataType is the data type of the PDO entry.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 func (EntryWriteChannel) isWriteChannelVariant() {}
@@ -222,7 +222,7 @@ func (EntryWriteChannel) isWriteChannelVariant() {}
 type UnresolvedWriteChannel struct {
 	BaseWriteChannel
 	// PDO is the entry name that matched no single entry on the slave.
-	PDO string `json:"pdo" msgpack:"pdo"`
+	PDO string `json:"pdo"`
 }
 
 func (UnresolvedWriteChannel) isWriteChannelVariant() {}
@@ -350,7 +350,7 @@ func (u *WriteChannel) SetBase(base BaseWriteChannel) {
 type ReadConfig struct {
 	task.ReadConfig
 	// Channels are the channels the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -393,11 +393,11 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.PersistConfig
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
-	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
+	StateRate telem.Rate `json:"state_rate"`
 	// ExecutionRate is the rate at which commands are applied to the bus, in Hertz.
-	ExecutionRate telem.Rate `json:"execution_rate" msgpack:"execution_rate"`
+	ExecutionRate telem.Rate `json:"execution_rate"`
 	// Channels are the channels the task drives.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

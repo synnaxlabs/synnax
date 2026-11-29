@@ -37,30 +37,30 @@ type Device = versions.Device
 // Where is a filter that selects devices.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Make selects by make.
-	Make *filter.String `json:"make,omitzero" msgpack:"make,omitempty"`
+	Make *filter.String `json:"make,omitzero"`
 	// Model selects by model.
-	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
+	Model *filter.String `json:"model,omitzero"`
 	// Location selects by location.
-	Location *filter.String `json:"location,omitzero" msgpack:"location,omitempty"`
+	Location *filter.String `json:"location,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 	// Groups matches the devices in any of the given groups.
-	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	Groups []group.Key `json:"groups,omitzero"`
 	// Grouped matches the devices in a group, or in no group when false.
-	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	Grouped *bool `json:"grouped,omitzero"`
 	// Parents matches the devices that any of the given devices hold.
-	Parents []Key `json:"parents,omitzero" msgpack:"parents,omitempty"`
+	Parents []Key `json:"parents,omitzero"`
 	// Nested matches the devices that another device holds, or the devices that sit
 	// directly on their rack when false.
-	Nested *bool `json:"nested,omitzero" msgpack:"nested,omitempty"`
+	Nested *bool `json:"nested,omitzero"`
 }

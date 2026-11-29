@@ -50,17 +50,17 @@ func (o OuterLocation) IsValid() bool {
 // two-dimensional space.
 type XY struct {
 	// X is the horizontal coordinate.
-	X float64 `json:"x" msgpack:"x"`
+	X float64 `json:"x"`
 	// Y is the vertical coordinate.
-	Y float64 `json:"y" msgpack:"y"`
+	Y float64 `json:"y"`
 }
 
 // Dimensions is a 2D size with width and height values.
 type Dimensions struct {
 	// Width is the width in pixels.
-	Width float64 `json:"width" msgpack:"width"`
+	Width float64 `json:"width"`
 	// Height is the height in pixels.
-	Height float64 `json:"height" msgpack:"height"`
+	Height float64 `json:"height"`
 }
 
 // Direction is a 2D axis direction.
@@ -151,9 +151,9 @@ func (s StickyUnit) IsValid() bool {
 // CornerLocation is an anchor corner for positioning.
 type CornerLocation struct {
 	// X is the horizontal anchor.
-	X XLocation `json:"x" msgpack:"x"`
+	X XLocation `json:"x"`
 	// Y is the vertical anchor.
-	Y YLocation `json:"y" msgpack:"y"`
+	Y YLocation `json:"y"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -168,9 +168,9 @@ func (c CornerLocation) Validate() error {
 // StickyUnits specifies the measurement units for sticky positioning.
 type StickyUnits struct {
 	// X is the horizontal unit.
-	X StickyUnit `json:"x" msgpack:"x"`
+	X StickyUnit `json:"x"`
 	// Y is the vertical unit.
-	Y StickyUnit `json:"y" msgpack:"y"`
+	Y StickyUnit `json:"y"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -186,13 +186,13 @@ func (s StickyUnits) Validate() error {
 // configurable units (pixels or decimal fractions).
 type StickyXY struct {
 	// X is the horizontal coordinate.
-	X float64 `json:"x" msgpack:"x"`
+	X float64 `json:"x"`
 	// Y is the vertical coordinate.
-	Y float64 `json:"y" msgpack:"y"`
+	Y float64 `json:"y"`
 	// Root is the anchor corner for the position.
-	Root CornerLocation `json:"root" msgpack:"root"`
+	Root CornerLocation `json:"root"`
 	// Units is the unit specification for the coordinates.
-	Units StickyUnits `json:"units" msgpack:"units"`
+	Units StickyUnits `json:"units"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -234,9 +234,9 @@ func (s StickyXY) Validate() error {
 // Viewport is the camera state of a viewport.
 type Viewport struct {
 	// Zoom is the zoom level where 1.0 equals 100%.
-	Zoom float64 `json:"zoom" msgpack:"zoom"`
+	Zoom float64 `json:"zoom"`
 	// Position is the (x, y) pan offset of the viewport.
-	Position XY `json:"position" msgpack:"position"`
+	Position XY `json:"position"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -272,18 +272,18 @@ type Decimal = float64
 // number or bigint values; other languages emit a concrete float64-based type.
 type Bounds struct {
 	// Lower is the inclusive lower bound.
-	Lower float64 `json:"lower" msgpack:"lower"`
+	Lower float64 `json:"lower"`
 	// Upper is the exclusive upper bound.
-	Upper float64 `json:"upper" msgpack:"upper"`
+	Upper float64 `json:"upper"`
 }
 
 // Endpoints is the pair of values at the two ends of a display scale. Either may be the
 // greater, so a lower above upper draws the scale inverted.
 type Endpoints struct {
 	// Lower is the value at the start of the scale.
-	Lower float64 `json:"lower" msgpack:"lower"`
+	Lower float64 `json:"lower"`
 	// Upper is the value at the end of the scale.
-	Upper float64 `json:"upper" msgpack:"upper"`
+	Upper float64 `json:"upper"`
 }
 
 // ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
@@ -292,9 +292,9 @@ type Endpoints struct {
 // concrete float64-based type.
 type ClosedBounds struct {
 	// Lower is the inclusive lower bound.
-	Lower float64 `json:"lower" msgpack:"lower"`
+	Lower float64 `json:"lower"`
 	// Upper is the inclusive upper bound.
-	Upper float64 `json:"upper" msgpack:"upper"`
+	Upper float64 `json:"upper"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -399,9 +399,9 @@ func (y YCenterLocation) IsValid() bool {
 // LocationXY is a per-axis location pair anchoring content within a region.
 type LocationXY struct {
 	// X is the horizontal anchor.
-	X XCenterLocation `json:"x" msgpack:"x"`
+	X XCenterLocation `json:"x"`
 	// Y is the vertical anchor.
-	Y YCenterLocation `json:"y" msgpack:"y"`
+	Y YCenterLocation `json:"y"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

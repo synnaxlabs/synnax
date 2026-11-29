@@ -68,7 +68,7 @@ type SourceVariant interface {
 // TextSource is Arc source code written as text.
 type TextSource struct {
 	// Text is the text-based Arc source code.
-	Text text.Text `json:"text" msgpack:"text"`
+	Text text.Text `json:"text"`
 }
 
 func (TextSource) isSourceVariant() {}
@@ -84,7 +84,7 @@ func (t TextSource) Validate() error {
 // GraphSource is Arc source code drawn as a visual dataflow graph.
 type GraphSource struct {
 	// Graph is the visual dataflow graph representation of the module.
-	Graph graph.Graph `json:"graph" msgpack:"graph"`
+	Graph graph.Graph `json:"graph"`
 }
 
 func (GraphSource) isSourceVariant() {}
@@ -198,13 +198,13 @@ func (u Source) Validate() error {
 // Base carries the fields that every Arc shares.
 type Base struct {
 	// Key is the unique identifier for this module.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the module.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Source is the Arc's source code, written as text or drawn as a graph.
-	Source Source `json:"source" msgpack:"source"`
+	Source Source `json:"source"`
 	// Directory is the key of the directory that holds the Arc.
-	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
+	Directory *uuid.UUID `json:"directory,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -247,11 +247,11 @@ func (c ChangeKind) IsValid() bool {
 // Change is one difference between an automation's content and what its task last ran.
 type Change struct {
 	// Type is whether the automation's own text or a module changed.
-	Type Type `json:"type" msgpack:"type"`
+	Type Type `json:"type"`
 	// Path is the import path of the module. Empty for the automation.
-	Path string `json:"path" msgpack:"path"`
+	Path string `json:"path"`
 	// Kind is how the content differs from what the task last ran.
-	Kind ChangeKind `json:"kind" msgpack:"kind"`
+	Kind ChangeKind `json:"kind"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -266,9 +266,9 @@ func (c Change) Validate() error {
 // Calculation is a calculated channel that an automation reads, compiled to a module.
 type Calculation struct {
 	// Channel is the key of the calculated channel.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Program is the compiled module that computes the channel.
-	Program program.Program `json:"program" msgpack:"program"`
+	Program program.Program `json:"program"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -288,12 +288,12 @@ type ArcVariant interface {
 type AutomationArc struct {
 	Base
 	// Program is the compiled module output including IR and WebAssembly bytecode.
-	Program *program.Program `json:"program,omitzero" msgpack:"program,omitempty"`
+	Program *program.Program `json:"program,omitzero"`
 	// Changes is what changed in the automation since its task was deployed.
-	Changes []Change `json:"changes" msgpack:"changes"`
+	Changes []Change `json:"changes"`
 	// Calculations are the calculated channels that the program reads, nested ones
 	// included. Dependencies come before the channels that read them.
-	Calculations []Calculation `json:"calculations" msgpack:"calculations"`
+	Calculations []Calculation `json:"calculations"`
 }
 
 func (AutomationArc) isArcVariant() {}
@@ -326,7 +326,7 @@ func (a AutomationArc) Validate() error {
 type ModuleArc struct {
 	Base
 	// Status is the result of the module's last compile on the Core.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 func (ModuleArc) isArcVariant() {}

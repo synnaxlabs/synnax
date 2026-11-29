@@ -1367,7 +1367,7 @@ type fieldData struct {
 	JSONName   string
 	Doc        string
 	IsOptional bool
-	// WireOmitted is set by @go wire omit: JSON and msgpack skip the field.
+	// WireOmitted is set by @go wire omit: JSON skips the field.
 	WireOmitted bool
 }
 
@@ -1381,18 +1381,6 @@ func (f fieldData) JSONTag() string {
 	}
 	if f.IsOptional {
 		return f.JSONName + ",omitzero"
-	}
-	return f.JSONName
-}
-
-// MsgpackTag returns the field's msgpack tag. vmihailenco/msgpack honors only
-// `,omitempty`, which also omits an allocated empty collection.
-func (f fieldData) MsgpackTag() string {
-	if f.WireOmitted {
-		return "-"
-	}
-	if f.IsOptional {
-		return f.JSONName + ",omitempty"
 	}
 	return f.JSONName
 }
@@ -1584,7 +1572,7 @@ type {{.Name}}{{if .IsGeneric}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end
 {{- if .Doc}}
 	{{formatFieldDoc .GoName .Doc | printf "%s"}}
 {{- end}}
-	{{.GoName}} {{.GoType}} ` + "`" + `json:"{{.JSONTag}}" msgpack:"{{.MsgpackTag}}"` + "`" + `
+	{{.GoName}} {{.GoType}} ` + "`" + `json:"{{.JSONTag}}"` + "`" + `
 {{- end}}
 {{- range .ExtraFields}}
 	{{.}}
@@ -1596,7 +1584,7 @@ type {{.Name}}{{if .IsGeneric}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end
 {{- if .Doc}}
 	{{formatFieldDoc .GoName .Doc | printf "%s"}}
 {{- end}}
-	{{.GoName}} {{.GoType}} ` + "`" + `json:"{{.JSONTag}}" msgpack:"{{.MsgpackTag}}"` + "`" + `
+	{{.GoName}} {{.GoType}} ` + "`" + `json:"{{.JSONTag}}"` + "`" + `
 {{- end}}
 {{- range .ExtraFields}}
 	{{.}}
@@ -1830,7 +1818,7 @@ type {{.TypeName}} struct {
 {{- if .Doc}}
 	{{formatFieldDoc .GoName .Doc | printf "%s"}}
 {{- end}}
-	{{.GoName}} {{.GoType}} ` + "`" + `json:"{{.JSONTag}}" msgpack:"{{.MsgpackTag}}"` + "`" + `
+	{{.GoName}} {{.GoType}} ` + "`" + `json:"{{.JSONTag}}"` + "`" + `
 {{- end}}
 }
 

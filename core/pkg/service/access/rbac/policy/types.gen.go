@@ -31,19 +31,19 @@ type Policy = versions.Policy
 // Where is a filter that selects policies.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Internal selects by internal.
-	Internal *filter.Bool `json:"internal,omitzero" msgpack:"internal,omitempty"`
+	Internal *filter.Bool `json:"internal,omitzero"`
 	// Subjects matches the policies of the roles that any of the given subjects hold.
-	Subjects []resource.ID `json:"subjects,omitzero" msgpack:"subjects,omitempty"`
+	Subjects []resource.ID `json:"subjects,omitzero"`
 	// Roles matches the policies of any of the given roles.
-	Roles []role.Key `json:"roles,omitzero" msgpack:"roles,omitempty"`
+	Roles []role.Key `json:"roles,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

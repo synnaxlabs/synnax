@@ -31,21 +31,21 @@ type Key = v0.Key
 // for labeling and categorizing telemetry data within specific time periods.
 type Range struct {
 	// Key is the unique identifier for this range.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the range.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// TimeRange is the temporal extent of the range, defining its start and end
 	// timestamps.
-	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange telem.TimeRange `json:"time_range"`
 	// Color is an optional display color for visual identification of the range in user
 	// interfaces.
-	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Color `json:"color,omitzero"`
 	// Labels contains optional labels attached to this range for categorization and
 	// filtering.
-	Labels []label.Label `json:"labels,omitzero" msgpack:"labels,omitempty"`
+	Labels []label.Label `json:"labels,omitzero"`
 	// Parent is an optional parent range for hierarchical organization. Ranges can be
 	// nested within other ranges.
-	Parent *Range `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *Range `json:"parent,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -79,7 +79,7 @@ type RefVariant interface {
 // KeyRef is a range saved in the Core.
 type KeyRef struct {
 	// Key is the key of a range saved in the Core.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 }
 
 func (KeyRef) isRefVariant() {}
@@ -87,7 +87,7 @@ func (KeyRef) isRefVariant() {}
 // WindowRef is a window carried inline: rolling or fixed.
 type WindowRef struct {
 	// Window is the window the reference resolves to.
-	Window telem.Window `json:"window" msgpack:"window"`
+	Window telem.Window `json:"window"`
 }
 
 func (WindowRef) isRefVariant() {}

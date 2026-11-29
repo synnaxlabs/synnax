@@ -25,10 +25,10 @@ type Key = uuid.UUID
 // with zoom and pan capabilities.
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Data is the line plot configuration including channel references, axis settings,
 	// and display options.
-	Data msgpack.EncodedJSON `json:"data" msgpack:"data"`
+	Data msgpack.EncodedJSON `json:"data"`
 }

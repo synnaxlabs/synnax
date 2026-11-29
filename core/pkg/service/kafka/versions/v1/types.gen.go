@@ -57,39 +57,39 @@ type ReadField = v0.ReadField
 // ReadTopic reads the records of one topic.
 type ReadTopic struct {
 	// Key uniquely identifies the topic within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the name of the topic.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Records contains the records the task reads from the topic, one per record key.
-	Records []ReadRecord `json:"records" msgpack:"records"`
+	Records []ReadRecord `json:"records"`
 }
 
 // ReadRecord reads the records with one Kafka key as the messages of an ICD.
 type ReadRecord struct {
 	// Key uniquely identifies the record within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the record is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// RecordKey is the Kafka key of the records read here. Empty reads every record of
 	// the topic that no other record of the topic claims, keyless ones included.
-	RecordKey string `json:"record_key" msgpack:"record_key"`
+	RecordKey string `json:"record_key"`
 	// ICD is the key of the ICD that holds the messages of the records.
-	ICD icd.Key `json:"icd" msgpack:"icd"`
+	ICD icd.Key `json:"icd"`
 	// Messages are the messages the records carry. Each record value is read as the
 	// message whose match rule it meets.
-	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
+	Messages []icd.ReadMessage `json:"messages"`
 }
 
 // InlineRecord is a record from before ICDs, which held its fields inline.
 type InlineRecord struct {
 	// Key uniquely identifies the record within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// RecordKey is the Kafka key of the records read here.
-	RecordKey string `json:"record_key" msgpack:"record_key"`
+	RecordKey string `json:"record_key"`
 	// Index is the key of the index field. Empty for Kafka timestamps.
-	Index string `json:"index" msgpack:"index"`
+	Index string `json:"index"`
 	// Fields are the fields of the record.
-	Fields []ReadField `json:"fields" msgpack:"fields"`
+	Fields []ReadField `json:"fields"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -105,9 +105,9 @@ func (in InlineRecord) Validate() error {
 // InlineRead holds the records of a read config from before ICDs.
 type InlineRead struct {
 	// Topic is the topic of the records.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Records are the records that hold their fields inline.
-	Records []InlineRecord `json:"records" msgpack:"records"`
+	Records []InlineRecord `json:"records"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -125,17 +125,17 @@ func (in InlineRead) Validate() error {
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the Kafka cluster device to consume from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Group is the consumer group the task joins. Empty derives the group from the task
 	// key.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// StartOffset is where the group starts when it has no committed offset.
-	StartOffset StartOffset `json:"start_offset" msgpack:"start_offset"`
+	StartOffset StartOffset `json:"start_offset"`
 	// Topics contains the topics the task consumes.
-	Topics []ReadTopic `json:"topics" msgpack:"topics"`
+	Topics []ReadTopic `json:"topics"`
 	// Inline holds the records of a config from before ICDs. A write moves their fields
 	// into a new ICD, adds the records, and clears it.
-	Inline *InlineRead `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *InlineRead `json:"inline,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -183,18 +183,18 @@ type Record = v0.Record
 // of a topic.
 type WriteTarget struct {
 	// Key uniquely identifies the target within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the target is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Topic is the topic to produce to.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// RecordKey is the key of each record. Empty sends records with no key.
-	RecordKey string `json:"record_key" msgpack:"record_key"`
+	RecordKey string `json:"record_key"`
 	// ICD is the key of the ICD that holds the message.
-	ICD icd.Key `json:"icd" msgpack:"icd"`
+	ICD icd.Key `json:"icd"`
 	// Message is the message the target produces. A command on any bound channel
 	// produces one record.
-	Message icd.WriteMessage `json:"message" msgpack:"message"`
+	Message icd.WriteMessage `json:"message"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -208,13 +208,13 @@ func (w WriteTarget) Validate() error {
 // InlineWrite holds the channels of a write config from before ICDs.
 type InlineWrite struct {
 	// Topic is the topic of the records.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// RecordKey is the source of the key of each record.
-	RecordKey RecordKey `json:"record_key" msgpack:"record_key"`
+	RecordKey RecordKey `json:"record_key"`
 	// Record is the shape of every record.
-	Record Record `json:"record" msgpack:"record"`
+	Record Record `json:"record"`
 	// Channels are the channels whose samples the records held.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -259,12 +259,12 @@ func (in InlineWrite) Validate() error {
 type WriteConfig struct {
 	task.StartConfig
 	// Device is the key of the Kafka cluster device to produce to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Targets contains the topics and ICD messages to produce.
-	Targets []WriteTarget `json:"targets" msgpack:"targets"`
+	Targets []WriteTarget `json:"targets"`
 	// Inline holds the channels of a config from before ICDs. A write moves them into a
 	// new ICD, adds a target for each, and clears it.
-	Inline *InlineWrite `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *InlineWrite `json:"inline,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

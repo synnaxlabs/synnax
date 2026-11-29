@@ -75,19 +75,19 @@ const (
 // CreatePayload replaces the document with the given created state. Emitted by the Core
 // on create so remote caches ingest new documents; clients never dispatch it.
 type CreatePayload struct {
-	Log Log `json:"log" msgpack:"log"`
+	Log Log `json:"log"`
 }
 
 // AddChannelPayload appends a default channel entry for the given channel. No-op when
 // the channel is already present.
 type AddChannelPayload struct {
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // RemoveChannelPayload removes the channel entry for the given channel. No-op when the
 // channel is not present.
 type RemoveChannelPayload struct {
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // SetChannelEntryPayload inserts the channel entry if no entry with the same channel
@@ -95,80 +95,80 @@ type RemoveChannelPayload struct {
 // actions cover per-field edits; this full-object form inserts new entries and restores
 // an entry dropped by reconciliation.
 type SetChannelEntryPayload struct {
-	Entry ChannelEntry `json:"entry" msgpack:"entry"`
+	Entry ChannelEntry `json:"entry"`
 }
 
 // SetChannelColorPayload sets the display color of the entry identified by channel, a
 // named color or a fixed color. Absent resets it to the text color of the log. No-op
 // when no entry references the channel.
 type SetChannelColorPayload struct {
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	Color   *color.Ref  `json:"color,omitzero" msgpack:"color,omitempty"`
+	Channel channel.Key `json:"channel"`
+	Color   *color.Ref  `json:"color,omitzero"`
 }
 
 // SetChannelNotationPayload sets the numeric notation of the entry identified by
 // channel. No-op when no entry references the channel.
 type SetChannelNotationPayload struct {
-	Channel  channel.Key       `json:"channel" msgpack:"channel"`
-	Notation notation.Notation `json:"notation" msgpack:"notation"`
+	Channel  channel.Key       `json:"channel"`
+	Notation notation.Notation `json:"notation"`
 }
 
 // SetChannelPrecisionPayload sets the number of digits after the decimal point for the
 // entry identified by channel. Absent clears it, so samples show as they arrive. No-op
 // when no entry references the channel.
 type SetChannelPrecisionPayload struct {
-	Channel   channel.Key `json:"channel" msgpack:"channel"`
-	Precision *uint8      `json:"precision,omitzero" msgpack:"precision,omitempty"`
+	Channel   channel.Key `json:"channel"`
+	Precision *uint8      `json:"precision,omitzero"`
 }
 
 // SetChannelAliasPayload sets the human-readable alias of the entry identified by
 // channel. An empty alias falls back to the channel name. No-op when no entry
 // references the channel.
 type SetChannelAliasPayload struct {
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	Alias   string      `json:"alias" msgpack:"alias"`
+	Channel channel.Key `json:"channel"`
+	Alias   string      `json:"alias"`
 }
 
 // SetChannelTimestampFormatPayload sets the format of the values of the timestamp
 // channel identified by channel. No-op when no entry references the channel.
 type SetChannelTimestampFormatPayload struct {
-	Channel channel.Key           `json:"channel" msgpack:"channel"`
-	Format  telem.TimestampFormat `json:"format" msgpack:"format"`
+	Channel channel.Key           `json:"channel"`
+	Format  telem.TimestampFormat `json:"format"`
 }
 
 // SetChannelTimestampTimeZonePayload sets the time zone of the values of the timestamp
 // channel identified by channel. No-op when no entry references the channel.
 type SetChannelTimestampTimeZonePayload struct {
-	Channel  channel.Key    `json:"channel" msgpack:"channel"`
-	TimeZone telem.TimeZone `json:"time_zone" msgpack:"time_zone"`
+	Channel  channel.Key    `json:"channel"`
+	TimeZone telem.TimeZone `json:"time_zone"`
 }
 
 // SwapChannelPayload repoints the entry referencing the "from" channel at the "to"
 // channel in place, preserving the entry's position and display configuration. No-op
 // when no entry references "from" or an entry already references "to".
 type SwapChannelPayload struct {
-	From channel.Key `json:"from" msgpack:"from"`
-	To   channel.Key `json:"to" msgpack:"to"`
+	From channel.Key `json:"from"`
+	To   channel.Key `json:"to"`
 }
 
 // SetTimestampPrecisionPayload sets the precision of displayed timestamps (0-9).
 type SetTimestampPrecisionPayload struct {
-	TimestampPrecision uint8 `json:"timestamp_precision" msgpack:"timestamp_precision"`
+	TimestampPrecision uint8 `json:"timestamp_precision"`
 }
 
 // SetChannelNamesHiddenPayload sets whether channel names are hidden.
 type SetChannelNamesHiddenPayload struct {
-	ChannelNamesHidden bool `json:"channel_names_hidden" msgpack:"channel_names_hidden"`
+	ChannelNamesHidden bool `json:"channel_names_hidden"`
 }
 
 // SetTimestampsHiddenPayload sets whether entry timestamps are hidden.
 type SetTimestampsHiddenPayload struct {
-	TimestampsHidden bool `json:"timestamps_hidden" msgpack:"timestamps_hidden"`
+	TimestampsHidden bool `json:"timestamps_hidden"`
 }
 
 // SetTimeZonePayload sets the time zone of the line times and day rows of the log.
 type SetTimeZonePayload struct {
-	TimeZone telem.TimeZone `json:"time_zone" msgpack:"time_zone"`
+	TimeZone telem.TimeZone `json:"time_zone"`
 }
 
 // SetPayload replaces the value at a path in the log.
@@ -186,26 +186,26 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Log mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type                        string                              `json:"type" msgpack:"type"`
-	Create                      *CreatePayload                      `json:"create,omitzero" msgpack:"create,omitempty"`
-	AddChannel                  *AddChannelPayload                  `json:"add_channel,omitzero" msgpack:"add_channel,omitempty"`
-	RemoveChannel               *RemoveChannelPayload               `json:"remove_channel,omitzero" msgpack:"remove_channel,omitempty"`
-	SetChannelEntry             *SetChannelEntryPayload             `json:"set_channel_entry,omitzero" msgpack:"set_channel_entry,omitempty"`
-	SetChannelColor             *SetChannelColorPayload             `json:"set_channel_color,omitzero" msgpack:"set_channel_color,omitempty"`
-	SetChannelNotation          *SetChannelNotationPayload          `json:"set_channel_notation,omitzero" msgpack:"set_channel_notation,omitempty"`
-	SetChannelPrecision         *SetChannelPrecisionPayload         `json:"set_channel_precision,omitzero" msgpack:"set_channel_precision,omitempty"`
-	SetChannelAlias             *SetChannelAliasPayload             `json:"set_channel_alias,omitzero" msgpack:"set_channel_alias,omitempty"`
-	SetChannelTimestampFormat   *SetChannelTimestampFormatPayload   `json:"set_channel_timestamp_format,omitzero" msgpack:"set_channel_timestamp_format,omitempty"`
-	SetChannelTimestampTimeZone *SetChannelTimestampTimeZonePayload `json:"set_channel_timestamp_time_zone,omitzero" msgpack:"set_channel_timestamp_time_zone,omitempty"`
-	SwapChannel                 *SwapChannelPayload                 `json:"swap_channel,omitzero" msgpack:"swap_channel,omitempty"`
-	SetTimestampPrecision       *SetTimestampPrecisionPayload       `json:"set_timestamp_precision,omitzero" msgpack:"set_timestamp_precision,omitempty"`
-	SetChannelNamesHidden       *SetChannelNamesHiddenPayload       `json:"set_channel_names_hidden,omitzero" msgpack:"set_channel_names_hidden,omitempty"`
-	SetTimestampsHidden         *SetTimestampsHiddenPayload         `json:"set_timestamps_hidden,omitzero" msgpack:"set_timestamps_hidden,omitempty"`
-	SetTimeZone                 *SetTimeZonePayload                 `json:"set_time_zone,omitzero" msgpack:"set_time_zone,omitempty"`
-	Set                         *SetPayload                         `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove                      *RemovePayload                      `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert                      *InsertPayload                      `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move                        *MovePayload                        `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type                        string                              `json:"type"`
+	Create                      *CreatePayload                      `json:"create,omitzero"`
+	AddChannel                  *AddChannelPayload                  `json:"add_channel,omitzero"`
+	RemoveChannel               *RemoveChannelPayload               `json:"remove_channel,omitzero"`
+	SetChannelEntry             *SetChannelEntryPayload             `json:"set_channel_entry,omitzero"`
+	SetChannelColor             *SetChannelColorPayload             `json:"set_channel_color,omitzero"`
+	SetChannelNotation          *SetChannelNotationPayload          `json:"set_channel_notation,omitzero"`
+	SetChannelPrecision         *SetChannelPrecisionPayload         `json:"set_channel_precision,omitzero"`
+	SetChannelAlias             *SetChannelAliasPayload             `json:"set_channel_alias,omitzero"`
+	SetChannelTimestampFormat   *SetChannelTimestampFormatPayload   `json:"set_channel_timestamp_format,omitzero"`
+	SetChannelTimestampTimeZone *SetChannelTimestampTimeZonePayload `json:"set_channel_timestamp_time_zone,omitzero"`
+	SwapChannel                 *SwapChannelPayload                 `json:"swap_channel,omitzero"`
+	SetTimestampPrecision       *SetTimestampPrecisionPayload       `json:"set_timestamp_precision,omitzero"`
+	SetChannelNamesHidden       *SetChannelNamesHiddenPayload       `json:"set_channel_names_hidden,omitzero"`
+	SetTimestampsHidden         *SetTimestampsHiddenPayload         `json:"set_timestamps_hidden,omitzero"`
+	SetTimeZone                 *SetTimeZonePayload                 `json:"set_time_zone,omitzero"`
+	Set                         *SetPayload                         `json:"set,omitzero"`
+	Remove                      *RemovePayload                      `json:"remove,omitzero"`
+	Insert                      *InsertPayload                      `json:"insert,omitzero"`
+	Move                        *MovePayload                        `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

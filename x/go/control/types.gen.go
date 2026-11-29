@@ -36,12 +36,12 @@ type Authority uint8
 // represents a user, process, or service.
 type Subject struct {
 	// Key is a unique identifier for the subject.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is a human-readable name for the subject.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Group is an optional identifier shared by subjects from the same logical group
 	// (e.g., all writers from the same Driver rack).
-	Group uint32 `json:"group" msgpack:"group"`
+	Group uint32 `json:"group"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -57,11 +57,11 @@ func (s Subject) Validate() error {
 // who controls what and with how much authority.
 type State[R any] struct {
 	// Subject is the entity controlling the resource.
-	Subject Subject `json:"subject" msgpack:"subject"`
+	Subject Subject `json:"subject"`
 	// Resource is the resource being controlled.
-	Resource R `json:"resource" msgpack:"resource"`
+	Resource R `json:"resource"`
 	// Authority is the level of control authority the subject has over the resource.
-	Authority Authority `json:"authority" msgpack:"authority"`
+	Authority Authority `json:"authority"`
 }
 
 // Transfer represents a transfer of control over a resource. It is represented as a
@@ -74,13 +74,13 @@ type State[R any] struct {
 // and From.Subject != To.Subject, a transfer occurred.
 type Transfer[R comparable] struct {
 	// From is the previous authority holder. Null on initial acquire.
-	From *State[R] `json:"from,omitzero" msgpack:"from,omitempty"`
+	From *State[R] `json:"from,omitzero"`
 	// To is the new authority holder. Null on release.
-	To *State[R] `json:"to,omitzero" msgpack:"to,omitempty"`
+	To *State[R] `json:"to,omitzero"`
 }
 
 // Update represents a batch of control transfers that occurred atomically.
 type Update[R comparable] struct {
 	// Transfers is the list of control transfers that occurred in this update.
-	Transfers []Transfer[R] `json:"transfers" msgpack:"transfers"`
+	Transfers []Transfer[R] `json:"transfers"`
 }

@@ -35,11 +35,11 @@ type Config = versions.Config
 type Scope struct {
 	// Path is the key of a top-level sequence or stage, then the key of each active
 	// step below it, down to a step that is not a sequence.
-	Path []string `json:"path" msgpack:"path"`
+	Path []string `json:"path"`
 }
 
 // StatusData is the status data of an Arc task.
 type StatusData struct {
 	// Scopes are the top-level scopes that run, in program order.
-	Scopes []Scope `json:"scopes" msgpack:"scopes"`
+	Scopes []Scope `json:"scopes"`
 }

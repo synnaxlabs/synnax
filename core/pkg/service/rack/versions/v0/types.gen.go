@@ -21,7 +21,7 @@ type Key uint32
 // StatusDetails contains rack-specific status details.
 type StatusDetails struct {
 	// Rack is the key of the rack this status pertains to.
-	Rack Key `json:"rack" msgpack:"rack"`
+	Rack Key `json:"rack"`
 }
 
 // Status is rack-specific status information including operational state.
@@ -30,16 +30,16 @@ type Status = status.Status[StatusDetails]
 // Rack is a manager for a collection of tasks deployed on a node.
 type Rack struct {
 	// Key uniquely identifies the rack in the cluster.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the rack.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// TaskCounter is the number of tasks ever created on the rack, used to issue
 	// sequential local task keys.
-	TaskCounter uint32 `json:"task_counter" msgpack:"task_counter"`
+	TaskCounter uint32 `json:"task_counter"`
 	// Embedded is true when the rack runs the node's embedded Driver.
-	Embedded bool `json:"embedded" msgpack:"embedded"`
+	Embedded bool `json:"embedded"`
 	// Status is the last known status of the rack, if any.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 	// Integrations are the Driver integrations the rack supports.
-	Integrations []string `json:"integrations" msgpack:"integrations"`
+	Integrations []string `json:"integrations"`
 }

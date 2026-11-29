@@ -21,9 +21,9 @@ import (
 // Cursor is a position in an order of racks: the sort value and the key of a rack.
 type Cursor struct {
 	// Key is the key of the rack at the position.
-	Key servicerack.Key `json:"key" msgpack:"key"`
+	Key servicerack.Key `json:"key"`
 	// Name is the name of the rack at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that racks can be sorted by.
@@ -46,9 +46,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of racks.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -62,17 +62,17 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve racks.
 type RetrieveRequest struct {
 	// Where selects the racks to retrieve. An absent where selects all of them.
-	Where *servicerack.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *servicerack.Where `json:"where,omitzero"`
 	// SearchTerm keeps the racks that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the racks. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the racks strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most racks to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -88,7 +88,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the racks a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Racks are the racks the request selects.
-	Racks []servicerack.Rack `json:"racks" msgpack:"racks"`
+	Racks []servicerack.Rack `json:"racks"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

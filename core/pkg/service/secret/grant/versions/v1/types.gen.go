@@ -28,18 +28,18 @@ type Key = v0.Key
 // before the device that uses them is saved.
 type Grant struct {
 	// Key is the unique identifier for this grant.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Subject is the subject that may read the secrets.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Secrets are the secrets the subject may read.
-	Secrets []secret.Key `json:"secrets" msgpack:"secrets"`
+	Secrets []secret.Key `json:"secrets"`
 	// Certificates are the file certificates whose key files the subject may read.
-	Certificates []certificate.Key `json:"certificates" msgpack:"certificates"`
+	Certificates []certificate.Key `json:"certificates"`
 	// Command is the command the subject runs with the secrets. Its task is on the
 	// subject rack, and answers on the key of the command that carries the grant.
-	Command task.Command `json:"command" msgpack:"command"`
+	Command task.Command `json:"command"`
 	// ExpiresAt is when the grant stops working, if no read has used it.
-	ExpiresAt telem.TimeStamp `json:"expires_at" msgpack:"expires_at"`
+	ExpiresAt telem.TimeStamp `json:"expires_at"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
