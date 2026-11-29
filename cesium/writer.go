@@ -418,7 +418,7 @@ type idxWriter struct {
 	// channels.
 	dataAuth map[ChannelKey]xcontrol.Authority
 	// setAuthExplicit is a transient scratch field used during the per-channel scan in
-	// streamWriter.propagateAuthority. True when the caller explicitly named this
+	// Writer.propagateAuthority. True when the caller explicitly named this
 	// idxWriter's index key in the SetAuthority config, in which case the index
 	// authority is left untouched. Reset to false at the start of every
 	// propagateAuthority call.
@@ -426,8 +426,8 @@ type idxWriter struct {
 }
 
 // setDataAuth records auth as the authority for k if k is one of this group's data
-// channels and returns true. Returns false if k is not in this group (the streamWriter
-// is expected to try the next idxWriter in that case).
+// channels and returns true. Returns false if k is not in this group (the Writer is
+// expected to try the next idxWriter in that case).
 func (w *idxWriter) setDataAuth(k ChannelKey, auth xcontrol.Authority) bool {
 	if _, isData := w.dataAuth[k]; !isData {
 		return false
