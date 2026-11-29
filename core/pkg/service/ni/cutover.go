@@ -234,8 +234,18 @@ func (c cutover) hardware(d legacy.Device, raw jsontext.Value) *device.Hardware 
 	if len(raw) == 0 || raw.Kind() == 'n' {
 		return nil
 	}
+	var fields map[string]any
+	err := json.Unmarshal(raw, &fields)
 	var h device.Hardware
-	err := json.Unmarshal(raw, &h)
+	if err == nil {
+		// A 0.62 Driver writes 0 for a device with no analog input rate.
+		if rate, ok := fields["ai_min_rate"].(float64); ok && rate == 0 {
+			delete(fields, "ai_min_rate")
+		}
+		if raw, err = json.Marshal(fields); err == nil {
+			err = json.Unmarshal(raw, &h)
+		}
+	}
 	if err == nil {
 		err = h.Validate()
 	}
