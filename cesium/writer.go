@@ -29,7 +29,6 @@ import (
 // that wraps control.ErrUnauthorized leaves the writer open, so that it can regain
 // control.
 type Writer struct {
-	WriterConfig
 	internal []*idxWriter
 	virtual  *virtualWriter
 	// keyToIdx maps every channel key the writer is responsible for to its owning
@@ -102,9 +101,15 @@ func (w *Writer) Close() error {
 	if w.closed {
 		return w.err
 	}
+	w.err = errors.Combine(w.err, errors.Join(w.persist(), w.release()))
+	return w.err
+}
+
+// release closes the internal writers and hands the control they free to the DB.
+func (w *Writer) release() error {
 	w.closed = true
 	var (
-		err    = w.persist()
+		err    error
 		update = ControlUpdate{
 			Transfers: make([]control.Transfer, 0, len(w.internal)),
 		}
@@ -128,8 +133,7 @@ func (w *Writer) Close() error {
 	if len(update.Transfers) > 0 {
 		w.updateDBControl(update)
 	}
-	w.err = errors.Combine(w.err, err)
-	return w.err
+	return err
 }
 
 // SetAuthority sets the control authority of the writer over its channels. Naming a
