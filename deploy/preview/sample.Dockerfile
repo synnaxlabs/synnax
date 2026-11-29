@@ -17,5 +17,6 @@ COPY console/scripts/dist dist
 COPY console/src/feature/project/*.arc src/feature/project/
 USER node
 
-# A hung load stops after five minutes, so it never holds a deploy for long.
-ENTRYPOINT ["timeout", "300", "/bin/sh", "-c", "node dist/create_sample.js \"$0\" && node dist/create_preview_workspace.js \"$0\""]
+# The load runs under the host lock and takes about 30 seconds. A hung load stops after
+# two minutes, so it holds the other preview commands only that long.
+ENTRYPOINT ["timeout", "120", "/bin/sh", "-c", "node dist/create_sample.js \"$0\" && node dist/create_preview_workspace.js \"$0\""]

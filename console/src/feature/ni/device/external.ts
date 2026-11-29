@@ -16,3 +16,4 @@ export * from "@/feature/ni/device/Select";
 export * from "@/feature/ni/device/SelectTyped";
 export * from "@/feature/ni/device/tree";
 export * from "@/feature/ni/device/types";
+export * from "@/feature/ni/device/view";
