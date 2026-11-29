@@ -461,6 +461,63 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Dispatch", func() {
+		set := func(
+			s server.Server,
+			path string,
+			value any,
+		) apiserver.DispatchRequest {
+			return apiserver.DispatchRequest{
+				Key:         s.Key,
+				DispatchKey: "dk",
+				Actions: []server.Action{server.NewSetAction(server.SetPayload{
+					Path:  []string{path},
+					Value: value,
+				})},
+			}
+		}
+
+		It("Should rename the server and keep its connection", func(ctx SpecContext) {
+			s := createServer(ctx)
+			grantWrites(ctx, s.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed")))
+			got := retrieveServer(ctx, s.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Connection).To(Equal(s.Connection))
+		})
+
+		It("Should move a server only with update access on the new rack", func(
+			ctx SpecContext,
+		) {
+			other := rack.Rack{Name: "Other"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Rack.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Rack.NewWriter(tx).Delete(ctx, nil, other.Key)
+				})).To(Succeed())
+			})
+			s := createServer(ctx)
+			move := set(s, "rack", other.Key)
+			grantWrites(ctx, s.Rack)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
+				Error().To(MatchError(access.ErrDenied))
+			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
+			Expect(retrieveServer(ctx, s.Key).Rack).To(Equal(other.Key))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			s := createServer(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed"))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveServer(ctx, s.Key).Name).To(Equal(s.Name))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the server when delete is granted", func(ctx SpecContext) {
 			s := createServer(ctx)

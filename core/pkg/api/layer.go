@@ -311,8 +311,9 @@ type Transport struct {
 		modbusserver.RetrieveRequest,
 		modbusserver.RetrieveResponse,
 	]
-	ModbusServerUpdate freighter.UnaryServer[modbusserver.UpdateRequest, struct{}]
-	ModbusServerDelete freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
+	ModbusServerUpdate   freighter.UnaryServer[modbusserver.UpdateRequest, struct{}]
+	ModbusServerDispatch freighter.UnaryServer[modbusserver.DispatchRequest, struct{}]
+	ModbusServerDelete   freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -656,6 +657,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ModbusServerCreate,
 		t.ModbusServerRetrieve,
 		t.ModbusServerUpdate,
+		t.ModbusServerDispatch,
 		t.ModbusServerDelete,
 
 		// HTTP SERVER
@@ -978,6 +980,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ModbusServerCreate.BindHandler(bind.Write(l.binder, l.ModbusServer.Create))
 	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
 	t.ModbusServerUpdate.BindHandler(bind.Write(l.binder, l.ModbusServer.Update))
+	t.ModbusServerDispatch.BindHandler(bind.Write(l.binder, l.ModbusServer.Dispatch))
 	t.ModbusServerDelete.BindHandler(bind.Write(l.binder, l.ModbusServer.Delete))
 
 	// HTTP SERVER
