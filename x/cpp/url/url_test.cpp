@@ -173,4 +173,31 @@ TEST(URLTest, ColonInPath) {
     EXPECT_EQ(url.port, 8080);
     EXPECT_EQ(url.path, "/a:b/");
 }
+
+/// @brief it should keep the path of a bare IPv6 host or a host with no port.
+TEST(URLTest, PathWithoutPort) {
+    const URL ipv6("fe80::1/api");
+    EXPECT_EQ(ipv6.ip, "fe80::1");
+    EXPECT_EQ(ipv6.port, 0);
+    EXPECT_EQ(ipv6.path, "/api/");
+    const URL host("localhost/a:b");
+    EXPECT_EQ(host.ip, "localhost");
+    EXPECT_EQ(host.port, 0);
+    EXPECT_EQ(host.path, "/a:b/");
+}
+
+/// @brief it should strip the brackets of an IPv6 host given to the explicit
+/// constructor, so it never doubles them.
+TEST(URLTest, ExplicitBracketedIPv6) {
+    const URL url("[::1]", 9090, "");
+    EXPECT_EQ(url.ip, "::1");
+    EXPECT_EQ(url.host_address(), "[::1]:9090");
+}
+
+/// @brief it should not add brackets to a host with an unclosed bracket.
+TEST(URLTest, UnclosedBracket) {
+    const URL url("[::1");
+    EXPECT_EQ(url.ip, "[::1");
+    EXPECT_EQ(url.host_address(), "[::1:0");
+}
 }

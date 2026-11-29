@@ -41,38 +41,32 @@ std::string join_paths(const std::string &a, const std::string &b) {
 }
 
 URL::URL(std::string ip, const std::uint16_t port, const std::string &path):
-    ip(std::move(ip)), port(port), path(join_paths("", path)) {}
+    ip(std::move(ip)), port(port), path(join_paths("", path)) {
+    if (this->ip.size() >= 2 && this->ip.starts_with('[') && this->ip.ends_with(']'))
+        this->ip = this->ip.substr(1, this->ip.size() - 2);
+}
 
 URL::URL(const std::string &address) {
-    std::string_view rest;
-    if (address.starts_with('[')) {
-        const auto close = address.find(']');
-        if (close == std::string::npos) {
-            ip = address;
-            return;
-        }
-        ip = address.substr(1, close - 1);
-        rest = std::string_view(address).substr(close + 1);
+    const auto slash = address.find('/');
+    const std::string_view authority = std::string_view(address).substr(0, slash);
+    if (slash != std::string::npos) path = join_paths("", address.substr(slash));
+    std::string_view port_str;
+    const auto close = authority.find(']');
+    if (authority.starts_with('[') && close != std::string_view::npos) {
+        ip = authority.substr(1, close - 1);
+        const auto after = authority.substr(close + 1);
+        if (after.starts_with(':')) port_str = after.substr(1);
+    } else if (
+        const auto colon = authority.find(':');
+        colon == std::string_view::npos ||
+        authority.find(':', colon + 1) != std::string_view::npos
+    ) {
+        ip = authority;
     } else {
-        const auto colon = address.find(':');
-        const auto slash = address.find('/');
-        const auto bare_ipv6 = colon != std::string::npos &&
-                               address.find(':', colon + 1) < slash;
-        if (colon == std::string::npos || bare_ipv6) {
-            ip = address;
-            return;
-        }
-        ip = address.substr(0, colon);
-        rest = std::string_view(address).substr(colon);
+        ip = authority.substr(0, colon);
+        port_str = authority.substr(colon + 1);
     }
-    if (rest.starts_with(':')) {
-        rest.remove_prefix(1);
-        const auto slash = rest.find('/');
-        const auto port_str = rest.substr(0, slash);
-        std::from_chars(port_str.data(), port_str.data() + port_str.size(), port);
-        rest = slash == std::string_view::npos ? "" : rest.substr(slash);
-    }
-    if (rest.starts_with('/')) path = join_paths("", std::string(rest));
+    std::from_chars(port_str.data(), port_str.data() + port_str.size(), port);
 }
 
 URL URL::child(const std::string &child_path) const {
@@ -86,7 +80,7 @@ std::string URL::to_string() const {
 }
 
 std::string URL::host_address() const {
-    const auto host = ip.contains(':') ? "[" + ip + "]" : ip;
+    const auto host = ip.contains(':') && !ip.starts_with('[') ? "[" + ip + "]" : ip;
     return host + ":" + std::to_string(port);
 }
 }
