@@ -219,6 +219,11 @@ func (db *DB) UnmarkClosed() { db.closed.Store(false) }
 // Release frees the files of a DB that MarkClosed marked closed.
 func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
 
+// Persist writes the index of db to disk, so that a reopen sees every commit made
+// before the call. It needs no writer, and is safe to call concurrently with the
+// methods of any writer of db.
+func (db *DB) Persist() error { return db.idx.persist() }
+
 // Close closes the DB. Close should not be called concurrently with any other DB
 // methods. If close fails for a reason other than unclosed writers/readers, the
 // database will still be marked closed and no read/write operations are allowed on it

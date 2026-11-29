@@ -58,10 +58,10 @@ func (w *Writer) check() error {
 	return nil
 }
 
-// fail breaks the writer with err unless err wraps control.ErrUnauthorized, and
-// returns err.
+// fail breaks the writer with err when err is not nil, and returns err. Callers run
+// check first and pass no error that wraps control.ErrUnauthorized.
 func (w *Writer) fail(err error) error {
-	if err != nil && !errors.Is(err, xcontrol.ErrUnauthorized) && w.err == nil {
+	if err != nil {
 		w.err = err
 	}
 	return err
@@ -77,13 +77,16 @@ func (w *Writer) Sync() error {
 }
 
 // persist persists each index before the data channels it indexes, as Commit commits
-// them, so a reopen never sees data that its index cannot resolve.
+// them, so a reopen never sees data that its index cannot resolve. The index of a group
+// that another writer writes persists through its DB.
 func (w *Writer) persist() error {
 	for _, idx := range w.internal {
 		if idx.writingToIdx {
 			if err := idx.internal[idx.idx.ch.Key].Persist(); err != nil {
 				return err
 			}
+		} else if err := idx.idx.db.Persist(); err != nil {
+			return err
 		}
 		for key, u := range idx.internal {
 			if key == idx.idx.ch.Key {
