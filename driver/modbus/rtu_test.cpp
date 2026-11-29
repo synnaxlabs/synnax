@@ -288,7 +288,7 @@ TEST(RTU, WaitsForReplyOfInterruptedRequest) {
 
     slave.stall_next(1, std::chrono::milliseconds(300));
     x::errors::Error err;
-    std::thread reading([&] {
+    std::jthread reading([&] {
         uint16_t reg = 0;
         err = stopped->read_registers(device::HoldingRegister, 0, 1, &reg);
     });
