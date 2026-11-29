@@ -330,6 +330,11 @@ or inline union variant, so old and new readers skip each other's field. One
 `@pb reserved` line lists every reserved number. A number two fields share, or a field
 on a reserved number, fails generation.
 
+An enum starts with `<ENUM>_UNSPECIFIED = 0`, so an unset field fails to decode, and
+numbers its members from 1. `@pb legacy_numbers` keeps the numbers a stable release
+shipped instead. Use it only for an enum that must cross a minor-version boundary, such
+as the status `Variant` in the Driver's version-mismatch status.
+
 ## Path actions
 
 `@patch` marks a field of a document (a struct with `action Set = patch.Set`) that path

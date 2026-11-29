@@ -38,34 +38,31 @@ const (
 type Variant int32
 
 const (
-	Variant_VARIANT_UNSPECIFIED Variant = 0
-	Variant_VARIANT_SUCCESS     Variant = 1
-	Variant_VARIANT_INFO        Variant = 2
-	Variant_VARIANT_WARNING     Variant = 3
-	Variant_VARIANT_ERROR       Variant = 4
-	Variant_VARIANT_LOADING     Variant = 5
-	Variant_VARIANT_DISABLED    Variant = 6
+	Variant_VARIANT_SUCCESS  Variant = 0
+	Variant_VARIANT_INFO     Variant = 1
+	Variant_VARIANT_WARNING  Variant = 2
+	Variant_VARIANT_ERROR    Variant = 3
+	Variant_VARIANT_LOADING  Variant = 4
+	Variant_VARIANT_DISABLED Variant = 5
 )
 
 // Enum value maps for Variant.
 var (
 	Variant_name = map[int32]string{
-		0: "VARIANT_UNSPECIFIED",
-		1: "VARIANT_SUCCESS",
-		2: "VARIANT_INFO",
-		3: "VARIANT_WARNING",
-		4: "VARIANT_ERROR",
-		5: "VARIANT_LOADING",
-		6: "VARIANT_DISABLED",
+		0: "VARIANT_SUCCESS",
+		1: "VARIANT_INFO",
+		2: "VARIANT_WARNING",
+		3: "VARIANT_ERROR",
+		4: "VARIANT_LOADING",
+		5: "VARIANT_DISABLED",
 	}
 	Variant_value = map[string]int32{
-		"VARIANT_UNSPECIFIED": 0,
-		"VARIANT_SUCCESS":     1,
-		"VARIANT_INFO":        2,
-		"VARIANT_WARNING":     3,
-		"VARIANT_ERROR":       4,
-		"VARIANT_LOADING":     5,
-		"VARIANT_DISABLED":    6,
+		"VARIANT_SUCCESS":  0,
+		"VARIANT_INFO":     1,
+		"VARIANT_WARNING":  2,
+		"VARIANT_ERROR":    3,
+		"VARIANT_LOADING":  4,
+		"VARIANT_DISABLED": 5,
 	}
 )
 
@@ -179,7 +176,7 @@ func (x *Status) GetVariant() Variant {
 	if x != nil {
 		return x.Variant
 	}
-	return Variant_VARIANT_UNSPECIFIED
+	return Variant_VARIANT_SUCCESS
 }
 
 func (x *Status) GetMessage() string {
@@ -458,7 +455,7 @@ func (x *VariantSet) GetEq() Variant {
 	if x != nil && x.Eq != nil {
 		return *x.Eq
 	}
-	return Variant_VARIANT_UNSPECIFIED
+	return Variant_VARIANT_SUCCESS
 }
 
 func (x *VariantSet) GetIn() *VariantList {
@@ -703,15 +700,14 @@ const file_core_pkg_service_status_pb_status_proto_rawDesc = "" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\n" +
 	"\n" +
-	"\b_variant*\x9c\x01\n" +
-	"\aVariant\x12\x17\n" +
-	"\x13VARIANT_UNSPECIFIED\x10\x00\x12\x13\n" +
-	"\x0fVARIANT_SUCCESS\x10\x01\x12\x10\n" +
-	"\fVARIANT_INFO\x10\x02\x12\x13\n" +
-	"\x0fVARIANT_WARNING\x10\x03\x12\x11\n" +
-	"\rVARIANT_ERROR\x10\x04\x12\x13\n" +
-	"\x0fVARIANT_LOADING\x10\x05\x12\x14\n" +
-	"\x10VARIANT_DISABLED\x10\x06B\xbe\x01\n" +
+	"\b_variant*\x83\x01\n" +
+	"\aVariant\x12\x13\n" +
+	"\x0fVARIANT_SUCCESS\x10\x00\x12\x10\n" +
+	"\fVARIANT_INFO\x10\x01\x12\x13\n" +
+	"\x0fVARIANT_WARNING\x10\x02\x12\x11\n" +
+	"\rVARIANT_ERROR\x10\x03\x12\x13\n" +
+	"\x0fVARIANT_LOADING\x10\x04\x12\x14\n" +
+	"\x10VARIANT_DISABLED\x10\x05B\xbe\x01\n" +
 	"\x15com.service.status.pbB\vStatusProtoP\x01Z2github.com/synnaxlabs/synnax/pkg/service/status/pb\xa2\x02\x03SSP\xaa\x02\x11Service.Status.Pb\xca\x02\x11Service\\Status\\Pb\xe2\x02\x1dService\\Status\\Pb\\GPBMetadata\xea\x02\x13Service::Status::Pbb\x06proto3"
 
 var (

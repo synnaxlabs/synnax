@@ -38,7 +38,8 @@ Variant enum {
         @doc value "reports that the subject is not active."
     }
 
-    @doc value   "is the severity or type of a status message."
+    @doc value         "is the severity or type of a status message."
+    @pb legacy_numbers
     @ts literals
 }
 

@@ -419,6 +419,34 @@ var _ = Describe("Plugin", func() {
 				)
 			})
 
+			DescribeTable("Should keep shipped numbers for @pb legacy_numbers",
+				func(enum string, expected ...string) {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					`+enum+`
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader, p)
+					ExpectContent(resp, ".proto").
+						ToContain(expected...).
+						ToNotContain("VARIANT_UNSPECIFIED")
+				},
+				Entry("a string enum by position", `Variant enum {
+						success = "success"
+						error = "error"
+						@pb legacy_numbers
+					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 1;"),
+				Entry("an int enum by value", `Variant enum {
+						success = 0
+						error = 3
+						@pb legacy_numbers
+					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 3;"),
+			)
+
 			It("Should keep an enum's own unspecified first member at zero", func() {
 				resp := MustGenerate(`
 					@go output "core/pkg/service/arc"

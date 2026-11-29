@@ -360,21 +360,26 @@ func processEnum(e resolution.Type) enumData {
 	unspecified := prefix + "UNSPECIFIED"
 	// Translators map members by name, so numbers need not match member values. An
 	// unset proto3 field reads as 0, which names no member unless the enum declares
-	// its own unspecified member first.
+	// its own unspecified member first or keeps the numbers a stable release shipped.
+	legacy := hasLegacyNumbers(e)
 	offset := 1
 	first := ""
 	if len(form.Values) > 0 {
 		first = prefix + toScreamingSnake(form.Values[0].Name)
 	}
-	if first == unspecified {
+	if first == unspecified || legacy {
 		offset = 0
 	} else {
 		ed.Values = append(ed.Values, enumValueData{Name: unspecified})
 	}
 	for i, v := range form.Values {
+		number := i + offset
+		if legacy && form.IsIntEnum {
+			number = int(v.IntValue())
+		}
 		ed.Values = append(ed.Values, enumValueData{
 			Name:   prefix + toScreamingSnake(v.Name),
-			Number: i + offset,
+			Number: number,
 		})
 	}
 	return ed
@@ -471,6 +476,18 @@ func (p *Plugin) processFields(
 }
 
 // pbInts returns the positive integer values of the @pb expression of the given name.
+// hasLegacyNumbers reports whether an enum declares @pb legacy_numbers, which keeps the
+// numbers a stable release shipped: member values for an int enum, positions from 0 for
+// a string enum, and no unspecified member.
+func hasLegacyNumbers(e resolution.Type) bool {
+	d, ok := e.Domains["pb"]
+	if !ok {
+		return false
+	}
+	_, ok = d.Expressions.Find("legacy_numbers")
+	return ok
+}
+
 func pbInts(domains map[string]resolution.Domain, name string) ([]int, error) {
 	d, ok := domains["pb"]
 	if !ok {
