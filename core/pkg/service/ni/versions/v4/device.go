@@ -12,30 +12,38 @@ package v4
 import (
 	"context"
 
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 )
 
-// MigrateWriteConfig lifts a v3 write config to v4. The v4 config holds its own device
-// field, which the stored migrations set.
+// MigrateWriteConfig lifts a v3 write config to v4. It keys the device as the other
+// device steps do.
 func MigrateWriteConfig(ctx context.Context, old v3.WriteConfig) (WriteConfig, error) {
 	cfg, err := autoMigrateWriteConfig(ctx, old)
+	if err != nil {
+		return WriteConfig{}, err
+	}
 	cfg.PersistConfig = old.PersistConfig
-	return cfg, err
+	cfg.Device = legacy.TypedKey(old.Device)
+	return cfg, nil
 }
 
-func migrateBaseAIChannelDevice(context.Context, string) device.Key {
-	return device.Key{}
+// The device steps key each NI device by legacy.TypedKey of its legacy key, as the
+// device cutover does. A key whose device is gone is dropped as a missing reference.
+
+func migrateBaseAIChannelDevice(_ context.Context, key string) device.Key {
+	return legacy.TypedKey(key)
 }
 
-func migrateBaseCIChannelDevice(context.Context, string) device.Key {
-	return device.Key{}
+func migrateBaseCIChannelDevice(_ context.Context, key string) device.Key {
+	return legacy.TypedKey(key)
 }
 
-func migrateAITempBuiltinChannelDevice(context.Context, string) device.Key {
-	return device.Key{}
+func migrateAITempBuiltinChannelDevice(_ context.Context, key string) device.Key {
+	return legacy.TypedKey(key)
 }
 
-func migrateDigitalReadConfigDevice(context.Context, string) device.Key {
-	return device.Key{}
+func migrateDigitalReadConfigDevice(_ context.Context, key string) device.Key {
+	return legacy.TypedKey(key)
 }
