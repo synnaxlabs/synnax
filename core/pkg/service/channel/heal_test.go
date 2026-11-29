@@ -152,16 +152,30 @@ var _ = Describe("Heal", Ordered, func() {
 		return keys
 	}
 
-	It("Should wait to heal a create until Heal runs", func(ctx SpecContext) {
-		g := createFolder(ctx)
-		dead := create(ctx, UniqueChannelName(), g)
+	It("Should heal a built-in channel at a tombstone path when Heal runs", func(
+		ctx SpecContext,
+	) {
+		dead := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &dead)
+		})).To(Succeed())
 		display := hold(ctx, dead.Key())
 		del(ctx, dead.Key())
-		live := create(ctx, dead.Name, g)
+		builtIn := channel.Channel{
+			Name:     dead.Name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Declare(ctx, &builtIn)
+		})).To(Succeed())
 		Expect(held(ctx, display)).To(Equal(dead.Key()))
-		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 		Expect(svc.Heal(ctx)).To(Succeed())
-		Expect(held(ctx, display)).To(Equal(live.Key()))
+		Expect(held(ctx, display)).To(Equal(builtIn.Key()))
 		Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 	})
 
@@ -233,5 +247,67 @@ var _ = Describe("Heal", Ordered, func() {
 		Expect(again.Key()).To(Equal(live.Key()))
 		Expect(held(ctx, display)).To(Equal(dead.Key()))
 		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+	})
+})
+
+var _ = Describe("Heal across starts", func() {
+	It("Should heal a built-in that a failed start declared at a tombstone path", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		StartRun(db.Run)
+		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
+		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
+		first := MustSucceed(channel.OpenService(ctx, cfg))
+		firstOpen := true
+		DeferCleanup(func() {
+			if firstOpen {
+				Expect(first.Close()).To(Succeed())
+			}
+		})
+		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+			DB:   db,
+			Name: "display",
+			References: []gorp.Reference[string, healHolder]{
+				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
+			},
+		}))
+		declare := func(svc *channel.Service) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     "sy_heal_restart",
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Declare(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		dead := channel.Channel{
+			Name:     "sy_heal_restart",
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return first.NewWriter(tx).Create(ctx, &dead)
+		})).To(Succeed())
+		display := healHolder{Key: "display", Channel: dead.Key()}
+		Expect(displays.NewCreate().Entry(&display).Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return first.NewWriter(tx).Delete(ctx, dead.Key(), false)
+		})).To(Succeed())
+		builtIn := declare(first)
+		// The start fails before Heal runs.
+		firstOpen = false
+		Expect(first.Close()).To(Succeed())
+		second := MustOpen(channel.OpenService(ctx, cfg))
+		Expect(declare(second).Key()).To(Equal(builtIn.Key()))
+		Expect(second.Heal(ctx)).To(Succeed())
+		Expect(displays.NewRetrieve().
+			Where(gorp.MatchKeys[string, healHolder](display.Key)).
+			Entry(&display).
+			Exec(ctx, db)).To(Succeed())
+		Expect(display.Channel).To(Equal(builtIn.Key()))
 	})
 })

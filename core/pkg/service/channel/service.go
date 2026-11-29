@@ -139,8 +139,6 @@ type Service struct {
 	healing atomic.Bool
 	mu      struct {
 		sync.RWMutex
-		// pending holds the channels that took a tombstone path before Heal ran.
-		pending Keys
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit.
 		externalNonVirtualSet set.Integer[Key]

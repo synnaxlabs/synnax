@@ -174,3 +174,61 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
 	})
 })
+
+var _ = Describe("Channel heals across starts", func() {
+	It("Should heal a schematic's link onto a metrics channel that a start makes again",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+			firstOpen := true
+			DeferCleanup(func() {
+				if firstOpen {
+					Expect(first.Close()).To(Succeed())
+				}
+			})
+			const metricName = "sy_node_1_metrics_cpu_percentage"
+			var dead channel.Channel
+			Expect(first.Channel.NewRetrieve().
+				Where(channel.MatchNames(metricName)).
+				Entry(&dead).
+				Exec(ctx, n.DB)).To(Succeed())
+			proj := project.Project{Name: "Metrics"}
+			var value schematic.ValueNodeConfig
+			value.SetDefaults()
+			value.Channel = dead.Key()
+			sch := schematic.Schematic{
+				Name: "host",
+				Nodes: []schematic.Node{{
+					Key:    "value",
+					Config: schematic.NodeConfig{Variant: value},
+				}},
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := first.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+					return err
+				}
+				sch.Project = &proj.Key
+				return first.Schematic.NewWriter(tx).Create(ctx, &sch)
+			})).To(Succeed())
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return first.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+			})).To(Succeed())
+			firstOpen = false
+			Expect(first.Close()).To(Succeed())
+			second := MustOpen(svctestutil.OpenLayer(ctx, n))
+			var live channel.Channel
+			Expect(second.Channel.NewRetrieve().
+				Where(channel.MatchNames(metricName)).
+				Entry(&live).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(live.Key()).ToNot(Equal(dead.Key()))
+			var stored schematic.Schematic
+			Expect(second.Schematic.NewRetrieve().
+				Where(schematic.MatchKeys(sch.Key)).
+				Entry(&stored).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(stored.Nodes).To(HaveLen(1))
+			Expect(stored.Nodes[0].Config.Variant).
+				To(HaveField("Channel", live.Key()))
+		})
+})

@@ -211,19 +211,14 @@ func after(prev, next []Rewire) []Rewire {
 // heal moves the links that cfg.Retargets accepts from the deleted channel of each
 // tombstone at the path of one of channels onto that channel, and deletes those
 // tombstones. A tombstone's list drops, since before a rewire it holds only gaps. Until
-// Heal runs, heal records the channels for Heal instead.
+// Heal runs, heal does nothing.
 func (w Writer) heal(ctx context.Context, channels []Channel) error {
+	if !w.svc.healing.Load() {
+		return nil
+	}
 	moves, err := w.takenTombstones(ctx, channels)
 	if err != nil || len(moves) == 0 {
 		return err
-	}
-	if !w.svc.healing.Load() {
-		w.svc.mu.Lock()
-		for _, k := range moves {
-			w.svc.mu.pending = append(w.svc.mu.pending, k)
-		}
-		w.svc.mu.Unlock()
-		return nil
 	}
 	only := w.svc.cfg.Retargets
 	if only == nil {
@@ -290,29 +285,20 @@ func created(channels []Channel, written Keys) []Channel {
 	return out
 }
 
-// Heal heals each channel that took a tombstone path before it ran, and makes each
-// later create heal at once. Call it once every table that holds links to channels has
-// opened.
+// Heal makes each later create heal at once, then heals each built-in channel at a
+// tombstone path. Call it once every table that holds links to channels has opened.
+// Until Heal runs, only Writer.Declare may create channels: a channel that another
+// create makes before then does not heal.
 func (s *Service) Heal(ctx context.Context) error {
 	s.healing.Store(true)
-	s.mu.Lock()
-	pending := s.mu.pending
-	s.mu.pending = nil
-	s.mu.Unlock()
-	if len(pending) == 0 {
-		return nil
-	}
 	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
-		// A pending channel's create can have rolled back, so a missing key is no
-		// error.
-		var channels []Channel
+		var builtIns []Channel
 		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Channel](pending...)).
-			SkipMissingKeys().
-			Entries(&channels).
+			Where(gorp.MatchKeys[Key, Channel](s.builtIns.Load().keys()...)).
+			Entries(&builtIns).
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		return s.NewWriter(tx).heal(ctx, channels)
+		return s.NewWriter(tx).heal(ctx, builtIns)
 	})
 }
