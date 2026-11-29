@@ -1072,7 +1072,7 @@ void Scanner::test_connection(
     const std::optional<synnax::secret::Grant> &grant
 ) const {
     x::json::Parser parser(cmd.args);
-    connection::Config cfg(parser.child("connection"));
+    auto cfg = connection::from_command(parser);
     auto status = command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
@@ -1115,7 +1115,7 @@ void Scanner::test_connection(
 
 void Scanner::endpoints(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
-    const connection::Config cfg(parser.child("connection"));
+    const auto cfg = connection::from_command(parser);
     auto status = command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse endpoints command";

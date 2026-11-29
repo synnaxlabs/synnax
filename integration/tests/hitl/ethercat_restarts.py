@@ -64,7 +64,7 @@ class _Restart(TestCase):
     def setup(self) -> None:
         self.tasks = []
         self.rack = self.client.racks.retrieve_embedded_rack()
-        self.slaves = prepare_bus(self.client)
+        self.slaves = prepare_bus(self)
 
     def teardown(self) -> None:
         for tsk in self.tasks:
