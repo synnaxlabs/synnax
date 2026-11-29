@@ -71,7 +71,7 @@ var _ = Describe("Dispatch", func() {
 		dev = device.Device{
 			Rack:         rackSvc.EmbeddedKey,
 			Name:         "PXI-6255",
-			Serial:       uuid.New().String(),
+			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 		}
