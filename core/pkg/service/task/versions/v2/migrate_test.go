@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -365,6 +366,16 @@ var _ = Describe("Migrations", func() {
 				DB:     db,
 				Status: stat,
 			}))
+			niDev := nidevice.Device{
+				Key:          device.TypedKey("dev-ni"),
+				Rack:         testRack.Key,
+				Name:         "dev-ni",
+				ResourceName: "dev-ni",
+				Model:        "PXI-6255",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return niSvc.Devices.NewWriter(tx).Create(ctx, &niDev)
+			})).To(Succeed())
 			configs := MustSucceed(config.NewRegistry(slices.Concat(
 				pd.Stores(), at.Stores(), lj.Stores(), niSvc.Stores(),
 			)...))
@@ -448,7 +459,7 @@ var _ = Describe("Migrations", func() {
 			Expect(niChannels).To(HaveLen(2))
 			tc, ok := niChannels[0].(map[string]any)
 			Expect(ok).To(BeTrue())
-			Expect(tc).To(HaveKeyWithValue("device", "dev-ni"))
+			Expect(tc).To(HaveKeyWithValue("device", niDev.Key.String()))
 			Expect(tc).To(HaveKeyWithValue("cjc", SatisfyAll(
 				HaveKeyWithValue("source", "const_val"),
 				HaveKeyWithValue("val", BeEquivalentTo(25.5)),
@@ -457,7 +468,7 @@ var _ = Describe("Migrations", func() {
 			Expect(tc).ToNot(HaveKey("cjc_val"))
 			freq, ok := niChannels[1].(map[string]any)
 			Expect(ok).To(BeTrue())
-			Expect(freq).To(HaveKeyWithValue("device", "dev-ni"))
+			Expect(freq).To(HaveKeyWithValue("device", niDev.Key.String()))
 			Expect(freq).To(HaveKeyWithValue("type", "ai_freq_voltage"))
 			Expect(freq).To(HaveKeyWithValue("disabled", true))
 

@@ -43,6 +43,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -437,13 +438,14 @@ func rekeyed(raw []byte, keys map[float64]float64) []byte {
 // createFixtureTargets creates the channels, devices, and statuses that the fixtures in
 // testdata reference, so an import keeps every key. The channel of the index field of a
 // record is an index channel, and every other channel is virtual. It returns the key of
-// the channel created for each channel key in the fixtures.
+// the channel created for each channel key in the fixtures, and the device keys in the
+// fixtures.
 func createFixtureTargets(
 	ctx context.Context,
 	db *gorp.DB,
 	channels *channel.Service,
 	targets *tasktestutil.Targets,
-) map[float64]float64 {
+) (map[float64]float64, set.Set[device.Key]) {
 	GinkgoHelper()
 	var (
 		fixtureChannels = make(set.Set[float64])
@@ -534,7 +536,7 @@ func createFixtureTargets(
 	for st := range statuses {
 		Expect(targets.CreateStatus(ctx, st)).To(Succeed())
 	}
-	return keys
+	return keys, devices
 }
 
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
@@ -607,7 +609,8 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
 		}))
-		toCreated = createFixtureTargets(
+		var devices set.Set[device.Key]
+		toCreated, devices = createFixtureTargets(
 			ctx,
 			db,
 			channelSvc,
@@ -631,6 +634,28 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			ImEx:        imex.NewService(),
 			Enumeration: enumerationSvc,
 		}))
+		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// NI configs key each device by its typed key, so the NI fixtures need the NI
+		// devices that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := niSvc.Devices.NewWriter(tx)
+			for d := range devices {
+				dev := nidevice.Device{
+					Key:          device.TypedKey(d),
+					Rack:         rackSvc.EmbeddedKey,
+					Name:         d,
+					ResourceName: d,
+					Model:        "PXI-6255",
+				}
+				if err := w.Create(ctx, &dev); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
 			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
@@ -665,10 +690,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				DB:     db,
 				Status: statusSvc,
 			})).Stores(),
-			MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-			})).Stores(),
+			niSvc.Stores(),
 			MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
 				DB:          db,
 				Status:      statusSvc,
