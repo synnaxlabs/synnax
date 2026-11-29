@@ -227,6 +227,7 @@ var _ = Describe("Signals", Ordered, func() {
 
 	It("Should publish a group update as set actions", func(ctx SpecContext) {
 		m := newMaster()
+		acts := openStreamer(ctx, "sy_ethercat_master_action_set")
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &m)
 		})).To(Succeed())
@@ -235,7 +236,7 @@ var _ = Describe("Signals", Ordered, func() {
 				return svc.NewWriter(tx).Delete(ctx, m.Key)
 			})).To(Succeed())
 		})
-		acts := openStreamer(ctx, "sy_ethercat_master_action_set")
+		Expect(receive(acts).Actions[0].Type).To(Equal("create"))
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).ApplyUpdate(ctx, m.Key, master.Update{
 				Variant: master.IdentityUpdate{Identity: master.Identity{
