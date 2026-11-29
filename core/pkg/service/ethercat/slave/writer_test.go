@@ -346,9 +346,9 @@ var _ = Describe("Writer", func() {
 		DescribeTable("Should reject an op mode cycle the ESC cannot hold",
 			func(ctx SpecContext, cycle telem.TimeSpan) {
 				s := create(ctx)
-				Expect(w.Apply(ctx, s.Key, set("op_mode", slave.OpModeChoice{
-					AssignActivate: 0x300,
-					Sync0Cycle:     new(cycle),
+				Expect(w.Apply(ctx, s.Key, set("op_mode", map[string]any{
+					"assign_activate": 0x300,
+					"sync0_cycle":     int64(cycle),
 				}))).To(MatchError(validate.ErrValidation))
 			},
 			Entry("a zero cycle", telem.TimeSpan(0)),
