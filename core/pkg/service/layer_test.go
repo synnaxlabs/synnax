@@ -1493,7 +1493,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Key:     uuid.New(),
 			Rack:    layer.Rack.EmbeddedKey,
 			Name:    "Pump Gateway",
-			Scheme:  httpserver.Scheme{Variant: httpserver.HttpsScheme{}},
+			Scheme:  httpserver.Scheme{Variant: httpserver.HTTPSScheme{}},
 			Address: net.Address{Host: "pump.example.com"},
 			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
 		}

@@ -61,14 +61,14 @@ class ReadRequest(BaseModel):
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
-class HttpsScheme(BaseModel):
+class HTTPSScheme(BaseModel):
     """Sends requests over TLS."""
 
     type: Literal["https"] = "https"
     certificate_validation_disabled: bool = False
 
 
-class HttpScheme(BaseModel):
+class HTTPScheme(BaseModel):
     """Sends requests in plain text."""
 
     type: Literal["http"] = "http"
@@ -76,7 +76,7 @@ class HttpScheme(BaseModel):
 
 # Is the URL scheme that the Driver reaches a server with.
 Scheme = Annotated[
-    HttpsScheme | HttpScheme,
+    HTTPSScheme | HTTPScheme,
     Field(discriminator="type"),
 ]
 
@@ -329,7 +329,7 @@ class Server(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HttpsScheme(type="https"))
+    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
     address: net.Address
     base_path: str = ""
     timeout: telem.TimeSpan = Field(
@@ -370,7 +370,7 @@ class Identity(BaseModel):
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HttpsScheme(type="https"))
+    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
     address: net.Address
     base_path: str = ""
     timeout: telem.TimeSpan = Field(

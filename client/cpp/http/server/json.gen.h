@@ -165,7 +165,7 @@ inline Server Server::parse(x::json::Parser parser) {
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HttpsScheme{}},
+                                       : Scheme{HTTPSScheme{}},
         .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -232,7 +232,7 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HttpsScheme{}},
+                                       : Scheme{HTTPSScheme{}},
         .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -321,8 +321,8 @@ inline x::json::json RetrieveResponse::to_json() const {
     return j;
 }
 
-inline HttpsScheme HttpsScheme::parse(x::json::Parser parser) {
-    HttpsScheme result;
+inline HTTPSScheme HTTPSScheme::parse(x::json::Parser parser) {
+    HTTPSScheme result;
     result.certificate_validation_disabled = parser.field<bool>(
         "certificate_validation_disabled",
         false
@@ -331,20 +331,20 @@ inline HttpsScheme HttpsScheme::parse(x::json::Parser parser) {
     return result;
 }
 
-inline x::json::json HttpsScheme::to_json() const {
+inline x::json::json HTTPSScheme::to_json() const {
     x::json::json j = x::json::json::object();
     j["certificate_validation_disabled"] = this->certificate_validation_disabled;
     j["type"] = this->type;
     return j;
 }
 
-inline HttpScheme HttpScheme::parse(x::json::Parser parser) {
-    HttpScheme result;
+inline HTTPScheme HTTPScheme::parse(x::json::Parser parser) {
+    HTTPScheme result;
     result.type = parser.field<std::string>("type");
     return result;
 }
 
-inline x::json::json HttpScheme::to_json() const {
+inline x::json::json HTTPScheme::to_json() const {
     x::json::json j = x::json::json::object();
     j["type"] = this->type;
     return j;
@@ -521,8 +521,8 @@ inline x::json::json ConfigurationUpdate::to_json() const {
 
 inline Scheme parse_scheme(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "https") return HttpsScheme::parse(parser);
-    if (discriminator == "http") return HttpScheme::parse(parser);
+    if (discriminator == "https") return HTTPSScheme::parse(parser);
+    if (discriminator == "http") return HTTPScheme::parse(parser);
     parser.field_err("type", "unknown Scheme type: " + discriminator);
     return {};
 }

@@ -240,8 +240,8 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("https variant", v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: true}}),
-			Entry("http variant", v0.Scheme{Variant: v0.HttpScheme{}}),
+			Entry("https variant", v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}}),
+			Entry("http variant", v0.Scheme{Variant: v0.HTTPScheme{}}),
 		)
 	})
 	Describe("Server", func() {
@@ -259,7 +259,7 @@ var _ = Describe("Codec", func() {
 				Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:                  rack.Key(3),
 				Name:                  "test_3",
-				Scheme:                v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: true}},
+				Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
 				Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
 				BasePath:              "test_9",
 				Timeout:               telem.TimeSpan(11),
@@ -303,7 +303,7 @@ var _ = Describe("Codec", func() {
 				Key:                   uuid.Nil(),
 				Rack:                  rack.Key(0),
 				Name:                  "",
-				Scheme:                v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: false}},
+				Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: false}},
 				Address:               net.Address{Host: "", Port: nil},
 				BasePath:              "",
 				Timeout:               telem.TimeSpan(0),
@@ -324,7 +324,7 @@ var _ = Describe("Codec", func() {
 				Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:                  rack.Key(3),
 				Name:                  "test_3",
-				Scheme:                v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: true}},
+				Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
 				Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
 				BasePath:              "test_9",
 				Timeout:               telem.TimeSpan(11),
@@ -527,7 +527,7 @@ func BenchmarkEncodeDecodeResponse(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeScheme(b *testing.B) {
-	seed := v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: true}}
+	seed := v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -548,7 +548,7 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Rack:                  rack.Key(3),
 		Name:                  "test_3",
-		Scheme:                v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: true}},
+		Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
 		Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
 		BasePath:              "test_9",
 		Timeout:               telem.TimeSpan(11),
@@ -1050,7 +1050,7 @@ func FuzzDecodeResponse(f *testing.F) {
 
 func FuzzDecodeScheme(f *testing.F) {
 	{
-		seed := v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: true}}
+		seed := v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1058,7 +1058,7 @@ func FuzzDecodeScheme(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Scheme{Variant: v0.HttpScheme{}}
+		seed := v0.Scheme{Variant: v0.HTTPScheme{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1093,7 +1093,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:                  rack.Key(3),
 			Name:                  "test_3",
-			Scheme:                v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: true}},
+			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
 			Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
 			BasePath:              "test_9",
 			Timeout:               telem.TimeSpan(11),
@@ -1144,7 +1144,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Key:                   uuid.Nil(),
 			Rack:                  rack.Key(0),
 			Name:                  "",
-			Scheme:                v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: false}},
+			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: false}},
 			Address:               net.Address{Host: "", Port: nil},
 			BasePath:              "",
 			Timeout:               telem.TimeSpan(0),
@@ -1172,7 +1172,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:                  rack.Key(3),
 			Name:                  "test_3",
-			Scheme:                v0.Scheme{Variant: v0.HttpsScheme{CertificateValidationDisabled: true}},
+			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
 			Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
 			BasePath:              "test_9",
 			Timeout:               telem.TimeSpan(11),

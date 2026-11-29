@@ -30,7 +30,7 @@ TEST(Server, AppliesDefaults) {
     x::json::Parser parser(valid_server());
     const auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
-    const auto &scheme = std::get<HttpsScheme>(server.scheme);
+    const auto &scheme = std::get<HTTPSScheme>(server.scheme);
     ASSERT_FALSE(scheme.certificate_validation_disabled);
     ASSERT_FALSE(server.address.port.has_value());
     ASSERT_EQ(server.base_path, "");
@@ -49,7 +49,7 @@ TEST(Server, RoundTrips) {
     ASSERT_NIL(parser.error());
     const auto key = x::uuid::create();
     server.auth = APIKeyQueryParamAuth{.key = key, .parameter = "k"};
-    server.scheme = HttpScheme{};
+    server.scheme = HTTPScheme{};
     server.address.port = 8080;
     server.reads.push_back(
         Read{
@@ -76,7 +76,7 @@ TEST(Server, RoundTrips) {
     const auto &auth = std::get<APIKeyQueryParamAuth>(parsed.auth);
     ASSERT_EQ(auth.key, key);
     ASSERT_EQ(auth.parameter, "k");
-    ASSERT_TRUE(std::holds_alternative<HttpScheme>(parsed.scheme));
+    ASSERT_TRUE(std::holds_alternative<HTTPScheme>(parsed.scheme));
     ASSERT_EQ(parsed.address.port, 8080);
     ASSERT_EQ(parsed.reads.at(0).request.query.at(0).value, "si");
     ASSERT_EQ(parsed.reads.at(0).pointer, "/t");

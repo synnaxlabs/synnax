@@ -29,7 +29,7 @@ var _ = Describe("Actions", func() {
 			Key:                   uuid.New(),
 			Rack:                  1,
 			Name:                  "Weather API",
-			Scheme:                server.Scheme{Variant: server.HttpsScheme{}},
+			Scheme:                server.Scheme{Variant: server.HTTPSScheme{}},
 			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
