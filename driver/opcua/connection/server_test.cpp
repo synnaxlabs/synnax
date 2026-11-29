@@ -170,4 +170,16 @@ TEST(FromCommand, MissingEndpoint) {
     from_command(parser);
     ASSERT_FALSE(parser.ok());
 }
+
+/// @brief it should report a server connection with a node read timeout of zero.
+TEST(FromCommand, ZeroReadNodeTimeout) {
+    x::json::Parser parser(
+        x::json::json{
+            {"server_connection",
+             {{"endpoint", "opc.tcp://plc:4840"}, {"read_node_timeout", 0}}},
+        }
+    );
+    from_command(parser);
+    ASSERT_FALSE(parser.ok());
+}
 }

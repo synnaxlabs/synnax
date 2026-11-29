@@ -72,8 +72,11 @@ Config from_server(const srv::Connection &conn) {
 }
 
 Config from_command(x::json::Parser &parser) {
-    if (parser.has("server_connection"))
-        return from_server(srv::Connection::parse(parser.child("server_connection")));
-    return Config(parser.child("connection"));
+    if (!parser.has("server_connection")) return Config(parser.child("connection"));
+    auto child = parser.child("server_connection");
+    auto cfg = from_server(srv::Connection::parse(child));
+    if (cfg.read_node_timeout <= x::telem::TimeSpan{})
+        child.field_err("read_node_timeout", "must be greater than zero");
+    return cfg;
 }
 }
