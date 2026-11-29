@@ -17,7 +17,7 @@ namespace srv = ::synnax::modbus::server;
 
 ConnectionConfig from_server(const srv::Connection &conn) {
     ConnectionConfig cfg;
-    if (const auto *tcp = std::get_if<srv::TcpConnection>(&conn)) {
+    if (const auto *tcp = std::get_if<srv::TCPConnection>(&conn)) {
         cfg.host = tcp->address.host;
         cfg.port = tcp->address.port.value_or(DEFAULT_TCP_PORT);
         cfg.unit_id = tcp->unit_id;

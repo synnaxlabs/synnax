@@ -16,7 +16,7 @@ namespace srv = ::synnax::modbus::server;
 
 /// @brief it should connect to the host and port of a TCP server.
 TEST(FromServer, TCP) {
-    srv::TcpConnection tcp;
+    srv::TCPConnection tcp;
     tcp.address = {.host = "plc", .port = 1502};
     tcp.unit_id = 3;
     tcp.bytes_swapped = true;
@@ -35,7 +35,7 @@ TEST(FromServer, TCP) {
 
 /// @brief it should connect to port 502 when the address has no port.
 TEST(FromServer, DefaultTCPPort) {
-    srv::TcpConnection tcp;
+    srv::TCPConnection tcp;
     tcp.address = {.host = "plc"};
     ASSERT_EQ(from_server(tcp).port, DEFAULT_TCP_PORT);
 }
