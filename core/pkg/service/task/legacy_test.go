@@ -616,6 +616,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
 				Device: deviceSvc,
+				Status: statusSvc,
 			})).Stores(),
 			MustOpen(http.OpenService(ctx, http.ServiceConfig{
 				DB:      db,
@@ -632,6 +633,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,
+				Device: deviceSvc,
 			})).Stores(),
 			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{DB: db})).Stores(),
 			MustOpen(ni.OpenService(ctx, ni.ServiceConfig{

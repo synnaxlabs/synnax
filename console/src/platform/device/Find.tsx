@@ -26,7 +26,13 @@ import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Steps } from "@synnaxlabs/lyra/steps";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Rack as PRack, Synnax, Task } from "@synnaxlabs/pluto";
+import {
+  Device as PDevice,
+  Rack as PRack,
+  Status as PStatus,
+  Synnax,
+  Task,
+} from "@synnaxlabs/pluto";
 import { compare, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
@@ -210,7 +216,7 @@ const DeviceItem = ({
           Configure
         </Button.Button>
       )}
-      <PDevice.StatusIndicator status={d.status} tooltipLocation="left" />
+      <PStatus.Indicator status={d.status} tooltipLocation="left" />
     </Pane.Item>
   );
 };

@@ -88,7 +88,7 @@ var _ = Describe("Device properties", Ordered, func() {
 			"properties.local_address", "must be an IP address"),
 		Entry("UDP with no local port and no remote", udp.Make, msgpack.EncodedJSON{
 			"local_address": "127.0.0.1",
-		}, "properties.local_port", "required when the device has no remote"),
+		}, "properties.local_port", "is required when the device has no remote"),
 	)
 
 	It("Should create bus devices whose properties validate", func(ctx SpecContext) {

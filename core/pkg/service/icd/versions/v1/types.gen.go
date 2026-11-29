@@ -2752,6 +2752,7 @@ func (p Poll) Validate() error {
 	v := validate.New("Poll")
 	v.MinBytes("query", p.Query, 1)
 	v.GreaterThan("rate", p.Rate, 0)
+	v.LessThanEq("rate", p.Rate, 1000000000)
 	return v.Error()
 }
 

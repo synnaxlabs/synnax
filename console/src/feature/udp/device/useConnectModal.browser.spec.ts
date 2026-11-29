@@ -175,7 +175,7 @@ describe("UDP.Device.useConnectModal", () => {
     });
     pressSaveTrigger();
     expect(
-      await screen.findByText(/local_port: required when the device has no remote/),
+      await screen.findByText(/local_port: is required when the device has no remote/),
     ).toBeTruthy();
     expect(screen.getByPlaceholderText("All interfaces")).toBeTruthy();
   });
