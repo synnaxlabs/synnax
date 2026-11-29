@@ -290,19 +290,16 @@ func (f *jsonField) readVariant(jf icd.JSONField) (jsonVariant, error) {
 		out.floatDefault = v.Default
 		return out, nil
 	case icd.IntegerJSONField:
-		out.sample.Range = telem.Int64T
+		out.sample.Range = new(telem.Int64T)
 	case icd.UnsignedJSONField:
-		out.sample.Range = telem.Uint64T
+		out.sample.Range = new(telem.Uint64T)
 	case icd.TimestampJSONField:
-		format := string(v.TimeFormat)
-		if out.sample.TimeFormat, err = xjson.ParseTimeFormat(format); err != nil {
-			return jsonVariant{}, err
-		}
+		out.sample.TimeFormat = v.TimeFormat
 		if err = f.readTimestampDefault(v.Default); err != nil {
 			return jsonVariant{}, err
 		}
 		return out, nil
-	case icd.UuidJSONField:
+	case icd.UUIDJSONField:
 		if err = f.readUUIDDefault(v.Default); err != nil {
 			return jsonVariant{}, err
 		}
@@ -389,7 +386,7 @@ func (f *jsonField) compile(v jsonVariant) error {
 			return err
 		}
 		// A scaled value need not be an integer.
-		v.sample.Range = ""
+		v.sample.Range = nil
 	}
 	if f.sample, err = xjson.NewDecoder(v.sample); err != nil {
 		return err
