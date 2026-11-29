@@ -131,9 +131,7 @@ describe("EtherCAT slave", async () => {
       await expect(
         client.ethercat.slaves.delete(s.key, { onOptimistic: fail }),
       ).rejects.toBe(WRITE_FAILED);
-      expect((await client.ethercat.slaves.retrieve({ key: s.key })).name).toBe(
-        s.name,
-      );
+      expect((await client.ethercat.slaves.retrieve({ key: s.key })).name).toBe(s.name);
     });
   });
 
