@@ -152,7 +152,11 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		out := cfg.Node.Outputs[0].Type
 		dataType, ok := out.ToTelem()
 		if !ok {
-			panic("arc: on node output type " + out.String() + " has no data type")
+			return nil, errors.Newf(
+				"on node %s output type %s has no data type",
+				cfg.Node.Key,
+				out,
+			)
 		}
 		return &source{
 			State:      cfg.State,
