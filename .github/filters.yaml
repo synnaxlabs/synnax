@@ -32,6 +32,7 @@ cpp: &cpp
   - .clang-format
   - .clang-format-ignore
   - .clang-tidy
+  - .github/scripts/apt_install.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -516,6 +517,7 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_install.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml

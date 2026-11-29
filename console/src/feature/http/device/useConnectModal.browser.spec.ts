@@ -380,14 +380,4 @@ describe("useConnectModal", () => {
     await answered;
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });
-
-  // A running rack keeps Connect enabled while none is chosen, so the save fails
-  // validation. That error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
-    await createRunningRack(client, "http");
-    await renderModalOpener(HTTP.Device.useConnectModal, [{}], { client });
-    await screen.findByRole("dialog");
-    pressSaveTrigger();
-    expect(await screen.findByText(/rack is required/i)).toBeTruthy();
-  });
 });

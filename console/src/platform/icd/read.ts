@@ -69,6 +69,13 @@ export const retrieveMessages = async (
   return new Map(icds.map(({ key, messages }) => [key, messages]));
 };
 
+/**
+ * @returns the key where a device stores the channel of field. A text or binary field
+ * has no pointer, so it stores at its key, which no pointer can equal.
+ */
+export const storedKey = (field: Field): string =>
+  "pointer" in field ? field.pointer : field.key;
+
 /** @returns the fields that a read gives channels: the bound ones and the index. */
 export const readFields = <F extends Field>(
   fields: F[],
@@ -129,8 +136,9 @@ export const suit = (read: icd.ReadMessage, fields: Field[]): icd.ReadMessage =>
       (b.field === read.index && index == null)
     )
       return [];
-    if (b.dataType === "" || converts(field, b.dataType)) return [b];
-    return [{ ...b, dataType: "" }];
+    const { dataType, ...unTyped } = b;
+    if (dataType == null || converts(field, dataType)) return [b];
+    return [unTyped];
   });
   return { message: read.message, ...(index == null ? {} : { index }), bindings };
 };
@@ -148,6 +156,6 @@ export const reindex = (
     ({ field }) => field !== read.index && field !== next,
   );
   if (next == null) return { message: read.message, bindings };
-  const binding = { field: next, channel: indexChannel, dataType: "" };
+  const binding = { field: next, channel: indexChannel };
   return { message: read.message, index: next, bindings: [...bindings, binding] };
 };

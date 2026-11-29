@@ -1710,7 +1710,7 @@ var _ = Describe("Codec", func() {
 				"Should include the resolved channel name in a missing type code error",
 				func(ctx SpecContext) {
 					c := codec.NewDynamic(configResolver{
-						dataTypes: map[channel.Key]telem.DataType{777: telem.UnknownT},
+						dataTypes: map[channel.Key]telem.DataType{777: ""},
 						name:      "my-channel",
 					})
 					Expect(c.Update(ctx, []channel.Key{777})).To(Succeed())
@@ -1726,7 +1726,7 @@ var _ = Describe("Codec", func() {
 				"Should fall back to the key string when the resolver returns an empty name",
 				func(ctx SpecContext) {
 					c := codec.NewDynamic(configResolver{
-						dataTypes: map[channel.Key]telem.DataType{777: telem.UnknownT},
+						dataTypes: map[channel.Key]telem.DataType{777: ""},
 						name:      "",
 					})
 					Expect(c.Update(ctx, []channel.Key{777})).To(Succeed())

@@ -60,21 +60,21 @@ NumericTelemConfig = v13.NumericTelemConfig
 ControlStateConfig = v9.ControlStateConfig
 
 ScaleIndicatorConfig struct extends v13.ScaleIndicatorConfig {
-    bounds      spatial.ClosedBounds = { lower = 0, upper = 100 } {
+    bounds      spatial.Endpoints = { lower = 0, upper = 100 } {
         @doc value "is the numeric range the indicator maps onto its extent."
     }
-    level_color color.Ref?           {
+    level_color color.Ref?        {
         @doc value """
             is the color of the filled portion, the caret, and the value readout border,
             a named color or a fixed color.
         """
     }
-    axis_color  color.Ref?           {
+    axis_color  color.Ref?        {
         @doc value """
             is the color of the axis and its ticks, a named color or a fixed color.
         """
     }
-    text_color  color.Ref?           {
+    text_color  color.Ref?        {
         @doc value "is the color of the tick labels, a named color or a fixed color."
     }
 }
@@ -306,10 +306,10 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
     }
     gauge {
-        stroke_color color.Ref?           {
+        stroke_color color.Ref?        {
             @doc value "is the color of the gauge arc, a named color or a fixed color."
         }
-        bounds       spatial.ClosedBounds = { lower = 0, upper = 100 } {
+        bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
             @doc value "is the numeric range displayed by the gauge."
         }
     }

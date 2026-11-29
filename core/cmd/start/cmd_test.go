@@ -136,6 +136,23 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Stream part size", func() {
+		It("Should fill the default when the flag is unset", func() {
+			viper.Set(start.FlagInsecure, true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("stream_part_size")))
+		})
+
+		It("Should reject a negative size", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagStreamPartSize, -1)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				To(MatchError(ContainSubstring("stream_part_size")))
+		})
+	})
+
 	DescribeTable("Should reject a task worker count that does not fit a byte",
 		func(count int) {
 			viper.Set(start.FlagInsecure, true)
