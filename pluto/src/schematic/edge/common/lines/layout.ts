@@ -10,11 +10,7 @@
 import type { color, schematic } from "@synnaxlabs/client";
 import { box, xy } from "@synnaxlabs/x";
 
-import {
-  type Bridge,
-  bridges,
-  type Gap,
-} from "@/schematic/edge/common/lines/crossings";
+import { type Bridge, cross, type Gap } from "@/schematic/edge/common/lines/crossings";
 import { type Label, place } from "@/schematic/edge/common/lines/labels";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
@@ -30,7 +26,7 @@ import type { diagram } from "@/vis/diagram/aether";
 export const tubeWidth = (strokeWidth: number): number => 2 + 4 * strokeWidth;
 
 /** WALL is the stroke of a tube wall or a jacket, in diagram units. */
-export const WALL = 1.5;
+const WALL = 1.5;
 
 /** JACKET_GAP is the clear space between a tube's wall and its jacket. */
 const JACKET_GAP = 3;
@@ -83,7 +79,7 @@ export interface Pipe {
   /** width is the full width the line draws, extra lines included. */
   width: number;
   /** label is the text written along the pipe, and where a person placed each copy of
-   * it. Absent writes none. */
+   * it. Absent or blank text writes none. */
   label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
 }
 
@@ -357,23 +353,26 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       labels: [],
     });
   }
-  const found = bridges(lines);
-  const byKey = new Map(lines.map((line) => [line.key, line]));
+  const crossings = cross(lines);
   for (const line of lines) {
-    line.bridges = found.get(line.key) ?? [];
-    for (const { at, below } of line.bridges)
-      byKey.get(below)!.gaps.push({ at, over: line.width });
+    line.bridges = crossings.bridges.get(line.key) ?? [];
+    line.gaps = crossings.gaps.get(line.key) ?? [];
   }
   const blocks: box.Box[] = [];
   for (const b of bodies.values()) {
-    if (box.area(b.box) > 0) blocks.push(b.box);
+    if (b.routing !== "through" && box.area(b.box) > 0) blocks.push(b.box);
     blocks.push(...b.keepouts);
   }
   const pipeOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe]));
   const placed = place(
     lines.map((ln) => {
-      const pipe = pipeOf.get(ln.key)!;
-      return { ...ln, ends: [pipe.source.node, pipe.target.node], label: pipe.label };
+      const { source, target, label } = pipeOf.get(ln.key)!;
+      const text = label?.text.trim() ?? "";
+      return {
+        ...ln,
+        ends: [source.node, target.node],
+        label: text === "" ? undefined : { ...label!, text },
+      };
     }),
     blocks,
   );

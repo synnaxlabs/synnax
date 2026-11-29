@@ -111,6 +111,21 @@ describe("Lines.layout", () => {
     expect(ln.labelGroup).toBeUndefined();
   });
 
+  it("should write no label for a pipe whose label text is blank", () => {
+    const blank = { ...A_TO_B, label: { text: "  ", size: 10, positions: [] } };
+    const ln = layout([A, B], [blank]).get("ab")!;
+    expect(ln.labels).toEqual([]);
+    expect(ln.labelGroup).toBeUndefined();
+  });
+
+  it("should write a label over a symbol that lines route through", () => {
+    const frame = box.construct({ x: 120, y: -40 }, { width: 140, height: 120 });
+    const group = { ...body("group", box.topLeft(frame), "through"), box: frame };
+    const labeled = { ...A_TO_B, label: { text: "N2", size: 10, positions: [] } };
+    const ln = layout([A, B, group], [labeled]).get("ab")!;
+    expect(ln.labels.map(({ at }) => at)).toEqual([{ x: 220, y: 8 }]);
+  });
+
   it("should route around a symbol between the two ends", () => {
     const wall = { ...body("wall", box.topLeft(WALL)), box: WALL };
     const { points } = layout([A, B, wall], [A_TO_B]).get("ab")!;
@@ -374,10 +389,10 @@ describe("Lines.layout", () => {
     );
     expect(lines.get("ab")?.bridges).toEqual([]);
     expect(lines.get("cd")?.bridges).toEqual([
-      { at: { x: 220, y: 20 }, under: Lines.tubeWidth(2), below: "ab" },
+      { at: { x: 220, y: 20 }, under: Lines.tubeWidth(2), direction: { x: 1, y: 0 } },
     ]);
     expect(lines.get("ab")?.gaps).toEqual([
-      { at: { x: 220, y: 20 }, over: Lines.tubeWidth(4) },
+      { at: { x: 220, y: 20 }, over: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
     ]);
   });
 });

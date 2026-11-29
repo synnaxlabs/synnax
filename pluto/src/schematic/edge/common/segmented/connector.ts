@@ -771,7 +771,8 @@ export interface StitchEdgeProps {
 /**
  * stitchEdge joins a dragged path to both handles by their stumps. The last run on each
  * axis stretches to meet the target, so the path keeps the shape a person drew when a
- * handle moves.
+ * handle moves. A run that would turn back keeps its length, and a new run at the end
+ * closes the gap instead.
  */
 export const stitchEdge = ({
   source,
@@ -789,8 +790,10 @@ export const stitchEdge = ({
     if (Math.abs(gap) < 0.5) continue;
     let last = middle.length - 1;
     while (last >= 0 && middle[last].direction !== dir) last--;
-    if (last === -1) middle.push({ direction: dir, length: gap });
-    else middle[last] = { ...middle[last], length: middle[last].length + gap };
+    const run = last >= 0 ? middle[last] : null;
+    if (run != null && Math.sign(run.length + gap) === Math.sign(run.length))
+      middle[last] = { ...run, length: run.length + gap };
+    else middle.push({ direction: dir, length: gap });
   }
   return compressSegments([
     srcStump,

@@ -1014,15 +1014,24 @@ export const route = ({
     } else keep(req, prev);
   }
   fresh.sort((a, b) => length(a) - length(b) || (a.key < b.key ? -1 : 1));
-  const search = createSearch();
+  // The budget spends each line's last search cost. A line it keeps goes down before
+  // any line routes, so every routed line keeps clear of it.
   const owed = new Set<string>();
+  const routed: Request[] = [];
+  let spent = 0;
   for (const req of fresh) {
     const prev = cache.paths.get(req.key);
-    if (prev != null && optional.has(req.key) && search.steps + prev.steps > budget) {
+    const cost = prev?.steps ?? 0;
+    if (prev != null && optional.has(req.key) && spent + cost > budget) {
       owed.add(req.key);
       keep(req, prev);
       continue;
     }
+    spent += cost;
+    routed.push(req);
+  }
+  const search = createSearch();
+  for (const req of routed) {
     const s = req.source.position;
     const t = req.target.position;
     const region: Rect = {
