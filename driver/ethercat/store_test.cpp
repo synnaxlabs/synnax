@@ -1,0 +1,90 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include "gtest/gtest.h"
+
+#include "x/cpp/testutil/testutil.h"
+
+#include "driver/ethercat/store.h"
+
+namespace driver::ethercat {
+namespace {
+SlaveResource zero_serial(const std::uint32_t product_code) {
+    return {.vendor_id = 2, .product_code = product_code};
+}
+}
+
+/// @brief it should keep the stored bus order when it merges a found master.
+TEST(Store, MasterMergeKeepsBusOrder) {
+    const std::vector order{x::uuid::create()};
+    const MasterResource stored{.name = "Bus", .interface = "eth0", .slaves = order};
+    const MasterResource found{.rack = 3, .interface = "eth0", .network_name = "Eth 2"};
+    const auto merged = merge_identity(stored, found);
+    ASSERT_EQ(merged.slaves, order);
+    ASSERT_EQ(merged.name, "Bus");
+    ASSERT_EQ(merged.rack, 3);
+    ASSERT_EQ(merged.network_name, "Eth 2");
+}
+
+/// @brief it should keep the stored switch time when a found slave holds none.
+TEST(Store, SlaveMergeKeepsSwitchTime) {
+    SlaveResource stored{.name = "Thermocouples", .serial = 7};
+    stored.switched_at = x::telem::TimeStamp(10);
+    const SlaveResource found{.serial = 7, .revision = 4};
+    const auto merged = merge_identity(stored, found);
+    ASSERT_EQ(merged.switched_at, x::telem::TimeStamp(10));
+    ASSERT_EQ(merged.revision, 4);
+    ASSERT_EQ(merged.name, "Thermocouples");
+}
+
+/// @brief it should match a slave with a serial number by vendor, product, and serial.
+TEST(Store, SlaveMatchKey) {
+    const SlaveStore store(nullptr);
+    SlaveResource s{.serial = 9, .vendor_id = 2, .product_code = 5};
+    ASSERT_EQ(store.match_key(s), "2:5:9");
+    s.serial = 0;
+    s.key = x::uuid::create();
+    ASSERT_EQ(store.match_key(s), s.key.to_string());
+}
+
+/// @brief it should give a slave with no serial number the key of the stored slave at
+/// its bus position.
+TEST(Store, AssignBusKeysReusesStoredKey) {
+    auto first = zero_serial(1);
+    first.key = x::uuid::create();
+    auto second = zero_serial(2);
+    second.key = x::uuid::create();
+    const MasterResource stored{.slaves = {first.key, second.key}};
+    std::vector found{zero_serial(1), zero_serial(2)};
+    assign_bus_keys(found, stored, {second, first});
+    ASSERT_EQ(found[0].key, first.key);
+    ASSERT_EQ(found[1].key, second.key);
+}
+
+/// @brief it should give a new key to a slave whose bus position holds other hardware
+/// or no slave.
+TEST(Store, AssignBusKeysCreatesNewKey) {
+    auto stored_slave = zero_serial(1);
+    stored_slave.key = x::uuid::create();
+    const MasterResource stored{.slaves = {stored_slave.key}};
+    std::vector found{zero_serial(2), zero_serial(1)};
+    assign_bus_keys(found, stored, {stored_slave});
+    ASSERT_NE(found[0].key, stored_slave.key);
+    ASSERT_FALSE(found[0].key.is_nil());
+    ASSERT_FALSE(found[1].key.is_nil());
+    ASSERT_NE(found[0].key, found[1].key);
+}
+
+/// @brief it should leave the key of a slave with a serial number unset.
+TEST(Store, AssignBusKeysSkipsSerial) {
+    std::vector found{SlaveResource{.serial = 4}};
+    assign_bus_keys(found, MasterResource{}, {});
+    ASSERT_TRUE(found[0].key.is_nil());
+}
+}

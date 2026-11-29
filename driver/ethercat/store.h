@@ -1,0 +1,283 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include <algorithm>
+#include <format>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "client/cpp/ethercat/master/master.h"
+#include "client/cpp/ethercat/slave/slave.h"
+#include "client/cpp/synnax.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/telem.h"
+
+#include "driver/common/sync.h"
+
+namespace driver::ethercat {
+using MasterResource = synnax::ethercat::master::Master;
+using SlaveResource = synnax::ethercat::slave::Slave;
+
+/// @brief returns stored with the identity group of found. It keeps the stored bus
+/// order, as the scan writes the bus order only after it syncs the slaves.
+inline MasterResource
+merge_identity(MasterResource stored, const MasterResource &found) {
+    stored.rack = found.rack;
+    stored.interface = found.interface;
+    stored.network_name = found.network_name;
+    return stored;
+}
+
+/// @brief returns stored with the identity group of found. It keeps the stored
+/// switched_at when found holds none, as only a switch sets it.
+inline SlaveResource merge_identity(SlaveResource stored, const SlaveResource &found) {
+    stored.rack = found.rack;
+    stored.serial = found.serial;
+    stored.vendor_id = found.vendor_id;
+    stored.product_code = found.product_code;
+    stored.revision = found.revision;
+    stored.master = found.master;
+    stored.pdos = found.pdos;
+    stored.op_modes = found.op_modes;
+    if (found.switched_at.has_value()) stored.switched_at = found.switched_at;
+    return stored;
+}
+
+/// @brief returns the actions that set each field of the identity JSON, except the
+/// fields in skip.
+template<typename Action, typename Set>
+std::vector<Action> identity_actions(
+    const x::json::json &identity,
+    const std::vector<std::string> &skip,
+    Set set
+) {
+    std::vector<Action> acts;
+    for (const auto &[field, value]: identity.items())
+        if (std::ranges::find(skip, field) == skip.end())
+            acts.push_back(set({.path = {field}, .value = value}));
+    return acts;
+}
+
+/// @brief gives each found slave with no serial number the key of the stored slave
+/// at its bus position, when that slave has the same vendor ID and product code, and a
+/// new key otherwise. found holds the slaves of one master in bus order.
+inline void assign_bus_keys(
+    std::vector<SlaveResource> &found,
+    const MasterResource &stored,
+    const std::vector<SlaveResource> &stored_slaves
+) {
+    for (std::size_t pos = 0; pos < found.size(); pos++) {
+        auto &s = found[pos];
+        if (s.serial != 0) continue;
+        s.key = x::uuid::create();
+        if (pos >= stored.slaves.size()) continue;
+        const auto it = std::ranges::find_if(stored_slaves, [&](const auto &st) {
+            return st.key == stored.slaves[pos];
+        });
+        if (it != stored_slaves.end() && it->vendor_id == s.vendor_id &&
+            it->product_code == s.product_code)
+            s.key = it->key;
+    }
+}
+
+/// @brief returns the row on the rack of found, or else the most recently reported
+/// one. Two Drivers that first find the same hardware in one scan window can each
+/// create it.
+template<typename D>
+D pick(std::vector<D> matches, const D &found) {
+    const auto reported = [](const D &d) {
+        return d.status.has_value() ? d.status->time : x::telem::TimeStamp(0);
+    };
+    const auto it = std::ranges::max_element(matches, [&](const D &a, const D &b) {
+        if ((a.rack == found.rack) != (b.rack == found.rack))
+            return b.rack == found.rack;
+        return reported(a) < reported(b);
+    });
+    return std::move(*it);
+}
+
+/// @brief stores EtherCAT masters in a Core. It matches a found master to a stored
+/// one by its interface on the rack.
+class MasterStore final : public common::Store<MasterResource> {
+    std::shared_ptr<synnax::Synnax> client;
+
+    [[nodiscard]] const synnax::ethercat::master::Client &masters() const {
+        return this->client->ethercat.masters;
+    }
+
+public:
+    explicit MasterStore(std::shared_ptr<synnax::Synnax> client):
+        client(std::move(client)) {}
+
+    [[nodiscard]] std::string match_key(const MasterResource &m) const override {
+        return m.interface;
+    }
+
+    [[nodiscard]] MasterResource
+    merge_identity(MasterResource stored, const MasterResource &found) const override {
+        return ethercat::merge_identity(std::move(stored), found);
+    }
+
+    std::pair<std::vector<MasterResource>, x::errors::Error>
+    retrieve(const synnax::rack::Key rack) override {
+        return this->masters().retrieve(
+            synnax::ethercat::master::Where{.rack = rack},
+            {.include_status = true}
+        );
+    }
+
+    std::pair<std::optional<MasterResource>, x::errors::Error>
+    find(const MasterResource &found) override {
+        auto [matches, err] = this->masters().retrieve(
+            synnax::ethercat::master::Where{
+                .interface = found.interface,
+                .rack = found.rack,
+            },
+            {.include_status = true}
+        );
+        if (err || matches.empty()) return {std::nullopt, err};
+        return {pick(std::move(matches), found), x::errors::NIL};
+    }
+
+    x::errors::Error create(std::vector<MasterResource> &created) override {
+        return this->masters().create(created);
+    }
+
+    x::errors::Error update_identity(const MasterResource &m) override {
+        const synnax::ethercat::master::Identity identity{
+            .rack = m.rack,
+            .interface = m.interface,
+            .network_name = m.network_name,
+        };
+        return this->masters().dispatch(
+            m.key,
+            identity_actions<synnax::ethercat::master::Action>(
+                identity.to_json(),
+                {"slaves"},
+                synnax::ethercat::master::set
+            )
+        );
+    }
+
+    x::errors::Error set_statuses(const std::vector<MasterResource> &present) override {
+        std::vector<synnax::ethercat::master::Status> statuses;
+        statuses.reserve(present.size());
+        for (const auto &m: present) {
+            auto &st = statuses.emplace_back(m.status.value());
+            st.owner = synnax::ethercat::master::resource_id(m.key);
+            st.details = {.rack = m.rack, .master = m.key};
+        }
+        return this->client->statuses.set(statuses);
+    }
+
+    /// @brief writes the bus order of the master with the given key.
+    x::errors::Error write_bus_order(
+        const synnax::ethercat::master::Key &key,
+        const std::vector<synnax::ethercat::slave::Key> &slaves
+    ) const {
+        auto order = x::json::json::array();
+        for (const auto &s: slaves)
+            order.push_back(s.to_string());
+        return this->masters().dispatch(
+            key,
+            {synnax::ethercat::master::set({.path = {"slaves"}, .value = order})}
+        );
+    }
+};
+
+/// @brief stores EtherCAT slaves in a Core. It matches a found slave to a stored one
+/// by serial number, vendor ID, and product code. A slave with no serial number
+/// matches by key, which assign_bus_keys sets from its bus position.
+class SlaveStore final : public common::Store<SlaveResource> {
+    std::shared_ptr<synnax::Synnax> client;
+
+    [[nodiscard]] const synnax::ethercat::slave::Client &slaves() const {
+        return this->client->ethercat.slaves;
+    }
+
+public:
+    explicit SlaveStore(std::shared_ptr<synnax::Synnax> client):
+        client(std::move(client)) {}
+
+    [[nodiscard]] std::string match_key(const SlaveResource &s) const override {
+        if (s.serial == 0) return s.key.to_string();
+        return std::format("{}:{}:{}", s.vendor_id, s.product_code, s.serial);
+    }
+
+    [[nodiscard]] SlaveResource
+    merge_identity(SlaveResource stored, const SlaveResource &found) const override {
+        return ethercat::merge_identity(std::move(stored), found);
+    }
+
+    std::pair<std::vector<SlaveResource>, x::errors::Error>
+    retrieve(const synnax::rack::Key rack) override {
+        return this->slaves().retrieve(
+            synnax::ethercat::slave::Where{.rack = rack},
+            {.include_status = true}
+        );
+    }
+
+    std::pair<std::optional<SlaveResource>, x::errors::Error>
+    find(const SlaveResource &found) override {
+        synnax::ethercat::slave::Where where;
+        if (found.serial == 0)
+            where.key = found.key;
+        else {
+            where.serial = found.serial;
+            where.vendor_id = found.vendor_id;
+            where.product_code = found.product_code;
+        }
+        auto [matches, err] = this->slaves().retrieve(where, {.include_status = true});
+        if (err || matches.empty()) return {std::nullopt, err};
+        return {pick(std::move(matches), found), x::errors::NIL};
+    }
+
+    x::errors::Error create(std::vector<SlaveResource> &created) override {
+        return this->slaves().create(created);
+    }
+
+    x::errors::Error update_identity(const SlaveResource &s) override {
+        const synnax::ethercat::slave::Identity identity{
+            .rack = s.rack,
+            .serial = s.serial,
+            .vendor_id = s.vendor_id,
+            .product_code = s.product_code,
+            .revision = s.revision,
+            .master = s.master,
+            .pdos = s.pdos,
+            .op_modes = s.op_modes,
+            .switched_at = s.switched_at,
+        };
+        return this->slaves().dispatch(
+            s.key,
+            identity_actions<synnax::ethercat::slave::Action>(
+                identity.to_json(),
+                {},
+                synnax::ethercat::slave::set
+            )
+        );
+    }
+
+    x::errors::Error set_statuses(const std::vector<SlaveResource> &present) override {
+        std::vector<synnax::ethercat::slave::Status> statuses;
+        statuses.reserve(present.size());
+        for (const auto &s: present) {
+            auto &st = statuses.emplace_back(s.status.value());
+            st.owner = synnax::ethercat::slave::resource_id(s.key);
+            st.details = {.rack = s.rack, .slave = s.key};
+        }
+        return this->client->statuses.set(statuses);
+    }
+};
+}
