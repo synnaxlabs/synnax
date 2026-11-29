@@ -36,10 +36,10 @@ import type { Listener } from "@/query/streamer";
 export type EntryStatus = "present" | "tombstoned" | "unknown";
 
 /**
- * Where a set came from: "stream" for a record that the change stream delivered, from
- * any writer, "fetch" for a record that a fetch read, and "local" for a value that this
- * client wrote or computed, such as an optimistic write, its rollback, or a value
- * composed from other tables.
+ * Where a set came from: "stream" for a change that the change stream delivered, from
+ * any writer, "fetch" for a record that a fetch read, and "local" for a write that this
+ * client made, such as an optimistic write or its rollback. A derived table keeps the
+ * origin of its source set, and a recompose that another table causes is "local".
  */
 export type SetOrigin = "stream" | "fetch" | "local";
 
