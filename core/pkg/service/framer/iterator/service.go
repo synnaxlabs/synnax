@@ -41,23 +41,23 @@ type Config struct {
 	// channels of these types.
 	//
 	// [REQUIRED]
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// UntimedKeys are the keys among Keys whose samples the read needs with no time.
 	// Each frame holds the time series of each other key's clock, for the same
 	// alignments as the key's series.
 	//
 	// [OPTIONAL]
-	UntimedKeys channel.Keys `json:"untimed_keys" msgpack:"untimed_keys"`
+	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// Bounds are the bounds of the time range to iterate over. This time range must be
 	// valid i.e., the start value must be before or equal to the end value.
 	//
 	// [REQUIRED]
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Bounds telem.TimeRange `json:"bounds"`
 	// ChunkSize sets the default number of samples to iterate over per-channel when
 	// calling Next or Prev with AutoSpan.
 	//
 	// [OPTIONAL]
-	ChunkSize int64 `json:"chunk_size" msgpack:"chunk_size"`
+	ChunkSize int64 `json:"chunk_size"`
 	// Reduction reduces the samples of each channel read. A stride keeps the samples
 	// whose alignment is a multiple of its factor. A limit reduces each channel in
 	// Bounds to about PointLimit points. Either way, every channel on one index keeps
@@ -65,7 +65,7 @@ type Config struct {
 	// remaining sample in their direction when the read runs calculations.
 	//
 	// [OPTIONAL]
-	Reduction telem.Reduction `json:"reduction" msgpack:"reduction"`
+	Reduction telem.Reduction `json:"reduction"`
 }
 
 func (c Config) distribution() framer.IteratorConfig {

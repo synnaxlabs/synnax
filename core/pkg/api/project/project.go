@@ -75,7 +75,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Projects []project.Project `json:"projects" msgpack:"projects"`
+		Projects []project.Project `json:"projects"`
 	}
 	CreateResponse = CreateRequest
 )
@@ -142,10 +142,10 @@ type (
 	// ExportRequest names the project to export.
 	ExportRequest struct {
 		// Key identifies the project to export.
-		Key project.Key `json:"key" msgpack:"key"`
+		Key project.Key `json:"key"`
 		// Encoding names the serialization member files are written in. "JSON" is the
 		// only supported value.
-		Encoding string `json:"encoding" msgpack:"encoding"`
+		Encoding string `json:"encoding"`
 	}
 	// ExportResponse holds the bundle's contents keyed by path from the bundle root.
 	// The HTTP transport encodes it as a zip archive.
@@ -187,7 +187,7 @@ type (
 	// ImportResponse carries the project the import created.
 	ImportResponse struct {
 		// Project is the created project holding the imported resources.
-		Project project.Project `json:"project" msgpack:"project"`
+		Project project.Project `json:"project"`
 	}
 )
 
@@ -248,7 +248,7 @@ func parseImportParams(ctx context.Context) (string, error) {
 }
 
 type DeleteRequest struct {
-	Keys []project.Key `json:"keys" msgpack:"keys"`
+	Keys []project.Key `json:"keys"`
 }
 
 // Delete deletes the projects with the given keys, and the records each one holds.

@@ -69,7 +69,7 @@ func openServices(
 
 // merged concatenates every series into one.
 func merged(series []telem.Series) telem.Series {
-	dt := telem.UnknownT
+	var dt telem.DataType
 	if len(series) > 0 {
 		dt = series[0].DataType
 	}

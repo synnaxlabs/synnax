@@ -28,8 +28,8 @@ orchestration.
 
 ### Console dev login
 
-Host and port of your Core, user `synnax`, password `seldon`. The login form shows
-placeholders but does NOT pre-fill — actually type the values.
+Host and port of your Core, user `synnax`, password `seldon`. The login form does not
+pre-fill them: type the values.
 
 ## Style
 

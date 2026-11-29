@@ -105,7 +105,7 @@ func Convert(s Series, dt DataType) (Series, error) {
 		data, err = convertFrom[float32](s.Data, s.DataType, t)
 	case Float64T:
 		data, err = convertFrom[float64](s.Data, s.DataType, t)
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 	}
 	if err != nil {
 		return Series{}, err
@@ -149,7 +149,7 @@ func ValueAs[T NumericSample](s Series, i int) (T, error) {
 		return valueAs[float32, T](s.ValueAt[float32](i), s.DataType, t)
 	case Float64T:
 		return valueAs[float64, T](s.ValueAt[float64](i), s.DataType, t)
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 	}
 	return 0, conversionError{From: s.DataType, To: dt}
 }
@@ -186,7 +186,7 @@ func targetOf(dt DataType) (target, bool) {
 		return target{'f', 64, dt}, true
 	case BooleanT:
 		return target{'b', 8, dt}, true
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 	}
 	return target{}, false
 }
@@ -198,8 +198,7 @@ func kindOf(dt DataType) byte {
 		return 'i'
 	case Float32T, Float64T:
 		return 'f'
-	case Uint8T, Uint16T, Uint32T, Uint64T, BooleanT, UnknownT, UUIDT, StringT, BytesT,
-		JSONT:
+	case Uint8T, Uint16T, Uint32T, Uint64T, BooleanT, UUIDT, StringT, BytesT, JSONT:
 	}
 	return 'u'
 }
@@ -334,7 +333,7 @@ func convertFrom[S NumericSample](
 			}
 		}
 		return dst, nil
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 	}
 	return nil, conversionError{From: from, To: t.dataType}
 }

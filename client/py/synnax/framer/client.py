@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from typing import TypeAlias, overload
 
@@ -26,7 +27,7 @@ from synnax.framer.deleter import Deleter
 from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
 from synnax.framer.iterator import AUTO_SPAN, Iterator
 from synnax.framer.reader import Reader
-from synnax.framer.streamer import DEFAULT_KEEP_ALIVE, AsyncStreamer, Streamer
+from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.writer import CrudeWriterMode, Writer, WriterMode
 from synnax.telem import (
     CrudeSeries,
@@ -420,7 +421,7 @@ class Client:
         downsample_factor: int = 1,
         throttle_rate: float = 0,
         exclude_groups: list[int] | None = None,
-        keep_alive: CrudeTimeSpan = DEFAULT_KEEP_ALIVE,
+        keep_alive: CrudeTimeSpan | None = None,
         on_missed: Callable[[], None] | None = None,
     ) -> Streamer:
         """Opens a new streamer on the given channels. The streamer will immediately
@@ -433,13 +434,12 @@ class Client:
         to the client. Defaults to 0 (no throttling).
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
-        :param keep_alive: Interval at which the Core sends keep-alive responses. A read
-        that stays silent for three intervals raises Unreachable. Zero disables
-        detection. Numbers are seconds.
+        :param keep_alive: Deprecated and ignored. Set keep_alive on the client.
         :param on_missed: Called when the Core drops frames because the streamer fell
         behind. Called once for each run of drops, after a logged warning. The stream
         continues, and the dropped frames never arrive.
         """
+        _warn_streamer_keep_alive(keep_alive, stacklevel=4)
         adapter = ReadFrameAdapter(self._channels)
         adapter.update(channels)
         return Streamer(
@@ -448,7 +448,6 @@ class Client:
             downsample_factor=downsample_factor,
             throttle_rate=throttle_rate,
             exclude_groups=exclude_groups,
-            keep_alive=keep_alive,
             on_missed=on_missed,
         )
 
@@ -462,9 +461,10 @@ class Client:
         downsample_factor: int = 1,
         throttle_rate: float = 0,
         exclude_groups: list[int] | None = None,
-        keep_alive: CrudeTimeSpan = DEFAULT_KEEP_ALIVE,
+        keep_alive: CrudeTimeSpan | None = None,
         on_missed: Callable[[], None] | None = None,
     ) -> AsyncStreamer:
+        _warn_streamer_keep_alive(keep_alive, stacklevel=3)
         adapter = ReadFrameAdapter(self._channels)
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
@@ -474,7 +474,6 @@ class Client:
             downsample_factor=downsample_factor,
             throttle_rate=throttle_rate,
             exclude_groups=exclude_groups,
-            keep_alive=keep_alive,
             on_missed=on_missed,
         )
         await s._open()
@@ -505,3 +504,15 @@ def _params(
     if len(payloads) == len(channels):
         return payloads
     raise TypeError("channel params must be all keys or all names, got a mix of both")
+
+
+def _warn_streamer_keep_alive(
+    keep_alive: CrudeTimeSpan | None, stacklevel: int
+) -> None:
+    if keep_alive is not None:
+        warnings.warn(
+            "the keep_alive argument of a streamer is deprecated and ignored: set "
+            "keep_alive on the Synnax client",
+            DeprecationWarning,
+            stacklevel=stacklevel,
+        )

@@ -96,10 +96,10 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Racks []rack.Rack `json:"racks" msgpack:"racks"`
+		Racks []rack.Rack `json:"racks"`
 	}
 	CreateResponse struct {
-		Racks []rack.Rack `json:"racks" msgpack:"racks"`
+		Racks []rack.Rack `json:"racks"`
 	}
 )
 
@@ -218,7 +218,7 @@ func (s *Service) Dispatch(
 }
 
 type DeleteRequest struct {
-	Keys []rack.Key `json:"keys" msgpack:"keys"`
+	Keys []rack.Key `json:"keys"`
 }
 
 // Delete deletes the racks with the internal tasks, API keys, and sessions they hold.
