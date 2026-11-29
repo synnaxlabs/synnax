@@ -82,11 +82,13 @@ describe("OPC UA server", async () => {
         }),
       ).rejects.toSatisfy(ValidationError.matches);
     });
-    it("should replace a server whose key exists", async () => {
+    it("should refuse a server whose key exists", async () => {
       const s = await create();
-      await client.opcua.servers.create({ ...s, name: "Replaced" });
+      const created = client.opcua.servers.create({ ...s, name: "Replaced" });
+      await expect(created).rejects.toThrow(ValidationError);
+      await expect(created).rejects.toThrow("already exists");
       const retrieved = await client.opcua.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Replaced");
+      expect(retrieved.name).toBe(s.name);
     });
   });
 
@@ -112,7 +114,7 @@ describe("OPC UA server", async () => {
       expect(client.opcua.servers.watch(key).getCached()).toBeUndefined();
     });
 
-    it("should restore the previous server when a replace fails", async () => {
+    it("should restore the previous server when a create fails", async () => {
       const s = await create();
       await expect(
         client.opcua.servers.create(

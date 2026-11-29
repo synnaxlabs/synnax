@@ -170,9 +170,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the chassis, or replaces the chassis whose keys exist. The Core gives each
-   * new chassis an unknown status.
-   * @throws {ValidationError} if a chassis is invalid or its rack does not exist.
+   * Creates the chassis. The Core gives each one an unknown status.
+   * @throws {ValidationError} if a chassis is invalid, its key exists, or its rack
+   * does not exist.
    */
   async create(chassis: New, opts?: query.WriteOptions): Promise<Chassis>;
   async create(chassis: New[], opts?: query.WriteOptions): Promise<Chassis[]>;

@@ -10,7 +10,7 @@
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -51,11 +51,13 @@ describe("NI chassis", async () => {
       expect((await client.ni.chassis.retrieve({ key: c.key })).name).toBe(c.name);
     });
 
-    it("should replace a chassis whose key exists", async () => {
+    it("should refuse a chassis whose key exists", async () => {
       const c = await create();
-      await client.ni.chassis.create({ ...c, name: "Replaced" });
+      const created = client.ni.chassis.create({ ...c, name: "Replaced" });
+      await expect(created).rejects.toThrow(ValidationError);
+      await expect(created).rejects.toThrow("already exists");
       const retrieved = await client.ni.chassis.retrieve({ key: c.key });
-      expect(retrieved.name).toBe("Replaced");
+      expect(retrieved.name).toBe(c.name);
     });
 
     it("should add a created chassis to a watched search", async () => {
@@ -112,7 +114,7 @@ describe("NI chassis", async () => {
       expect(client.ni.chassis.watch(c.key ?? "").getCached()).toBeUndefined();
     });
 
-    it("should restore the previous chassis when a replace fails", async () => {
+    it("should restore the previous chassis when a create fails", async () => {
       const c = await create();
       await expect(
         client.ni.chassis.create({ ...c, name: "Replacement" }, { onOptimistic: fail }),

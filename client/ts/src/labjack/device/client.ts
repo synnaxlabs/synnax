@@ -194,8 +194,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the devices, or replaces the devices whose keys exist. The Core gives each
-   * new device an unknown status.
+   * Creates the devices. The Core gives each one an unknown status.
    * @throws {ValidationError} if a device is invalid or its rack does not exist.
    */
   async create(device: New, opts?: query.WriteOptions): Promise<Device>;
