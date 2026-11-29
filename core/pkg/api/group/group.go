@@ -62,13 +62,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Parent *resource.ID  `json:"parent" msgpack:"parent"`
-		Name   string        `json:"name"   msgpack:"name"`
-		Scope  resource.Type `json:"scope"  msgpack:"scope"`
-		Key    group.Key     `json:"key"    msgpack:"key"`
+		Parent *resource.ID  `json:"parent"`
+		Name   string        `json:"name"`
+		Scope  resource.Type `json:"scope"`
+		Key    group.Key     `json:"key"`
 	}
 	CreateResponse struct {
-		Group group.Group `json:"group" msgpack:"group"`
+		Group group.Group `json:"group"`
 	}
 )
 
@@ -133,10 +133,10 @@ func (s *Service) Retrieve(
 
 type (
 	RetrieveAncestorsRequest struct {
-		Keys []group.Key `json:"keys" msgpack:"keys"`
+		Keys []group.Key `json:"keys"`
 	}
 	RetrieveAncestorsResponse struct {
-		Groups []group.Group `json:"groups" msgpack:"groups"`
+		Groups []group.Group `json:"groups"`
 	}
 )
 
@@ -168,7 +168,7 @@ func (s *Service) RetrieveAncestors(
 }
 
 type DeleteRequest struct {
-	Keys []group.Key `json:"keys" msgpack:"keys"`
+	Keys []group.Key `json:"keys"`
 }
 
 // Delete deletes the groups with the given keys. It returns a validation error when a

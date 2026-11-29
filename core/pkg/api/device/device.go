@@ -82,10 +82,10 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
 	}
 	CreateResponse struct {
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
 	}
 )
 
@@ -204,7 +204,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []device.Key `json:"keys" msgpack:"keys"`
+	Keys []device.Key `json:"keys"`
 }
 
 // Delete deletes the devices, their statuses, and the devices they hold.
