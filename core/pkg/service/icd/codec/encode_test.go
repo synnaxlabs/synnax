@@ -11,6 +11,7 @@ package codec_test
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"math"
@@ -76,11 +77,12 @@ type encodeFixture struct {
 // encodeCase holds one JSON value for each binding, or null for a missing sample. A
 // case that does not encode names the error, which Check also returns for the one
 // sample that its field cannot hold. Otherwise document is the document of the samples,
-// or text is its exact text.
+// text is its exact text, or hex is its payload in hex.
 type encodeCase struct {
 	Samples  []jsontext.Value `json:"samples"`
 	Document jsontext.Value   `json:"document"`
 	Text     *string          `json:"text"`
+	Hex      *string          `json:"hex"`
 	Error    string           `json:"error"`
 }
 
@@ -91,10 +93,12 @@ type encoder interface {
 }
 
 // checkCases checks that enc, the encoder of the message of f, encodes each case of f.
-// bindings are the bindings of the message.
+// bindings are the bindings of the message. Each case encodes into the output of the
+// case before it.
 func (f encodeFixture) checkCases(enc encoder, bindings []codec.Binding) {
 	GinkgoHelper()
 	Expect(f.Cases).ToNot(BeEmpty())
+	var out []byte
 	for i, c := range f.Cases {
 		By("case " + strconv.Itoa(i))
 		Expect(c.Samples).To(HaveLen(len(bindings)))
@@ -118,10 +122,13 @@ func (f encodeFixture) checkCases(enc encoder, bindings []codec.Binding) {
 			continue
 		}
 		Expect(rejected).To(BeEmpty())
-		out := MustSucceed(enc.Encode(nil, samples))
-		if c.Text != nil {
+		out = MustSucceed(enc.Encode(out[:0], samples))
+		switch {
+		case c.Text != nil:
 			Expect(string(out)).To(Equal(*c.Text))
-		} else {
+		case c.Hex != nil:
+			Expect(out).To(Equal(MustSucceed(hex.DecodeString(*c.Hex))))
+		default:
 			Expect(out).To(MatchJSON([]byte(c.Document)))
 		}
 	}
@@ -283,7 +290,7 @@ var _ = Describe("JSONEncoder", func() {
 
 	It("Should write a new UUID at each encode for a random default", func() {
 		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
-			{Variant: icd.UuidJSONField{
+			{Variant: icd.UUIDJSONField{
 				Key:     uuid.New(),
 				Name:    "v",
 				Scale:   1,
@@ -329,7 +336,7 @@ var _ = Describe("JSONEncoder", func() {
 		func() {
 			key := uuid.New()
 			enc := MustSucceed(codec.NewJSONEncoder(message(
-				[]icd.JSONField{{Variant: icd.UuidJSONField{
+				[]icd.JSONField{{Variant: icd.UUIDJSONField{
 					Key:     key,
 					Name:    "v",
 					Scale:   1,
@@ -432,7 +439,7 @@ var _ = Describe("JSONEncoder", func() {
 				Name: "status",
 				Payload: icd.JSONPayload{
 					Match: &match,
-					Fields: []icd.JSONField{{Variant: icd.UuidJSONField{
+					Fields: []icd.JSONField{{Variant: icd.UUIDJSONField{
 						Key:     uuid.New(),
 						Name:    "id",
 						Scale:   1,
@@ -603,7 +610,7 @@ var _ = Describe("JSONEncoder", func() {
 			"message command: field at: default: type is required: validation error",
 		),
 		Entry("a UUID default with no type",
-			message([]icd.JSONField{{Variant: icd.UuidJSONField{
+			message([]icd.JSONField{{Variant: icd.UUIDJSONField{
 				Key:     uuid.New(),
 				Name:    "id",
 				Scale:   1,
@@ -614,7 +621,7 @@ var _ = Describe("JSONEncoder", func() {
 		),
 		Entry("a bound field whose default has no type",
 			message(
-				[]icd.JSONField{{Variant: icd.UuidJSONField{
+				[]icd.JSONField{{Variant: icd.UUIDJSONField{
 					Key:     fixedKey,
 					Name:    "id",
 					Scale:   1,
@@ -690,7 +697,7 @@ var _ = Describe("JSONEncoder", func() {
 			Skip("uuid.NewV4 allocates under the race detector")
 		}
 		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
-			{Variant: icd.UuidJSONField{
+			{Variant: icd.UUIDJSONField{
 				Key:     uuid.New(),
 				Name:    "id",
 				Scale:   1,
@@ -742,7 +749,7 @@ var _ = Describe("CheckDefault", func() {
 			"type is required: validation error",
 		),
 		Entry("a UUID default with no type",
-			icd.UuidJSONField{Default: &icd.UUIDDefault{}},
+			icd.UUIDJSONField{Default: &icd.UUIDDefault{}},
 			"type is required: validation error",
 		),
 	)

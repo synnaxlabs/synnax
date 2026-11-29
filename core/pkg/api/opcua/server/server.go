@@ -72,12 +72,12 @@ type (
 	// CreateRequest carries the servers to create.
 	CreateRequest struct {
 		// Servers are the servers to store. A nil key mints a new one.
-		Servers []server.Server `json:"servers" msgpack:"servers"`
+		Servers []server.Server `json:"servers"`
 	}
 	// CreateResponse carries the created servers with their keys.
 	CreateResponse struct {
 		// Servers are the stored servers, without their statuses.
-		Servers []server.Server `json:"servers" msgpack:"servers"`
+		Servers []server.Server `json:"servers"`
 	}
 )
 
@@ -100,15 +100,15 @@ func (s *Service) Create(
 // UpdateRequest carries one field group to write to a stored server.
 type UpdateRequest struct {
 	// Update is the field group to write.
-	Update server.Update `json:"update" msgpack:"update"`
+	Update server.Update `json:"update"`
 	// Key selects the server to update.
-	Key server.Key `json:"key" msgpack:"key"`
+	Key server.Key `json:"key"`
 }
 
 // UpdateResponse carries the server as stored after an update.
 type UpdateResponse struct {
 	// Server is the stored server, without its status.
-	Server server.Server `json:"server" msgpack:"server"`
+	Server server.Server `json:"server"`
 }
 
 // Update writes the field group of req to the server stored under req.Key, as
@@ -133,7 +133,7 @@ func (s *Service) Update(
 // DeleteRequest carries the keys of the servers to delete.
 type DeleteRequest struct {
 	// Keys selects the servers to delete.
-	Keys []server.Key `json:"keys" msgpack:"keys"`
+	Keys []server.Key `json:"keys"`
 }
 
 // Delete removes the given servers with their statuses.

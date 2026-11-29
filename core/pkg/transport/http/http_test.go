@@ -170,6 +170,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ni/device/update",
 			),
 			Entry(
+				"unary NI device dispatch",
+				http.MethodPost,
+				"/api/v1/ni/device/dispatch",
+			),
+			Entry(
 				"unary NI device delete",
 				http.MethodPost,
 				"/api/v1/ni/device/delete",
@@ -188,6 +193,11 @@ var _ = Describe("HTTP", func() {
 				"unary NI chassis update",
 				http.MethodPost,
 				"/api/v1/ni/chassis/update",
+			),
+			Entry(
+				"unary NI chassis dispatch",
+				http.MethodPost,
+				"/api/v1/ni/chassis/dispatch",
 			),
 			Entry(
 				"unary NI chassis delete",
@@ -213,6 +223,46 @@ var _ = Describe("HTTP", func() {
 				"unary OPC UA server delete",
 				http.MethodPost,
 				"/api/v1/opcua/server/delete",
+			),
+			Entry(
+				"unary HTTP server create",
+				http.MethodPost,
+				"/api/v1/http/server/create",
+			),
+			Entry(
+				"unary HTTP server retrieve",
+				http.MethodPost,
+				"/api/v1/http/server/retrieve",
+			),
+			Entry(
+				"unary LabJack device create",
+				http.MethodPost,
+				"/api/v1/labjack/device/create",
+			),
+			Entry(
+				"unary LabJack device retrieve",
+				http.MethodPost,
+				"/api/v1/labjack/device/retrieve",
+			),
+			Entry(
+				"unary LabJack device dispatch",
+				http.MethodPost,
+				"/api/v1/labjack/device/dispatch",
+			),
+			Entry(
+				"unary LabJack device delete",
+				http.MethodPost,
+				"/api/v1/labjack/device/delete",
+			),
+			Entry(
+				"unary HTTP server update",
+				http.MethodPost,
+				"/api/v1/http/server/update",
+			),
+			Entry(
+				"unary HTTP server delete",
+				http.MethodPost,
+				"/api/v1/http/server/delete",
 			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
