@@ -27,11 +27,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/successor"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -112,11 +109,6 @@ var _ = Describe("Cutover", func() {
 		}))
 	}
 
-	successorOf := func(key legacy.Key) resource.ID {
-		GinkgoHelper()
-		return MustSucceed(successor.Retrieve(node.DB, key))
-	}
-
 	retrieveDevice := func(
 		ctx context.Context,
 		svc *ni.Service,
@@ -125,9 +117,7 @@ var _ = Describe("Cutover", func() {
 		GinkgoHelper()
 		var d device.Device
 		Expect(svc.Devices.NewRetrieve().
-			Where(device.MatchKeys(
-				MustSucceed(device.KeyFromResourceID(successorOf(key))),
-			)).
+			Where(device.MatchKeys(legacy.TypedKey(key))).
 			Entry(&d).
 			Exec(ctx, node.DB)).To(Succeed())
 		return d
@@ -138,8 +128,6 @@ var _ = Describe("Cutover", func() {
 		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + key)))
 		DeferClose(closer)
 		Expect(string(b)).To(ContainSubstring(key))
-		Expect(successor.Retrieve(node.DB, key)).Error().
-			To(MatchError(query.ErrNotFound))
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(devices.NewRetrieve().
 			Where(legacy.MatchKeys(key)).
@@ -201,9 +189,7 @@ var _ = Describe("Cutover", func() {
 		svc := openNI(ctx)
 		var c chassis.Chassis
 		Expect(svc.Chassis.NewRetrieve().
-			Where(chassis.MatchKeys(
-				MustSucceed(chassis.KeyFromResourceID(successorOf("01C0FFEE"))),
-			)).
+			Where(chassis.MatchKeys(legacy.TypedKey("01C0FFEE"))).
 			Entry(&c).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(c.Name).To(Equal("Chassis"))
@@ -366,7 +352,7 @@ var _ = Describe("Cutover", func() {
 		})
 		svc := openNI(ctx)
 		d := retrieveDevice(ctx, svc, "01BB4F2A")
-		Expect(d.Key).To(Equal(existing.Key))
+		Expect(d.Key).To(Equal(legacy.TypedKey("01BB4F2A")))
 		Expect(d.Name).To(Equal("Thermocouples"))
 		Expect(d.Identifier).To(Equal("tc"))
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
@@ -472,7 +458,9 @@ var _ = Describe("Cutover", func() {
 		openNI(ctx)
 		var got chassis.Status
 		Expect(stat.NewRetrieve[chassis.StatusDetails]().
-			Where(status.MatchOwners[chassis.StatusDetails](successorOf(d.Key))).
+			Where(status.MatchOwners[chassis.StatusDetails](
+				chassis.ResourceID(legacy.TypedKey(d.Key)),
+			)).
 			Entry(&got).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(got.Time).To(Equal(telem.TimeStamp(42)))
@@ -506,11 +494,11 @@ var _ = Describe("Cutover", func() {
 			},
 		})
 		svc := openNI(ctx)
-		Expect(successorOf("01C0FFEE")).To(Equal(existing.ResourceID()))
 		var got []chassis.Chassis
 		Expect(svc.Chassis.NewRetrieve().Entries(&got).Exec(ctx, node.DB)).
 			To(Succeed())
 		Expect(got).To(HaveLen(1))
+		Expect(got[0].Key).To(Equal(legacy.TypedKey("01C0FFEE")))
 		Expect(got[0].Name).To(Equal("Bench chassis"))
 	})
 

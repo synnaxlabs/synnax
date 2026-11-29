@@ -25,16 +25,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/successor"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
 // legacyMigration moves each NI device of the legacy device table into the chassis or
-// device table, by its is_chassis property. Each moved device keeps its status, and the
-// legacy table records its successor. A device whose properties do not decode or whose
-// typed row is invalid is quarantined. Every NI device leaves the legacy table.
+// device table, by its is_chassis property, under legacy.TypedKey of its key. Each
+// moved device keeps its status. A device whose properties do not decode or whose typed
+// row is invalid is quarantined. Every NI device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -199,21 +198,18 @@ func (c cutover) moveChassis(
 	}
 	w := c.svc.Chassis.NewWriter(c.tx)
 	if len(found) > 0 {
-		next.Key = found[0].Key
-		if err := w.Update(ctx, next.Key, func(prev chassis.Chassis) (
-			chassis.Chassis,
-			error,
-		) {
-			prev.Name = next.Name
-			return prev, nil
-		}); err != nil {
+		found[0].Name = next.Name
+		next = found[0]
+		if err := w.Delete(ctx, next.Key); err != nil {
 			return err
 		}
-	} else if err := w.Create(ctx, &next); err != nil {
+	}
+	next.Key = legacy.TypedKey(d.Key)
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key
-	return c.succeed(
+	return c.finish(
 		ctx,
 		d,
 		next.ResourceID(),
@@ -267,20 +263,16 @@ func (c cutover) moveDevice(
 	}
 	w := c.svc.Devices.NewWriter(c.tx)
 	if len(found) > 0 {
-		next.Key = found[0].Key
-		if err = w.Update(ctx, next.Key, func(prev device.Device) (
-			device.Device,
-			error,
-		) {
-			next.Hardware = prev.Hardware
-			return next, nil
-		}); err != nil {
+		next.Hardware = found[0].Hardware
+		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
-	} else if err = w.Create(ctx, &next); err != nil {
+	}
+	next.Key = legacy.TypedKey(d.Key)
+	if err = w.Create(ctx, &next); err != nil {
 		return err
 	}
-	return c.succeed(
+	return c.finish(
 		ctx,
 		d,
 		next.ResourceID(),
@@ -288,7 +280,7 @@ func (c cutover) moveDevice(
 	)
 }
 
-func (c cutover) succeed(
+func (c cutover) finish(
 	ctx context.Context,
 	d legacy.Device,
 	id resource.ID,
@@ -307,10 +299,7 @@ func (c cutover) succeed(
 			zap.String("name", d.Name),
 		)
 	}
-	if err := carry(ctx, c.tx, c.statuses, d.Key, id); err != nil {
-		return err
-	}
-	return successor.Set(ctx, c.tx, d.Key, id)
+	return carry(ctx, c.tx, c.statuses, d.Key, id)
 }
 
 func optional(k channel.Key) *channel.Key {
