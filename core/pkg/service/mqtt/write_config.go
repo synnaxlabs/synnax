@@ -95,7 +95,10 @@ func (r writeResolver) detachReferences(
 			return plain.ICD, plain.Message, ok
 		},
 		func(t WriteTarget, wm icd.WriteMessage) WriteTarget {
-			plain := t.Variant.(PlainWriteTarget)
+			plain, ok := t.Variant.(PlainWriteTarget)
+			if !ok {
+				panic("mqtt: detached a write target that is not plain")
+			}
 			plain.Message = wm
 			t.Variant = plain
 			return t

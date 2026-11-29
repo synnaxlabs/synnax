@@ -397,7 +397,8 @@ var _ = Describe("Service", func() {
 				)),
 				tagOf(f.count),
 			)))
-			before := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
+			before, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
+			Expect(ok).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Apply(ctx, f.ic.Key, icd.NewRemoveAction(
 					icd.RemovePayload{

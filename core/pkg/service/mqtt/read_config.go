@@ -119,7 +119,10 @@ func (r readResolver) detachReferences(
 			return plain.ICD, plain.Messages, ok
 		},
 		func(e ReadEntry, msgs []icd.ReadMessage) ReadEntry {
-			plain := e.Variant.(PlainReadEntry)
+			plain, ok := e.Variant.(PlainReadEntry)
+			if !ok {
+				panic("mqtt: detached a read entry that is not plain")
+			}
 			plain.Messages = msgs
 			e.Variant = plain
 			return e
