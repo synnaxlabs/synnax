@@ -20,7 +20,7 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> modbus.server.Server:
     return modbus.server.Server(
         rack=rack.key,
         name=name,
-        connection=modbus.server.TcpConnection(
+        connection=modbus.server.TCPConnection(
             address=net.Address(host="localhost", port=502)
         ),
     )
@@ -36,7 +36,7 @@ class TestServerClient:
         created = client.modbus.servers.create(new_server(rack))
         retrieved = client.modbus.servers.retrieve(created.key)
         assert retrieved == created
-        assert isinstance(retrieved.connection, modbus.server.TcpConnection)
+        assert isinstance(retrieved.connection, modbus.server.TCPConnection)
         assert retrieved.connection.unit_id == 255
 
     def test_create_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
@@ -82,7 +82,7 @@ class TestServerClient:
         )
         stored = client.modbus.servers.retrieve(created.key)
         assert stored.name == "Renamed"
-        assert isinstance(stored.connection, modbus.server.TcpConnection)
+        assert isinstance(stored.connection, modbus.server.TCPConnection)
         assert stored.connection.unit_id == 7
 
     def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
