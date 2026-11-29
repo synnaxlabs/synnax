@@ -1806,6 +1806,53 @@ var _ = Describe("Writer Behavior", func() {
 							)).To(Succeed())
 						})
 						It(
+							"Should commit the earlier index groups and break the writer "+
+								"when auto-commit meets a failure in a later group",
+							func(ctx SpecContext) {
+								Expect(index1).To(BeNumerically("<", index2))
+								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+									Channels: []cesium.ChannelKey{
+										index1,
+										basic1,
+										index2,
+										basic2,
+										basic3,
+									},
+									Start:            10 * telem.SecondTS,
+									EnableAutoCommit: new(true),
+								}))
+								_, err := w.Write(ctx, telem.MultiFrame(
+									[]cesium.ChannelKey{
+										index1,
+										basic1,
+										index2,
+										basic2,
+										basic3,
+									},
+									[]telem.Series{
+										telem.NewSeriesSecondsTSV(10, 11, 12),
+										telem.NewSeriesV[int64](1, 2, 3),
+										telem.NewSeriesSecondsTSV(10, 11),
+										telem.NewSeriesV[int64](4, 5, 6),
+										telem.NewSeriesV[uint32](7, 8, 9),
+									},
+								))
+								Expect(err).To(MatchError(validate.ErrValidation))
+								f := MustSucceed(db.Read(
+									ctx,
+									telem.TimeRangeMax,
+									basic1,
+									basic2,
+								))
+								Expect(f.Get(basic1).Series).To(HaveLen(1))
+								Expect(f.Get(basic1).Series[0]).
+									To(MatchSeriesDataV[int64](1, 2, 3))
+								Expect(f.Get(basic2).Series).To(BeEmpty())
+								Expect(w.Commit(ctx)).Error().To(MatchError(err))
+								Expect(w.Close()).To(MatchError(err))
+							},
+						)
+						It(
 							"Should commit the writes of every channel",
 							func(ctx SpecContext) {
 								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

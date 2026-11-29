@@ -29,6 +29,7 @@ import (
 // that wraps control.ErrUnauthorized leaves the writer open, so that it can regain
 // control.
 type Writer struct {
+	// internal holds a writer for each index group, in the order of their index keys.
 	internal []*idxWriter
 	virtual  *virtualWriter
 	// keyToIdx maps every channel key the writer is responsible for to its owning
@@ -36,6 +37,8 @@ type Writer struct {
 	keyToIdx           map[ChannelKey]*idxWriter
 	updateDBControl    func(u ControlUpdate)
 	authorizeEndDomain func(index ChannelKey, own map[ChannelKey]*unaryWriterState) error
+	// autoCommit commits each index group right after Write writes it.
+	autoCommit bool
 	// err is the error that broke the writer.
 	err    error
 	closed bool
@@ -200,7 +203,9 @@ func (w *Writer) SetAuthority(cfg WriterConfig) error {
 // Write writes fr and returns it with the alignment and time range of each written
 // series set. When the writer lacks control of some channels, Write writes the others
 // and returns the frame without the refused channels, with an error that wraps
-// control.ErrUnauthorized.
+// control.ErrUnauthorized. With EnableAutoCommit, Write commits each index group right
+// after it writes the group, so a failure in a later group leaves the earlier groups
+// committed.
 func (w *Writer) Write(ctx context.Context, fr Frame) (Frame, error) {
 	if err := w.check(); err != nil {
 		return Frame{}, err
@@ -216,6 +221,15 @@ func (w *Writer) Write(ctx context.Context, fr Frame) (Frame, error) {
 				return Frame{}, w.fail(err)
 			}
 			unauthorized = err
+			continue
+		}
+		if w.autoCommit {
+			if _, err = idx.Commit(ctx); err != nil {
+				if !errors.Is(err, xcontrol.ErrUnauthorized) {
+					return Frame{}, w.fail(err)
+				}
+				unauthorized = err
+			}
 		}
 	}
 	if w.virtual.internal != nil {

@@ -10,7 +10,10 @@
 package cesium
 
 import (
+	"cmp"
 	"context"
+	"maps"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -182,27 +185,34 @@ func (db *DB) NewStreamWriter(
 // Their commits never persist the index: Writer.Sync and Writer.Close do.
 const commitsNeverPersist = telem.TimeSpanMax
 
-// OpenWriter opens a writer of cfgs. It refuses a config that sets EnableAutoCommit,
-// Sync, or AutoIndexPersistInterval, which only NewStreamWriter uses.
+// OpenWriter opens a writer of cfgs. EnableAutoCommit defaults to false. It refuses a
+// config that sets Sync or AutoIndexPersistInterval, which only NewStreamWriter uses.
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
-	for _, c := range cfgs {
-		if c.EnableAutoCommit != nil || c.Sync != nil ||
-			c.AutoIndexPersistInterval != 0 {
+	var autoCommit bool
+	internal := make([]WriterConfig, len(cfgs))
+	for i, c := range cfgs {
+		if c.Sync != nil || c.AutoIndexPersistInterval != 0 {
 			return nil, errors.Wrap(
 				validate.ErrValidation,
-				"EnableAutoCommit, Sync, and AutoIndexPersistInterval configure "+
-					"NewStreamWriter only",
+				"Sync and AutoIndexPersistInterval configure NewStreamWriter only",
 			)
 		}
+		if c.EnableAutoCommit != nil {
+			autoCommit = *c.EnableAutoCommit
+		}
+		// The internal writers keep the persist settings of a Writer, whatever its
+		// auto-commit.
+		c.EnableAutoCommit = nil
+		internal[i] = c
 	}
 	_, opened, err := db.openWriters(ctx, WriterConfig{
 		EnableAutoCommit:         new(true),
 		AutoIndexPersistInterval: commitsNeverPersist,
-	}, cfgs...)
+	}, internal...)
 	if err != nil {
 		return nil, err
 	}
-	return db.assembleWriter(opened), nil
+	return db.assembleWriter(opened, autoCommit), nil
 }
 
 func (db *DB) newStreamWriter(
@@ -299,18 +309,18 @@ func (db *DB) openWriters(
 }
 
 // assembleWriter returns a Writer over the opened writers.
-func (db *DB) assembleWriter(opened openedWriters) *Writer {
-	w := &Writer{
-		internal:           make([]*idxWriter, 0, len(opened.domain)),
+func (db *DB) assembleWriter(opened openedWriters, autoCommit bool) *Writer {
+	return &Writer{
+		internal: slices.SortedFunc(
+			maps.Values(opened.domain),
+			func(a, b *idxWriter) int { return cmp.Compare(a.idx.ch.Key, b.idx.ch.Key) },
+		),
 		virtual:            &virtualWriter{internal: opened.virtual},
 		keyToIdx:           opened.keyToIdx,
 		authorizeEndDomain: db.authorizeEndDomain,
 		updateDBControl:    db.notifyControlUpdate,
+		autoCommit:         autoCommit,
 	}
-	for _, idx := range opened.domain {
-		w.internal = append(w.internal, idx)
-	}
-	return w
 }
 
 // assembleStreamWriter returns a streamWriter of cfg over the opened writers.
@@ -319,7 +329,7 @@ func (db *DB) assembleStreamWriter(
 	opened openedWriters,
 ) *streamWriter {
 	return &streamWriter{
-		w:            db.assembleWriter(opened),
+		w:            db.assembleWriter(opened, *cfg.EnableAutoCommit),
 		cfg:          cfg,
 		relay:        db.relay.inlet,
 		relayStopped: db.relay.delta.Stopped(),

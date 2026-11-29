@@ -81,8 +81,8 @@ type WriterResponse struct {
 }
 
 // streamWriter drives a Writer through requests on a stream. It relays each written
-// frame to the streamers of the DB when its mode streams, commits after each write when
-// auto-commit is on, and reports a write refused for no control at the next commit.
+// frame to the streamers of the DB when its mode streams, and reports a write refused
+// for no control at the next commit.
 type streamWriter struct {
 	confluence.UnarySink[WriterRequest]
 	confluence.AbstractUnarySource[WriterResponse]
@@ -188,21 +188,12 @@ func (w *streamWriter) maybeSendRes(
 	return signal.SendUnderContext(ctx, w.Out.Inlet(), res)
 }
 
-// write writes fr, commits it when auto-commit is on, and relays what it wrote. It
-// returns an error that wraps control.ErrUnauthorized when the write or the commit
-// lacked control of a channel.
+// write writes fr and relays what it wrote. It returns an error that wraps
+// control.ErrUnauthorized when the write lacked control of a channel.
 func (w *streamWriter) write(ctx context.Context, fr Frame) error {
 	written, err := w.w.Write(ctx, fr)
 	if err != nil && !errors.Is(err, xcontrol.ErrUnauthorized) {
 		return err
-	}
-	if *w.cfg.EnableAutoCommit {
-		if _, commitErr := w.w.Commit(ctx); commitErr != nil {
-			if !errors.Is(commitErr, xcontrol.ErrUnauthorized) {
-				return commitErr
-			}
-			err = errors.Combine(err, commitErr)
-		}
 	}
 	if w.cfg.Mode.Stream() {
 		select {
