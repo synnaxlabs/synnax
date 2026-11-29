@@ -80,7 +80,8 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             parser.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        if (const auto err = client->devices.retrieve(this->device).second) {
+        if (const auto err = client->devices.retrieve(this->device.to_string())
+                                 .second) {
             parser.field_err("device", "failed to retrieve device: " + err.data());
             return;
         }
@@ -141,7 +142,7 @@ class WriteSink final : public common::Sink {
     /// @brief acquires the device and writes the current state of every output. A
     /// device that lost power also lost its outputs, so every connect writes them.
     x::errors::Error connect() {
-        auto [d, err] = this->devs->acquire(this->cfg.device);
+        auto [d, err] = this->devs->acquire(this->cfg.device.to_string());
         if (err) return err;
         this->dev = std::move(d);
         if (const auto write_err = this->write_curr_state_to_dev()) {

@@ -1,0 +1,53 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/labjack_device/v0"
+import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/telem/v0"
+
+TemperatureUnits = v2.TemperatureUnits
+
+ThermocoupleType = v2.ThermocoupleType
+
+BaseReadChannel = v2.BaseReadChannel
+
+ReadChannel = v3.ReadChannel
+
+BaseWriteChannel = v2.BaseWriteChannel
+
+WriteChannel = v2.WriteChannel
+
+ReadConfig struct extends v3.ReadConfig {
+    device labjack_device.Key {
+        @doc value "is the key of the device the task acquires from."
+    }
+}
+
+WriteConfig struct extends task.PersistConfig {
+    device     labjack_device.Key {
+        @doc value "is the key of the device the task writes to."
+    }
+    state_rate telem.Rate = 10 {
+        @doc value   """
+            is the rate at which output state is reported to Synnax, in Hertz.
+        """
+        @validate gt 0
+    }
+    channels   WriteChannel[]     {
+        @doc value "are the channels the task drives."
+    }
+
+    @doc value  "configures a LabJack write task."
+    @go entry   "labjack_write_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}
+
+ScanConfig = v3.ScanConfig

@@ -93,6 +93,7 @@ cc_test(
         "//driver/labjack/device:mock",
         "//x/cpp/defer",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

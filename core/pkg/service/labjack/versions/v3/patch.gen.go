@@ -17,61 +17,6 @@ import (
 )
 
 // Patch applies the path action at c, which is not done, to the value.
-func (rc *ReadConfig) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&rc.ReadConfig.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
-	case "auto_start":
-		return patch.Value(&rc.ReadConfig.PersistConfig.StartConfig.AutoStart, c.Next())
-	case "data_saving_disabled":
-		return patch.Value(&rc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
-	case "sample_rate":
-		return patch.Defaulted(&rc.ReadConfig.SampleRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
-		})
-	case "stream_rate":
-		return patch.Defaulted(&rc.ReadConfig.StreamRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
-		})
-	case "device":
-		return patch.Value(&rc.Device, c.Next())
-	case "channels":
-		return patch.List(&rc.Channels, c.Next())
-	case "device_scan_backlog_warn_on_count":
-		return patch.OptionalValue(&rc.DeviceScanBacklogWarnOnCount, c.Next())
-	case "ljm_scan_backlog_warn_on_count":
-		return patch.OptionalValue(&rc.LjmScanBacklogWarnOnCount, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (rc *ReadConfig) HashContent(h *content.Hash) {
-	h.Bool(rc.ReadConfig.PersistConfig.StartConfig.AutoStart)
-	h.Bool(rc.ReadConfig.PersistConfig.DataSavingDisabled)
-	h.Float(float64(rc.ReadConfig.SampleRate))
-	h.Float(float64(rc.ReadConfig.StreamRate))
-	h.String(rc.Device)
-	h.Len(len(rc.Channels))
-	for i0 := range rc.Channels {
-		rc.Channels[i0].HashContent(h)
-	}
-	if rc.DeviceScanBacklogWarnOnCount == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Uint(uint64(*rc.DeviceScanBacklogWarnOnCount))
-	}
-	if rc.LjmScanBacklogWarnOnCount == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Uint(uint64(*rc.LjmScanBacklogWarnOnCount))
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (sc *ScanConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
