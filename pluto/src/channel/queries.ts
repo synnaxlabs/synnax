@@ -210,6 +210,16 @@ const describeTakenName = async (
   return `A ${kind} named "${name}" already exists ${at}. Pick another name.`;
 };
 
+/**
+ * Refuses a name that another channel or folder holds, in a sentence. Its cause is the
+ * Core's refusal, which stays out of the status because its text holds a field path.
+ */
+class TakenNameError extends ValidationError {
+  toStatus(): { description: string } {
+    return { description: this.message };
+  }
+}
+
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: Pick<channel.Payload, "key">): boolean => primitive.isZero(key);
 
@@ -227,10 +237,11 @@ const updateForm = async ({
       set(formPath.key, ch.key);
     } catch (exc) {
       if (!UniqueViolationError.matches(exc)) throw errors.fromUnknown(exc);
-      // A failed lookup of the holder leaves the refusal as the Core sent it.
-      const description = await describeTakenName(client, values).catch(() => null);
-      if (description == null) throw errors.fromUnknown(exc);
-      throw new ValidationError(description, { cause: exc });
+      // A failed lookup of the holder leaves a sentence that names no place.
+      const description = await describeTakenName(client, values).catch(
+        () => `The name "${values.name}" is taken. Pick another name.`,
+      );
+      throw new TakenNameError(description, { cause: exc });
     }
     return;
   }

@@ -331,10 +331,7 @@ describe("useCreateModal", () => {
             variant: "error",
             name: taken.name,
             message: "Failed to create channel",
-            // The Core's refusal follows as the cause.
-            description: expect.stringContaining(
-              `A channel named "${taken.name}" already exists in folder "${folder.name}". Pick another name.: `,
-            ),
+            description: `A channel named "${taken.name}" already exists in folder "${folder.name}". Pick another name.`,
           }),
         ),
       );
@@ -363,15 +360,13 @@ describe("useCreateModal", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: expect.stringContaining(
-              `A channel named "${taken.name}" already exists at the top. Pick another name.`,
-            ),
+            description: `A channel named "${taken.name}" already exists at the top. Pick another name.`,
           }),
         ),
       );
     });
 
-    it("should show the Core's refusal when the lookup of the holder fails", async () => {
+    it("should say the name is taken when the lookup of the holder fails", async () => {
       const folder = await createFolder();
       const taken = await client.channels.create({
         name: uniqueName("taken"),
@@ -403,14 +398,9 @@ describe("useCreateModal", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: expect.stringContaining(
-              `channel with name '${taken.name}' already exists`,
-            ),
+            description: `The name "${taken.name}" is taken. Pick another name.`,
           }),
         ),
-      );
-      expect(statuses.map(({ description }) => description).join()).not.toContain(
-        "lookup failed",
       );
     });
 
@@ -431,9 +421,7 @@ describe("useCreateModal", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: expect.stringContaining(
-              `A folder named "${sibling.name}" already exists in folder "${folder.name}". Pick another name.`,
-            ),
+            description: `A folder named "${sibling.name}" already exists in folder "${folder.name}". Pick another name.`,
           }),
         ),
       );
