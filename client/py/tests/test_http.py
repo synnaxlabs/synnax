@@ -750,7 +750,7 @@ class TestHTTPServerResource:
     SERVER: ClassVar[dict[str, Any]] = {
         "rack": 1,
         "name": "Weather API",
-        "host": "api.example.com",
+        "address": {"host": "api.example.com"},
     }
 
     def test_applies_the_defaults(self) -> None:
@@ -758,7 +758,7 @@ class TestHTTPServerResource:
         server = sy.http.server.Server.model_validate(self.SERVER)
         assert isinstance(server.scheme, sy.http.server.HTTPSScheme)
         assert server.scheme.certificate_validation_disabled is False
-        assert server.port is None
+        assert server.address.port is None
         assert server.base_path == ""
         assert server.timeout == sy.TimeSpan.SECOND
         assert server.max_concurrent_requests == 6
@@ -788,6 +788,15 @@ class TestHTTPServerResource:
         assert server.reads[0].request.query == []
         assert server.writes[0].request.method == "POST"
 
+    def test_builds_a_set_action(self) -> None:
+        """Should build a set action from the package exports."""
+        action = sy.http.server.set(
+            sy.http.server.SetPayload(path=["name"], value="Other API")
+        )
+        assert isinstance(action, sy.http.server.SetAction)
+        assert action.set.path == ["name"]
+        assert action.set.value == "Other API"
+
     def test_parses_secret_credentials(self) -> None:
         """Should parse an API key auth that names its key by secret."""
         key = uuid4()
@@ -805,7 +814,7 @@ class TestHTTPServerResource:
         "change",
         [
             {"scheme": {"type": "ftp"}},
-            {"port": 0},
+            {"address": {"host": "api.example.com", "port": 0}},
             {"timeout": 9 * sy.TimeSpan.MILLISECOND},
             {"max_concurrent_requests": 0},
             {"max_concurrent_requests": 65},

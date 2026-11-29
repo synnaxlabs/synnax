@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -26,6 +27,11 @@ func (v RawValue) String() string {
 	default:
 		panic(errors.Newf("icd: unknown raw value %T", x))
 	}
+}
+
+// Message returns the message of ic with key, and false when ic has none.
+func (ic ICD) Message(key MessageKey) (Message, bool) {
+	return lo.Find(ic.Messages, func(m Message) bool { return m.Key == key })
 }
 
 // FieldBases returns the parts every field of p shares, in field order, with a zero

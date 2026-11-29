@@ -183,24 +183,16 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(servers);
     const normalized = array.toArray(servers).map((s) => serverZ.parse(s));
     const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/opcua/server/create",
-            { servers: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.servers.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
+    const res = await query.optimistic({
+      rollbacks: apply(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () =>
+        await this.cfg.unary.send(
+          "/opcua/server/create",
+          { servers: normalized },
+          createReqZ,
+          createResZ,
+        ),
     });
     this.store.set(res.servers.map(stripStatus));
     return isSingle ? res.servers[0] : res.servers;
@@ -245,10 +237,16 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  /** Subscribes to every server set delivered to the cache. Statuses excluded. */
-  onSet(handler: (server: Stored) => void): destructor.Destructor {
+  /**
+   * Subscribes to every server set delivered to the cache, with where the set came
+   * from and whether the server is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (server: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 
