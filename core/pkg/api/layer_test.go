@@ -229,7 +229,7 @@ var _ = Describe("Layer", func() {
 			Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 	})
 
-	It("Should rename several channels in storage in one batch", func(ctx SpecContext) {
+	It("Should rename several channels in one batch", func(ctx SpecContext) {
 		u := newUser(ctx, resource.TypeChannel)
 		keys := MustSucceed(CreateVirtual(ctx, db, svc.Channel, 2))
 		names := []string{UniqueChannelName(), UniqueChannelName()}
@@ -241,14 +241,15 @@ var _ = Describe("Layer", func() {
 				{"type": "rename", "rename": {"name": %q}}
 			]}}
 		]}`, keys[0], names[0], keys[1], names[1])))
-		stored := MustSucceed(node.Storage.TS.RetrieveChannels(
-			ctx,
-			uint32(keys[0]),
-			uint32(keys[1]),
+		var renamed []channel.Channel
+		Expect(svc.Channel.NewRetrieve().
+			Where(channel.MatchKeys(keys...)).
+			Entries(&renamed).
+			Exec(ctx, db)).To(Succeed())
+		Expect(renamed).To(ConsistOf(
+			HaveField("Name", names[0]),
+			HaveField("Name", names[1]),
 		))
-		Expect(stored).To(HaveLen(2))
-		Expect(stored[0].Name).To(Equal(names[0]))
-		Expect(stored[1].Name).To(Equal(names[1]))
 	})
 
 	Describe("Dispatch entries", func() {
