@@ -206,22 +206,24 @@ export class Client extends query.Retriever<
   ): Promise<Device | Device[]> {
     const isSingle = !Array.isArray(devices);
     const normalized = array.toArray(devices).map((d) => deviceZ.parse(d));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const res = await query.optimistic({
-      rollbacks: apply(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.dispatcher.create(
-          normalized.map(({ key }) => key),
-          async (dispatchKey) =>
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    // The create holds the dispatch queues before its first await, so a dispatch sent
+    // right after it waits for it.
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
             await this.cfg.unary.send(
               "/labjack/device/create",
               { devices: normalized, dispatchKey },
               createReqZ,
               createResZ,
             ),
-        ),
-    });
+        }),
+    );
     this.store.set(res.devices.map(stripStatus));
     return isSingle ? res.devices[0] : res.devices;
   }
