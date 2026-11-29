@@ -60,11 +60,11 @@ func (s *Slave) Patch(c patch.Cursor) error {
 		return patch.Value(&s.Master, c.Next())
 	case "pdos":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&s.Pdos, c, func(def *Slave) {
-				s.Pdos = def.Pdos
+			return patch.Defaulted(&s.PDOs, c, func(def *Slave) {
+				s.PDOs = def.PDOs
 			})
 		}
-		return s.Pdos.Patch(c)
+		return s.PDOs.Patch(c)
 	case "op_modes":
 		return patch.Value(&s.OpModes, c.Next())
 	case "switched_at":
