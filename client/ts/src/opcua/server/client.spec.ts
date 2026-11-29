@@ -314,7 +314,7 @@ describe("OPC UA server", async () => {
           opcua.server.set({ path: ["name"], value: "Unsent" }),
           opcua.server.set({ path: ["key"], value: uuid.create() }),
         ]),
-      ).rejects.toThrow();
+      ).rejects.toThrow('no editable field at "key"');
       expect((await client.opcua.servers.retrieve({ key: s.key })).name).toBe(s.name);
     });
   });
