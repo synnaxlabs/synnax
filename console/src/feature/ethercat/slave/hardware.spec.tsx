@@ -14,7 +14,11 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { createMaster, createSlave } from "@/feature/ethercat/testutil";
+import {
+  createIdentifier,
+  createMaster,
+  createSlave,
+} from "@/feature/ethercat/testutil";
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
 import { createResource, createSelection } from "@/platform/tree/testutil";
@@ -78,6 +82,7 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
   });
 
   it("should save the name and identifier and keep the other fields", async () => {
+    const identifier = createIdentifier();
     const slave = await createSlave(client, await createMaster(client, rack.key));
     let save: ReturnType<typeof EtherCAT.Slave.ADAPTER.useSave> | undefined;
     const Save = () => {
@@ -86,12 +91,12 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
     };
     await renderMenuItem(<Save />, { client });
     await act(async () => {
-      await save?.updateAsync({ key: slave.key, name: "Inlet", identifier: "inlet" });
+      await save?.updateAsync({ key: slave.key, name: "Inlet", identifier });
     });
     await waitFor(async () => {
       const got = await client.ethercat.slaves.retrieve({ key: slave.key });
       expect(got.name).toBe("Inlet");
-      expect(got.identifier).toBe("inlet");
+      expect(got.identifier).toBe(identifier);
       expect(got.serial).toBe(slave.serial);
     });
   });
@@ -109,6 +114,7 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
   });
 
   it("should change the identifier and keep the name", async () => {
+    const identifier = createIdentifier();
     const slave = await createSlave(client, await createMaster(client, rack.key));
     let change:
       ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
@@ -118,12 +124,63 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
     };
     await renderMenuItem(<Change />, { client });
     await act(async () => {
-      await change?.updateAsync({ key: slave.key, identifier: "dev2" });
+      await change?.updateAsync({ key: slave.key, identifier });
     });
     await waitFor(async () => {
       const got = await client.ethercat.slaves.retrieve({ key: slave.key });
-      expect(got.identifier).toBe("dev2");
+      expect(got.identifier).toBe(identifier);
       expect(got.name).toBe(slave.name);
+    });
+  });
+
+  describe("identifier clash", () => {
+    const createTaken = async (): Promise<string> => {
+      const identifier = createIdentifier();
+      const slave = await createSlave(client, await createMaster(client, rack.key));
+      await client.ethercat.slaves.dispatch(
+        slave.key,
+        ethercat.slave.set({ path: ["identifier"], value: identifier }),
+      );
+      return identifier;
+    };
+
+    it("should reject a save with an identifier that another slave has", async () => {
+      const identifier = await createTaken();
+      const slave = await createSlave(client, await createMaster(client, rack.key));
+      let save: ReturnType<typeof EtherCAT.Slave.ADAPTER.useSave> | undefined;
+      const Save = () => {
+        save = EtherCAT.Slave.ADAPTER.useSave();
+        return null;
+      };
+      await renderMenuItem(<Save />, { client });
+      await act(async () => {
+        expect(
+          await save?.updateAsync({ key: slave.key, name: "Inlet", identifier }),
+        ).toBe(false);
+      });
+      expect(save?.status.description).toMatch(/same channel names/);
+      expect(
+        (await client.ethercat.slaves.retrieve({ key: slave.key })).identifier,
+      ).toBe("");
+    });
+
+    it("should reject an identifier change that another slave has", async () => {
+      const identifier = await createTaken();
+      const slave = await createSlave(client, await createMaster(client, rack.key));
+      let change:
+        ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
+      const Change = () => {
+        change = EtherCAT.Slave.ADAPTER.useChangeIdentifier();
+        return null;
+      };
+      await renderMenuItem(<Change />, { client });
+      await act(async () => {
+        expect(await change?.updateAsync({ key: slave.key, identifier })).toBe(false);
+      });
+      expect(change?.status.description).toMatch(/same channel names/);
+      expect(
+        (await client.ethercat.slaves.retrieve({ key: slave.key })).identifier,
+      ).toBe("");
     });
   });
 });

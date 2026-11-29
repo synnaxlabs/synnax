@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat } from "@synnaxlabs/client";
+import { ethercat, type Synnax, ValidationError } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "EtherCAT slave";
 
@@ -45,6 +47,30 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
+const prefixOf = (identifier: string): string | null =>
+  Device.channelPrefix({ properties: { identifier } });
+
+/**
+ * @throws {ValidationError} if another slave has an identifier that gives the same
+ * channel names.
+ */
+const checkClash = async (
+  client: Synnax,
+  key: ethercat.slave.Key,
+  identifier: string,
+): Promise<void> => {
+  const prefix = prefixOf(identifier);
+  if (prefix == null) return;
+  const other = (await client.ethercat.slaves.retrieve({})).find(
+    (s) => s.key !== key && prefixOf(s.identifier) === prefix,
+  );
+  if (other != null)
+    throw new ValidationError(
+      `EtherCAT slave ${other.name} has an identifier that gives the same channel ` +
+        "names. Pick another identifier.",
+    );
+};
+
 export interface SaveParams extends Pick<
   ethercat.slave.Slave,
   "key" | "name" | "identifier"
@@ -56,6 +82,7 @@ export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
     const { key, name, identifier } = data;
+    await checkClash(client, key, identifier);
     await client.ethercat.slaves.dispatch(key, [
       ethercat.slave.set({ path: ["name"], value: name }),
       ethercat.slave.set({ path: ["identifier"], value: identifier }),
@@ -75,6 +102,7 @@ export const { useUpdate: useChangeIdentifier } =
     verbs: { present: "change", past: "changed", participle: "changing" },
     update: async ({ client, data }) => {
       const { key, identifier } = data;
+      await checkClash(client, key, identifier);
       await client.ethercat.slaves.dispatch(
         key,
         ethercat.slave.set({ path: ["identifier"], value: identifier }),
