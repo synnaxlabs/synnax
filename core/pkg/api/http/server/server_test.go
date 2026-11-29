@@ -447,27 +447,36 @@ var _ = Describe("Service", func() {
 			Expect(got.Reads).To(Equal(s.Reads))
 		})
 
-		It("Should set the writes and keep the name", func(ctx SpecContext) {
-			ch := createChannels(ctx, 1)[0]
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			grant(
-				ctx,
-				u,
-				[]access.Action{access.ActionRetrieve},
-				channel.ResourceID(ch),
-			)
-			writes := []server.Write{{
-				Key:     "valve",
-				Request: server.Request{Method: http.MethodPost, Path: "/valve"},
-				Channel: ch,
-			}}
-			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, writes, "writes")))
-			got := retrieveServer(ctx, s.Key)
-			Expect(got.Writes).To(HaveLen(1))
-			Expect(got.Writes[0].Channel).To(Equal(ch))
-			Expect(got.Name).To(Equal(s.Name))
-		})
+		It(
+			"Should set the writes and return the normalized requests",
+			func(ctx SpecContext) {
+				ch := createChannels(ctx, 1)[0]
+				s := createServer(ctx)
+				grantWrites(ctx, s.Rack)
+				grant(
+					ctx,
+					u,
+					[]access.Action{access.ActionRetrieve},
+					channel.ResourceID(ch),
+				)
+				writes := []server.Write{{
+					Key:     "valve",
+					Request: server.Request{Method: http.MethodPost, Path: "valve"},
+					Channel: ch,
+				}}
+				res := MustSucceed(
+					dispatch(testutil.AuthedCtx(ctx, u), set(s, writes, "writes")),
+				)
+				got := retrieveServer(ctx, s.Key)
+				Expect(got.Writes).To(HaveLen(1))
+				Expect(got.Writes[0].Channel).To(Equal(ch))
+				Expect(got.Writes[0].Request.Path).To(Equal("/valve"))
+				Expect(got.Name).To(Equal(s.Name))
+				Expect(res.Actions).To(HaveLen(1))
+				Expect(res.Actions[0].Set.Path).
+					To(Equal([]string{"writes", "valve", "request"}))
+			},
+		)
 
 		It("Should move a server only with update access on the new rack", func(
 			ctx SpecContext,
