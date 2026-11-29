@@ -77,10 +77,11 @@ func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) err
 	}
 	_, span := db.T.Bench(ctx, "write")
 	defer span.End()
-	w, err := db.OpenWriter(
-		ctx,
-		WriterConfig{Start: start, Channels: frame.KeysSlice()},
-	)
+	w, err := db.OpenWriter(ctx, WriterConfig{
+		Start:            start,
+		Channels:         frame.KeysSlice(),
+		EnableAutoCommit: new(true),
+	})
 	if err != nil {
 		return span.Error(err)
 	}
