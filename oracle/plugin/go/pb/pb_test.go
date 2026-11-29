@@ -147,8 +147,8 @@ var _ = Describe("Go PB Plugin", func() {
 						"r.Value = xpb.ListValues(pb.Value.Values)",
 						"Value: lo.Map(r.Value, func(v uint8, _ int) uint32 { "+
 							"return uint32(v) }),",
-						"r.Value = lo.Map(pb.Value, func(v uint32, _ int) uint8 { "+
-							"return uint8(v) })",
+						"r.Value, err = func() ([]uint8, error) {",
+						"if result[i], err = xpb.Narrow[uint8](v); err != nil {",
 						"Value: r.Value[:],",
 						"r.Value = func() (a [2]uint8) { copy(a[:], pb.Value); "+
 							"return a }()",
@@ -332,6 +332,29 @@ var _ = Describe("Go PB Plugin", func() {
 						)
 				},
 			)
+
+			It("Should refuse a union message with no variant set", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/schematic"
+					@pb
+
+					Spec struct {
+						type string
+					}
+
+					Source union on value_type {
+						boolean Spec
+					}
+				`, "schematic", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"if pb == nil {\n\t\treturn r, nil",
+						"default:\n\t\treturn r, errors.Wrap(validate.ErrValidation, "+
+							`"Source: no variant set")`,
+						`"github.com/synnaxlabs/x/validate"`,
+					)
+			})
 
 			It(
 				"Should route union-typed fields through the union translators",
@@ -687,6 +710,50 @@ var _ = Describe("Go PB Plugin", func() {
 		})
 
 		Context("primitive field conversions", func() {
+			DescribeTable(
+				"Should narrow a proto integer with an error",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+						@go output "core/test"
+						@pb
+
+						Index uint16
+
+						Test struct {
+							`+field+`
+						}
+					`, "test", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(expected...)
+				},
+				Entry("a scalar", "index uint16",
+					"Index: uint32(r.Index),",
+					"r.Index, err = xpb.Narrow[uint16](pb.Index)",
+				),
+				Entry("a signed scalar", "offset int8",
+					"r.Offset, err = xpb.Narrow[int8](pb.Offset)",
+				),
+				Entry("an optional scalar", "index int16?",
+					"v, err := xpb.Narrow[int16](*pb.Index)",
+					"r.Index = &v",
+				),
+				Entry("a distinct type", "index Index",
+					"r.Index, err = xpb.Narrow[test.Index](pb.Index)",
+				),
+				Entry("an array", "data uint8[]",
+					"r.Data, err = func() ([]uint8, error) {",
+					"if result[i], err = xpb.Narrow[uint8](v); err != nil {",
+				),
+				Entry("an optional array", "data uint16[]?",
+					"vals, err := func() ([]uint16, error) {",
+					"r.Data = xpb.ListValues(vals)",
+				),
+				Entry("a map value", "items map<string, Index>",
+					"converted, err := xpb.Narrow[test.Index](v)",
+				),
+			)
+
 			DescribeTable(
 				"should convert primitive types correctly",
 				func(fieldDecl, expectedForward, expectedBackward string) {
@@ -2003,7 +2070,7 @@ var _ = Describe("Go PB Plugin", func() {
 
 				ExpectContent(resp, "translator.gen.go").
 					ToContain("int32(r.Priority)").
-					ToContain("int8(pb.Priority)")
+					ToContain("r.Priority, err = xpb.Narrow[int8](pb.Priority)")
 			})
 		})
 
@@ -2116,11 +2183,12 @@ var _ = Describe("Go PB Plugin", func() {
 
 					ExpectContent(resp, "translator.gen.go").
 						ToContain("uint32(*r.Default)").
-						ToContain("uint8(*pb.Default)").
+						ToContain("v, err := xpb.Narrow[uint8](*pb.Default)").
 						ToContain("pb.Channels = make(map[uint32]uint32").
 						ToContain("pb.Channels[k] = uint32(v)").
 						ToContain("r.Channels = make(map[uint32]uint8").
-						ToContain("r.Channels[k] = uint8(v)")
+						ToContain("converted, err := xpb.Narrow[uint8](v)").
+						ToContain("r.Channels[k] = converted")
 				},
 			)
 		})
@@ -2256,7 +2324,8 @@ var _ = Describe("Go PB Plugin", func() {
 				"pb.Items = make(map[uint32]uint32",
 				"pb.Items[uint32(k)] = uint32(v)",
 				"r.Items = make(map[uint16]uint16",
-				"r.Items[key] = uint16(v)",
+				"converted, err := xpb.Narrow[uint16](v)",
+				"r.Items[key] = converted",
 			),
 			Entry("a wide key with a distinct value", "items map<uint32, Key>",
 				"pb.Items = make(map[uint32]uint32",
@@ -2374,7 +2443,7 @@ var _ = Describe("Go PB Plugin", func() {
 
 			ExpectContent(resp, "translator.gen.go").
 				ToContain("uint32(r.Priority)").
-				ToContain("uint8(pb.Priority)")
+				ToContain("r.Priority, err = xpb.Narrow[uint8](pb.Priority)")
 		})
 
 		It("Should convert uint12 with types import", func() {
@@ -2823,7 +2892,7 @@ var _ = Describe("Go PB Plugin", func() {
 						ToContain(
 							// uint16 → uint32 on the wire, same-package alias prefix.
 							"uint32(r.Priority)",
-							"task.Priority(pb.Priority)",
+							"r.Priority, err = xpb.Narrow[task.Priority](pb.Priority)",
 						)
 				},
 			)
@@ -2873,7 +2942,8 @@ var _ = Describe("Go PB Plugin", func() {
 					ExpectContent(resp, "translator.gen.go").
 						ToContain(
 							"lo.Map(r.Priorities, func(v task.Priority, _ int) uint32 { return uint32(v) })",
-							"lo.Map(pb.Priorities, func(v uint32, _ int) task.Priority { return task.Priority(v) })",
+							"r.Priorities, err = func() ([]task.Priority, error) {",
+							"if result[i], err = xpb.Narrow[task.Priority](v); err != nil {",
 						)
 				},
 			)

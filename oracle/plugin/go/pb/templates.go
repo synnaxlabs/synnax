@@ -347,6 +347,8 @@ func {{.Name}}FromPB(pb *{{.PBType}}) ({{.GoType}}, error) {
 		r.Variant = {{.GoVariantType}}{{"{"}}{{.PayloadGoField}}: inner}
 {{- end}}
 {{- end}}
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "{{.Name}}: no variant set")
 	}
 	return r, nil
 }
