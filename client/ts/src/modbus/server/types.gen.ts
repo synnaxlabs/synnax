@@ -398,9 +398,15 @@ export const serverZ = z.object({
   /** requestPolicy limits and paces the requests that the Driver sends. */
   requestPolicy: requestPolicyZ.prefault({}),
   /** reads bind the values that read tasks read to their channels. */
-  reads: readZ.array().default(() => []),
+  reads: readZ
+    .array()
+    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** writes bind the values that write tasks write to their command channels. */
-  writes: writeZ.array().default(() => []),
+  writes: writeZ
+    .array()
+    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
 });
