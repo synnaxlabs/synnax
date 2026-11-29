@@ -56,7 +56,7 @@ export const LineSections = ({
   const handleReset = () => edit((c) => ({ ...c, bends: [], segments: [] }), manualOf);
   return (
     <>
-      <Segmented.StyleSection title="Line style">
+      <Form.Section title="Line style">
         <Input.Item label="Type" padHelpText={false}>
           <Segmented.SelectVariant
             value={first.variant}
@@ -72,7 +72,7 @@ export const LineSections = ({
             onChange={(strokeWidth) => edit((c) => ({ ...c, strokeWidth }))}
           />
         </Input.Item>
-      </Segmented.StyleSection>
+      </Form.Section>
       <Form.Section title="Line labels">
         <Input.Item label="Text" padHelpText={false}>
           <Input.Text

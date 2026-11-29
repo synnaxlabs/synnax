@@ -285,6 +285,22 @@ describe("Schematic toolbar Properties", () => {
       await screen.findByText("Arrange");
     });
 
+    it("rotates the members of a group selected without the group", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys,
+        createConfig: createGroupedConfig,
+        parents,
+        sessionState: { selected: ["n1", "n2"] },
+      });
+      await screen.findByText("Rotate");
+      fireEvent.click(getIconButton(result.container, "rotate-group-cw"));
+      const turned = location.rotate("left", "clockwise");
+      await expect
+        .poll(async () => (await retrieveConfig(key, "n1")).orientation)
+        .toEqual(turned);
+      expect((await retrieveConfig(key, "n2")).orientation).toEqual(turned);
+    });
+
     const createLockedConfig = (key: string): Record<string, unknown> =>
       key === "g1"
         ? { ...createGroupedConfig(key), locked: true }
@@ -787,6 +803,22 @@ describe("Schematic toolbar Properties", () => {
       expect(screen.getByText("Line style")).toBeTruthy();
       expect(screen.getByText("Route")).toBeTruthy();
       expect(screen.queryByText("Arrange")).toBeNull();
+    });
+
+    it("sets the type of every selected line and keeps its other fields", async () => {
+      const label = { text: "N2", level: "small" as const, positions: [] };
+      const segments = [{ direction: "x" as const, length: 20 }];
+      const { key } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { label, segments },
+      });
+      await screen.findByText("Line labels");
+      fireEvent.click(screen.getByText("Pipe"));
+      fireEvent.click(await screen.findByText("Hose"));
+      await expect
+        .poll(async () => await linesOf(key, "variant"))
+        .toEqual(["hose", "hose"]);
+      expect(await retrieveConfig(key, "e1")).toMatchObject({ label, segments });
     });
 
     it("sets the width of every selected line", async () => {

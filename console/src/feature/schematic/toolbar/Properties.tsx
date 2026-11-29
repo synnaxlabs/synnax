@@ -139,6 +139,10 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
     if (Schematic.Node.isConfig(cfg)) symbolsByKey.set(key, cfg);
     else if (Schematic.Edge.isConfig(cfg)) linesByKey.set(key, cfg);
   });
+  // Grouped members turn in place, so they rotate when they cannot move alone.
+  const rotatable = [...symbolsByKey.values()].some(
+    (cfg) => "orientation" in cfg && cfg.orientation != null,
+  );
 
   let firstNodeLabel: Schematic.Node.Label.Config | undefined;
   for (const cfg of symbolsByKey.values()) {
@@ -342,7 +346,7 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
 
   return (
     <Form.Sections x>
-      {movable.length > 0 && (
+      {(movable.length > 0 || rotatable) && (
         <Form.Section title="Arrange">
           {movable.length >= 2 && (
             <Input.Item label="Align">
@@ -405,22 +409,24 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
               </Flex.Box>
             </Input.Item>
           )}
-          <Input.Item label="Rotate">
-            <Flex.Box x>
-              <Button.Button
-                tooltip="Rotate symbols clockwise"
-                onClick={() => handleRotateIndividual("clockwise")}
-              >
-                <Icon.RotateGroup.CW />
-              </Button.Button>
-              <Button.Button
-                tooltip="Rotate symbols counterclockwise"
-                onClick={() => handleRotateIndividual("counterclockwise")}
-              >
-                <Icon.RotateGroup.CCW />
-              </Button.Button>
-            </Flex.Box>
-          </Input.Item>
+          {rotatable && (
+            <Input.Item label="Rotate">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Rotate symbols clockwise"
+                  onClick={() => handleRotateIndividual("clockwise")}
+                >
+                  <Icon.RotateGroup.CW />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Rotate symbols counterclockwise"
+                  onClick={() => handleRotateIndividual("counterclockwise")}
+                >
+                  <Icon.RotateGroup.CCW />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
           {movable.length >= 2 && (
             <Input.Item label="Rotate selection">
               <Flex.Box x>

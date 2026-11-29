@@ -97,18 +97,6 @@ export const ResetRoute = ({ onClick }: ResetRouteProps): ReactElement => (
   </Button.Button>
 );
 
-/** A section that holds the style of lines: their type, color, and width. Its controls
- * are as wide as a text field. */
-export const StyleSection = ({
-  className,
-  ...rest
-}: Base.SectionProps): ReactElement => (
-  <Base.Section
-    className={CSS.cls(CSS.BE("schematic-edge-form", "style"), className)}
-    {...rest}
-  />
-);
-
 const RouteSection = (): ReactElement => {
   const { set } = Base.useContext();
   const drawn = Base.useFieldValue(path.bends).length > 0;
@@ -131,7 +119,7 @@ const RouteSection = (): ReactElement => {
 /** Edits a line: its type, color, and width, its label, and its path. */
 export const Form = (): ReactElement => (
   <Base.Sections x>
-    <StyleSection title="Style">
+    <Base.Section title="Style">
       <Base.Field path={path.variant} label="Type" padHelpText={false}>
         {(p) => <SelectVariant {...p} />}
       </Base.Field>
@@ -142,7 +130,7 @@ export const Form = (): ReactElement => (
         padHelpText={false}
         inputProps={WIDTH_INPUT_PROPS}
       />
-    </StyleSection>
+    </Base.Section>
     <Base.Section title="Label">
       <Base.TextField
         path={path.label.text}
