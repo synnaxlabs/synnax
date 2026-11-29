@@ -131,6 +131,12 @@ var _ = Describe("Update", func() {
 		Expect(got.Variant).To(Equal(server.IdentityUpdate{Identity: expected}))
 	})
 
+	It("Should reject two task bindings on one channel", func() {
+		Expect(server.Configuration{
+			Reads: []server.Read{read(5, 1, 2), read(6, 1, 2)},
+		}.Validate()).To(MatchError(validate.ErrValidation))
+	})
+
 	It("Should reject an unknown group", func() {
 		raw := MustSucceed(msgpack.Marshal(map[string]any{"group": "other"}))
 		var got server.Update
