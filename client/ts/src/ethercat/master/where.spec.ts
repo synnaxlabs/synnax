@@ -42,7 +42,7 @@ describe("retrieveRequestZ", () => {
   });
 
   it("should reject a field the request does not have", () => {
-    expect(ethercat.master.retrieveRequestZ.safeParse({ order: "name" }).success).toBe(
+    expect(ethercat.master.retrieveRequestZ.safeParse({ sortBy: "name" }).success).toBe(
       false,
     );
   });
