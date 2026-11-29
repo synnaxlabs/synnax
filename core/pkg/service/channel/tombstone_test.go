@@ -283,6 +283,29 @@ var _ = Describe("Tombstone", Ordered, func() {
 		})
 	})
 
+	Describe("MirrorTables", func() {
+		It("Should name each table that a delete writes beside the channel", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx, channel.Channel{})
+			hold(ctx, ch.Key())
+			var tables []string
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.NewWriter(tx).Delete(ctx, ch.Key(), false); err != nil {
+					return err
+				}
+				for _, c := range gorp.ChangesOf(tx) {
+					if c.Record.Table != "channel" {
+						tables = append(tables, c.Record.Table)
+					}
+				}
+				return nil
+			})).To(Succeed())
+			Expect(tables).ToNot(BeEmpty())
+			Expect(channel.MirrorTables()).To(ContainElements(tables))
+		})
+	})
+
 	Describe("Declare", func() {
 		It("Should skip a tombstone path when it picks a suffix for a built-in", func(
 			ctx SpecContext,

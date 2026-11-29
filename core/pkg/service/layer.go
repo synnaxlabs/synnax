@@ -322,8 +322,6 @@ type Layer struct {
 	// Channel is the highest-level channel service and owns calculated channel
 	// behavior.
 	Channel *channel.Service
-	// Tree makes the edits of the channel tree.
-	Tree *tree.Service
 	// Control reads the control state of channels and publishes every transfer on the
 	// control channel.
 	Control *control.Service
@@ -459,15 +457,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			}
 			return nil
 		},
-		// The channel tree opens after the group service, so the hook reads it when it
-		// runs.
+		// The channel service opens after the group service, so the hook reads it when
+		// it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
 				tx gorp.Tx,
 				groups []group.Key,
 			) error {
-				return l.Tree.DeleteMembers(ctx, tx, groups)
+				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
 	}); !ok(err, l.Group) {
@@ -525,13 +523,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 	}); !ok(err, l.Channel) {
-		return nil, err
-	}
-	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
-		Channel:  l.Channel,
-		DB:       cfg.Distribution.DB,
-		Policies: policies,
-	}); !ok(err, nil) {
 		return nil, err
 	}
 	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
@@ -1401,7 +1392,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	// Every table that links to channels is open now.
-	if err = l.Tree.Check(); err != nil {
+	if err = policies.Check(cfg.Distribution.DB); err != nil {
 		return nil, err
 	}
 	if err = l.Channel.Heal(ctx); err != nil {

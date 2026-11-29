@@ -315,7 +315,10 @@ var _ = Describe("Routes", Ordered, func() {
 		Expect(applied).To(BeZero())
 		Expect(err).To(And(
 			MatchError(access.ErrDenied),
-			MatchError(ContainSubstring("a record that it cannot see")),
+			MatchError(ContainSubstring(
+				user.ResourceID(u.Key).String()+
+					" cannot delete a record that it cannot retrieve",
+			)),
 		))
 		Expect(err.Error()).ToNot(ContainSubstring(tsk.Key.String()))
 		Expect(exists(ctx, ch)).To(BeTrue())
@@ -347,7 +350,7 @@ var _ = Describe("Routes", Ordered, func() {
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring("cannot delete")),
 		))
-		Expect(err.Error()).ToNot(ContainSubstring("a record that it cannot see"))
+		Expect(err.Error()).ToNot(ContainSubstring("a record that it cannot retrieve"))
 		Expect(exists(ctx, ch)).To(BeTrue())
 	})
 

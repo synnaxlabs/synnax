@@ -26,8 +26,7 @@ import (
 
 var _ = Describe("Policies", Ordered, func() {
 	var (
-		db       *gorp.DB
-		channels *channel.Service
+		db *gorp.DB
 		// all maps every reference to the channel table to PolicyKeep.
 		all map[gorp.ReferenceID]tree.Policy
 	)
@@ -38,7 +37,7 @@ var _ = Describe("Policies", Ordered, func() {
 		StartRun(db.Run)
 		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
 			DB:      db,
@@ -55,15 +54,7 @@ var _ = Describe("Policies", Ordered, func() {
 		Table: "channel_tombstone",
 		Name:  "rewires.from",
 	}
-	check := func(p tree.Policies) error {
-		GinkgoHelper()
-		svc := MustSucceed(tree.OpenService(tree.ServiceConfig{
-			Channel:  channels,
-			DB:       db,
-			Policies: p,
-		}))
-		return svc.Check()
-	}
+	check := func(p tree.Policies) error { return p.Check(db) }
 	type policyMap = map[gorp.ReferenceID]tree.Policy
 	with := func(id gorp.ReferenceID, p tree.Policy) policyMap {
 		links := maps.Clone(all)

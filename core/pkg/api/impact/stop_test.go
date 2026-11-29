@@ -277,7 +277,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Hidden: new(impact.EffectDelete),
 		})).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
-			MatchError(ContainSubstring("a record that it cannot see")),
+			MatchError(ContainSubstring("a record that it cannot retrieve")),
 			Not(MatchError(ContainSubstring(t.Key.String()))),
 		))
 		Consistently(commands).WithTimeout(500 * time.Millisecond).ShouldNot(Receive())

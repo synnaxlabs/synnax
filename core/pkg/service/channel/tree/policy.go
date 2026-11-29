@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
@@ -51,10 +52,12 @@ func (p Policies) of(id gorp.ReferenceID) (Policy, bool) {
 	return policy, ok
 }
 
-// check returns an error unless each of refs, the references to the channel table, maps
-// to exactly one Policy, each Policy in Links is valid and names one of refs, no entry
-// names a table that Kept keeps whole, and each reference that retargets can.
-func (p Policies) check(refs []gorp.ReferenceInfo) error {
+// Check returns an error unless each reference of db to the channel table maps to
+// exactly one Policy, each Policy in Links is valid and names one of those references,
+// no entry names a table that Kept keeps whole, and each reference that retargets can.
+// Call it once every table that holds links to channels has opened.
+func (p Policies) Check(db *gorp.DB) error {
+	refs := db.References(string(resource.TypeChannel))
 	var invalid, kept, stale, unmapped, fixed []string
 	held := make(set.Set[gorp.ReferenceID], len(refs))
 	for _, r := range refs {
