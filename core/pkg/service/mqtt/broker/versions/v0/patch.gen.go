@@ -188,7 +188,7 @@ func (psm *PrimarySparkplugMode) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (t *Transport) Patch(c patch.Cursor) error {
 	switch v := t.Variant.(type) {
-	case TcpTransport:
+	case TCPTransport:
 		c, ok := c.Guard("type", "tcp")
 		if !ok {
 			return nil
@@ -201,7 +201,7 @@ func (t *Transport) Patch(c patch.Cursor) error {
 		}
 		t.Variant = v
 		return nil
-	case TlsTransport:
+	case TLSTransport:
 		c, ok := c.Guard("type", "tls")
 		if !ok {
 			return nil
@@ -220,7 +220,7 @@ func (t *Transport) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (tt *TcpTransport) Patch(c patch.Cursor) error {
+func (tcpt *TCPTransport) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	default:
 		return c.UnknownField()
@@ -228,14 +228,14 @@ func (tt *TcpTransport) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (tt *TlsTransport) Patch(c patch.Cursor) error {
+func (tlst *TLSTransport) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "ca_certificate":
-		return patch.OptionalValue(&tt.CaCertificate, c.Next())
+		return patch.OptionalValue(&tlst.CaCertificate, c.Next())
 	case "client_certificate":
-		return patch.OptionalValue(&tt.ClientCertificate, c.Next())
+		return patch.OptionalValue(&tlst.ClientCertificate, c.Next())
 	case "certificate_validation_disabled":
-		return patch.Value(&tt.CertificateValidationDisabled, c.Next())
+		return patch.Value(&tlst.CertificateValidationDisabled, c.Next())
 	default:
 		return c.UnknownField()
 	}
