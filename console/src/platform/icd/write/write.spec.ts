@@ -136,6 +136,25 @@ describe("ICD.Write.create", () => {
   });
 });
 
+describe("ICD.Write.create value rules", () => {
+  it("should send the value of a value match rule from the field it reads", () => {
+    const kind = createField("kind", "string");
+    const rpm = createField("rpm", "float");
+    const message = icd.messageZ.parse({
+      name: "pump",
+      payload: {
+        format: "json",
+        match: { type: "string", pointer: "/kind", value: "rpm" },
+        fields: [kind, rpm],
+      },
+    });
+    expect(ICD.Write.create(message, [kind.key, rpm.key]).bindings).toEqual([
+      { type: "value", field: kind.key, value: { type: "string", value: "rpm" } },
+      onChannel(rpm),
+    ]);
+  });
+});
+
 describe("ICD.Write.append", () => {
   it("should append each field that no held field covers, with the zero of its type", () => {
     const status = createField("status", "json");

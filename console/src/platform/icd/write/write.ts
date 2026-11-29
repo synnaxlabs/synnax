@@ -83,16 +83,33 @@ export const suit = (
 };
 
 /**
- * @returns the write of message, with the bindings that a new pick starts with.
+ * @returns the write of message, with the bindings that a new pick starts with. The
+ * field that a value match rule reads sends the value of the rule, so each write meets
+ * the rule.
  * @param bound - The keys of the fields that take a channel even with a default.
  */
 export const create = (
   message: icd.Message,
   bound: icd.FieldKey[] = [],
-): icd.WriteMessage => ({
-  message: message.key,
-  bindings: suit(bound.map(channelBinding), jsonFields(message)),
-});
+): icd.WriteMessage => {
+  const fields = jsonFields(message);
+  const match = message.payload.format === "json" ? message.payload.match : undefined;
+  const rule = match?.type === "present" ? undefined : match;
+  const ruled =
+    rule == null ? undefined : fields.find(({ pointer }) => pointer === rule.pointer);
+  const fixed: icd.WriteBinding[] =
+    rule == null || ruled == null
+      ? []
+      : [
+          {
+            type: "value",
+            field: ruled.key,
+            value: icd.writeValueZ.parse({ type: rule.type, value: rule.value }),
+          },
+        ];
+  const channels = bound.filter((key) => key !== ruled?.key).map(channelBinding);
+  return { message: message.key, bindings: suit([...fixed, ...channels], fields) };
+};
 
 /**
  * Appends each of fields at a pointer that no field of message covers, with the zero of

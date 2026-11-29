@@ -883,6 +883,7 @@ describe("Kafka Write form", () => {
       const { dev, draft } = await renderWrite([target]);
       await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
       const shape = createShape(["pump-1"], 2, "/speed", "/flow");
+      // /flow tells the shape apart from the other, so each write must carry it.
       const dialog = await openSampledTargets(dev, [
         {
           ...shape,
@@ -890,7 +891,9 @@ describe("Kafka Write form", () => {
             ...shape.fields,
             createInferredField("/time", "timestamp", "number", "unix_ms"),
           ],
+          present: 1,
         },
+        { ...createShape(["pump-2"], 1, "/speed", "/code"), present: 1 },
       ]);
       expect(dialog.getAllByText(`Adds to ${message.name}`)).toHaveLength(2);
       const [first, added] = await pickAndAdd(dialog, draft.key, 2);
