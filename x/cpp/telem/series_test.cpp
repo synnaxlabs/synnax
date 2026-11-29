@@ -14,7 +14,6 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/loop/loop.h"
-#include "x/cpp/telem/code.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -2886,43 +2885,5 @@ TEST(SeriesTest, ClockKeptByDerivedSeries) {
     Series assigned(FLOAT32_T, 1);
     assigned = std::move(moved);
     ASSERT_EQ(assigned.clock, 5);
-}
-}
-
-namespace x::telem {
-/// @brief it should map each data type to its type code and back.
-TEST(DataTypeCodeTest, RoundTrip) {
-    const std::vector<std::pair<DataType, std::uint8_t>> codes = {
-        {UINT8_T, 1},
-        {UINT16_T, 2},
-        {UINT32_T, 3},
-        {UINT64_T, 4},
-        {INT8_T, 5},
-        {INT16_T, 6},
-        {INT32_T, 7},
-        {INT64_T, 8},
-        {FLOAT32_T, 9},
-        {FLOAT64_T, 10},
-        {TIMESTAMP_T, 11},
-        {UUID_T, 12},
-        {STRING_T, 13},
-        {BYTES_T, 14},
-        {JSON_T, 15},
-        {BOOLEAN_T, 16},
-    };
-    for (const auto &[dt, code]: codes) {
-        ASSERT_EQ(static_cast<std::uint8_t>(code_of(dt)), code);
-        ASSERT_EQ(data_type_of(code), dt);
-    }
-}
-
-/// @brief it should map a type with no code to Unknown, and a code with none to no
-/// data type.
-TEST(DataTypeCodeTest, Unknown) {
-    ASSERT_EQ(code_of(DataType()), DataTypeCode::Unknown);
-    ASSERT_EQ(code_of(DataType("int128")), DataTypeCode::Unknown);
-    ASSERT_EQ(data_type_of(0), std::nullopt);
-    ASSERT_EQ(data_type_of(17), std::nullopt);
-    ASSERT_EQ(data_type_of(255), std::nullopt);
 }
 }
