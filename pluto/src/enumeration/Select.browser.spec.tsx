@@ -16,6 +16,7 @@ import {
   render,
   type RenderResult,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -103,6 +104,38 @@ describe("Enumeration select", () => {
     fireEvent.click(c.getByRole("button", { name: "Enumeration" }));
     const option = await c.findByRole("option", { name: e.name });
     expect(option.textContent).toBe(`${e.name}Open, Closed`);
+  });
+
+  it("should keep an option with many entries at the height of a list item", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `A long entry name ${i}`);
+    const e = await client.enumerations.create({
+      name: id.create(),
+      entries: names.map((name, value) => ({
+        key: id.create(),
+        name,
+        value,
+        abnormal: false,
+      })),
+    });
+    const c = render(
+      <Enumeration.SelectSingle
+        value={undefined}
+        onChange={vi.fn()}
+        query={{ where: { key: { in: [e.key] } } }}
+      />,
+      { wrapper },
+    );
+    fireEvent.click(c.getByRole("button", { name: "Enumeration" }));
+    const option = await c.findByRole("option", { name: e.name });
+    // A virtual list puts each option one item height below the last, so a taller
+    // option covers the next.
+    const itemHeight = parseFloat(
+      getComputedStyle(option).getPropertyValue("--pluto-list-item-height"),
+    );
+    const { height, right } = option.getBoundingClientRect();
+    expect(height).toBeCloseTo(itemHeight, 0);
+    const entries = within(option).getByText(names.join(", "));
+    expect(entries.getBoundingClientRect().right).toBeLessThanOrEqual(right);
   });
 
   it("should name the schematics that an edit changes", async () => {
