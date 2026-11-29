@@ -107,8 +107,8 @@ protected:
         nullptr
     );
     Server server;
-    std::shared_ptr<Devices> devices = std::make_shared<Devices>();
-    bus::Readers readers{"TCP"};
+    std::shared_ptr<Devices> devices = std::make_shared<Devices>(open);
+    bus::ReadClaims claims{"TCP"};
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::unique_ptr<common::ReadTask> reader;
@@ -158,7 +158,7 @@ protected:
             common::unlimited_retry_config(t.name),
             std::make_unique<bus::Source>(
                 this->acquire(),
-                ASSERT_NIL_P(this->readers.claim("device", t)),
+                ASSERT_NIL_P(this->claims.claim("device", t)),
                 std::move(receiver),
                 std::vector{channels.at(2)},
                 true
@@ -255,7 +255,7 @@ TEST_F(TCPTasks, SendsCommandedMessage) {
 /// @brief it should acquire a device whose server does not answer, and fail on a device
 /// with no host.
 TEST(Devices, FailsOnlyOnDeviceThatCannotConnect) {
-    Devices devices;
+    Devices devices(open);
     Device closed{.key = "closed", .name = "closed"};
     closed.props.host = "127.0.0.1";
     {
@@ -274,7 +274,7 @@ TEST(Devices, FailsOnlyOnDeviceThatCannotConnect) {
 /// name each.
 TEST(TCPFactory, NamesMissingFields) {
     x::breaker::Breaker cancel;
-    Factory factory;
+    const auto factory = create_factory();
     for (const auto &[type, description]:
          std::vector<std::pair<std::string, std::string>>{
              {READ_TASK_TYPE,
@@ -286,7 +286,7 @@ TEST(TCPFactory, NamesMissingFields) {
          }) {
         const auto ctx = std::make_shared<task::MockContext>(nullptr);
         cancel.start();
-        const auto [tsk, handled] = factory.configure_task(
+        const auto [tsk, handled] = factory->configure_task(
             ctx,
             synnax::task::Task{.name = "t", .type = type},
             "start-cmd",
