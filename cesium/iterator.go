@@ -289,8 +289,10 @@ func (i *Iterator) readInChunks(
 				continue
 			}
 			if !u.Continue(ctx, stop) {
-				i.report(j)
-				ends[j] = 0
+				if u.Error() != nil {
+					i.report(j)
+					ends[j] = 0
+				}
 				continue
 			}
 			ok = true
