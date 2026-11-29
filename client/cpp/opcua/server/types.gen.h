@@ -60,6 +60,8 @@ using Key = x::uuid::UUID;
 
 /// @brief Read binds a node, or a member of its structure value, to a channel.
 struct Read {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -77,6 +79,8 @@ struct Read {
 
 /// @brief Write binds a node to the channel that commands it.
 struct Write {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -460,7 +464,7 @@ Update parse_update(x::json::Parser parser);
 
 const synnax::resource::ID TYPE_RESOURCE_ID("opcua_server", "");
 
-inline synnax::resource::ID resource_id(const Key &key) {
-    return synnax::resource::ID("opcua_server", key.to_string());
+inline synnax::resource::ID resource_id(const std::string &key) {
+    return synnax::resource::ID("opcua_server", key);
 }
 }

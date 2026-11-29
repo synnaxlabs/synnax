@@ -108,7 +108,9 @@ class TestServerClient:
             data_type=sy.DataType.FLOAT64,
             index=index.key,
         )
-        read = opcua.server.Read(node="i=2258", index=index.key, channel=data.key)
+        read = opcua.server.Read(
+            key=str(data.key), node="i=2258", index=index.key, channel=data.key
+        )
         stored = client.opcua.servers.update(
             created.key, opcua.server.ConfigurationUpdate(reads=[read])
         )

@@ -30,7 +30,7 @@ var _ = Describe("Actions", func() {
 			Name:       "Boiler PLC",
 			Connection: newConnection("opc.tcp://boiler:4840"),
 			Reads: []server.Read{
-				{Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
 			},
 		}
 	})
@@ -72,7 +72,7 @@ var _ = Describe("Actions", func() {
 			[]map[string]any{{"node": "nsu=urn:plc;s=Valve", "channel": 4}},
 		)))
 		Expect(res.Writes).To(Equal([]server.Write{
-			{Node: "nsu=urn:plc;s=Valve", Channel: 4},
+			{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4},
 		}))
 		Expect(res.Reads).To(Equal(base.Reads))
 	})

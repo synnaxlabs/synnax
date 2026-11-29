@@ -61,6 +61,7 @@ class Read(BaseModel):
     """Binds a node, or a member of its structure value, to a channel.
 
     Attributes:
+        key: Is the channel key as a string, which keys the binding in the list.
         node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
             the identifier alone in namespace 0.
         field: Is the path to a member of the node's structure value. Names join with
@@ -69,23 +70,34 @@ class Read(BaseModel):
         channel: Is the channel that holds the samples of the node.
     """
 
+    key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     field: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class Write(BaseModel):
     """Binds a node to the channel that commands it.
 
     Attributes:
+        key: Is the channel key as a string, which keys the binding in the list.
         node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
             the identifier alone in namespace 0.
         channel: Is the channel that commands the node.
     """
 
+    key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     channel: channel_.Key = Field(gt=0, le=4294967295)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class Order(BaseModel):

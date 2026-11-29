@@ -89,6 +89,7 @@ func prepareReads(v *validate.Validator, reads []Read) {
 	for i := range reads {
 		r := &reads[i]
 		path := fmt.Sprintf("reads.%d", i)
+		checkKey(v, path, r.Key, r.Channel)
 		v.Ternary(path+".field", !validFieldPath(r.Field), "is not a valid field path")
 		node, err := normalizeNode(r.Node)
 		if err != nil {
@@ -107,6 +108,7 @@ func prepareWrites(v *validate.Validator, writes []Write) {
 	for i := range writes {
 		w := &writes[i]
 		path := fmt.Sprintf("writes.%d", i)
+		checkKey(v, path, w.Key, w.Channel)
 		node, err := normalizeNode(w.Node)
 		if err != nil {
 			v.Exec(func() error { return validate.PathedError(err, path+".node") })
@@ -132,10 +134,15 @@ func prepareUnresolved(v *validate.Validator, s *Server) {
 	for _, w := range s.Writes {
 		writeChannels.Add(w.Channel)
 	}
+	keys := make(set.Set[string], len(s.Unresolved))
 	for i, u := range s.Unresolved {
 		path := fmt.Sprintf("unresolved.%d", i)
+		key := u.PatchKey()
+		v.Ternary(path+".key", keys.Contains(key), "must be unique")
+		keys.Add(key)
 		switch b := u.Variant.(type) {
 		case ReadUnresolved:
+			checkKey(v, path, b.Key, b.Channel)
 			v.Ternary(
 				path+".field",
 				!validFieldPath(b.Field),
@@ -156,6 +163,7 @@ func prepareUnresolved(v *validate.Validator, s *Server) {
 			reads.Add(k)
 			readChannels.Add(b.Channel)
 		case WriteUnresolved:
+			checkKey(v, path, b.Key, b.Channel)
 			node, err := normalizeUnresolvedNode(b.Node)
 			if err != nil {
 				v.Exec(func() error { return validate.PathedError(err, path+".node") })
@@ -176,6 +184,12 @@ func prepareUnresolved(v *validate.Validator, s *Server) {
 			writeChannels.Add(b.Channel)
 		}
 	}
+}
+
+// checkKey refuses a binding whose key is not its channel key, so that patch actions
+// address each binding by its channel.
+func checkKey(v *validate.Validator, path, key string, ch channel.Key) {
+	v.Ternary(path+".key", key != ch.String(), "must be the channel key")
 }
 
 // validFieldPath reports whether field is empty or is names joined by '.', where each
