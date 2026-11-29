@@ -628,7 +628,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		NIDeviceDispatch: unary[nidevice.DispatchRequest, struct{}](
 			router,
-			"/api/v1/ni/device/dispatch",
+			"/api/v1"+api.PathNIDeviceDispatch,
 		),
 		NIDeviceDelete: unary[nidevice.DeleteRequest, struct{}](
 			router,
@@ -650,7 +650,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		NIChassisDispatch: unary[nichassis.DispatchRequest, struct{}](
 			router,
-			"/api/v1/ni/chassis/dispatch",
+			"/api/v1"+api.PathNIChassisDispatch,
 		),
 		NIChassisDelete: unary[nichassis.DeleteRequest, struct{}](
 			router,

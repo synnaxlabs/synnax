@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -274,6 +275,30 @@ var _ = Describe("Layer", func() {
 		var stored labjackdevice.Device
 		Expect(svc.LabJack.Devices.NewRetrieve().
 			Where(labjackdevice.MatchKeys(d.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
+	})
+
+	It("Should rename an NI device in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeNIDevice, resource.TypeStatus)
+		d := nidevice.Device{
+			Rack:         svc.Rack.EmbeddedKey,
+			Name:         "Module",
+			ResourceName: uuid.New().String(),
+			Model:        "PXI-6255",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NI.Devices.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/ni/device/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, d.Key)))
+		var stored nidevice.Device
+		Expect(svc.NI.Devices.NewRetrieve().
+			Where(nidevice.MatchKeys(d.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored.Name).To(Equal("Batched"))
