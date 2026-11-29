@@ -19,10 +19,10 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// Detach removes from wm, which sends a message of ic, each binding of a field that the
+// detach removes from wm, which sends a message of ic, each binding of a field that the
 // message lacks. It leaves wm as it is when ic lacks the message, for the check to
-// report. Detach reports whether it changed wm.
-func Detach(ic icd.ICD, wm *icd.WriteMessage) bool {
+// report. detach reports whether it changed wm.
+func detach(ic icd.ICD, wm *icd.WriteMessage) bool {
 	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
 		return m.Key == wm.Message
 	})
@@ -43,20 +43,8 @@ func Detach(ic icd.ICD, wm *icd.WriteMessage) bool {
 	return true
 }
 
-// ICDs returns each ICD of keys that exists, read through snap.
-func (r Resolver) ICDs(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []icd.Key,
-) (map[icd.Key]icd.ICD, error) {
-	return r.icds.NewRetrieve().
-		Where(icd.MatchKeys(lo.Uniq(keys)...)).
-		SkipMissingKeys().
-		ByKey(ctx, snap)
-}
-
 // DetachEach detaches the message of each of items from its ICD, read through snap, as
-// Detach does. of returns the ICD and the message of an item, and false for an item
+// detach does. of returns the ICD and the message of an item, and false for an item
 // that sends no ICD message. with returns an item with the given message. DetachEach
 // skips an item whose ICD does not exist, and reports whether it changed items.
 func DetachEach[T any](
@@ -76,7 +64,10 @@ func DetachEach[T any](
 	if len(keys) == 0 {
 		return false, nil
 	}
-	icds, err := r.ICDs(ctx, snap, keys)
+	icds, err := r.icds.NewRetrieve().
+		Where(icd.MatchKeys(lo.Uniq(keys)...)).
+		SkipMissingKeys().
+		ByKey(ctx, snap)
 	if err != nil {
 		return false, err
 	}
@@ -88,7 +79,7 @@ func DetachEach[T any](
 			continue
 		}
 		wm.Bindings = slices.Clone(wm.Bindings)
-		if Detach(ic, &wm) {
+		if detach(ic, &wm) {
 			changed = true
 			items[i] = with(item, wm)
 		}
