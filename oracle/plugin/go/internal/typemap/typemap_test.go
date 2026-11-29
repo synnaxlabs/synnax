@@ -562,6 +562,36 @@ var _ = Describe("ResolveLeafPrimitive", func() {
 		Expect(cast).To(BeEmpty())
 	})
 
+	It("should name only the alias of an enum, not the enum it targets", func() {
+		table := resolution.NewTable()
+		enumType := resolution.Type{
+			Name:          "Type",
+			QualifiedName: "thermocouple.Type",
+			Form:          resolution.EnumForm{},
+		}
+		aliasType := resolution.Type{
+			Name:          "ThermocoupleType",
+			QualifiedName: "labjack.ThermocoupleType",
+			Form: resolution.AliasForm{
+				Target: resolution.TypeRef{Name: "thermocouple.Type"},
+			},
+		}
+		Expect(table.Add(enumType)).To(Succeed())
+		Expect(table.Add(aliasType)).To(Succeed())
+		var named []string
+		prim, cast := MustSucceed2(typemap.ResolveLeafPrimitive(
+			aliasType,
+			table,
+			func(t resolution.Type) (string, error) {
+				named = append(named, t.QualifiedName)
+				return t.Name, nil
+			},
+		))
+		Expect(prim).To(Equal("string"))
+		Expect(cast).To(Equal("ThermocoupleType"))
+		Expect(named).To(Equal([]string{"labjack.ThermocoupleType"}))
+	})
+
 	It("should error on unsupported type forms", func() {
 		table := resolution.NewTable()
 		structType := resolution.Type{
