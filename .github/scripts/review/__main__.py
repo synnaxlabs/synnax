@@ -90,7 +90,7 @@ from review import (
     run,
     threads,
 )
-from review.dismiss import BOTH
+from review.dismiss import BOTH, NOT_ID
 
 _FILE = re.compile(r"diff --git a/.* b/(.*)")
 _INDEX = re.compile(r"(?m)^index .*\n")
@@ -350,12 +350,16 @@ def main(argv: list[str]) -> None:
         print(str(carry(target, gh, key=env["KEY"])).lower())
         return
     if argv[0] == "dismiss":
-        comment = int(env["COMMENT"]) if env.get("COMMENT") else None
+        raw = env.get("COMMENT", "")
         try:
+            if raw and not raw.isdigit():
+                raise Refusal(NOT_ID.format(comment=raw))
+            comment = int(raw) if raw else None
             waits = dismiss(target, gh, comment=comment, key=env["KEY"])
         except Refusal as e:
             refuse(target, gh, e, summary=Path(env["GITHUB_STEP_SUMMARY"]))
-            waits = False
+            # A cancelled run leaves its reply to the sweep of the next run.
+            waits = dismiss(target, gh, comment=None, key=env["KEY"])
         print(str(waits).lower())
         return
     if argv[0] == "dismiss-title":

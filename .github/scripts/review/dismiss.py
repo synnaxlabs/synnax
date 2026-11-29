@@ -53,6 +53,10 @@ PASSED = (
     "scores 5/5."
 )
 BOTH = "Give a comment or a finding, not both."
+NOT_ID = (
+    "`{comment}` is not the ID of a comment. Give the number after `discussion_r` in "
+    "the link of the reply."
+)
 _QUOTES = "\"'\u201c\u201d\u2018\u2019"
 _PATH = re.compile(r"(?:^|\s)path:(\S+)")
 

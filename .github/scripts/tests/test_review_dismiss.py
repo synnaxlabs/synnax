@@ -27,7 +27,7 @@ from review import (
     render,
 )
 from review.__main__ import main
-from review.dismiss import BOTH, REFUSED, UNNAMED, UNREASONED
+from review.dismiss import BOTH, NOT_ID, REFUSED, UNNAMED, UNREASONED
 
 REPO = "synnaxlabs/synnax"
 HEAD = "b" * 40
@@ -715,6 +715,31 @@ class TestCommand:
         assert summary.read_text() == why + "\n"
         assert capsys.readouterr().out == "false\n"
         assert gh.replies == []
+
+    def test_should_refuse_a_comment_that_is_not_an_id(
+        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        summary = tmp_path / "summary.md"
+        self.setenv(gh, monkeypatch, summary, {"COMMENT": "discussion_r2"})
+        gh.threads = [thread("T1", comment(2, "@sedosaur dismiss"))]
+        main(["dismiss"])
+        why = f"Did not dismiss the finding. {NOT_ID.format(comment='discussion_r2')}"
+        assert gh.posted() == [why]
+        assert summary.read_text() == why + "\n"
+        assert gh.resolved == ["T1"]
+
+    def test_should_sweep_after_a_refusal(
+        self,
+        gh: FakeGH,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self.setenv(gh, monkeypatch, tmp_path / "summary.md", {"COMMENT": "1"})
+        gh.threads = [thread("T1", comment(2, "@sedosaur dismiss"))]
+        main(["dismiss"])
+        assert gh.resolved == ["T1"]
+        assert capsys.readouterr().out == "false\n"
 
     @staticmethod
     def setenv(
