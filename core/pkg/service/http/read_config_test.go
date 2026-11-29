@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -86,6 +87,17 @@ func readConfigOf(ic icd.ICD, reads ...map[string]any) msgpack.EncodedJSON {
 		endpoints[i] = endpointOf(ic, r)
 	}
 	return msgpack.EncodedJSON{"endpoints": endpoints}
+}
+
+// taskStatus returns the status of the task with the given key.
+func taskStatus(ctx context.Context, key task.Key) task.Status {
+	GinkgoHelper()
+	var st task.Status
+	Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+		Where(status.MatchOwners[task.StatusDetails](task.ResourceID(key))).
+		Entry(&st).
+		Exec(ctx, db)).To(Succeed())
+	return st
 }
 
 var _ = Describe("Read config", func() {
@@ -307,6 +319,34 @@ var _ = Describe("Read config", func() {
 				set(ctx, pointerPath(f.m, 1), "/temperature")
 				Expect(hash(ctx)).ToNot(Equal(before))
 			},
+		)
+
+		DescribeTable(
+			"Should keep an endpoint that an ICD edit breaks and report it on "+
+				"the task status",
+			func(ctx SpecContext, edit func() icd.Action, expected string) {
+				act := edit()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icdSvc.NewWriter(tx).Apply(ctx, f.ic.Key, act)
+				})).To(Succeed())
+				Expect(
+					MustSucceed(svc.Read.Read(ctx, db, key))["endpoints"],
+				).To(HaveLen(1))
+				st := taskStatus(ctx, key)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(ContainSubstring(expected))
+			},
+			Entry("removing the field that it binds", func() icd.Action {
+				return icd.NewRemoveAction(icd.RemovePayload{
+					Path: []string{"messages", f.m.Key.String(), "payload", "fields"},
+					Key:  fieldKey(f.m, 1).String(),
+				})
+			}, "endpoints.0.messages.0: binds no fields"),
+			Entry("removing the message that it reads", func() icd.Action {
+				return icd.NewRemoveAction(icd.RemovePayload{
+					Path: []string{"messages"}, Key: f.m.Key.String(),
+				})
+			}, "endpoints.0.messages.0.message: message "),
 		)
 
 		It("Should not change when the name of the ICD changes", func(ctx SpecContext) {

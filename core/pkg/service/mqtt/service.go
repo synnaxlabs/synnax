@@ -155,13 +155,15 @@ func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 		Migrations: []gorp.Migration{
 			v2.NewReadMigration(resolver.channels, createICD(cfg.ICD)),
 		},
-		SetEntryKey:    (*ReadConfig).SetKey,
-		PatchEntry:     (*ReadConfig).Patch,
-		HashEntry:      (*ReadConfig).HashContent,
-		HashReferences: resolver.hash,
-		HashedTables:   []string{"icd"},
-		ResolveEntry:   resolver.resolve,
-		ValidateEntry:  (*ReadConfig).Validate,
+		SetEntryKey:      (*ReadConfig).SetKey,
+		PatchEntry:       (*ReadConfig).Patch,
+		HashEntry:        (*ReadConfig).HashContent,
+		HashReferences:   resolver.hash,
+		CheckReferences:  resolver.checkReferences,
+		DetachReferences: resolver.detachReferences,
+		HashedTables:     []string{"icd"},
+		ResolveEntry:     resolver.resolve,
+		ValidateEntry:    (*ReadConfig).Validate,
 	}
 }
 
@@ -172,19 +174,21 @@ func writeServiceConfig(
 	resolver writeResolver,
 ) config.ServiceConfig[WriteConfig] {
 	return config.ServiceConfig[WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Instrumentation: cfg.Instrumentation,
-		Type:            WriteTaskType,
-		Ladder:          versions.WriteConfigLadder,
-		Migrations:      []gorp.Migration{v3.WriteMigration},
-		SetEntryKey:     (*WriteConfig).SetKey,
-		PatchEntry:      (*WriteConfig).Patch,
-		HashEntry:       (*WriteConfig).HashContent,
-		HashReferences:  resolver.hash,
-		HashedTables:    []string{"icd"},
-		ResolveEntry:    resolver.resolve,
-		ValidateEntry:   (*WriteConfig).Validate,
+		DB:               cfg.DB,
+		References:       writeConfigReferences(),
+		Instrumentation:  cfg.Instrumentation,
+		Type:             WriteTaskType,
+		Ladder:           versions.WriteConfigLadder,
+		Migrations:       []gorp.Migration{v3.WriteMigration},
+		SetEntryKey:      (*WriteConfig).SetKey,
+		PatchEntry:       (*WriteConfig).Patch,
+		HashEntry:        (*WriteConfig).HashContent,
+		HashReferences:   resolver.hash,
+		CheckReferences:  resolver.checkReferences,
+		DetachReferences: resolver.detachReferences,
+		HashedTables:     []string{"icd"},
+		ResolveEntry:     resolver.resolve,
+		ValidateEntry:    (*WriteConfig).Validate,
 	}
 }
 
