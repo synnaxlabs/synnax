@@ -24,9 +24,11 @@
     }
 
     /* Each state takes the width of a "#" and the widest 8-digit hex, so fields line
-       up. */
+       up. A form that makes the box wider makes the text wider, so a long color name
+       fits. */
     & .lyra-color-hex-text {
         width: calc(6.7em + 4rem);
+        flex-grow: 1;
     }
 
     & input {
