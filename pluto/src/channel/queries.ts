@@ -210,6 +210,9 @@ const describeTakenName = async (
   return `A ${kind} named "${name}" already exists ${at}. Pick another name.`;
 };
 
+/** A channel that the Core has not created has the zero key. */
+const isNew = ({ key }: Pick<channel.Payload, "key">): boolean => primitive.isZero(key);
+
 const updateForm = async ({
   client,
   set,
@@ -218,7 +221,7 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
-  if (primitive.isZero(values.key)) {
+  if (isNew(values)) {
     try {
       const ch = await client.channels.create(values);
       set(formPath.key, ch.key);
@@ -252,6 +255,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   schema: formSchema,
   initialValues: ZERO_FORM_VALUES,
   statusName: ({ name }) => name,
+  isNew,
   retrieve: retrieveInitialFormValues,
   getCached: getCachedFormValues,
   update: updateForm,
@@ -265,6 +269,7 @@ export const useCalculatedForm = Flux.createForm<
   name: "calculated channel",
   schema: calculatedFormSchema,
   initialValues: ZERO_FORM_VALUES,
+  isNew,
   retrieve: retrieveInitialFormValues,
   getCached: getCachedFormValues,
   update: updateForm,
