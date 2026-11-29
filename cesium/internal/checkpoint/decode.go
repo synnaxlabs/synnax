@@ -49,11 +49,11 @@ func corrupt(format string, args ...any) error {
 }
 
 func decodeSector(b []byte, generation uint64) (Header, error) {
-	s := b[:min(len(b), SectorSize)]
+	s := b[:min(len(b), sectorSize)]
 	if allZero(s) {
 		return Header{}, ErrIncomplete
 	}
-	if len(s) < SectorSize {
+	if len(s) < sectorSize {
 		return Header{}, corrupt("file of %d bytes has no header sector", len(b))
 	}
 	h := Header{

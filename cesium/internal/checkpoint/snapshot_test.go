@@ -12,7 +12,6 @@ package checkpoint_test
 import (
 	"encoding/binary"
 
-	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/telem"
@@ -21,6 +20,8 @@ import (
 const (
 	db         = 0xD8D8
 	generation = 3
+	// sectorSize is the size of the header sector of a head.
+	sectorSize = 512
 	// bodyStart is the offset of the first section of a head.
 	bodyStart = 4096
 	// chunkSize is the number of bytes that each checksum of the chunk table covers.
@@ -92,7 +93,7 @@ func section(b []byte, kind int) (off, count uint64) {
 // reseal sets every checksum of head b again, so a change to b reaches the checks
 // after the checksums.
 func reseal(b []byte) []byte {
-	if len(b) < checkpoint.SectorSize {
+	if len(b) < sectorSize {
 		return b
 	}
 	dbID := binary.LittleEndian.Uint64(b[16:])

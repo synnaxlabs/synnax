@@ -24,9 +24,9 @@ import (
 )
 
 const (
-	// SectorSize is the size of the header sector, which is zero until a head is
+	// sectorSize is the size of the header sector, which is zero until a head is
 	// complete.
-	SectorSize = 512
+	sectorSize = 512
 	// bodyStart is the offset of the first section.
 	bodyStart = 4096
 	// chunkSize is the number of bytes that each checksum of the chunk table covers.
@@ -154,7 +154,7 @@ func putChannels(b []byte, l *layout, s *state.Snapshot) {
 }
 
 func putSector(b []byte, l *layout, db, generation uint64, s *state.Snapshot) {
-	h := b[:SectorSize]
+	h := b[:sectorSize]
 	copy(h, magic)
 	binary.LittleEndian.PutUint16(h[8:], formatVersion)
 	h[10] = kindHead

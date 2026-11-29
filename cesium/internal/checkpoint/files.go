@@ -58,7 +58,25 @@ func write(fs xfs.FS, f xfs.File, b []byte) error {
 	if err := fs.SyncDir(""); err != nil {
 		return err
 	}
-	if _, err := f.WriteAt(b[:SectorSize], 0); err != nil {
+	if _, err := f.WriteAt(b[:sectorSize], 0); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// RewriteSector writes the header sector of the head of generation in the root fs back
+// in place with the bytes that it reads there, then syncs the head.
+func RewriteSector(fs xfs.FS, generation uint64) (err error) {
+	f, err := fs.Open(Name(generation), os.O_RDWR)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	b := make([]byte, sectorSize)
+	if _, err = f.ReadAt(b, 0); err != nil {
+		return err
+	}
+	if _, err = f.WriteAt(b, 0); err != nil {
 		return err
 	}
 	return f.Sync()
@@ -100,7 +118,7 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 	}
 	h, err = decodeSector(b, generation)
 	if errors.Is(err, place.ErrCorrupt) || errors.Is(err, ErrIncomplete) {
-		if err = readRange(0, min(SectorSize, uint64(len(b)))); err != nil {
+		if err = readRange(0, min(sectorSize, uint64(len(b)))); err != nil {
 			return h, nil, err
 		}
 		h, err = decodeSector(b, generation)

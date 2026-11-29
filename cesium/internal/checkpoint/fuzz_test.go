@@ -31,7 +31,7 @@ func addHeads(f *testing.F) {
 		f.Add(b)
 	}
 	b := checkpoint.Encode(db, generation, sample(2))
-	clear(b[:checkpoint.SectorSize])
+	clear(b[:sectorSize])
 	f.Add(b)
 }
 
