@@ -291,13 +291,6 @@
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
       "receiver": "Owner",
-      "name": "Close",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
-      "receiver": "Owner",
       "name": "Head",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
