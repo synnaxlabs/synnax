@@ -328,10 +328,26 @@ describe("NI device", async () => {
       );
     });
 
-    it("should apply the null chassis of an identity update to a cache", async () => {
-      const d = await create();
+    it("should clear a cached chassis from an identity update without one", async () => {
+      const chassis = await client.ni.chassis.create({
+        rack: rack.key,
+        name: "PXI1",
+        resourceName: id.create(),
+        model: "PXIe-1083",
+      });
+      const d = await client.ni.devices.create({
+        rack: rack.key,
+        name: "Dev1",
+        resourceName: id.create(),
+        model: "PXIe-4300",
+        chassis: chassis.key,
+      });
       await other.ni.devices.retrieve({ key: d.key });
       await waitForStreamLive(other.connection);
+      expect(expectLive(other.ni.devices.watch(d.key).getCached()).chassis).toBe(
+        chassis.key,
+      );
+      const send = spyOnSend(other);
       await client.ni.devices.update(d.key, {
         group: "identity",
         rack: rack.key,
@@ -342,9 +358,11 @@ describe("NI device", async () => {
       await expect
         .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
         .toBe("NULLCHASSIS");
+      send.mockRestore();
       expect(
         expectLive(other.ni.devices.watch(d.key).getCached()).chassis,
       ).toBeUndefined();
+      expect(requestsTo(send, "/ni/device/retrieve")).toEqual([]);
     });
 
     it("should keep the last of several dispatches after the echoes arrive", async () => {
