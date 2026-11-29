@@ -1616,8 +1616,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Rack: layer.Rack.EmbeddedKey,
 			Name: "Pump Gateway",
 			Connection: modbusserver.Connection{Variant: modbusserver.TCPConnection{
-				Host: "pump",
-				Port: 502,
+				Address: net.Address{Host: "pump"},
 			}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

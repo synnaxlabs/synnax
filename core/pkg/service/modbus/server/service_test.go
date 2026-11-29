@@ -199,6 +199,14 @@ var _ = Describe("Service", func() {
 			}),
 		)
 
+		It("Should report a bad host at its address field", func(ctx SpecContext) {
+			s := newServer()
+			s.Connection = tcp("10.0.0.256")
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(MatchError(
+				ContainSubstring("connection.address.host"),
+			))
+		})
+
 		DescribeTable("Should reject writes that set one register twice",
 			func(ctx SpecContext, a, b server.WriteValueVariant, offset uint16) {
 				s := newServer()

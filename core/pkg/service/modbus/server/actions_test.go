@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -64,6 +65,29 @@ var _ = Describe("Actions", func() {
 		Expect(ok).To(BeTrue())
 		Expect(tcp.Timeout).To(Equal(5 * telem.Second))
 		Expect(tcp.Address.Host).To(Equal("boiler"))
+	})
+
+	It("Should set the host and keep the port", func() {
+		res := MustSucceed(server.Reduce(
+			base,
+			set([]string{"connection", "address", "host"}, "mixer"),
+		))
+		tcp := res.Connection.Variant.(server.TCPConnection)
+		Expect(tcp.Address).To(Equal(net.Address{Host: "mixer"}))
+	})
+
+	It("Should set and then remove the port", func() {
+		res := MustSucceed(server.Reduce(
+			base,
+			set([]string{"connection", "address", "port"}, 1502),
+		))
+		Expect(res.Connection.Variant.(server.TCPConnection).Address.Port).
+			To(HaveValue(BeEquivalentTo(1502)))
+		res = MustSucceed(server.Reduce(res, server.NewRemoveAction(
+			server.RemovePayload{Path: []string{"connection", "address"}, Key: "port"},
+		)))
+		Expect(res.Connection.Variant.(server.TCPConnection).Address).
+			To(Equal(net.Address{Host: "boiler"}))
 	})
 
 	It("Should change the transport by its type", func() {
