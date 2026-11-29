@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -22,7 +23,10 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/filter/field.h"
+#include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -32,11 +36,15 @@ struct PDOEntry;
 struct StartupParameterBase;
 struct WriteBinding;
 struct StatusDetails;
+struct Where;
+struct Cursor;
 struct InputEntry;
 struct OutputEntry;
 struct ReadBinding;
+struct RetrieveRequest;
 struct PDOs;
 struct Slave;
+struct RetrieveResponse;
 
 constexpr const char *SAMPLES_RAW = "raw";
 constexpr const char *SAMPLES_CALIBRATED = "calibrated";
@@ -100,6 +108,68 @@ struct StatusDetails {
     Key slave;
 
     static StatusDetails parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Where is a filter that selects EtherCAT slaves.
+struct Where {
+    /// @brief and_ matches when every child matches.
+    std::optional<std::vector<Where>> and_;
+    /// @brief or_ matches when any child matches.
+    std::optional<std::vector<Where>> or_;
+    /// @brief not_ matches when the child does not match.
+    x::mem::indirect<Where> not_;
+    /// @brief key selects by key.
+    ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief name selects by name.
+    ::x::filter::Field<::x::filter::String> name;
+    /// @brief serial selects by serial.
+    ::x::filter::Field<::x::filter::Ordered<std::uint32_t>> serial;
+    /// @brief vendor_id selects by vendor_id.
+    ::x::filter::Field<::x::filter::Ordered<std::uint32_t>> vendor_id;
+    /// @brief product_code selects by product_code.
+    ::x::filter::Field<::x::filter::Ordered<std::uint32_t>> product_code;
+    /// @brief master selects by master.
+    ::x::filter::Field<::x::filter::Set<::synnax::ethercat::master::Key>> master;
+    /// @brief rack selects by rack.
+    ::x::filter::Field<::x::filter::Set<::synnax::rack::Key>> rack;
+
+    /// @brief returns a filter that matches when both a and b match.
+    friend Where operator&&(Where a, Where b) {
+        Where w;
+        w.and_.emplace();
+        w.and_->push_back(std::move(a));
+        w.and_->push_back(std::move(b));
+        return w;
+    }
+
+    /// @brief returns a filter that matches when a or b matches.
+    friend Where operator||(Where a, Where b) {
+        Where w;
+        w.or_.emplace();
+        w.or_->push_back(std::move(a));
+        w.or_->push_back(std::move(b));
+        return w;
+    }
+
+    /// @brief returns a filter that matches when a does not match.
+    friend Where operator!(Where a) {
+        Where w;
+        w.not_ = std::move(a);
+        return w;
+    }
+
+    static Where parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Cursor is a position in an order of slaves: the sort value and the key of a
+/// slave.
+struct Cursor {
+    /// @brief key is the key of the slave at the position.
+    Key key;
+
+    static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -266,6 +336,47 @@ struct ReadBinding {
 
 using Status = ::synnax::status::Status<StatusDetails>;
 
+/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
+struct RetrieveOptions {
+    /// @brief search_term keeps the slaves that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief after starts the slaves strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most slaves to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+};
+
+/// @brief RetrieveRequest is a request to retrieve slaves.
+struct RetrieveRequest {
+    /// @brief where selects the slaves to retrieve. An absent where selects all of
+    /// them.
+    std::optional<Where> where;
+    /// @brief search_term keeps the slaves that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief after starts the slaves strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most slaves to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+
+    /// @brief returns a request for the records that where selects.
+    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
+        return {
+            .where = std::move(where),
+            .search_term = options.search_term,
+            .after = options.after,
+            .limit = options.limit,
+            .include_status = options.include_status,
+        };
+    }
+
+    static RetrieveRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief PDOs holds the PDO entries of a slave.
 struct PDOs {
     /// @brief inputs are the entries that the slave sends.
@@ -319,6 +430,15 @@ struct Slave {
     std::optional<Status> status;
 
     static Slave parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief RetrieveResponse holds the slaves a RetrieveRequest selects.
+struct RetrieveResponse {
+    /// @brief slaves are the slaves the request selects.
+    std::vector<Slave> slaves;
+
+    static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 

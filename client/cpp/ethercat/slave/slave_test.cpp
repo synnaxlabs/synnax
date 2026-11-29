@@ -139,4 +139,28 @@ TEST(Slave, RequiresWriteBindingCommand) {
     ASSERT_EQ(parser.errors->size(), 1);
     ASSERT_EQ(parser.errors->at(0)["path"], "write_bindings.0.command");
 }
+
+/// @brief it should round trip a where tree through JSON.
+TEST(Where, RoundTrips) {
+    const auto m = x::uuid::create();
+    Where where{.serial = 1001, .master = m};
+    x::json::Parser parser(where.to_json());
+    const auto parsed = Where::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.to_json(), where.to_json());
+}
+
+/// @brief it should round trip a retrieve request through JSON.
+TEST(RetrieveRequest, RoundTrips) {
+    const auto req = RetrieveRequest::from(
+        Where{.name = "EL3102"},
+        RetrieveOptions{.search_term = "EL", .limit = 5, .include_status = true}
+    );
+    x::json::Parser parser(req.to_json());
+    const auto parsed = RetrieveRequest::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.to_json(), req.to_json());
+    ASSERT_EQ(parsed.limit, 5U);
+    ASSERT_TRUE(parsed.include_status);
+}
 }
