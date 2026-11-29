@@ -285,10 +285,10 @@ interface BaseArgs<S extends Source> {
   /** @returns a name for a new message of a source that no message in held has. */
   messageName: (source: string, held: icd.Message[]) => string;
   /**
-   * @returns the format of a new message of a source that reads no message its ICD
-   * holds. Defaults to JSON.
+   * @returns the payload of a new message of a source that reads no message its ICD
+   * holds. Defaults to a JSON payload with no fields.
    */
-  fallbackFormat?: () => payload.Format;
+  fallbackPayload?: () => icd.Payload;
   /**
    * The key of each message that the task made. The hook adds each message it makes.
    * Keep it outside of {@link WithFormats}, as a new ICD mounts the hook again.
@@ -360,7 +360,7 @@ export const use = <
   bindDisabled = false,
   tareable = false,
   messageName,
-  fallbackFormat = () => "json",
+  fallbackPayload = () => createSiblingPayload([], "json"),
   made,
   selected,
   onSelect,
@@ -429,7 +429,10 @@ export const use = <
     const message: icd.Message = {
       key: uuid.create(),
       name: messageName(sourceKey, held),
-      payload: createSiblingPayload(siblings, fallbackFormat()),
+      payload:
+        siblings.length > 0
+          ? createSiblingPayload(siblings, "json")
+          : fallbackPayload(),
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);

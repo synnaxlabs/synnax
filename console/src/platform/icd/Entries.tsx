@@ -307,8 +307,7 @@ const Panes = ({
     missingDescription: () => MISSING_DESCRIPTION,
     bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
     messageName: (_, held) => messageName(held),
-    fallbackFormat: () =>
-      streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)).format,
+    fallbackPayload: () => streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)),
     made,
     selected,
     onSelect,
