@@ -67,7 +67,7 @@ const retrieveParamsZ = z.union([keyRetrieveRequestZ, retrieveRequestZ]);
 
 export type RetrieveParams = KeyRetrieveRequest | RetrieveRequest;
 
-const createReqZ = z.object({ users: userZ.array() });
+const createReqZ = z.object({ users: userZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ users: userZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const deleteResZ = z.object({});
@@ -174,8 +174,17 @@ export class Client extends query.Retriever<
   async create(users: New | New[]): Promise<User | User[]> {
     const isMany = Array.isArray(users);
     // Parsed once so a retried request keeps the keys it generated.
-    const req = createReqZ.parse({ users: array.toArray(users) });
-    const res = await this.cfg.unary.send("/user/create", req, createReqZ, createResZ);
+    const parsed = userZ.array().parse(array.toArray(users));
+    const res = await this.dispatcher.create(
+      parsed.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/user/create",
+          { users: parsed, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
+    );
     this.store.set(res.users);
     return isMany ? res.users : res.users[0];
   }

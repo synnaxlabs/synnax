@@ -73,6 +73,8 @@ export const multipleCreateParamsZ = policyZ
 export const createParamsZ = z.union([singleCreateParamsZ, multipleCreateParamsZ]);
 export type CreateParams = z.input<typeof createParamsZ>;
 
+const createReqZ = z.object({ policies: policyZ.array(), dispatchKey: z.string() });
+
 const createResZ = z.object({ policies: policyZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const deleteResZ = z.object({});
@@ -148,11 +150,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
   async create(policies: New[]): Promise<Policy[]>;
   async create(policies: CreateParams): Promise<Policy | Policy[]> {
     const isMany = Array.isArray(policies);
-    const res = await this.cfg.unary.send(
-      "/access/policy/create",
-      policies,
-      createParamsZ,
-      createResZ,
+    // Parsed once so the create holds the keys it generated.
+    const req = createParamsZ.parse(policies);
+    const res = await this.dispatcher.create(
+      req.policies.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/access/policy/create",
+          { ...req, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
     );
     this.store.set(res.policies);
     return isMany ? res.policies : res.policies[0];
