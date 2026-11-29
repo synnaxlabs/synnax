@@ -11,6 +11,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -87,20 +88,25 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
 // action edits only its path of the server that the transaction reads, so edits to
 // other paths that committed before it survive. An empty action list does nothing.
-// Apply returns an error wrapping validate.ErrValidation when an action is a create or
-// the result is invalid, and an error wrapping query.ErrNotFound when no server is
-// stored under key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+// Apply returns the actions that the Core adds: a set of each binding request that
+// storing normalized. The broadcast carries them after the dispatched actions. Apply
+// returns an error wrapping validate.ErrValidation when an action is a create or the
+// result is invalid, and an error wrapping query.ErrNotFound when no server is stored
+// under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	if len(acts) == 0 {
-		return nil
+		return nil, nil
 	}
+	var added []Action
 	if err := w.update(ctx, key, func(s Server) (Server, error) {
-		return Reduce(s, acts...)
+		next, err := Reduce(s, acts...)
+		added = normalizing(next)
+		return next, err
 	}); err != nil {
-		return err
+		return nil, err
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
+	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	return added, nil
 }
 
 // update applies change to the server stored under key. A rename or rack move updates

@@ -13,10 +13,11 @@ import (
 	"cmp"
 	"fmt"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -30,29 +31,56 @@ func normalizePath(path string) string {
 	return "/" + strings.TrimLeft(path, "/")
 }
 
+// normalizeQuery returns a copy of query sorted by parameter, then value.
+func normalizeQuery(query []http.QueryParam) []http.QueryParam {
+	query = slices.Clone(query)
+	slices.SortStableFunc(query, func(a, b http.QueryParam) int {
+		return cmp.Or(
+			strings.Compare(a.Parameter, b.Parameter),
+			strings.Compare(a.Value, b.Value),
+		)
+	})
+	return query
+}
+
 // normalize puts the path of each binding of s in the form normalizePath returns and
 // sorts each query by parameter, then value.
 func normalize(s *Server) {
 	for i := range s.Reads {
 		r := &s.Reads[i].Request
-		r.Path = normalizePath(r.Path)
-		sort.SliceStable(r.Query, func(a, b int) bool {
-			return cmp.Or(
-				strings.Compare(r.Query[a].Parameter, r.Query[b].Parameter),
-				strings.Compare(r.Query[a].Value, r.Query[b].Value),
-			) < 0
-		})
+		r.Path, r.Query = normalizePath(r.Path), normalizeQuery(r.Query)
 	}
 	for i := range s.Writes {
 		r := &s.Writes[i].Request
-		r.Path = normalizePath(r.Path)
-		sort.SliceStable(r.Query, func(a, b int) bool {
-			return cmp.Or(
-				strings.Compare(r.Query[a].Parameter, r.Query[b].Parameter),
-				strings.Compare(r.Query[a].Value, r.Query[b].Value),
-			) < 0
-		})
+		r.Path, r.Query = normalizePath(r.Path), normalizeQuery(r.Query)
 	}
+}
+
+// normalizing returns a set of the request of each binding of s that normalize
+// changes.
+func normalizing(s Server) []Action {
+	var acts []Action
+	set := func(list, key string, request any) {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{list, key, "request"},
+			Value: request,
+		}))
+	}
+	for _, r := range s.Reads {
+		n := r.Request
+		n.Path, n.Query = normalizePath(n.Path), normalizeQuery(n.Query)
+		if n.Path != r.Request.Path || !slices.Equal(n.Query, r.Request.Query) {
+			set("reads", r.Key, n)
+		}
+	}
+	for _, w := range s.Writes {
+		n := w.Request
+		n.Path, n.Query = normalizePath(n.Path), normalizeQuery(n.Query)
+		if n.Path != w.Request.Path || !slices.Equal(n.Query, w.Request.Query) {
+			set("writes", w.Key, n)
+		}
+	}
+	return acts
 }
 
 type requestKey struct {

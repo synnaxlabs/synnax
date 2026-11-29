@@ -103,16 +103,21 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
 
+// DispatchResponse carries the actions the Core added to a dispatch: a set of each
+// binding request that storing normalized.
+type DispatchResponse = actions.DispatchResponse[server.Action]
+
 // Dispatch applies the action sequence to the server atomically. Subscribers to
 // sy_http_server_action_set receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Server.NewWriter(tx).
+) (DispatchResponse, error) {
+	added, err := s.cfg.Server.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		Apply(ctx, req.Key, req.Actions...)
+	return DispatchResponse{Actions: added}, err
 }
 
 // DeleteRequest carries the keys of the servers to delete.
