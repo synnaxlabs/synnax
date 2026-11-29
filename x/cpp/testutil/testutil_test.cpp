@@ -18,6 +18,13 @@
 #include "x/cpp/testutil/testutil.h"
 
 namespace x::testutil {
+constexpr std::chrono::milliseconds SHORT{10};
+constexpr std::chrono::milliseconds TICK{1};
+
+int one() {
+    return 1;
+}
+
 class XTestTest : public ::testing::Test {
 protected:
     std::atomic<int> counter{0};
@@ -197,21 +204,179 @@ TEST_F(XTestTest, TestEventuallyFalseWithCustomTimeout) {
     t.join();
 }
 
-/// @brief a timed-out EXPECT_EVENTUALLY_TRUE should let the test go on.
+/// @brief it should let the test go on after a timed-out EXPECT_EVENTUALLY_TRUE.
 TEST(Eventually, ExpectContinuesTestOnTimeout) {
     static bool next_line_ran = false;
     EXPECT_NONFATAL_FAILURE(
         {
-            EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-                false,
-                std::chrono::milliseconds(10),
-                std::chrono::milliseconds(1)
-            );
+            EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(false, SHORT, TICK);
             next_line_ran = true;
         },
         "EVENTUALLY_TRUE timed out after 10ms"
     );
     ASSERT_TRUE(next_line_ran);
+}
+
+/// @brief it should fail each EQ form when the value never matches.
+TEST(Eventually, EQFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(ASSERT_EVENTUALLY_EQ(1, 2), "EQ timed out after 1000ms");
+    EXPECT_NONFATAL_FAILURE(EXPECT_EVENTUALLY_EQ(1, 2), "EQ timed out after 1000ms");
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(1, 2, SHORT, TICK),
+        "EQ timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_EQ_WITH_TIMEOUT(1, 2, SHORT, TICK),
+        "EQ timed out after 10ms"
+    );
+}
+
+/// @brief it should fail each LE form when the value stays greater.
+TEST(Eventually, LEFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(ASSERT_EVENTUALLY_LE(2, 1), "LE timed out after 1000ms");
+    EXPECT_NONFATAL_FAILURE(EXPECT_EVENTUALLY_LE(2, 1), "LE timed out after 1000ms");
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_LE_WITH_TIMEOUT(2, 1, SHORT, TICK),
+        "LE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_LE_WITH_TIMEOUT(2, 1, SHORT, TICK),
+        "LE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail each GE form when the value stays less.
+TEST(Eventually, GEFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(ASSERT_EVENTUALLY_GE(1, 2), "GE timed out after 1000ms");
+    EXPECT_NONFATAL_FAILURE(EXPECT_EVENTUALLY_GE(1, 2), "GE timed out after 1000ms");
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(1, 2, SHORT, TICK),
+        "GE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_GE_WITH_TIMEOUT(1, 2, SHORT, TICK),
+        "GE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail each EQ_F form when the function never returns the value.
+TEST(Eventually, EQFFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_EQ_F(one, 2),
+        "EQ timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_EQ_F(one, 2),
+        "EQ timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(one, 2, SHORT, TICK),
+        "EQ timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_EQ_F_WITH_TIMEOUT(one, 2, SHORT, TICK),
+        "EQ timed out after 10ms"
+    );
+}
+
+/// @brief it should fail each LE_F form when the function return stays greater.
+TEST(Eventually, LEFFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_LE_F(one, 0),
+        "LE timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_LE_F(one, 0),
+        "LE timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_LE_F_WITH_TIMEOUT(one, 0, SHORT, TICK),
+        "LE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_LE_F_WITH_TIMEOUT(one, 0, SHORT, TICK),
+        "LE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail each GE_F form when the function return stays less.
+TEST(Eventually, GEFFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_GE_F(one, 2),
+        "GE timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_GE_F(one, 2),
+        "GE timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_GE_F_WITH_TIMEOUT(one, 2, SHORT, TICK),
+        "GE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_GE_F_WITH_TIMEOUT(one, 2, SHORT, TICK),
+        "GE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail each NIL form when the error stays set.
+TEST(Eventually, NILFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_NIL(errors::VALIDATION),
+        "NIL timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_NIL(errors::VALIDATION),
+        "NIL timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(errors::VALIDATION, SHORT, TICK),
+        "NIL timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_NIL_WITH_TIMEOUT(errors::VALIDATION, SHORT, TICK),
+        "NIL timed out after 10ms"
+    );
+}
+
+/// @brief it should fail each TRUE form when the condition stays false.
+TEST(Eventually, TrueFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_TRUE(false),
+        "TRUE timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_TRUE(false),
+        "TRUE timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(false, SHORT, TICK),
+        "TRUE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(false, SHORT, TICK),
+        "TRUE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail each FALSE form when the condition stays true.
+TEST(Eventually, FalseFailsOnTimeout) {
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_FALSE(true),
+        "FALSE timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_FALSE(true),
+        "FALSE timed out after 1000ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(true, SHORT, TICK),
+        "FALSE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_FALSE_WITH_TIMEOUT(true, SHORT, TICK),
+        "FALSE timed out after 10ms"
+    );
 }
 
 /// @brief ASSERT_NIL should only evaluate its expression once.
