@@ -310,6 +310,35 @@ describe("Synnax.Provider", () => {
       unmount();
     });
 
+    it("should add one status when a first connection clears an error", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      await proxy.sever();
+      const { connected, waitForSuccess, result, unmount } = renderLive({
+        ...testClientParams(),
+        // The proxy listens on this machine, even when the Core runs on another.
+        host: "localhost",
+        port: proxy.port,
+        connectivityPollFrequency: TimeSpan.milliseconds(20),
+        retry: {
+          baseInterval: TimeSpan.milliseconds(10),
+          maxInterval: TimeSpan.milliseconds(50),
+          scale: 1.5,
+        },
+      });
+      try {
+        await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
+          timeout: 10000,
+        });
+        await proxy.restore();
+        await waitForSuccess();
+        expect(connected()).toEqual([expect.objectContaining({ count: 1 })]);
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
+
     it("should add one status when a lost connection comes back", async () => {
       disableActEnvironment();
       const proxy = await createSeverableProxy();

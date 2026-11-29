@@ -158,16 +158,13 @@ export const Provider = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
-  const handleChange = (connStatus: connection.Status, connectedBefore: boolean) => {
+  const handleChange = (connStatus: connection.Status, lost: boolean) => {
     const prev = ref.current.status;
     const changed =
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
       reasonOf(prev) !== reasonOf(connStatus);
-    // A success is news only when it brings back a connection the client had lost.
-    const recovered = connectedBefore && !isUsable(prev);
-    if (changed && (connStatus.variant !== "success" || recovered))
-      addStatus(connStatus);
+    if (changed && (connStatus.variant !== "success" || lost)) addStatus(connStatus);
     addClockSkewStatus(addStatus, prev, connStatus);
     if (connStatus.details.epoch !== prev.details.epoch) setResetKey((key) => key + 1);
     setState((prev) => ({ ...prev, status: connStatus }));
@@ -191,10 +188,15 @@ export const Provider = ({
     });
     setState({ client, status: client.connection.status });
     setResetKey((key) => key + 1);
+    // A success is news only after the connection went away or an error showed.
     let connected = false;
+    let lost = false;
     const detach = client.connection.onChange((connStatus) => {
-      handleChangeRef.current(connStatus, connected);
-      if (isUsable(connStatus)) connected = true;
+      handleChangeRef.current(connStatus, lost);
+      if (isUsable(connStatus)) {
+        connected = true;
+        lost = false;
+      } else if (connected || connStatus.variant === "error") lost = true;
     });
     return () => {
       detach();
