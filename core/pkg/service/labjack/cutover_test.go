@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -28,9 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/successor"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -122,16 +119,9 @@ var _ = Describe("Cutover", func() {
 		key legacy.Key,
 	) device.Device {
 		GinkgoHelper()
-		id := MustSucceed(successor.Retrieve(node.DB, key))
 		var d device.Device
 		Expect(svc.Devices.NewRetrieve().
-			Where(device.Match(func(
-				_ gorp.Context,
-				_ device.Retrieve,
-				e *device.Device,
-			) (bool, error) {
-				return e.ResourceID() == id, nil
-			})).
+			Where(device.MatchKeys(legacy.TypedKey(key))).
 			Entry(&d).
 			Exec(ctx, node.DB)).To(Succeed())
 		return d
@@ -239,6 +229,31 @@ var _ = Describe("Cutover", func() {
 			Len()).To(Equal(1))
 	})
 
+	It("Should replace a typed device that already holds the serial", func(
+		ctx SpecContext,
+	) {
+		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+		}))
+		existing := device.Device{
+			Rack:       rackKey,
+			Name:       "T7-0001",
+			Serial:     470010001,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT7,
+			Ports:      device.Ports{Variant: device.T7Ports{}},
+		}
+		Expect(pre.Devices.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		Expect(pre.Close()).To(Succeed())
+		createLegacy(ctx, legacy.Device{Key: "470010001", Name: "Bench T7"})
+		svc := openLabJack(ctx)
+		d := retrieve(ctx, svc, "470010001")
+		Expect(d.Key).To(Equal(legacy.TypedKey("470010001")))
+		Expect(d.Name).To(Equal("Bench T7"))
+		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
+	})
+
 	It("Should carry the status of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
 		s := legacy.Status{
@@ -310,8 +325,6 @@ var _ = Describe("Cutover", func() {
 			)
 			DeferClose(closer)
 			Expect(string(b)).To(ContainSubstring(d.Key))
-			Expect(successor.Retrieve(node.DB, d.Key)).Error().
-				To(MatchError(query.ErrNotFound))
 			Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		},
@@ -336,8 +349,6 @@ var _ = Describe("Cutover", func() {
 			},
 		})
 		svc := openLabJack(ctx)
-		Expect(successor.Retrieve(node.DB, d.Key)).Error().
-			To(MatchError(query.ErrNotFound))
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + d.Key)))
 		DeferClose(closer)

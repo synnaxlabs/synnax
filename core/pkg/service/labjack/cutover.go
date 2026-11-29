@@ -23,16 +23,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/successor"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
 // legacyMigration moves each LabJack device of the legacy device table into the device
-// table. Each moved device keeps its status, and the successor map records it. A
-// device whose properties do not decode or whose typed row is invalid is quarantined.
-// Every LabJack device leaves the legacy table.
+// table, under legacy.TypedKey of its key. Each moved device keeps its status. A device
+// whose properties do not decode or whose typed row is invalid is quarantined. Every
+// LabJack device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -132,10 +131,14 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
+	w := s.Devices.NewWriter(tx)
 	if len(found) > 0 {
-		next.Key = found[0].Key
+		if err = w.Delete(ctx, found[0].Key); err != nil {
+			return err
+		}
 	}
-	if err = s.Devices.NewWriter(tx).Create(ctx, &next); err != nil {
+	next.Key = legacy.TypedKey(d.Key)
+	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
 			return legacy.Quarantine(ctx, tx, ins, d, err.Error())
 		}
@@ -148,13 +151,9 @@ func (s *Service) move(
 			zap.String("name", d.Name),
 		)
 	}
-	id := next.ResourceID()
-	if err = legacy.CarryStatus[device.StatusDetails](
-		ctx, tx, statuses, d.Key, id,
-	); err != nil {
-		return err
-	}
-	return successor.Set(ctx, tx, d.Key, id)
+	return legacy.CarryStatus[device.StatusDetails](
+		ctx, tx, statuses, d.Key, next.ResourceID(),
+	)
 }
 
 func optional(k channel.Key) *channel.Key {
