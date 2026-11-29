@@ -48,8 +48,8 @@ TEST(Client, CreatesRetrievesAndDeletes) {
     ASSERT_FALSE(s.key.is_nil());
     const auto got = ASSERT_NIL_P(client.ethercat.slaves.retrieve(s.key));
     ASSERT_EQ(got.name, "EL3102");
-    ASSERT_EQ(got.serial, 1);
-    ASSERT_EQ(got.product_code, 0x0C1E3052);
+    ASSERT_EQ(got.serial, 1U);
+    ASSERT_EQ(got.product_code, 0x0C1E3052U);
     ASSERT_EQ(got.master, m.key);
     ASSERT_NIL(client.ethercat.slaves.del({s.key}));
     ASSERT_OCCURRED_AS_P(client.ethercat.slaves.retrieve(s.key), x::errors::NOT_FOUND);
@@ -76,7 +76,7 @@ TEST(Client, RetrievesByFilter) {
     const auto list = ASSERT_NIL_P(
         client.ethercat.slaves.retrieve(Where{.master = m.key})
     );
-    ASSERT_EQ(list.size(), 2);
+    ASSERT_EQ(list.size(), 2U);
 }
 
 /// @brief it should retrieve the one slave that a filter selects.
@@ -116,7 +116,7 @@ TEST(Client, DispatchesAnAction) {
     ));
     const auto got = ASSERT_NIL_P(client.ethercat.slaves.retrieve(s.key));
     ASSERT_EQ(got.name, "Thermocouples");
-    ASSERT_EQ(got.serial, 1);
+    ASSERT_EQ(got.serial, 1U);
 }
 
 /// @brief it should return VALIDATION for an action that the slave cannot hold.
