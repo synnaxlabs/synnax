@@ -11,7 +11,6 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from synnax.ethercat.master.types_gen import RetrieveRequest
 from x import filter
 
 
@@ -40,7 +39,7 @@ class TestEtherCATMasterWhere:
 class TestEtherCATMasterRetrieveRequest:
     def test_defaults(self) -> None:
         """Should default to no filter, no search term, and no statuses."""
-        req = RetrieveRequest()
+        req = sy.ethercat.master.RetrieveRequest()
         assert req.where is None
         assert req.search_term == ""
         assert req.include_status is False
@@ -48,4 +47,4 @@ class TestEtherCATMasterRetrieveRequest:
     def test_rejects_an_unknown_field(self) -> None:
         """Should reject a field the request does not have."""
         with pytest.raises(ValidationError):
-            RetrieveRequest.model_validate({"order": "name"})
+            sy.ethercat.master.RetrieveRequest.model_validate({"order": "name"})
