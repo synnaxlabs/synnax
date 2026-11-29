@@ -22,29 +22,7 @@ import (
 	"go.uber.org/zap"
 )
 
-const (
-	successorKVPrefix  = "sy_device_successor/"
-	quarantineKVPrefix = "sy_device_quarantine/"
-)
-
-// SetSuccessor records id as the typed resource that replaces the device with key.
-func SetSuccessor(ctx context.Context, tx gorp.Tx, key Key, id resource.ID) error {
-	return tx.Set(ctx, []byte(successorKVPrefix+key), []byte(id.String()))
-}
-
-// RetrieveSuccessor returns the typed resource that replaces the device with key. It
-// returns query.ErrNotFound when no typed resource replaces the device.
-func RetrieveSuccessor(tx gorp.Tx, key Key) (id resource.ID, err error) {
-	b, closer, err := tx.Get([]byte(successorKVPrefix + key))
-	if err != nil {
-		if errors.Is(err, query.ErrNotFound) {
-			return id, errors.Wrapf(err, "device %s has no successor", key)
-		}
-		return id, err
-	}
-	defer func() { err = errors.Combine(err, closer.Close()) }()
-	return resource.ParseID(string(b))
-}
+const quarantineKVPrefix = "sy_device_quarantine/"
 
 // Quarantine stages the JSON encoding of d under the KV key
 // sy_device_quarantine/<key> and logs a warning with reason. It leaves d in place.
