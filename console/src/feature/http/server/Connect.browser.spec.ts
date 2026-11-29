@@ -17,7 +17,7 @@ import { HTTP } from "@/feature/http";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { commitFieldInput } from "@/platform/task/testutil";
+import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
@@ -285,5 +285,54 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(await screen.findByPlaceholderText("/status")).toBeTruthy();
     fireEvent.click(screen.getByText("Any success"));
     await waitFor(() => expect(screen.queryByPlaceholderText("/status")).toBeNull());
+  });
+
+  it("should save a number and a boolean as the expected value", async () => {
+    const server = await createServer({
+      healthCheck: {
+        response: { pointer: "/count", expectedValueType: "number", expectedValue: 3 },
+      },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByDisplayValue("3")).toBeTruthy();
+    fireEvent.click(screen.getByText("Boolean"));
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.healthCheck.response).toEqual({
+      pointer: "/count",
+      expectedValueType: "boolean",
+      expectedValue: true,
+    });
+  });
+
+  it("should save the health check method, path, and header", async () => {
+    const server = await createServer({
+      healthCheck: { headers: [{ name: "Accept", value: "text/plain" }] },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByDisplayValue("text/plain"), {
+      target: { value: "application/json" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("/health"), {
+      target: { value: "/ready" },
+    });
+    await selectFromDropdown("GET", "HEAD");
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.healthCheck).toMatchObject({
+      method: "HEAD",
+      path: "/ready",
+      headers: [{ name: "Accept", value: "application/json" }],
+    });
   });
 });
