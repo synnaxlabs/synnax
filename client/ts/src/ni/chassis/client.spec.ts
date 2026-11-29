@@ -10,7 +10,7 @@
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -235,6 +235,32 @@ describe("NI chassis", async () => {
   });
 
   describe("dispatch", () => {
+    it("should roll the cache back when the Core rejects a dispatch", async () => {
+      const c = await create();
+      await client.ni.chassis.retrieve({ key: c.key });
+      await expect(
+        client.ni.chassis.dispatch(
+          c.key,
+          ni.chassis.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toThrow(ValidationError);
+      expect(expectLive(client.ni.chassis.watch(c.key).getCached()).name).toBe(c.name);
+    });
+
+    it("should reject a set of the key before any send", async () => {
+      const c = await create();
+      await client.ni.chassis.retrieve({ key: c.key });
+      const send = spyOnSend(client);
+      await expect(
+        client.ni.chassis.dispatch(
+          c.key,
+          ni.chassis.set({ path: ["key"], value: uuid.create() }),
+        ),
+      ).rejects.toThrow();
+      send.mockRestore();
+      expect(requestsTo(send, "/ni/chassis/dispatch")).toEqual([]);
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const d = await create();
       await client.ni.chassis.dispatch(
