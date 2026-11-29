@@ -106,20 +106,26 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   retrieve: async ({ client, query }) => await client.modbus.servers.retrieve(query),
   update: async ({ client, value, set, stored }) => {
     const { key: formKey, status: _, ...identity } = value();
-    if (stored == null) {
-      // A retried create carries the same key, so it never makes a second server.
-      const key = primitive.isZero(formKey) ? uuid.create() : formKey;
-      set(formPath.key, key);
+    let key = formKey;
+    let base: Partial<modbus.server.Identity> | undefined = stored;
+    if (base == null)
+      if (primitive.isZero(key)) {
+        key = uuid.create();
+        set(formPath.key, key);
+      } else
+        // An earlier create with this key may have committed before its reply was lost.
+        [base] = await client.modbus.servers.retrieve({ where: { key: { eq: key } } });
+    if (base == null) {
       await client.modbus.servers.create({ ...identity, key });
       return;
     }
     const edits = actions.diffFields(
       modbus.server.serverZ,
-      stored,
+      base,
       identity,
       IDENTITY_FIELDS,
     );
-    if (edits.length > 0) await client.modbus.servers.dispatch(formKey, edits);
+    if (edits.length > 0) await client.modbus.servers.dispatch(key, edits);
   },
   mountListeners: ({ client, query: { key }, get, reset, set }) => [
     client.modbus.servers.onSet((changed) => {
