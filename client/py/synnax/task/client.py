@@ -27,7 +27,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import device as device_, exceptions, framer, rack as rack_
+from synnax import device as device_, framer, rack as rack_
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -509,15 +509,8 @@ class Client:
         task.update_device_properties(self._device_client)
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])
-        if devices := _config_devices(pld.config):
-            racks = {self._device_client.retrieve(key=d).rack for d in devices}
-            if len(racks) > 1:
-                raise exceptions.ValidationError(
-                    f"The devices {devices} of task {pld.name} must be on one rack, "
-                    f"but they are on the racks {sorted(racks)}"
-                )
-            pld.rack = racks.pop()
-        pld = self.maybe_assign_def_rack(pld)
+        if not _config_devices(pld.config):
+            pld = self.maybe_assign_def_rack(pld)
         if not stored:
             created = self._exec_create(_CreateRequest(tasks=[pld]))
             task.set_internal(self.sugar(created)[0])
