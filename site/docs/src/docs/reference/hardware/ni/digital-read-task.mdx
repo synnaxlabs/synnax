@@ -68,7 +68,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import ni
 
-dev = client.ni.devices.retrieve(name="<device name>")
+dev = client.devices.retrieve(key="<device key>")
 time = client.channels.create(
     name="dev1_di_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -94,7 +94,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.ni.devices.retrieve({ name: "<device name>" });
+const dev = await client.devices.retrieve({ key: "<device key>" });
 const time = await client.channels.create({
   name: "dev1_di_time",
   isIndex: true,
