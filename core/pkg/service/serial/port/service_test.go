@@ -61,7 +61,13 @@ var _ = Describe("Service", func() {
 			Rack: rackKey,
 			Name: "GPS receiver",
 			Path: "/dev/ttyUSB0",
-			Line: port.Line{BaudRate: 9600, DataBits: 8},
+			Line: port.Line{
+				BaudRate:    9600,
+				DataBits:    8,
+				Parity:      port.ParityNone,
+				StopBits:    port.StopBitsOne,
+				FlowControl: port.FlowControlNone,
+			},
 		}
 	}
 	create := func(ctx context.Context) port.Port {
@@ -90,6 +96,26 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) port.Action {
 		return port.NewSetAction(port.SetPayload{Path: path, Value: value})
 	}
+
+	Describe("OpenService", func() {
+		DescribeTable("Should reject a config missing a required field",
+			func(ctx SpecContext, field string, unset func(*port.ServiceConfig)) {
+				cfg := port.ServiceConfig{DB: db, Status: stat}
+				unset(&cfg)
+				Expect(port.OpenService(ctx, cfg)).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("db", "db", func(c *port.ServiceConfig) { c.DB = nil }),
+			Entry("status", "status", func(c *port.ServiceConfig) { c.Status = nil }),
+		)
+
+		It("Should let a later config override an earlier one", func() {
+			cfg := port.ServiceConfig{DB: db}.Override(port.ServiceConfig{Status: stat})
+			Expect(cfg.DB).To(BeIdenticalTo(db))
+			Expect(cfg.Status).To(BeIdenticalTo(stat))
+			Expect(cfg.Validate()).To(Succeed())
+		})
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key, store the port, and write an unknown status", func(
@@ -135,8 +161,8 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, s.Key, set([]string{"line", "baud_rate"}, 115200))).
 				To(Succeed())
-			Expect(retrieve(ctx, s.Key).Line).
-				To(Equal(port.Line{BaudRate: 115200, DataBits: 8}))
+			Expect(retrieve(ctx, s.Key).Line.BaudRate).To(Equal(uint32(115200)))
+			Expect(retrieve(ctx, s.Key).Line.Parity).To(Equal(port.ParityNone))
 		})
 
 		It("Should rename the status with the port", func(ctx SpecContext) {

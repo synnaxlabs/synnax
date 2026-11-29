@@ -94,7 +94,13 @@ var _ = Describe("Signals", Ordered, func() {
 			Rack: rackSvc.EmbeddedKey,
 			Name: "GPS receiver",
 			Path: "/dev/ttyUSB0",
-			Line: port.Line{BaudRate: 9600, DataBits: 8},
+			Line: port.Line{
+				BaudRate:    9600,
+				DataBits:    8,
+				Parity:      port.ParityNone,
+				StopBits:    port.StopBitsOne,
+				FlowControl: port.FlowControlNone,
+			},
 		}
 	}
 
