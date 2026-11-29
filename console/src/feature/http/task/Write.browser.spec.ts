@@ -26,6 +26,7 @@ import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPDevice } from "@/feature/http/testutil";
+import { ICD } from "@/platform/icd";
 import { createICDReaderClient, pickMessageFormat } from "@/platform/icd/testutil";
 import {
   deployAndAwaitTask,
@@ -550,6 +551,34 @@ describe("Write", () => {
           bindings: [{ type: "channel", field: value.key, channel: 0 }],
         },
       });
+    });
+  });
+
+  it("should send the write time from a timestamp field with no default of the message picked for an endpoint", async () => {
+    const value = createField("value", "float");
+    const time = icd.jsonFieldZ.parse({
+      name: "time",
+      pointer: "/time",
+      type: "timestamp",
+      timeFormat: "unix_ms",
+    });
+    const { ic, message } = await createFormat([value, time]);
+    const { draft } = await renderWrite([
+      { ...http.writeEndpointZ.parse({}), key: "ep1", path: "/setpoint" },
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    await pickMessageFormat("Select message format", message.name, ic.name);
+    await waitFor(async () => {
+      const [ep] = await retrieveEndpoints(draft.key);
+      expect(ep.message).toMatchObject({
+        message: message.key,
+        bindings: [{ type: "channel", field: value.key, channel: 0 }],
+      });
+    });
+    const [saved] = await client.icds.retrieve([ic.key]);
+    expect(ICD.jsonFields(saved.messages[0])[1]).toMatchObject({
+      key: time.key,
+      default: { type: "now" },
     });
   });
 

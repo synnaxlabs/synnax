@@ -1658,6 +1658,32 @@ describe("MQTT Write form", () => {
       );
     });
 
+    it("should send the write time from a timestamp field with no default of a format picked in Add targets", async () => {
+      const setpoint = createField("setpoint", "float");
+      const time = createField("time", "timestamp", { timeFormat: "unix_ms" });
+      const { ic, message } = await createFormat([setpoint, time]);
+      const { dialog, draft } = await openOnPickedTopic();
+      await pickMessageFormat("Select message format", message.name, ic.name);
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          {
+            topic: TOPIC.topic,
+            icd: ic.key,
+            message: {
+              message: message.key,
+              bindings: [{ type: "channel", field: setpoint.key, channel: 0 }],
+            },
+          },
+        ]),
+      );
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(ICD.jsonFields(saved.messages[0])[1]).toMatchObject({
+        key: time.key,
+        default: { type: "now" },
+      });
+    });
+
     it("should send the picked message format over the one it would infer", async () => {
       const setpoint = createField("setpoint", "float");
       const { ic, message } = await createFormat([setpoint]);

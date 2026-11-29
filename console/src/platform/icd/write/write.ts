@@ -10,7 +10,7 @@
 import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { DataType } from "@synnaxlabs/x";
+import { DataType, deep } from "@synnaxlabs/x";
 
 import { bindingDataType, encodes } from "@/platform/icd/dataType";
 import { ZERO_DEFAULTS } from "@/platform/icd/default";
@@ -25,12 +25,7 @@ import {
   useMessages,
 } from "@/platform/icd/Formats";
 import { createMessage } from "@/platform/icd/inferred";
-import {
-  fieldsPath,
-  jsonFields,
-  mostRead,
-  retrieveMessages,
-} from "@/platform/icd/read";
+import { jsonFields, mostRead, retrieveMessages } from "@/platform/icd/read";
 import { Reuse } from "@/platform/icd/reuse";
 import { Task } from "@/platform/task";
 
@@ -218,17 +213,19 @@ export const send = async ({
     { ...message, payload: { ...message.payload, fields: fields.map(sendWriteTime) } },
     bound,
   );
-  const edits = fields
+  const { payload } = PICD.formPath.messages[message.key];
+  const held = deep.variant(payload, "format", "json").fields;
+  const paths = fields
     .filter((f) => takesWriteTime(f) && !write.bindings.some((b) => b.field === f.key))
-    .map(sendWriteTime);
-  if (edits.length === 0) return write;
-  const path = fieldsPath(message.key);
+    .map(({ key: field }) => deep.variant(held[field], "type", "timestamp").default);
+  if (paths.length === 0) return write;
+  const value = ZERO_DEFAULTS.timestamp;
   const form = formats.get(key);
-  if (form != null) form.batch(() => edits.forEach((f) => form.set(path[f.key], f)));
+  if (form != null) form.batch(() => paths.forEach((path) => form.set(path, value)));
   else
     await client.icds.dispatch(
       key,
-      edits.map((f) => icd.set({ path: String(path[f.key]).split("."), value: f })),
+      paths.map((path) => icd.set({ path: String(path).split("."), value })),
     );
   return write;
 };
