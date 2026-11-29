@@ -39,6 +39,7 @@ import { env } from "@/env";
 import { errorsMiddleware, isConnectionError } from "@/errors";
 import { framer } from "@/framer";
 import { group } from "@/group";
+import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
 import { label } from "@/label";
@@ -231,7 +232,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ethercat_slave: null,
   framer: null,
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
-  http_server: null,
+  http_server: changes(http.server.SET_CHANNEL_NAME, http.server.DELETE_CHANNEL_NAME),
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
   label: changes(label.ACTION_CHANNEL_NAME, label.DELETE_CHANNEL_NAME),
   labjack_device: changes(
@@ -300,6 +301,7 @@ export default class Synnax extends framer.Client {
   readonly tasks: task.Client;
   readonly racks: rack.Client;
   readonly devices: device.Client;
+  readonly http: http.Client;
   readonly labjack: labjack.Client;
   readonly ni: ni.Client;
   readonly opcua: opcua.Client;
@@ -538,6 +540,7 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
     });
+    this.http = new http.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
