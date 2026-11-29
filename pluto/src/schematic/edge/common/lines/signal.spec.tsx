@@ -7,17 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { xy } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
-import type { FC, PropsWithChildren } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
 import type { Draw } from "@/schematic/edge/spec";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createSynnaxWrapper } from "@/testutil";
 
-const client = createTestClient();
+const wrapper = createSynnaxWrapper({ client: null });
 
 /** END is the length at each end of a line that holds no glyph. */
 const END = 8;
@@ -39,8 +37,6 @@ const ACROSS = [
   { x: 0, y: 0 },
   { x: 400, y: 0 },
 ];
-
-let wrapper: FC<PropsWithChildren>;
 
 const drawn = (ln: Lines.Line, draw: Draw): SVGElement =>
   render(
@@ -76,10 +72,6 @@ const LABEL: Lines.Label = {
 };
 
 describe("signal lines", () => {
-  beforeAll(async () => {
-    wrapper = await createAsyncSynnaxWrapper({ client });
-  });
-
   it("should ink a line with no color, and write its label in the text color", () => {
     const svg = drawn(line(ACROSS, { labels: [LABEL] }), {});
     expect(svg.querySelector("g[stroke-linecap='round']")!.getAttribute("stroke")).toBe(
