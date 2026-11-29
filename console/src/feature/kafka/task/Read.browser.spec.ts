@@ -5036,6 +5036,39 @@ describe("Kafka read form", () => {
       await screen.findByDisplayValue(name);
       expect(screen.queryByDisplayValue(`${name}_2`)).toBeNull();
     });
+
+    it("should preview a numbered name for a new channel of a text field whose name is taken", async () => {
+      const level = createField("level", "float");
+      const rec = await createRecord({ fields: [level] });
+      await client.icds.dispatch(
+        rec.icd,
+        icd.set({
+          path: ["messages", rec.messages[0].message, "payload"],
+          value: icd.textPayloadZ.parse({
+            format: "text",
+            fields: [
+              icd.textFieldZ.parse({
+                key: level.key,
+                name: "level",
+                encoding: "delimited",
+                position: 1,
+              }),
+            ],
+          }),
+        }),
+      );
+      const { dev } = await renderRead({
+        records: [rec],
+        beforeRender: async ({ name }) =>
+          await client.channels.create({
+            name: `${name}_oven_level`,
+            dataType: DataType.FLOAT64,
+            virtual: true,
+          }),
+      });
+      await selectField("level");
+      await screen.findByDisplayValue(`${dev.name}_oven_level_2`);
+    });
   });
 
   describe("deploying against a live Core", () => {
@@ -5283,8 +5316,7 @@ describe("Kafka read form", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to start task",
-            description:
-              "The message format of record Any key in topic oven is missing or not JSON",
+            description: "The message of record Any key in topic oven is missing",
           }),
         ),
       );

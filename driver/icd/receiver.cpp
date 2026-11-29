@@ -14,7 +14,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -118,13 +117,6 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         if (!entry_poll.has_value()) continue;
         const auto &poll = *entry_poll;
         const auto context = "entry " + std::to_string(i) + ": ";
-        if (const auto hz = poll.rate.hz(); !(hz > 0) || hz > 1e9) {
-            std::ostringstream text;
-            text << context
-                 << "the poll rate must be above 0 Hz and at most 1 GHz, not "
-                 << poll.rate;
-            return {Receiver{}, refuse(text.str())};
-        }
         Poll p{.entry = i, .period = poll.rate.period()};
         if (r.framer == nullptr)
             p.query = poll.query;
