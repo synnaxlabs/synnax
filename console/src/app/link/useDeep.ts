@@ -15,6 +15,7 @@ import { ICD } from "@/feature/icd";
 import { LinePlot } from "@/feature/lineplot";
 import { Link } from "@/feature/link";
 import { Log } from "@/feature/log";
+import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
 import { Schematic } from "@/feature/schematic";
@@ -23,16 +24,20 @@ import { Task } from "@/feature/task";
 import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
+const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
+const useNoLinks = () => ({});
+const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
+
 // Keyed by the resource type, the segment after the cluster key in a deep link.
 const useLinks = (): void => {
-  const icd = ICD.useLink();
   Link.useDeep(Core.useLink(), {
     arc: Arc.useLink(),
     channel: Channel.useLink(),
     device: Device.useLink(),
-    ...(FLAGS.icds ? { icd } : {}),
+    icd: ICD.useLink(),
     lineplot: LinePlot.useLink(),
     log: Log.useLink(),
+    ...useNIDeviceLinks(),
     project: Project.useLink(),
     range: Range.useLink(),
     schematic: Schematic.useLink(),

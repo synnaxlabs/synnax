@@ -11,7 +11,8 @@
 # request or a merge group must pass runs from here. Nightly and Release call it with
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
-# keep up with them.
+# keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
+# to the Console and client jobs.
 
 name: CI
 
@@ -196,6 +197,7 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: latest-known
+          cache-dependency-glob: uv.lock
 
       - name: Find the jobs a CI edit selects
         id: ci
@@ -250,6 +252,7 @@ jobs:
       directory: alamos/py
       macos: *full
       windows: *full
+      windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -411,6 +414,7 @@ jobs:
       # Not Windows on ARM: cryptography, which asyncua needs, has no wheel for it.
       ubuntu_arm: *full
       windows: *full
+      windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -446,10 +450,12 @@ jobs:
       examples_package: "@synnaxlabs/client-examples"
       macos: *full
       node_lts: true
+      node_projects: client provided-core
       package: client
       packed: true
       runtimes: true
       ubuntu_arm: *full
+      webkit: *full
       windows: *full
       windows_arm: *full
     secrets:
@@ -470,9 +476,10 @@ jobs:
       coverage_flag: console
       directory: console
       package: console
-      shards: 3
-      # Three runs hold each WebKit page under 2.3 GB, from 4.1 GB with one.
-      webkit_runs: 3
+      shards: 5
+      webkit: *full
+      # A page keeps each file it runs (microsoft/playwright#44290); 4 stay under 2 GB.
+      webkit_files_per_page: 4
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -493,6 +500,7 @@ jobs:
       directory: core
       os_specific: true
       macos: *full
+      # warm.go.yaml saves a go test cache for each shard, so it sets the same count.
       shards: 3
       warmed: true
       windows: *full
@@ -512,6 +520,11 @@ jobs:
       module: core
       repository: ghcr.io/synnaxlabs/synnax
       unused_by_forks: true
+      prebuilt: true
+      # The binary build sits on the merge-queue critical path. The larger runner is
+      # billed, so pull requests keep the free one.
+      runner:
+        ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
 
   # Fails a pull request that adds a runtime or development dependency with a high or
   # critical advisory. A merge group has no diff to review, so the job skips it. The
@@ -561,6 +574,7 @@ jobs:
         with:
           cache-workspaces: console/src-tauri -> target
           cache-shared-key: ${{ runner.os }}-desktop-test
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
           components: llvm-tools-preview
           rust-src-dir: console/src-tauri
 
@@ -630,6 +644,7 @@ jobs:
       directory: site/docs
       macos: *full
       package: docs
+      webkit: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -686,10 +701,10 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus runs on its own thread, and a streamer can set its channels
-  # while it reads, so their suites also run under TSan. The GCC TSan runtime on the
-  # build bots aborts on the kernel's address randomization, so the tests run with it
-  # off.
+  # The EtherCAT bus runs on its own thread, a streamer can set its channels while it
+  # reads, and the Arc loop wakes from another thread, so their suites also run under
+  # TSan. The GCC TSan runtime on the build bots aborts on the kernel's address
+  # randomization, so the tests run with it off.
   driver-tsan:
     needs: [changes, core-image]
     if:
@@ -700,7 +715,9 @@ jobs:
       apt_packages: libsystemd-dev
       core_image: ${{ needs.core-image.outputs.image }}
       sanitizers: false
-      targets: //client/cpp/framer:framer_test //driver/ethercat/...
+      targets: >-
+        //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
+        //driver/ethercat/...
       test_flags: --config=tsan-no-aslr
       test_tags: -hardware
     secrets:
@@ -766,6 +783,8 @@ jobs:
         if: steps.modules.outputs.affected != ''
         env:
           BASE: ${{ needs.changes.outputs.base }}
+          # The check reads only Go code, so the base takes no LFS download.
+          GIT_LFS_SKIP_SMUDGE: 1
         run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
 
       # The check compiles nothing, and the modules download faster than a cache
@@ -833,6 +852,7 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: latest-known
+          cache-dependency-glob: uv.lock
 
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
@@ -856,6 +876,7 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: latest-known
+          cache-dependency-glob: uv.lock
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
@@ -965,6 +986,7 @@ jobs:
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
       windows: *full
+      windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1106,6 +1128,7 @@ jobs:
       directory: lyra
       macos: *full
       package: lyra
+      webkit: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1122,6 +1145,7 @@ jobs:
       coverage_flag: oracle
       directory: oracle
       install_antlr4: true
+      install_pnpm: true
       macos: *full
       windows: *full
     secrets:
@@ -1163,6 +1187,7 @@ jobs:
       coverage_flag: pluto
       directory: pluto
       package: pluto
+      webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1180,6 +1205,7 @@ jobs:
       directory: site/portal
       macos: *full
       package: portal
+      webkit: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1407,6 +1433,7 @@ jobs:
       directory: x/go
       os_specific: true
       macos: *full
+      shards: 2
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1424,6 +1451,7 @@ jobs:
       free_threaded: true
       macos: *full
       windows: *full
+      windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}

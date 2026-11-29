@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import (
     certificate as certificate_,
@@ -24,7 +24,7 @@ from synnax import (
     status as status_,
 )
 from synnax.resource import ID
-from x import filter, telem
+from x import filter, telem, validate
 
 SECURITY_POLICY_BASIC128_RSA15: Literal["Basic128Rsa15"] = "Basic128Rsa15"
 
@@ -64,7 +64,7 @@ class Read(BaseModel):
         channel: Is the channel that holds the samples of the node.
     """
 
-    node: str = Field(min_length=1)
+    node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     field: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
@@ -79,7 +79,7 @@ class Write(BaseModel):
         channel: Is the channel that commands the node.
     """
 
-    node: str = Field(min_length=1)
+    node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -101,7 +101,7 @@ class CertificateAuth(BaseModel):
     """Logs in with a user certificate."""
 
     type: Literal["certificate"] = "certificate"
-    certificate: certificate_.Key
+    certificate: Annotated[certificate_.Key, AfterValidator(validate.non_nil_uuid)]
 
 
 # Is how the Driver logs in to the server.
@@ -123,7 +123,7 @@ class PinnedServerTrust(BaseModel):
     """Trusts one stored server certificate."""
 
     type: Literal["pinned"] = "pinned"
-    certificate: certificate_.Key
+    certificate: Annotated[certificate_.Key, AfterValidator(validate.non_nil_uuid)]
 
 
 class ValidationDisabledServerTrust(BaseModel):
@@ -201,6 +201,22 @@ class Cursor(BaseModel):
     key: Key
 
 
+class Configuration(BaseModel):
+    """Holds the server fields that the task forms own.
+
+    Attributes:
+        reads: Bind the nodes that read tasks sample to channels.
+        writes: Bind the nodes that write tasks command to channels.
+    """
+
+    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
+    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
+
+
 class SecuredChannel(BaseModel):
     """Holds the settings of a signed or encrypted connection.
 
@@ -276,6 +292,8 @@ class Connection(BaseModel):
         client_timeout: Is the timeout of each request and connection attempt.
         secure_channel_lifetime: Is the lifetime of the secure channel.
         session_timeout: Is the timeout of the session.
+        read_node_timeout: Is the longest time that reading the details of one node may
+            take. Absent for the Driver default of 20 seconds.
     """
 
     endpoint: str = Field(min_length=1)
@@ -284,11 +302,16 @@ class Connection(BaseModel):
     client_timeout: telem.TimeSpan = Field(
         default=telem.TimeSpan(5000000000), ge=100000000, le=9223372036854775807
     )
-    secure_channel_lifetime: telem.TimeSpan = Field(
+    secure_channel_lifetime: Annotated[
+        telem.TimeSpan, AfterValidator(validate.multiple_of(1000000))
+    ] = Field(
         default=telem.TimeSpan(600000000000), ge=1000000000, le=9223372036854775807
     )
     session_timeout: telem.TimeSpan = Field(
         default=telem.TimeSpan(1200000000000), ge=1000000000, le=9223372036854775807
+    )
+    read_node_timeout: telem.TimeSpan | None = Field(
+        default=None, gt=0, le=9223372036854775807
     )
 
 
@@ -306,16 +329,35 @@ class Server(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    rack: rack_.Key = Field(ge=0, le=4294967295)
+    rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     connection: Connection
-    reads: list[Read] = Field(default_factory=list)
-    writes: list[Write] = Field(default_factory=list)
+    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
+    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
     status: Status | None = None
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class Identity(BaseModel):
+    """Holds the server fields that the connect form and the scanner's certificate pin
+    own.
+
+    Attributes:
+        rack: Is the key of the rack whose Driver connects to the server.
+        name: Is a human-readable name for the server.
+        connection: Holds the settings that the Driver connects with.
+    """
+
+    rack: rack_.Key = Field(gt=0, le=4294967295)
+    name: str = Field(min_length=1)
+    connection: Connection
 
 
 class RetrieveResponse(BaseModel):
@@ -326,6 +368,27 @@ class RetrieveResponse(BaseModel):
     """
 
     servers: list[Server] = Field(default_factory=list)
+
+
+class IdentityUpdate(Identity):
+    """Writes the rack, name, and connection of the server."""
+
+    group: Literal["identity"] = "identity"
+
+
+class ConfigurationUpdate(Configuration):
+    """Replaces the bindings of the server. A client sends the whole group, because a
+    field it leaves out is cleared.
+    """
+
+    group: Literal["configuration"] = "configuration"
+
+
+# Is a write to one field group of a server.
+Update = Annotated[
+    IdentityUpdate | ConfigurationUpdate,
+    Field(discriminator="group"),
+]
 
 
 Where.model_rebuild()

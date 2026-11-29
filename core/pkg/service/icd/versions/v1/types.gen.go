@@ -54,14 +54,14 @@ type IdentifierVariant = v0.IdentifierVariant
 type IdentifierType = v0.IdentifierType
 
 const (
-	// CanIdentifierType matches a CAN frame by arbitration identifier.
-	CanIdentifierType IdentifierType = v0.CanIdentifierType
+	// CANIdentifierType matches a CAN frame by arbitration identifier.
+	CANIdentifierType IdentifierType = v0.CANIdentifierType
 	// FieldIdentifierType matches a binary frame by the raw value of one of its fields.
 	FieldIdentifierType IdentifierType = v0.FieldIdentifierType
 )
 
-// CanIdentifier matches a CAN frame by arbitration identifier.
-type CanIdentifier = v0.CanIdentifier
+// CANIdentifier matches a CAN frame by arbitration identifier.
+type CANIdentifier = v0.CANIdentifier
 
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
 type FieldIdentifier = v0.FieldIdentifier
@@ -973,24 +973,24 @@ func (j JSONJSONField) Validate() error {
 	return v.Error()
 }
 
-// UuidJSONField is a UUID held in a JSON string.
-type UuidJSONField struct {
+// UUIDJSONField is a UUID held in a JSON string.
+type UUIDJSONField struct {
 	JSONBaseField
 	// Default is the value when a read finds none or no channel is bound.
 	Default *UUIDDefault `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
-func (UuidJSONField) isJSONFieldVariant() {}
+func (UUIDJSONField) isJSONFieldVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (u *UuidJSONField) SetDefaults() {
+func (u *UUIDJSONField) SetDefaults() {
 	u.JSONBaseField.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (u UuidJSONField) Validate() error {
-	v := validate.New("UuidJSONField")
+func (u UUIDJSONField) Validate() error {
+	v := validate.New("UUIDJSONField")
 	v.Exec(u.JSONBaseField.Validate)
 	if u.Default != nil {
 		v.Exec(func() error { return validate.PathedError(u.Default.Validate(), "default") })
@@ -1067,11 +1067,11 @@ func (u JSONField) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type payload.Kind `json:"type"`
 			JSONJSONField
 		}{Type: payload.KindJSON, JSONJSONField: v})
-	case UuidJSONField:
+	case UUIDJSONField:
 		return json.MarshalEncode(enc, struct {
 			Type payload.Kind `json:"type"`
-			UuidJSONField
-		}{Type: payload.KindUUID, UuidJSONField: v})
+			UUIDJSONField
+		}{Type: payload.KindUUID, UUIDJSONField: v})
 	case BytesJSONField:
 		return json.MarshalEncode(enc, struct {
 			Type payload.Kind `json:"type"`
@@ -1175,13 +1175,13 @@ func (u *JSONField) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	case payload.KindUUID:
 		var v struct {
 			Type payload.Kind `json:"type"`
-			UuidJSONField
+			UUIDJSONField
 		}
-		v.UuidJSONField.SetDefaults()
+		v.UUIDJSONField.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.UuidJSONField
+		u.Variant = v.UUIDJSONField
 	case payload.KindBytes:
 		var v struct {
 			Type payload.Kind `json:"type"`
@@ -1219,7 +1219,7 @@ func (u JSONField) Type() payload.Kind {
 		return payload.KindTimestamp
 	case JSONJSONField:
 		return payload.KindJSON
-	case UuidJSONField:
+	case UUIDJSONField:
 		return payload.KindUUID
 	case BytesJSONField:
 		return payload.KindBytes
@@ -1247,7 +1247,7 @@ func (u JSONField) Validate() error {
 		v.Exec(variant.Validate)
 	case JSONJSONField:
 		v.Exec(variant.Validate)
-	case UuidJSONField:
+	case UUIDJSONField:
 		v.Exec(variant.Validate)
 	case BytesJSONField:
 		v.Exec(variant.Validate)
@@ -1272,7 +1272,7 @@ func (u JSONField) Base() JSONBaseField {
 		return variant.JSONBaseField
 	case JSONJSONField:
 		return variant.JSONBaseField
-	case UuidJSONField:
+	case UUIDJSONField:
 		return variant.JSONBaseField
 	case BytesJSONField:
 		return variant.JSONBaseField
@@ -1304,7 +1304,7 @@ func (u *JSONField) SetBase(base JSONBaseField) {
 	case JSONJSONField:
 		variant.JSONBaseField = base
 		u.Variant = variant
-	case UuidJSONField:
+	case UUIDJSONField:
 		variant.JSONBaseField = base
 		u.Variant = variant
 	case BytesJSONField:
@@ -2217,10 +2217,27 @@ func (ic ICD) Validate() error {
 }
 
 // ReadBinding writes the value of one message field to a channel.
-type ReadBinding = v0.ReadBinding
+type ReadBinding struct {
+	// Field is the key of the message field to read.
+	Field FieldKey `json:"field" msgpack:"field"`
+	// Channel is the channel the value of the field is written to.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// DataType is the data type of the channel that a client creates for the field.
+	// Absent takes the default of the field's kind. The Core ignores it once the
+	// channel exists.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+}
 
 // ReadMessage reads one message of an ICD.
-type ReadMessage = v0.ReadMessage
+type ReadMessage struct {
+	// Message is the key of the ICD message to read.
+	Message MessageKey `json:"message" msgpack:"message"`
+	// Index is the key of the field whose channel indexes the others. Absent when the
+	// task stamps samples on arrival, or with the timestamp of the Kafka record.
+	Index *FieldKey `json:"index,omitzero" msgpack:"index,omitempty"`
+	// Bindings are the fields the task reads. A field with no binding is not read.
+	Bindings []ReadBinding `json:"bindings" msgpack:"bindings"`
+}
 
 // WriteValueVariant is implemented by every WriteValue variant.
 type WriteValueVariant interface {
@@ -2283,13 +2300,13 @@ type JSONWriteValue struct {
 
 func (JSONWriteValue) isWriteValueVariant() {}
 
-// UuidWriteValue is a fixed UUID.
-type UuidWriteValue struct {
+// UUIDWriteValue is a fixed UUID.
+type UUIDWriteValue struct {
 	// Value is the UUID.
 	Value uuid.UUID `json:"value" msgpack:"value"`
 }
 
-func (UuidWriteValue) isWriteValueVariant() {}
+func (UUIDWriteValue) isWriteValueVariant() {}
 
 // BytesWriteValue is fixed bytes.
 type BytesWriteValue struct {
@@ -2345,11 +2362,11 @@ func (u WriteValue) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type payload.Kind `json:"type"`
 			JSONWriteValue
 		}{Type: payload.KindJSON, JSONWriteValue: v})
-	case UuidWriteValue:
+	case UUIDWriteValue:
 		return json.MarshalEncode(enc, struct {
 			Type payload.Kind `json:"type"`
-			UuidWriteValue
-		}{Type: payload.KindUUID, UuidWriteValue: v})
+			UUIDWriteValue
+		}{Type: payload.KindUUID, UUIDWriteValue: v})
 	case BytesWriteValue:
 		return json.MarshalEncode(enc, struct {
 			Type payload.Kind `json:"type"`
@@ -2446,12 +2463,12 @@ func (u *WriteValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	case payload.KindUUID:
 		var v struct {
 			Type payload.Kind `json:"type"`
-			UuidWriteValue
+			UUIDWriteValue
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.UuidWriteValue
+		u.Variant = v.UUIDWriteValue
 	case payload.KindBytes:
 		var v struct {
 			Type payload.Kind `json:"type"`
@@ -2488,7 +2505,7 @@ func (u WriteValue) Type() payload.Kind {
 		return payload.KindTimestamp
 	case JSONWriteValue:
 		return payload.KindJSON
-	case UuidWriteValue:
+	case UUIDWriteValue:
 		return payload.KindUUID
 	case BytesWriteValue:
 		return payload.KindBytes
@@ -2693,5 +2710,91 @@ func (w WriteMessage) Validate() error {
 	for i := range w.Bindings {
 		v.Exec(func() error { return validate.PathedError(w.Bindings[i].Validate(), "bindings", strconv.Itoa(i)) })
 	}
+	return v.Error()
+}
+
+// Poll is a query that a read task sends at a fixed rate.
+type Poll struct {
+	// Query is the request that the device must receive before it answers. The task
+	// frames it with the framing of the ICD.
+	Query []byte `json:"query" msgpack:"query"`
+	// Rate is how often the task sends the query, in Hertz.
+	Rate telem.Rate `json:"rate" msgpack:"rate"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (p *Poll) SetDefaults() {
+	p.Rate = 1
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (p *Poll) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Poll
+	if reflect.ValueOf(*p).IsZero() {
+		p.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(p))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (p *Poll) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Poll
+	if reflect.ValueOf(*p).IsZero() {
+		p.SetDefaults()
+	}
+	return dec.Decode((*plain)(p))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p Poll) Validate() error {
+	v := validate.New("Poll")
+	v.MinBytes("query", p.Query, 1)
+	v.GreaterThan("rate", p.Rate, 0)
+	return v.Error()
+}
+
+// ReadEntry reads the messages of one device on a serial port or a socket.
+type ReadEntry struct {
+	// ICD is the key of the ICD that holds the messages of the entry.
+	ICD Key `json:"icd" msgpack:"icd"`
+	// Messages are the messages the device sends. Each frame is read as the message
+	// whose match rule it meets.
+	Messages []ReadMessage `json:"messages" msgpack:"messages"`
+	// Poll is the query that asks the device to send. Absent when the device sends on
+	// its own.
+	Poll *Poll `json:"poll,omitzero" msgpack:"poll,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadEntry) Validate() error {
+	v := validate.New("ReadEntry")
+	if r.Poll != nil {
+		v.Exec(func() error { return validate.PathedError(r.Poll.Validate(), "poll") })
+	}
+	return v.Error()
+}
+
+// WriteTarget sends one message to one device on a serial port or a socket.
+type WriteTarget struct {
+	// ICD is the key of the ICD that holds the message.
+	ICD Key `json:"icd" msgpack:"icd"`
+	// Message is the message the target sends.
+	Message WriteMessage `json:"message" msgpack:"message"`
+	// Period is how often the target sends the message, with the last command of each
+	// bound channel. Absent when the target sends one message for each command.
+	Period *telem.TimeSpan `json:"period,omitzero" msgpack:"period,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w WriteTarget) Validate() error {
+	v := validate.New("WriteTarget")
+	if w.Period != nil {
+		v.GreaterThan("period", *w.Period, 0)
+	}
+	v.Exec(func() error { return validate.PathedError(w.Message.Validate(), "message") })
 	return v.Error()
 }

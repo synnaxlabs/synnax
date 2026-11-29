@@ -313,9 +313,7 @@ func processVariant(
 	vd.Receiver = receiverName(vd.TypeName, hasSliceRecurse(vd.ValidateRecurse))
 	vd.NeedsValidate = len(vd.ValidateRecurse) > 0 ||
 		len(vd.EnumChecks) > 0 || len(vd.ConstraintChecks) > 0
-	if hasSliceRecurse(vd.ValidateRecurse) {
-		data.AddExternal(strconvImportPath)
-	}
+	addRecurseImports(vd.ValidateRecurse, data)
 	return nil
 }
 
@@ -439,7 +437,7 @@ func enumConstName(enumType resolution.Type, value string) string {
 	form := resolution.MustForm[resolution.EnumForm](enumType)
 	for _, m := range form.Values {
 		if m.StringValue() == value {
-			return naming.GetGoName(enumType) + naming.ToPascalCase(m.Name)
+			return naming.GetGoName(enumType) + naming.GetEnumValueName(m)
 		}
 	}
 	panic(fmt.Sprintf("enum %s has no member with value %q", enumType.Name, value))

@@ -42,13 +42,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
+	httpv2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	httpv3 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v3"
 	httpv4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	httpv5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	kafkav1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
@@ -128,6 +132,49 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 	})).To(Succeed())
 }
 
+// readConfigV4 returns an HTTP read config with one field, as Core v0.61 and v0.62
+// export it.
+func readConfigV4() map[string]any {
+	return map[string]any{"endpoints": []any{map[string]any{
+		"key":    "ep",
+		"method": "GET",
+		"path":   "/level",
+		"fields": []any{map[string]any{
+			"key":       "level",
+			"pointer":   "/level",
+			"data_type": "float64",
+		}},
+	}}}
+}
+
+// storeReadConfigV4 stores config as the HTTP read v4 config of key, as Core v0.61 and
+// v0.62 leave it.
+func storeReadConfigV4(
+	ctx context.Context,
+	db *gorp.DB,
+	key uuid.UUID,
+	config map[string]any,
+) error {
+	GinkgoHelper()
+	markApplied(
+		ctx,
+		db,
+		types.Name[httpv4.ReadConfig](),
+		httpv3.Migration.Key(),
+		httpv4.Migration.Key(),
+	)
+	b, err := json.Marshal(config)
+	if err != nil {
+		return err
+	}
+	var cfg httpv4.ReadConfig
+	if err = json.Unmarshal(b, &cfg); err != nil {
+		return err
+	}
+	cfg.Key = key
+	return gorp.WrapWriter[uuid.UUID, httpv4.ReadConfig](db).Set(ctx, cfg)
+}
+
 var _ = Describe("Layer", func() {
 	It("Should report the expiry of the Core's CA and listener certificates",
 		func(ctx SpecContext) {
@@ -144,6 +191,7 @@ var _ = Describe("Layer", func() {
 					),
 				}},
 			}))
+			StartRun(layer.Run)
 			prefix := svcnode.ResourceID(n.Identity.HostKey).String() + ":certificate:"
 			Eventually(func(g Gomega) {
 				var found []status.Status[any]
@@ -202,7 +250,7 @@ var _ = Describe("Layer", func() {
 	})
 
 	DescribeTable(
-		"Should publish NI resource changes on signal channels",
+		"Should publish device resource changes on signal channels",
 		func(
 			ctx SpecContext,
 			name string,
@@ -241,8 +289,8 @@ var _ = Describe("Layer", func() {
 				Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
 				return responses
 			}
-			sets := openStreamer("sy_ni_" + name + "_set")
-			deletes := openStreamer("sy_ni_" + name + "_delete")
+			sets := openStreamer("sy_" + name + "_set")
+			deletes := openStreamer("sy_" + name + "_delete")
 
 			var key uuid.UUID
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -270,8 +318,8 @@ var _ = Describe("Layer", func() {
 			Expect(removed).To(ContainElement(key))
 		},
 		Entry(
-			"chassis",
-			"chassis",
+			"NI chassis",
+			"ni_chassis",
 			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
 				GinkgoHelper()
 				c := chassis.Chassis{
@@ -293,8 +341,8 @@ var _ = Describe("Layer", func() {
 			},
 		),
 		Entry(
-			"device",
-			"device",
+			"NI device",
+			"ni_device",
 			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
 				GinkgoHelper()
 				d := device.Device{
@@ -315,7 +363,63 @@ var _ = Describe("Layer", func() {
 				return layer.NI.Devices.NewWriter(tx).Delete(ctx, key)
 			},
 		),
+		Entry(
+			"LabJack device",
+			"labjack_device",
+			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
+				GinkgoHelper()
+				d := labjackdevice.Device{
+					Key:        uuid.New(),
+					Rack:       layer.Rack.EmbeddedKey,
+					Name:       "T7-0001",
+					Serial:     470010001,
+					Connection: labjackdevice.ConnectionUSB,
+					Model:      labjackdevice.ModelT7,
+					Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
+				}
+				Expect(gorp.NewCreate[labjackdevice.Key, labjackdevice.Device]().
+					Entry(&d).
+					Exec(ctx, tx)).To(Succeed())
+				return d.Key
+			},
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				layer *service.Layer,
+				key uuid.UUID,
+			) error {
+				return gorp.NewDelete[labjackdevice.Key, labjackdevice.Device]().
+					Where(gorp.MatchKeys[labjackdevice.Key, labjackdevice.Device](key)).
+					Exec(ctx, tx)
+			},
+		),
 	)
+
+	Describe("Run", func() {
+		It("Should run until its context ends", func(ctx SpecContext) {
+			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			StartRun(layer.Run)
+		})
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			StartRun(layer.Run)
+			Expect(layer.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func(ctx SpecContext) {
+			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			stop := StartRun(layer.Run)
+			Expect(layer.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+			stop()
+			Expect(layer.Close()).To(Succeed())
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			layer := MustSucceed(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			Expect(layer.Close()).To(Succeed())
+			Expect(layer.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
+	})
 
 	It("Should refuse a framer writer on a change channel", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
@@ -571,47 +675,38 @@ var _ = Describe("Layer", func() {
 		),
 	)
 
-	It("Should move the fields of a stored HTTP read config into an ICD in one start",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should move the fields of a stored or imported HTTP read config into an ICD",
+		func(
+			ctx SpecContext,
+			lastApplied string,
+			version imex.Version,
+			config map[string]any,
+			store func(context.Context, *gorp.DB, uuid.UUID, map[string]any) error,
+		) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
-			markTaskChain(ctx, db, "v62_task_drop_snapshot")
-			markApplied(
-				ctx,
-				db,
-				types.Name[httpv4.ReadConfig](),
-				httpv3.Migration.Key(),
-				httpv4.Migration.Key(),
-			)
+			markTaskChain(ctx, db, lastApplied)
 			key := uuid.New()
-			Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
-				ctx,
-				taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
-			)).To(Succeed())
-			Expect(gorp.WrapWriter[uuid.UUID, httpv4.ReadConfig](db).Set(
-				ctx,
-				httpv4.ReadConfig{Key: key, Endpoints: []httpv4.ReadEndpoint{{
-					Key:    "ep",
-					Method: "GET",
-					Path:   "/level",
-					Fields: []httpv4.ReadField{{
-						Key:      "level",
-						Pointer:  "/level",
-						DataType: telem.Float64T,
-					}},
-				}}},
-			)).To(Succeed())
+			Expect(store(ctx, db, key, config)).To(Succeed())
 			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			Expect(db.Get(taskv3.QuarantineKVKey(key))).Error().
+				To(MatchError(query.ErrNotFound))
 			Expect(db.Get(httpv5.StagedFieldsKVKey(key))).Error().
 				To(MatchError(query.ErrNotFound))
-			var cfg http.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
-				Entry(&cfg).
-				Exec(ctx, db)).To(Succeed())
-			Expect(cfg.Endpoints).To(HaveLen(1))
-			ep := cfg.Endpoints[0]
-			Expect(ep.Fields).To(HaveLen(1))
+			read := func(key uuid.UUID) http.ReadEndpoint {
+				GinkgoHelper()
+				var cfg http.ReadConfig
+				Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
+					Entry(&cfg).
+					Exec(ctx, db)).To(Succeed())
+				Expect(cfg.Endpoints).To(HaveLen(1))
+				ep := cfg.Endpoints[0]
+				Expect(ep.Messages).To(HaveLen(1))
+				return ep
+			}
+			ep := read(key)
 			var ic icd.ICD
 			Expect(layer.ICD.NewRetrieve().
 				Where(icd.MatchKeys(*ep.ICD)).
@@ -620,6 +715,7 @@ var _ = Describe("Layer", func() {
 			Expect(ic.Name).To(Equal("Tank farm"))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
+			Expect(ep.Messages[0].Message).To(Equal(ic.Messages[0].Key))
 			var upgraded task.Task
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(key)).
@@ -627,7 +723,355 @@ var _ = Describe("Layer", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(upgraded.ConfigHash).
 				To(Equal(MustSucceed(layer.HTTP.Read.Hash(ctx, db, key))))
+			By("Importing an export of the config")
+			var env imex.Envelope
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+				map[string]any{
+					"version": version,
+					"type":    "http_read",
+					"name":    "Tank farm",
+				},
+				config,
+			))), &env)).To(Succeed())
+			var id resource.ID
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				return err
+			})).To(Succeed())
+			read(uuid.MustParse(id.Key))
 		},
+		Entry(
+			"from Core v0.56, which stored the config in task v2",
+			"v56_task_uuid_key",
+			imex.Version(0),
+			map[string]any{"endpoints": []any{map[string]any{
+				"key":    "ep",
+				"method": "GET",
+				"path":   "/level",
+				"fields": []any{map[string]any{
+					"enabled":  true,
+					"key":      "level",
+					"pointer":  "/level",
+					"dataType": "float64",
+				}},
+			}}},
+			func(
+				ctx context.Context,
+				db *gorp.DB,
+				key uuid.UUID,
+				config map[string]any,
+			) error {
+				return gorp.WrapWriter[taskv2.Key, taskv2.Task](
+					db,
+				).Set(ctx, taskv2.Task{
+					Key:    key,
+					Name:   "Tank farm",
+					Type:   "http_read",
+					Config: config,
+				})
+			},
+		),
+		Entry(
+			"from Core v0.61, which stored task v3 and HTTP read v4",
+			"v61_task_range",
+			imex.Version(4),
+			readConfigV4(),
+			func(
+				ctx context.Context,
+				db *gorp.DB,
+				key uuid.UUID,
+				config map[string]any,
+			) error {
+				GinkgoHelper()
+				if err := gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(
+					ctx,
+					taskv3.Task{Key: key, Name: "Tank farm", Type: "http_read"},
+				); err != nil {
+					return err
+				}
+				return storeReadConfigV4(ctx, db, key, config)
+			},
+		),
+		Entry(
+			"from Core v0.62, which stored task v4 and HTTP read v4",
+			"v62_task_drop_snapshot",
+			imex.Version(4),
+			readConfigV4(),
+			func(
+				ctx context.Context,
+				db *gorp.DB,
+				key uuid.UUID,
+				config map[string]any,
+			) error {
+				GinkgoHelper()
+				if err := gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+					ctx,
+					taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
+				); err != nil {
+					return err
+				}
+				return storeReadConfigV4(ctx, db, key, config)
+			},
+		),
+	)
+
+	It("Should quarantine a v0.56 HTTP read task whose endpoint uses TRACE",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			markTaskChain(ctx, db, "v56_task_uuid_key")
+			key := uuid.New()
+			config := map[string]any{"endpoints": []any{map[string]any{
+				"key":    "ep",
+				"method": "TRACE",
+				"path":   "/level",
+			}}}
+			Expect(gorp.WrapWriter[taskv2.Key, taskv2.Task](db).Set(ctx, taskv2.Task{
+				Key:    key,
+				Name:   "Tank farm",
+				Type:   "http_read",
+				Config: config,
+			})).To(Succeed())
+			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			_, closer := MustSucceed2(db.Get(taskv3.QuarantineKVKey(key)))
+			Expect(closer.Close()).To(Succeed())
+			By("Refusing an import of the config")
+			var env imex.Envelope
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+				map[string]any{"version": 0, "type": "http_read", "name": "Tank farm"},
+				config,
+			))), &env)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				return err
+			})).To(MatchError(validate.ErrValidation))
+		},
+	)
+
+	It("Should quarantine a v0.62 HTTP read endpoint that uses TRACE",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			markTaskChain(ctx, db, "v62_task_drop_snapshot")
+			key := uuid.New()
+			config := map[string]any{"endpoints": []any{
+				map[string]any{
+					"key":    "ep",
+					"method": "GET",
+					"path":   "/level",
+					"fields": []any{map[string]any{
+						"key":       "level",
+						"pointer":   "/level",
+						"data_type": "float64",
+					}},
+				},
+				map[string]any{"key": "echo", "method": "TRACE", "path": "/echo"},
+			}}
+			Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+				ctx,
+				taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
+			)).To(Succeed())
+			Expect(storeReadConfigV4(ctx, db, key, config)).To(Succeed())
+			MustOpen(svctestutil.OpenLayer(ctx, node))
+			var cfg http.ReadConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			Expect(cfg.Endpoints).To(HaveLen(1))
+			Expect(cfg.Endpoints[0].Messages).To(HaveLen(1))
+			b, closer := MustSucceed2(
+				db.Get(httpv5.QuarantinedReadEndpointsKVKey(key)),
+			)
+			var staged []httpv4.ReadEndpoint
+			Expect(json.Unmarshal(b, &staged)).To(Succeed())
+			Expect(closer.Close()).To(Succeed())
+			Expect(staged).To(HaveLen(1))
+			Expect(staged[0].Key).To(Equal("echo"))
+		},
+	)
+
+	DescribeTable(
+		"Should move the channel and fields of a stored HTTP write config into an ICD",
+		func(
+			ctx SpecContext,
+			lastApplied string,
+			store func(context.Context, *gorp.DB, uuid.UUID) error,
+			refusal string,
+		) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			markTaskChain(ctx, db, lastApplied)
+			key := uuid.New()
+			Expect(store(ctx, db, key)).To(Succeed())
+			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			Expect(db.Get(httpv5.StagedWriteFieldsKVKey(key))).Error().
+				To(MatchError(query.ErrNotFound))
+			var cfg http.WriteConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, http.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, http.WriteConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			Expect(cfg.Endpoints).To(HaveLen(1))
+			ep := cfg.Endpoints[0]
+			var ic icd.ICD
+			Expect(layer.ICD.NewRetrieve().
+				Where(icd.MatchKeys(*ep.ICD)).
+				Entry(&ic).
+				Exec(ctx, db)).To(Succeed())
+			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Messages).To(HaveLen(1))
+			Expect(ic.Messages[0].Name).To(Equal("PUT /setpoint"))
+			Expect(ep.Message.Message).To(Equal(ic.Messages[0].Key))
+			var upgraded task.Task
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(key)).
+				Entry(&upgraded).
+				Exec(ctx, db)).To(Succeed())
+			Expect(upgraded.ConfigHash).
+				To(Equal(MustSucceed(layer.HTTP.Write.Hash(ctx, db, key))))
+			By("Checking the migrated config on its next save")
+			stored := MustSucceed(layer.HTTP.Write.Read(ctx, db, key))
+			saved := Expect(layer.HTTP.Write.Prepare(ctx, db, key, "Valves", stored))
+			if refusal == "" {
+				saved.Error().ToNot(HaveOccurred())
+			} else {
+				saved.Error().To(MatchError(refusal))
+			}
+		},
+		Entry(
+			"from Core v0.61, which stored task v3 and HTTP write v2",
+			"v61_task_range",
+			func(ctx context.Context, db *gorp.DB, key uuid.UUID) error {
+				if err := gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(
+					ctx,
+					taskv3.Task{Key: key, Name: "Valves", Type: "http_write"},
+				); err != nil {
+					return err
+				}
+				return gorp.WrapWriter[uuid.UUID, httpv2.WriteConfig](db).Set(
+					ctx,
+					httpv2.WriteConfig{Key: key, Endpoints: []httpv2.WriteEndpoint{
+						{
+							Key:    "sp",
+							Method: httpv2.MethodPut,
+							Path:   "/setpoint",
+							Channel: httpv2.ChannelField{
+								Pointer:  "/value",
+								JSONType: "number",
+								DataType: "float64",
+							},
+						},
+					}},
+				)
+			},
+			"",
+		),
+		Entry(
+			"from Core v0.62, which stored task v4 and HTTP write v4",
+			"v62_task_drop_snapshot",
+			func(ctx context.Context, db *gorp.DB, key uuid.UUID) error {
+				if err := gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+					ctx,
+					taskv4.Task{Key: key, Name: "Valves", Type: "http_write"},
+				); err != nil {
+					return err
+				}
+				return gorp.WrapWriter[uuid.UUID, httpv4.WriteConfig](db).Set(
+					ctx,
+					httpv4.WriteConfig{Key: key, Endpoints: []httpv4.WriteEndpoint{
+						{
+							Key:    "sp",
+							Method: httpv4.MethodPut,
+							Path:   "/setpoint",
+							Channel: httpv4.ChannelField{
+								Pointer:  "/value",
+								JSONType: "number",
+								DataType: "float64",
+							},
+						},
+					}},
+				)
+			},
+			"",
+		),
+		// The lifted message of these does not build: its empty channel pointer
+		// overlaps the pointer of its field. A user save refuses it, but every stored
+		// task migrates.
+		Entry(
+			"from Core v0.62, with a channel pointer that overlaps a field",
+			"v62_task_drop_snapshot",
+			func(ctx context.Context, db *gorp.DB, key uuid.UUID) error {
+				if err := gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+					ctx,
+					taskv4.Task{Key: key, Name: "Valves", Type: "http_write"},
+				); err != nil {
+					return err
+				}
+				return gorp.WrapWriter[uuid.UUID, httpv4.WriteConfig](db).Set(
+					ctx,
+					httpv4.WriteConfig{Key: key, Endpoints: []httpv4.WriteEndpoint{
+						{
+							Key:    "sp",
+							Method: httpv4.MethodPut,
+							Path:   "/setpoint",
+							Channel: httpv4.ChannelField{
+								Pointer:  "",
+								JSONType: "number",
+								DataType: "float64",
+							},
+							Fields: []httpv4.WriteField{{
+								Variant: httpv4.StaticWriteField{
+									BaseWriteField: httpv4.BaseWriteField{
+										Key:     "u",
+										Pointer: "/unit",
+									},
+									JSONType: "string",
+									Value:    "psi",
+								},
+							}},
+						},
+					}},
+				)
+			},
+			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
+				`"/unit" overlap: validation error`,
+		),
+		Entry(
+			"from Core v0.56, which stored the config in the task, with a channel "+
+				"pointer that overlaps a field",
+			"v56_task_uuid_key",
+			func(ctx context.Context, db *gorp.DB, key uuid.UUID) error {
+				return gorp.WrapWriter[taskv2.Key, taskv2.Task](db).Set(
+					ctx,
+					taskv2.Task{
+						Key:  key,
+						Name: "Valves",
+						Type: "http_write",
+						Config: msgpack.EncodedJSON{"endpoints": []any{map[string]any{
+							"enabled": true,
+							"key":     "sp",
+							"method":  "PUT",
+							"path":    "/setpoint",
+							"channel": map[string]any{
+								"pointer":  "",
+								"jsonType": "number",
+								"dataType": "float64",
+							},
+							"fields": []any{map[string]any{
+								"type":     "static",
+								"key":      "u",
+								"pointer":  "/unit",
+								"jsonType": "string",
+								"value":    "psi",
+							}},
+						}}},
+					},
+				)
+			},
+			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
+				`"/unit" overlap: validation error`,
+		),
 	)
 
 	It(
@@ -942,13 +1386,15 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Device", resource.TypeDevice),
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("Group", resource.TypeGroup),
+		Entry("HTTPServer", resource.TypeHTTPServer),
 		Entry("Label", resource.TypeLabel),
+		Entry("LabjackDevice", resource.TypeLabjackDevice),
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
-		Entry("NiChassis", resource.TypeNiChassis),
-		Entry("NiDevice", resource.TypeNiDevice),
+		Entry("NiChassis", resource.TypeNIChassis),
+		Entry("NiDevice", resource.TypeNIDevice),
 		Entry("Node", resource.TypeNode),
-		Entry("OpcuaServer", resource.TypeOpcuaServer),
+		Entry("OpcuaServer", resource.TypeOPCUAServer),
 		Entry("Panel", resource.TypePanel),
 		Entry("Policy", resource.TypePolicy),
 		Entry("Project", resource.TypeProject),
@@ -986,7 +1432,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		})).To(Succeed())
 		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
 			Term:  "pump",
-			Types: []resource.Type{resource.TypeNiChassis, resource.TypeNiDevice},
+			Types: []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice},
 		}))
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID
@@ -1010,7 +1456,54 @@ var _ = Describe("Resource search", Ordered, func() {
 		})).To(Succeed())
 		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
 			Term:  "pump",
-			Types: []resource.Type{resource.TypeOpcuaServer},
+			Types: []resource.Type{resource.TypeOPCUAServer},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(s.ResourceID()))
+	})
+
+	It("Should find LabJack devices by name", func(ctx SpecContext) {
+		d := labjackdevice.Device{
+			Key:        uuid.New(),
+			Rack:       layer.Rack.EmbeddedKey,
+			Name:       "Pump LabJack",
+			Serial:     440010001,
+			Connection: labjackdevice.ConnectionEthernet,
+			Model:      labjackdevice.ModelT4,
+			Ports:      labjackdevice.Ports{Variant: labjackdevice.T4Ports{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[labjackdevice.Key, labjackdevice.Device]().
+				Entry(&d).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump",
+			Types: []resource.Type{resource.TypeLabjackDevice},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(d.ResourceID()))
+	})
+
+	It("Should find HTTP servers by name", func(ctx SpecContext) {
+		s := httpserver.Server{
+			Key:    uuid.New(),
+			Rack:   layer.Rack.EmbeddedKey,
+			Name:   "Pump Gateway",
+			Scheme: httpserver.Scheme{Variant: httpserver.HTTPSScheme{}},
+			Host:   "pump.example.com",
+			Auth:   httpserver.Auth{Variant: httpserver.NoneAuth{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[httpserver.Key, httpserver.Server]().
+				Entry(&s).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "gateway",
+			Types: []resource.Type{resource.TypeHTTPServer},
 		}))
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID
@@ -1194,6 +1687,17 @@ var _ = Describe("LayerConfig", func() {
 			})),
 		}
 		Expect(cfg.Validate()).To(MatchError(ContainSubstring("secrets_key: required")))
+	})
+
+	It("Should not open with no storage layer", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		Expect(service.OpenLayer(ctx, service.LayerConfig{
+			Distribution: node.Layer,
+			Security: MustSucceed(security.NewProvider(security.ProviderConfig{
+				Insecure: new(true),
+			})),
+			SecretsKey: secret.EncryptionKey{1},
+		})).Error().To(MatchError(ContainSubstring("storage: must be non-nil")))
 	})
 
 	It("Should reject an unknown auth method", func() {

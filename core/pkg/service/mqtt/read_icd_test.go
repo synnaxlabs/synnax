@@ -105,6 +105,28 @@ func readMessage(m icd.Message, bindings ...map[string]any) map[string]any {
 	return map[string]any{"message": m.Key, "bindings": list}
 }
 
+// lineMessage returns a text message whose lines are L and then the float field level.
+func lineMessage() (icd.Message, icd.FieldKey) {
+	level := icd.TextField{Variant: icd.DelimitedTextField{
+		TextBaseField: icd.TextBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "level", Scale: 1},
+		},
+		Position: 1,
+	}}
+	return icd.Message{
+		Key:  uuid.New(),
+		Name: "Line",
+		Payload: icd.Payload{Variant: icd.TextPayload{
+			Delimiter: ",", Prefix: "L", Fields: []icd.TextField{level},
+		}},
+	}, level.Base().Key
+}
+
+// fieldBinding returns the config that writes the field key to ch.
+func fieldBinding(key icd.FieldKey, ch channel.Channel) map[string]any {
+	return map[string]any{"field": key, "channel": ch.Key()}
+}
+
 var _ = Describe("Read task ICD messages", func() {
 	var (
 		broker  *testBroker
@@ -265,6 +287,51 @@ var _ = Describe("Read task ICD messages", func() {
 		},
 	)
 
+	// twoIndexes returns a message whose index field ts stamps temp, and whose field
+	// level is on a second index channel, and the config that reads it on plant/status.
+	twoIndexes := func(ctx context.Context) (
+		cfg msgpack.EncodedJSON,
+		stamped, temp, arrived, level channel.Channel,
+	) {
+		GinkgoHelper()
+		m := jsonMessage("Status", nil,
+			jsonField("ts", "/ts", icd.TimestampJSONField{
+				TimeFormat: payload.TimeFormatUnixSec,
+			}),
+			jsonField("temp", "/temp", icd.FloatJSONField{}),
+			jsonField("level", "/level", icd.FloatJSONField{}),
+		)
+		ic := createICD(ctx, m)
+		stamped, temps := createIndexed(ctx, telem.Float64T)
+		arrived, levels := createIndexed(ctx, telem.Float64T)
+		read := readMessage(
+			m,
+			binding(m, 0, stamped),
+			binding(m, 1, temps[0]),
+			binding(m, 2, levels[0]),
+		)
+		read["index"] = fieldKey(m, 0)
+		cfg = readConfig(ctx, dev, icdEntry("plant/status", ic, read))
+		return cfg, stamped, temps[0], arrived, levels[0]
+	}
+
+	It("Should write a message whose channels are on two index channels",
+		func(ctx SpecContext) {
+			cfg, stamped, temp, arrived, level := twoIndexes(ctx)
+			before := telem.Now()
+			start(ctx, cfg)
+			broker.publish("plant/status", `{"ts":1,"temp":20,"level":2.5}`, false)
+			Eventually(func() int64 { return stored(ctx, level).Len() }).
+				Should(BeEquivalentTo(1))
+			Expect(stored(ctx, temp)).To(MatchSeriesData(telem.NewSeriesV(20.0)))
+			Expect(stored(ctx, stamped)).
+				To(MatchSeriesData(telem.NewSeriesV(telem.SecondTS)))
+			Expect(stored(ctx, level)).To(MatchSeriesData(telem.NewSeriesV(2.5)))
+			Expect(stored(ctx, arrived).ValueAt[telem.TimeStamp](0)).
+				To(BeNumerically(">=", before))
+		},
+	)
+
 	It("Should use a field's default when a document has no value",
 		func(ctx SpecContext) {
 			fallback := payload.Float(-1)
@@ -283,6 +350,46 @@ var _ = Describe("Read task ICD messages", func() {
 				To(MatchSeriesData(telem.NewSeriesV(-1.0)))
 		},
 	)
+
+	It("Should write the fields of a text message", func(ctx SpecContext) {
+		m, level := lineMessage()
+		ic := createICD(ctx, m)
+		_, data := createIndexed(ctx, telem.Float64T)
+		start(ctx, readConfig(ctx, dev, icdEntry(
+			"plant/line", ic, readMessage(m, fieldBinding(level, data[0])),
+		)))
+		broker.publish("plant/line", "L,2.5", false)
+		Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
+			Should(BeEquivalentTo(1))
+		Expect(stored(ctx, data[0])).To(MatchSeriesData(telem.NewSeriesV(2.5)))
+	})
+
+	It("Should write the fields of a binary message", func(ctx SpecContext) {
+		flow := icd.BinaryField{Variant: icd.UnsignedBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{
+				BaseField: icd.BaseField{Key: uuid.New(), Name: "flow", Scale: 1},
+				BitLength: 16,
+				ByteOrder: icd.ByteOrderLittleEndian,
+			},
+		}}
+		m := icd.Message{
+			Key:  uuid.New(),
+			Name: "Frame",
+			Payload: icd.Payload{Variant: icd.BinaryPayload{
+				Fields: []icd.BinaryField{flow},
+			}},
+		}
+		ic := createICD(ctx, m)
+		_, data := createIndexed(ctx, telem.Uint16T)
+		start(ctx, readConfig(ctx, dev, icdEntry(
+			"plant/frame", ic, readMessage(m, fieldBinding(flow.Base().Key, data[0])),
+		)))
+		broker.publish("plant/frame", "\x10\x01", false)
+		Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
+			Should(BeEquivalentTo(1))
+		Expect(stored(ctx, data[0])).
+			To(MatchSeriesData(telem.NewSeriesV[uint16](272)))
+	})
 
 	Describe("Rejected messages", func() {
 		warned := func(ctx context.Context, t task.Task, description string) {
@@ -322,6 +429,75 @@ var _ = Describe("Read task ICD messages", func() {
 			},
 		)
 
+		It("Should still write the other index channel of a field that does not decode",
+			func(ctx SpecContext) {
+				cfg, stamped, temp, arrived, level := twoIndexes(ctx)
+				t := start(ctx, cfg)
+				broker.publish(
+					"plant/status", `{"ts":1,"temp":"hot","level":2.5}`, false,
+				)
+				Eventually(func() int64 { return stored(ctx, level).Len() }).
+					Should(BeEquivalentTo(1))
+				warned(ctx, t, "Message on topic plant/status: field temp: "+
+					`invalid number "hot": validation error`,
+				)
+				Expect(stored(ctx, level)).
+					To(MatchSeriesData(telem.NewSeriesV(2.5)))
+				Expect(stored(ctx, arrived).Len()).To(BeEquivalentTo(1))
+				Expect(stored(ctx, temp).Len()).To(BeZero())
+				Expect(stored(ctx, stamped).Len()).To(BeZero())
+			},
+		)
+
+		It("Should write nothing of a message whose timestamp is not after the last",
+			func(ctx SpecContext) {
+				cfg, stamped, temp, arrived, level := twoIndexes(ctx)
+				t := start(ctx, cfg)
+				// A QoS 1 redelivery repeats the message.
+				broker.publish("plant/status", `{"ts":2,"temp":20,"level":2.5}`, false)
+				broker.publish("plant/status", `{"ts":2,"temp":20,"level":2.5}`, false)
+				Eventually(func(g Gomega) {
+					stat := taskStatus(ctx, t)
+					g.Expect(stat.Message).To(Equal("Skipped 1 of 2 messages"))
+					g.Expect(stat.Description).To(Equal(
+						"Message on topic plant/status: its timestamp is not after " +
+							"the last one written",
+					))
+				}).Should(Succeed())
+				// The writer stores in order, so a repeat would land before this one.
+				broker.publish("plant/status", `{"ts":3,"temp":21,"level":3.5}`, false)
+				Eventually(func(g Gomega) {
+					g.Expect(stored(ctx, level)).
+						To(MatchSeriesData(telem.NewSeriesV(2.5, 3.5)))
+				}).Should(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(stored(ctx, temp)).
+						To(MatchSeriesData(telem.NewSeriesV(20.0, 21.0)))
+				}).Should(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(stored(ctx, stamped)).To(MatchSeriesData(
+						telem.NewSeriesV(2*telem.SecondTS, 3*telem.SecondTS),
+					))
+				}).Should(Succeed())
+				Eventually(func() int64 { return stored(ctx, arrived).Len() }).
+					Should(BeEquivalentTo(2))
+			},
+		)
+
+		It("Should name a text field that does not decode", func(ctx SpecContext) {
+			m, level := lineMessage()
+			ic := createICD(ctx, m)
+			_, data := createIndexed(ctx, telem.Float64T)
+			t := start(ctx, readConfig(ctx, dev, icdEntry(
+				"plant/line", ic, readMessage(m, fieldBinding(level, data[0])),
+			)))
+			broker.publish("plant/line", "L,high", false)
+			warned(ctx, t, "Message on topic plant/line: field level: "+
+				`invalid number "high": validation error`,
+			)
+			Expect(stored(ctx, data[0]).Len()).To(BeZero())
+		})
+
 		It("Should warn and write nothing for a value that does not decode",
 			func(ctx SpecContext) {
 				m := jsonMessage("Status", nil,
@@ -334,7 +510,7 @@ var _ = Describe("Read task ICD messages", func() {
 				)))
 				broker.publish("plant/status", `{"temp":"hot"}`, false)
 				warned(ctx, t, "Message on topic plant/status: field temp: "+
-					`unknown enum label "hot": validation error`,
+					`invalid number "hot": validation error`,
 				)
 				Expect(stored(ctx, data[0]).Len()).To(BeZero())
 			},
@@ -409,7 +585,7 @@ var _ = Describe("Read task ICD messages", func() {
 			}, "must not hold the wildcards + or #"),
 			Entry("a topic that reads no message", func(f format) []map[string]any {
 				return []map[string]any{icdEntry("plant/status", f.ic)}
-			}, "topic plant/status reads no messages"),
+			}, "entries.0: reads no messages"),
 			Entry("a message that the ICD lacks", func(f format) []map[string]any {
 				other := jsonMessage(
 					"Other", nil, jsonField("v", "/v", icd.FloatJSONField{}),
@@ -418,16 +594,12 @@ var _ = Describe("Read task ICD messages", func() {
 			}, "does not exist in ICD Plant"),
 			Entry("a message that binds no field", func(f format) []map[string]any {
 				return status(f, readMessage(f.m))
-			}, "message Status binds no fields"),
+			}, "entries.0.messages.0: message Status binds no fields"),
 			Entry("a channel that does not exist", func(f format) []map[string]any {
 				missing := map[string]any{"field": fieldKey(f.m, 1), "channel": 1 << 30}
 				return status(f, readMessage(f.m, missing))
-			}, "message Status: channel 1073741824 does not exist"),
-			Entry("channels on two indexes", func(f format) []map[string]any {
-				return status(f, readMessage(
-					f.m, binding(f.m, 1, f.data[0]), binding(f.m, 2, f.other),
-				))
-			}, "every channel must share one index channel"),
+			}, "entries.0.messages.0.bindings.0.channel: channel 1073741824 does not "+
+				"exist"),
 			Entry("an index field on a data channel", func(f format) []map[string]any {
 				read := readMessage(f.m, binding(f.m, 0, f.stamp))
 				read["index"] = fieldKey(f.m, 0)
@@ -515,7 +687,7 @@ var _ = Describe("Read task ICD messages", func() {
 			Expect(configureErr(ctx, readConfig(ctx, dev, entry))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"icd: ICD %s does not exist", missing.Key,
+					"entries.0.icd: ICD %s does not exist", missing.Key,
 				)),
 			))
 		})
@@ -540,25 +712,5 @@ var _ = Describe("Read task ICD messages", func() {
 				))
 			},
 		)
-
-		It("Should reject a message that is not JSON", func(ctx SpecContext) {
-			m := icd.Message{
-				Key:     uuid.New(),
-				Name:    "Frame",
-				Payload: icd.Payload{Variant: icd.BinaryPayload{}},
-			}
-			ic := createICD(ctx, m)
-			_, data := createIndexed(ctx, telem.Float64T)
-			entry := icdEntry("plant/status", ic, map[string]any{
-				"message": m.Key,
-				"bindings": []any{
-					map[string]any{"field": uuid.New(), "channel": data[0].Key()},
-				},
-			})
-			Expect(configureErr(ctx, readConfig(ctx, dev, entry))).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("message Frame is not a JSON message")),
-			))
-		})
 	})
 })

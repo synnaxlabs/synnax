@@ -51,6 +51,18 @@ export const checksumZ = z.object({
 });
 export interface Checksum extends z.infer<typeof checksumZ> {}
 
+/** Poll is a query that a read task sends at a fixed rate. */
+export const pollZ = z.object({
+  /**
+   * query is the request that the device must receive before it answers. The task
+   * frames it with the framing of the ICD.
+   */
+  query: binary.bytesZ.check(zod.minBytes(1)),
+  /** rate is how often the task sends the query, in Hertz. */
+  rate: z.number().gt(0).default(1),
+});
+export interface Poll extends z.infer<typeof pollZ> {}
+
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
@@ -182,13 +194,13 @@ export const jsonWriteValueZ = z.object({
 });
 export interface JSONWriteValue extends z.infer<typeof jsonWriteValueZ> {}
 
-/** UuidWriteValue is a fixed UUID. */
+/** UUIDWriteValue is a fixed UUID. */
 export const uuidWriteValueZ = z.object({
   type: z.literal("uuid"),
   /** value is the UUID. */
   value: z.uuid(),
 });
-export interface UuidWriteValue extends z.infer<typeof uuidWriteValueZ> {}
+export interface UUIDWriteValue extends z.infer<typeof uuidWriteValueZ> {}
 
 /** BytesWriteValue is fixed bytes. */
 export const bytesWriteValueZ = z.object({
@@ -221,7 +233,7 @@ export type WriteValue =
   | BooleanWriteValue
   | TimestampWriteValue
   | JSONWriteValue
-  | UuidWriteValue
+  | UUIDWriteValue
   | BytesWriteValue;
 
 export const WRITE_VALUE_SCHEMAS: {
@@ -478,10 +490,11 @@ export const readBindingZ = z.object({
   /** channel is the channel the value of the field is written to. */
   channel: channel.keyZ.default(0),
   /**
-   * dataType is the data type of the channel that a client creates for the field. Empty
-   * takes the default of the field's kind. The Core ignores it once the channel exists.
+   * dataType is the data type of the channel that a client creates for the field.
+   * Absent takes the default of the field's kind. The Core ignores it once the channel
+   * exists.
    */
-  dataType: z.string().default(""),
+  dataType: z.string().optional(),
 });
 export interface ReadBinding extends z.infer<typeof readBindingZ> {}
 
@@ -492,7 +505,7 @@ export const writeBaseBindingZ = z.object({
 });
 export interface WriteBaseBinding extends z.infer<typeof writeBaseBindingZ> {}
 
-/** CanIdentifier matches a CAN frame by arbitration identifier. */
+/** CANIdentifier matches a CAN frame by arbitration identifier. */
 export const canIdentifierZ = z.object({
   type: z.literal("can"),
   /** id is the CAN arbitration identifier. */
@@ -509,7 +522,7 @@ export const canIdentifierZ = z.object({
    */
   mask: z.uint32().optional(),
 });
-export interface CanIdentifier extends z.infer<typeof canIdentifierZ> {}
+export interface CANIdentifier extends z.infer<typeof canIdentifierZ> {}
 
 /** FieldIdentifier matches a binary frame by the raw value of one of its fields. */
 export const fieldIdentifierZ = z.object({
@@ -530,7 +543,7 @@ export const identifierZ = z.discriminatedUnion("type", [
   canIdentifierZ,
   fieldIdentifierZ,
 ]);
-export type Identifier = CanIdentifier | FieldIdentifier;
+export type Identifier = CANIdentifier | FieldIdentifier;
 
 export const IDENTIFIER_SCHEMAS: {
   [K in IdentifierType]: z.ZodType<Extract<Identifier, { type: K }>>;
@@ -747,13 +760,13 @@ export const jsonJSONFieldZ = jsonBaseFieldZ.extend({
 });
 export interface JSONJSONField extends z.infer<typeof jsonJSONFieldZ> {}
 
-/** UuidJSONField is a UUID held in a JSON string. */
+/** UUIDJSONField is a UUID held in a JSON string. */
 export const uuidJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("uuid"),
   /** default is the value when a read finds none or no channel is bound. */
   default: zod.nullToUndefined(uuidDefaultZ),
 });
-export interface UuidJSONField extends z.infer<typeof uuidJSONFieldZ> {}
+export interface UUIDJSONField extends z.infer<typeof uuidJSONFieldZ> {}
 
 /** BytesJSONField is base64 text held in a JSON string. */
 export const bytesJSONFieldZ = jsonBaseFieldZ.extend({
@@ -789,7 +802,7 @@ export type JSONField =
   | BooleanJSONField
   | TimestampJSONField
   | JSONJSONField
-  | UuidJSONField
+  | UUIDJSONField
   | BytesJSONField;
 
 export const JSON_FIELD_SCHEMAS: {
@@ -864,6 +877,23 @@ export const BINARY_FIELD_SCHEMAS: {
   unsigned: unsignedBinaryFieldZ,
 };
 
+/** ReadEntry reads the messages of one device on a serial port or a socket. */
+export const readEntryZ = z.object({
+  /** icd is the key of the ICD that holds the messages of the entry. */
+  icd: keyZ,
+  /**
+   * messages are the messages the device sends. Each frame is read as the message whose
+   * match rule it meets.
+   */
+  messages: readMessageZ.array().default(() => []),
+  /**
+   * poll is the query that asks the device to send. Absent when the device sends on its
+   * own.
+   */
+  poll: pollZ.optional(),
+});
+export interface ReadEntry extends z.infer<typeof readEntryZ> {}
+
 /** WriteMessage sends one message of an ICD. */
 export const writeMessageZ = z.object({
   /** message is the key of the ICD message to send. */
@@ -934,6 +964,20 @@ export const PAYLOAD_SCHEMAS: {
   text: textPayloadZ,
   json: jsonPayloadZ,
 };
+
+/** WriteTarget sends one message to one device on a serial port or a socket. */
+export const writeTargetZ = z.object({
+  /** icd is the key of the ICD that holds the message. */
+  icd: keyZ,
+  /** message is the message the target sends. */
+  message: writeMessageZ,
+  /**
+   * period is how often the target sends the message, with the last command of each
+   * bound channel. Absent when the target sends one message for each command.
+   */
+  period: telem.numericTimeSpanZ.check(z.gt(0)).optional(),
+});
+export interface WriteTarget extends z.infer<typeof writeTargetZ> {}
 
 /** Message is the layout of one message a system sends or receives. */
 export const messageZ = z.object({

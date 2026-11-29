@@ -11,9 +11,9 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias
+from typing import Literal, Self, TypeAlias
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 X_LOCATION_LEFT: Literal["left"] = "left"
 
@@ -231,10 +231,24 @@ class Bounds(BaseModel):
     upper: float
 
 
+class Endpoints(BaseModel):
+    """Is the pair of values at the two ends of a display scale. Either may be the
+    greater, so a lower above upper draws the scale inverted.
+
+    Attributes:
+        lower: Is the value at the start of the scale.
+        upper: Is the value at the end of the scale.
+    """
+
+    lower: float
+    upper: float
+
+
 class ClosedBounds(BaseModel):
-    """Is a closed interval [lower, upper] over an ordered numeric value space, such as
-    the range of a hardware input. The TypeScript binding is generic over T; other
-    languages emit a concrete float64-based type.
+    """Is a nonempty closed interval [lower, upper] over an ordered numeric value space,
+    such as the range of a hardware input. Validation refuses a lower that is not below
+    upper. The TypeScript binding is generic over T; other languages emit a concrete
+    float64-based type.
 
     Attributes:
         lower: Is the inclusive lower bound.
@@ -243,6 +257,12 @@ class ClosedBounds(BaseModel):
 
     lower: float
     upper: float
+
+    @model_validator(mode="after")
+    def _check_lower_lt(self) -> Self:
+        if not self.lower < self.upper:
+            raise ValueError("lower: must be less than upper")
+        return self
 
 
 class Viewport(BaseModel):

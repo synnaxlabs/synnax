@@ -13,29 +13,38 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { deep, id, map, type record, unique, uuid } from "@synnaxlabs/x";
-import {
-  type Dispatch,
-  type FC,
-  type ReactElement,
-  type RefObject,
-  type SetStateAction,
-  useSyncExternalStore,
+import { deep, id, map, type payload, type record, unique, uuid } from "@synnaxlabs/x";
+import type {
+  Dispatch,
+  FC,
+  ReactElement,
+  ReactNode,
+  RefObject,
+  SetStateAction,
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
+import { MessageMark } from "@/platform/icd/Details";
 import { copyName } from "@/platform/icd/fieldNames";
-import { createJSONField } from "@/platform/icd/Fields";
-import { fieldsOf, formatOf, type Formats, useFormats } from "@/platform/icd/Formats";
+import { createMessageField } from "@/platform/icd/Fields";
+import {
+  formatOf,
+  type Formats,
+  heldMessage,
+  useFormats,
+} from "@/platform/icd/Formats";
 import { createMatch } from "@/platform/icd/Match";
+import { createPayload } from "@/platform/icd/payload";
 import { usePlan } from "@/platform/icd/Plans";
 import {
+  type Field,
   fieldsPath,
   isIndexable,
   isReadable,
-  jsonFields,
+  isTaskFormat,
   type ReadSource,
   reindex,
+  taskFields,
   type TreeField,
   treeFieldOf,
 } from "@/platform/icd/read";
@@ -49,12 +58,21 @@ import {
   type Node,
   type SourceNode,
 } from "@/platform/icd/tree/nodes";
+import { useStructure } from "@/platform/icd/tree/structure";
+import { useDeleteItem } from "@/platform/icd/tree/useDeleteItem";
 import { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, in the task's form. */
 export interface Source extends record.Keyed<string> {
   disabled: boolean;
 }
+
+/** @returns the fields of a message of an open ICD that a task takes. */
+const fieldsOf = (
+  formats: Formats,
+  icdKey: icd.Key,
+  message: icd.MessageKey,
+): Field[] => taskFields(heldMessage(formats, icdKey, message)) ?? [];
 
 /** Starts or stops reading a field of a message. */
 const setRead = (
@@ -68,7 +86,7 @@ const setRead = (
   const bindings = path.messages[read].bindings;
   const value = ctx.get(bindings).value;
   const bound = value.some(({ field: key }) => key === field.key);
-  if (bound === on || (on && !isReadable(field))) return;
+  if (bound === on || (on && !field.readable)) return;
   ctx.set(
     bindings,
     on ? [...value, bindingOf()] : value.filter(({ field: k }) => k !== field.key),
@@ -102,35 +120,26 @@ const useIndex = <S extends Source>(
   sourceOf: (source: S) => ReadSource | null,
   formats: Formats,
 ): Index => {
-  const { bind, get } = PForm.useContext();
-  const subscribe = (onChange: () => void) => {
-    const unbinds = [
-      bind(onChange),
-      ...[...formats.values()].map((f) => f.bind(onChange)),
-    ];
-    return () => unbinds.forEach((unbind) => unbind());
-  };
-  const getStructure = () =>
-    JSON.stringify(
-      lists().map(([group, sources]): Structure[number] => [
-        group,
-        get(sources).value.map((s): Sources[number] => {
-          const source = sourceOf(s);
-          return [
-            s.key,
-            source == null
-              ? null
-              : source.messages.map(({ message, index }) => [
-                  message,
-                  fieldsOf(formats, source.icd, message)
-                    .filter(({ key }) => key !== index)
-                    .map(treeFieldOf),
-                ]),
-          ];
-        }),
-      ]),
-    );
-  const structure = useSyncExternalStore(subscribe, getStructure, getStructure);
+  const { get } = PForm.useContext();
+  const structure = useStructure(formats, (): Structure =>
+    lists().map(([group, sources]): Structure[number] => [
+      group,
+      get(sources).value.map((s): Sources[number] => {
+        const source = sourceOf(s);
+        return [
+          s.key,
+          source == null
+            ? null
+            : source.messages.map(({ message, index }) => [
+                message,
+                fieldsOf(formats, source.icd, message)
+                  .filter(({ key }) => key !== index)
+                  .map(treeFieldOf),
+              ]),
+        ];
+      }),
+    ]),
+  );
   const byKey = new Map<string, Node>();
   const groups = new Set<string>();
   const sourceNode = ([source, reads]: Sources[number]): Tree.Node => {
@@ -155,28 +164,42 @@ const useIndex = <S extends Source>(
     });
     return { key: source, children };
   };
-  const nodes = (JSON.parse(structure) as Structure).flatMap(
-    ([group, sources]): Tree.Node[] => {
-      const children = sources.map(sourceNode);
-      if (group == null) return children;
-      groups.add(group);
-      return [{ key: group, children }];
-    },
-  );
+  const nodes = structure.flatMap(([group, sources]): Tree.Node[] => {
+    const children = sources.map(sourceNode);
+    if (group == null) return children;
+    groups.add(group);
+    return [{ key: group, children }];
+  });
   return { nodes, byKey, groups };
 };
 
 interface MessageItemProps extends Tree.ItemRenderProps<string> {
   path: deep.Path<ReadSource>;
   read: number;
+  missingDescription: string;
 }
 
-const MessageItem = ({ path, read, ...props }: MessageItemProps) => (
-  <Task.Views.TreeGroupItem
-    {...props}
-    label={<MessageLabel path={path} read={read} />}
-  />
-);
+const MessageItem = ({
+  path,
+  read,
+  missingDescription,
+  ...props
+}: MessageItemProps) => {
+  const icdKey = PForm.useFieldValue(path.icd);
+  const message = PForm.useFieldValue(path.messages[read].message);
+  return (
+    <Task.Views.TreeGroupItem
+      {...props}
+      label={<MessageLabel path={path} read={read} />}
+    >
+      <MessageMark
+        icdKey={icdKey}
+        messages={[message]}
+        missingDescription={() => missingDescription}
+      />
+    </Task.Views.TreeGroupItem>
+  );
+};
 
 interface FieldItemProps extends Tree.ItemRenderProps<string> {
   path: deep.Path<ReadSource>;
@@ -252,8 +275,10 @@ interface BaseArgs<S extends Source> {
   pathOf: (key: string) => deep.Path<ReadSource>;
   /** Renders the tree item of a source. */
   SourceItem: FC<Tree.ItemRenderProps<string>>;
+  /** @returns why the ICD lacks the message of a read, and what to do now. */
+  missingDescription: (read: number) => string;
   /** @returns the binding of a field that the task starts to read. */
-  bindingOf: (source: string, r: number, field: icd.JSONField) => icd.ReadBinding;
+  bindingOf: (source: string, r: number, field: Field) => icd.ReadBinding;
   /** Disables each control that binds a field to a channel. */
   bindDisabled?: boolean;
   /** The fields with float channels can tare while the task runs. */
@@ -303,6 +328,12 @@ export interface UseReturn {
    * after a reload or a reopened tab, an empty message stays.
    */
   setMessage: (source: string, icdKey: icd.Key, message: icd.Message) => void;
+  /**
+   * Adds a message of the format with no fields to the ICD of a source that reads one
+   * message, and makes the source read it, as setMessage does. It takes the name that
+   * addMessage gives.
+   */
+  setNewMessage: (source: string, format: payload.Format) => void;
 }
 
 /**
@@ -318,6 +349,7 @@ export const use = <
   sourceOf,
   pathOf,
   SourceItem,
+  missingDescription,
   bindingOf,
   bindDisabled = false,
   tareable = false,
@@ -331,6 +363,7 @@ export const use = <
 }: UseArgs<S, G>): UseReturn => {
   const ctx = PForm.useContext();
   const formats = useFormats();
+  const deleteItem = useDeleteItem();
   const { groups: grouping } = layout;
   const lists = (): List<S>[] =>
     grouping == null
@@ -359,7 +392,7 @@ export const use = <
   const disabledPath = (source: string) =>
     deep.widen<Source[]>(listOf(source))[source].disabled;
   /** @returns the field of a read of a source, as its message format holds it. */
-  const fullField = (source: string, r: number, key: icd.FieldKey): icd.JSONField => {
+  const fullField = (source: string, r: number, key: icd.FieldKey): Field => {
     const { icd: icdKey, messages } = ctx.get(pathOf(source)).value;
     const { message } = messages[r];
     const field = fieldsOf(formats, icdKey, message).find((f) => f.key === key);
@@ -372,7 +405,7 @@ export const use = <
     r: number,
     field: TreeField,
     on: boolean,
-    full?: icd.JSONField,
+    full?: Field,
   ) =>
     setRead(ctx, pathOf(source), r, field, on, () =>
       bindingOf(source, r, full ?? fullField(source, r, field.key)),
@@ -419,9 +452,9 @@ export const use = <
     const source = ctx.get(path).value;
     const [prior] = source.messages;
     if (source.icd === icdKey && prior.message === message.key) return;
-    const fields = jsonFields(message);
+    const fields = taskFields(message) ?? [];
     const readable = fields.filter(isReadable);
-    const timestamps = fields.filter(({ type }) => type === "timestamp");
+    const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");
     const index =
       timestamps.length === 1 && isIndexable(timestamps[0]) ? timestamps[0] : undefined;
     const priorFormat = formatOf(formats, source.icd);
@@ -433,8 +466,7 @@ export const use = <
     );
     if (
       made.current.has(prior.message) &&
-      held?.payload.format === "json" &&
-      held.payload.fields.length === 0 &&
+      held?.payload.fields.length === 0 &&
       !readElsewhere
     )
       priorFormat.remove(PICD.formPath.messages[prior.message]);
@@ -450,29 +482,44 @@ export const use = <
     });
   };
 
-  /** Whether the ICD holds the message of a read of a source, as JSON. */
-  const holdsJSON = (sourceKey: string, r: number): boolean => {
+  const setNewMessage = (sourceKey: string, format: payload.Format) => {
+    const { icd: icdKey } = ctx.get(pathOf(sourceKey)).value;
+    const form = formatOf(formats, icdKey);
+    const held = form.value().messages;
+    const message: icd.Message = {
+      key: uuid.create(),
+      name: messageName(sourceKey, held),
+      payload: createPayload(format),
+    };
+    form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
+    made.current.add(message.key);
+    setMessage(sourceKey, icdKey, message);
+  };
+
+  /** @returns the message of a read of a source, when the ICD holds it. */
+  const heldRead = (sourceKey: string, r: number): icd.Message | undefined => {
     const { icd: icdKey, messages } = ctx.get(pathOf(sourceKey)).value;
-    const message = messages[r].message;
-    return (
-      formats
-        .get(icdKey)
-        ?.value()
-        .messages.find(({ key }) => key === message)?.payload.format === "json"
-    );
+    return heldMessage(formats, icdKey, messages[r].message);
+  };
+
+  /** Whether the ICD holds the message of a read of a source, in a task format. */
+  const takesFields = (sourceKey: string, r: number): boolean => {
+    const message = heldRead(sourceKey, r);
+    return message != null && isTaskFormat(message.payload.format);
   };
 
   const addField = (sourceKey: string, r: number) => {
     const source = ctx.get(pathOf(sourceKey)).value;
-    const { message } = source.messages[r];
-    const fields = fieldsOf(formats, source.icd, message);
-    const field = createJSONField(fields);
+    const held = heldRead(sourceKey, r);
+    if (held == null) return;
+    const message = held.key;
+    const field = createMessageField(held.payload);
     formatOf(formats, source.icd).insert(
       fieldsPath(message),
       field,
-      fields.at(-1)?.key,
+      held.payload.fields.at(-1)?.key,
     );
-    read(sourceKey, r, field, true, field);
+    read(sourceKey, r, treeFieldOf(field), true, field);
     const parent = source.messages.length > 1 ? [messageKey(sourceKey, message)] : [];
     onExpand((prev) => unique.unique([...prev, sourceKey, ...parent]));
     onSelect([fieldKey(sourceKey, message, field.key)]);
@@ -505,7 +552,7 @@ export const use = <
    * field reads its copy into a new channel, as with Add field. Selects the first copy.
    */
   const duplicateFields = (chosen: FieldNode[]) => {
-    const copies = new Map<string, icd.JSONField>();
+    const copies = new Map<string, Field>();
     const keys: string[] = [];
     ctx.batch(() => {
       for (const { source, read: r, field } of chosen) {
@@ -655,13 +702,13 @@ export const use = <
     if (
       chosen.length === 1 &&
       only.kind === "message" &&
-      holdsJSON(only.source, only.read)
+      takesFields(only.source, only.read)
     )
       onAddField = () => addField(only.source, only.read);
     else if (
       source != null &&
       ctx.get(pathOf(source).messages).value.length === 1 &&
-      holdsJSON(source, 0)
+      takesFields(source, 0)
     )
       onAddField = () => addField(source, 0);
     const fields = chosen.filter((n): n is FieldNode => n.kind === "field");
@@ -676,9 +723,14 @@ export const use = <
     )
       onDuplicate = () => duplicateSources(sources);
     let onRemove: (() => void) | undefined;
-    if (fields.length > 0 && fields.length === chosen.length)
-      onRemove = () => removeFields(fields);
-    else if (isRemovable(chosen)) onRemove = () => removeNodes(chosen);
+    let deleteMenuItem: ReactNode;
+    if (fields.length > 0 && fields.length === chosen.length) {
+      const deleted = fields.map(({ source, read: r, field }) => {
+        const { icd: icdKey, messages } = ctx.get(pathOf(source)).value;
+        return { icd: icdKey, message: messages[r].message, field };
+      });
+      deleteMenuItem = deleteItem(deleted, () => removeFields(fields));
+    } else if (isRemovable(chosen)) onRemove = () => removeNodes(chosen);
     const tareChannels = fields.flatMap(({ source, read, field }) => {
       if (ctx.get(disabledPath(source)).value) return [];
       const binding = ctx
@@ -690,6 +742,7 @@ export const use = <
       <Task.Views.ContextMenu
         keys={keys}
         onRemove={onRemove}
+        deleteMenuItem={deleteMenuItem}
         onEnable={
           off.length > 0 && !(bindDisabled && off.some(({ kind }) => kind === "field"))
             ? () => setEnabled(switchable, true)
@@ -731,7 +784,13 @@ export const use = <
       );
     if (node?.kind === "message")
       return (
-        <MessageItem key={key} {...p} path={pathOf(node.source)} read={node.read} />
+        <MessageItem
+          key={key}
+          {...p}
+          path={pathOf(node.source)}
+          read={node.read}
+          missingDescription={missingDescription(node.read)}
+        />
       );
     return <SourceItem key={key} {...p} />;
   };
@@ -749,5 +808,6 @@ export const use = <
     addField,
     addMessage,
     setMessage,
+    setNewMessage,
   };
 };

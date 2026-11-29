@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Spec } from "@/feature/schematic/symbol/spec";
 
 const STATE = Spec.createState().key;
+const at = (value: number): Spec.At => ({ state: STATE, value });
 const RED = color.construct("#ff0000");
 const BLUE = color.construct("#0000ff");
 const GREEN = color.construct("#00ff00");
@@ -26,6 +27,22 @@ const fixed = (c: color.Color): schematic.symbol.Paint => ({
 const equals = (...values: number[]): schematic.symbol.Condition => ({
   type: "equals",
   state: STATE,
+  values,
+});
+
+const FAULT: schematic.symbol.State = {
+  type: "enumeration",
+  key: "fault",
+  name: "Fault",
+  match: { type: "exact" },
+  default: 0,
+};
+
+const STATES = [Spec.createState(), FAULT];
+
+const onFault = (...values: number[]): schematic.symbol.Condition => ({
+  type: "equals",
+  state: FAULT.key,
   values,
 });
 
@@ -42,20 +59,34 @@ const createSpec = (
   commands: [],
   looks: [],
   interactions: [],
-  variant: "static",
   scale: 1,
   strokeScaled: false,
   ...overrides,
 });
 
 describe("symbol editor spec", () => {
+  describe("edited", () => {
+    it("should not count a zoom or a pan of the preview", () => {
+      const spec = createSpec();
+      const moved = { ...spec, previewViewport: { zoom: 2, position: { x: 5, y: 9 } } };
+      expect(Spec.edited(spec, moved)).toBe(false);
+    });
+
+    it("should count a change to the drawing", () => {
+      const spec = createSpec();
+      expect(Spec.edited(spec, Spec.removePart(spec, "body"))).toBe(true);
+    });
+  });
+
   describe("effective", () => {
     it("should return the field that wins for the part at the value", () => {
       const looks: schematic.symbol.Look[] = [
         { key: "a", part: "body", when: equals(0, 1), fill: fixed(RED) },
         { key: "b", part: "body", fill: fixed(BLUE) },
       ];
-      expect(Spec.effective({ looks }, "body", "fill", 0)).toEqual(fixed(BLUE));
+      expect(Spec.effective({ looks, states: STATES }, "body", "fill", at(0))).toEqual(
+        fixed(BLUE),
+      );
     });
 
     it("should count a later look of the whole drawing for a part", () => {
@@ -63,15 +94,95 @@ describe("symbol editor spec", () => {
         { key: "a", part: "body", fill: fixed(BLUE) },
         { key: "b", when: equals(0), fill: fixed(RED) },
       ];
-      expect(Spec.effective({ looks }, "body", "fill", 0)).toEqual(fixed(RED));
-      expect(Spec.effective({ looks }, "body", "fill", 1)).toEqual(fixed(BLUE));
+      expect(Spec.effective({ looks, states: STATES }, "body", "fill", at(0))).toEqual(
+        fixed(RED),
+      );
+      expect(Spec.effective({ looks, states: STATES }, "body", "fill", at(1))).toEqual(
+        fixed(BLUE),
+      );
     });
 
     it("should not count the looks of a part for the whole drawing", () => {
       const looks: schematic.symbol.Look[] = [
         { key: "a", part: "body", fill: fixed(RED) },
       ];
-      expect(Spec.effective({ looks }, undefined, "fill", 0)).toBeUndefined();
+      expect(
+        Spec.effective({ looks, states: STATES }, undefined, "fill", at(0)),
+      ).toBeUndefined();
+    });
+
+    it("should count a look on another state at the default of that state", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", fill: fixed(BLUE) },
+        { key: "b", part: "body", when: onFault(1), fill: fixed(RED) },
+      ];
+      const spec = { looks, states: STATES };
+      expect(Spec.effective(spec, "body", "fill", at(0))).toEqual(fixed(BLUE));
+      const fault = { state: FAULT.key, value: 1 };
+      expect(Spec.effective(spec, "body", "fill", fault)).toEqual(fixed(RED));
+      const faulted = { looks, states: [Spec.createState(), { ...FAULT, default: 1 }] };
+      expect(Spec.effective(faulted, "body", "fill", at(0))).toEqual(fixed(RED));
+    });
+
+    it("should not count a look on a state that the symbol lacks", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", fill: fixed(BLUE) },
+        { key: "b", part: "body", when: onFault(0), fill: fixed(RED) },
+      ];
+      const spec = { looks, states: [Spec.createState()] };
+      expect(Spec.effective(spec, "body", "fill", at(0))).toEqual(fixed(BLUE));
+    });
+  });
+
+  describe("inheritedSource", () => {
+    it("should return a look of the part on another state", () => {
+      const fault: schematic.symbol.Look = {
+        key: "fault",
+        part: "body",
+        when: onFault(0),
+        fill: fixed(RED),
+      };
+      const looks: schematic.symbol.Look[] = [
+        { key: "whole", fill: fixed(BLUE) },
+        fault,
+        { key: "own", part: "body", when: equals(0), fill: fixed(GREEN) },
+      ];
+      const spec = { looks, states: STATES };
+      expect(Spec.inheritedSource(spec, "body", "fill", at(0))).toBe(fault);
+    });
+
+    it("should not return a look that the part has on the shown state", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "own", part: "body", when: equals(0), fill: fixed(GREEN) },
+      ];
+      const spec = { looks, states: STATES };
+      expect(Spec.inheritedSource(spec, "body", "fill", at(0))).toBeUndefined();
+    });
+  });
+
+  describe("resolvePreview", () => {
+    it("should keep a state that the symbol has", () => {
+      const fault = { state: FAULT.key, value: 2 };
+      expect(Spec.resolvePreview(STATES, fault)).toBe(fault);
+    });
+
+    it("should move to the first enumeration state at its default", () => {
+      const tripped = { ...FAULT, default: 2 };
+      expect(Spec.resolvePreview([tripped], at(1))).toEqual({
+        state: FAULT.key,
+        value: 2,
+      });
+    });
+
+    it("should move to STATE when the symbol has no enumeration state", () => {
+      const level: schematic.symbol.State = {
+        type: "number",
+        key: "level",
+        name: "Level",
+        bounds: { lower: 0, upper: 1 },
+      };
+      const fault = { state: FAULT.key, value: 0 };
+      expect(Spec.resolvePreview([level], fault)).toEqual(at(0));
     });
   });
 
@@ -81,8 +192,21 @@ describe("symbol editor spec", () => {
         { key: "a", part: "body", fill: fixed(BLUE) },
         { key: "b", when: equals(0), fill: fixed(RED) },
       ];
-      expect(Spec.own({ looks }, "body", "fill", 0)).toEqual(fixed(BLUE));
-      expect(Spec.own({ looks: looks.slice(1) }, "body", "fill", 0)).toBeUndefined();
+      expect(Spec.own({ looks, states: STATES }, "body", "fill", at(0))).toEqual(
+        fixed(BLUE),
+      );
+      expect(
+        Spec.own({ looks: looks.slice(1), states: STATES }, "body", "fill", at(0)),
+      ).toBeUndefined();
+    });
+
+    it("should not count a look of the part on another state", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", when: onFault(0), fill: fixed(RED) },
+      ];
+      const spec = { looks, states: STATES };
+      expect(Spec.effective(spec, "body", "fill", at(0))).toEqual(fixed(RED));
+      expect(Spec.own(spec, "body", "fill", at(0))).toBeUndefined();
     });
 
     it("should return the look of the whole drawing for the whole drawing", () => {
@@ -90,12 +214,29 @@ describe("symbol editor spec", () => {
         { key: "a", part: "body", fill: fixed(BLUE) },
         { key: "b", when: equals(0), fill: fixed(RED) },
       ];
-      expect(Spec.own({ looks }, undefined, "fill", 0)).toEqual(fixed(RED));
-      expect(Spec.own({ looks }, undefined, "fill", 1)).toBeUndefined();
+      expect(Spec.own({ looks, states: STATES }, undefined, "fill", at(0))).toEqual(
+        fixed(RED),
+      );
+      expect(
+        Spec.own({ looks, states: STATES }, undefined, "fill", at(1)),
+      ).toBeUndefined();
     });
   });
 
   describe("setOwn", () => {
+    it("should add a look after a later look of another state that covers it", () => {
+      const fault = { state: FAULT.key, value: 0 };
+      const spec = createSpec({
+        states: STATES,
+        looks: [
+          { key: "own", part: "body", when: onFault(0), fill: fixed(RED) },
+          { key: "base", part: "body", when: equals(0), fill: fixed(GREEN) },
+        ],
+      });
+      const next = Spec.setOwn(spec, "body", "fill", fixed(BLUE), fault);
+      expect(Spec.effective(next, "body", "fill", fault)).toEqual(fixed(BLUE));
+    });
+
     it("should add a drawing look after its last hider, not after every look", () => {
       const spec = createSpec({
         looks: [
@@ -104,7 +245,7 @@ describe("symbol editor spec", () => {
           { key: "c", part: "seat", when: equals(0), fill: fixed(RED) },
         ],
       });
-      const next = Spec.setOwn(spec, undefined, "fill", fixed(GREEN), 0);
+      const next = Spec.setOwn(spec, undefined, "fill", fixed(GREEN), at(0));
       expect(next.looks.map((l) => l.key)).toEqual(["a", "b", expect.any(String), "c"]);
     });
 
@@ -121,7 +262,7 @@ describe("symbol editor spec", () => {
         ],
       });
       const flow: schematic.symbol.Motion = { type: "flow", rate: 2 };
-      expect(Spec.setOwn(spec, "body", "motion", flow, 0).looks).toEqual([
+      expect(Spec.setOwn(spec, "body", "motion", flow, at(0)).looks).toEqual([
         { ...spec.looks[0], motion: flow },
         spec.looks[1],
       ]);
@@ -135,7 +276,7 @@ describe("symbol editor spec", () => {
         ],
       });
       const blink: schematic.symbol.Blink = { period: 3e9 };
-      expect(Spec.setOwn(spec, "body", "blink", blink, 0).looks).toEqual([
+      expect(Spec.setOwn(spec, "body", "blink", blink, at(0)).looks).toEqual([
         { ...spec.looks[0], blink },
         spec.looks[1],
       ]);
@@ -160,7 +301,7 @@ describe("symbol editor spec", () => {
         { key: "a", part: "body", when: equals(0), fill: fixed(BLUE) },
       ];
       expect(
-        Spec.setOwn(createSpec({ looks }), "body", "stroke", fixed(RED), 0).looks,
+        Spec.setOwn(createSpec({ looks }), "body", "stroke", fixed(RED), at(0)).looks,
       ).toEqual([{ ...looks[0], stroke: fixed(RED) }]);
     });
 
@@ -170,7 +311,7 @@ describe("symbol editor spec", () => {
       ];
       const blink = { period: 1e9 };
       expect(
-        Spec.setOwn(createSpec({ looks }), "body", "blink", blink, 1).looks,
+        Spec.setOwn(createSpec({ looks }), "body", "blink", blink, at(1)).looks,
       ).toEqual([{ ...looks[0], blink }]);
     });
 
@@ -183,7 +324,7 @@ describe("symbol editor spec", () => {
         "body",
         "stroke",
         fixed(RED),
-        0,
+        at(0),
       );
       expect(next).toEqual([
         looks[0],
@@ -205,7 +346,7 @@ describe("symbol editor spec", () => {
         stroke: { type: "entry", state: STATE },
       };
       expect(
-        Spec.setOwn(createSpec({ looks: [entry] }), "body", "stroke", fixed(RED), 0)
+        Spec.setOwn(createSpec({ looks: [entry] }), "body", "stroke", fixed(RED), at(0))
           .looks,
       ).toEqual([
         { ...entry, when: equals(1) },
@@ -223,7 +364,7 @@ describe("symbol editor spec", () => {
         "body",
         "stroke",
         fixed(RED),
-        0,
+        at(0),
       );
       expect(next).toEqual([
         looks[1],
@@ -244,7 +385,7 @@ describe("symbol editor spec", () => {
         motion: { type: "flow" as const, rate: 1 },
       };
       const spec = createSpec({ looks: [{ ...spin, stroke: fixed(RED) }, flow] });
-      const next = Spec.setOwn(spec, "body", "motion", flow.motion, 0);
+      const next = Spec.setOwn(spec, "body", "motion", flow.motion, at(0));
       expect(next.looks).toEqual([
         { key: "a", part: "body", when: equals(0), stroke: fixed(RED) },
         flow,
@@ -265,10 +406,10 @@ describe("symbol editor spec", () => {
         "body",
         "stroke",
         fixed(RED),
-        0,
+        at(0),
       );
       const flow = { type: "flow" as const, rate: 1 };
-      expect(Spec.setOwn(first, "body", "motion", flow, 0).looks).toEqual([
+      expect(Spec.setOwn(first, "body", "motion", flow, at(0)).looks).toEqual([
         stroke,
         {
           key: expect.any(String),
@@ -343,7 +484,7 @@ describe("symbol editor spec", () => {
         { key: "b", part: "seat", when: equals(0), stroke: fixed(RED) },
       ];
       expect(
-        Spec.setOwn(createSpec({ looks }), "body", "stroke", undefined, 0).looks,
+        Spec.setOwn(createSpec({ looks }), "body", "stroke", undefined, at(0)).looks,
       ).toEqual([looks[1]]);
     });
 
@@ -358,7 +499,7 @@ describe("symbol editor spec", () => {
         },
       ];
       expect(
-        Spec.setOwn(createSpec({ looks }), "body", "stroke", undefined, 0).looks,
+        Spec.setOwn(createSpec({ looks }), "body", "stroke", undefined, at(0)).looks,
       ).toEqual([{ ...looks[0], stroke: undefined }]);
     });
 
@@ -370,7 +511,8 @@ describe("symbol editor spec", () => {
         fill: { type: "entry", state: STATE },
       };
       expect(
-        Spec.setOwn(createSpec({ looks: [entry] }), "body", "fill", undefined, 1).looks,
+        Spec.setOwn(createSpec({ looks: [entry] }), "body", "fill", undefined, at(1))
+          .looks,
       ).toEqual([{ ...entry, when: equals(0) }]);
     });
 
@@ -385,7 +527,7 @@ describe("symbol editor spec", () => {
         { key: "a", part: "body", when: equals(1), fill: fixed(RED) },
       ];
       expect(
-        Spec.setOwn(createSpec({ looks }), "body", "fill", undefined, 1).looks,
+        Spec.setOwn(createSpec({ looks }), "body", "fill", undefined, at(1)).looks,
       ).toEqual([{ ...looks[0], when: equals(0) }]);
     });
 
@@ -398,7 +540,7 @@ describe("symbol editor spec", () => {
         fill: fixed(BLUE),
       };
       expect(
-        Spec.setOwn(createSpec({ looks: [look] }), "body", "stroke", undefined, 1)
+        Spec.setOwn(createSpec({ looks: [look] }), "body", "stroke", undefined, at(1))
           .looks,
       ).toEqual([
         { ...look, when: equals(0) },
@@ -420,7 +562,7 @@ describe("symbol editor spec", () => {
         "body",
         "stroke",
         fixed(RED),
-        0,
+        at(0),
       );
       expect(next.states).toEqual([Spec.createState()]);
       expect(next.looks).toEqual([
@@ -435,7 +577,7 @@ describe("symbol editor spec", () => {
         "body",
         "fill",
         fixed(RED),
-        0,
+        at(0),
       );
       expect(next.states).toEqual([other, Spec.createState()]);
     });
@@ -447,17 +589,53 @@ describe("symbol editor spec", () => {
 
     it("should keep the spec when it clears a field that no look sets", () => {
       const spec = createSpec({ states: [] });
-      expect(Spec.setOwn(spec, "body", "stroke", undefined, 0)).toBe(spec);
+      expect(Spec.setOwn(spec, "body", "stroke", undefined, at(0))).toBe(spec);
+    });
+  });
+
+  describe("variesByValue", () => {
+    it("should vary only by the state of the looks on values", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", when: onFault(1), fill: fixed(RED) },
+      ];
+      expect(Spec.variesByValue({ looks }, "body", "fill", STATE)).toBe(false);
+      expect(Spec.variesByValue({ looks }, "body", "fill", FAULT.key)).toBe(true);
     });
   });
 
   describe("setVariesByValue", () => {
+    it("should keep a look on another state out of the look on every value", () => {
+      const spec = createSpec({
+        states: STATES,
+        looks: [
+          { key: "base", part: "body", when: equals(0), fill: fixed(RED) },
+          { key: "fault", part: "body", when: onFault(0), fill: fixed(GREEN) },
+        ],
+      });
+      const next = Spec.setVariesByValue(spec, "body", "fill", STATE, [0, 1], false);
+      expect(Spec.own(next, "body", "fill")).toEqual(fixed(RED));
+    });
+
+    it("should put each value of another state on that state alone", () => {
+      const looks: schematic.symbol.Look[] = [
+        { key: "a", part: "body", fill: fixed(RED) },
+      ];
+      const spec = createSpec({ states: [FAULT], looks });
+      const next = Spec.setVariesByValue(spec, "body", "fill", FAULT.key, [0, 1], true);
+      expect(next.states).toEqual([FAULT]);
+      expect(next.looks).toEqual([
+        expect.objectContaining({ part: "body", when: onFault(0), fill: fixed(RED) }),
+        expect.objectContaining({ part: "body", when: onFault(1), fill: fixed(RED) }),
+      ]);
+    });
+
     it("should move the field on every value onto each value", () => {
       const looks: schematic.symbol.Look[] = [{ key: "a", part: "body", hidden: true }];
       const next = Spec.setVariesByValue(
         createSpec({ looks }),
         "body",
         "hidden",
+        STATE,
         [0, 1],
         true,
       );
@@ -465,7 +643,7 @@ describe("symbol editor spec", () => {
         expect.objectContaining({ part: "body", when: equals(0), hidden: true }),
         expect.objectContaining({ part: "body", when: equals(1), hidden: true }),
       ]);
-      expect(Spec.variesByValue(next, "body", "hidden")).toBe(true);
+      expect(Spec.variesByValue(next, "body", "hidden", STATE)).toBe(true);
     });
 
     it("should keep the field at the first value on every value", () => {
@@ -477,13 +655,14 @@ describe("symbol editor spec", () => {
         createSpec({ looks }),
         "body",
         "fill",
+        STATE,
         [0, 1],
         false,
       );
       expect(next.looks).toEqual([
         { key: expect.any(String), part: "body", fill: fixed(RED) },
       ]);
-      expect(Spec.variesByValue(next, "body", "fill")).toBe(false);
+      expect(Spec.variesByValue(next, "body", "fill", STATE)).toBe(false);
     });
 
     it("should not give the part a field of the whole drawing", () => {
@@ -495,6 +674,7 @@ describe("symbol editor spec", () => {
         createSpec({ looks }),
         "body",
         "fill",
+        STATE,
         [0, 1],
         false,
       );
@@ -503,7 +683,9 @@ describe("symbol editor spec", () => {
 
     it("should keep a spec with no field on every value", () => {
       const spec = createSpec();
-      expect(Spec.setVariesByValue(spec, "body", "fill", [0, 1], true)).toBe(spec);
+      expect(Spec.setVariesByValue(spec, "body", "fill", STATE, [0, 1], true)).toBe(
+        spec,
+      );
     });
   });
 
@@ -526,7 +708,15 @@ describe("symbol editor spec", () => {
       expect(Spec.levelIssues(spec)).toEqual(new Map([["body", "clip"]]));
     });
 
-    it("should skip a level motion on a state that the editor does not edit", () => {
+    it("should skip a level motion on a look of no value", () => {
+      const spec = createSpec({
+        drawing: createDrawing('<rect id="body" clip-path="url(#c)"/>'),
+        looks: [{ key: "a", part: "body", when: equals(), motion: LEVEL }],
+      });
+      expect(Spec.levelIssues(spec)).toEqual(new Map());
+    });
+
+    it("should count a level motion on a value of another state", () => {
       const spec = createSpec({
         drawing: createDrawing('<rect id="body" clip-path="url(#c)"/>'),
         looks: [
@@ -538,7 +728,7 @@ describe("symbol editor spec", () => {
           },
         ],
       });
-      expect(Spec.levelIssues(spec)).toEqual(new Map());
+      expect(Spec.levelIssues(spec)).toEqual(new Map([["body", "clip"]]));
     });
 
     it("should count a clip-path in the style of a shape", () => {
@@ -624,16 +814,276 @@ describe("symbol editor spec", () => {
   });
 
   describe("removePart", () => {
-    it("should remove the part and the looks on it", () => {
+    it("should remove the part and the looks and clicks on it", () => {
       const spec = createSpec({
         looks: [
           { key: "a", part: "body", stroke: fixed(RED) },
           { key: "b", part: "seat", stroke: fixed(RED) },
         ],
+        interactions: [
+          { type: "fire", key: "c", part: "body", command: "go" },
+          { type: "fire", key: "d", command: "go" },
+        ],
       });
       const next = Spec.removePart(spec, "body");
       expect(next.parts.map((p) => p.key)).toEqual(["seat"]);
       expect(next.looks.map((l) => l.key)).toEqual(["b"]);
+      expect(next.interactions.map((i) => i.key)).toEqual(["d"]);
+    });
+  });
+
+  describe("addState", () => {
+    it("should add an enumeration state named State 2", () => {
+      const [spec, key] = Spec.addState(createSpec());
+      expect(spec.states[1]).toEqual({ ...Spec.createState(), key, name: "State 2" });
+    });
+
+    it("should give a new state a key other than that of a removed state", () => {
+      const [added, removedKey] = Spec.addState(createSpec());
+      const [removed] = Spec.removeState(added, removedKey);
+      const [, key] = Spec.addState(removed);
+      expect(key).not.toBe(removedKey);
+    });
+
+    it("should skip a name that a state has", () => {
+      const spec = createSpec({
+        states: [Spec.createState(), { ...FAULT, name: "State 2" }],
+      });
+      expect(Spec.addState(spec)[0].states[2]).toMatchObject({ name: "State 3" });
+    });
+  });
+
+  describe("addCommand", () => {
+    it("should add a command named Command 1 that sends 0", () => {
+      const [spec, key] = Spec.addCommand(createSpec());
+      expect(spec.commands).toEqual([
+        { key, name: "Command 1", value: { type: "fixed", value: 0 } },
+      ]);
+    });
+
+    it("should give a new command a key other than that of a removed command", () => {
+      const [added, removedKey] = Spec.addCommand(createSpec());
+      const [removed] = Spec.removeCommand(added, removedKey);
+      const [, key] = Spec.addCommand(removed);
+      expect(key).not.toBe(removedKey);
+    });
+  });
+
+  describe("removeCommand", () => {
+    it("should remove the command and the clicks that send it", () => {
+      const send = (key: string): schematic.symbol.Command => ({
+        key,
+        name: key,
+        value: { type: "fixed", value: 1 },
+      });
+      const kept: schematic.symbol.Interaction = {
+        type: "fire",
+        key: "c",
+        part: "seat",
+        command: "b",
+      };
+      const spec = createSpec({
+        commands: [send("a"), send("b")],
+        interactions: [
+          { type: "fire", key: "x", part: "body", command: "a" },
+          { type: "next", key: "y", commands: ["a", "b"] },
+          kept,
+        ],
+      });
+      const [next, removed] = Spec.removeCommand(spec, "a");
+      expect(next.commands).toEqual([send("b")]);
+      expect(next.interactions).toEqual([kept]);
+      expect(removed).toEqual({ looks: [], commands: [], interactions: ["x", "y"] });
+    });
+  });
+
+  describe("clicks", () => {
+    const send = (
+      key: string,
+      value: number,
+      state?: string,
+    ): schematic.symbol.Command => ({
+      key,
+      name: key,
+      state,
+      value: { type: "fixed", value },
+    });
+
+    it("should list the whole drawing, then each part with no click", () => {
+      const spec = createSpec({
+        interactions: [{ type: "fire", key: "c", part: "body", command: "a" }],
+      });
+      expect(Spec.freeTargets(spec)).toEqual([undefined, "seat"]);
+    });
+
+    it("should add a click on the first free target with the first command", () => {
+      const spec = createSpec({
+        commands: [send("a", 1)],
+        interactions: [{ type: "fire", key: "c", command: "a" }],
+      });
+      const [next, key] = Spec.addInteraction(spec);
+      expect(next.interactions[1]).toEqual({
+        type: "fire",
+        key,
+        part: "body",
+        command: "a",
+      });
+    });
+
+    it("should throw on an add with no command", () => {
+      expect(() => Spec.addInteraction(createSpec())).toThrow(
+        "a symbol with no free target or no command takes no click",
+      );
+    });
+
+    it("should throw on an add when every target has a click", () => {
+      const spec = createSpec({
+        commands: [send("a", 1)],
+        interactions: [undefined, "body", "seat"].map((part, i) => ({
+          type: "fire" as const,
+          key: `c${i}`,
+          part,
+          command: "a",
+        })),
+      });
+      expect(Spec.freeTargets(spec)).toEqual([]);
+      expect(() => Spec.addInteraction(spec)).toThrow(
+        "a symbol with no free target or no command takes no click",
+      );
+    });
+
+    it("should remove a click and take nothing with it", () => {
+      const spec = createSpec({
+        interactions: [{ type: "fire", key: "c", command: "a" }],
+      });
+      expect(Spec.removeInteraction(spec, "c")).toEqual([
+        { ...spec, interactions: [] },
+        { looks: [], commands: [], interactions: [] },
+      ]);
+    });
+
+    it("should pair a command with others on its state that send other values", () => {
+      const spec = createSpec({
+        commands: [
+          send("off", 0, STATE),
+          send("on", 1, STATE),
+          send("again", 0, STATE),
+          send("trip", 1, FAULT.key),
+          { key: "ask", name: "Ask", state: STATE, value: { type: "ask" } },
+        ],
+      });
+      expect(Spec.nextPartners(spec, "off").map((c) => c.key)).toEqual(["on"]);
+    });
+
+    it("should pair commands whose values differ after a within match", () => {
+      const active: schematic.symbol.State = {
+        type: "enumeration",
+        key: STATE,
+        name: "Active",
+        match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
+        default: 0,
+      };
+      const spec = createSpec({
+        states: [active],
+        commands: [
+          send("off", 0, STATE),
+          send("on", 1, STATE),
+          send("near", 1.05, STATE),
+          send("half", 0.5, STATE),
+        ],
+      });
+      expect(Spec.nextPartners(spec, "off").map((c) => c.key)).toEqual(["on", "near"]);
+      expect(Spec.nextPartners(spec, "on").map((c) => c.key)).toEqual(["off", "half"]);
+    });
+  });
+
+  describe("removeState", () => {
+    const onEntry: schematic.symbol.Paint = { type: "entry", state: FAULT.key };
+
+    it("should remove the looks on the state and each paint that reads it", () => {
+      const kept: schematic.symbol.Look = {
+        key: "d",
+        part: "seat",
+        when: equals(1),
+        fill: fixed(GREEN),
+      };
+      const spec = createSpec({
+        states: [Spec.createState(), FAULT],
+        looks: [
+          { key: "a", part: "body", when: onFault(1), fill: fixed(RED) },
+          { key: "b", part: "body", fill: onEntry, stroke: fixed(BLUE) },
+          { key: "c", part: "seat", fill: onEntry },
+          kept,
+        ],
+      });
+      const [next, removed] = Spec.removeState(spec, FAULT.key);
+      expect(next.states).toEqual([Spec.createState()]);
+      expect(next.looks).toEqual([
+        { key: "b", part: "body", stroke: fixed(BLUE) },
+        kept,
+      ]);
+      expect(removed.looks).toEqual(["a", "b", "c"]);
+    });
+
+    it("should remove a motion that reads the state", () => {
+      const level: schematic.symbol.State = {
+        type: "number",
+        key: "level",
+        name: "Level",
+        bounds: { lower: 0, upper: 100 },
+      };
+      const spec = createSpec({
+        states: [Spec.createState(), level],
+        looks: [
+          {
+            key: "a",
+            part: "body",
+            motion: { type: "level", state: "level", side: "bottom" },
+          },
+        ],
+      });
+      const [next, removed] = Spec.removeState(spec, "level");
+      expect(next.looks).toEqual([]);
+      expect(removed.looks).toEqual(["a"]);
+    });
+
+    it("should remove the commands on the state and their clicks", () => {
+      const reset: schematic.symbol.Command = {
+        key: "reset",
+        name: "Reset",
+        value: { type: "fixed", value: 0 },
+      };
+      const resets: schematic.symbol.Interaction = {
+        type: "fire",
+        key: "c",
+        part: "seat",
+        command: "reset",
+      };
+      const spec = createSpec({
+        states: [Spec.createState(), FAULT],
+        commands: [
+          {
+            key: "trip",
+            name: "Trip",
+            state: FAULT.key,
+            value: { type: "fixed", value: 1 },
+          },
+          reset,
+        ],
+        interactions: [
+          { type: "fire", key: "a", part: "body", command: "trip" },
+          { type: "next", key: "b", commands: ["reset", "trip"] },
+          resets,
+        ],
+      });
+      const [next, removed] = Spec.removeState(spec, FAULT.key);
+      expect(next.commands).toEqual([reset]);
+      expect(next.interactions).toEqual([resets]);
+      expect(removed).toEqual({
+        looks: [],
+        commands: ["trip"],
+        interactions: ["a", "b"],
+      });
     });
   });
 
@@ -832,88 +1282,6 @@ describe("symbol editor spec", () => {
     it("should keep the parts when another part holds a group around the shape", () => {
       const parts = Spec.toggleSelector(grouped, "body", "#g");
       expect(Spec.toggleSelector({ ...grouped, parts }, "seat", "#seat")).toBe(parts);
-    });
-  });
-
-  describe("setVariant", () => {
-    it("should copy a Base look of the whole drawing to Active", () => {
-      const spec = createSpec({
-        looks: [{ key: "a", when: equals(0), fill: fixed(RED) }],
-      });
-      const next = Spec.setVariant(spec, "actuator");
-      expect(next.looks).toEqual([
-        spec.looks[0],
-        { key: expect.any(String), when: equals(1), fill: fixed(RED) },
-      ]);
-    });
-
-    it("should copy a Base look of the whole drawing before the looks of parts", () => {
-      const spec = createSpec({
-        looks: [
-          { key: "a", when: equals(0), fill: fixed(RED) },
-          { key: "b", part: "body", when: equals(0, 1), fill: fixed(BLUE) },
-        ],
-      });
-      const next = Spec.setVariant(spec, "actuator");
-      expect(next.looks.map((l) => l.key)).toEqual(["a", expect.any(String), "b"]);
-      expect(Spec.effective(next, "body", "fill", 1)).toEqual(fixed(BLUE));
-    });
-
-    it("should drop an Active look of the whole drawing from a static symbol", () => {
-      const spec = createSpec({
-        variant: "actuator",
-        looks: [
-          { key: "a", when: equals(0), fill: fixed(RED) },
-          { key: "b", when: equals(1), fill: fixed(BLUE) },
-        ],
-      });
-      expect(Spec.setVariant(spec, "static").looks).toEqual([
-        { key: "a", fill: fixed(RED) },
-      ]);
-    });
-
-    it("should give an actuator the commands, the match, and the Base looks on Active", () => {
-      const spec = createSpec({
-        looks: [{ key: "a", part: "body", when: equals(0), stroke: fixed(RED) }],
-      });
-      const next = Spec.setVariant(spec, "actuator");
-      expect(next.variant).toBe("actuator");
-      expect(next.states[0]).toMatchObject({
-        match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-      });
-      expect(next.commands.map((c) => [c.key, c.value])).toEqual([
-        ["deactivate", { type: "fixed", value: 0 }],
-        ["activate", { type: "fixed", value: 1 }],
-      ]);
-      expect(next.interactions).toEqual([
-        { type: "next", key: "next", commands: ["deactivate", "activate"] },
-      ]);
-      expect(next.looks).toHaveLength(2);
-      expect(next.looks[1]).toMatchObject({
-        part: "body",
-        when: equals(1),
-        stroke: fixed(RED),
-      });
-    });
-
-    it("should take the Active looks, commands, and clicks from a static symbol", () => {
-      const actuator = Spec.setVariant(
-        createSpec({
-          looks: [
-            { key: "a", part: "body", when: equals(0), stroke: fixed(RED) },
-            { key: "b", part: "body", when: equals(0, 1), fill: fixed(BLUE) },
-          ],
-        }),
-        "actuator",
-      );
-      const next = Spec.setVariant(actuator, "static");
-      expect(next.looks).toEqual([
-        { key: "a", part: "body", stroke: fixed(RED) },
-        { key: "b", part: "body", fill: fixed(BLUE) },
-      ]);
-      expect(next.commands).toEqual([]);
-      expect(next.interactions).toEqual([]);
-      expect(next.states[0]).toMatchObject({ match: { type: "exact" } });
     });
   });
 });

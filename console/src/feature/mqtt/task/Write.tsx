@@ -9,25 +9,28 @@
 
 import "@/feature/mqtt/task/Form.css";
 
-import { channel, DisconnectedError, type icd, mqtt } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
-import { Component } from "@synnaxlabs/lyra/component";
+import { DisconnectedError, type icd, mqtt } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, primitive } from "@synnaxlabs/x";
-import { type FC, type ReactElement, useState } from "react";
+import type { Tree } from "@synnaxlabs/lyra/tree";
+import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { deep, id, primitive, unique } from "@synnaxlabs/x";
+import {
+  type Dispatch,
+  type FC,
+  type ReactElement,
+  type SetStateAction,
+  useState,
+} from "react";
 
 import { Device } from "@/feature/mqtt/device";
-import { DEFAULT_WRITE_NAME } from "@/feature/mqtt/task/create";
 import type { Format, Kind } from "@/feature/mqtt/task/discover/Discover";
 import { createDiscoverModal } from "@/feature/mqtt/task/discover/modal";
+import { formatOf, type TopicPick } from "@/feature/mqtt/task/discover/Topics";
 import { namePrefix } from "@/feature/mqtt/task/entries";
-import { EntryLabel } from "@/feature/mqtt/task/EntryLabel";
+import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
 import {
@@ -58,78 +61,56 @@ const root = deep.path<Task.Values<WriteSchemas>>();
 
 const Properties = () => <Device.Select />;
 
-/** The name deploying gives the command channel of a field of a plain target. */
-const commandName = (prefix: string, field: icd.JSONField): string =>
-  `${prefix}_${channel.escapeInvalidName(field.name)}_cmd`;
-
 /** The name deploying gives a tag's command channel while it has none. */
 const defaultCommandName = (devName: string, target: SparkplugWriteTarget): string =>
   `${sparkplugChannelName(devName, target)}_cmd`;
 
-interface TagChannelNameProps {
-  itemKey: string;
-  target: SparkplugWriteTarget;
-}
-
-const TagChannelName = ({ itemKey, target }: TagChannelNameProps) => {
-  const device = Device.useFromConfig();
-  return (
-    <Task.ChannelName
-      channel={target.channel}
-      namePath={deep.variant(root.config.targets[itemKey], "type", "sparkplug").name}
-      defaultName={device == null ? undefined : defaultCommandName(device.name, target)}
-      skipped={target.disabled}
-      id={Task.getChannelNameID(itemKey)}
-      level="small"
-      weight={450}
-      color={9}
-      overflow="fade"
-    />
-  );
+/** Keys and names the command channels of a plain target, as deploying does. */
+const plainNaming = (
+  devName: string,
+  { topic }: PlainWriteTarget,
+): ICD.Write.ChannelNaming => {
+  const prefix = namePrefix(devName, topic);
+  return {
+    key: (field) => `${topic}#${field.key}`,
+    name: (field) => ICD.Write.commandName(prefix, field),
+  };
 };
 
-const TargetItem = (props: Task.ChannelListItemProps) => {
-  const { itemKey } = props;
-  const path = root.config.targets[itemKey];
-  const target = PForm.useFieldValue(path);
-  return (
-    <Select.Item
-      {...props}
-      y
-      align="start"
-      gap="small"
-      className={CSS.cls(target.disabled && CSS.M("off"))}
-    >
-      <Flex.Box x align="center" gap="small" full="x">
-        <EntryLabel path={path} />
-        <Task.EnabledCheckbox path={path.disabled} />
-      </Flex.Box>
-      {target.type === "sparkplug" && (
-        <TagChannelName itemKey={itemKey} target={target} />
-      )}
-    </Select.Item>
-  );
-};
+/** What the command channel of a tag needs from deploying. */
+const sparkplugCommand = (
+  devName: string,
+  target: SparkplugWriteTarget,
+): Task.CommandChannelSpec => ({
+  propertiesKey: sparkplugPropertiesKey(target),
+  channel: target.channel,
+  name: primitive.isNonZero(target.name)
+    ? target.name
+    : defaultCommandName(devName, target),
+  dataType: fromSparkplugDataType(target.tagType),
+});
 
-const targetItem = Component.renderProp(TargetItem);
+const plainPath = (key: string) =>
+  deep.variant(root.config.targets[key], "type", "plain");
 
-// A plain target has no one command channel to rename.
-const contextMenuItems = (props: Task.ContextMenuItemProps<WriteTarget>) => {
-  const target = props.channels.find(({ key }) => key === props.keys[0]);
-  if (target?.type !== "sparkplug") return null;
-  return Task.readChannelContextMenuItem(props);
-};
-
-const EMPTY_TARGETS = <Empty.Action message="No targets" />;
+const TargetItem = (props: Tree.ItemRenderProps<string>) => (
+  <EntryItem {...props} path={root.config.targets[props.itemKey]} />
+);
 
 interface PaneProps<T> {
   path: deep.Path<T>;
   deviceName: string;
 }
 
-const SparkplugTargetPane: FC<PaneProps<SparkplugWriteTarget>> = ({
+interface SparkplugTargetPaneProps extends PaneProps<SparkplugWriteTarget> {
+  /** The name that deploying gives the command channel it creates, once planned. */
+  plannedName?: string;
+}
+
+const SparkplugTargetPane: FC<SparkplugTargetPaneProps> = ({
   path,
   deviceName,
+  plannedName,
 }) => {
   const target = PForm.useFieldValue(path);
   return (
@@ -141,7 +122,8 @@ const SparkplugTargetPane: FC<PaneProps<SparkplugWriteTarget>> = ({
         <Task.ChannelNameField
           channel={target.channel}
           namePath={path.name}
-          defaultName={defaultCommandName(deviceName, target)}
+          defaultName={plannedName ?? defaultCommandName(deviceName, target)}
+          plannedName={plannedName}
           skipped={target.disabled}
         />
         <SparkplugTypeField
@@ -154,29 +136,49 @@ const SparkplugTargetPane: FC<PaneProps<SparkplugWriteTarget>> = ({
   );
 };
 
+interface PlainTargetPaneProps {
+  path: deep.Path<PlainWriteTarget>;
+  onAddField: () => void;
+  /** The key of each message that this form created. */
+  created: icd.MessageKey[];
+}
+
 const PlainTargetPane = ({
   path,
-  deviceName,
-}: PaneProps<PlainWriteTarget>): ReactElement => {
-  const { set } = PForm.useContext();
+  onAddField,
+  created,
+}: PlainTargetPaneProps): ReactElement => {
+  const { set, get } = PForm.useContext();
   const isPreview = Task.useIsPreview();
   const formats = ICD.useFormats();
-  const [opened, setOpened] = useState<icd.FieldKey>();
   const target = PForm.useFieldValue(path);
   const message = ICD.useMessage(target.icd, target.message.message);
-  const prefix = namePrefix(deviceName, target.topic);
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
     set(path, { ...target, icd: icdKey, message: ICD.Write.create(picked) });
-  // The Suit of the target binds the new field.
-  const handleAddField = () => {
-    const fields = ICD.jsonFields(message);
-    const field = ICD.createJSONField(fields);
-    ICD.formatOf(formats, target.icd).insert(
-      ICD.fieldsPath(target.message.message),
-      field,
-      fields.at(-1)?.key,
+  // A message that this form created and no other target sends follows its topic while
+  // it keeps the name that the topic gave it.
+  const follow = (topic: string) => {
+    const key = target.message.message;
+    if (!created.includes(key)) return;
+    const shared = get(root.config.targets).value.some(
+      (t) => t.key !== target.key && t.type === "plain" && t.message.message === key,
     );
-    setOpened(field.key);
+    if (shared) return;
+    const format = ICD.formatOf(formats, target.icd);
+    const { messages } = format.value();
+    const message = messages.find((m) => m.key === key);
+    if (message == null || !ICD.namedBy(message.name, target.topic)) return;
+    format.set(
+      PICD.formPath.messages[key].name,
+      ICD.messageName(
+        topic,
+        messages.filter((m) => m.key !== key),
+      ),
+    );
+  };
+  const handleTopicChange = (topic: string) => {
+    set(path.message, ICD.Write.unbind(target.message));
+    follow(topic);
   };
   return (
     <PForm.Sections>
@@ -185,7 +187,8 @@ const PlainTargetPane = ({
           path={path.topic}
           label="Topic"
           padHelpText={false}
-          inputProps={TOPIC_INPUT_PROPS}
+          inputProps={target.topic === "" ? EMPTY_TOPIC_INPUT_PROPS : TOPIC_INPUT_PROPS}
+          onChange={handleTopicChange}
         />
         <QoSField path={path.qos} />
         <PForm.CheckboxField path={path.retained} label="Retain" padHelpText={false} />
@@ -194,7 +197,7 @@ const PlainTargetPane = ({
         title="Message"
         actions={
           <ICD.AddField
-            onClick={handleAddField}
+            onClick={onAddField}
             disabled={message?.payload.format !== "json"}
           />
         }
@@ -205,38 +208,47 @@ const PlainTargetPane = ({
           onChange={handleFormatChange}
           preview={isPreview}
         />
+        <ICD.MessageWarning
+          message={message}
+          missingDescription={ICD.Write.MISSING_DESCRIPTION}
+          jsonOnly
+        />
       </PForm.Section>
-      <ICD.MessageStatus
-        message={message}
-        missingDescription={ICD.Write.MISSING_DESCRIPTION}
-      />
-      <ICD.Write.Bindings
-        path={path.message.bindings}
-        icdKey={target.icd}
-        message={target.message.message}
-        channelName={(field) => commandName(prefix, field)}
-        skipped={target.disabled}
-        opened={opened}
-      />
     </PForm.Sections>
   );
 };
 
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/valve/set" } as const;
+// A topic added by name has no topic yet, so its details open on the topic.
+const EMPTY_TOPIC_INPUT_PROPS = { ...TOPIC_INPUT_PROPS, autoFocus: true } as const;
 
-const TargetPane: FC<PaneProps<WriteTarget>> = ({ path, deviceName }) => {
+interface TargetPaneProps
+  extends
+    PaneProps<WriteTarget>,
+    Pick<SparkplugTargetPaneProps, "plannedName">,
+    Pick<PlainTargetPaneProps, "onAddField" | "created"> {}
+
+const TargetPane: FC<TargetPaneProps> = ({
+  path,
+  deviceName,
+  plannedName,
+  onAddField,
+  created,
+}) => {
   const type = PForm.useFieldValue(path.type);
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       {type === "plain" ? (
         <PlainTargetPane
           path={deep.variant(path, "type", "plain")}
-          deviceName={deviceName}
+          onAddField={onAddField}
+          created={created}
         />
       ) : (
         <SparkplugTargetPane
           path={deep.variant(path, "type", "sparkplug")}
           deviceName={deviceName}
+          plannedName={plannedName}
         />
       )}
     </Flex.Box>
@@ -280,66 +292,128 @@ const createDraft = (topic: string, leaves: Leaf[], format: Format | null): Draf
   format,
 });
 
+/** @returns the picked leaves of the shape that sets the format of a topic. */
+const formatLeaves = (pick: TopicPick): Leaf[] => {
+  const format = formatOf(pick);
+  if (format == null) return [];
+  return format.shape.leaves.filter(({ pointer }) => format.pointers.has(pointer));
+};
+
 const DISCOVER_KIND: Kind<Addition> = {
   title: "Add targets",
   hint: "Select the topics to write. Each one becomes a target.",
   tagHint: "Select the tags to write. Each one becomes a target.",
+  unlistedHint: "Command topics often do not show here.",
   noun: "target",
   whole: true,
   formatPickable: true,
   create: ({ topics, tags, format }) => [
-    ...[...topics].map(([topic, { leaves }]) => createDraft(topic, leaves, format)),
+    ...[...topics].map(([topic, pick]) =>
+      createDraft(topic, formatLeaves(pick), format),
+    ),
     ...[...tags.values()].map((t) => createSparkplugTarget(t)),
   ],
   createTopic: (topic, { format }) => createDraft(topic, [], format),
   createTag: () => createSparkplugTarget(),
 };
 
-/** @returns the name of the ICD of a task named name. */
-const icdName = (name: string): string =>
-  name.trim() === "" ? DEFAULT_WRITE_NAME : name;
-
 const heldEntry = (target: WriteTarget): HeldEntry =>
-  target.type === "plain" ? { type: "plain", topic: target.topic, fields: [] } : target;
+  target.type === "plain"
+    ? { type: "plain", topic: target.topic, messages: [] }
+    : target;
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
 
-const duplicateTargets = (targets: WriteTarget[], keys: string[]): WriteTarget[] =>
-  targets
-    .filter(({ key }) => keys.includes(key))
-    .map((target) =>
-      target.type === "sparkplug"
-        ? { ...target, key: id.create(), channel: 0, name: "" }
-        : {
-            ...target,
-            key: id.create(),
-            message: ICD.Write.unbind(target.message),
-          },
-    );
+const duplicate = (target: WriteTarget): WriteTarget =>
+  target.type === "sparkplug"
+    ? { ...target, key: id.create(), channel: 0, name: "" }
+    : {
+        ...target,
+        key: id.create(),
+        message: ICD.Write.unbind(target.message),
+      };
 
 interface TargetsProps {
   device: Device.Device;
   selected: string[];
-  onSelect: (selected: string[]) => void;
+  onSelect: Dispatch<SetStateAction<string[]>>;
+  expanded: string[];
+  onExpand: Dispatch<SetStateAction<string[]>>;
+  created: icd.MessageKey[];
+  onCreate: Dispatch<SetStateAction<icd.MessageKey[]>>;
 }
 
-const Targets = ({ device, selected, onSelect }: TargetsProps) => {
+/** The targets of the task as a tree, beside the details of the selected item. */
+const Targets = ({
+  device,
+  selected,
+  onSelect,
+  expanded,
+  onExpand,
+  created,
+  onCreate,
+}: TargetsProps) => {
   const client = PSynnax.use();
-  const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
-  const isPreview = Task.useIsPreview();
   const formats = ICD.useFormats();
-  const targets = PForm.useFieldListUtils(root.config.targets);
-  const plain = PForm.useFieldValue(root.config.targets).filter(
-    (t) => t.type === "plain",
-  );
+  const list = PForm.useFieldListUtils(root.config.targets);
+  const targets = PForm.useFieldValue(root.config.targets);
+  const plain = targets.filter((t) => t.type === "plain");
   const discover = useDiscoverModal();
+  const commandChannelsOf = ICD.Write.useCommandChannels();
+  const specs = targets
+    .filter(({ disabled }) => !disabled)
+    .flatMap((t) =>
+      t.type === "plain"
+        ? commandChannelsOf(t, plainNaming(device.name, t))
+        : [sparkplugCommand(device.name, t)],
+    );
+  const plans = Task.useCommandChannelPlans(device.properties.write, specs);
+  const messageOf = (target: WriteTarget): ICD.Write.TargetMessage | null => {
+    if (target.type !== "plain") return null;
+    const naming = plainNaming(device.name, target);
+    return {
+      icd: target.icd,
+      message: target.message.message,
+      path: plainPath(target.key).message,
+      naming,
+    };
+  };
+  const { tree, handleSelect, contextMenu, renderItem, pane } = ICD.Write.useTree({
+    path: root.config.targets,
+    messageOf,
+    plans,
+    TargetItem,
+    targetPane: (target, onAddField) => ({
+      path: root.config.targets[target.key],
+      title: <EntryLabel path={root.config.targets[target.key]} />,
+      details: (
+        <TargetPane
+          key={target.key}
+          path={root.config.targets[target.key]}
+          deviceName={device.name}
+          created={created}
+          plannedName={
+            target.type === "sparkplug"
+              ? Task.newCommandChannelName(plans.get(sparkplugPropertiesKey(target)))
+              : undefined
+          }
+          onAddField={onAddField}
+        />
+      ),
+    }),
+    duplicate,
+    selected,
+    onSelect,
+    expanded,
+    onExpand,
+  });
 
   const add = async () => {
     if (client == null) throw new DisconnectedError();
     const additions = await discover({
       device,
-      entries: targets.value().map(heldEntry),
+      entries: list.value().map(heldEntry),
     });
     if (additions == null || additions.length === 0) return;
     const inferred = additions.filter(isDraft).filter(({ format }) => format == null);
@@ -349,89 +423,86 @@ const Targets = ({ device, selected, onSelect }: TargetsProps) => {
         client,
         formats,
         targets: plain,
-        name: icdName(ctx.get(root.name).value),
+        name: device.name,
         messages: inferred.map(({ topic, fields }) => ({ name: topic, fields })),
       });
       made.push(...messages.map((message) => ({ icd: key, message })));
+      onCreate((prev) => [...prev, ...messages.map(({ key }) => key)]);
     }
-    const added = additions.map((a) =>
+    const created = additions.map((a) =>
       isDraft(a)
         ? createPlainTarget(a.topic, a.format ?? made[inferred.indexOf(a)])
         : a,
     );
-    targets.push(added);
-    onSelect([added[0].key]);
+    list.push(created);
+    onSelect([created[0].key]);
+    onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf(created)]));
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
   const handleAdd = () => handleError(addExclusive, "Failed to add targets");
-
-  const resolve = (target: WriteTarget): Partial<WriteTarget> | null =>
-    target.type === "sparkplug"
-      ? { channel: device.properties.write[sparkplugPropertiesKey(target)] ?? 0 }
-      : null;
-
-  const current = selected.at(0);
-  const currentPath = current == null ? null : root.config.targets[current];
+  const isPreview = Task.useIsPreview();
 
   return (
     <Task.Views.Panes
       listTitle="Targets"
       list={
-        <Task.Views.ChannelList<WriteTarget>
-          path={root.config.targets}
-          header={null}
-          emptyContent={EMPTY_TARGETS}
-          footer={
-            !isPreview && (
-              <Button.CreateListItem size="small" onClick={handleAdd}>
-                Add targets
-              </Button.CreateListItem>
-            )
-          }
-          createChannels={duplicateTargets}
-          listItem={targetItem}
-          contextMenuItems={contextMenuItems}
-          resolve={resolve}
-          selected={selected}
-          onSelect={onSelect}
-          grow
-        />
+        <Task.Views.TreeList
+          {...tree}
+          onSelect={handleSelect}
+          menu={contextMenu}
+          emptyMessage="No targets"
+          addLabel="Add targets"
+          onAdd={handleAdd}
+        >
+          {renderItem}
+        </Task.Views.TreeList>
       }
-      detailsPath={currentPath}
-      title={currentPath != null && <EntryLabel path={currentPath} />}
+      detailsPath={pane?.path ?? null}
+      title={pane?.title}
     >
-      {currentPath != null ? (
-        <TargetPane
-          key={String(currentPath)}
-          path={currentPath}
-          deviceName={device.name}
+      {pane?.details ?? (
+        <Empty.Action
+          grow
+          message="No target selected"
+          action={isPreview ? undefined : "Add targets"}
+          onClick={handleAdd}
         />
-      ) : (
-        <Flex.Box y grow align="center" justify="center">
-          <Text.Text status="disabled">Select a target to configure</Text.Text>
-        </Flex.Box>
       )}
       {plain.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit
-          key={key}
-          icdKey={icdKey}
-          path={deep.variant(root.config.targets[key], "type", "plain").message}
-        />
+        <ICD.Write.Suit key={key} icdKey={icdKey} path={plainPath(key).message} />
       ))}
     </Task.Views.Panes>
   );
 };
 
 const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
+  const targets = PForm.useFieldValue(root.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
-  const icds = PForm.useFieldValue(root.config.targets).flatMap((t) =>
-    t.type === "plain" ? [t.icd] : [],
+  const [expanded, setExpanded] = useState<string[]>(() =>
+    ICD.Write.expandedOf(targets),
   );
+  const [created, setCreated] = useState<icd.MessageKey[]>([]);
+  const icds = targets.flatMap((t) => (t.type === "plain" ? [t.icd] : []));
+  const resolve = (target: WriteTarget): Partial<WriteTarget> | null =>
+    target.type === "sparkplug"
+      ? { channel: device.properties.write[sparkplugPropertiesKey(target)] ?? 0 }
+      : null;
   return (
-    <ICD.WithFormats icdKeys={icds}>
-      <Targets device={device} selected={selected} onSelect={setSelected} />
-    </ICD.WithFormats>
+    <>
+      <ICD.WithFormats icdKeys={icds}>
+        <Targets
+          device={device}
+          selected={selected}
+          onSelect={setSelected}
+          expanded={expanded}
+          onExpand={setExpanded}
+          created={created}
+          onCreate={setCreated}
+        />
+      </ICD.WithFormats>
+      <Task.BindChannels path={root.config.targets} resolve={resolve} />
+    </>
   );
 };
 
@@ -455,24 +526,18 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     for (const target of config.targets) {
       if (target.disabled) continue;
       if (target.type === "plain") {
-        const prefix = namePrefix(dev.name, target.topic);
-        await ICD.Write.configureChannels(client, dev.properties.write, target, {
-          key: (field) => `${target.topic}#${field.key}`,
-          name: (field) => commandName(prefix, field),
-        });
+        await ICD.Write.configureChannels(
+          client,
+          dev.properties.write,
+          target,
+          plainNaming(dev.name, target),
+        );
         continue;
       }
       target.channel = await Task.configureCommandChannel(
         client,
         dev.properties.write,
-        {
-          propertiesKey: sparkplugPropertiesKey(target),
-          channel: target.channel,
-          name: primitive.isNonZero(target.name)
-            ? target.name
-            : defaultCommandName(dev.name, target),
-          dataType: fromSparkplugDataType(target.tagType),
-        },
+        sparkplugCommand(dev.name, target),
       );
     }
   } finally {

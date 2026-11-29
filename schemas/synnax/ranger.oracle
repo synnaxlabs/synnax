@@ -98,6 +98,7 @@ Range struct {
         is a user-defined region of time in the Synnax cluster. Ranges act as a method
         for labeling and categorizing telemetry data within specific time periods.
     """
+    @go entry
     @go marshal
     @go migrate
     @pb
@@ -150,6 +151,7 @@ Where filter Range {
 Stage enum {
     to_do       = "to_do" {
         @doc value "is a range that has not started."
+        @go name   "ToDo"
     }
     in_progress = "in_progress" {
         @doc value "is a range that has started and not ended."

@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
@@ -25,18 +26,19 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 
+#include "driver/codec/binary.h"
+#include "driver/codec/json.h"
 #include "driver/codec/text.h"
 
 namespace driver::icd {
 /// @brief Writer encodes the commands of the channels of one ICD message into payloads
 /// of that message. Payload i of a frame holds command i of each bound channel, and the
 /// last good command of a channel with fewer. A field with no command yet sends its
-/// default, and the writer encodes nothing until each field with no default has a
-/// command. A command that its field refuses is dropped, and the field keeps its last
-/// good command. It is not safe for concurrent use.
+/// default, and the writer encodes nothing until each field that the multiplexors
+/// select has a command or a default. A command that its field refuses is dropped, and
+/// the field keeps its last good command. It is not safe for concurrent use.
 class Writer {
-    std::string name;
-    codec::TextEncoder encoder;
+    std::variant<codec::BinaryEncoder, codec::TextEncoder, codec::JSONEncoder> encoder;
     /// @brief channels holds the command channel of each binding.
     std::vector<synnax::channel::Key> channels;
     /// @brief last holds the last good command of each binding, or no sample before its
@@ -48,12 +50,23 @@ class Writer {
     /// @brief payload is scratch space for the payload to send.
     std::vector<std::uint8_t> payload;
 
-    /// @brief returns true when each field with no default has a command.
-    [[nodiscard]] bool ready() const;
+    /// @brief Command is the sample at index of series.
+    struct Command {
+        const x::telem::Series *series;
+        std::size_t index;
+    };
+
     /// @brief returns command i of binding in the frame of the current write, or
     /// nothing when binding has fewer.
-    [[nodiscard]] std::optional<x::telem::SampleValue>
+    [[nodiscard]] std::optional<Command>
     command(std::size_t binding, std::size_t i) const;
+    /// @brief points commands at the series of each binding in fr.
+    /// @returns the number of rows of commands in fr.
+    std::size_t gather(const x::telem::Frame &fr);
+    /// @brief keeps the good commands of row, and sets refused to the error of the
+    /// first command that it drops when refused is nil.
+    /// @returns true when row holds a good command.
+    bool apply(std::size_t row, x::errors::Error &refused);
 
 public:
     /// @brief Send sends one payload.
@@ -72,11 +85,11 @@ public:
     /// @brief creates a Writer of the message of ic that wm sends. A value binding
     /// sends its value as its field's default.
     /// @param channels the channels of the channel bindings of wm.
-    /// @returns CONFIGURATION_ERROR when ic has no message that wm names, the message
-    /// is not text, wm binds no channels, channels has no channel that a binding names,
-    /// a value binding names no field, a field has two bindings, a value is not of its
-    /// field's kind or decodes outside the min and max of its field, or the encoder
-    /// refuses the message.
+    /// @returns CONFIGURATION_ERROR when ic has no message that wm names, wm binds no
+    /// channels, channels has no channel that a binding names, a value binding names no
+    /// field, a field has two bindings, a value is not of its field's kind, a value
+    /// decodes outside the min and max of its field, or the encoder refuses the
+    /// message.
     static std::pair<Writer, x::errors::Error> create(
         const synnax::icd::WriteMessage &wm,
         const synnax::icd::ICD &ic,
@@ -85,10 +98,25 @@ public:
 
     /// @brief encodes a payload for each row of commands in fr, and passes it to send.
     /// The commands of a channel are the samples of its series in fr, in frame order,
-    /// and row i holds command i of each bound channel that has one. A command outside
-    /// the min and max of its field, or one that its field cannot hold, is dropped. A
-    /// row with no good command sends nothing. After an error, the write sends nothing
-    /// more, but each field still keeps its last good command in fr.
+    /// and row i holds command i of each bound channel that has one. A command that its
+    /// field cannot hold, or a command outside the min and max of its field, is
+    /// dropped. A row with no good command sends nothing. After an error, the write
+    /// sends nothing more, but each field still keeps its last good command in fr.
     [[nodiscard]] Result write(const x::telem::Frame &fr, const Send &send);
+
+    /// @brief keeps the last good command of each field in fr, as write does, and sends
+    /// nothing.
+    /// @returns the VALIDATION error of the first command that it dropped.
+    [[nodiscard]] x::errors::Error keep(const x::telem::Frame &fr);
+
+    /// @brief encodes one payload of the last good command of each field, and passes it
+    /// to send. It sends nothing until each field that the multiplexors select has a
+    /// command or a default.
+    /// @returns the error of the encode or of send.
+    [[nodiscard]] x::errors::Error encode(const Send &send);
+
+    /// @brief returns the format of the message that the writer encodes, as one of
+    /// x::payload::FORMAT_JSON, FORMAT_TEXT, and FORMAT_BINARY.
+    [[nodiscard]] std::string format() const;
 };
 }

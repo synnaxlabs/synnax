@@ -14,7 +14,7 @@ import {
   caseconv,
   type destructor,
   errors,
-  strings,
+  uuid,
   zod,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -65,26 +65,12 @@ const createResZ = z.object({ icds: icdZ.array() });
 const checkReqZ = z.object({ icd: icdZ });
 const checkResZ = z.object({ problems: errors.payloadZ.array() });
 
-/**
- * Words an issue with a rule of the ICD schema as a sentence that names its field, as
- * the Core words the problems with its schema.
- */
-const issueMessage = (issue: z.core.$ZodIssue): string => {
-  const name = issue.path.findLast((p) => typeof p === "string") ?? "";
-  const field = strings.toSentence(name).toLowerCase();
-  if (issue.code === "too_small")
-    return issue.origin === "string"
-      ? `${field} is required`
-      : `${field} must be greater than or equal to ${issue.minimum}`;
-  if (issue.code === "too_big")
-    return `${field} must be less than or equal to ${issue.maximum}`;
-  return `${field} is not valid`;
-};
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
 const importReqZ = z.object({
   key: keyZ,
+  name: z.string(),
   format: importFormatZ,
   data: z.string(),
   dispatchKey: z.string(),
@@ -185,7 +171,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
         (issue) =>
           new PathError(
             issue.path.map(String),
-            new ValidationError(issueMessage(issue)),
+            new ValidationError(zod.issueMessage(issue)),
           ),
       );
     const res = await this.cfg.unary.send(
@@ -204,21 +190,34 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
   }
 
   /**
-   * Replaces the messages of an ICD with those parsed from an interface control
-   * document. Messages and fields that match by name keep their keys.
-   * @param key - The key of the ICD to import into.
+   * Imports the messages of an interface control document into an ICD.
+   * @param target - Either the key of an existing ICD, whose messages the import
+   * replaces, or `{ name }`, which creates an ICD with that name to hold the messages.
+   * In an existing ICD, messages and fields that match by name keep their keys. A
+   * document that fails to import creates no ICD.
    * @param data - The raw bytes of the document.
    * @param format - The file format of the document.
    * @returns The ICD as the Core stored it.
-   * @throws {ValidationError} if the format is unknown or the document is invalid.
+   * @throws {ValidationError} if the format is unknown, the document is invalid, or the
+   * name is empty.
    */
-  async import(key: Key, data: Uint8Array, format: ImportFormat): Promise<ICD> {
+  async import(
+    target: Key | { name: string },
+    data: Uint8Array,
+    format: ImportFormat,
+  ): Promise<ICD> {
+    if (typeof target !== "string" && target.name === "")
+      throw new ValidationError("name is required");
+    const { key, name } =
+      typeof target === "string"
+        ? { key: target, name: "" }
+        : { key: uuid.create(), name: target.name };
     const res = await this.dispatcher.create(
       [key],
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/icd/import",
-          { key, format, data: binary.encodeBase64(data), dispatchKey },
+          { key, name, format, data: binary.encodeBase64(data), dispatchKey },
           importReqZ,
           importResZ,
         ),

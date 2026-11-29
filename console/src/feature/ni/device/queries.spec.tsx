@@ -84,13 +84,18 @@ describe("useByKeys", () => {
 
 describe("typed devices", async () => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+  const port = await client.channels.create({
+    name: uniqueName("ni_port"),
+    dataType: "float32",
+    virtual: true,
+  });
   const createTyped = async (): Promise<ni.device.Device> =>
     await client.ni.devices.create({
       rack: rack.key,
       name: uniqueName("ni_dev"),
       resourceName: id.create(),
       model: "PXIe-4300",
-      analogInput: { index: 0, temperature: 0, channels: { 0: 1 } },
+      analogInput: { channels: { 0: port.key } },
     });
 
   describe("useRetrieve", () => {
@@ -116,7 +121,39 @@ describe("typed devices", async () => {
       });
       const stored = await client.ni.devices.retrieve({ key: dev.key });
       expect(stored.name).toBe(name);
-      expect(stored.analogInput.channels).toEqual({ 0: 1 });
+      expect(stored.analogInput.channels).toEqual({ 0: port.key });
+    });
+  });
+
+  describe("useSave", () => {
+    it("should name the device, set its identifier, and keep its ports", async () => {
+      const dev = await createTyped();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => NI.Device.useSave(), { wrapper });
+      const name = uniqueName("configured");
+      await act(async () => {
+        await result.current.updateAsync({ key: dev.key, name, identifier: "dev1" });
+      });
+      const stored = await client.ni.devices.retrieve({ key: dev.key });
+      expect(stored.name).toBe(name);
+      expect(stored.identifier).toBe("dev1");
+      expect(stored.analogInput.channels).toEqual({ 0: port.key });
+    });
+  });
+
+  describe("useChangeIdentifier", () => {
+    it("should change the identifier and keep the name", async () => {
+      const dev = await createTyped();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => NI.Device.useChangeIdentifier(), {
+        wrapper,
+      });
+      await act(async () => {
+        await result.current.updateAsync({ key: dev.key, identifier: "dev2" });
+      });
+      const stored = await client.ni.devices.retrieve({ key: dev.key });
+      expect(stored.identifier).toBe("dev2");
+      expect(stored.name).toBe(dev.name);
     });
   });
 

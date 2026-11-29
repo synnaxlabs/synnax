@@ -199,6 +199,61 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/opcua/server/retrieve",
 			),
+			Entry(
+				"unary OPC UA server create",
+				http.MethodPost,
+				"/api/v1/opcua/server/create",
+			),
+			Entry(
+				"unary OPC UA server update",
+				http.MethodPost,
+				"/api/v1/opcua/server/update",
+			),
+			Entry(
+				"unary OPC UA server delete",
+				http.MethodPost,
+				"/api/v1/opcua/server/delete",
+			),
+			Entry(
+				"unary HTTP server create",
+				http.MethodPost,
+				"/api/v1/http/server/create",
+			),
+			Entry(
+				"unary HTTP server retrieve",
+				http.MethodPost,
+				"/api/v1/http/server/retrieve",
+			),
+			Entry(
+				"unary LabJack device create",
+				http.MethodPost,
+				"/api/v1/labjack/device/create",
+			),
+			Entry(
+				"unary LabJack device retrieve",
+				http.MethodPost,
+				"/api/v1/labjack/device/retrieve",
+			),
+			Entry(
+				"unary LabJack device dispatch",
+				http.MethodPost,
+				"/api/v1/labjack/device/dispatch",
+			),
+			Entry(
+				"unary LabJack device delete",
+				http.MethodPost,
+				"/api/v1/labjack/device/delete",
+			),
+			Entry(
+				"unary HTTP server update",
+				http.MethodPost,
+				"/api/v1/http/server/update",
+			),
+			Entry(
+				"unary HTTP server delete",
+				http.MethodPost,
+				"/api/v1/http/server/delete",
+			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
 			Entry("unary secret resolve", http.MethodPost, "/api/v1/secret/resolve"),

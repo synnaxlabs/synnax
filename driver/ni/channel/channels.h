@@ -275,7 +275,7 @@ struct ApplyContext {
 inline x::errors::Error
 at_cfg_path(const x::errors::Error &err, const std::string &cfg_path) {
     if (!err) return err;
-    return {err, cfg_path + ": " + err.data};
+    return {err, cfg_path + ": " + err.data()};
 }
 
 inline x::errors::Error apply(
@@ -1005,7 +1005,7 @@ inline x::errors::Error apply(
 }
 
 inline x::errors::Error apply(
-    const ::synnax::ni::AIThermistorIexChannel &ch,
+    const ::synnax::ni::AIThermistorIExChannel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
@@ -1039,7 +1039,7 @@ inline x::errors::Error apply(
 }
 
 inline x::errors::Error apply(
-    const ::synnax::ni::AIThermistorVexChannel &ch,
+    const ::synnax::ni::AIThermistorVExChannel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle

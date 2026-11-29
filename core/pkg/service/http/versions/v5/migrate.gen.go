@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 )
 
 func autoMigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, error) {
@@ -30,19 +31,88 @@ func autoMigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, 
 		Device:         old.Device,
 		Rate:           old.Rate,
 		Endpoints:      endpoints,
-		NanFillEnabled: old.NanFillEnabled,
+		NaNFillEnabled: old.NaNFillEnabled,
 	}, nil
 }
 
-func autoMigrateReadEndpoint(_ context.Context, old v4.ReadEndpoint) (ReadEndpoint, error) {
+func autoMigrateWriteConfig(ctx context.Context, old v4.WriteConfig) (WriteConfig, error) {
+	endpoints, err := lo.MapErr(old.Endpoints, func(v v4.WriteEndpoint, _ int) (WriteEndpoint, error) {
+		return MigrateWriteEndpoint(ctx, v)
+	})
+	if err != nil {
+		return WriteConfig{}, err
+	}
+	return WriteConfig{
+		StartConfig: old.StartConfig,
+		Device:      old.Device,
+		Endpoints:   endpoints,
+	}, nil
+}
+
+func autoMigrateV4HeaderToHttpHeader(_ context.Context, old v4.Header) (http.Header, error) {
+	return http.Header{
+		Name:  old.Name,
+		Value: old.Value,
+	}, nil
+}
+
+func autoMigrateV4QueryParamToHttpQueryParam(_ context.Context, old v4.QueryParam) (http.QueryParam, error) {
+	return http.QueryParam{
+		Parameter: old.Parameter,
+		Value:     old.Value,
+	}, nil
+}
+
+func autoMigrateReadEndpoint(ctx context.Context, old v4.ReadEndpoint) (ReadEndpoint, error) {
+	method, err := migrateReadEndpointMethod(ctx, old.Method)
+	if err != nil {
+		return ReadEndpoint{}, err
+	}
+	headers, err := lo.MapErr(old.Headers, func(v v4.Header, _ int) (http.Header, error) {
+		return autoMigrateV4HeaderToHttpHeader(ctx, v)
+	})
+	if err != nil {
+		return ReadEndpoint{}, err
+	}
+	queryParams, err := lo.MapErr(old.QueryParams, func(v v4.QueryParam, _ int) (http.QueryParam, error) {
+		return autoMigrateV4QueryParamToHttpQueryParam(ctx, v)
+	})
+	if err != nil {
+		return ReadEndpoint{}, err
+	}
 	return ReadEndpoint{
 		Key:         old.Key,
-		Method:      old.Method,
+		Method:      method,
 		Path:        old.Path,
-		Headers:     old.Headers,
-		QueryParams: old.QueryParams,
+		Headers:     headers,
+		QueryParams: queryParams,
 		Body:        old.Body,
-		Fields:      old.Fields,
-		Index:       old.Index,
+	}, nil
+}
+
+func autoMigrateWriteEndpoint(ctx context.Context, old v4.WriteEndpoint) (WriteEndpoint, error) {
+	method, err := migrateWriteEndpointMethod(ctx, old.Method)
+	if err != nil {
+		return WriteEndpoint{}, err
+	}
+	headers, err := lo.MapErr(old.Headers, func(v v4.Header, _ int) (http.Header, error) {
+		return autoMigrateV4HeaderToHttpHeader(ctx, v)
+	})
+	if err != nil {
+		return WriteEndpoint{}, err
+	}
+	queryParams, err := lo.MapErr(old.QueryParams, func(v v4.QueryParam, _ int) (http.QueryParam, error) {
+		return autoMigrateV4QueryParamToHttpQueryParam(ctx, v)
+	})
+	if err != nil {
+		return WriteEndpoint{}, err
+	}
+	return WriteEndpoint{
+		Key:         old.Key,
+		Disabled:    old.Disabled,
+		Method:      method,
+		Path:        old.Path,
+		Headers:     headers,
+		QueryParams: queryParams,
 	}, nil
 }

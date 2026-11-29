@@ -1256,6 +1256,103 @@ Node union on variant {
 		)
 
 		DescribeTable(
+			"Should reject a max_bytes rule on a type that is not a string",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("an integer field", `
+				Entry struct {
+					value int32 { @validate max_bytes 4 }
+				}
+			`, "test.Entry.value has a max_bytes rule, but its type is not a string"),
+			Entry("a list of strings", `
+				Entry struct {
+					values string[] { @validate max_bytes 4 }
+				}
+			`, "test.Entry.values has a max_bytes rule, but its type is not a string"),
+			Entry("a distinct integer", `
+				Count int32 { @validate max_bytes 4 }
+			`, "test.Count has a max_bytes rule, but its type is not a string"),
+		)
+
+		It("Should accept a max_bytes rule on a string", func() {
+			_, diag := Analyze(`
+				Name string { @validate max_bytes 8 }
+				Entry struct {
+					node string { @validate max_bytes 4096 }
+					name Name
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable(
+			"Should reject a unique rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a type", `
+				Names string[] { @validate unique name }
+			`, "test.Names has a unique rule, but only a T[] field can have one"),
+			Entry("on a field that is not a list", `
+				Item struct { channel uint32 }
+				Entry struct {
+					item Item { @validate unique channel }
+				}
+			`, "test.Entry.item has a unique rule, but only a T[] field can have one"),
+			Entry("on a list of strings", `
+				Entry struct {
+					names string[] { @validate unique name }
+				}
+			`, "test.Entry.names has a unique rule, but its items are not structs"),
+			Entry("with an unknown key", `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] { @validate unique index }
+				}
+			`, "test.Entry.items has a unique rule, but test.Item has no field index"),
+			Entry("with a key path", `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] { @validate unique item.channel }
+				}
+			`, "test.Entry.items has a unique rule, but its key must name one field"),
+			Entry("with an optional key", `
+				Item struct { channel uint32? }
+				Entry struct {
+					items Item[] { @validate unique channel }
+				}
+			`, "its key channel is not a required scalar field"),
+			Entry("with a list key", `
+				Item struct { channels uint32[] }
+				Entry struct {
+					items Item[] { @validate unique channels }
+				}
+			`, "its key channels is not a required scalar field"),
+		)
+
+		It("Should accept a unique rule on a scalar field of the items", func() {
+			_, diag := Analyze(`
+				Mode enum { a = "a" }
+				Item struct {
+					channel uint32
+					node string
+					mode Mode
+				}
+				Entry struct {
+					by_channel Item[] { @validate unique channel }
+					by_node Item[]? { @validate unique node }
+					by_mode Item[] { @validate unique mode }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable(
 			"Should reject an lt rule",
 			func(source, want string) {
 				_, diag := Analyze(source, "test", loader)
@@ -1273,6 +1370,16 @@ Node union on variant {
 					@go validate lt max
 				}
 			`, "test.Range has a @go validate rule, but only a struct field can have one"),
+			Entry("with a pattern outside Go", `
+				Device struct {
+					name string { @ts validate pattern "^a$" }
+				}
+			`, "name has a @ts validate rule, but only lt <field> is supported"),
+			Entry("for C++ naming a field the struct does not have", `
+				Range struct {
+					min float64 { @cpp validate lt max }
+				}
+			`, "test.Range.min is less than max, but test.Range has no field max"),
 			Entry("naming a field the struct does not have", `
 				Range struct {
 					min float64 { @go validate lt max }
@@ -1362,12 +1469,7 @@ Node union on variant {
 				Range struct {
 					min float64 { @go validate pattern "^a$" }
 				}
-			`, "test.Range.min has a pattern rule, but only a required string can"),
-			Entry("with a pattern on an optional string", `
-				Device struct {
-					name string? { @go validate pattern "^a$" }
-				}
-			`, "test.Device.name has a pattern rule, but only a required string can"),
+			`, "test.Range.min has a pattern rule, but only a string can"),
 			Entry("with a pattern that is not a regex", `
 				Device struct {
 					name string { @go validate pattern "^(a$" }
@@ -1432,6 +1534,16 @@ Node union on variant {
 				Range struct<T extends numeric = float64> {
 					lower T { @go validate lt upper }
 					upper T
+				}
+			`),
+			Entry("for each language", `
+				Range struct {
+					min float64 {
+						@ts validate lt max
+						@py validate lt max
+						@cpp validate lt max
+					}
+					max float64
 				}
 			`),
 		)
@@ -2033,7 +2145,7 @@ Node union on variant {
 			`
 			_, diag := Analyze(source, "x", loader)
 			Expect(diag.Ok()).To(BeFalse())
-			Expect(diag.Error()).To(ContainSubstring("cyclic extends chain"))
+			Expect(diag.Error()).To(ContainSubstring("derives from itself"))
 		})
 
 		It("Should reject a cyclic extends chain", func() {
@@ -2043,7 +2155,7 @@ Node union on variant {
 			`
 			_, diag := Analyze(source, "x", loader)
 			Expect(diag.Ok()).To(BeFalse())
-			Expect(diag.Error()).To(ContainSubstring("cyclic extends chain"))
+			Expect(diag.Error()).To(ContainSubstring("derives from itself"))
 		})
 
 		It(
@@ -2113,6 +2225,252 @@ Node union on variant {
 				Expect(form.Values[3].StringValue()).To(Equal("y2"))
 			},
 		)
+
+		Describe("Narrowing enums", func() {
+			names := func(form resolution.EnumForm) []string {
+				GinkgoHelper()
+				out := make([]string, len(form.Values))
+				for i, v := range form.Values {
+					out[i] = v.Name
+				}
+				return out
+			}
+
+			It("Should keep the named members of an imported enum", func() {
+				loader.Add("schemas/telem", `
+				DataType enum {
+					float64 = "float64" {
+						@doc value "is a 64-bit float."
+					}
+					int16   = "int16" {
+						@doc value "is a signed 16-bit integer."
+					}
+					json    = "json"
+				}
+			`)
+				source := `
+				import "schemas/telem"
+
+				DataType enum of telem.DataType {
+					int16
+					float64 {
+						@doc value "is a 64-bit float in four registers."
+					}
+				}
+			`
+				table, diag := Analyze(source, "modbus", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("modbus.DataType").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
+				Expect(form.Narrows()).To(BeTrue())
+				Expect(form.Superset.Name).To(Equal("telem.DataType"))
+				Expect(form.IsIntEnum).To(BeFalse())
+				Expect(names(form)).To(Equal([]string{"int16", "float64"}))
+				Expect(form.Values[0].StringValue()).To(Equal("int16"))
+				Expect(
+					form.Values[0].Domains["doc"].Expressions[0].Values[0].StringValue,
+				).
+					To(Equal("is a signed 16-bit integer."))
+				Expect(
+					form.Values[1].Domains["doc"].Expressions[0].Values[0].StringValue,
+				).
+					To(Equal("is a 64-bit float in four registers."))
+				Expect(form.Declared).To(HaveLen(2))
+				Expect(form.Declared[0].Value).To(BeNil())
+				superset, ok := table.MustGet("telem.DataType").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
+				Expect(superset.Values[1].Domains["doc"].Expressions[0].Values[0].
+					StringValue).To(Equal("is a signed 16-bit integer."))
+				Expect(superset.Values[0].Domains["doc"].Expressions[0].Values[0].
+					StringValue).To(Equal("is a 64-bit float."))
+			})
+
+			It("Should take the int kind and values of the superset", func() {
+				source := `
+				Rate enum {
+					slow = 1
+					fast = 2
+					max  = 3
+				}
+
+				Supported enum of Rate {
+					fast
+				}
+			`
+				table, diag := Analyze(source, "x", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("x.Supported").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
+				Expect(form.IsIntEnum).To(BeTrue())
+				Expect(form.Values).To(HaveLen(1))
+				Expect(form.Values[0].IntValue()).To(Equal(int64(2)))
+			})
+
+			It("Should narrow an extending enum and a narrowing enum", func() {
+				source := `
+				A enum { a = "a" }
+				B enum extends A { b = "b" }
+				Narrow enum of B {
+					a
+					b
+				}
+				Narrower enum of Narrow {
+					b
+				}
+			`
+				table, diag := Analyze(source, "x", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				narrow, ok := table.MustGet("x.Narrow").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
+				Expect(names(narrow)).To(Equal([]string{"a", "b"}))
+				narrower, ok := table.MustGet("x.Narrower").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
+				Expect(names(narrower)).To(Equal([]string{"b"}))
+				Expect(narrower.Values[0].StringValue()).To(Equal("b"))
+			})
+
+			It(
+				"Should keep every superset member that an exclusion does not name",
+				func() {
+					source := `
+				Base enum {
+					a = "a" {
+						@doc value "is a."
+					}
+					b = "b"
+					c = "c"
+				}
+				Kept enum of Base omit {
+					b
+				}
+			`
+					table, diag := Analyze(source, "x", loader)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					form, ok := table.MustGet("x.Kept").Form.(resolution.EnumForm)
+					Expect(ok).To(BeTrue())
+					Expect(form.Exclusion).To(BeTrue())
+					Expect(names(form)).To(Equal([]string{"a", "c"}))
+					Expect(
+						form.Values[0].Domains["doc"].Expressions[0].Values[0].StringValue,
+					).
+						To(Equal("is a."))
+					Expect(form.Declared).To(HaveLen(1))
+				},
+			)
+
+			It("Should derive from an exclusion through its kept members", func() {
+				loader.Add("schemas/base", `
+				Base enum {
+					a = "a"
+					b = "b"
+					c = "c"
+				}
+				Kept enum of Base omit {
+					b
+				}
+			`)
+				source := `
+				import "schemas/base"
+
+				Narrower enum of base.Kept {
+					a
+				}
+				Wider enum extends base.Kept {}
+			`
+				table, diag := Analyze(source, "x", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				narrower, ok := table.MustGet("x.Narrower").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
+				Expect(names(narrower)).To(Equal([]string{"a"}))
+				wider, ok := table.MustGet("x.Wider").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
+				Expect(names(wider)).To(Equal([]string{"a", "c"}))
+			})
+
+			DescribeTable("Should reject a malformed narrowing enum",
+				func(source, message string) {
+					_, diag := Analyze(source, "x", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.Error()).To(ContainSubstring(message))
+				},
+				Entry("a member the superset lacks", `
+				Base enum { a = "a" }
+				Sub enum of Base { b }
+			`, "names b, which is not a member of x.Base"),
+				Entry("a repeated member", `
+				Base enum { a = "a" }
+				Sub enum of Base {
+					a
+					a
+				}
+			`, "names member a twice"),
+				Entry("no members", `
+				Base enum { a = "a" }
+				Sub enum of Base {}
+			`, "narrows x.Base to no members"),
+				Entry("a member with its own value", `
+				Base enum { a = "a" }
+				Sub enum of Base { a = "a" }
+			`, "member a takes its value from the narrowed enum"),
+				Entry("a bare member in a plain enum", `
+				Plain enum { a }
+			`, "member a needs a value"),
+				Entry("a superset that is not an enum", `
+				Thing struct { name string }
+				Sub enum of Thing { name }
+			`, "narrows x.Thing, which is not an enum"),
+				Entry("an unknown superset", `
+				Sub enum of Missing { a }
+			`, "narrows unknown enum"),
+				Entry("a keyword other than of", `
+				Base enum { a = "a" }
+				Sub enum from Base { a }
+			`, "expected 'of' before the enum it narrows"),
+				Entry("a superset that is not a plain reference", `
+				Base enum { a = "a" }
+				Sub enum of Base[] { a }
+			`, "must be a plain enum reference"),
+				Entry("narrowing and extending at once", `
+				Base enum { a = "a" }
+				Sub enum of Base extends Base { a }
+			`, "cannot both narrow and extend"),
+				Entry("a cyclic narrowing chain", `
+				A enum of B { a }
+				B enum of A { a }
+			`, "derives from itself"),
+				Entry("an omitted member the superset lacks", `
+				Base enum { a = "a" }
+				Sub enum of Base omit { b }
+			`, "names b, which is not a member of x.Base"),
+				Entry("a member omitted twice", `
+				Base enum {
+					a = "a"
+					b = "b"
+				}
+				Sub enum of Base omit {
+					a
+					a
+				}
+			`, "names member a twice"),
+				Entry("an exclusion of every member", `
+				Base enum { a = "a" }
+				Sub enum of Base omit { a }
+			`, "narrows x.Base to no members"),
+				Entry("an omitted member with domains", `
+				Base enum {
+					a = "a"
+					b = "b"
+				}
+				Sub enum of Base omit {
+					a { @doc value "is a." }
+				}
+			`, "omitted member a takes no domains"),
+				Entry("a mode other than omit", `
+				Base enum { a = "a" }
+				Sub enum of Base keep { a }
+			`, "expected 'omit' or a body"),
+			)
+		})
 
 		It("Should collect field domains", func() {
 			source := `

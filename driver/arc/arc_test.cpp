@@ -23,6 +23,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/thread/rt/rt.h"
 
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/loop/loop.h"
@@ -83,7 +84,7 @@ TEST(TaskConfigParsing, InvalidPerformance) {
     arc::TaskConfig task_cfg(parser);
     ASSERT_FALSE(parser.ok());
     EXPECT_NE(
-        parser.error().data.find(
+        parser.error().data().find(
             "invalid performance: extreme (must be auto, low, medium, or high)"
         ),
         std::string::npos
@@ -195,7 +196,7 @@ TEST(ArcTests, testCalcDoubling) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -206,6 +207,78 @@ TEST(ArcTests, testCalcDoubling) {
     EXPECT_FLOAT_EQ(output_val, 10.0f);
 
     task->stop("test_stop", true);
+}
+
+/// @brief it should take the RT core at start and return it at stop, so a task built
+/// beside a running one gets the core once the running one stops.
+TEST(ArcTests, testRTCoreHeldOnlyWhileRunning) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("rt_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(idx));
+    auto input = synnax::channel::Channel{
+        .name = make_unique_channel_name("rt_in"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = idx.key,
+    };
+    auto output = synnax::channel::Channel{
+        .name = make_unique_channel_name("rt_out"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = idx.key,
+    };
+    ASSERT_NIL(client->channels.create(input));
+    ASSERT_NIL(client->channels.create(output));
+    synnax::arc::AutomationArc arc_prog{{.name = make_unique_channel_name("rt_test")}};
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func calc() {val f32} f32 {\n"
+                   "    return val * 2\n"
+                   "}\n" +
+                   input.name + " -> calc() -> " + output.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(client->racks.create(make_unique_channel_name("rt_rack")));
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_rt_test",
+        .type = "arc_runtime",
+    };
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto rt = std::make_shared<x::thread::rt::Manager>(std::vector{0});
+    const auto build = [&] {
+        return ASSERT_NIL_P(
+            arc::Task::create(
+                task_meta,
+                ctx,
+                task_cfg,
+                std::make_shared<driver::pipeline::testutil::WriterFactory>(),
+                driver::pipeline::testutil::simple_streamer_factory(
+                    {idx.key, input.key},
+                    std::make_shared<std::vector<x::telem::Frame>>()
+                ),
+                rt
+            )
+        );
+    };
+    auto running = build();
+    EXPECT_EQ(rt->available_cores(), 1);
+    running->start("start-1");
+    ASSERT_EVENTUALLY_EQ(rt->available_cores(), 0);
+    auto built = build();
+    EXPECT_EQ(rt->available_cores(), 0);
+    running->stop("stop-1", true);
+    EXPECT_EQ(rt->available_cores(), 1);
+    built->start("start-2");
+    ASSERT_EVENTUALLY_EQ(rt->available_cores(), 0);
+    built->stop("stop-2", true);
+    EXPECT_EQ(rt->available_cores(), 1);
 }
 
 TEST(ArcTests, testBasicSequence) {
@@ -309,7 +382,7 @@ TEST(ArcTests, testBasicSequence) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for the sequence to execute and write to valve_cmd
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
@@ -410,7 +483,7 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     // The key reaches the channel only after the create node returned it, so
@@ -546,7 +619,7 @@ TEST(ArcTests, testOneShotTruthiness) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for the sequence to execute and write to valve_cmd
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
@@ -743,7 +816,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for multiple writes (at least 2: one from pressurize stage, one from idle
     // stage)
@@ -775,13 +848,29 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     task->stop("test_stop", true);
 }
 
-synnax::task::Status *find_status_by_variant(
-    std::vector<synnax::task::Status> &statuses,
+/// @brief returns a copy of the first status in statuses with variant, or null.
+std::shared_ptr<const synnax::task::Status> find_status_by_variant(
+    const std::vector<synnax::task::Status> &statuses,
     const std::string &variant
 ) {
-    for (auto &s: statuses)
-        if (s.variant == variant) return &s;
+    for (const auto &s: statuses)
+        if (s.variant == variant)
+            return std::make_shared<const synnax::task::Status>(s);
     return nullptr;
+}
+
+/// @brief waits for a status with variant in ctx, and returns a copy of it, or null on
+/// timeout. The flusher sends one status per window, so a status can wait a window
+/// behind the scopes status of the program.
+std::shared_ptr<const synnax::task::Status>
+wait_for_status(task::MockContext &ctx, const std::string &variant) {
+    std::shared_ptr<const synnax::task::Status> status;
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        (status = find_status_by_variant(ctx.snapshot(), variant)) != nullptr,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    return status;
 }
 
 void expect_status(
@@ -888,15 +977,10 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
     );
 
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     task->start("test_start");
-    ASSERT_EVENTUALLY_TRUE(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_WARNING) !=
-        nullptr
-    );
-    const auto *warning = find_status_by_variant(
-        ctx->statuses,
-        synnax::status::VARIANT_WARNING
-    );
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
     expect_status(*warning, synnax::status::VARIANT_WARNING, true);
     EXPECT_EQ(warning->message, "Node failed");
     EXPECT_TRUE(warning->description.starts_with("The divide_by_zero node failed: "));
@@ -904,11 +988,9 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
         warning->description.ends_with("at sample 0/1: integer divide by zero")
     );
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_ERROR),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should stop a program whose cycle uses its whole loop budget.
@@ -958,7 +1040,7 @@ TEST(ArcErrorHandling, LoopBudgetStopsProgram) {
         std::chrono::milliseconds(50)
     );
     auto statuses = ctx->snapshot();
-    const auto *error_status = find_status_by_variant(
+    const auto error_status = find_status_by_variant(
         statuses,
         synnax::status::VARIANT_ERROR
     );
@@ -1153,16 +1235,16 @@ TEST(ArcErrorHandling, StopInterruptsInfiniteLoop) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const auto stopping = std::chrono::steady_clock::now();
     task->stop("test_stop", true);
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_ERROR),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
-    const auto stop_state = ctx->statuses.back();
+    const auto stop_state = ctx->snapshot().back();
     EXPECT_EQ(stop_state.details.cmd, "test_stop");
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
@@ -1260,15 +1342,10 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         )
     );
 
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     task->start("test_start");
-    ASSERT_EVENTUALLY_TRUE(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_WARNING) !=
-        nullptr
-    );
-    const auto *warning = find_status_by_variant(
-        ctx->statuses,
-        synnax::status::VARIANT_WARNING
-    );
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
     expect_status(*warning, synnax::status::VARIANT_WARNING, true);
     EXPECT_EQ(warning->message, "Node failed");
     EXPECT_EQ(
@@ -1276,11 +1353,9 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
         "The time.wait node failed: The wait duration must be positive, not 0ns."
     );
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_ERROR),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcErrorHandling, RestartAfterWasmTrap) {
@@ -1374,13 +1449,11 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
     );
 
+    x::defer::defer stop([&] { task->stop("test_stop_2", true); });
     task->start("test_start_1");
-    ASSERT_EVENTUALLY_TRUE(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_WARNING) !=
-        nullptr
-    );
+    ASSERT_NE(wait_for_status(*ctx, synnax::status::VARIANT_WARNING), nullptr);
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_ERROR),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
 
@@ -1388,7 +1461,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
 
     mock_writer->writes->clear();
     mock_writer->writer_opens.store(0, std::memory_order_relaxed);
-    ctx->statuses.clear();
+    ctx->clear();
     input_frames->clear();
 
     x::telem::Frame normal_trigger(2);
@@ -1402,7 +1475,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     input_frames->push_back(std::move(normal_trigger));
 
     task->start("test_start_2");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     bool found_output = false;
@@ -1415,8 +1488,6 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
         }
     }
     EXPECT_TRUE(found_output) << "Task should produce output after restart from trap";
-
-    task->stop("test_stop_2", true);
 }
 
 TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
@@ -1500,7 +1571,7 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
     for (int cycle = 0; cycle < 3; cycle++) {
         mock_writer->writes->clear();
         mock_writer->writer_opens.store(0, std::memory_order_relaxed);
-        ctx->statuses.clear();
+        ctx->clear();
         input_frames->clear();
 
         x::telem::Frame input_fr(2);
@@ -1514,7 +1585,7 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         input_frames->push_back(std::move(input_fr));
 
         task->start("test_start_" + std::to_string(cycle));
-        ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+        ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
         ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
         bool found_output = false;
@@ -1630,22 +1701,22 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     // A client that waits for the start status must be able to send commands at once.
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_SUCCESS),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_SUCCESS),
         nullptr
     );
     open.set_value();
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     for (const std::string key: {"", "verify_start"})
         EXPECT_TRUE(
             std::ranges::any_of(
-                ctx->statuses,
+                ctx->snapshot(),
                 [&](const auto &s) { return s.details.cmd == key && s.details.running; }
             )
         ) << "no running status for start "
           << key;
 
-    auto *start_status = find_status_by_variant(
-        ctx->statuses,
+    const auto start_status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(start_status, nullptr) << "Should have a success status after start";
@@ -1653,14 +1724,14 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
 
     task->stop("verify_stop", true);
 
-    auto *stop_status = find_status_by_variant(
-        ctx->statuses,
+    const auto stop_status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(stop_status, nullptr);
 
     bool found_stopped = false;
-    for (const auto &s: ctx->statuses) {
+    for (const auto &s: ctx->snapshot()) {
         if (s.variant == synnax::status::VARIANT_SUCCESS && !s.details.running) {
             found_stopped = true;
             break;
@@ -1755,7 +1826,7 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
     cancel.start();
     task->exec(start_cmd, cancel);
     cancel.stop();
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     synnax::task::Command stop_cmd{
         .task = task_meta.key,
@@ -1767,7 +1838,7 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
     cancel.stop();
 
     bool found_stop_reply = false;
-    for (const auto &s: ctx->statuses)
+    for (const auto &s: ctx->snapshot())
         if (s.details.cmd == stop_cmd.key && !s.details.running) {
             found_stop_reply = true;
             break;
@@ -1860,10 +1931,10 @@ TEST(ArcEdgeCases, RapidStartStop) {
     }
 
     task->start("final_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
-    auto *final_status = find_status_by_variant(
-        ctx->statuses,
+    const auto final_status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(final_status, nullptr);
@@ -1953,10 +2024,10 @@ TEST(ArcEdgeCases, StopWithoutStart) {
     task->stop("stop_without_start", true);
 
     task->start("start_after_cold_stop");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
-    auto *status = find_status_by_variant(
-        ctx->statuses,
+    const auto status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(status, nullptr);
@@ -2086,7 +2157,7 @@ TEST(ArcTests, testChannelConfigParam) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -2243,7 +2314,7 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -2357,7 +2428,7 @@ TEST(ArcEdgeCases, DoubleStart) {
     );
 
     task->start("first_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     task->start("second_start");
 
@@ -2459,7 +2530,7 @@ TEST(ArcTests, testRestartResetsState) {
     );
 
     task->start("test_start_1");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
@@ -2472,7 +2543,7 @@ TEST(ArcTests, testRestartResetsState) {
 
     mock_writer->writes->clear();
     mock_writer->writer_opens.store(0, std::memory_order_relaxed);
-    ctx->statuses.clear();
+    ctx->clear();
 
     input_frames->clear();
     x::telem::Frame input_fr_2(2);
@@ -2486,7 +2557,7 @@ TEST(ArcTests, testRestartResetsState) {
     input_frames->push_back(std::move(input_fr_2));
 
     task->start("test_start_2");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
@@ -2824,7 +2895,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
 
@@ -2932,7 +3003,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
 
@@ -3035,7 +3106,7 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
@@ -3245,12 +3316,12 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
-    auto *error_status = find_status_by_variant(
-        ctx->statuses,
+    const auto error_status = find_status_by_variant(
+        ctx->snapshot(),
         synnax::status::VARIANT_ERROR
     );
     EXPECT_NE(error_status, nullptr)
@@ -3435,7 +3506,7 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     EXPECT_FLOAT_EQ(output_fr.at<float>(output_ch.key, 0), 10.0f);
     task->stop("test_stop", true);
     EXPECT_EQ(
-        find_status_by_variant(ctx->statuses, synnax::status::VARIANT_ERROR),
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
         nullptr
     );
     ASSERT_NIL(streamer.close());
@@ -3538,7 +3609,7 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     EXPECT_EQ(mock_writer->writer_opens.load(std::memory_order_acquire), 0)
         << "Writer should not open when there are no write channels";
@@ -3608,7 +3679,7 @@ TEST(ArcTests, testWriteOnlyNoReadChannels) {
     );
 
     task->start("test_start");
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -3821,5 +3892,193 @@ TEST(ArcFactory, BootConfigureErrorWritesStatus) {
     EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
     EXPECT_FALSE(statuses[0].details.running);
+}
+
+namespace scope_status {
+/// @brief replaces every from in s with to.
+std::string replace(std::string s, const std::string &from, const std::string &to) {
+    for (auto at = s.find(from); at != std::string::npos; at = s.find(from, at))
+        s.replace(at, from.size(), to);
+    return s;
+}
+
+/// @brief an Arc task that runs, and the context that holds its statuses.
+struct Run {
+    std::shared_ptr<driver::task::MockContext> ctx;
+    std::shared_ptr<driver::pipeline::testutil::WriterFactory> writer;
+    synnax::channel::Key out = 0;
+    std::unique_ptr<arc::Task> task;
+
+    Run() = default;
+    Run(Run &&) = default;
+    Run(const Run &) = delete;
+    Run &operator=(const Run &) = delete;
+    ~Run() {
+        if (this->task != nullptr) this->task->stop("stop", true);
+    }
+};
+
+/// @brief runs source, in which %start%, %pt%, and %out% name a start command, a
+/// pressure, and an output channel, through an Arc task. The task gets a start command,
+/// then each pressure in order.
+Run run(const std::string &source, const std::vector<float> &pressures) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto start = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("scope_start"),
+        x::telem::UINT8_T
+    ));
+    auto pt = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("scope_pt"),
+        x::telem::FLOAT32_T
+    ));
+    auto out = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("scope_out"),
+        x::telem::UINT8_T
+    ));
+    const auto raw = replace(
+        replace(replace(source, "%start%", start.name), "%pt%", pt.name),
+        "%out%",
+        out.name
+    );
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("scope_status")}};
+    prog.source = synnax::arc::TextSource{.text = ::arc::text::Text{.raw = raw}};
+    EXPECT_NIL(create_automation(client, prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("scope_rack"))
+    );
+    synnax::task::Task meta{
+        .rack = rack.key,
+        .name = "scope_status",
+        .type = "arc_runtime",
+    };
+    meta.config = nlohmann::json{{"arc_key", prog.key.to_string()}};
+    auto parser = x::json::Parser(meta.config);
+    auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+
+    auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Frame trigger(1);
+    trigger.emplace(start.key, x::telem::Series(std::uint8_t(1)));
+    frames->push_back(std::move(trigger));
+    // A source skips a series whose alignment is below the last one it read, as a
+    // streamer never sends one, so each pressure gets the next alignment.
+    for (std::uint32_t i = 0; i < pressures.size(); i++) {
+        x::telem::Frame fr(1);
+        auto series = x::telem::Series(pressures[i]);
+        series.alignment = x::telem::Alignment(1, i);
+        fr.emplace(pt.key, std::move(series));
+        frames->push_back(std::move(fr));
+    }
+    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
+    auto tsk = ASSERT_NIL_P(
+        arc::Task::create(
+            meta,
+            ctx,
+            cfg,
+            writer,
+            driver::pipeline::testutil::simple_streamer_factory(
+                {start.key, pt.key},
+                frames
+            )
+        )
+    );
+    tsk->start("start");
+    Run r;
+    r.ctx = std::move(ctx);
+    r.writer = std::move(writer);
+    r.out = out.key;
+    r.task = std::move(tsk);
+    return r;
+}
+
+/// @brief returns the last status in ctx, or a default status when there is none.
+synnax::task::Status last(const std::shared_ptr<driver::task::MockContext> &ctx) {
+    const auto statuses = ctx->snapshot();
+    return statuses.empty() ? synnax::task::Status{} : statuses.back();
+}
+
+/// @brief returns the scopes in the data of status.
+synnax::arc::task::StatusData data_of(const synnax::task::Status &status) {
+    return synnax::arc::task::StatusData::parse(
+        x::json::Parser(
+            x::json::json(status.details.data.value_or(x::json::json::object_t{}))
+        )
+    );
+}
+}
+
+/// @brief it should show the stage that a running sequence is in.
+TEST(ArcScopeStatus, ShowsTheActiveStage) {
+    const auto r = scope_status::run(
+        R"(
+sequence main {
+    stage pressurize {
+        %pt% > 50 => next
+    }
+    stage hold {
+        %pt% > 80 => pressurize
+    }
+}
+%start% => main
+)",
+        {10, 60}
+    );
+    const auto &ctx = r.ctx;
+    // The flusher sends one status per window, so a change can wait a window.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        scope_status::last(ctx).message,
+        "Running main › hold",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    const auto status = scope_status::last(ctx);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(status.details.running);
+    const auto data = scope_status::data_of(status);
+    ASSERT_EQ(data.scopes.size(), 1);
+    EXPECT_EQ(data.scopes[0].path, (std::vector<std::string>{"main", "hold"}));
+    r.task->stop("stop", true);
+    const auto stopped = scope_status::last(ctx);
+    EXPECT_EQ(stopped.message, "Stopped task");
+    EXPECT_FALSE(stopped.details.data.has_value());
+}
+
+/// @brief it should show that the program is idle after its sequence ends.
+TEST(ArcScopeStatus, ShowsIdleAfterTheSequenceEnds) {
+    // The stage holds longer than the status window, so its status is sent before the
+    // end of the sequence.
+    const auto r = scope_status::run(
+        R"(
+import time
+
+sequence main {
+    stage pressurize {
+        time.wait(duration=1500ms) => next
+    }
+    0 -> %out%
+}
+%start% => main
+)",
+        {}
+    );
+    const auto &ctx = r.ctx;
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        scope_status::last(ctx).message,
+        "Running main › pressurize",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        scope_status::last(ctx).message,
+        "Idle",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    const auto status = scope_status::last(ctx);
+    EXPECT_TRUE(status.details.running);
+    EXPECT_TRUE(scope_status::data_of(status).scopes.empty());
+    EXPECT_TRUE(std::ranges::any_of(r.writer->writes->snapshot(), [&r](const auto &fr) {
+        return fr.contains(r.out);
+    }));
 }
 }

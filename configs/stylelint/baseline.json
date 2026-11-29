@@ -31,7 +31,6 @@
       "lyra-tabs__selector"
     ],
     "console/src/feature/lineplot/toolbar/Toolbar.css": ["lyra-list__item"],
-    "console/src/feature/log/toolbar/Toolbar.css": ["lyra-btn"],
     "console/src/feature/opcua/task/Task.css": ["lyra-header"],
     "console/src/feature/panel/Mosaic.css": [
       "lyra--center",
@@ -119,7 +118,6 @@
     ],
     "console/src/platform/task/views/Panes.css": ["lyra-divider", "lyra-header"],
     "console/src/platform/task/views/Tree.css": [
-      "lyra--selected",
       "lyra-btn",
       "lyra-icon",
       "lyra-tree__item"
@@ -173,7 +171,6 @@
     ],
     "pluto/src/schematic/node/general/select/select.css": [
       "lyra-btn",
-      "lyra-caret-animated",
       "lyra-dialog__frame",
       "lyra-dialog__trigger",
       "lyra-input"

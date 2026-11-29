@@ -208,6 +208,7 @@ var _ = Describe("Migrations", func() {
 			Expect(targets.CreateDevice(ctx, "dev-lj")).To(Succeed())
 			channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: node.Channel,
+				TS:      node.Storage.TS,
 				DB:      db,
 				HostKey: node.Identity.HostKey,
 				Status:  stat,
@@ -353,7 +354,10 @@ var _ = Describe("Migrations", func() {
 				Rack:   secrettestutil.CoreRack,
 			}))
 			at := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
-			lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{DB: db}))
+			lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+				DB:     db,
+				Status: stat,
+			}))
 			niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:     db,
 				Status: stat,

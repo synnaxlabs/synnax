@@ -23,6 +23,10 @@ const storeWith = (slice: LinePlot.SliceState) =>
   });
 
 const KEY = "plot-1";
+const ZERO_VIEWPORT = {
+  zoom: { width: 1, height: 1 },
+  pan: { x: 0, y: 0 },
+};
 const AUX_WINDOW = "aux-window";
 
 describe("LinePlot Slice", () => {
@@ -228,6 +232,22 @@ describe("LinePlot Slice", () => {
     });
   });
 
+  describe("window key", () => {
+    it("should not store the window key in the viewport or selection", () => {
+      act(() => {
+        store.dispatch(LinePlot.create({ key: KEY }));
+        store.dispatch(LinePlot.setViewport({ key: KEY, pan: { x: 1, y: 1 } }));
+        store.dispatch(LinePlot.storeViewport({ key: KEY, ...ZERO_VIEWPORT }));
+        store.dispatch(
+          LinePlot.setSelection({ key: KEY, box: box.construct(0, 0, 1, 1) }),
+        );
+      });
+      const doc = docOf();
+      expect(doc?.viewport).not.toHaveProperty("windowKey");
+      expect(doc?.selection).not.toHaveProperty("windowKey");
+    });
+  });
+
   describe("storeBreaks", () => {
     const SELECTION = box.construct({ x: 0.1, y: 0.2 }, { x: 0.3, y: 0.4 });
     const storeBreaks = () =>
@@ -386,6 +406,17 @@ describe("LinePlot Slice", () => {
     });
   });
 
+  describe("setOfTasks", () => {
+    it("should keep the line plot of each set of tasks", () => {
+      store.dispatch(LinePlot.setOfTasks({ tasks: "a,b", key: KEY }));
+      store.dispatch(LinePlot.setOfTasks({ tasks: "a", key: "plot-2" }));
+      expect(store.getState()[LinePlot.SLICE_NAME].tasks).toEqual({
+        "a,b": KEY,
+        a: "plot-2",
+      });
+    });
+  });
+
   it("should apply defaults to every nested object", () => {
     const zero = LinePlot.ZERO_STATE;
     expect(zero.control.hold).toBe(false);
@@ -403,6 +434,7 @@ describe("persistence", () => {
     const slice: LinePlot.SliceState = {
       version: 0,
       windows: inWindow({ [KEY]: { ...LinePlot.ZERO_STATE, ...doc } }),
+      tasks: {},
     };
     let state = deep.copy(storeWith(slice).getState());
     LinePlot.PERSIST_EXCLUDE.forEach((exclude) => (state = exclude(state)));
@@ -413,6 +445,10 @@ describe("persistence", () => {
   // session that made it.
   it("should clear the selection on the way to disk", () => {
     expect(purge({ selectedRules: ["r1", "r2"] })?.selectedRules).toEqual([]);
+  });
+
+  it("should parse a stored slice that has no plots of tasks", () => {
+    expect(LinePlot.sliceStateZ.parse({ version: 0, windows: {} }).tasks).toEqual({});
   });
 
   it("should leave the rest of the document alone", () => {
