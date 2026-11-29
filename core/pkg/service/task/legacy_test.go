@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
@@ -184,6 +185,10 @@ var legacyReimportErrors = map[string]string{
 	"ni_counter_read":    `unmarshal JSON string into Go float64 within "/meas_time"`,
 	"ni_counter_read_py": `unmarshal JSON string into Go float64 within "/meas_time"`,
 }
+
+// legacyRekeyed holds the task types whose import keys each device by its typed key.
+// An unversioned copy of an imported config would key the typed key again.
+var legacyRekeyed = set.New("labjack_read", "labjack_write")
 
 // legacyVariantDiscarded lists the keys a rewrite drops on purpose from one union
 // variant, keyed by the variant's type tag. It scopes a drop that legacyDiscarded
@@ -666,6 +671,33 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			}
 			return nil
 		})).To(Succeed())
+		ljSvc := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+			Device: deviceSvc,
+		}))
+		// LabJack configs key each device by its typed key, so the LabJack fixtures
+		// need the LabJack devices that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := ljSvc.Devices.NewWriter(tx)
+			serial := uint32(470010000)
+			for d := range devices {
+				serial++
+				dev := ljdevice.Device{
+					Key:        device.TypedKey(d),
+					Rack:       rackSvc.EmbeddedKey,
+					Name:       d,
+					Serial:     serial,
+					Connection: ljdevice.ConnectionUSB,
+					Model:      ljdevice.ModelT7,
+					Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
+				}
+				if err := w.Create(ctx, &dev); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
 			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
@@ -691,11 +723,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Certificate: certSvc,
 				Rack:        rackSvc,
 			})).Stores(),
-			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-				Device: deviceSvc,
-			})).Stores(),
+			ljSvc.Stores(),
 			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,

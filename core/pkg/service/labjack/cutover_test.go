@@ -28,9 +28,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -40,6 +42,7 @@ var _ = Describe("Cutover", func() {
 	var (
 		node     testutil.Node
 		stat     *status.Service
+		rackSvc  *rack.Service
 		rackKey  rack.Key
 		channels *channel.Service
 		devices  *legacy.Service
@@ -51,7 +54,7 @@ var _ = Describe("Cutover", func() {
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
@@ -556,5 +559,29 @@ var _ = Describe("Cutover", func() {
 		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + d.Key)))
 		DeferClose(closer)
 		Expect(string(b)).To(ContainSubstring("AIN48"))
+	})
+
+	It("Should refuse to delete a moved device that a task config uses", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{Key: "470010001"})
+		svc := openLabJack(ctx)
+		tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+			DB:     node.DB,
+			Status: stat,
+			Rack:   rackSvc,
+			Device: devices,
+			Stores: svc.Stores(),
+		}))
+		key := legacy.TypedKey("470010001")
+		MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			"device": key.String(),
+		}))
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Devices.NewWriter(tx).Delete(ctx, key)
+		})).To(MatchError(validate.ErrValidation))
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(key)).
+			Exists(ctx, node.DB)).To(BeTrue())
 	})
 })

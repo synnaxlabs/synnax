@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -39,7 +39,7 @@ var _ = Describe("Service", func() {
 		svc        *labjack.Service
 		channelSvc *channel.Service
 		tasks      *tasktestutil.Tasks
-		deviceKeys map[string]device.Key
+		dev        device.Device
 	)
 	BeforeEach(func(ctx SpecContext) {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -70,13 +70,30 @@ var _ = Describe("Service", func() {
 			Status: statusSvc,
 			Device: devices,
 		}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    1,
+			Status:     statusSvc,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   rackSvc,
-			Device: devices,
+			Rack:   racks,
 			Stores: svc.Stores(),
 		}))
+		dev = device.Device{
+			Rack:       racks.EmbeddedKey,
+			Name:       "T7",
+			Serial:     470010001,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT7,
+			Ports:      device.Ports{Variant: device.T7Ports{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Devices.NewWriter(tx).Create(ctx, &dev)
+		})).To(Succeed())
 	})
 
 	Describe("OpenService", func() {
@@ -138,10 +155,9 @@ var _ = Describe("Service", func() {
 		It("Should store a decoded read config under the given key", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.CreateDevice(ctx, "dev-1")).To(Succeed())
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"device":      "dev-1",
+				"device":      dev.Key.String(),
 				"sample_rate": 25,
 				"channels": []any{map[string]any{
 					"type":    "analog",
@@ -153,14 +169,16 @@ var _ = Describe("Service", func() {
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["key"]).To(Equal(key.String()))
-			Expect(data["device"]).To(Equal("dev-1"))
+			Expect(data["device"]).To(Equal(dev.Key.String()))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 25))
 		})
 
 		It("Should apply read config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": dev.Key.String(),
+			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 10))
 			Expect(data["stream_rate"]).To(BeNumerically("==", 5))
@@ -169,7 +187,9 @@ var _ = Describe("Service", func() {
 		It("Should apply write config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": dev.Key.String(),
+			}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
 			Expect(data["state_rate"]).To(BeNumerically("==", 10))
 		})
@@ -437,12 +457,15 @@ var _ = Describe("Service", func() {
 	})
 	Describe("Explicit zeros", func() {
 		analog := func(scale map[string]any) msgpack.EncodedJSON {
-			return msgpack.EncodedJSON{"channels": []any{map[string]any{
-				"type":  "analog",
-				"key":   "ai",
-				"port":  "AIN0",
-				"scale": scale,
-			}}}
+			return msgpack.EncodedJSON{
+				"device": dev.Key.String(),
+				"channels": []any{map[string]any{
+					"type":  "analog",
+					"key":   "ai",
+					"port":  "AIN0",
+					"scale": scale,
+				}},
+			}
 		}
 		linear := func(slope float64) map[string]any {
 			return map[string]any{"type": "linear", "slope": slope, "offset": 5}
@@ -497,6 +520,7 @@ var _ = Describe("Service", func() {
 
 		It("Should keep a thermocouple CJC slope of 0", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": dev.Key.String(),
 				"channels": []any{map[string]any{
 					"type":      "thermocouple",
 					"key":       "tc",
