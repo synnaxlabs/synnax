@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -277,6 +278,9 @@ var _ = Describe("Service", func() {
 												Variant: schematic.PipeEdgeConfig{
 													SegmentedEdgeConfig: schematic.SegmentedEdgeConfig{
 														StrokeWidth: 2,
+														Label: schematic.EdgeLabel{
+															Level: text.LevelSmall,
+														},
 													},
 												},
 											},

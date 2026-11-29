@@ -112,24 +112,6 @@
     z-index: 10000;
 }
 
-/* A line's type select is as wide as a text field. */
-.pluto-schematic-edge-form__type {
-    --pluto-control-width: 40rem;
-}
-
-/* Style is a line's main section, so its color and width are as wide as its type. */
-.pluto-schematic-edge-form__style
-    :is(
-        .lyra-color-input,
-        .lyra-input--numeric,
-        .lyra-input__container:has(> .lyra-input--numeric)
-    ) {
-    --pluto-control-width: 40rem;
-}
-
-/* The state of the path is as tall as a control, so it lines up with its label. */
-.pluto-schematic-edge-form__route {
-    display: flex;
-    align-items: center;
-    height: var(--pluto-height-medium);
+.pluto-schematic-edge-form {
+    padding: 2rem;
 }

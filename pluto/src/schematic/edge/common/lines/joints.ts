@@ -42,7 +42,9 @@ export const hubs = (tubes: Tube[]): Hub[] => {
       }
     }
   }
-  return [...ends.values()].filter((h) => h.n > 1);
+  return [...ends.values()]
+    .filter((h) => h.n > 1)
+    .map(({ at, tube }) => ({ at, tube }));
 };
 
 const nearest = (points: xy.XY[], at: xy.XY): { u: xy.XY; d: number } => {
@@ -66,15 +68,20 @@ export const GAP = 3;
 /**
  * bridge returns the outline of the patch where `over` passes over another line. The
  * patch cuts the other line, `GAP` clear of each side of `over`, and holds only
- * `over` inside it.
+ * `over` inside it. Its sides run along both lines, so it fits a crossing at any angle.
  */
-export const bridge = (over: Tube, { at, under }: Bridge): string => {
+export const bridge = (over: Tube, { at, under, direction }: Bridge): string => {
   const { u } = nearest(over.points, at);
   const n = { x: -u.y, y: u.x };
+  // m points across the line passed over, on the side u points to, so every patch winds
+  // the same way.
+  const across = { x: -direction.y, y: direction.x };
+  const m = xy.dot(across, u) < 0 ? xy.scale(across, -1) : across;
   const a = under / 2 + 1;
   const b = over.width / 2 + GAP;
   const c = (sa: number, sb: number): string => {
-    const p = xy.translate(at, xy.scale(u, sa * a), xy.scale(n, sb * b));
+    const along = (sa * a - sb * b * xy.dot(m, n)) / xy.dot(m, u);
+    const p = xy.translate(at, xy.scale(u, along), xy.scale(n, sb * b));
     return `${p.x},${p.y}`;
   };
   return `M${c(-1, -1)}L${c(1, -1)}L${c(1, 1)}L${c(-1, 1)}Z`;

@@ -112,9 +112,20 @@ describe("signal lines", () => {
   });
 
   it("should keep glyphs clear of a line that passes over", () => {
-    const ln = line(ACROSS, { gaps: [{ at: { x: 200, y: 0 }, over: 10 }] });
+    const ln = line(ACROSS, {
+      gaps: [{ at: { x: 200, y: 0 }, over: 10, direction: { x: 0, y: 1 } }],
+    });
     glyphs(draw(ln, { glyph: "cross" })).forEach(({ x }) =>
       expect(Math.abs(x - 200)).toBeGreaterThan(10),
+    );
+  });
+
+  it("should keep glyphs farther from a line that passes over at a slant", () => {
+    const direction = { x: 0.97, y: Math.sqrt(1 - 0.97 ** 2) };
+    const ln = line(ACROSS, { gaps: [{ at: { x: 200, y: 0 }, over: 10, direction }] });
+    const rest = (10 / 2 + 3) / direction.y;
+    glyphs(draw(ln, { glyph: "cross" })).forEach(({ x }) =>
+      expect(Math.abs(x - 200)).toBeGreaterThan(rest),
     );
   });
 

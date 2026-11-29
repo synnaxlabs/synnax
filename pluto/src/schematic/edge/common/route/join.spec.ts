@@ -71,6 +71,27 @@ describe("Route.join", () => {
     expect(joined.get("b")).toEqual([at(100, 52), at(200, 52)]);
   });
 
+  it("should let a line passive at one tee place its other tee", () => {
+    const paths = new Map([
+      ["s", [at(0, 48), at(100, 48), at(100, 50)]],
+      ["u", [at(0, 48), at(0, 150)]],
+      ["t", [at(100, 50), at(100, 150)]],
+    ]);
+    const junctions = [
+      junction("j1", at(0, 48), [
+        { line: "s", first: true, passive: true },
+        { line: "u", first: true },
+      ]),
+      junction("j2", at(100, 50), [
+        { line: "s", first: false },
+        { line: "t", first: true },
+      ]),
+    ];
+    const joined = Route.join(paths, junctions);
+    expect(joined.get("s")).toEqual([at(0, 48), at(100, 48)]);
+    expect(joined.get("t")).toEqual([at(100, 48), at(100, 150)]);
+  });
+
   it("should move two junctions joined by a straight line together", () => {
     const paths = new Map([
       ["a", [at(0, 48), at(100, 48), at(100, 50)]],

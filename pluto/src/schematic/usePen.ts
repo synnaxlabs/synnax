@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { id, xy } from "@synnaxlabs/x";
+import { deep, id, xy } from "@synnaxlabs/x";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type RefObject, useEffect } from "react";
 
@@ -282,7 +282,27 @@ export const usePen = (
       show(s);
     };
 
+    // fresh returns a pipe as it stands now, or null when an undo or a collaborator
+    // removed it or moved its path since the session copied it.
+    const fresh = (pipe: schematic.Edge): schematic.Edge | null => {
+      const now = pipeOf(pipe.key);
+      if (now == null) return null;
+      const shape = (e: schematic.Edge) => [
+        e.source,
+        e.target,
+        e.config.bends,
+        e.config.segments,
+      ];
+      return deep.equal(shape(now), shape(pipe)) ? now : null;
+    };
+
     const finish = (s: Session): void => {
+      const origin = s.origin == null ? null : fresh(s.origin.pipe);
+      const edited = s.edit == null ? null : fresh(s.edit.pipe);
+      if ((s.origin != null && origin == null) || (s.edit != null && edited == null)) {
+        end();
+        return;
+      }
       const { tap } = preview(s);
       const actions: schematic.Action[] = [];
       let target: schematic.Handle;
@@ -297,8 +317,8 @@ export const usePen = (
         target = t.end;
       } else return;
       let source: schematic.Handle = { node: s.source.node, param: s.param ?? "" };
-      if (s.origin != null) {
-        const t = tee(s.origin, s.source.handle.orientation);
+      if (s.origin != null && origin != null) {
+        const t = tee({ ...s.origin, pipe: origin }, s.source.handle.orientation);
         actions.push(...t.actions);
         source = t.end;
       }
@@ -308,8 +328,9 @@ export const usePen = (
         s.placed[s.placed.length - 1].length === 0;
       const bends =
         routed || line == null ? [] : Edge.Pen.clean(line.points).slice(1, -1);
-      if (s.edit != null) {
-        const { pipe, reversed } = s.edit;
+      if (s.edit != null && edited != null) {
+        const { reversed } = s.edit;
+        const pipe = edited;
         const ends = reversed
           ? { source: target, target: pipe.target }
           : { source: pipe.source, target };
@@ -329,16 +350,16 @@ export const usePen = (
         );
       } else {
         // A branch takes the look of the pipe it leaves, but not its label.
-        const fresh = Edge.REGISTRY.pipe.defaultConfig();
-        const medium = s.origin?.pipe ?? tap?.pipe;
-        const config = medium?.config ?? fresh;
+        const blank = Edge.REGISTRY.pipe.defaultConfig();
+        const medium = origin ?? tap?.pipe;
+        const config = medium?.config ?? blank;
         actions.push(
           schematic.addEdge({
             edge: {
               key: id.create(),
               source,
               target,
-              config: { ...config, bends, segments: [], label: fresh.label },
+              config: { ...config, bends, segments: [], label: blank.label },
             },
           }),
         );

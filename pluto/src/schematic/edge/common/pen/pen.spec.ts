@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { xy } from "@synnaxlabs/x";
+import { box, type xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Pen } from "@/schematic/edge/common/pen";
@@ -302,6 +302,66 @@ describe("Pen", () => {
 
     it("should draw no guide for a snap onto the point itself", () => {
       expect(Pen.snap(at(53, 47), targets, 8)).toEqual({ at: at(50, 50), guides: [] });
+    });
+
+    describe("gaps", () => {
+      const beside = (a: xy.XY, b: xy.XY): Pen.Targets =>
+        Pen.targetsOf({ points: [], parts: [{ a, b, width: 10 }], width: 2, gap: 6 });
+
+      it("should keep the gap on each side of a vertical part, past its ends", () => {
+        expect(beside(at(100, 0), at(100, 200)).x).toEqual([
+          { at: 88, from: at(100, 0), gap: true, lo: -40, hi: 240 },
+          { at: 112, from: at(100, 0), gap: true, lo: -40, hi: 240 },
+        ]);
+      });
+
+      it("should guide across the gap from a horizontal part", () => {
+        expect(Pen.snap(at(100, 90), beside(at(0, 100), at(200, 100)), 8)).toEqual({
+          at: at(100, 88),
+          guides: [{ from: at(100, 100), to: at(100, 88), gap: true }],
+        });
+      });
+
+      it("should not snap to a gap past the reach of its part", () => {
+        expect(Pen.snap(at(300, 90), beside(at(0, 100), at(200, 100)), 8)).toEqual({
+          at: at(300, 90),
+          guides: [],
+        });
+      });
+
+      it("should keep no gap from a slanted part", () => {
+        expect(beside(at(0, 0), at(100, 100))).toEqual({ x: [], y: [] });
+      });
+    });
+  });
+
+  describe("flip", () => {
+    it("should turn one posture into the other", () => {
+      expect(Pen.flip("x")).toBe("y");
+      expect(Pen.flip("y")).toBe("x");
+    });
+  });
+
+  describe("heading", () => {
+    it("should step -1, 0, or 1 on each axis", () => {
+      expect(Pen.heading(at(0, 0), at(30, -5))).toEqual(at(1, -1));
+      expect(Pen.heading(at(10, 10), at(10.001, 40))).toEqual(at(0, 1));
+    });
+  });
+
+  describe("through", () => {
+    const bx = box.construct({ x: 0, y: 0 }, { width: 40, height: 40 });
+
+    it("should report a part that runs across the inside of a box", () => {
+      expect(Pen.through(at(-10, 20), at(50, 20), bx)).toBe(true);
+    });
+
+    it("should report a part that only grazes the edge of a box as outside", () => {
+      expect(Pen.through(at(-10, 1), at(50, 1), bx)).toBe(false);
+    });
+
+    it("should report a part that stops short of a box as outside", () => {
+      expect(Pen.through(at(-30, 20), at(-5, 20), bx)).toBe(false);
     });
   });
 

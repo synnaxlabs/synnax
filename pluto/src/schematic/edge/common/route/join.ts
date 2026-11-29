@@ -93,10 +93,11 @@ export const join = (
   const at = new Map<string, xy.XY>();
   // ends of each line: the junction at its first and at its last point.
   const ends = new Map<string, { first?: string; last?: string }>();
+  // A line is passive at one junction, so the set holds junction and line pairs.
   const passive = new Set<string>();
   for (const j of junctions)
     for (const { line, first, passive: p } of j.ends) {
-      if (p === true) passive.add(line);
+      if (p === true) passive.add(`${j.key}:${line}`);
       const path = paths.get(line);
       if (path == null || path.length < 2) continue;
       if (xy.distance(first ? path[0] : path[path.length - 1], j.at) > 0.5) continue;
@@ -119,13 +120,13 @@ export const join = (
   const fixed = new Map<string, number>();
   const stepped = new Map<string, number>();
   for (const [line, e] of ends) {
-    if (links.has(line) || passive.has(line)) continue;
+    if (links.has(line)) continue;
     const path = paths.get(line)!;
     for (const [key, pts] of [
       [e.first, path],
       [e.last, [...path].reverse()],
     ] as const) {
-      if (key == null) continue;
+      if (key == null || passive.has(`${key}:${line}`)) continue;
       const arm = armOf(pts);
       if (!arm.rigid) continue;
       const group = arm.vertical ? `x:${columns.find(key)}` : `y:${rows.find(key)}`;
