@@ -241,6 +241,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		environment.RetrieveRequest,
 		environment.RetrieveResponse,
 	]{}
+	t.SiftEnvironmentDispatch = noop.UnaryServer[environment.DispatchRequest, struct{}]{}
 	t.SiftEnvironmentDelete = noop.UnaryServer[environment.DeleteRequest, struct{}]{}
 
 	// RANGE
