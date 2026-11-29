@@ -14,9 +14,14 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
+import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import type { Device } from "@/platform/device";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  findButton,
+  pressSaveTrigger,
+  renderModalOpener,
+} from "@/platform/modals/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -310,5 +315,138 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.opcua.servers.retrieve({ key });
     expect(server.connection.auth).toEqual({ type: "username", username: "op" });
+  });
+
+  it("should sign and trust the first certificate by default", async () => {
+    const { scan, result } = await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    await screen.findByText("Basic 256-bit with SHA-256");
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.security).toEqual({
+      mode: "sign",
+      policy: "Basic256Sha256",
+      serverTrust: { type: "first_use" },
+    });
+  });
+
+  it("should pin the certificate that the server offers", async () => {
+    const { scan, result } = await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    const rejected = await answerNextCommand(client, scan, {
+      ...TEST_CONNECTION,
+      variant: "error",
+      message: "Server certificate not trusted",
+      data: { serverCertificate: SERVER_CERTIFICATE },
+    });
+    pressSaveTrigger();
+    await rejected.answered;
+    await screen.findByText(SERVER_CERTIFICATE.subject);
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    fireEvent.click(findButton("Trust and connect"));
+    await accepted.answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    if (
+      connection.security.mode === "none" ||
+      connection.security.serverTrust.type !== "pinned"
+    )
+      throw new Error("the server trusts no pinned certificate");
+    const pinned = await client.certificates.retrieve(
+      connection.security.serverTrust.certificate,
+    );
+    expect(pinned).toMatchObject({ source: "stored", pem: SERVER_CERTIFICATE.pem });
+  });
+
+  it("should replace a pinned certificate that only this server uses", async () => {
+    const rack = await createRunningRack(client, "opc");
+    const scan = await rack.createTask({
+      name: uniqueName("opcua_scan"),
+      type: OPCUA.Device.SCAN_TYPE,
+      config: {},
+    });
+    const old = await client.certificates.set({
+      name: uniqueName("opcua_server_certificate"),
+      source: "stored",
+      pem: CERTIFICATE.pem,
+    });
+    const server = await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opcua_server"),
+      connection: {
+        endpoint: "opc.tcp://plc:4840",
+        security: {
+          mode: "sign",
+          policy: "Basic256Sha256",
+          serverTrust: { type: "pinned", certificate: old.key },
+        },
+      },
+    });
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    await screen.findByDisplayValue("opc.tcp://plc:4840");
+    const rejected = await answerNextCommand(client, scan, {
+      ...TEST_CONNECTION,
+      variant: "error",
+      message: "Server certificate not trusted",
+      data: { serverCertificate: SERVER_CERTIFICATE },
+    });
+    pressSaveTrigger();
+    await rejected.answered;
+    await screen.findByText(SERVER_CERTIFICATE.subject);
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    fireEvent.click(findButton("Trust and connect"));
+    await accepted.answered;
+    await waitFor(async () =>
+      expect(await client.certificates.retrieve(old.key)).toMatchObject({
+        name: old.name,
+        pem: SERVER_CERTIFICATE.pem,
+      }),
+    );
+  });
+
+  it("should show why the server rejected the client certificate", async () => {
+    const { scan } = await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    const rejected = await answerNextCommand(client, scan, {
+      ...TEST_CONNECTION,
+      variant: "error",
+      message: "Client certificate rejected",
+      description: "The server does not trust the Driver certificate.",
+      data: { clientCertificateRejected: true },
+    });
+    pressSaveTrigger();
+    await rejected.answered;
+    await screen.findByText("The server does not trust the Driver certificate.");
+    fireEvent.click(screen.getByText("Saved certificate"));
+    await waitFor(() =>
+      expect(
+        screen.queryByText("The server does not trust the Driver certificate."),
+      ).toBeNull(),
+    );
+  });
+
+  it("should keep the policy when the mode changes to sign and encrypt", async () => {
+    const { scan, result } = await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    fireEvent.click(await screen.findByText("Basic 256-bit with SHA-256"));
+    fireEvent.click(await screen.findByText("AES 256-bit with SHA-256"));
+    fireEvent.click(screen.getByText("Sign and encrypt"));
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.security).toMatchObject({
+      mode: "sign_and_encrypt",
+      policy: "Aes256_Sha256_RsaPss",
+    });
   });
 });
