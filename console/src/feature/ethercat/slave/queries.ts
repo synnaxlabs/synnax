@@ -47,7 +47,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
 
 export type DeleteParams = ethercat.slave.Key | ethercat.slave.Key[];
 
-/** Deletes EtherCAT slaves and the slaves on their buses. */
+/** Deletes EtherCAT slaves. */
 export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   name: RESOURCE_NAME,
   verbs: verbs.DELETE,
