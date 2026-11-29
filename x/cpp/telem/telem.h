@@ -15,16 +15,20 @@
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <typeindex>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include <google/protobuf/struct.pb.h>
 
 #include "x/cpp/date/date.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/types.gen.h"
@@ -293,6 +297,14 @@ public:
     static TimeSpan parse(x::json::Parser parser) {
         return TimeSpan(parser.field<std::int64_t>());
     }
+
+    /// @brief parses a duration in the format of Go's time.ParseDuration: an optional
+    /// sign, then numbers with an optional fraction, each with a unit, such as "300ms",
+    /// "-1.5h", or "2h45m". The units are ns, us (or µs), ms, s, m, and h. "0" needs no
+    /// unit.
+    /// @returns an error of type x::errors::VALIDATION when str is not a duration or
+    /// does not fit in a TimeSpan.
+    static std::pair<TimeSpan, x::errors::Error> from_string(std::string_view str);
 
     /// @brief converts the TimeSpan to protobuf representation.
     [[nodiscard]] std::int64_t to_proto() const { return nanoseconds(); }
@@ -777,6 +789,94 @@ inline const TimeSpan MINUTE = SECOND * 60;
 inline const TimeSpan HOUR = MINUTE * 60;
 /// @brief a single day.
 inline const TimeSpan DAY = HOUR * 24;
+
+inline std::pair<TimeSpan, x::errors::Error>
+TimeSpan::from_string(std::string_view str) {
+    const auto invalid = [str] {
+        return std::pair{
+            TimeSpan(0),
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "invalid duration \"" + std::string(str) + "\""
+            ),
+        };
+    };
+    std::string_view s = str;
+    bool negative = false;
+    if (!s.empty() && (s.front() == '-' || s.front() == '+')) {
+        negative = s.front() == '-';
+        s.remove_prefix(1);
+    }
+    if (s == "0") return {TimeSpan(0), x::errors::NIL};
+    if (s.empty()) return invalid();
+    constexpr std::uint64_t limit = static_cast<std::uint64_t>(1) << 63;
+    std::uint64_t total = 0;
+    while (!s.empty()) {
+        std::uint64_t whole = 0;
+        std::size_t digits = 0;
+        while (!s.empty() && s.front() >= '0' && s.front() <= '9') {
+            if (whole > (limit - 1) / 10) return invalid();
+            whole = whole * 10 + static_cast<std::uint64_t>(s.front() - '0');
+            if (whole > limit) return invalid();
+            s.remove_prefix(1);
+            digits++;
+        }
+        std::uint64_t fraction = 0;
+        double scale = 1;
+        bool has_fraction = false;
+        if (!s.empty() && s.front() == '.') {
+            s.remove_prefix(1);
+            bool overflow = false;
+            while (!s.empty() && s.front() >= '0' && s.front() <= '9') {
+                has_fraction = true;
+                // Digits past what fits change the result by less than a nanosecond.
+                if (!overflow && fraction <= (limit - 1) / 10) {
+                    fraction = fraction * 10 +
+                               static_cast<std::uint64_t>(s.front() - '0');
+                    scale *= 10;
+                } else
+                    overflow = true;
+                s.remove_prefix(1);
+            }
+        }
+        if (digits == 0 && !has_fraction) return invalid();
+        std::size_t unit_len = 0;
+        while (unit_len < s.size() && s[unit_len] != '.' &&
+               (s[unit_len] < '0' || s[unit_len] > '9'))
+            unit_len++;
+        const std::string_view unit = s.substr(0, unit_len);
+        s.remove_prefix(unit_len);
+        std::uint64_t per_unit = 0;
+        if (unit == "ns")
+            per_unit = details::NANOSECOND;
+        else if (unit == "us" || unit == "\xc2\xb5s" || unit == "\xce\xbcs")
+            per_unit = details::MICROSECOND;
+        else if (unit == "ms")
+            per_unit = details::MILLISECOND;
+        else if (unit == "s")
+            per_unit = details::SECOND;
+        else if (unit == "m")
+            per_unit = details::MINUTE;
+        else if (unit == "h")
+            per_unit = details::HOUR;
+        else
+            return invalid();
+        if (whole > limit / per_unit) return invalid();
+        std::uint64_t value = whole * per_unit;
+        if (has_fraction) {
+            value += static_cast<std::uint64_t>(
+                static_cast<double>(fraction) * (static_cast<double>(per_unit) / scale)
+            );
+            if (value > limit) return invalid();
+        }
+        total += value;
+        if (total > limit) return invalid();
+    }
+    if (!negative && total > limit - 1) return invalid();
+    if (!negative) return {TimeSpan(static_cast<std::int64_t>(total)), x::errors::NIL};
+    if (total == limit) return {TimeSpan::min(), x::errors::NIL};
+    return {TimeSpan(-static_cast<std::int64_t>(total)), x::errors::NIL};
+}
 /// @brief the maximum representable timestamp, marking an open/unbounded end.
 inline constexpr TimeStamp TIME_STAMP_MAX = TimeStamp::max();
 /// @brief the minimum representable timestamp.

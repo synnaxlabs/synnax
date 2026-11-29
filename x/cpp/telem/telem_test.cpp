@@ -286,6 +286,74 @@ TEST(TimeStampTests, testISO8601EndsOfTheRange) {
 }
 
 /// @brief it should initialize a timespan from a long.
+/// @brief it should parse the duration strings that Go's time.ParseDuration accepts.
+TEST(TimeSpanTests, FromStringParsesGoDurations) {
+    using x::telem::TimeSpan;
+    const std::vector<std::pair<std::string, TimeSpan>> cases = {
+        {"0", TimeSpan(0)},
+        {"-0", TimeSpan(0)},
+        {"+0", TimeSpan(0)},
+        {"5s", 5 * x::telem::SECOND},
+        {"30s", 30 * x::telem::SECOND},
+        {"1478s", 1478 * x::telem::SECOND},
+        {"-5s", -5 * x::telem::SECOND},
+        {"+5s", 5 * x::telem::SECOND},
+        {"5.0s", 5 * x::telem::SECOND},
+        {"5.6s", 5600 * x::telem::MILLISECOND},
+        {"5.s", 5 * x::telem::SECOND},
+        {".5s", 500 * x::telem::MILLISECOND},
+        {"1.004s", 1004 * x::telem::MILLISECOND},
+        {"100.00100s", 100001 * x::telem::MILLISECOND},
+        {"10ns", 10 * x::telem::NANOSECOND},
+        {"11us", 11 * x::telem::MICROSECOND},
+        {"12\xc2\xb5s", 12 * x::telem::MICROSECOND},
+        {"12\xce\xbcs", 12 * x::telem::MICROSECOND},
+        {"13ms", 13 * x::telem::MILLISECOND},
+        {"15m", 15 * x::telem::MINUTE},
+        {"16h", 16 * x::telem::HOUR},
+        {"3h30m", 3 * x::telem::HOUR + 30 * x::telem::MINUTE},
+        {"10.5s4m", 4 * x::telem::MINUTE + 10500 * x::telem::MILLISECOND},
+        {"-2m3.4s", -(2 * x::telem::MINUTE + 3400 * x::telem::MILLISECOND)},
+        {"1h2m3s4ms5us6ns",
+         x::telem::HOUR + 2 * x::telem::MINUTE + 3 * x::telem::SECOND +
+             4 * x::telem::MILLISECOND + 5 * x::telem::MICROSECOND +
+             6 * x::telem::NANOSECOND},
+        {"0.3333333333333333333h", 20 * x::telem::MINUTE},
+        {"9223372036854775807ns", TimeSpan::max()},
+        {"9223372036.854775807s", TimeSpan::max()},
+        {"-9223372036854775808ns", TimeSpan::min()},
+        {"0.100000000000000000000h", 6 * x::telem::MINUTE},
+    };
+    for (const auto &[str, want]: cases) {
+        const auto got = ASSERT_NIL_P(TimeSpan::from_string(str));
+        ASSERT_EQ(got, want) << str;
+    }
+}
+
+/// @brief it should refuse strings that are not durations or that overflow.
+TEST(TimeSpanTests, FromStringRefusesInvalidDurations) {
+    for (const std::string str: {
+             "",
+             "3",
+             "-",
+             "s",
+             ".",
+             "-.",
+             ".s",
+             "+.s",
+             "1d",
+             "5 s",
+             "9223372036854775808ns",
+             "9223372036854775.808us",
+             "9223372036854ms775us808ns",
+             "-9223372036854775809ns",
+         })
+        ASSERT_OCCURRED_AS_P(
+            x::telem::TimeSpan::from_string(str),
+            x::errors::VALIDATION
+        ) << str;
+}
+
 TEST(TimeSpanTests, testConstructor) {
     const auto ts = TimeSpan(5);
     ASSERT_EQ(ts.nanoseconds(), 5);
