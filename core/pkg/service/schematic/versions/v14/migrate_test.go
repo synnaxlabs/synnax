@@ -131,7 +131,7 @@ var _ = Describe("Migration", func() {
 		Expect(got.Edges[0].Source).To(Equal(v14.Handle{Node: "box", Param: "top"}))
 	})
 
-	It("Should store a secondary edge that v0.62 stored as a pipe", func(ctx SpecContext) {
+	It("Should store a v0.62 secondary edge as a pipe", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
@@ -350,9 +350,12 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 		Expect(out.StrokeWidth).To(BeEquivalentTo(3))
 	})
 
-	It("Should give the edge an empty label at the default size", func(ctx SpecContext) {
+	It("Should give the edge an empty small label", func(ctx SpecContext) {
 		out := MustSucceed(
-			v14.MigrateSegmentedEdgeConfig(ctx, v13.SegmentedEdgeConfig{StrokeWidth: 3}),
+			v14.MigrateSegmentedEdgeConfig(
+				ctx,
+				v13.SegmentedEdgeConfig{StrokeWidth: 3},
+			),
 		)
 		Expect(out.Label.Text).To(BeEmpty())
 		Expect(out.Label.Level).To(Equal(text.LevelSmall))
