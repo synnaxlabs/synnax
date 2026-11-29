@@ -1,0 +1,268 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { http } from "@/http";
+import { NotFoundError, ValidationError } from "@/index";
+import { query } from "@/query";
+import { resource } from "@/resource";
+import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+
+const client = createTestClient();
+const other = createTestClient();
+
+const token = (): string => `h${Math.random().toString(36).slice(2, 12)}`;
+
+describe("HTTP server", async () => {
+  await client.connect();
+  await other.connect();
+  const rack = await client.racks.create({ name: "http-server-test" });
+  const create = async (name = "Weather API"): Promise<http.server.Server> =>
+    await client.http.servers.create({
+      rack: rack.key,
+      name,
+      address: { host: "weather.example.com" },
+    });
+
+  describe("create", () => {
+    it("should mint a key and store the server with its defaults", async () => {
+      const s = await create();
+      expect(s.key).not.toHaveLength(0);
+      expect(s.scheme).toEqual({ type: "https" });
+      expect(s.auth).toEqual({ type: "none" });
+      const retrieved = await client.http.servers.retrieve({ key: s.key });
+      expect(retrieved).toEqual(s);
+    });
+
+    it("should create several servers", async () => {
+      const servers = await client.http.servers.create([
+        { rack: rack.key, name: "A", address: { host: "a.example.com" } },
+        { rack: rack.key, name: "B", address: { host: "b.example.com" } },
+      ]);
+      expect(servers.map(({ name }) => name)).toEqual(["A", "B"]);
+    });
+
+    it("should throw a ValidationError for a server with no host", async () => {
+      await expect(
+        client.http.servers.create({
+          rack: rack.key,
+          name: "Bad",
+          address: { host: "" },
+        }),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
+  });
+
+  describe("optimistic writes", () => {
+    const WRITE_FAILED = new Error("write failed");
+    const fail = () => {
+      throw WRITE_FAILED;
+    };
+
+    it("should drop the optimistic server when the write fails", async () => {
+      const key = uuid.create();
+      await expect(
+        client.http.servers.create(
+          {
+            key,
+            rack: rack.key,
+            name: "Optimistic",
+            address: { host: "o.example.com" },
+          },
+          { onOptimistic: fail },
+        ),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(client.http.servers.watch(key).getCached()).toBeUndefined();
+    });
+
+    it("should restore the server when a delete fails", async () => {
+      const s = await create();
+      await expect(
+        client.http.servers.delete(s.key, { onOptimistic: fail }),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(expectLive(client.http.servers.watch(s.key).getCached()).name).toBe(
+        s.name,
+      );
+    });
+  });
+
+  describe("retrieve", () => {
+    it("should include the status of the server", async () => {
+      const s = await create();
+      const retrieved = await client.http.servers.retrieve({
+        key: s.key,
+        includeStatus: true,
+      });
+      expect(retrieved.status?.owner).toEqual(http.server.resourceID(s.key));
+      expect(retrieved.status?.details.server).toBe(s.key);
+    });
+
+    it("should update the status of a cached server", async () => {
+      const s = await create();
+      const params = { key: s.key, includeStatus: true };
+      onTestFinished(client.http.servers.watch(params).onChange(() => {}));
+      await client.http.servers.retrieve(params);
+      await client.statuses.set({
+        owner: http.server.resourceID(s.key),
+        name: s.name,
+        variant: "success",
+        message: "Server reachable",
+        time: TimeStamp.now(),
+        details: { rack: rack.key, server: s.key },
+      });
+      await expect
+        .poll(() => {
+          const cached = client.http.servers.watch(params).getCached();
+          return query.isLive(cached) ? cached.status?.message : undefined;
+        })
+        .toBe("Server reachable");
+    });
+
+    it("should filter servers by rack", async () => {
+      const s = await create();
+      const servers = await client.http.servers.retrieve({ rack: rack.key });
+      expect(servers.map(({ key }) => key)).toContain(s.key);
+    });
+
+    it("should throw a NotFoundError for a missing server", async () => {
+      await expect(
+        client.http.servers.retrieve({ key: uuid.create() }),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe("dispatch", () => {
+    it("should keep edits to different fields from separate dispatches", async () => {
+      const s = await create();
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.set({ path: ["name"], value: "Renamed" }),
+      );
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.set({ path: ["base_path"], value: "/v2" }),
+      );
+      const retrieved = await client.http.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.basePath).toBe("/v2");
+      expect(retrieved.address).toEqual(s.address);
+    });
+
+    it("should insert a write into the server by its key", async () => {
+      const s = await create();
+      const index = await client.channels.create({
+        name: `http_time_${id.create()}`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const cmd = await client.channels.create({
+        name: `http_valve_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        index: index.key,
+      });
+      const write = {
+        key: "valve",
+        request: { method: "POST", path: "/valve", query: [] },
+        channel: cmd.key,
+      };
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.insert({ path: ["writes"], value: write }),
+      );
+      expect((await client.http.servers.retrieve({ key: s.key })).writes).toEqual([
+        write,
+      ]);
+    });
+
+    it("should deliver a dispatch to another client's cache", async () => {
+      const s = await create();
+      await other.http.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.set({ path: ["name"], value: "Remote" }),
+      );
+      await expect
+        .poll(async () => (await other.http.servers.retrieve({ key: s.key })).name)
+        .toBe("Remote");
+    });
+
+    it("should throw a ValidationError for an invalid result", async () => {
+      const s = await create();
+      await expect(
+        client.http.servers.dispatch(
+          s.key,
+          http.server.set({ path: ["address", "host"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
+
+    it("should throw a NotFoundError for a missing server", async () => {
+      await expect(
+        client.http.servers.dispatch(
+          uuid.create(),
+          http.server.set({ path: ["name"], value: "Missing" }),
+        ),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe("delete", () => {
+    it("should delete the server", async () => {
+      const s = await create();
+      await client.http.servers.delete(s.key);
+      await expect(client.http.servers.retrieve({ key: s.key })).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+  });
+
+  describe("cache", () => {
+    it("should receive a server another client creates", async () => {
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.http.servers.onSet((s) => seen.push(s.key));
+      const s = await create();
+      await expect.poll(() => seen).toContain(s.key);
+      stop();
+    });
+
+    it("should drop a server another client deletes", async () => {
+      const s = await create();
+      await other.http.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.http.servers.onDelete((key) => deleted.push(key));
+      await client.http.servers.delete(s.key);
+      await expect.poll(() => deleted).toContain(s.key);
+      stop();
+    });
+  });
+
+  describe("resource search", () => {
+    it("should rename a server in a subscribed search", async () => {
+      const name = token();
+      const s = await create(name);
+      const types: resource.Type[] = ["http_server"];
+      const list = client.resources.watch({ searchTerm: name, types });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.set({ path: ["name"], value: `${name} renamed` }),
+      );
+      const key = resource.idToString(http.server.resourceID(s.key));
+      await expect
+        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
+        .toBe(`${name} renamed`);
+    });
+  });
+});
