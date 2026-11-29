@@ -160,7 +160,7 @@ TEST(RetrieveRequest, RoundTrips) {
     const auto parsed = RetrieveRequest::parse(parser);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(parsed.to_json(), req.to_json());
-    ASSERT_EQ(parsed.limit, 5);
+    ASSERT_EQ(parsed.limit, 5U);
     ASSERT_TRUE(parsed.include_status);
 }
 }
