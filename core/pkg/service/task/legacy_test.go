@@ -233,6 +233,8 @@ var legacyCollapsed = map[string]string{
 	"cjc_port":   "cjc",
 	"array_mode": "sampling",
 	"array_size": "sampling",
+	"min_val":    "range",
+	"max_val":    "range",
 }
 
 // legacyLifted maps a legacy config-level key to the list whose elements carry it in
@@ -619,6 +621,8 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				DB:      db,
 				Channel: channelSvc,
 				ICD:     icdSvc,
+				Status:  statusSvc,
+				Secret:  secretSvc,
 			})).Stores(),
 			MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
 				DB:      db,

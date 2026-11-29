@@ -104,13 +104,13 @@ type (
 
 type (
 	CreateRequest struct {
-		Tasks []task.Task `json:"tasks" msgpack:"tasks"`
+		Tasks []task.Task `json:"tasks"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Tasks []task.Task `json:"tasks" msgpack:"tasks"`
+		Tasks []task.Task `json:"tasks"`
 	}
 )
 
@@ -206,7 +206,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []task.Key `json:"keys" msgpack:"keys"`
+	Keys []task.Key `json:"keys"`
 }
 
 // PrepareDelete stops the running tasks in req and waits for them to stop, for at most
@@ -247,11 +247,11 @@ func (s *Service) Delete(
 
 type (
 	CopyRequest struct {
-		Name string   `json:"name" msgpack:"name"`
-		Key  task.Key `json:"key"  msgpack:"key"`
+		Name string   `json:"name"`
+		Key  task.Key `json:"key"`
 	}
 	CopyResponse struct {
-		Task task.Task `json:"task" msgpack:"task"`
+		Task task.Task `json:"task"`
 	}
 )
 

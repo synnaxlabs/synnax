@@ -62,33 +62,33 @@ func formatOf(value []byte) payload.Format {
 // browsedTopic is one topic of a cluster, as a browse sees it.
 type browsedTopic struct {
 	// Name is the name of the topic.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Partitions is the number of partitions of the topic.
-	Partitions int `json:"partitions" msgpack:"partitions"`
+	Partitions int `json:"partitions"`
 	// Records is the number of offsets between the start and the end of each partition.
 	// A compacted topic holds fewer records.
-	Records int64 `json:"records" msgpack:"records"`
+	Records int64 `json:"records"`
 	// Compacted is true when the cleanup policy of the topic compacts it.
-	Compacted bool `json:"compacted" msgpack:"compacted"`
+	Compacted bool `json:"compacted"`
 	// Rate is the number of records per second written in the last minute.
-	Rate float64 `json:"rate" msgpack:"rate"`
+	Rate float64 `json:"rate"`
 	// Newest is the time of the newest record. Zero when the topic holds none.
-	Newest telem.TimeStamp `json:"newest" msgpack:"newest"`
+	Newest telem.TimeStamp `json:"newest"`
 	// Format is the format of the newest record. Empty when the topic holds none.
-	Format payload.Format `json:"format,omitempty" msgpack:"format,omitempty"`
+	Format payload.Format `json:"format,omitempty"`
 	// Readable is false when the cluster does not let the client read the topic.
-	Readable bool `json:"readable" msgpack:"readable"`
+	Readable bool `json:"readable"`
 	// Error says why the browse could not read the offsets or the newest record of a
 	// partition of the topic. Empty when it read each partition.
-	Error string `json:"error" msgpack:"error"`
+	Error string `json:"error"`
 }
 
 // browseResult is the data that answers a browse.
 type browseResult struct {
 	// Topics are the topics of the cluster, other than internal topics, sorted by name.
-	Topics []browsedTopic `json:"topics" msgpack:"topics"`
+	Topics []browsedTopic `json:"topics"`
 	// Truncated is true when the topics do not all fit in the answer.
-	Truncated bool `json:"truncated" msgpack:"truncated"`
+	Truncated bool `json:"truncated"`
 }
 
 // browseTopics returns the topics of the cluster of props, other than internal topics,
@@ -366,69 +366,69 @@ func partitionRanges(
 // sampleArgs select the records that a sample reads.
 type sampleArgs struct {
 	// Device is the key of the cluster device to read.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Topics are the topics to read.
-	Topics []string `json:"topics" msgpack:"topics"`
+	Topics []string `json:"topics"`
 	// Count is the most records to read from each topic. Zero selects 100, and the most
 	// is 1,000.
-	Count int `json:"count" msgpack:"count"`
+	Count int `json:"count"`
 	// Newest is true to read only the newest records of each partition, and to list
 	// the records of each topic newest first.
-	Newest bool `json:"newest" msgpack:"newest"`
+	Newest bool `json:"newest"`
 }
 
 // header is one header of a record.
 type header struct {
 	// Key is the key of the header.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Value is the value of the header, with invalid UTF-8 replaced.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 // sampledRecord is one record that a sample read.
 type sampledRecord struct {
 	// Partition is the partition of the record.
-	Partition int32 `json:"partition" msgpack:"partition"`
+	Partition int32 `json:"partition"`
 	// Offset is the offset of the record in its partition.
-	Offset int64 `json:"offset" msgpack:"offset"`
+	Offset int64 `json:"offset"`
 	// Key is the record key, with invalid UTF-8 replaced.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Time is the time of the record.
-	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	Time telem.TimeStamp `json:"time"`
 	// Headers are the headers of the record.
-	Headers []header `json:"headers" msgpack:"headers"`
+	Headers []header `json:"headers"`
 	// Format is the format of the whole record value.
-	Format payload.Format `json:"format" msgpack:"format"`
+	Format payload.Format `json:"format"`
 	// Payload is the start of the record value, from at most 16 KiB: text when Format
 	// is json or text, and hex digits otherwise.
-	Payload string `json:"payload" msgpack:"payload"`
+	Payload string `json:"payload"`
 }
 
 // sampledTopic is the sample of one topic.
 type sampledTopic struct {
 	// Topic is the name of the topic.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Records are the records read, sorted by partition and offset, or newest first
 	// when the sample reads the newest records.
-	Records []sampledRecord `json:"records" msgpack:"records"`
+	Records []sampledRecord `json:"records"`
 	// Shapes are the shapes of the JSON values of the records. The source of a shape is
 	// a record key.
-	Shapes []xjson.Shape `json:"shapes" msgpack:"shapes"`
+	Shapes []xjson.Shape `json:"shapes"`
 	// Error says why the sample could not read the topic, or all of the records that it
 	// asked for. Empty when it read them.
-	Error string `json:"error" msgpack:"error"`
+	Error string `json:"error"`
 	// Missing is true when the topic does not exist.
-	Missing bool `json:"missing" msgpack:"missing"`
+	Missing bool `json:"missing"`
 }
 
 // sampleResult is the data that answers a sample.
 type sampleResult struct {
 	// Topics are the samples, in the order of the topics of the request.
-	Topics []sampledTopic `json:"topics" msgpack:"topics"`
+	Topics []sampledTopic `json:"topics"`
 	// Truncated is true when the answer leaves out records to fit in 1 MiB of JSON, or
 	// when the sample left out records past 16 MiB of record keys, values, and headers.
 	// The shapes come from every record that the sample holds.
-	Truncated bool `json:"truncated" msgpack:"truncated"`
+	Truncated bool `json:"truncated"`
 }
 
 // sampleTopics reads up to args.Count records of each topic of args, in windows spread
