@@ -12,6 +12,7 @@ package task
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"uuid"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,6 +39,7 @@ type Writer struct {
 	dispatcher actions.Dispatcher[Key, Action]
 	racks      rack.Writer
 	guardRack  gorp.GuardFunc[rack.Key, rack.Rack]
+	rackOf     func(context.Context, gorp.Tx, gorp.Target) (rack.Key, bool, error)
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -104,6 +107,9 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	}
 	if err = record.Write(ctx, w.tx); err != nil {
 		return configError(err)
+	}
+	if err = w.place(ctx, t); err != nil {
+		return err
 	}
 	// The hash also covers the records that the config references, which the write of
 	// the record can create.
@@ -190,6 +196,16 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if len(cursors) > 0 {
 		if computed, err = w.editConfig(ctx, &next, cursors); err != nil {
 			return nil, err
+		}
+		placed := next.Rack
+		if err = w.place(ctx, &next); err != nil {
+			return nil, err
+		}
+		if next.Rack != placed {
+			computed = append(computed, NewSetAction(SetPayload{
+				Path:  []string{"rack"},
+				Value: next.Rack,
+			}))
 		}
 	}
 	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
@@ -502,6 +518,48 @@ func (w Writer) storeHash(
 	row := *t
 	row.Config, row.Status = nil, nil
 	return true, w.table.NewCreate().Entry(&row).Exec(ctx, w.tx)
+}
+
+// place moves t onto the rack of the records that its stored config uses. It returns
+// a validation error when those records sit on more than one rack.
+func (w Writer) place(ctx context.Context, t *Task) error {
+	if w.rackOf == nil {
+		return nil
+	}
+	links, err := gorp.LinksOf(ctx, w.tx, gorp.Target{
+		Table: config.TableName(t.Type),
+		Key:   gorp.FormatKey(t.Key),
+	})
+	if err != nil {
+		return err
+	}
+	racks := make(set.Set[rack.Key])
+	for _, l := range links {
+		if l.Kind != gorp.Use {
+			continue
+		}
+		r, ok, err := w.rackOf(ctx, w.tx, l.Target)
+		if err != nil {
+			return err
+		}
+		if ok {
+			racks.Add(r)
+		}
+	}
+	switch len(racks) {
+	case 0:
+		return nil
+	case 1:
+		t.Rack = racks.Slice()[0]
+		return nil
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"the devices of task %s must be on one rack, but they are on racks %v",
+			t.Name,
+			slices.Sorted(maps.Keys(racks)),
+		)
+	}
 }
 
 // Delete deletes the task with the given key, its config record, and its associated
