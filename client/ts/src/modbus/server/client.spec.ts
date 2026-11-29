@@ -1,0 +1,233 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { NotFoundError, ValidationError } from "@/index";
+import { modbus } from "@/modbus";
+import { query } from "@/query";
+import { resource } from "@/resource";
+import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+
+const client = createTestClient();
+const other = createTestClient();
+
+const ADDRESS = { host: "localhost", port: 502 };
+
+describe("Modbus server", async () => {
+  await other.connect();
+  const rack = await client.racks.create({ name: "modbus-server-test" });
+  const create = async (name = "PLC"): Promise<modbus.server.Server> =>
+    await client.modbus.servers.create({
+      rack: rack.key,
+      name,
+      connection: { transport: "tcp", address: ADDRESS },
+    });
+  const rename = (name: string): modbus.server.Action =>
+    modbus.server.set({ path: ["name"], value: name });
+
+  describe("create", () => {
+    it("should store the server with the connection defaults", async () => {
+      const s = await create();
+      expect(s.connection).toMatchObject({ transport: "tcp", unitId: 255, retries: 1 });
+      const retrieved = await client.modbus.servers.retrieve({ key: s.key });
+      expect(retrieved).toEqual(s);
+    });
+
+    it("should create several servers", async () => {
+      const servers = await client.modbus.servers.create([
+        {
+          rack: rack.key,
+          name: "A",
+          connection: { transport: "tcp", address: ADDRESS },
+        },
+        {
+          rack: rack.key,
+          name: "B",
+          connection: { transport: "rtu", serialPort: "/dev/ttyUSB0" },
+        },
+      ]);
+      expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+    });
+
+    it("should throw a ValidationError for a missing rack", async () => {
+      await expect(
+        client.modbus.servers.create({
+          rack: 999_999,
+          name: "Bad",
+          connection: { transport: "tcp", address: ADDRESS },
+        }),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
+
+    it("should replace a server whose key exists", async () => {
+      const s = await create();
+      await client.modbus.servers.create({ ...s, name: "Replaced" });
+      const retrieved = await client.modbus.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Replaced");
+    });
+  });
+
+  describe("optimistic writes", () => {
+    const WRITE_FAILED = new Error("write failed");
+    const fail = () => {
+      throw WRITE_FAILED;
+    };
+
+    it("should drop the optimistic server when the write fails", async () => {
+      const key = uuid.create();
+      await expect(
+        client.modbus.servers.create(
+          {
+            key,
+            rack: rack.key,
+            name: "Optimistic",
+            connection: { transport: "tcp", address: ADDRESS },
+          },
+          { onOptimistic: fail },
+        ),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(client.modbus.servers.watch(key).getCached()).toBeUndefined();
+    });
+
+    it("should restore the server when a delete fails", async () => {
+      const s = await create();
+      await expect(
+        client.modbus.servers.delete(s.key, { onOptimistic: fail }),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(expectLive(client.modbus.servers.watch(s.key).getCached()).name).toBe(
+        s.name,
+      );
+    });
+  });
+
+  describe("retrieve", () => {
+    it("should include the status of the server", async () => {
+      const s = await create();
+      const retrieved = await client.modbus.servers.retrieve({
+        key: s.key,
+        includeStatus: true,
+      });
+      expect(retrieved.status?.owner).toEqual(modbus.server.resourceID(s.key));
+      expect(retrieved.status?.details.server).toBe(s.key);
+    });
+
+    it("should update the status of a cached server", async () => {
+      const s = await create();
+      const params = { key: s.key, includeStatus: true };
+      onTestFinished(client.modbus.servers.watch(params).onChange(() => {}));
+      await client.modbus.servers.retrieve(params);
+      await client.statuses.set({
+        owner: modbus.server.resourceID(s.key),
+        name: s.name,
+        variant: "success",
+        message: "Server connected",
+        time: TimeStamp.now(),
+        details: { rack: rack.key, server: s.key, connected: true },
+      });
+      await expect
+        .poll(() => {
+          const cached = client.modbus.servers.watch(params).getCached();
+          return query.isLive(cached) ? cached.status?.message : undefined;
+        })
+        .toBe("Server connected");
+    });
+
+    it("should filter servers by rack", async () => {
+      const s = await create();
+      const servers = await client.modbus.servers.retrieve({ rack: rack.key });
+      expect(servers.map(({ key }) => key)).toContain(s.key);
+    });
+
+    it("should throw a NotFoundError for a missing server", async () => {
+      await expect(
+        client.modbus.servers.retrieve({ key: uuid.create() }),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe("dispatch", () => {
+    it("should keep edits to different fields from separate dispatches", async () => {
+      const s = await create();
+      await client.modbus.servers.dispatch(s.key, rename("Renamed"));
+      await client.modbus.servers.dispatch(
+        s.key,
+        modbus.server.set({ path: ["connection", "unit_id"], value: 7 }),
+      );
+      const retrieved = await client.modbus.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.connection).toMatchObject({ transport: "tcp", unitId: 7 });
+    });
+
+    it("should throw a ValidationError for an invalid result", async () => {
+      const s = await create();
+      await expect(client.modbus.servers.dispatch(s.key, rename(""))).rejects.toSatisfy(
+        ValidationError.matches,
+      );
+    });
+
+    it("should throw a NotFoundError for a missing server", async () => {
+      await expect(
+        client.modbus.servers.dispatch(uuid.create(), rename("Missing")),
+      ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe("delete", () => {
+    it("should delete the server", async () => {
+      const s = await create();
+      await client.modbus.servers.delete(s.key);
+      await expect(client.modbus.servers.retrieve({ key: s.key })).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+  });
+
+  describe("cache", () => {
+    it("should receive a server another client renames", async () => {
+      const s = await create();
+      await other.modbus.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.modbus.servers.onSet((server) => seen.push(server.name));
+      await client.modbus.servers.dispatch(s.key, rename("Streamed"));
+      await expect.poll(() => seen).toContain("Streamed");
+      stop();
+    });
+
+    it("should drop a server another client deletes", async () => {
+      const s = await create();
+      await other.modbus.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.modbus.servers.onDelete((key) => deleted.push(key));
+      await client.modbus.servers.delete(s.key);
+      await expect.poll(() => deleted).toContain(s.key);
+      stop();
+    });
+  });
+
+  describe("resource search", () => {
+    it("should rename a server in a subscribed search", async () => {
+      const token = `modbus${Math.random().toString(36).slice(2)}`;
+      const s = await create(token);
+      const params = { searchTerm: token, types: ["modbus_server" as const] };
+      expect(await client.resources.search(params)).toHaveLength(1);
+      const list = client.resources.watch(params);
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await client.modbus.servers.dispatch(s.key, rename(`${token} renamed`));
+      const key = resource.idToString(modbus.server.resourceID(s.key));
+      await expect
+        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
+        .toBe(`${token} renamed`);
+    });
+  });
+});
