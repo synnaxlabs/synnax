@@ -12,6 +12,7 @@ package cesium
 import (
 	"sync"
 
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/control"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -84,13 +85,14 @@ func (db *DB) authorizeEndDomain(
 			continue
 		}
 		if s := d.LeadingControlState(); s != nil {
-			return errors.Wrapf(
-				xcontrol.ErrUnauthorized,
-				"cannot end the domain of index %v because writer %v holds channel %v",
-				index,
-				s.Subject,
-				d.Channel(),
-			)
+			return channel.Wrap(index, errors.Wrap(
+				channel.Wrap(key, errors.Wrapf(
+					xcontrol.ErrUnauthorized,
+					"writer %v holds the channel",
+					s.Subject,
+				)),
+				"cannot end the domain of the index",
+			))
 		}
 	}
 	return nil

@@ -19,12 +19,6 @@ import (
 // ErrNotFound is returned when a particular channel cannot be found in the DB.
 var ErrNotFound = errors.Wrap(query.ErrNotFound, "channel not found")
 
-// NewNotFoundError returns a wrapper around ErrNotFound that includes the key of the
-// the missing channel.
-func NewNotFoundError(ch Key) error {
-	return errors.Wrapf(ErrNotFound, "channel with key %d not found", ch)
-}
-
 // Error is an error of one channel. It carries the key of the channel, never its name.
 type Error struct {
 	Err error

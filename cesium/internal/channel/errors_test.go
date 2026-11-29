@@ -18,14 +18,6 @@ import (
 )
 
 var _ = Describe("Errors", func() {
-	Describe("NewNotFoundError", func() {
-		It("Should return an error with the correct message", func() {
-			err := channel.NewNotFoundError(1)
-			Expect(err).To(MatchError(channel.ErrNotFound))
-			Expect(err).To(MatchError(ContainSubstring("channel with key 1 not found")))
-		})
-	})
-
 	Describe("Wrap", func() {
 		It("Should return nil when the error is nil", func() {
 			Expect(channel.Wrap(1, nil)).To(Succeed())
@@ -41,8 +33,8 @@ var _ = Describe("Errors", func() {
 		})
 		It("Should unwrap to its cause", func() {
 			cause := errors.New("bad error")
-			err := channel.Wrap(5, cause)
-			Expect(errors.UnwrapOnce(err)).To(BeIdenticalTo(cause))
+			err := channel.Error{Key: 5, Err: cause}
+			Expect(err.Unwrap()).To(BeIdenticalTo(cause))
 			Expect(err).To(MatchError(cause))
 		})
 	})

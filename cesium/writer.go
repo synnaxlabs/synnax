@@ -23,7 +23,6 @@ import (
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -769,60 +768,53 @@ func (w *idxWriter) Close() (ControlUpdate, error) {
 	return update, err
 }
 
-func invalidDataTypeError(expectedCh Channel, received telem.DataType) error {
-	return errors.Wrapf(
+func invalidDataTypeError(ch Channel, received telem.DataType) error {
+	return channel.Wrap(ch.Key, errors.Wrapf(
 		validate.ErrValidation,
-		`invalid data type for channel %v, expected %s, got %s`,
-		expectedCh,
-		expectedCh.DataType,
+		"invalid data type, expected %s, got %s",
+		ch.DataType,
 		received,
-	)
+	))
 }
 
-func oneSeriesPerChannelError(expected Channel) error {
-	return errors.Wrapf(
+func oneSeriesPerChannelError(ch Channel) error {
+	return channel.Wrap(ch.Key, errors.Wrap(
 		validate.ErrValidation,
-		`frame must have exactly one series per channel, found more than one for channel %v`,
-		expected,
-	)
+		"frame must have exactly one series per channel, found more than one for "+
+			"the channel",
+	))
 }
 
 func sameLengthForAllSeriesError(
-	expectedCh Channel,
+	ch Channel,
 	lengthOfFrame int64,
 	series telem.Series,
 ) error {
-	return errors.Wrapf(
+	return channel.Wrap(ch.Key, errors.Wrapf(
 		validate.ErrValidation,
-		`
-frame must have the same length for all series. Rest of the series in the frame have
-length %d, while series for channel %v has length %d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1
-`,
+		"frame must have the same length for all series. The rest of the series in "+
+			"the frame have length %d, while the series for the channel has length "+
+			"%d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
 		lengthOfFrame,
-		expectedCh,
 		series.Len(),
-	)
+	))
 }
 
-func missingChannelError(
-	index Channel,
-	missing Channel,
-	dataChannels []Channel,
-) error {
+func missingChannelError(index, missing Channel) error {
 	if index.Key == missing.Key {
-		return errors.Wrapf(
+		return channel.Wrap(index.Key, errors.Wrap(
 			validate.ErrValidation,
-			`received no data for index channel %v that must be provided when writing to related data channels %v`,
-			missing,
-			stringer.TruncateAndFormatSlice(dataChannels, 8),
-		)
+			"received no data for index channel, which must be provided when "+
+				"writing to its data channels",
+		))
 	}
-	return errors.Wrapf(
-		validate.ErrValidation,
-		`frame must have exactly one series for each data channel associated with index %v, but is missing a series for channel %v`,
-		index,
-		missing,
-	)
+	return channel.Wrap(index.Key, errors.Wrap(
+		channel.Wrap(missing.Key, errors.Wrap(
+			validate.ErrValidation,
+			"frame has no series for the channel",
+		)),
+		"frame must have exactly one series for each data channel of the index",
+	))
 }
 
 func incorrectNumberOfSeriesError(
@@ -893,24 +885,13 @@ func (w *idxWriter) seriesCountError(fr Frame, numChannelsWrittenTo int) error {
 		keys := set.New(fr.KeysSlice()...)
 		for k, db := range w.internal {
 			if !keys.Contains(k) {
-				return missingChannelError(w.idx.ch, db.Channel, w.channelsExcept(k))
+				return missingChannelError(w.idx.ch, db.Channel)
 			}
 		}
 	}
 	err := incorrectNumberOfSeriesError(expectedChannels, numChannelsWrittenTo)
 	zap.S().DPanic(err.Error())
 	return err
-}
-
-// channelsExcept returns the channels of the group other than key.
-func (w *idxWriter) channelsExcept(key ChannelKey) []Channel {
-	channels := make([]Channel, 0, len(w.internal))
-	for k, other := range w.internal {
-		if k != key {
-			channels = append(channels, other.Channel)
-		}
-	}
-	return channels
 }
 
 func (w *idxWriter) validateIndexSeries(s telem.Series) error {

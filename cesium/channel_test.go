@@ -93,7 +93,7 @@ var _ = Describe("Channel", Ordered, func() {
 					),
 					Entry(
 						"ChannelKey has index - LocalIndex does not exist",
-						"index: index channel with key 9994 does not exist",
+						"index: channel <9994>: index does not exist",
 						cesium.Channel{
 							Name:     "Laplatz",
 							Key:      9997,

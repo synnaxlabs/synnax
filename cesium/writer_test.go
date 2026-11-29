@@ -3618,8 +3618,9 @@ var _ = Describe("Writer Behavior", func() {
 						})).Error().To(And(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring(
-								"channel <%d>: writer needs a start to write the channel "+
-									"without its index <%d>",
+								"channel <%d>: writer needs a start to write the "+
+									"channel without its index: channel <%d>: index "+
+									"not written",
 								data,
 								idx,
 							)),
@@ -4025,6 +4026,36 @@ var _ = Describe("Writer Behavior", func() {
 					},
 				)
 				It(
+					"Should not end the domain of an index whose data channel "+
+						"another writer holds",
+					func(ctx SpecContext) {
+						stamps := MustSucceed(db.OpenWriter(ctx, config(
+							"stamps",
+							[]cesium.ChannelKey{idx},
+							10*telem.SecondTS,
+							1,
+						)))
+						values := MustSucceed(db.OpenWriter(ctx, config(
+							"values",
+							[]cesium.ChannelKey{data},
+							10*telem.SecondTS,
+							1,
+						)))
+						Expect(stamps.EndDomain(ctx, idx)).To(SatisfyAll(
+							MatchError(control.ErrUnauthorized),
+							MatchError(ContainSubstring(
+								"channel <%d>: cannot end the domain of the index: "+
+									"channel <%d>: writer %v holds the channel",
+								idx,
+								data,
+								control.Subject{Key: "values", Name: "values"},
+							)),
+						))
+						Expect(values.Close()).To(Succeed())
+						Expect(stamps.Close()).To(Succeed())
+					},
+				)
+				It(
 					"Should keep an index domain when it lost a data channel",
 					func(ctx SpecContext) {
 						first, second := GenerateChannelKey(), GenerateChannelKey()
@@ -4224,7 +4255,10 @@ var _ = Describe("Writer Behavior", func() {
 							Channels: []cesium.ChannelKey{55000},
 							Start:    10 * telem.SecondTS,
 						},
-					)).Error().To(MatchError(channel.ErrNotFound))
+					)).Error().To(SatisfyAll(
+						MatchError(channel.ErrNotFound),
+						MatchError("channel <55000>: "+channel.ErrNotFound.Error()),
+					))
 				})
 				Specify(
 					"Encounters channel that does not exist after already successfully creating some writers",
@@ -4302,7 +4336,12 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(w.Commit(ctx)).Error().To(MatchError(validate.ErrValidation))
 					err := w.Close()
 					Expect(err).To(MatchError(validate.ErrValidation))
-					Expect(err).To(MatchError(ContainSubstring("same length")))
+					Expect(err).To(MatchError(ContainSubstring(
+						"channel <%d>: frame must have the same length for all "+
+							"series. The rest of the series in the frame have length "+
+							"4, while the series for the channel has length 3.",
+						data,
+					)))
 				})
 
 				Specify("Index error across many channels", func(ctx SpecContext) {
@@ -4383,7 +4422,10 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(err).To(MatchError(validate.ErrValidation))
 							Expect(err).To(MatchError(
 								ContainSubstring(fmt.Sprintf(
-									"frame must have exactly one series for each data channel associated with index <%d>, but is missing a series for channel <%d>",
+									"channel <%d>: frame must have exactly one "+
+										"series for each data channel of the index: "+
+										"channel <%d>: frame has no series for the "+
+										"channel: validation error",
 									idx,
 									data,
 								)),
@@ -4415,9 +4457,10 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(err).To(MatchError(validate.ErrValidation))
 							Expect(err).To(MatchError(
 								ContainSubstring(fmt.Sprintf(
-									"received no data for index channel <%v> that must be provided when writing to related data channels [<%v>]",
+									"channel <%d>: received no data for index "+
+										"channel, which must be provided when writing "+
+										"to its data channels: validation error",
 									idx,
-									data,
 								)),
 							))
 						},
@@ -4446,7 +4489,9 @@ var _ = Describe("Writer Behavior", func() {
 							MatchError(
 								ContainSubstring(
 									fmt.Sprintf(
-										"frame must have exactly one series per channel, found more than one for channel <%v>: validation error",
+										"channel <%d>: frame must have exactly one "+
+											"series per channel, found more than one "+
+											"for the channel: validation error",
 										idx,
 									),
 								),
@@ -4814,7 +4859,11 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					))).Error().To(SatisfyAll(
 						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring("invalid data type")),
+						MatchError(ContainSubstring(
+							"channel <%d>: invalid data type, expected timestamp, got "+
+								"uint16",
+							dtErrKey,
+						)),
 					))
 					Expect(w.Close()).To(MatchError(validate.ErrValidation))
 				})

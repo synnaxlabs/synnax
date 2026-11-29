@@ -591,9 +591,9 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
-						"frame must have exactly one series for each data channel "+
-							"associated with index %s, but is missing a series for "+
-							"channel %s: validation error",
+						"channel %s: frame must have exactly one series for each "+
+							"data channel of the index: channel %s: frame has no "+
+							"series for the channel: validation error",
 						name(idxCh), name(dataCh),
 					)))
 					g.Expect(stat.Details.Running).To(BeFalse())

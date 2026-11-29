@@ -781,7 +781,9 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			res := MustSucceed(client.Receive())
 			Expect(res.Err.Data).To(ContainSubstring(
-				"series for channel %q has length 2",
+				"channel %q: frame must have the same length for all series. The "+
+					"rest of the series in the frame have length 3, while the series "+
+					"for the channel has length 2.",
 				data.Name,
 			))
 			Expect(client.CloseSend()).To(Succeed())

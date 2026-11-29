@@ -89,7 +89,7 @@ func (db *DB) retrieveChannel(key ChannelKey) (Channel, error) {
 	if v, ok := db.mu.dbs.virtual[key]; ok {
 		return v.Channel(), nil
 	}
-	return Channel{}, channel.NewNotFoundError(key)
+	return Channel{}, channel.Wrap(key, channel.ErrNotFound)
 }
 
 func (db *DB) createChannel(ctx context.Context, ch Channel) (err error) {
@@ -116,11 +116,7 @@ func (db *DB) createChannel(ctx context.Context, ch Channel) (err error) {
 }
 
 func indexChannelNotFoundError(key ChannelKey) error {
-	return errors.Wrapf(
-		query.ErrNotFound,
-		"index channel with key %d does not exist",
-		key,
-	)
+	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "index does not exist"))
 }
 
 func (db *DB) validateNewChannel(ch Channel) error {

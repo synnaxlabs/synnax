@@ -86,7 +86,7 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 				"cannot open an iterator on a virtual channel",
 			))
 		}
-		return nil, channel.NewNotFoundError(key)
+		return nil, channel.Wrap(key, channel.ErrNotFound)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
 	return &streamIterator{
