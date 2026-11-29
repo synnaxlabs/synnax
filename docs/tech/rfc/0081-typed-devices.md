@@ -422,6 +422,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
      that does not parse drops with a warning.
    - A value takes its task channel's swap overrides, and a string its `length`. A
      string with no task channel drops with a warning.
+   - A binding to a missing channel drops with a warning, and so does a second binding
+     to one channel.
 
    HTTP rows change as follows:
 
