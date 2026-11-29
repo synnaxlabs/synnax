@@ -14,7 +14,7 @@ import { type RefObject, useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
-import { useDispatch, useSingleDispatch } from "@/schematic/queries";
+import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { axisOf, type Inline, splice, type Tap, touch } from "@/schematic/tee";
 import { Diagram as Base } from "@/vis/diagram";
@@ -61,7 +61,6 @@ export const useSplice = (
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
-  const dispatch = useSingleDispatch();
   const key = Scope.use();
   const { beginTransaction } = useDispatch();
 
@@ -136,12 +135,11 @@ export const useSplice = (
       if (tap == null) return true;
       const spliced = splice(tap, inline, l.probe != null);
       if (spliced != null) {
-        if (l.tx == null) dispatch(spliced);
-        else {
-          l.tx.add(spliced);
-          void l.tx.commit();
-          l.tx = null;
-        }
+        const tx = l.tx ?? beginTransaction({ key });
+        l.tx = null;
+        tx.add(spliced);
+        // One undo takes back the splice and the move or drop that put the symbol down.
+        void tx.commit({ follows: true });
         return true;
       }
       const config = configs.current.get(node.id);
@@ -245,5 +243,5 @@ export const useSplice = (
       window.removeEventListener("pointerup", onPointerUp, true);
       window.removeEventListener("drop", onDrop, true);
     };
-  }, [lines, edges, configs, flow, store, dispatch, key, beginTransaction]);
+  }, [lines, edges, configs, flow, store, key, beginTransaction]);
 };
