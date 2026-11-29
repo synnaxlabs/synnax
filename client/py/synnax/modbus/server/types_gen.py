@@ -15,11 +15,11 @@ from enum import IntEnum
 from typing import Annotated, Literal, TypeAlias, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
-from x import telem
+from x import telem, validate
 
 WRITE_FUNCTION_MULTIPLE: Literal["multiple"] = "multiple"
 
@@ -351,8 +351,12 @@ class Server(BaseModel):
     name: str = Field(min_length=1)
     connection: Connection
     request_policy: RequestPolicy = Field(default_factory=lambda: RequestPolicy())
-    reads: list[Read] = Field(default_factory=list)
-    writes: list[Write] = Field(default_factory=list)
+    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
+    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
+        default_factory=list
+    )
     status: Status | None = None
 
     @_override

@@ -157,6 +157,18 @@ var _ = Describe("Server", func() {
 			))
 		},
 		Entry("no name", func(s *v0.Server) { s.Name = "" }, "name"),
+		Entry("two reads on one channel", func(s *v0.Server) {
+			s.Reads = []v0.Read{
+				{Location: coil(1), Index: 3, Channel: 4},
+				{Location: coil(2), Index: 3, Channel: 4},
+			}
+		}, "reads"),
+		Entry("two writes on one channel", func(s *v0.Server) {
+			s.Writes = []v0.Write{
+				{Location: writeCoil(1), Channel: 7},
+				{Location: writeCoil(2), Channel: 7},
+			}
+		}, "writes"),
 		Entry("no transport", func(s *v0.Server) {
 			s.Connection = v0.Connection{}
 		}, "transport"),
