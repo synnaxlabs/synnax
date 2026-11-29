@@ -852,12 +852,7 @@ func portablePatternProblems(
 			fmt.Sprintf("%s has a pattern rule that is not valid: %v", name, err),
 		}
 	}
-	syntax, found := lo.Find(nonPortableRegexSyntax, func(s string) bool {
-		return strings.Contains(pattern, s)
-	})
-	if !found {
-		syntax = nonPortableGroup.FindString(pattern)
-	}
+	syntax := nonPortableSyntax(pattern)
 	if syntax == "" {
 		return nil
 	}
@@ -868,16 +863,41 @@ func portablePatternProblems(
 	)}
 }
 
-// nonPortableRegexSyntax is the regex syntax that one of RE2, JavaScript, the Rust
+// nonPortableEscapes are the escaped letters that one of RE2, JavaScript, the Rust
 // regex crate, and C++ ECMAScript refuses or reads differently.
-var nonPortableRegexSyntax = []string{
-	`\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`, `\w`,
-	`\W`, `\s`, `\S`, `\b`, `\B`, `[[:`, `[^]`, `[]`,
-}
+const nonPortableEscapes = "AzZQEpPCdDwWsSbB"
 
-// nonPortableGroup matches a group with flags, a name, or lookaround. A non-capturing
-// group reads the same in every engine.
-var nonPortableGroup = regexp.MustCompile(`\(\?[^:]`)
+// nonPortableSyntax returns the first syntax in pattern that one of the engines refuses
+// or reads differently, or "" if there is none. Escaped characters are skipped.
+func nonPortableSyntax(pattern string) string {
+	inClass := false
+	for i := 0; i < len(pattern); i++ {
+		rest := pattern[i:]
+		switch {
+		case rest[0] == '\\':
+			if len(rest) > 1 && strings.IndexByte(nonPortableEscapes, rest[1]) >= 0 {
+				return rest[:2]
+			}
+			i++
+		case inClass:
+			if strings.HasPrefix(rest, "[:") {
+				return "[:"
+			}
+			inClass = rest[0] != ']'
+		case rest[0] == '[':
+			if strings.HasPrefix(rest, "[]") || strings.HasPrefix(rest, "[^]") {
+				return rest[:strings.IndexByte(rest, ']')+1]
+			}
+			inClass = true
+			if strings.HasPrefix(rest, "[^") {
+				i++
+			}
+		case strings.HasPrefix(rest, "(?") && !strings.HasPrefix(rest, "(?:"):
+			return rest[:min(3, len(rest))]
+		}
+	}
+	return ""
+}
 
 // validateByteRules errors on a max_bytes rule on a field or a type that is not a
 // string.

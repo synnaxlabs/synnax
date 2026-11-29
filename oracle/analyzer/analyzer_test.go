@@ -1335,14 +1335,21 @@ Node union on variant {
 			`, "its key channels is not a required scalar field"),
 		)
 
-		It("Should accept a portable pattern with a non-capturing group", func() {
-			_, diag := Analyze(`
-				Device struct {
-					host string { @validate pattern "^(?:[a-z0-9-]+[.])*[a-z]+$" }
-				}
-			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
-		})
+		DescribeTable(
+			"Should accept a portable pattern",
+			func(pattern string) {
+				_, diag := Analyze(`
+					Device struct {
+						host string { @validate pattern "`+pattern+`" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+			Entry("with a non-capturing group", `^(?:[a-z0-9-]+[.])*[a-z]+$`),
+			Entry("with an escaped parenthesis before a ?", `^\\(?[0-9]{3}\\)?$`),
+			Entry("with (? in a class", `^[(?]+$`),
+			Entry("with an escaped backslash before d", `^\\\\d$`),
+		)
 
 		It("Should accept a unique rule on a scalar field of the items", func() {
 			_, diag := Analyze(`
@@ -1498,6 +1505,16 @@ Node union on variant {
 					name string { @validate pattern "(?i)^a$" }
 				}
 			`, "test.Device.name has a pattern rule with (?i, which Go, JavaScript"),
+			Entry("with a portable pattern with a POSIX class", `
+				Device struct {
+					name string { @validate pattern "^[[:alpha:]]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [:, which Go, JavaScript"),
+			Entry("with a portable pattern with a Unicode class in a class", `
+				Device struct {
+					name string { @validate pattern "^[a\\s]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\s, which Go, JavaScript"),
 			Entry("with a portable pattern with a named group", `
 				Device struct {
 					name string { @validate pattern "^(?P<n>a)$" }
