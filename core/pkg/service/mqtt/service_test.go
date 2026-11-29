@@ -388,6 +388,40 @@ var _ = Describe("Service", func() {
 			Expect(prepare(ctx, readConfigOf(entry))).To(Succeed())
 		})
 
+		It("Should drop the binding of a removed field from a plain entry and leave "+
+			"a Sparkplug B entry", func(ctx SpecContext) {
+			f := createFormat(ctx)
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(
+				icdEntry("plant/status", f.ic, readMessage(
+					f.m, binding(f.m, 1, f.value), binding(f.m, 2, f.text),
+				)),
+				tagOf(f.count),
+			)))
+			before := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Apply(ctx, f.ic.Key, icd.NewRemoveAction(
+					icd.RemovePayload{
+						Path: []string{
+							"messages",
+							f.m.Key.String(),
+							"payload",
+							"fields",
+						},
+						Key: fieldKey(f.m, 2).String(),
+					},
+				))
+			})).To(Succeed())
+			after := MustSucceed(svc.Read.Read(ctx, db, key))["entries"]
+			Expect(after).To(HaveExactElements(
+				HaveKeyWithValue("messages", HaveExactElements(HaveKeyWithValue(
+					"bindings", HaveExactElements(
+						HaveKeyWithValue("field", fieldKey(f.m, 1).String()),
+					),
+				))),
+				Equal(before[1]),
+			))
+		})
+
 		DescribeTable("Should keep an entry that an ICD edit breaks and report it on "+
 			"the task status",
 			func(ctx SpecContext, edit func(f format) icd.Action, expected string) {
@@ -1110,6 +1144,44 @@ var _ = Describe("Service", func() {
 				))
 			},
 		)
+
+		It("Should drop the binding of a field that an ICD edit removes from a plain "+
+			"target", func(ctx SpecContext) {
+			ic, m, _ := createSetpoint(
+				ctx, jsonField("unit", "/unit", icd.StringJSONField{}),
+			)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{
+					messageTarget(
+						"plant/x",
+						ic,
+						m,
+						channelBinding(m, 0, createCommand(ctx, telem.Float64T)),
+						valueBinding(
+							m,
+							1,
+							map[string]any{"type": "string", "value": "psi"},
+						),
+					),
+				},
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+					icd.RemovePayload{
+						Path: []string{"messages", m.Key.String(), "payload", "fields"},
+						Key:  fieldKey(m, 1).String(),
+					},
+				))
+			})).To(Succeed())
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+				To(HaveExactElements(HaveKeyWithValue(
+					"message",
+					HaveKeyWithValue("bindings", HaveExactElements(
+						HaveKeyWithValue("field", fieldKey(m, 0).String()),
+					)),
+				)))
+			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
+		})
 
 		It("Should keep a target whose message an ICD edit removes and report it on "+
 			"the task status", func(ctx SpecContext) {

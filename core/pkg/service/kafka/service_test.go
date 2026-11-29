@@ -495,6 +495,44 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			It("Should drop the binding of a removed field from the records of each "+
+				"topic", func(ctx SpecContext) {
+				// topic returns a topic whose one record binds temp and state.
+				topic := func(name string) map[string]any {
+					return map[string]any{
+						"key":  "t-" + name,
+						"name": name,
+						"records": []any{icdRecord(name, f.ic, readMessage(
+							f.m,
+							binding(f.m, 1, createChannel(ctx, telem.Float64T, f.idx)),
+							binding(f.m, 2, createChannel(ctx, telem.StringT, f.idx)),
+						))},
+					}
+				}
+				both := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"topics": []any{topic("a"), topic("b")},
+				}))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icds.NewWriter(tx).Apply(ctx, f.ic.Key, icd.NewRemoveAction(
+						icd.RemovePayload{
+							Path: []string{
+								"messages", f.m.Key.String(), "payload", "fields",
+							},
+							Key: fieldKey(f.m, 2).String(),
+						},
+					))
+				})).To(Succeed())
+				onlyTemp := HaveKeyWithValue("records", HaveExactElements(
+					HaveKeyWithValue("messages", HaveExactElements(HaveKeyWithValue(
+						"bindings", HaveExactElements(
+							HaveKeyWithValue("field", fieldKey(f.m, 1).String()),
+						),
+					))),
+				))
+				Expect(MustSucceed(svc.Read.Read(ctx, db, both))["topics"]).
+					To(HaveExactElements(onlyTemp, onlyTemp))
+			})
+
 			DescribeTable(
 				"Should keep a record that an ICD edit breaks and report it on "+
 					"the task status",
@@ -887,6 +925,41 @@ var _ = Describe("Service", func() {
 					))
 				},
 			)
+
+			It("Should drop the binding of a field that an ICD edit removes from a "+
+				"target", func(ctx SpecContext) {
+				mode := icd.WriteBinding{Variant: icd.ValueWriteBinding{
+					Field: fieldKey(setpoint, 1),
+					Value: icd.WriteValue{
+						Variant: icd.StringWriteValue{Value: "manual"},
+					},
+				}}
+				sent := MustSucceed(
+					tasks.Create(ctx, svc.Write, config(kafka.WriteConfig{
+						Targets: []kafka.WriteTarget{writeTarget(
+							"plant", ic, setpoint, command(setpoint, 0, value), mode,
+						)},
+					})),
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icds.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+						icd.RemovePayload{
+							Path: []string{
+								"messages", setpoint.Key.String(), "payload", "fields",
+							},
+							Key: fieldKey(setpoint, 1).String(),
+						},
+					))
+				})).To(Succeed())
+				Expect(MustSucceed(svc.Write.Read(ctx, db, sent))["targets"]).
+					To(HaveExactElements(HaveKeyWithValue(
+						"message",
+						HaveKeyWithValue("bindings", HaveExactElements(
+							HaveKeyWithValue("field", fieldKey(setpoint, 0).String()),
+						)),
+					)))
+				Expect(taskStatus(ctx, sent).Variant).ToNot(Equal(status.VariantError))
+			})
 
 			It(
 				"Should keep a target whose message an ICD edit removes and report it on "+

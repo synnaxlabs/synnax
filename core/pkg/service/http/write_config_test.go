@@ -313,6 +313,40 @@ var _ = Describe("Write config", func() {
 			},
 		)
 
+		It("Should drop the binding of a field that an ICD edit removes from the "+
+			"message of an endpoint", func(ctx SpecContext) {
+			p, _ := m.Payload.Variant.(icd.JSONPayload)
+			unit := jsonField("unit", "/unit", icd.StringJSONField{})
+			set(
+				ctx,
+				[]string{"messages", m.Key.String(), "payload", "fields"},
+				append(slices.Clone(p.Fields), unit),
+			)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(
+				writeEndpoint(ic, m, cmd, map[string]any{
+					"type":  "value",
+					"field": unit.Base().Key,
+					"value": map[string]any{"type": "string", "value": "psi"},
+				}),
+			)))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+					icd.RemovePayload{
+						Path: []string{"messages", m.Key.String(), "payload", "fields"},
+						Key:  unit.Base().Key.String(),
+					},
+				))
+			})).To(Succeed())
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["endpoints"]).
+				To(HaveExactElements(HaveKeyWithValue(
+					"message",
+					HaveKeyWithValue("bindings", HaveExactElements(
+						HaveKeyWithValue("field", fieldKey(m, 0).String()),
+					)),
+				)))
+			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
+		})
+
 		It(
 			"Should keep an endpoint whose message an ICD edit removes and report it on "+
 				"the task status",

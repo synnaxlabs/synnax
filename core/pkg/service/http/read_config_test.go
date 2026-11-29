@@ -321,6 +321,35 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
+		It("Should clear the index of a read whose index field an ICD edit removes",
+			func(ctx SpecContext) {
+				rm := readMessage(
+					f.m, binding(f.m, 0, f.idx), binding(f.m, 1, f.value),
+				)
+				rm["index"] = fieldKey(f.m, 0)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(f.ic, rm)))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icdSvc.NewWriter(tx).
+						Apply(ctx, f.ic.Key, icd.NewRemoveAction(
+							icd.RemovePayload{
+								Path: []string{
+									"messages", f.m.Key.String(), "payload", "fields",
+								},
+								Key: fieldKey(f.m, 0).String(),
+							},
+						))
+				})).To(Succeed())
+				endpoints := MustSucceed(svc.Read.Read(ctx, db, key))["endpoints"]
+				Expect(endpoints).To(HaveExactElements(HaveKeyWithValue(
+					"messages",
+					HaveExactElements(SatisfyAll(
+						Not(HaveKey("index")),
+						HaveKeyWithValue("bindings", HaveLen(1)),
+					)),
+				)))
+			},
+		)
+
 		DescribeTable(
 			"Should keep an endpoint that an ICD edit breaks and report it on "+
 				"the task status",
