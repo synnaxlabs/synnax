@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var slaveType = resource.ID{Type: resource.TypeEthercatSlave}
+var slaveType = resource.ID{Type: resource.TypeEtherCATSlave}
 
 var _ = Describe("Service", func() {
 	var (

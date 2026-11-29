@@ -11,7 +11,7 @@
 import { compare, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { ethercatMaster } from "@/ethercat/master";
+import { etherCATMaster } from "@/ethercat/master";
 import { type Cursor, keyZ, type Slave, type Where } from "@/ethercat/slave/types.gen";
 import { rack } from "@/rack";
 
@@ -64,7 +64,7 @@ const inputs = {
   /** productCode selects by product_code. */
   productCode: filter.orderedInputZ(z.uint32()).exactOptional(),
   /** master selects by master. */
-  master: filter.setInputZ(ethercatMaster.keyZ).exactOptional(),
+  master: filter.setInputZ(etherCATMaster.keyZ).exactOptional(),
   /** rack selects by rack. */
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
 };

@@ -257,7 +257,7 @@ export type Where = {
   serial?: filter.Ordered<z.ZodNumber>;
   vendorId?: filter.Ordered<z.ZodNumber>;
   productCode?: filter.Ordered<z.ZodNumber>;
-  master?: filter.Set<typeof ethercatMaster.keyZ>;
+  master?: filter.Set<typeof etherCATMaster.keyZ>;
   rack?: filter.Set<typeof rack.keyZ>;
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
@@ -284,7 +284,7 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   /** productCode selects by product_code. */
   productCode: filter.orderedZ(z.uint32()).optional(),
   /** master selects by master. */
-  master: filter.setZ(ethercatMaster.keyZ).optional(),
+  master: filter.setZ(etherCATMaster.keyZ).optional(),
   /** rack selects by rack. */
   rack: filter.setZ(rack.keyZ).optional(),
 });

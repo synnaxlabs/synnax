@@ -30,7 +30,7 @@ func (s *Service) Resources() *resource.TableProvider[Key, Slave] {
 
 // ResourceID returns the resource ID of the slave under key.
 func ResourceID(key Key) resource.ID {
-	return resource.ID{Type: resource.TypeEthercatSlave, Key: key.String()}
+	return resource.ID{Type: resource.TypeEtherCATSlave, Key: key.String()}
 }
 
 func keyFromResourceID(id resource.ID) (Key, error) {
