@@ -64,7 +64,7 @@ var _ = Describe("Unresolved", func() {
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
 			Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-				Reads: []server.Read{{Node: "i=2258", Index: 1, Channel: 5}},
+				Reads: []server.Read{{Key: "5", Node: "i=2258", Index: 1, Channel: 5}},
 			}},
 		})).To(Succeed())
 		var got server.Server
@@ -73,7 +73,7 @@ var _ = Describe("Unresolved", func() {
 			Entry(&got).
 			Exec(ctx, tx)).To(Succeed())
 		Expect(got.Reads).
-			To(Equal([]server.Read{{Node: "i=2258", Index: 1, Channel: 5}}))
+			To(Equal([]server.Read{{Key: "5", Node: "i=2258", Index: 1, Channel: 5}}))
 		Expect(got.Unresolved).To(Equal(s.Unresolved))
 	})
 
@@ -180,6 +180,15 @@ var _ = Describe("Unresolved", func() {
 				}},
 			},
 		}, "unresolved.1.key"),
+		Entry("a write whose key is not its channel", server.Server{
+			Name:       "PLC",
+			Connection: newConnection("opc.tcp://plc:4840"),
+			Unresolved: []server.Unresolved{
+				{Variant: server.WriteUnresolved{
+					Write: server.Write{Key: "4", Node: "ns=2;s=A", Channel: 3},
+				}},
+			},
+		}, "unresolved.0.key"),
 		Entry("a read with a malformed field path", server.Server{
 			Name:       "PLC",
 			Connection: newConnection("opc.tcp://plc:4840"),

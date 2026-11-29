@@ -76,10 +76,6 @@ class Read(BaseModel):
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
 
 class Write(BaseModel):
     """Binds a node to the channel that commands it.
@@ -94,10 +90,6 @@ class Write(BaseModel):
     key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     channel: channel_.Key = Field(gt=0, le=4294967295)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
 
 
 class Order(BaseModel):

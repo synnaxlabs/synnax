@@ -49,8 +49,9 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // prepare validates s and normalizes the node ID of each binding. Beyond the schema
 // rules, it refuses a bracketed endpoint host that is not an IPv6 address, a malformed
-// field path, two reads on one node, field, and index, two writes to one node, and an
-// unresolved binding whose node ID does not name its namespace by index.
+// field path, two reads on one node, field, and index, two writes to one node, a
+// binding whose key is not its channel key, two unresolved bindings with one key, and
+// an unresolved binding whose node ID does not name its namespace by index.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err

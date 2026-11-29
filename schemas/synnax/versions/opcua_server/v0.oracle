@@ -158,7 +158,6 @@ Connection struct {
 Read struct {
     key     string      {
         @doc value "is the channel key as a string, which keys the binding in the list."
-        @key
     }
     node    string      {
         @doc value """
@@ -186,7 +185,6 @@ Read struct {
 Write struct {
     key     string      {
         @doc value "is the channel key as a string, which keys the binding in the list."
-        @key
     }
     node    string      {
         @doc value """
