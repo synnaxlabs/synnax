@@ -42,7 +42,7 @@ type ReadEndpoint struct {
 	// Method is the HTTP method used to poll the endpoint.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
 	Headers []http.Header `json:"headers" msgpack:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
@@ -231,7 +231,7 @@ type WriteEndpoint struct {
 	// Method is the HTTP method used to send the request.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
 	Headers []http.Header `json:"headers" msgpack:"headers"`
 	// QueryParams contains query parameters appended to the request URL.

@@ -44,7 +44,7 @@ inline x::json::json BaseResponse::to_json() const {
 inline HealthCheck HealthCheck::parse(x::json::Parser parser) {
     return HealthCheck{
         .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
             std::vector<::x::http::Header>{}
@@ -76,7 +76,7 @@ inline x::json::json HealthCheck::to_json() const {
 inline Request Request::parse(x::json::Parser parser) {
     return Request{
         .method = parser.field<std::string>("method", "POST"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .query = parser.field<std::vector<::x::http::QueryParam>>(
             "query",
             std::vector<::x::http::QueryParam>{}
@@ -95,7 +95,7 @@ inline x::json::json Request::to_json() const {
 inline ReadRequest ReadRequest::parse(x::json::Parser parser) {
     return ReadRequest{
         .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .query = parser.field<std::vector<::x::http::QueryParam>>(
             "query",
             std::vector<::x::http::QueryParam>{}

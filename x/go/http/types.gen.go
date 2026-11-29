@@ -13,6 +13,10 @@ package http
 
 import "github.com/synnaxlabs/x/http/versions"
 
+// Path is the path of a URL, with no query or fragment. It may be empty, and it holds
+// no whitespace.
+type Path = versions.Path
+
 // Method is the HTTP method used when requesting an endpoint.
 type Method = versions.Method
 
