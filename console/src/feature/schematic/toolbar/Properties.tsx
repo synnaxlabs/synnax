@@ -135,7 +135,7 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
 
   let firstNodeLabel: Schematic.Node.Label.Config | undefined;
   for (const cfg of editableByKey.values()) {
-    if (!("label" in cfg)) continue;
+    if (!Schematic.Node.isConfig(cfg) || !("label" in cfg)) continue;
     firstNodeLabel = cfg.label;
     if (firstNodeLabel != null) break;
   }
@@ -315,7 +315,8 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   ): void => {
     const updates: schematic.SetChangedArgs[] = [];
     editableByKey.forEach((base, elKey) => {
-      if (!("label" in base) || base.label == null) return;
+      if (!Schematic.Node.isConfig(base) || !("label" in base) || base.label == null)
+        return;
       const label = { ...base.label, [key]: value };
       updates.push({ key: elKey, base, next: { ...base, label } });
     });

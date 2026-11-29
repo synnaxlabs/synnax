@@ -140,6 +140,12 @@ const SymbolSummary = ({
   </Flex.Box>
 );
 
+const nameOf = (config: Schematic.ElementConfig): string | null => {
+  if (Schematic.Edge.isConfig(config))
+    return config.label.text === "" ? null : config.label.text;
+  return "label" in config ? (config.label?.label ?? null) : null;
+};
+
 const Internal = (): ReactElement => {
   const key = Schematic.useKey();
   const dispatch = Session.useDispatch();
@@ -175,10 +181,8 @@ const Internal = (): ReactElement => {
       }
     : undefined;
   const singleSelectedName =
-    selected.length === 1 &&
-    singleSelectedConfig != null &&
-    "label" in singleSelectedConfig
-      ? (singleSelectedConfig.label?.label ?? null)
+    selected.length === 1 && singleSelectedConfig != null
+      ? nameOf(singleSelectedConfig)
       : null;
   const handleTabSelect = (tabKey: string): void => {
     dispatch(

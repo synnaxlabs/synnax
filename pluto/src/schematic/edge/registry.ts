@@ -36,6 +36,10 @@ export type Variant = schematic.EdgeConfigType;
 
 export type Config = schematic.EdgeConfig;
 
+/** Whether the config belongs to an edge variant rather than a node. */
+export const isConfig = (config: schematic.ElementConfig): config is Config =>
+  config.variant in REGISTRY;
+
 export const resolveSpec = (variant: string): Spec<Variant, Config> => {
   const spec = REGISTRY[variant as Variant];
   if (spec == null) throw new NotFoundError(`Edge with variant ${variant} not found`);
