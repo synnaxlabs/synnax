@@ -92,6 +92,24 @@ describe("device/useListenForChanges", () => {
     expect(statuses().find((s) => s.message === `${model} connected`)).toBeUndefined();
   });
 
+  it("does not notify for a stream edit of a device that a fetch read", async () => {
+    const model = uniqueName("model");
+    const dev = await createTestDevice(driver, { configured: false, model });
+    const fresh = createTestClient();
+    const { statuses } = await renderListener(fresh);
+    await fresh.devices.retrieve({ key: dev.key });
+    await driver.devices.dispatch(
+      dev.key,
+      device.set({ path: ["location"], value: uniqueName("location") }),
+    );
+    const other = uniqueName("model");
+    await createTestDevice(driver, { configured: false, model: other });
+    await waitFor(() =>
+      expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
+    );
+    expect(statuses().find((s) => s.message === `${model} connected`)).toBeUndefined();
+  });
+
   it("does not notify for a device that this client writes", async () => {
     const { statuses } = await renderListener();
     const model = uniqueName("model");

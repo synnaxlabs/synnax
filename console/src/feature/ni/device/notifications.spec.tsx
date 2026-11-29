@@ -93,6 +93,25 @@ describe("NI.Device.useListenForChanges", async () => {
     expect(statuses().find((s) => s.message === `${model} connected`)).toBeUndefined();
   });
 
+  it("should not notify for a stream edit of a device that a fetch read", async () => {
+    const model = uniqueName("model");
+    const dev = await create(model, "");
+    const fresh = createTestClient();
+    const { statuses } = await renderListener(fresh);
+    await fresh.ni.devices.retrieve({ key: dev.key });
+    await driver.ni.devices.update(dev.key, {
+      ...ni.device.configurationZ.parse(dev),
+      name: uniqueName("renamed"),
+      group: "configuration",
+    });
+    const other = uniqueName("model");
+    await create(other, "");
+    await waitFor(() =>
+      expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
+    );
+    expect(statuses().find((s) => s.message === `${model} connected`)).toBeUndefined();
+  });
+
   it("should not notify for a device that this client writes", async () => {
     const { statuses } = await renderListener();
     const model = uniqueName("model");

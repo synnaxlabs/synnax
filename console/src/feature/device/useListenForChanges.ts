@@ -17,12 +17,20 @@ import { HARDWARE } from "@/feature/device/integrations";
 const modelName = ({ make, model }: device.Device): string =>
   HARDWARE.find((h) => h.make === make)?.modelNames?.[model] ?? model;
 
-/** Notifies once for each unconfigured device that the Driver writes. */
+/**
+ * Notifies once for each unconfigured device that arrives on the change stream and is
+ * new to the cache, such as a device that the Driver finds.
+ */
 export const useListenForChanges = () => {
   const addStatus = Status.useAdder();
   const alreadyNotified = useRef<Set<device.Key>>(new Set());
-  const handleSet = (dev: device.Device, origin: query.SetOrigin) => {
-    if (origin !== "stream" || dev.configured || alreadyNotified.current.has(dev.key))
+  const handleSet = (dev: device.Device, origin: query.SetOrigin, added: boolean) => {
+    if (
+      origin !== "stream" ||
+      !added ||
+      dev.configured ||
+      alreadyNotified.current.has(dev.key)
+    )
       return;
     alreadyNotified.current.add(dev.key);
     addStatus<ReturnType<typeof device.deviceZ>>({

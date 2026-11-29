@@ -23,8 +23,8 @@ import type { Notifications } from "@/platform/notifications";
 const detailsZ = z.object({ unconfiguredNIDevice: ni.device.keyZ });
 
 /**
- * Notifies once for each typed NI device that the Driver finds unconfigured. A device
- * that a fetch reads into the cache gives no notice.
+ * Notifies once for each unconfigured typed NI device that arrives on the change stream
+ * and is new to the cache, such as a device that the Driver finds.
  */
 export const useListenForChanges = (): void => {
   const client = Synnax.use();
@@ -32,9 +32,10 @@ export const useListenForChanges = (): void => {
   const notified = useRef(new Set<ni.device.Key>());
   useEffect(
     () =>
-      client?.ni.devices.onSet((dev, origin) => {
+      client?.ni.devices.onSet((dev, origin, added) => {
         if (
           origin !== "stream" ||
+          !added ||
           dev.identifier !== "" ||
           notified.current.has(dev.key)
         )
