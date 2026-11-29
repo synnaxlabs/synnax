@@ -315,10 +315,13 @@ var _ = Describe("msgpack", func() {
 			Username: "admin",
 			Password: uuid.New(),
 		}}),
-		Entry("API key", v0.Auth{Variant: v0.APIKeyAuth{
+		Entry("API key header", v0.Auth{Variant: v0.APIKeyHeaderAuth{
 			Key:    uuid.New(),
-			SendAs: v0.SendAsQueryParam,
-			Name:   "key",
+			Header: "X-Key",
+		}}),
+		Entry("API key query parameter", v0.Auth{Variant: v0.APIKeyQueryParamAuth{
+			Key:       uuid.New(),
+			Parameter: "key",
 		}}),
 		Entry("no variant", v0.Auth{}),
 	)
@@ -344,19 +347,6 @@ var _ = Describe("msgpack", func() {
 		}}),
 		Entry("null", v0.Response{Variant: v0.NullResponse{Pointer: "/error"}}),
 	)
-
-	It("Should apply the defaults of an API key", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{
-			"type": "api_key",
-			"name": "X-Key",
-		}))
-		var decoded v0.Auth
-		Expect(msgpack.Unmarshal(raw, &decoded)).To(Succeed())
-		Expect(decoded.Variant).To(Equal(v0.APIKeyAuth{
-			SendAs: v0.SendAsHeader,
-			Name:   "X-Key",
-		}))
-	})
 
 	It("Should reject an unknown auth type", func() {
 		raw := MustSucceed(msgpack.Marshal(map[string]any{"type": "oauth"}))
@@ -386,7 +376,14 @@ var _ = Describe("msgpack", func() {
 		}),
 		Entry("bearer", &v0.Auth{}, map[string]any{"type": "bearer", "token": 1}),
 		Entry("basic", &v0.Auth{}, map[string]any{"type": "basic", "username": 1}),
-		Entry("API key", &v0.Auth{}, map[string]any{"type": "api_key", "name": 1}),
+		Entry("API key header", &v0.Auth{}, map[string]any{
+			"type":   "api_key_header",
+			"header": 1,
+		}),
+		Entry("API key query parameter", &v0.Auth{}, map[string]any{
+			"type":      "api_key_query_param",
+			"parameter": 1,
+		}),
 		Entry("none", &v0.Auth{}, map[string]any{"type": []int{1}}),
 		Entry("string", &v0.Response{}, map[string]any{
 			"expected_value_type": "string",

@@ -103,11 +103,16 @@ func (u Auth) EncodeMsgpack(enc *msgpack.Encoder) error {
 			Type AuthType `msgpack:"type"`
 			BasicAuth
 		}{Type: BasicAuthType, BasicAuth: v})
-	case APIKeyAuth:
+	case APIKeyHeaderAuth:
 		return enc.Encode(struct {
 			Type AuthType `msgpack:"type"`
-			APIKeyAuth
-		}{Type: APIKeyAuthType, APIKeyAuth: v})
+			APIKeyHeaderAuth
+		}{Type: APIKeyHeaderAuthType, APIKeyHeaderAuth: v})
+	case APIKeyQueryParamAuth:
+		return enc.Encode(struct {
+			Type AuthType `msgpack:"type"`
+			APIKeyQueryParamAuth
+		}{Type: APIKeyQueryParamAuthType, APIKeyQueryParamAuth: v})
 	default:
 		return errors.Newf("Auth: unknown variant %T", v)
 	}
@@ -150,9 +155,14 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 			return err
 		}
 		u.Variant = v
-	case APIKeyAuthType:
-		var v APIKeyAuth
-		v.SetDefaults()
+	case APIKeyHeaderAuthType:
+		var v APIKeyHeaderAuth
+		if err = msgpack.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		u.Variant = v
+	case APIKeyQueryParamAuthType:
+		var v APIKeyQueryParamAuth
 		if err = msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
