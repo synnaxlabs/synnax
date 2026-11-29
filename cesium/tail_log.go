@@ -208,26 +208,37 @@ func (e *engine) addPoints(groups map[ChannelKey][]point, d damage) error {
 }
 
 // clockRanges returns the time range of each of points of clock, in time order, with
-// ranges that overlap merged and no key set.
+// ranges that overlap merged and no key set. A sample past the lowest cut of a stretch
+// has no trusted stamp, so each stretch drops from that cut, with the stamp before it.
 func (e *engine) clockRanges(
 	snapshot *state.Snapshot,
 	clock ChannelKey,
 	points []point,
 ) ([]drop, error) {
+	lowest := make(map[uint32]telem.Alignment, 1)
+	for _, p := range points {
+		at := p.ptr.Alignment.AddSamples(p.k)
+		if low, ok := lowest[at.DomainIndex()]; !ok || at < low {
+			lowest[at.DomainIndex()] = at
+		}
+	}
+	before := make(map[uint32]telem.TimeStamp, len(lowest))
 	ranges := make([]drop, 0, len(points))
 	for _, p := range points {
-		d := drop{
-			clock: clock,
-			start: p.ptr.First,
-			end:   p.ptr.Last + 1,
-			at:    p.ptr.Alignment.AddSamples(p.k),
-		}
-		if p.k > 0 {
-			before, err := e.stampAt(snapshot, clock, d.at-1)
-			if err != nil {
-				return nil, err
+		d := drop{clock: clock, start: p.ptr.First, end: p.ptr.Last + 1}
+		d.at = lowest[p.ptr.Alignment.DomainIndex()]
+		if d.at > p.ptr.Alignment {
+			stamp, ok := before[d.at.DomainIndex()]
+			if !ok {
+				var err error
+				if stamp, err = e.stampAt(snapshot, clock, d.at-1); err != nil {
+					return nil, err
+				}
+				before[d.at.DomainIndex()] = stamp
 			}
-			d.start, d.before = before+1, before
+			d.start, d.before = stamp+1, stamp
+		} else {
+			d.at = p.ptr.Alignment
 		}
 		if d.start < d.end {
 			ranges = append(ranges, d)
