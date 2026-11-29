@@ -19,12 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
 )
-
-// blockedMessage is the message of the warning that blocked writes show.
-const blockedMessage = "Writes blocked"
 
 // blocked tracks the channels whose last write another writer refused. A channel stops
 // being blocked when no other writer controls it. Safe for concurrent use.
@@ -134,13 +132,13 @@ func (b *blocked) wrote(fr telem.Frame[uint32]) {
 	}
 }
 
-// description returns the description of the warning for the blocked channels, or an
-// empty string when no channel is blocked.
-func (b *blocked) description() string {
+// warning returns the warning for the blocked channels, or an empty warning when no
+// channel is blocked.
+func (b *blocked) warning() driver.Warning {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(b.channels) == 0 {
-		return ""
+		return driver.Warning{}
 	}
 	var (
 		holders  []control.Subject
@@ -168,5 +166,8 @@ func (b *blocked) description() string {
 		sentences,
 		"The task cannot write to these channels until it gets control.",
 	)
-	return strings.Join(sentences, " ")
+	return driver.Warning{
+		Message:     "Writes blocked",
+		Description: strings.Join(sentences, " "),
+	}
 }
