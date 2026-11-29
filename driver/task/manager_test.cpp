@@ -298,10 +298,13 @@ public:
     ) override {
         if (task.type == SYNTHETIC_TASK_TYPE) {
             auto state = std::make_shared<TrackingTaskState>();
-            auto t = std::make_unique<TrackingTask>(ctx, task, state);
-            std::lock_guard lock(mu);
-            task_states.push_back(state);
-            return {std::move(t), true};
+            {
+                std::lock_guard lock(mu);
+                task_states.push_back(state);
+            }
+            // The task writes its "configured" status on construction, so its state
+            // must be visible to a test that waits on that status.
+            return {std::make_unique<TrackingTask>(ctx, task, state), true};
         }
         return {nullptr, false};
     }
