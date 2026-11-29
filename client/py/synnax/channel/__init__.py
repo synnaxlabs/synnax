@@ -22,6 +22,7 @@ from synnax.channel.types_gen import (
     Operation,
     Order,
     Payload,
+    Prefix,
     Where,
     WhereInput,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "Order",
     "Params",
     "Payload",
+    "Prefix",
     "Retriever",
     "Where",
     "WhereInput",
