@@ -74,6 +74,7 @@ export const PollFields = ({ path }: PollFieldsProps): ReactElement => {
           <Form.NumericField
             path={present.rate}
             label="Rate"
+            showHelpText={false}
             inputProps={RATE_INPUT_PROPS}
           />
         </>

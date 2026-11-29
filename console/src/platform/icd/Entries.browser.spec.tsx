@@ -107,6 +107,7 @@ const addEntry = async (icdName: string): Promise<HTMLElement> => {
 };
 
 const QUERY_ERROR = "Query must be pairs of hex digits, such as 01 03";
+const RATE_ERROR = "Rate must be greater than 0";
 
 describe("ICD.Entries", () => {
   it("should add an entry that reads a new binary message of an ICD named after the device", async () => {
@@ -417,6 +418,16 @@ describe("ICD.Entries", () => {
         }),
       );
       expect(rate.getAttribute("aria-invalid")).toBe("true");
+    });
+
+    it("should show the error of a rate beside the query only on hover", async () => {
+      const key = await renderEntry();
+      await typeText(/^Query/, "01");
+      await waitFor(async () => expect(await retrievePoll(key)).toBeDefined());
+      const rate = await typeText(/^Rate/, "0");
+      await waitFor(() => expect(rate.getAttribute("aria-invalid")).toBe("true"));
+      expect(screen.queryByText(RATE_ERROR)).toBeNull();
+      await expectRefused(rate, "0", RATE_ERROR);
     });
 
     it("should keep query text that does not parse, with its error", async () => {
