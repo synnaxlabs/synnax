@@ -16,14 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 // Key is a unique identifier for a schematic symbol.
 type Key = v5.Key
 
-// Region is a visual styling area within a symbol state, targeting specific SVG
-// elements for dynamic coloring.
-type Region = v5.Region
-
-// StateOverride is a node's replacement for the region colors of one value that it
-// draws.
-type StateOverride = v5.StateOverride
-
 // Handle is a connection point on a symbol for linking to other diagram elements.
 type Handle = v5.Handle
 
@@ -36,11 +28,11 @@ type DrawingVariant = v5.DrawingVariant
 // DrawingType is the "type" value that selects a variant of Drawing.
 type DrawingType = v5.DrawingType
 
-// SvgDrawingType is a drawing stored as SVG markup.
-const SvgDrawingType DrawingType = v5.SvgDrawingType
+// SVGDrawingType is a drawing stored as SVG markup.
+const SVGDrawingType DrawingType = v5.SVGDrawingType
 
-// SvgDrawing is a drawing stored as SVG markup.
-type SvgDrawing = v5.SvgDrawing
+// SVGDrawing is a drawing stored as SVG markup.
+type SVGDrawing = v5.SVGDrawing
 
 // Part is a named set of shapes in the drawing that looks can change.
 type Part = v5.Part

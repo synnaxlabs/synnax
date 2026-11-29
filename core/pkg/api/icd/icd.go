@@ -73,13 +73,13 @@ type (
 )
 
 type CreateRequest struct {
-	ICDs []ICD `json:"icds" msgpack:"icds"`
+	ICDs []ICD `json:"icds"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type CreateResponse struct {
-	ICDs []ICD `json:"icds" msgpack:"icds"`
+	ICDs []ICD `json:"icds"`
 }
 
 // Create creates the given ICDs in tx. It refuses an ICD whose key exists.
@@ -142,12 +142,12 @@ func (s *Service) Retrieve(
 }
 
 type CheckRequest struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 type CheckResponse struct {
 	// Problems holds each problem as an encoded validate.PathError.
-	Problems []errors.Payload `json:"problems" msgpack:"problems"`
+	Problems []errors.Payload `json:"problems"`
 }
 
 // Check returns every problem in an ICD without storing it. The subject needs retrieve
@@ -169,27 +169,38 @@ func (s *Service) Check(
 }
 
 type ImportRequest struct {
-	Key    Key              `json:"key"    msgpack:"key"`
-	Format icd.ImportFormat `json:"format" msgpack:"format"`
-	Data   []byte           `json:"data"   msgpack:"data"`
+	// Key is the ICD to import into. With Name, it is the key of the new ICD.
+	Key Key `json:"key"`
+	// Name, when not empty, creates an ICD with this name and imports into it in the
+	// same transaction, so a bad file leaves no ICD.
+	Name   string           `json:"name"`
+	Format icd.ImportFormat `json:"format"`
+	Data   []byte           `json:"data"`
 	// DispatchKey is stamped onto the create broadcast so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type ImportResponse struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 // Import replaces the messages of an ICD in tx with those parsed from a DBC file or a
-// field table.
+// field table. With a name, it creates the ICD that holds them.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	req ImportRequest,
 ) (ImportResponse, error) {
-	ic, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Import(ctx, req.Key, req.Format, req.Data)
+	var (
+		w   = s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+		ic  ICD
+		err error
+	)
+	if req.Name == "" {
+		ic, err = w.Import(ctx, req.Key, req.Format, req.Data)
+	} else {
+		ic, err = w.ImportNew(ctx, req.Key, req.Name, req.Format, req.Data)
+	}
 	if err != nil {
 		return ImportResponse{}, err
 	}
@@ -197,7 +208,7 @@ func (s *Service) Import(
 }
 
 type DeleteRequest struct {
-	Keys []Key `json:"keys" msgpack:"keys"`
+	Keys []Key `json:"keys"`
 }
 
 // Delete deletes the ICDs with the given keys in tx. A key that matches no ICD is

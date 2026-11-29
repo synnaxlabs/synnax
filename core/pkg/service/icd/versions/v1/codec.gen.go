@@ -613,7 +613,7 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-	case UuidJSONField:
+	case UUIDJSONField:
 		w.String("uuid")
 		if err := v.JSONBaseField.EncodeOrc(w); err != nil {
 			return err
@@ -893,7 +893,7 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 		}
 		jsonf.Variant = v
 	case "uuid":
-		var v UuidJSONField
+		var v UUIDJSONField
 		if err := v.JSONBaseField.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -1292,6 +1292,207 @@ func (p *Payload) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (p Poll) EncodeOrc(w *orc.Writer) error {
+	w.Bool(p.Query != nil)
+	if p.Query != nil {
+		w.WriteWithLen(p.Query)
+	}
+	w.Float64(float64(p.Rate))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (p *Poll) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			p.Query, err = r.ReadWithLen()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	{
+		rawV, err := r.Float64()
+		if err != nil {
+			return err
+		}
+		p.Rate = telem.Rate(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
+	w.Write(rb.Field[:])
+	w.Uint32(uint32(rb.Channel))
+	if rb.DataType != nil {
+		w.Bool(true)
+		w.String(string(*rb.DataType))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(rb.Field[:]); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rb.Channel = channel.Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = telem.DataType(rawV)
+			}
+			rb.DataType = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
+	w.Write(re.ICD[:])
+	w.Bool(re.Messages != nil)
+	if re.Messages != nil {
+		w.Uint32(uint32(len(re.Messages)))
+		for i := range re.Messages {
+			if err := re.Messages[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	if re.Poll != nil {
+		w.Bool(true)
+		if err := re.Poll.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(re.ICD[:]); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			re.Messages = make([]ReadMessage, n)
+			for i := range re.Messages {
+				if err = re.Messages[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Poll
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			re.Poll = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rm ReadMessage) EncodeOrc(w *orc.Writer) error {
+	w.Write(rm.Message[:])
+	if rm.Index != nil {
+		w.Bool(true)
+		w.Write((*rm.Index)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(rm.Bindings != nil)
+	if rm.Bindings != nil {
+		w.Uint32(uint32(len(rm.Bindings)))
+		for i := range rm.Bindings {
+			if err := rm.Bindings[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rm *ReadMessage) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(rm.Message[:]); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv FieldKey
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rm.Index = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rm.Bindings = make([]ReadBinding, n)
+			for i := range rm.Bindings {
+				if err = rm.Bindings[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (tbf TextBaseField) EncodeOrc(w *orc.Writer) error {
 	w.Write(tbf.Key[:])
 	w.String(tbf.Name)
@@ -1648,6 +1849,50 @@ func (wm *WriteMessage) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (wt WriteTarget) EncodeOrc(w *orc.Writer) error {
+	w.Write(wt.ICD[:])
+	if err := wt.Message.EncodeOrc(w); err != nil {
+		return err
+	}
+	if wt.Period != nil {
+		w.Bool(true)
+		w.Int64(int64(*wt.Period))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wt *WriteTarget) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(wt.ICD[:]); err != nil {
+		return err
+	}
+	if err = wt.Message.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.TimeSpan
+			{
+				rawV, err := r.Int64()
+				if err != nil {
+					return err
+				}
+				hv = telem.TimeSpan(rawV)
+			}
+			wt.Period = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (wv WriteValue) EncodeOrc(w *orc.Writer) error {
 	switch v := wv.Variant.(type) {
 	case FloatWriteValue:
@@ -1671,7 +1916,7 @@ func (wv WriteValue) EncodeOrc(w *orc.Writer) error {
 	case JSONWriteValue:
 		w.String("json")
 		w.String(v.Value)
-	case UuidWriteValue:
+	case UUIDWriteValue:
 		w.String("uuid")
 		w.Write(v.Value[:])
 	case BytesWriteValue:
@@ -1749,7 +1994,7 @@ func (wv *WriteValue) DecodeOrc(r *orc.Reader) error {
 		}
 		wv.Variant = v
 	case "uuid":
-		var v UuidWriteValue
+		var v UUIDWriteValue
 		if _, err := r.Read(v.Value[:]); err != nil {
 			return err
 		}

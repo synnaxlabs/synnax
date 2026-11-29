@@ -21,6 +21,7 @@ import (
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -53,7 +54,7 @@ func (r readResolver) resolve(
 	name string,
 	cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	staged, ok, err := v2.ResolveReadConfig(
+	staged, ok, err := v3.ResolveReadConfig(
 		ctx, snap, r.channels, name, cfg, v2.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
@@ -111,7 +112,7 @@ func check(
 		case SparkplugReadEntry:
 			if !entry.Disabled && entry.Channel != 0 {
 				path := []string{"entries", strconv.Itoa(i), "channel"}
-				err = c.Claim(entry.Channel, path)
+				err = c.Tag(entry.Channel, path, takesTags)
 			}
 		}
 		if err != nil {
@@ -119,29 +120,6 @@ func check(
 		}
 	}
 	return c, nil
-}
-
-// claimIndexes claims in c, the Checker that check returned for cfg, each index channel
-// whose timestamps an enabled entry of cfg writes.
-func claimIndexes(c read.Checker, cfg *ReadConfig) error {
-	for i, e := range cfg.Entries {
-		var err error
-		switch entry := e.Variant.(type) {
-		case PlainReadEntry:
-			if !entry.Disabled {
-				err = c.ClaimIndexes(readOf(i, entry))
-			}
-		case SparkplugReadEntry:
-			if !entry.Disabled && entry.Channel != 0 {
-				path := []string{"entries", strconv.Itoa(i), "channel"}
-				err = c.ClaimIndex(entry.Channel, path)
-			}
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // readsOf returns the read of each enabled plain entry of cfg.

@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/payload"
 	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -36,9 +37,9 @@ const (
 	Boolean
 )
 
-// ParseType parses the config form of a Type: "number", "string", or "boolean". It
+// parseType parses the config form of a Type: "number", "string", or "boolean". It
 // returns an error wrapping validate.ErrValidation for any other text.
-func ParseType(text string) (Type, error) {
+func parseType(text string) (Type, error) {
 	switch text {
 	case "number":
 		return Number, nil
@@ -72,7 +73,7 @@ func (t Type) MarshalText() ([]byte, error) { return []byte(t.String()), nil }
 
 // UnmarshalText implements encoding.TextUnmarshaler.
 func (t *Type) UnmarshalText(text []byte) (err error) {
-	*t, err = ParseType(string(text))
+	*t, err = parseType(string(text))
 	return err
 }
 
@@ -134,8 +135,9 @@ func encodeEnum(en Enum, dt telem.DataType) ([]byte, error) {
 type Field struct {
 	// DataType is the data type of the samples.
 	DataType telem.DataType
-	// TimeFormat encodes timestamp samples.
-	TimeFormat TimeFormat
+	// TimeFormat encodes timestamp samples. A Decoder and an Encoder of a timestamp
+	// data type need one.
+	TimeFormat payload.TimeFormat
 	// Type is the JSON type an Encoder writes a sample as. Timestamp samples take
 	// TimeFormat instead.
 	Type Type
@@ -144,9 +146,9 @@ type Field struct {
 	// entry that matches it, whatever the Type. Floats match by value, and a NaN entry
 	// matches any NaN.
 	Enums []Enum
-	// Range is an integer data type, or empty. When set, a Decoder rejects a JSON
-	// number that Range does not hold exactly, such as 1.5 or -1 for Uint64T.
-	Range telem.DataType
+	// Range is an optional integer data type. When set, a Decoder rejects a JSON number
+	// that Range does not hold exactly, such as 1.5 or -1 for Uint64T.
+	Range *telem.DataType
 }
 
 // variablePrefix is the size of the length prefix of a variable-density sample.
@@ -162,15 +164,17 @@ var rejectDuplicateNames = []jsontext.Options{jsontext.AllowDuplicateNames(false
 // Decoder converts the JSON values of a Field into samples without allocating. It is
 // not safe for concurrent use.
 type Decoder struct {
-	field Field
-	enums []Enum
+	field      Field
+	timeFormat timeFormat
+	enums      []Enum
 	// text is scratch space for a string that is not stored as text.
 	text []byte
 }
 
 // NewDecoder returns a Decoder for f. It returns an error wrapping
 // validate.ErrValidation when no JSON value converts to f.DataType, an enum value does
-// not convert to it, or f.Range is not an integer data type.
+// not convert to it, f.Range is not an integer data type, or a timestamp f has no
+// valid TimeFormat.
 func NewDecoder(f Field) (*Decoder, error) {
 	switch dt := f.DataType; {
 	case dt == telem.TimestampT, dt == telem.StringT, dt == telem.JSONT,
@@ -180,22 +184,31 @@ func NewDecoder(f Field) (*Decoder, error) {
 			validate.ErrValidation, "cannot convert a JSON value to %s", dt,
 		)
 	}
-	if _, _, ok := integerBounds(f.Range); f.Range != "" && !ok {
-		return nil, errors.Wrapf(
-			validate.ErrValidation, "range %s is not an integer data type", f.Range,
-		)
+	if f.Range != nil {
+		if _, _, ok := integerBounds(*f.Range); !ok {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"range %s is not an integer data type",
+				*f.Range,
+			)
+		}
+	}
+	format, err := timeFormatOfField(f)
+	if err != nil {
+		return nil, err
 	}
 	enums, err := encodeEnums(f.Enums, f.DataType)
 	if err != nil {
 		return nil, err
 	}
-	return &Decoder{field: f, enums: enums}, nil
+	return &Decoder{field: f, timeFormat: format, enums: enums}, nil
 }
 
 // Append appends the sample of raw, one JSON value, to dst. A variable-density sample
 // starts with its length.
-//   - A timestamp takes a string in ISO8601 format, and a number or a string holding
-//     one in a Unix format.
+//   - A timestamp takes a string in ISO8601 format. A Unix format takes a number, or a
+//     string that C's strtod reads whole as one after trimming whitespace from each
+//     end, and drops what is below a nanosecond.
 //   - A string takes a string, or the label of an enum. Any other value writes its
 //     JSON text, as for JSON. JSON takes any value, compacted but spelled as raw.
 //   - A UUID takes its string form.
@@ -225,7 +238,6 @@ func (d *Decoder) Append(dst []byte, raw jsontext.Value) ([]byte, error) {
 		telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T:
 		return d.appendNumeric(dst, raw)
-	case telem.UnknownT:
 	}
 	panic(fmt.Sprintf("json: no decoder for data type %q", d.field.DataType))
 }
@@ -373,8 +385,8 @@ func (d *Decoder) AppendFloat(dst []byte, v float64) ([]byte, error) {
 }
 
 func (d *Decoder) appendNumber(dst []byte, n number) ([]byte, error) {
-	if d.field.Range != "" {
-		if err := checkFits(n, d.field.Range); err != nil {
+	if d.field.Range != nil {
+		if err := checkFits(n, *d.field.Range); err != nil {
 			return nil, err
 		}
 	}
@@ -417,8 +429,8 @@ func (d *Decoder) enum() ([]byte, bool) {
 }
 
 func (d *Decoder) timeStamp(raw jsontext.Value) (telem.TimeStamp, error) {
-	format := d.field.TimeFormat
-	if format == ISO8601 {
+	format := d.timeFormat
+	if format == iso8601 {
 		if raw.Kind() != '"' {
 			return 0, errors.Wrapf(
 				validate.ErrValidation,
@@ -474,14 +486,15 @@ func kindName(raw jsontext.Value) string {
 // Encoder converts the samples of a Field into JSON values without allocating. It is
 // safe for concurrent use.
 type Encoder struct {
-	field Field
+	field      Field
+	timeFormat timeFormat
 	// enums hold each label as a JSON string.
 	enums []Enum
 }
 
 // NewEncoder returns an Encoder for f. It returns an error wrapping
-// validate.ErrValidation when f.Type cannot hold a sample of f.DataType, or an enum
-// value does not convert to f.DataType.
+// validate.ErrValidation when f.Type cannot hold a sample of f.DataType, an enum value
+// does not convert to f.DataType, or a timestamp f has no valid TimeFormat.
 func NewEncoder(f Field) (*Encoder, error) {
 	dt := f.DataType
 	if dt != telem.TimestampT && !numeric(dt) && f.Type != String {
@@ -501,7 +514,11 @@ func NewEncoder(f Field) (*Encoder, error) {
 		}
 		enums[i].label = string(quoted)
 	}
-	return &Encoder{field: f, enums: enums}, nil
+	format, err := timeFormatOfField(f)
+	if err != nil {
+		return nil, err
+	}
+	return &Encoder{field: f, timeFormat: format, enums: enums}, nil
 }
 
 // Append appends the JSON value of sample to dst. A variable-density sample is its data
@@ -519,7 +536,7 @@ func (e *Encoder) Append(dst, sample []byte) ([]byte, error) {
 	switch {
 	case dt == telem.TimestampT:
 		ts := telem.TimeStamp(telem.ByteOrder.Uint64(sample))
-		return AppendTimeStamp(dst, ts, e.field.TimeFormat), nil
+		return appendTimeStamp(dst, ts, e.timeFormat), nil
 	case dt == telem.UUIDT:
 		dst = append(dst, '"')
 		var err error
@@ -554,6 +571,24 @@ func (e *Encoder) Append(dst, sample []byte) ([]byte, error) {
 	panic(fmt.Sprintf("json: invalid type %d", e.field.Type))
 }
 
+// Number returns sample as a number. ok is false when sample matches an enum, whose
+// label Append writes instead. It returns an error wrapping validate.ErrValidation when
+// sample is NaN or infinite. It panics when the data type of the field does not hold
+// numbers.
+func (e *Encoder) Number(sample []byte) (n ParsedNumber, ok bool, err error) {
+	dt := e.field.DataType
+	for _, en := range e.enums {
+		if matches(dt, en.sample, sample) {
+			return ParsedNumber{}, false, nil
+		}
+	}
+	v := sampleNumber(dt, sample)
+	if err = checkFinite(v); err != nil {
+		return ParsedNumber{}, false, err
+	}
+	return ParsedNumber{n: v}, true, nil
+}
+
 // matches reports whether a and b, samples of dt, are equal. Floats are equal by value,
 // and any two NaNs are equal.
 func matches(dt telem.DataType, a, b []byte) bool {
@@ -563,7 +598,7 @@ func matches(dt telem.DataType, a, b []byte) bool {
 		return x == y || (math.IsNaN(x) && math.IsNaN(y))
 	case telem.BooleanT:
 		return (a[0] != 0) == (b[0] != 0)
-	case telem.UnknownT, telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
+	case telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T, telem.TimestampT,
 		telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT:
 	}

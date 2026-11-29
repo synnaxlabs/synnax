@@ -10,14 +10,11 @@
 #ifdef _WIN32
 #include <fstream>
 #include <sstream>
-
-#include <windows.h>
 #else
 #include <cerrno>
 #include <cstring>
 
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #include <filesystem>
@@ -26,6 +23,7 @@
 #include "nlohmann/json.hpp"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/fs/file.h"
 #include "x/cpp/kv/kv.h"
 
 using nlohmann::json;
@@ -51,16 +49,6 @@ std::pair<std::string, errors::Error> read_file(const std::filesystem::path &pat
     return {ss.str(), errors::NIL};
 }
 
-errors::Error write_file(
-    const std::filesystem::path &path,
-    std::filesystem::perms,
-    const std::string &data
-) {
-    std::ofstream file(path);
-    if (!file.is_open()) return errors::Error("failed to open file for writing");
-    file << data;
-    return errors::NIL;
-}
 #else
 /// @brief a descriptor that closes itself.
 struct FD {
@@ -99,44 +87,6 @@ std::pair<std::string, errors::Error> read_file(const std::filesystem::path &pat
     return {data, errors::NIL};
 }
 
-/// @brief writes data to the file at path in place, and refuses a link at path or its
-/// directory. An existing file keeps its owner and mode. A new file gets mode.
-errors::Error write_file(
-    const std::filesystem::path &path,
-    const std::filesystem::perms mode,
-    const std::string &data
-) {
-    auto [dir_fd, dir_err] = open_dir(path);
-    FD dir{dir_fd};
-    if (dir_err) return dir_err;
-    const auto name = path.filename();
-    FD file{openat(dir.fd, name.c_str(), O_WRONLY | O_TRUNC | O_NOFOLLOW | O_CLOEXEC)};
-    if (file.fd < 0 && errno == ENOENT) {
-        file.fd = openat(
-            dir.fd,
-            name.c_str(),
-            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-            static_cast<mode_t>(mode)
-        );
-        if (file.fd < 0 && errno == EEXIST)
-            file.fd = openat(
-                dir.fd,
-                name.c_str(),
-                O_WRONLY | O_TRUNC | O_NOFOLLOW | O_CLOEXEC
-            );
-    }
-    if (file.fd < 0) return errno_error("failed to open file");
-    const char *p = data.data();
-    size_t left = data.size();
-    while (left > 0) {
-        const auto n = write(file.fd, p, left);
-        if (n < 0) return errno_error("failed to write file");
-        p += n;
-        left -= static_cast<size_t>(n);
-    }
-    if (fsync(file.fd) != 0) return errno_error("failed to write file");
-    return errors::NIL;
-}
 #endif
 }
 
@@ -158,7 +108,7 @@ JSONFile::open_file(const JSONFileConfig &config) {
     };
     try {
         const auto dir = config.path.parent_path();
-        if (!std::filesystem::exists(dir)) {
+        if (!dir.empty() && !std::filesystem::exists(dir)) {
             auto parent_dir = dir.parent_path();
             if (std::filesystem::exists(parent_dir))
                 if (auto err = check_minimum_permissions(
@@ -170,7 +120,7 @@ JSONFile::open_file(const JSONFileConfig &config) {
             std::filesystem::permissions(dir, config.dir_mode);
         }
         if (!std::filesystem::exists(std::filesystem::symlink_status(config.path))) {
-            if (auto err = write_file(config.path, config.file_mode, "{}"))
+            if (auto err = x::fs::create(config.path, "{}", config.file_mode))
                 return {empty(), err};
             return {empty(), errors::NIL};
         }
@@ -199,7 +149,7 @@ JSONFile::open_file(const JSONFileConfig &config) {
 
 errors::Error JSONFile::set(const std::string &key, const std::string &value) {
     this->data[key] = value;
-    return write_file(this->path, this->file_mode, this->data.dump(4));
+    return x::fs::create(this->path, this->data.dump(4), this->file_mode);
 }
 
 errors::Error JSONFile::get(const std::string &key, std::string &value) {
@@ -215,6 +165,6 @@ errors::Error JSONFile::get(const std::string &key, std::string &value) {
 errors::Error JSONFile::del(const std::string &key) {
     if (!this->data.contains(key)) return errors::NIL;
     this->data.erase(key);
-    return write_file(this->path, this->file_mode, this->data.dump(4));
+    return x::fs::create(this->path, this->data.dump(4), this->file_mode);
 }
 }

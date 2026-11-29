@@ -101,9 +101,11 @@ cert_hash() { sha256sum "$CERT.crt" 2> /dev/null || true; }
 
 # Gets the certificate, or renews it when it is due. The host may send DNS only to the
 # VPC resolver, so lego checks the challenge record there and not at the name servers
-# of the zone.
+# of the zone. lego gets the role from the instance metadata, which only the host
+# network can reach.
 renew_cert() {
-    docker run --rm --volume "$PREVIEW_ACME:/acme" --env AWS_REGION="$PREVIEW_REGION" \
+    docker run --rm --network host --volume "$PREVIEW_ACME:/acme" \
+        --env AWS_REGION="$PREVIEW_REGION" \
         --env AWS_HOSTED_ZONE_ID="$PREVIEW_ZONE_ID" "$LEGO" run --accept-tos \
         --no-random-sleep --dns route53 --dns.resolvers 169.254.169.253:53 \
         --dns.propagation.disable-ans --domains "*.$PREVIEW_DOMAIN" --path /acme
@@ -233,8 +235,8 @@ up() {
             http://localhost:9090/api/v1/connectivity/check; then
             write_site "$pr"
             reload_caddy
-            # The load takes about half a minute, so other commands need not wait on it.
-            flock --unlock 9
+            # The lock stays held through the load, so another up cannot evict the Core
+            # while the sample still needs it.
             docker run --rm --network preview --memory "$PREVIEW_MEMORY" \
                 --cpus "$PREVIEW_CPUS" "$sample" "http://$name:9090"
             return

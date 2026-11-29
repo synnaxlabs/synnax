@@ -16,7 +16,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Device } from "@synnaxlabs/pluto";
+import { Access, Device, Location, Status } from "@synnaxlabs/pluto";
 
 import { ContextMenuItems, getIcon, getIntegration } from "@/feature/device/make";
 import { ContextMenu } from "@/platform/context-menu";
@@ -144,14 +144,14 @@ const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProp
         />
         <Tree.MatchGroup id={resource.id} />
         {location !== "" && (
-          <Device.Location
+          <Location.Location
             value={location}
             format={integration?.location}
             className={CSS.B("device-location")}
           />
         )}
       </Flex.Box>
-      <Device.StatusIndicator status={devStatus} />
+      <Status.Indicator status={devStatus} />
     </PTree.Item>
   );
 };
@@ -202,6 +202,7 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
 
 const TreeItem = Tree.createItem({
   linkable: true,
+  typeName: "Device",
   children,
   haulPreview,
   ContextMenu: TreeContextMenu,

@@ -18,6 +18,7 @@ import {
   type destructor,
   notation,
   text,
+  TimeSpan,
   TimeStamp,
   type TimeZone,
   xy,
@@ -49,6 +50,8 @@ export const logStateZ = log.logZ
     wheelPos: z.number(),
     scrolling: z.boolean(),
     resumedAt: z.number().default(0),
+    // The count of lines that streamed in since the log paused.
+    newLines: z.number().default(0),
     empty: z.boolean(),
     loading: z.boolean().default(false),
     blank: z.boolean().default(false),
@@ -69,6 +72,9 @@ export const logStateZ = log.logZ
     position: z.string().default(""),
     selectionStart: z.number().default(-1),
     selectionEnd: z.number().default(-1),
+    // While a drag selects, a selection end at a row of the view keeps following the
+    // view. It turns into an entry once the drag ends.
+    selecting: z.boolean().default(false),
     visibleStart: z.number().default(0),
     computedLineHeight: z.number().default(0),
     // The entry index of each row on screen, top to bottom.
@@ -98,6 +104,17 @@ export const methodsZ = {
  * from the worker.
  */
 export const SELECT_ALL_END = Number.MAX_SAFE_INTEGER;
+
+const MAX_ROWS = 1_000_000;
+const SELECT_ROW = SELECT_ALL_END - MAX_ROWS;
+
+/**
+ * Returns a selection end at a row of the view, counted from the top. While the state
+ * is selecting, the end follows the view. The first render after that turns it into
+ * the entry the row shows. A row past the last row is the last row.
+ */
+export const selectRow = (row: number): number =>
+  SELECT_ROW + Math.min(Math.max(0, row), MAX_ROWS - 1);
 
 const SCROLLBAR_RENDER_THRESHOLD = 0.98;
 const SCROLLBAR_WIDTH = 6;
@@ -135,7 +152,6 @@ interface InternalState {
   lineHeight: number;
   // Downward nudge aligning the selection band with glyph ink (see measureInkOffsetY).
   selectionOffsetY: number;
-  tsLen: number;
   selectionColor: color.Color;
   stopListeningTelem?: destructor.Destructor;
   stopListeningRestore?: destructor.Destructor;
@@ -227,6 +243,15 @@ const muteColor = (c: color.Crude, theme: theme.Theme): color.Color => {
   ]);
 };
 
+const SECOND_NANOS = TimeSpan.SECOND.valueOf();
+
+const lineTime = (stamp: TimeStamp, precision: number, timeZone: TimeZone): string => {
+  const nanos = ((stamp.valueOf() % SECOND_NANOS) + SECOND_NANOS) % SECOND_NANOS;
+  const time = new TimeStamp(stamp.valueOf() - nanos).toString("time", timeZone);
+  if (precision === 0) return time;
+  return `${time}.${String(nanos).padStart(9, "0").slice(0, precision)}`;
+};
+
 const dayText = ({ timestamp }: LogEntry, timeZone: TimeZone): string =>
   new Date(new TimeStamp(timestamp).milliseconds).toLocaleDateString("en-US", {
     weekday: "short",
@@ -305,6 +330,8 @@ export class Log
   private anchors: Anchors = {};
   // The position to return to, until the entries reach it.
   private seeking: bigint | null = null;
+  // The source and its streamed line count when the log paused. Null while live.
+  private pause: { source: LogSource; streamed: number } | null = null;
   private readonly wideRows = new WeakMap<
     LogEntry,
     { columns: number; starts: number[] }
@@ -350,8 +377,6 @@ export class Log
       this.state.font,
       i.lineHeight,
     );
-    i.tsLen =
-      this.state.timestampPrecision === 0 ? 8 : 9 + this.state.timestampPrecision;
 
     const channelEntries = this.state.channels;
     const prevEntries = this.prevState.channels;
@@ -429,9 +454,16 @@ export class Log
         this.setState((s) => ({ ...s, wheelPos: locked }));
       }
       // Auto-resume live mode when the viewport is back on the newest entry. A pause
-      // taken at the bottom starts there, so it takes a return or a downward scroll.
+      // taken at the bottom starts there, so it takes a return or a downward scroll. A
+      // drag selection that reaches the bottom counts as a pause taken there.
       if (scrollState.offset < this.entries.length || scrollState.tail > 0)
         scrollState.awayFromEnd = true;
+      else if (this.state.selecting)
+        Object.assign(scrollState, {
+          scrollRef: wheelPos,
+          moved: 0,
+          awayFromEnd: false,
+        });
       else if (
         i.telem.wrapped.live !== false &&
         (scrollState.awayFromEnd || dist < 0)
@@ -453,10 +485,12 @@ export class Log
       this.entries = data;
       this.reanchor();
       this.syncStatus(status);
+      this.syncNewLines();
       this.loadNearEdges();
       if (this.state.visible) this.requestRender();
     });
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
+    this.syncNewLines();
     this.loadNearEdges();
     if (!this.state.visible && !wasVisible) return;
     this.requestRender();
@@ -468,6 +502,16 @@ export class Log
     const { offset } = this.scrollState;
     if (offset - this.visibleLineCount <= LOAD_MARGIN) wrapped.loadOlder?.();
     if (this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+  }
+
+  private syncNewLines(): void {
+    const source = this.internal.telem.wrapped;
+    const streamed = source.streamedLines ?? 0;
+    if (!this.state.scrolling) this.pause = null;
+    // A new source counts from zero, so the count restarts from it.
+    else if (this.pause?.source !== source) this.pause = { source, streamed };
+    const newLines = this.pause == null ? 0 : streamed - this.pause.streamed;
+    if (newLines !== this.state.newLines) this.setState((s) => ({ ...s, newLines }));
   }
 
   // A loading log is not empty, since its stored entries have not arrived yet.
@@ -674,6 +718,8 @@ export class Log
     const rows = this.layoutRows(end, tail, lh);
     const sliceStart = rows.length > 0 ? rows[0].entry : end;
     const rowEntries = rows.map((row) => row.entry);
+    const selectionEnd = this.resolveRow(rowEntries);
+    const resolved = !this.state.selecting && selectionEnd !== this.state.selectionEnd;
     const shown = this.seeking ?? this.entries[end - 1]?.timestamp.valueOf() ?? "";
     const position = this.state.scrolling ? shown.toString() : "";
 
@@ -681,6 +727,7 @@ export class Log
       this.state.position !== position ||
       this.state.visibleStart !== sliceStart ||
       this.state.computedLineHeight !== lh ||
+      resolved ||
       !array.equal(this.state.rowEntries, rowEntries)
     )
       this.setState((s) => ({
@@ -689,7 +736,9 @@ export class Log
         visibleStart: sliceStart,
         computedLineHeight: lh,
         rowEntries,
+        selectionEnd: resolved ? selectionEnd : s.selectionEnd,
       }));
+    if (resolved) this.setAnchors(this.state.selectionStart, selectionEnd);
 
     const reg = this.state.region;
     const clearScissor = renderCtx.scissor(reg, xy.ZERO, [CANVAS]);
@@ -700,6 +749,15 @@ export class Log
     const eraseRegion = box.copy(this.state.region);
     return ({ canvases }) =>
       renderCtx.erase(eraseRegion, this.state.overshoot, ...canvases);
+  }
+
+  // Returns the selection end, with a row of the view turned into its entry.
+  private resolveRow(rowEntries: number[] = this.state.rowEntries): number {
+    const { selectionEnd } = this.state;
+    if (selectionEnd < SELECT_ROW || selectionEnd === SELECT_ALL_END)
+      return selectionEnd;
+    const row = Math.min(selectionEnd - SELECT_ROW, rowEntries.length - 1);
+    return rowEntries.at(row) ?? -1;
   }
 
   // Returns where the rows sit in the times the source stores, from 0 to 1, or null
@@ -773,12 +831,12 @@ export class Log
   }
 
   // A selection endpoint past the last entry anchors to the last entry, unless it is
-  // SELECT_ALL_END, which stays open. A select-all leaves its start open too, so it
-  // covers the entries that older pages add.
+  // SELECT_ALL_END or a row of the view, which stay open. A select-all leaves its
+  // start open too, so it covers the entries that older pages add.
   private setAnchors(selectionStart: number, selectionEnd: number): void {
     const last = this.entries.length - 1;
     const anchor = (i: number): LogEntry | undefined =>
-      i === SELECT_ALL_END ? undefined : this.entries[Math.min(i, last)];
+      i >= SELECT_ROW ? undefined : this.entries[Math.min(i, last)];
     const all = selectionStart === 0 && selectionEnd === SELECT_ALL_END;
     this.anchors = {
       start: all ? undefined : anchor(selectionStart),
@@ -856,7 +914,8 @@ export class Log
   }
 
   private renderSelection(draw2d: Draw2D, rowEntries: number[], lh: number): void {
-    const { selectionStart, selectionEnd } = this.state;
+    const { selectionStart } = this.state;
+    const selectionEnd = this.resolveRow(rowEntries);
     if (selectionStart < 0 || selectionEnd < 0) return;
     const selMin = Math.min(selectionStart, selectionEnd);
     const selMax = Math.max(selectionStart, selectionEnd);
@@ -895,11 +954,15 @@ export class Log
   } {
     const { channelNamesHidden, timestampsHidden, channelDataTypes, timeZone } =
       this.state;
-    const { tsLen, configs } = this.internal;
+    const { configs } = this.internal;
     const chKeyStr = String(entry.channelKey);
     const cfg = configs[chKeyStr];
     const ts = !timestampsHidden
-      ? new TimeStamp(entry.timestamp).toString("preciseTime", timeZone).slice(0, tsLen)
+      ? lineTime(
+          new TimeStamp(entry.timestamp),
+          this.state.timestampPrecision,
+          timeZone,
+        )
       : "";
     let value = entry.value;
     const isTimestampChannel = channelDataTypes[chKeyStr] === "timestamp";
@@ -933,7 +996,8 @@ export class Log
   }
 
   selection(): Selection {
-    const { selectionStart, selectionEnd } = this.state;
+    const { selectionStart } = this.state;
+    const selectionEnd = this.resolveRow();
     if (selectionStart < 0 || selectionEnd < 0) return { lines: [], partial: false };
     const selMin = Math.min(selectionStart, selectionEnd);
     const selMax = Math.max(selectionStart, selectionEnd);

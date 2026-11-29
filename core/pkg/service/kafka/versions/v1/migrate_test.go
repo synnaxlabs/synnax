@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/x/payload"
@@ -189,7 +190,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(f.Base().Pointer).To(Equal("/level"))
 			Expect(
 				cfg.Topics[0].Records[0].Messages[0].Bindings,
-			).To(Equal([]icd.ReadBinding{
+			).To(Equal([]icdv1.ReadBinding{
 				{Field: f.Base().Key, Channel: 7},
 			}))
 			Expect(changes).To(Equal([]string{
@@ -208,8 +209,11 @@ var _ = Describe("ResolveReadConfig", func() {
 			ic := resolve(ctx, &cfg)
 			Expect(
 				cfg.Topics[0].Records[0].Messages[0].Bindings,
-			).To(Equal([]icd.ReadBinding{
-				{Field: fields(ic.Messages[0])[0].Base().Key, DataType: telem.Int16T},
+			).To(Equal([]icdv1.ReadBinding{
+				{
+					Field:    fields(ic.Messages[0])[0].Base().Key,
+					DataType: new(telem.Int16T),
+				},
 			}))
 		},
 	)
@@ -499,59 +503,5 @@ var _ = Describe("ReadMigration", func() {
 		Expect(topics[0].Name).To(Equal("plant"))
 		Expect(db.Get(v1.StagedRecordsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
-	})
-})
-
-var _ = Describe("WriteMigration", func() {
-	var db *gorp.DB
-	BeforeEach(func() { db = DeferClose(gorp.Wrap(memkv.New())) })
-
-	migrate := func(ctx SpecContext) {
-		GinkgoHelper()
-		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
-			DB:         db,
-			Namespace:  "kafka_write_config",
-			Migrations: []gorp.Migration{v1.WriteMigration},
-		})).To(Succeed())
-	}
-
-	It("Should store the shape that v0 stored under the same table name", func() {
-		Expect(v1.WriteConfig{}.CustomTypeName()).
-			To(Equal(v0.WriteConfig{}.CustomTypeName()))
-	})
-
-	It("Should rewrite each stored config in the v1 shape with its channels",
-		func(ctx SpecContext) {
-			old := v0.WriteConfig{
-				Key:       uuid.New(),
-				Device:    "cluster",
-				Topic:     "plant",
-				RecordKey: v0.RecordKeyNone,
-				Record:    v0.Record{ValuePointer: "/v"},
-				Channels:  []v0.WriteChannel{{Key: "c1", Channel: 4}},
-			}
-			Expect(gorp.WrapWriter[uuid.UUID, v0.WriteConfig](db).Set(ctx, old)).
-				To(Succeed())
-			migrate(ctx)
-			var cfg v1.WriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v1.WriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v1.WriteConfig](old.Key)).
-				Entry(&cfg).
-				Exec(ctx, db)).To(Succeed())
-			Expect(cfg.Device).To(Equal(old.Device))
-			Expect(cfg.Topic).To(Equal("plant"))
-			Expect(cfg.Record).To(Equal(old.Record))
-			Expect(cfg.Channels).To(Equal(old.Channels))
-			Expect(cfg.Targets).To(BeEmpty())
-		},
-	)
-
-	It("Should do nothing without stored configs", func(ctx SpecContext) {
-		migrate(ctx)
-		var cfgs []v1.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v1.WriteConfig]().
-			Entries(&cfgs).
-			Exec(ctx, db)).To(Succeed())
-		Expect(cfgs).To(BeEmpty())
 	})
 })

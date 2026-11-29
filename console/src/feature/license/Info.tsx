@@ -23,8 +23,8 @@ import { Handoff } from "@/feature/license/Handoff";
 import { KeyInput } from "@/feature/license/KeyInput";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
+import { Page } from "@/platform/page";
 import { Portal } from "@/platform/portal";
-import { Settings } from "@/platform/settings";
 import { Session } from "@/session";
 
 interface Standing {
@@ -53,7 +53,7 @@ interface StatProps {
 }
 
 const Stat = ({ label, value, caption, captionStatus }: StatProps): ReactElement => {
-  const background = Settings.useCardBackground();
+  const background = Page.useCardBackground();
   return (
     <Flex.Box
       y
@@ -202,7 +202,6 @@ export const Info = (): ReactElement => {
             <>
               <Text.Text
                 level="small"
-                variant="code"
                 color={9}
                 className={CSS.BE("license-info", "detail")}
               >
@@ -210,7 +209,6 @@ export const Info = (): ReactElement => {
               </Text.Text>
               <Text.Text
                 level="small"
-                variant="code"
                 color={9}
                 className={CSS.BE("license-info", "detail")}
               >
@@ -220,7 +218,6 @@ export const Info = (): ReactElement => {
           )}
           <Text.Text
             level="small"
-            variant="code"
             color={9}
             className={CSS.BE("license-info", "detail")}
           >

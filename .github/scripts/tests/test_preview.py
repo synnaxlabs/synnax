@@ -228,16 +228,10 @@ class TestUp:
         host.run("up", "12", "image", "sample")
         assert host.calls()[0] == "flock 9"
 
-    def test_should_release_the_lock_before_the_sample(self, host: Host) -> None:
+    def test_should_hold_the_lock_through_the_sample(self, host: Host) -> None:
         host.ready()
         assert host.run("up", "12", "image", "sample").returncode == 0
-        calls = [c.split(" | ")[0] for c in host.calls()]
-        sample = next(
-            i
-            for i, c in enumerate(calls)
-            if c.endswith("sample http://synnax-pr-12:9090")
-        )
-        assert calls[sample - 1] == "flock --unlock 9"
+        assert "flock --unlock 9" not in host.calls()
 
     def test_should_fail_when_the_sample_fails(self, host: Host) -> None:
         host.ready()
@@ -471,7 +465,7 @@ class TestUpgrade:
     def test_should_get_the_wildcard_certificate_first(self, host: Host) -> None:
         assert host.run("upgrade").returncode == 0
         assert host.docker()[0] == (
-            f"docker run --rm --volume {host.path}/acme:/acme"
+            f"docker run --rm --network host --volume {host.path}/acme:/acme"
             " --env AWS_REGION=us-east-1 --env AWS_HOSTED_ZONE_ID=Z123"
             f" {LEGO} run --accept-tos --no-random-sleep --dns route53"
             " --dns.resolvers 169.254.169.253:53 --dns.propagation.disable-ans"

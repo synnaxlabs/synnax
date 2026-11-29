@@ -159,11 +159,10 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(fields).To(HaveLen(3))
 			read := cfg.Endpoints[0].Messages[0]
 			Expect(*read.Index).To(Equal(fields[0].Base().Key))
-			Expect(read.Bindings).To(Equal([]icdv0.ReadBinding{
+			Expect(read.Bindings).To(Equal([]icdv1.ReadBinding{
 				{Field: fields[0].Base().Key, Channel: 6},
 				{Field: fields[1].Base().Key, Channel: 7},
 			}))
-			Expect(cfg.Endpoints[0].Fields).To(HaveLen(3))
 		},
 	)
 
@@ -272,7 +271,7 @@ var _ = Describe("ResolveReadConfig", func() {
 				FillValue: new(any("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")),
 			},
 			func(v icdv1.JSONFieldVariant) any {
-				return as[icdv1.UuidJSONField](v).Default.Variant
+				return as[icdv1.UUIDJSONField](v).Default.Variant
 			},
 			icdv1.ConstantUUIDDefault{
 				Value: uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6"),
@@ -324,6 +323,71 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(as[icdv1.FloatJSONField](jsonFields(ic)[0].Variant).Default).
 			To(BeNil())
 	})
+
+	It("Should give an optional float field with no fill value the default NaN",
+		func(ctx SpecContext) {
+			ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
+				Key: "ep",
+				Fields: []v4.ReadField{
+					{Key: "o", Pointer: "/o", Optional: true, DataType: telem.Float32T},
+					{Key: "r", Pointer: "/r", DataType: telem.Float64T},
+				},
+			}), nil)
+			Expect(notes).To(BeEmpty())
+			fields := jsonFields(ic)
+			d := as[icdv1.FloatJSONField](fields[0].Variant).Default
+			Expect(d).ToNot(BeNil())
+			Expect(math.IsNaN(float64(*d))).To(BeTrue())
+			Expect(as[icdv1.FloatJSONField](fields[1].Variant).Default).To(BeNil())
+		},
+	)
+
+	It("Should note an optional field with no fill value that is not a float",
+		func(ctx SpecContext) {
+			ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
+				Key: "ep",
+				Fields: []v4.ReadField{
+					{Key: "o", Pointer: "/o", Optional: true, DataType: telem.Int32T},
+				},
+			}), nil)
+			Expect(notes).To(Equal([]string{"endpoints.0.fields.0"}))
+			Expect(as[icdv1.IntegerJSONField](jsonFields(ic)[0].Variant).Default).
+				To(BeNil())
+		},
+	)
+
+	DescribeTable("Should not note an optional field that the read never decodes",
+		func(ctx SpecContext, fields []v4.ReadField, expected []string) {
+			found := map[channel.Key]icdv0.Channel{
+				8: {Name: "count", DataType: telem.Int32T},
+			}
+			_, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
+				Key:    "ep",
+				Fields: fields,
+			}), found)
+			Expect(notes).To(Equal(expected))
+		},
+		Entry("a disabled field", []v4.ReadField{
+			{
+				Key:      "o",
+				Pointer:  "/o",
+				Optional: true,
+				Disabled: true,
+				DataType: telem.Int32T,
+			},
+			{Key: "r", Pointer: "/r", DataType: telem.Float64T},
+		}, []string(nil)),
+		Entry("a field that binds no channel", []v4.ReadField{
+			{Key: "a", Channel: 8, Pointer: "/a", DataType: telem.Int32T},
+			{
+				Key:      "b",
+				Channel:  8,
+				Pointer:  "/b",
+				Optional: true,
+				DataType: telem.Int32T,
+			},
+		}, []string{"endpoints.0.fields.1"}),
+	)
 
 	It("Should turn a NaN fill value into a NaN default", func(ctx SpecContext) {
 		ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{

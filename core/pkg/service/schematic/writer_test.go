@@ -41,7 +41,8 @@ var _ = Describe("Writer", func() {
 				var s schematic.Schematic
 				Expect(json.Unmarshal([]byte(
 					`{"name":"valves","nodes":[{"key":"v1","config":`+
-						`{"variant":"valve"`+scale+`}}]}`,
+						`{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"valve"}`+scale+`}}]}`,
 				), &s)).To(Succeed())
 				s.Project = &proj.Key
 				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(matcher)
@@ -60,7 +61,7 @@ var _ = Describe("Writer", func() {
 		)
 
 		DescribeTable("Should keep the gauge bounds of a decoded schematic",
-			func(ctx SpecContext, config string, expected spatial.ClosedBounds) {
+			func(ctx SpecContext, config string, expected spatial.Endpoints) {
 				tx := DeferClose(db.OpenTx())
 				var s schematic.Schematic
 				Expect(json.Unmarshal([]byte(
@@ -81,27 +82,19 @@ var _ = Describe("Writer", func() {
 			Entry(
 				"explicit zero upper bound stays",
 				`{"variant":"gauge","bounds":{"lower":-10,"upper":0}}`,
-				spatial.ClosedBounds{Lower: -10, Upper: 0},
+				spatial.Endpoints{Lower: -10, Upper: 0},
 			),
 			Entry(
 				"omitted bounds take the default",
 				`{"variant":"gauge"}`,
-				spatial.ClosedBounds{Lower: 0, Upper: 100},
+				spatial.Endpoints{Lower: 0, Upper: 100},
+			),
+			Entry(
+				"inverted bounds stay",
+				`{"variant":"gauge","bounds":{"lower":100,"upper":0}}`,
+				spatial.Endpoints{Lower: 100, Upper: 0},
 			),
 		)
-		It("Should refuse a gauge whose lower bound is not below its upper", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			var s schematic.Schematic
-			Expect(json.Unmarshal([]byte(
-				`{"name":"gauges","nodes":[{"key":"g1","config":`+
-					`{"variant":"gauge","bounds":{"lower":5,"upper":5}}}]}`,
-			), &s)).To(Succeed())
-			s.Project = &proj.Key
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).
-				To(MatchError(ContainSubstring("must be less than upper")))
-		})
 		It(
 			"Should return a validation error when the name is empty",
 			func(ctx SpecContext) {
@@ -243,7 +236,8 @@ var _ = Describe("Writer", func() {
 			var s schematic.Schematic
 			Expect(json.Unmarshal([]byte(
 				`{"name":"valves","nodes":[{"key":"v1",`+
-					`"config":{"variant":"valve"}}]}`,
+					`"config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"}}}]}`,
 			), &s)).To(Succeed())
 			s.Project = &proj.Key
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -268,7 +262,8 @@ var _ = Describe("Writer", func() {
 			var s schematic.Schematic
 			Expect(json.Unmarshal([]byte(
 				`{"name":"valves","nodes":[{"key":"v1",`+
-					`"config":{"variant":"valve"}}]}`,
+					`"config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"}}}]}`,
 			), &s)).To(Succeed())
 			s.Project = &proj.Key
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -277,7 +272,8 @@ var _ = Describe("Writer", func() {
 			var edited schematic.Schematic
 			Expect(json.Unmarshal([]byte(
 				`{"name":"valves","nodes":[{"key":"v1",`+
-					`"config":{"variant":"valve","scale":0}}]}`,
+					`"config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"},"scale":0}}]}`,
 			), &edited)).To(Succeed())
 			edited.Key = s.Key
 			edited.Project = &proj.Key
@@ -331,7 +327,8 @@ var _ = Describe("Writer", func() {
 				Expect(json.Unmarshal([]byte(
 					`{"name":"valves","nodes":[`+
 						`{"key":"v0","config":{"variant":"tank"}},`+
-						`{"key":"v1","config":{"variant":"valve"}}]}`,
+						`{"key":"v1","config":{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"valve"}}}]}`,
 				), &s)).To(Succeed())
 				s.Project = &proj.Key
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -378,8 +375,10 @@ var _ = Describe("Writer", func() {
 				s = schematic.Schematic{}
 				Expect(json.Unmarshal([]byte(
 					`{"name":"edges","nodes":[`+
-						`{"key":"a","config":{"variant":"cap"}},`+
-						`{"key":"b","config":{"variant":"cap"}}],"edges":[`+
+						`{"key":"a","config":{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"cap"}}},`+
+						`{"key":"b","config":{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"cap"}}}],"edges":[`+
 						`{"key":"e1","source":{"node":"a","param":"o"},`+
 						`"target":{"node":"b","param":"i"},`+
 						`"config":{"variant":"pipe",`+
@@ -458,7 +457,8 @@ var _ = Describe("Writer", func() {
 					`{"name":"groups","nodes":[`+
 						`{"key":"g1","config":{"variant":"group_box"}},`+
 						`{"key":"g2","config":{"variant":"group_box"},"parent":"g1"},`+
-						`{"key":"v1","config":{"variant":"valve"}}]}`,
+						`{"key":"v1","config":{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"valve"}}}]}`,
 				), &s)).To(Succeed())
 				s.Project = &proj.Key
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -531,8 +531,10 @@ var _ = Describe("Writer", func() {
 			var s schematic.Schematic
 			Expect(json.Unmarshal([]byte(
 				`{"name":"valves","nodes":[`+
-					`{"key":"v0","config":{"variant":"valve"}},`+
-					`{"key":"v1","config":{"variant":"valve"},"parent":"v0"}]}`,
+					`{"key":"v0","config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"}}},`+
+					`{"key":"v1","config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"}},"parent":"v0"}]}`,
 			), &s)).To(Succeed())
 			s.Project = &proj.Key
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -197,7 +197,7 @@ TEST_F(TestScanTask, testBasicScan) {
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
 
     connection::Config conn_cfg;
@@ -283,7 +283,7 @@ TEST_F(TestScanTask, testConnectionPooling) {
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
 
     connection::Config conn_cfg;
@@ -326,7 +326,7 @@ TEST_F(TestScanTask, testTestConnection) {
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
 
     connection::Config conn_cfg;
@@ -355,6 +355,53 @@ TEST_F(TestScanTask, testTestConnection) {
     EXPECT_EQ(state.message, "Connected to server");
 }
 
+/// @brief it should test the connection of a stored server sent as server_connection.
+TEST_F(TestScanTask, testTestServerConnection) {
+    const auto scan_task = std::make_unique<common::ScanTask>(
+        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
+        ctx,
+        task,
+        x::breaker::default_config(task.name),
+        ScanTaskConfig{}
+    );
+    synnax::task::Command cmd{
+        .task = task.key,
+        .type = TEST_CONNECTION_CMD_TYPE,
+        .key = "test_server_conn_cmd",
+        .args = {{"server_connection", {{"endpoint", "opc.tcp://localhost:4840"}}}},
+    };
+    scan_task->exec(cmd, this->cancel);
+    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    const auto &state = ctx->statuses[0];
+    EXPECT_EQ(state.details.cmd, "test_server_conn_cmd");
+    EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(state.message, "Connected to server");
+}
+
+/// @brief it should reject a server_connection with a node read timeout of zero.
+TEST_F(TestScanTask, testTestServerConnectionZeroReadNodeTimeout) {
+    const auto scan_task = std::make_unique<common::ScanTask>(
+        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
+        ctx,
+        task,
+        x::breaker::default_config(task.name),
+        ScanTaskConfig{}
+    );
+    synnax::task::Command cmd{
+        .task = task.key,
+        .type = TEST_CONNECTION_CMD_TYPE,
+        .key = "test_zero_timeout_cmd",
+        .args = {
+            {"server_connection",
+             {{"endpoint", "opc.tcp://localhost:4840"}, {"read_node_timeout", 0}}}
+        },
+    };
+    scan_task->exec(cmd, this->cancel);
+    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->statuses[0].message, "Failed to parse test command");
+}
+
 /// @brief it should return error for invalid connection endpoint.
 TEST_F(TestScanTask, testInvalidConnection) {
     auto cfg = ScanTaskConfig{};
@@ -363,7 +410,7 @@ TEST_F(TestScanTask, testInvalidConnection) {
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
 
     connection::Config conn_cfg;
@@ -1255,7 +1302,7 @@ TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
     const auto [scanned, err] = scanner.scan(scan_ctx);
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "Failed to renew the Driver certificate: Failed to parse " + corrupt.string()
     );
     ASSERT_EQ(scanned.size(), 1);
@@ -1283,7 +1330,7 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     const auto [scanned, err] = scanner.scan(scan_ctx);
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "Failed to save the Driver certificate in the Core: rack:" +
             std::to_string(other.key) + " cannot delete certificate:" +
             file.key.to_string() + ": access denied: auth error"
@@ -1733,7 +1780,7 @@ TEST_F(TestScanTask, testReadNodeStopsAtDeadline) {
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to read node");
-    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data);
+    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data());
     slow->stop();
 }
 
@@ -1754,7 +1801,7 @@ TEST_F(TestScanTask, testReadNodeDeadlineCoversNamespaceRead) {
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to read node");
-    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data);
+    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data());
     slow->stop();
 }
 
@@ -1772,7 +1819,7 @@ TEST_F(TestScanTask, testReadNodeDeadlineCoversConnection) {
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to connect to server");
-    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data);
+    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data());
 }
 
 /// @brief it should read the attributes and the value of a variable.

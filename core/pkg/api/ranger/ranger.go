@@ -69,13 +69,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Ranges []Range `json:"ranges" msgpack:"ranges"`
+		Ranges []Range `json:"ranges"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Ranges []Range `json:"ranges" msgpack:"ranges"`
+		Ranges []Range `json:"ranges"`
 	}
 )
 
@@ -168,7 +168,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []ranger.Key `json:"keys" msgpack:"keys"`
+	Keys []ranger.Key `json:"keys"`
 }
 
 // Delete deletes the ranges with the given keys, the ranges nested in them, and the
