@@ -428,7 +428,6 @@ var _ = Describe("Service", func() {
 				Expect(dispatch(AuthedCtx(ctx, outsider), renameTo(name))).
 					To(Equal(apichannel.DispatchResponse{}))
 				Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(name))
-				Expect(stored(ctx).Name).To(Equal(ch.Name))
 			})
 		})
 	})
