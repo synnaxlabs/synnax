@@ -508,6 +508,21 @@ describe("ICD.Tree.use", () => {
       );
     });
 
+    it("should split a text message added to a source on the delimiter of its text messages", async () => {
+      const key = await renderSource(
+        icd.textPayloadZ.parse({ format: "text", delimiter: ";", prefix: "$T" }),
+      );
+      await addMessage();
+      await waitFor(async () =>
+        expect(
+          (await client.icds.retrieve({ key })).messages.map(({ payload }) => payload),
+        ).toMatchObject([
+          { format: "text", delimiter: ";", prefix: "$T" },
+          { format: "text", delimiter: ";", prefix: "" },
+        ]),
+      );
+    });
+
     it("should add a binary message to a source that reads a binary message", async () => {
       const key = await renderSource(icd.binaryPayloadZ.parse({ format: "binary" }));
       await addMessage();

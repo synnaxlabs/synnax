@@ -315,9 +315,10 @@ export interface UseReturn {
   addField: (source: string, read: number) => void;
   /**
    * Adds a message with no fields to a source and to its ICD, in the format of the
-   * source's other messages. A JSON match has the type of the source's other matches. A
-   * value match tests their pointer, so the messages tell payloads apart. A present
-   * match has an empty pointer for the user to fill in.
+   * source's other messages. A text message splits on their delimiter, and has an empty
+   * prefix for the user to fill in. A JSON match has the type of the source's other
+   * matches. A value match tests their pointer, so the messages tell payloads apart. A
+   * present match has an empty pointer for the user to fill in.
    */
   addMessage: (source: string) => void;
   /**
@@ -420,7 +421,7 @@ export const use = <
     const payloads = source.messages.map(
       ({ message }) => held.find(({ key }) => key === message)?.payload,
     );
-    const format = payloads.find((p) => p != null)?.format ?? "json";
+    const sibling = payloads.find((p) => p != null);
     const rule = payloads.find((p) => p?.format === "json" && p.match != null);
     const match = rule?.format === "json" ? rule.match : undefined;
     const pointer = match?.type === "present" ? "" : (match?.pointer ?? "");
@@ -428,9 +429,15 @@ export const use = <
       key: uuid.create(),
       name: messageName(sourceKey, held),
       payload:
-        format === "json"
-          ? { format, match: createMatch(match?.type ?? "string", pointer), fields: [] }
-          : createPayload(format),
+        sibling == null || sibling.format === "json"
+          ? {
+              format: "json",
+              match: createMatch(match?.type ?? "string", pointer),
+              fields: [],
+            }
+          : sibling.format === "text"
+            ? { format: "text", delimiter: sibling.delimiter, prefix: "", fields: [] }
+            : createPayload(sibling.format),
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
