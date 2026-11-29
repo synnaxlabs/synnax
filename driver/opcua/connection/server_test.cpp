@@ -111,4 +111,63 @@ TEST(FromServer, CertificateLogin) {
     ASSERT_EQ(cfg.login_certificate_item, login);
     ASSERT_TRUE(cfg.username.empty());
 }
+
+/// @brief it should keep the node read timeout of the server.
+TEST(FromServer, ReadNodeTimeout) {
+    const srv::Connection conn{
+        .endpoint = "opc.tcp://plc:4840",
+        .read_node_timeout = x::telem::SECOND * 3,
+    };
+    ASSERT_EQ(from_server(conn).read_node_timeout, x::telem::SECOND * 3);
+}
+
+/// @brief it should parse the stored server connection that a command sends.
+TEST(FromCommand, ServerConnection) {
+    const auto password = x::uuid::create();
+    x::json::Parser parser(
+        x::json::json{
+            {"server_connection",
+             {{"endpoint", "opc.tcp://plc:4840"},
+              {"auth",
+               {{"type", "username"},
+                {"username", "op"},
+                {"password", password.to_string()}}},
+              {"security",
+               {{"mode", "sign"},
+                {"policy", "Basic256Sha256"},
+                {"server_trust", {{"type", "validation_disabled"}}}}}}},
+        }
+    );
+    const auto cfg = from_command(parser);
+    ASSERT_TRUE(parser.ok());
+    ASSERT_EQ(cfg.endpoint, "opc.tcp://plc:4840");
+    ASSERT_EQ(cfg.username, "op");
+    ASSERT_EQ(cfg.password_secret, password);
+    ASSERT_EQ(cfg.security_mode, "Sign");
+    ASSERT_EQ(cfg.security_policy, "Basic256Sha256");
+    ASSERT_TRUE(cfg.certificate_validation_disabled);
+}
+
+/// @brief it should parse the configuration that a command sends without a server.
+TEST(FromCommand, Configuration) {
+    x::json::Parser parser(
+        x::json::json{
+            {"connection",
+             {{"endpoint", "opc.tcp://plc:4840"}, {"security_mode", "Sign"}}},
+        }
+    );
+    const auto cfg = from_command(parser);
+    ASSERT_TRUE(parser.ok());
+    ASSERT_EQ(cfg.endpoint, "opc.tcp://plc:4840");
+    ASSERT_EQ(cfg.security_mode, "Sign");
+}
+
+/// @brief it should report a server connection with no endpoint.
+TEST(FromCommand, MissingEndpoint) {
+    x::json::Parser parser(
+        x::json::json{{"server_connection", x::json::json::object()}}
+    );
+    from_command(parser);
+    ASSERT_FALSE(parser.ok());
+}
 }

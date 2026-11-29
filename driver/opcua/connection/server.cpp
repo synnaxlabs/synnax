@@ -13,6 +13,8 @@
 #include <type_traits>
 #include <variant>
 
+#include "client/cpp/opcua/server/json.gen.h"
+
 #include "driver/opcua/connection/server.h"
 
 namespace driver::opcua::connection {
@@ -50,6 +52,8 @@ Config from_server(const srv::Connection &conn) {
     cfg.client_timeout_ms = to_ms(conn.client_timeout);
     cfg.secure_channel_lifetime_ms = to_ms(conn.secure_channel_lifetime);
     cfg.session_timeout_ms = to_ms(conn.session_timeout);
+    if (conn.read_node_timeout.has_value())
+        cfg.read_node_timeout = *conn.read_node_timeout;
     if (const auto *auth = std::get_if<srv::UsernameAuth>(&conn.auth)) {
         cfg.username = auth->username;
         if (auth->password.has_value()) cfg.password_secret = *auth->password;
@@ -65,5 +69,11 @@ Config from_server(const srv::Connection &conn) {
         apply_channel(cfg, *enc);
     }
     return cfg;
+}
+
+Config from_command(x::json::Parser &parser) {
+    if (parser.has("server_connection"))
+        return from_server(srv::Connection::parse(parser.child("server_connection")));
+    return Config(parser.child("connection"));
 }
 }
