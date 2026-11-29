@@ -274,9 +274,11 @@ indexes and references, and publishes `sy_<type>_set` and `sy_<type>_delete` thr
 writer runs in the transaction of the caller and exposes `Create`, `Apply`, and
 `Delete`, as `core/pkg/service/rack/writer.go` does. `Create` writes the row and an
 initial unknown status. The `@ref` fields put the resource under its chassis or rack.
-`Apply` runs the patch actions of §4.3 on one row. `Delete` removes the row. Gorp
-deletes its status, and the modules of a chassis, through the references. The API binder
-checks delete access on each record that the delete removes.
+`Apply` runs the patch actions of §4.3 on one row, and in the same transaction writes
+the side effects of a move: the modules of a chassis, the status, and the `slaves` of an
+old master. `Delete` removes the row. Gorp deletes its status, and the modules of a
+chassis, through the references. The API binder checks delete access on each record that
+the delete removes.
 
 Phase 22 gives each NI config channel a `device` field that references `ni.Device` with
 `@ref on_delete restrict`. Gorp then refuses to delete a device that a task uses, also
@@ -302,14 +304,14 @@ connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, 
 channel key, which `@validate unique channel` keeps unique. Validation refuses an entry
 whose `key` is not its `channel`, so a `patch.Set` on `channel` alone fails. For each
 resolved binding, the scan task sends one dispatch: `patch.Insert` into `reads` or
-`writes`, which skips a key already there, and `patch.Remove` on its `unresolved` entry.
-When the writer refuses one, such as a binding that collides with a stored one, the
-entry stays in `unresolved` and the server status warns; the others still resolve. These
-fields are in the configuration group, so the scan task and the user both write them.
-Clients write a keyed list one entry at a time, with `patch.Insert`, `patch.Remove`, and
-`patch.Set` on `<list>/<key>`; `patch.diff` diffs a keyed list by key, never as one
-whole-list `patch.Set`. Other than the certificate pin, the Driver writes a resource
-only through `dispatch`.
+`writes`, and `patch.Remove` on its `unresolved` entry. `patch.Insert` skips a key that
+is already there, so the scan task first checks the stored lists. When the key is there,
+or the writer refuses the dispatch, the entry stays in `unresolved` and the server
+status warns; the others still resolve. These fields are in the configuration group, so
+the scan task and the user both write them. Clients write a keyed list one entry at a
+time, with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`;
+`patch.diff` diffs a keyed list by key, never as one whole-list `patch.Set`. Other than
+the certificate pin, the Driver writes a resource only through `dispatch`.
 
 When hardware appears on another rack, the scanner sends `patch.Set` on `rack`. `Apply`
 treats it as a move: it moves the modules of a chassis to the new rack and rewrites the
@@ -527,9 +529,10 @@ green at every step. The migration brings 0.59 data forward near the end.
   clients, and the builtin role lists.
 - **Phases 3 to 8: Schemas and services, one integration each.** NI, LabJack, EtherCAT,
   OPC UA, Modbus, HTTP: the Oracle structs, generated types in four languages, the
-  writers, and routes. Each lands dark. NI and OPC UA landed with an `Update` union and
-  `/update` routes; each moves to `dispatch` in its clients too, and OPC UA gains
-  `unresolved`.
+  writers, and routes. Each lands dark. NI, OPC UA, and HTTP landed with an `Update`
+  union and `/update` routes; each moves to `dispatch` in its clients too. OPC UA gains
+  `unresolved` and a `key` on each `Read` and `Write`, patched per key. These shapes
+  have not shipped, so no migration rewrites them.
 - **Phases 8a to 8c: Schemas and services.** MQTT, Kafka, Sift, with types and roles.
 - **Phases 9 to 14: Driver, one integration each.** Scanner and tasks on the typed
   client. Phase 9 also adds `common::Sync<D>`. OPC UA adds certificate login, and its
@@ -538,7 +541,8 @@ green at every step. The migration brings 0.59 data forward near the end.
 - **Phases 14a to 14c: Core tasks.** MQTT, Kafka, Sift; 14a makes the scan task generic.
 - **Phases 15 to 20: Console, one integration each.** Forms, tree items, menus, links,
   and palette commands on the typed client. Each phase removes its make from `make.tsx`;
-  Phase 20 deletes the file.
+  Phase 20 deletes the file. Phase 15 first makes `patch.diff` diff a keyed list by key,
+  with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`.
 - **Phases 20a to 20c: Console.** MQTT, Kafka, and Sift. Phase 20 waits for them.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite. The map now exists
   for the next phase.
