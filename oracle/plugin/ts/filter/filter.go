@@ -163,6 +163,8 @@ type lineData struct {
 	Check string
 	// Field is the record field a bare line reads.
 	Field string
+	// Optional is true when the record field can be absent, which no operator matches.
+	Optional bool
 	// Regex is true when the line's operator has a regex, which only the Core checks.
 	Regex bool
 	// Input is the Zod schema that reads the line from a partial record.
@@ -381,6 +383,7 @@ func (b lineBuilder) bareLine(
 		)
 	}
 	ld.Field = tstypes.FieldName(recordField.Name)
+	ld.Optional = recordField.Optional
 	ld.Regex = lo.Contains(ms, "regex")
 	ld.Input = "filter." + inputs[op.QualifiedName]
 	if len(opRef.TypeArgs) == 1 {
@@ -521,7 +524,11 @@ export const matches = ({{ if .HasTyped }}lines: Lines, {{ end }}record: {{ .Rec
   if (where.not != null && matches({{ $lines }}record, where.not)) return false;
 {{- range .Lines }}
 {{- if .Check }}
+{{- if .Optional }}
+  if (where.{{ .Name }} != null && (record.{{ .Field }} == null || !filter.{{ .Check }}(where.{{ .Name }}, record.{{ .Field }}))) return false;
+{{- else }}
   if (where.{{ .Name }} != null && !filter.{{ .Check }}(where.{{ .Name }}, record.{{ .Field }})) return false;
+{{- end }}
 {{- else }}
   if (where.{{ .Name }} != null) {
     if (lines.{{ .Name }} == null) throw new Error("only the Core can check {{ .Name }}");

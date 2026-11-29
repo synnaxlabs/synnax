@@ -62,7 +62,7 @@
 // Converting to/from telemetry types:
 //
 //	arcType := types.FromTelem(telem.Float64T)
-//	telemType := types.F64().ToTelem()
+//	telemType, ok := types.F64().ToTelem()
 package types
 
 import (
@@ -268,7 +268,7 @@ func FromTelem(t telem.DataType) Type {
 		return String()
 	case telem.TimestampT:
 		return TimeStamp()
-	case telem.UnknownT, telem.BytesT:
+	case telem.BytesT:
 	}
 	return Type{Kind: KindInvalid}
 }

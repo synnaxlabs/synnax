@@ -153,7 +153,7 @@ read_variant(const icd::JSONField &jf, const x::telem::DataType &dt) {
                         };
                     out.fallback = *v.default_;
                 }
-            } else if constexpr (std::is_same_v<F, icd::UuidJSONField>) {
+            } else if constexpr (std::is_same_v<F, icd::UUIDJSONField>) {
                 out.kind = payload::KIND_UUID;
                 if (v.default_.has_value())
                     std::visit(
@@ -235,7 +235,7 @@ JSON::Field::create(const icd::JSONField &f, const x::telem::DataType &dt) {
         if (err) return {Field{}, err};
         field.number = std::move(number);
         // A scaled value need not be an integer.
-        v.sample.range = x::telem::UNKNOWN_T;
+        v.sample.range = std::nullopt;
     }
     auto [sample, sample_err] = x::json::Decoder::create(std::move(v.sample));
     if (sample_err) return {Field{}, sample_err};
@@ -521,7 +521,7 @@ JSONEncoder::Default::create(const icd::JSONField &f) {
                 if (!x::json::valid(v.default_.value()))
                     return invalid("must be valid JSON");
                 text = v.default_.value();
-            } else if constexpr (std::is_same_v<F, icd::UuidJSONField>) {
+            } else if constexpr (std::is_same_v<F, icd::UUIDJSONField>) {
                 const auto *c = std::get_if<icd::ConstantUUIDDefault>(
                     &v.default_.value()
                 );
