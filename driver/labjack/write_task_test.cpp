@@ -12,6 +12,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/labjack/device/mock.h"
 #include "driver/labjack/write_task.h"
@@ -48,7 +49,7 @@ protected:
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
         auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("labjack"),
+            .key = x::uuid::create().to_string(),
             .rack = rack.key,
             .location = "dev1",
             .make = "labjack",

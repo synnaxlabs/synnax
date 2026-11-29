@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -145,6 +146,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.ReadMigration,
 				v3.ReadReconcileMigration,
+				v4.ReadMigration,
 				readModelRangeMigration(cfg.Device),
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
@@ -190,6 +192,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.WriteConfigLadder,
 			Legacy:          &legacy.Write,
+			Migrations:      []gorp.Migration{v4.WriteMigration},
 			SetEntryKey:     (*WriteConfig).SetKey,
 			PatchEntry:      (*WriteConfig).Patch,
 			HashEntry:       (*WriteConfig).HashContent,

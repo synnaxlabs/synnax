@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/labjack_device"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 import "schemas/x/thermocouple"
@@ -186,12 +186,12 @@ WriteChannel union on type extends BaseWriteChannel {
 }
 
 ReadConfig struct extends task.ReadConfig {
-    device                            device.Key = "" {
+    device                            labjack_device.Key {
         @doc value     "is the key of the device the task acquires from."
         @ref kind      use
         @ref on_delete restrict
     }
-    channels                          ReadChannel[] {
+    channels                          ReadChannel[]      {
         @doc value "are the channels the task acquires."
     }
     device_scan_backlog_warn_on_count uint32?       {
@@ -216,12 +216,17 @@ ReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
+WriteConfig struct extends task.PersistConfig {
+    device     labjack_device.Key {
+        @doc value     "is the key of the device the task writes to."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     state_rate telem.Rate = 10Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
         @ts type   "number"
     }
-    channels   WriteChannel[] {
+    channels   WriteChannel[]     {
         @doc value "are the channels the task drives."
     }
 
