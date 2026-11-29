@@ -31,24 +31,31 @@ import (
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r slave.StatusDetails) (*StatusDetails, error) {
 	pb := &StatusDetails{
-		Rack:  uint32(r.Rack),
-		Slave: r.Slave.String(),
+		Rack:      uint32(r.Rack),
+		Connected: r.Connected,
+		Slave:     r.Slave.String(),
 	}
 	return pb, nil
 }
 
 // StatusDetailsFromPB converts StatusDetails to StatusDetails.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func StatusDetailsFromPB(pb *StatusDetails) (slave.StatusDetails, error) {
 	var r slave.StatusDetails
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Slave, err = uuid.Parse(pb.Slave)
 	if err != nil {
 		return slave.StatusDetails{}, err
 	}
 	r.Rack = rack.Key(pb.Rack)
+	r.Connected = pb.Connected
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

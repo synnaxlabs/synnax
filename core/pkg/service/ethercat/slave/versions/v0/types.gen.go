@@ -40,6 +40,8 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Slave is the key of the slave.
 	Slave Key `json:"slave" msgpack:"slave"`
+	// Connected is true when the Driver found the slave on the bus in its last scan.
+	Connected bool `json:"connected" msgpack:"connected"`
 }
 
 // Status is the operational status of a slave.

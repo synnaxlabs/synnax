@@ -18,11 +18,16 @@ Key = uuid {
 }
 
 StatusDetails struct {
-    rack  rack.Key {
+    rack      rack.Key {
         @doc value "is the key of the rack the slave belongs to."
     }
-    slave Key      {
+    slave     Key      {
         @doc value "is the key of the slave."
+    }
+    connected bool = false {
+        @doc value """
+            is true when the Driver found the slave on the bus in its last scan.
+        """
     }
 
     @doc value "identifies the slave and rack that a status pertains to."
