@@ -82,4 +82,20 @@ var _ = Describe("Device keys", func() {
 			Expect(first.Device).ToNot(Equal(legacy.TypedKey("other")))
 		},
 	)
+
+	It("Should leave a blank legacy device key absent", func(ctx SpecContext) {
+		read := MustSucceed(v4.MigrateDigitalReadConfig(ctx, v3.DigitalReadConfig{}))
+		Expect(read.Device).To(BeZero())
+		cfg := MustSucceed(v4.MigrateAnalogReadConfig(ctx, v3.AnalogReadConfig{
+			Channels: []v3.AIChannel{{Variant: v3.AIVoltageChannel{
+				BaseAIChannel: v3.BaseAIChannel{Key: "v"},
+				CustomScale:   noScale,
+			}}},
+		}))
+		voltage, ok := cfg.Channels[0].Variant.(v4.AIVoltageChannel)
+		Expect(ok).To(BeTrue())
+		Expect(voltage.Device).To(BeZero())
+		Expect(MustSucceed(v4.MigrateAnalogWriteConfig(ctx, v3.AnalogWriteConfig{})).
+			Device).To(BeZero())
+	})
 })

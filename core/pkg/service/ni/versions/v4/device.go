@@ -25,25 +25,31 @@ func MigrateWriteConfig(ctx context.Context, old v3.WriteConfig) (WriteConfig, e
 		return WriteConfig{}, err
 	}
 	cfg.PersistConfig = old.PersistConfig
-	cfg.Device = legacy.TypedKey(old.Device)
+	cfg.Device = typedKey(old.Device)
 	return cfg, nil
 }
 
-// The device steps key each NI device by legacy.TypedKey of its legacy key, as the
-// device cutover does. A key whose device is gone is dropped as a missing reference.
+// typedKey returns the key that the device cutover gives the device with the legacy
+// key. A blank legacy key stays absent as the zero key.
+func typedKey(key string) device.Key {
+	if key == "" {
+		return device.Key{}
+	}
+	return legacy.TypedKey(key)
+}
 
 func migrateBaseAIChannelDevice(_ context.Context, key string) device.Key {
-	return legacy.TypedKey(key)
+	return typedKey(key)
 }
 
 func migrateBaseCIChannelDevice(_ context.Context, key string) device.Key {
-	return legacy.TypedKey(key)
+	return typedKey(key)
 }
 
 func migrateAITempBuiltinChannelDevice(_ context.Context, key string) device.Key {
-	return legacy.TypedKey(key)
+	return typedKey(key)
 }
 
 func migrateDigitalReadConfigDevice(_ context.Context, key string) device.Key {
-	return legacy.TypedKey(key)
+	return typedKey(key)
 }
