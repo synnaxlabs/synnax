@@ -439,6 +439,26 @@ var _ = Describe("Service", func() {
 			Expect(retrieveStatus(ctx, d.Key).Name).To(Equal("Renamed"))
 		})
 
+		It("Should clear the identifier that a configuration update leaves out", func(
+			ctx SpecContext,
+		) {
+			d := create(ctx)
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.ConfigurationUpdate{
+					Configuration: device.Configuration{
+						Name:       "Renamed",
+						Identifier: new("dev1"),
+					},
+				},
+			})).To(Succeed())
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.ConfigurationUpdate{
+					Configuration: device.Configuration{Name: "Renamed"},
+				},
+			})).To(Succeed())
+			Expect(retrieve(ctx, d.Key).Identifier).To(BeNil())
+		})
+
 		It("Should clear the ports that a configuration update leaves out", func(
 			ctx SpecContext,
 		) {

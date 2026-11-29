@@ -921,7 +921,7 @@ class TestNIResources:
             rack=1, name="PXI-6255", resource_name="Mod1", model="PXI-6255"
         )
         assert device.serial == ""
-        assert device.identifier == ""
+        assert device.identifier is None
         assert device.chassis is None
         assert device.analog_input == sy.ni.device.AnalogInputPorts()
         assert device.analog_output == {}
