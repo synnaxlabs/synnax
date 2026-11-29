@@ -12,7 +12,7 @@ package channel
 import (
 	"context"
 	"fmt"
-	stdbits "math/bits"
+	"math/bits"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
@@ -69,9 +69,9 @@ func (b *builtInSet) with(k Key) *builtInSet {
 // keys returns the keys of b.
 func (b *builtInSet) keys() []Key {
 	keys := slices.Clone(b.leased)
-	for word, bits := range b.free {
-		for ; bits != 0; bits &= bits - 1 {
-			local := LocalKey(word*64 + stdbits.TrailingZeros64(bits))
+	for word, mask := range b.free {
+		for ; mask != 0; mask &= mask - 1 {
+			local := LocalKey(word*64 + bits.TrailingZeros64(mask))
 			keys = append(keys, channel.NewKey(node.KeyFree, local))
 		}
 	}
