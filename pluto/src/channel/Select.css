@@ -27,9 +27,7 @@
 
 /* The folders in a trigger take only the room that the name leaves, so a long folder
    never widens the trigger. */
-.pluto-channel__trigger .lyra-select-single-trigger__end {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    contain: inline-size;
+.pluto-channel__trigger {
+    --pluto-select-end-flex: 1 1 0;
+    --pluto-select-end-contain: inline-size;
 }

@@ -61,10 +61,15 @@
     flex-grow: 1;
 }
 
+/* End content keeps its own width. A caller can set --pluto-select-end-flex to 1 1 0 to
+   give it only the room that the name leaves, and --pluto-select-end-contain to
+   inline-size so that it never widens a trigger that sizes to its content. */
 .lyra-select-single-trigger__end {
     display: inline-flex;
-    flex-shrink: 0;
+    flex: var(--pluto-select-end-flex, 0 0 auto);
     align-items: center;
+    min-width: 0;
+    contain: var(--pluto-select-end-contain, none);
 }
 
 /* A fixed item's label fills the trigger, so its content can push a part, such as an

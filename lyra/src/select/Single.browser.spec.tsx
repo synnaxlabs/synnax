@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
-import { type ReactElement, useState } from "react";
+import { type CSSProperties, type ReactElement, useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Component } from "@/component";
@@ -433,6 +433,31 @@ describe("Select.Single", () => {
       const end = c.getByText("1 end");
       expect(end.classList).toContain("lyra-select-single-trigger__end");
       expect(end.nextElementSibling?.classList).toContain("lyra-caret-animated");
+    });
+
+    it("should keep end content at its own width by default", () => {
+      const { SelectSingle } = createSelectSingle();
+      const c = render(<SelectSingle triggerProps={{ renderEndContent }} />);
+      select(c);
+      const end = getComputedStyle(c.getByText("1 end"));
+      expect([end.flexGrow, end.flexShrink, end.contain]).toEqual(["0", "0", "none"]);
+    });
+
+    it("should give end content only the room that the name leaves through the end properties", () => {
+      const { SelectSingle } = createSelectSingle();
+      const style = {
+        "--pluto-select-end-flex": "1 1 0",
+        "--pluto-select-end-contain": "inline-size",
+      } as CSSProperties;
+      const c = render(<SelectSingle triggerProps={{ renderEndContent, style }} />);
+      select(c);
+      const end = getComputedStyle(c.getByText("1 end"));
+      expect([end.flexGrow, end.flexShrink, end.flexBasis, end.contain]).toEqual([
+        "1",
+        "1",
+        "0px",
+        "inline-size",
+      ]);
     });
 
     it("should render no end content without a selection", () => {
