@@ -9,4 +9,5 @@
 
 export * from "@/feature/modbus/ContextMenuItems";
 export * from "@/feature/modbus/device";
+export * from "@/feature/modbus/server";
 export * from "@/feature/modbus/task";

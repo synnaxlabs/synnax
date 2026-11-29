@@ -15,6 +15,7 @@ import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
+import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
@@ -47,6 +48,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedNIDevices
     ? { ...NI.Chassis.TREE_ITEMS, ...NI.Device.TREE_ITEMS }
     : {}),
+  ...(FLAGS.typedModbusServers ? Modbus.Server.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

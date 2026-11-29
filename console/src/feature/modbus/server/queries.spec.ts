@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { modbus } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Modbus } from "@/feature/modbus";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+
+const client = createTestClient();
+
+describe("Modbus server queries", async () => {
+  const rack = await client.racks.create({ name: uniqueName("modbus_rack") });
+  const createServer = async (): Promise<modbus.server.Server> =>
+    await client.modbus.servers.create({
+      rack: rack.key,
+      name: uniqueName("modbus_server"),
+      connection: { transport: "tcp", address: { host: "localhost", port: 502 } },
+    });
+
+  describe("useRetrieve", () => {
+    it("should retrieve the server with its status", async () => {
+      const server = await createServer();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(
+        () => Modbus.Server.useRetrieve({ key: server.key }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.data?.name).toBe(server.name));
+      expect(result.current.data?.status).toBeDefined();
+    });
+  });
+
+  describe("useDelete", () => {
+    it("should delete the server", async () => {
+      const server = await createServer();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => Modbus.Server.useDelete(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync(server.key);
+      });
+      await expect(
+        client.modbus.servers.retrieve({ where: { key: { eq: server.key } } }),
+      ).resolves.toEqual([]);
+    });
+  });
+});
