@@ -9,10 +9,9 @@
 
 import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { opcua } from "@/opcua";
-import { reduceAll } from "@/opcua/server/actions";
 
 const server = (
   security: z.input<typeof opcua.server.securityZ>,
@@ -24,7 +23,7 @@ const server = (
     connection: { endpoint: "opc.tcp://plc:4840", security },
   });
 
-describe("reduceAll", () => {
+describe("opcua.server.reduceAll", () => {
   describe("pin", () => {
     const certificate = uuid.create();
     const pin = opcua.server.pin({
@@ -34,9 +33,10 @@ describe("reduceAll", () => {
     });
 
     it("should pin the certificate on a secured connection", () => {
-      const { next } = reduceAll(server({ mode: "sign", policy: "Basic256Sha256" }), [
-        pin,
-      ]);
+      const { next } = opcua.server.reduceAll(
+        server({ mode: "sign", policy: "Basic256Sha256" }),
+        [pin],
+      );
       expect(next.connection.security).toMatchObject({
         mode: "sign",
         serverTrust: { type: "pinned", certificate },
@@ -45,7 +45,7 @@ describe("reduceAll", () => {
 
     it("should leave a connection without security as it is", () => {
       const s = server({ mode: "none" });
-      expect(reduceAll(s, [pin]).next).toEqual(s);
+      expect(opcua.server.reduceAll(s, [pin]).next).toEqual(s);
     });
   });
 });

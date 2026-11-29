@@ -489,16 +489,19 @@ var _ = Describe("Service", func() {
 				Certificate: cert,
 			}
 		}
-		pin := func(ctx context.Context, key server.Key, p server.PinPayload) error {
-			_, err := e.svc.NewWriter(tx).Apply(ctx, key, server.NewPinAction(p))
-			return err
+		pin := func(
+			ctx context.Context,
+			key server.Key,
+			p server.PinPayload,
+		) ([]server.Action, error) {
+			return e.svc.NewWriter(tx).Apply(ctx, key, server.NewPinAction(p))
 		}
 
 		DescribeTable("Should pin the certificate and keep every other field",
 			func(ctx SpecContext, secure func(server.ServerTrust) server.Security) {
 				s := createSecured(ctx, secure(firstUse))
 				cert := createCertificate(ctx, false)
-				Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
+				Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
 				want := s
 				want.Connection.Security = secure(pinned(cert))
 				Expect(retrieve(ctx, s.Key)).To(Equal(want))
@@ -512,8 +515,8 @@ var _ = Describe("Service", func() {
 		) {
 			s := createSecured(ctx, encrypted(firstUse))
 			cert := createCertificate(ctx, false)
-			Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
-			Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
+			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
 			Expect(retrieve(ctx, s.Key).Connection.Security).
 				To(Equal(encrypted(pinned(cert))))
 		})
@@ -528,7 +531,7 @@ var _ = Describe("Service", func() {
 				s := createSecured(ctx, encrypted(trust(createCertificate(ctx, false))))
 				p := pinOf(s, createCertificate(ctx, false))
 				change(&p)
-				Expect(pin(ctx, s.Key, p)).To(And(
+				Expect(pin(ctx, s.Key, p)).Error().To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(msg)),
 				))
@@ -564,18 +567,18 @@ var _ = Describe("Service", func() {
 
 		It("Should refuse a connection without security", func(ctx SpecContext) {
 			s := create(ctx)
-			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
 				To(MatchError(ContainSubstring("is not secured")))
 		})
 
 		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
 			s := createSecured(ctx, signed(firstUse))
-			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
 				To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should return not found for a missing server", func(ctx SpecContext) {
-			Expect(pin(ctx, uuid.New(), server.PinPayload{})).
+			Expect(pin(ctx, uuid.New(), server.PinPayload{})).Error().
 				To(MatchError(query.ErrNotFound))
 		})
 	})
