@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, http, resource } from "@synnaxlabs/client";
+import { actions, http, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -68,6 +68,7 @@ const PICKED = {
 
 /** The fields of a server that its connect form edits. An empty key is a new server. */
 export const formSchema = http.server.serverZ.pick(PICKED).extend({
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   key: http.server.keyZ.or(z.literal("")),
   status: http.server.statusZ.optional(),
 });

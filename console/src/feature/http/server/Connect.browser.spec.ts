@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { http } from "@synnaxlabs/client";
+import { http, TimeSpan } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -16,25 +16,27 @@ import { afterAll, describe, expect, it } from "vitest";
 import { HTTP } from "@/feature/http";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
-describe("HTTP.Server.useConnectModal", async () => {
-  const rack = await createRunningRack(client, "http");
+describe("HTTP.Server.useConnectModal", () => {
+  const created: http.server.Key[] = [];
+  afterAll(async () => await client.http.servers.delete(created));
+  // A running rack lets the form connect. Call it inside a test.
   const createServer = async (
     fields: Partial<http.server.New> = {},
-  ): Promise<http.server.Server> =>
-    await client.http.servers.create({
+  ): Promise<http.server.Server> => {
+    const rack = await createRunningRack(client, "http");
+    const server = await client.http.servers.create({
       rack: rack.key,
       name: uniqueName("http_server"),
       address: { host: "api.example.com", port: 8443 },
       ...fields,
     });
-  afterAll(async () => {
-    await client.http.servers.delete(
-      (await client.http.servers.retrieve({ rack: rack.key })).map(({ key }) => key),
-    );
-  });
+    created.push(server.key);
+    return server;
+  };
 
   it("should populate the form from an existing server", async () => {
     const server = await createServer({ basePath: "/v2" });
@@ -48,6 +50,7 @@ describe("HTTP.Server.useConnectModal", async () => {
   });
 
   it("should create a server in the typed table", async () => {
+    const rack = await createRunningRack(client, "http");
     const { result } = await renderModalOpener(
       HTTP.Server.useConnectModal,
       [{ rack: rack.key }],
@@ -59,6 +62,7 @@ describe("HTTP.Server.useConnectModal", async () => {
     pressSaveTrigger();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
+    created.push(key);
     const server = await client.http.servers.retrieve({ key });
     expect(server.rack).toBe(rack.key);
     expect(server.address.host).toBe("weather.example.com");
@@ -91,5 +95,57 @@ describe("HTTP.Server.useConnectModal", async () => {
     await waitFor(() =>
       expect(screen.queryByText("Skip certificate validation")).toBeNull(),
     );
+  });
+
+  it("should read a timeout typed alone as milliseconds", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByDisplayValue(server.name);
+    commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.timeout).toBe(TimeSpan.milliseconds(500).nanoseconds);
+  });
+
+  it("should keep a concurrent edit to another field", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByDisplayValue("api.example.com"), {
+      target: { value: "gateway.example.com" },
+    });
+    const renamed = uniqueName("renamed");
+    await createTestClient().http.servers.dispatch(
+      server.key,
+      http.server.set({ path: ["name"], value: renamed }),
+    );
+    await screen.findByDisplayValue(renamed);
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.name).toBe(renamed);
+    expect(stored.address.host).toBe("gateway.example.com");
+  });
+
+  it("should clear the port back to the scheme default", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("8443"), "");
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.address.port).toBeUndefined();
   });
 });
