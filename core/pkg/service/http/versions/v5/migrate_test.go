@@ -143,10 +143,10 @@ var _ = Describe("MigrateReadEndpoint", func() {
 		old := storedConfig().Endpoints[0]
 		old.Headers, old.QueryParams = withRefused(old.Headers, old.QueryParams)
 		ep := MustSucceed(v5.MigrateReadEndpoint(ctx, old))
-		Expect(ep.Headers).To(Equal([]v4.Header{
+		Expect(ep.Headers).To(Equal([]http.Header{
 			{Name: "Accept", Value: "application/json"},
 		}))
-		Expect(ep.QueryParams).To(Equal([]v4.QueryParam{
+		Expect(ep.QueryParams).To(Equal([]http.QueryParam{
 			{Parameter: "limit", Value: ""},
 		}))
 		Expect(old.Headers).To(HaveLen(3))
@@ -221,10 +221,10 @@ var _ = Describe("ReadMigration", func() {
 			e.Headers, e.QueryParams = withRefused(e.Headers, e.QueryParams)
 			migrate(ctx, old)
 			ep := read(ctx, old.Key).Endpoints[0]
-			Expect(ep.Headers).To(Equal([]v4.Header{
+			Expect(ep.Headers).To(Equal([]http.Header{
 				{Name: "Accept", Value: "application/json"},
 			}))
-			Expect(ep.QueryParams).To(Equal([]v4.QueryParam{
+			Expect(ep.QueryParams).To(Equal([]http.QueryParam{
 				{Parameter: "limit", Value: ""},
 			}))
 		},
@@ -363,10 +363,10 @@ var _ = Describe("MigrateWriteEndpoint", func() {
 		old := storedWriteConfig().Endpoints[0]
 		old.Headers, old.QueryParams = withRefused(old.Headers, old.QueryParams)
 		ep := MustSucceed(v5.MigrateWriteEndpoint(ctx, old))
-		Expect(ep.Headers).To(Equal([]v4.Header{
+		Expect(ep.Headers).To(Equal([]http.Header{
 			{Name: "Accept", Value: "application/json"},
 		}))
-		Expect(ep.QueryParams).To(Equal([]v4.QueryParam{
+		Expect(ep.QueryParams).To(Equal([]http.QueryParam{
 			{Parameter: "limit", Value: ""},
 		}))
 		Expect(old.Headers).To(HaveLen(3))
@@ -434,10 +434,10 @@ var _ = Describe("WriteMigration", func() {
 			e.Headers, e.QueryParams = withRefused(e.Headers, e.QueryParams)
 			migrate(ctx, old)
 			ep := read(ctx, old.Key).Endpoints[0]
-			Expect(ep.Headers).To(Equal([]v4.Header{
+			Expect(ep.Headers).To(Equal([]http.Header{
 				{Name: "Accept", Value: "application/json"},
 			}))
-			Expect(ep.QueryParams).To(Equal([]v4.QueryParam{
+			Expect(ep.QueryParams).To(Equal([]http.QueryParam{
 				{Parameter: "limit", Value: ""},
 			}))
 		},
