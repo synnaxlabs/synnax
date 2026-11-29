@@ -55,9 +55,9 @@ func MatchPaths(paths ...string) Filter {
 	}
 }
 
-// siblingAt returns the folder of the last segment of path and that segment, as seen
-// by snap. It returns false when a folder on the path does not exist or r does not
-// allow it.
+// siblingAt returns the folder of the last segment of path and that segment, as seen by
+// snap. It returns false when a folder on the path does not exist or r does not allow
+// it.
 func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string) (
 	group.Sibling,
 	bool,
