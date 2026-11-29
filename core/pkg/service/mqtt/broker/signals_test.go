@@ -121,7 +121,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Key:       uuid.New(),
 			Rack:      rackSvc.EmbeddedKey,
 			Name:      "Boiler PLC",
-			Transport: broker.Transport{Variant: broker.TcpTransport{}},
+			Transport: broker.Transport{Variant: broker.TCPTransport{}},
 			Host:      "boiler.example.com",
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			Sparkplug: broker.Sparkplug{

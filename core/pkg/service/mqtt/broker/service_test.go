@@ -57,7 +57,7 @@ var _ = Describe("Service", func() {
 			Key:       uuid.New(),
 			Rack:      rackSvc.EmbeddedKey,
 			Name:      name,
-			Transport: broker.Transport{Variant: broker.TcpTransport{}},
+			Transport: broker.Transport{Variant: broker.TCPTransport{}},
 			Host:      "plc.example.com",
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			Sparkplug: broker.Sparkplug{
@@ -110,7 +110,7 @@ var _ = Describe("Service", func() {
 			Key:       uuid.New(),
 			Rack:      other.Key,
 			Name:      "Gateway",
-			Transport: broker.Transport{Variant: broker.TcpTransport{}},
+			Transport: broker.Transport{Variant: broker.TCPTransport{}},
 			Host:      "gateway.example.com",
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			Sparkplug: broker.Sparkplug{

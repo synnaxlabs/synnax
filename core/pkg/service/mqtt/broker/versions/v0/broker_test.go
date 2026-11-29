@@ -296,8 +296,8 @@ var _ = Describe("msgpack", func() {
 			roundTrip(t, &decoded)
 			Expect(decoded).To(Equal(t))
 		},
-		Entry("TCP", v0.Transport{Variant: v0.TcpTransport{}}),
-		Entry("TLS", v0.Transport{Variant: v0.TlsTransport{
+		Entry("TCP", v0.Transport{Variant: v0.TCPTransport{}}),
+		Entry("TLS", v0.Transport{Variant: v0.TLSTransport{
 			CaCertificate:                 new(uuid.New()),
 			ClientCertificate:             new(uuid.New()),
 			CertificateValidationDisabled: true,
@@ -447,7 +447,7 @@ var _ = Describe("msgpack", func() {
 			Rack:      1,
 			Name:      "Plant Broker",
 			Host:      "mqtt.example.com",
-			Transport: v0.Transport{Variant: v0.TlsTransport{}},
+			Transport: v0.Transport{Variant: v0.TLSTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			KeepAlive: 30 * telem.Second,
 			Sparkplug: v0.Sparkplug{

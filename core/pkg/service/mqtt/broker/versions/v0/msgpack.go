@@ -26,15 +26,15 @@ func (u Transport) EncodeMsgpack(enc *msgpack.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.EncodeNil()
-	case TcpTransport:
+	case TCPTransport:
 		return enc.Encode(struct {
 			Type TransportType `msgpack:"type"`
-		}{Type: TcpTransportType})
-	case TlsTransport:
+		}{Type: TCPTransportType})
+	case TLSTransport:
 		return enc.Encode(struct {
 			Type TransportType `msgpack:"type"`
-			TlsTransport
-		}{Type: TlsTransportType, TlsTransport: v})
+			TLSTransport
+		}{Type: TLSTransportType, TLSTransport: v})
 	default:
 		return errors.Newf("Transport: unknown variant %T", v)
 	}
@@ -54,10 +54,10 @@ func (u *Transport) DecodeMsgpack(dec *msgpack.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case TcpTransportType:
-		u.Variant = TcpTransport{}
-	case TlsTransportType:
-		var v TlsTransport
+	case TCPTransportType:
+		u.Variant = TCPTransport{}
+	case TLSTransportType:
+		var v TLSTransport
 		if err = msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}

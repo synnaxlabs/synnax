@@ -1588,7 +1588,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Rack:      layer.Rack.EmbeddedKey,
 			Name:      "Pump Broker",
 			Host:      "pump.example.com",
-			Transport: broker.Transport{Variant: broker.TcpTransport{}},
+			Transport: broker.Transport{Variant: broker.TCPTransport{}},
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			Sparkplug: broker.Sparkplug{
 				Mode: broker.SparkplugMode{Variant: broker.PassiveSparkplugMode{}},

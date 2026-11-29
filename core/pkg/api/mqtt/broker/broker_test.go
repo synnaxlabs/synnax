@@ -41,7 +41,7 @@ var _ = Describe("Service", func() {
 			Key:       uuid.New(),
 			Rack:      svc.Rack.EmbeddedKey,
 			Name:      "API-" + uuid.New().String(),
-			Transport: broker.Transport{Variant: broker.TcpTransport{}},
+			Transport: broker.Transport{Variant: broker.TCPTransport{}},
 			Host:      "plc.example.com",
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			Sparkplug: broker.Sparkplug{
