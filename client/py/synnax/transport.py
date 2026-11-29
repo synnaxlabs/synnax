@@ -36,6 +36,7 @@ from freighter import (
 from synnax.telem import CrudeTimeSpan, Size, TimeSpan
 from x.codec import JSONCodec
 from x.exceptions import Registry
+from x.net import host_port
 
 # A Core that sends no keep-alives gets WebSocket pings in their place. The timeout is
 # long because websockets stops reading pongs while a paused reader's queue is full.
@@ -48,7 +49,7 @@ _MIN_KEEP_ALIVE = TimeSpan.SECOND
 def _unreachable_middleware(url: URL) -> Middleware:
     """Names the Core in each Unreachable that a unary request raises, ahead of the
     cause."""
-    prefix = f"Cannot reach Core at {url.host}:{url.port}"
+    prefix = f"Cannot reach Core at {host_port(url.host, url.port)}"
 
     def middleware(ctx: Context, next_: Next) -> Context:
         try:
