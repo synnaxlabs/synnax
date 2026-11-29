@@ -215,11 +215,13 @@ func (s *Service) Tombstones(
 	groups ...group.Key,
 ) ([]Tombstone, error) {
 	var out []Tombstone
-	err := s.tombstones.table.NewRetrieve().
+	if err := s.tombstones.table.NewRetrieve().
 		Where(s.tombstones.groups.Filter(groups...)).
 		Entries(&out).
-		Exec(ctx, snap)
-	return out, err
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Replaced returns the tombstones that the delete of keys replaces, as seen by snap:
@@ -264,9 +266,11 @@ func (s *Service) Replaced(
 		paths[i], _ = tombstonePath(&Tombstone{Name: c.Name, Group: c.Group})
 	}
 	var out []Tombstone
-	err := s.tombstones.table.NewRetrieve().
+	if err := s.tombstones.table.NewRetrieve().
 		Where(s.tombstones.paths.Filter(paths...)).
 		Entries(&out).
-		Exec(ctx, snap)
-	return out, err
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

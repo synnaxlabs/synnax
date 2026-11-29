@@ -70,10 +70,9 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 
 // PlanDelete returns the plan of the delete of the channel folders groups, as seen by
 // snap, and the token that ApplyDelete checks. Each tombstone in the folders is an
-// entry
-// with the effect delete and its path, and offers no choice. An entry whose record
-// visible hides counts in Plan.Hidden, as impact.Seen does. A group that is not a
-// channel folder fails with a validation error.
+// entry with the effect delete and its path, and offers no choice. An entry whose
+// record or path visible hides counts in Plan.Hidden. A group that is not a channel
+// folder fails with a validation error.
 func (s *Service) PlanDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
