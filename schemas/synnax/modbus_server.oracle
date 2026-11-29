@@ -484,10 +484,14 @@ Identity struct {
 
 Configuration struct {
     reads  Read[] = [] {
-        @doc value "bind the values that read tasks read to their channels."
+        @doc value       "bind the values that read tasks read to their channels."
+        @validate unique channel
     }
     writes Write[] = [] {
-        @doc value "bind the values that write tasks write to their command channels."
+        @doc value       """
+            bind the values that write tasks write to their command channels.
+        """
+        @validate unique channel
     }
 
     @doc value "holds the server fields that the task forms own."
