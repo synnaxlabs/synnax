@@ -355,8 +355,9 @@ var _ = Describe("Read time", func() {
 			for ; ok; ok = iter.Next(iterator.AutoSpan) {
 				fr := iter.Value()
 				for _, v := range fr.Get(d1.Key()).Series {
-					var held []telem.AlignmentBounds
-					for _, s := range fr.Get(idx.Key()).Series {
+					clockSeries := fr.Get(idx.Key()).Series
+					held := make([]telem.AlignmentBounds, 0, len(clockSeries))
+					for _, s := range clockSeries {
 						held = append(held, s.AlignmentBounds())
 						if s.AlignmentBounds() == v.AlignmentBounds() {
 							times = append(times, s.Unmarshal[telem.TimeStamp]()...)
