@@ -52,6 +52,7 @@ import {
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
+import { PollFields } from "@/platform/icd/Poll";
 import {
   isTaskFormat,
   type Messages,
@@ -198,7 +199,7 @@ interface EntryDetailsProps {
 }
 
 /**
- * The details of an entry. An entry that reads one message shows its format and
+ * The poll of an entry. An entry that reads one message also shows its format and
  * timestamp, which each message of an entry that reads several shows on its own.
  */
 const EntryDetails = ({
@@ -249,6 +250,7 @@ const EntryDetails = ({
               preview={isPreview}
             />
           )}
+          <PollFields path={path} />
         </PForm.Section>
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
@@ -478,8 +480,9 @@ const EntryPlans = ({ prefix, children }: EntryPlansProps): ReactElement => {
 
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads the messages of one device. The
- * channels of an entry take the name of the device as their prefix.
+ * `config.entries` of its form. Each entry reads the messages of one device, and can
+ * poll it with a query. The channels of an entry take the name of the device as their
+ * prefix.
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);

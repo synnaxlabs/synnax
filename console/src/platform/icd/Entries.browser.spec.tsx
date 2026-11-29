@@ -19,7 +19,12 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { ICD } from "@/platform/icd";
-import { createEntry, pickNewMessage } from "@/platform/icd/testutil";
+import {
+  createEntry,
+  expectRefused,
+  pickNewMessage,
+  typeText,
+} from "@/platform/icd/testutil";
 import { Task } from "@/platform/task";
 import {
   awaitEditableForm,
@@ -100,6 +105,8 @@ const addEntry = async (icdName: string): Promise<HTMLElement> => {
     return items[count];
   });
 };
+
+const QUERY_ERROR = "Query must be pairs of hex digits, such as 01 03";
 
 describe("ICD.Entries", () => {
   it("should add an entry that reads a new binary message of an ICD named after the device", async () => {
@@ -280,5 +287,76 @@ describe("ICD.Entries", () => {
     await renderEntries({ device, entries: [await createEntry(client, payload)] });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
     await screen.findByDisplayValue(`${device}_temperature_2`);
+  });
+
+  describe("poll", () => {
+    /** Renders a task with one entry, selected. */
+    const renderEntry = async (): Promise<task.Key> => {
+      const { key, device } = await renderEntries();
+      await addEntry(device);
+      await awaitEntries(key, 1);
+      return key;
+    };
+
+    const retrievePoll = async (key: task.Key): Promise<icd.Poll | undefined> =>
+      (await retrieveEntries(key))[0].poll;
+
+    it("should poll with a query written in hexadecimal, at the default rate", async () => {
+      const key = await renderEntry();
+      expect(screen.queryByLabelText(/^Rate/)).toBeNull();
+      const query = await typeText(/^Query/, "0x01 0302");
+      await waitFor(async () =>
+        expect(await retrievePoll(key)).toEqual({
+          query: new Uint8Array([0x01, 0x03, 0x02]),
+          rate: 1,
+        }),
+      );
+      expect(query.value).toBe("01 03 02");
+    });
+
+    it("should keep the rate of a poll whose query changes", async () => {
+      const key = await renderEntry();
+      await typeText(/^Query/, "01");
+      await typeText(/^Rate/, "4");
+      await waitFor(async () => expect((await retrievePoll(key))?.rate).toBe(4));
+      await typeText(/^Query/, "02");
+      await waitFor(async () =>
+        expect(await retrievePoll(key)).toEqual({
+          query: new Uint8Array([0x02]),
+          rate: 4,
+        }),
+      );
+    });
+
+    it("should save a new query while the rate is invalid, and keep the rate error", async () => {
+      const key = await renderEntry();
+      await typeText(/^Query/, "01");
+      await waitFor(async () => expect(await retrievePoll(key)).toBeDefined());
+      const rate = await typeText(/^Rate/, "0");
+      await waitFor(() => expect(rate.getAttribute("aria-invalid")).toBe("true"));
+      await typeText(/^Query/, "02");
+      await waitFor(async () =>
+        expect(await retrievePoll(key)).toEqual({
+          query: new Uint8Array([0x02]),
+          rate: 1,
+        }),
+      );
+      expect(rate.getAttribute("aria-invalid")).toBe("true");
+    });
+
+    it("should keep query text that does not parse, with its error", async () => {
+      const key = await renderEntry();
+      await expectRefused(await typeText(/^Query/, "01 0"), "01 0", QUERY_ERROR);
+      expect(await retrievePoll(key)).toBeUndefined();
+    });
+
+    it("should stop polling when the query is cleared", async () => {
+      const key = await renderEntry();
+      await typeText(/^Query/, "01");
+      await waitFor(async () => expect(await retrievePoll(key)).toBeDefined());
+      await typeText(/^Query/, "");
+      await waitFor(async () => expect(await retrievePoll(key)).toBeUndefined());
+      expect(screen.queryByLabelText(/^Rate/)).toBeNull();
+    });
   });
 });
