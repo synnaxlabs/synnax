@@ -70,17 +70,6 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{cfg: cfg}, nil
 }
 
-// DeleteMembers deletes the tombstones of the channel folders groups in tx, so a delete
-// of the folders sees only their live channels. It is the group.DeleteMembers hook of
-// the channel scope.
-func (s *Service) DeleteMembers(
-	ctx context.Context,
-	tx gorp.Tx,
-	groups []group.Key,
-) error {
-	return s.cfg.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
-}
-
 // PlanDelete returns the plan of the delete of the channel folders groups, as seen by
 // snap, and the token that ApplyDelete checks. Each tombstone in the folders is an
 // entry

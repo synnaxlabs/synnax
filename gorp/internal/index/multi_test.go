@@ -321,6 +321,20 @@ var _ = Describe("Multi", func() {
 			Expect(empty.Empty(&scope{})).To(BeFalse())
 		})
 
+		It("Should see a holder that a scope in its commit staged, before and "+
+			"after the commit", func() {
+			m := index.NewMulti[*scope, int, string]()
+			_, finish := m.Populate()
+			finish(nil)
+			s := &scope{}
+			m.Stage(s, 1, []string{"a"})
+			s.committing = true
+			Expect(m.Empty(nil)).To(BeFalse())
+			s.end(true)
+			Expect(m.Empty(nil)).To(BeFalse())
+			Expect(m.Get(nil, "a")).To(ConsistOf(1))
+		})
+
 		It("Should be false before the bulk load finishes", func() {
 			Expect(index.NewMulti[*scope, int, string]().Empty(txn)).To(BeFalse())
 		})

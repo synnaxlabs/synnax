@@ -459,15 +459,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			}
 			return nil
 		},
-		// The channel tree opens after the group service, so the hook reads it when it
-		// runs.
+		// The channel service opens after the group service, so the hook reads it when
+		// it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
 				tx gorp.Tx,
 				groups []group.Key,
 			) error {
-				return l.Tree.DeleteMembers(ctx, tx, groups)
+				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
 	}); !ok(err, l.Group) {

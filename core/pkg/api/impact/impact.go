@@ -280,7 +280,7 @@ func redact(err error, visible func(resource.ID) bool) error {
 	}
 	return errors.Wrapf(
 		access.ErrDenied,
-		"%s cannot %s a record that it cannot see",
+		"%s cannot %s a record that it cannot retrieve",
 		denied.Subject,
 		denied.Action,
 	)
