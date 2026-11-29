@@ -106,6 +106,28 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		It("Should refuse a value that breaks a pattern rule on parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Device struct {
+					name string { @validate pattern "^[a-z]+$" "lowercase only" }
+					tag  string? { @validate pattern "^t" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"#include <regex>",
+				`Device result{`,
+				`static const std::regex name_pattern(R"re(^[a-z]+$)re");`,
+				"if (!std::regex_match(result.name, name_pattern))\n"+
+					`        parser.field_err("name", "lowercase only");`,
+				"if (result.tag.has_value() && "+
+					"!std::regex_match(*result.tag, tag_pattern))\n"+
+					`        parser.field_err("tag", "must match ^t");`,
+			)
+		})
+
 		Context("field-level omit", func() {
 			It("Should leave out a field omitted in cpp", func() {
 				source := `

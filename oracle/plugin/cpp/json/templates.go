@@ -32,16 +32,19 @@ namespace {{.Namespace}} {
 
 template <typename {{.TypeParamNames}}>
 {{.Name}}<{{.TypeParamNames}}> {{.Name}}<{{.TypeParamNames}}>::parse(x::json::Parser parser) {
-    {{if .LessThans}}{{.Name}}<{{.TypeParamNames}}> result{{else}}return {{.Name}}<{{.TypeParamNames}}>{{end}}{
+    {{if .Checks}}{{.Name}}<{{.TypeParamNames}}> result{{else}}return {{.Name}}<{{.TypeParamNames}}>{{end}}{
 {{- range $j, $f := .Fields}}
         .{{$f.Name}} = {{$f.ParseExpr}},
 {{- end}}
     };
-{{- range .LessThans}}
-    if (!(result.{{.Member}} < result.{{.OtherMember}}))
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
+{{- end}}
+    if ({{.Invalid}})
         parser.field_err("{{.Key}}", {{.Message}});
 {{- end}}
-{{- if .LessThans}}
+{{- if .Checks}}
     return result;
 {{- end}}
 }
@@ -64,8 +67,11 @@ inline {{.Name}} {{.Name}}::parse(x::json::Parser parser) {
 {{- range .Fields}}
     result.{{.Name}} = {{.ParseExpr}};
 {{- end}}
-{{- range .LessThans}}
-    if (!(result.{{.Member}} < result.{{.OtherMember}}))
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
+{{- end}}
+    if ({{.Invalid}})
         parser.field_err("{{.Key}}", {{.Message}});
 {{- end}}
     return result;
@@ -84,16 +90,19 @@ inline x::json::json {{.Name}}::to_json() const {
 {{- else}}
 
 inline {{.Name}} {{.Name}}::parse(x::json::Parser{{ if .Fields }} parser{{ end }}) {
-    {{if .LessThans}}{{.Name}} result{{else}}return {{.Name}}{{end}}{
+    {{if .Checks}}{{.Name}} result{{else}}return {{.Name}}{{end}}{
 {{- range .Fields}}
         .{{.Name}} = {{.ParseExpr}},
 {{- end}}
     };
-{{- range .LessThans}}
-    if (!(result.{{.Member}} < result.{{.OtherMember}}))
+{{- range .Checks}}
+{{- if .Pattern}}
+    static const std::regex {{.PatternVar}}({{.Pattern}});
+{{- end}}
+    if ({{.Invalid}})
         parser.field_err("{{.Key}}", {{.Message}});
 {{- end}}
-{{- if .LessThans}}
+{{- if .Checks}}
     return result;
 {{- end}}
 }
