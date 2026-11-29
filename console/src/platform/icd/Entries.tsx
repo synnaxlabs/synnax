@@ -13,7 +13,7 @@ import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, type payload, uuid } from "@synnaxlabs/x";
+import { deep, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
   type ReactElement,
@@ -28,7 +28,7 @@ import { SuitRead } from "@/platform/icd/Bindings";
 import { messageOf } from "@/platform/icd/configure";
 import { MessageMark } from "@/platform/icd/Details";
 import { formatOf, messagesOf, useFormats, WithFormats } from "@/platform/icd/Formats";
-import { createPayload, FORMAT_KINDS } from "@/platform/icd/payload";
+import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { Plans } from "@/platform/icd/Plans";
 import { type Messages, mostRead } from "@/platform/icd/read";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
@@ -43,14 +43,11 @@ const entryPath = (key: string): deep.Path<icd.ReadEntry> => ENTRIES[key];
 const MISSING_DESCRIPTION =
   "The ICD no longer has this message. Add a message to the entry, then remove this one.";
 
-/** @returns the format of the first message that one of entries reads, if any. */
-const formatIn = (
-  entries: icd.ReadEntry[],
-  messages: Messages,
-): payload.Format | undefined =>
+/** @returns the payload of each message that one of entries reads and its ICD holds. */
+const payloadsIn = (entries: icd.ReadEntry[], messages: Messages): icd.Payload[] =>
   entries
-    .flatMap((e) => e.messages.map((_, r) => messageOf(messages, e, r)))
-    .find((m) => m != null)?.payload.format;
+    .flatMap((e) => e.messages.map((_, r) => messageOf(messages, e, r)?.payload))
+    .filter((p) => p != null);
 
 const enabledIn = (entries: icd.ReadEntry[]): icd.ReadEntry[] =>
   entries.filter(({ disabled }) => !disabled);
@@ -58,11 +55,14 @@ const enabledIn = (entries: icd.ReadEntry[]): icd.ReadEntry[] =>
 // The Core reads the enabled entries of a task as one stream of one format.
 
 /**
- * @returns the format of a new message of entries: the format of the enabled entries,
- * else of any entry, else binary.
+ * @returns an empty payload for a new message of entries, beside the messages of the
+ * enabled entries, else of any entry, else binary.
  */
-const streamFormat = (entries: icd.ReadEntry[], messages: Messages): payload.Format =>
-  formatIn(enabledIn(entries), messages) ?? formatIn(entries, messages) ?? "binary";
+const streamPayload = (entries: icd.ReadEntry[], messages: Messages): icd.Payload => {
+  const enabled = payloadsIn(enabledIn(entries), messages);
+  const siblings = enabled.length > 0 ? enabled : payloadsIn(entries, messages);
+  return createSiblingPayload(siblings, "binary");
+};
 
 /** @returns a name like "Message 2" that no message in held has. */
 const messageName = (held: icd.Message[]): string => {
@@ -153,7 +153,8 @@ const Panes = ({
     missingDescription: () => MISSING_DESCRIPTION,
     bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
     messageName: (_, held) => messageName(held),
-    fallbackFormat: () => streamFormat(ctx.get(ENTRIES).value, messagesOf(formats)),
+    fallbackFormat: () =>
+      streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)).format,
     made,
     selected,
     onSelect,
@@ -174,7 +175,7 @@ const Panes = ({
     const message: icd.Message = {
       key: uuid.create(),
       name: messageName(held),
-      payload: createPayload(streamFormat(current, messagesOf(formats))),
+      payload: streamPayload(current, messagesOf(formats)),
     };
     let icdKey = home;
     if (form == null)
@@ -226,8 +227,8 @@ const Panes = ({
 
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads the messages of one device. The
- * channels of an entry take the name of the device as their prefix.
+ * `config.entries` of its form. Each entry reads messages of one ICD. A new entry with
+ * no ICD to join reads a new ICD named after the device.
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
