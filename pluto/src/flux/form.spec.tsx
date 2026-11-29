@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, query } from "@synnaxlabs/client";
+import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -475,6 +475,156 @@ describe("useForm", () => {
       expect(await running).toBe(true);
       expect(await queued).toBe(false);
       expect(focused).toHaveBeenCalledWith("name");
+    });
+  });
+
+  describe("a save that the Core refuses at one value", () => {
+    const refusedSchema = z.object({
+      key: z.string(),
+      config: z.object({ displayName: z.string() }),
+    });
+    const refused = deep.path<z.infer<typeof refusedSchema>>();
+
+    interface RefusedOptions {
+      autoSave?: boolean;
+      /** Holds the refused update open until it settles. */
+      held?: Promise<void>;
+    }
+
+    const renderRefused = async (
+      error: Error,
+      { autoSave = false, held }: RefusedOptions = {},
+    ) => {
+      const entered = Promise.withResolvers<void>();
+      const useForm = Flux.createForm<Params, typeof refusedSchema>({
+        initialValues: { key: "", config: { displayName: "" } },
+        schema: refusedSchema,
+        name: "test",
+        // Every record has one display name, so only a re-point tells them apart.
+        retrieve: async ({ query: { key } }) => ({
+          key: key as string,
+          config: { displayName: "Oven" },
+        }),
+        update: async () => {
+          entered.resolve();
+          await held;
+          throw error;
+        },
+      });
+      const { result, rerender } = await renderHookSuspended(
+        ({ key }: { key: string }) => ({
+          ...useForm({ query: { key }, autoSave, autoSaveDebounce: 0 }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper, initialProps: { key: "1" } },
+      );
+      const focused = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(refused.config.displayName, focused);
+      });
+      /** Starts an explicit save. act flushes the result that it sets. */
+      const save = () => {
+        let saving!: Promise<boolean>;
+        act(() => {
+          saving = result.current.saveAsync();
+        });
+        return {
+          entered: async () => await act(async () => await entered.promise),
+          settled: async () => {
+            let saved!: boolean;
+            await act(async () => {
+              saved = await saving;
+            });
+            return saved;
+          },
+        };
+      };
+      return { result, rerender, focused, save };
+    };
+
+    const unique = () =>
+      new PathError(["config", "display_name"], new ValidationError("must be unique"));
+
+    const expectToast = async (
+      result: { current: { notifications: unknown[] } },
+      description: string,
+    ) =>
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update test", description },
+        ]),
+      );
+
+    it("should put the error on the field of the value as a sentence and focus it", async () => {
+      const { result, focused, save } = await renderRefused(unique());
+      expect(await save().settled()).toBe(false);
+      expect(result.current.form.get(refused.config.displayName).status).toMatchObject({
+        variant: "error",
+        message: "Display name must be unique",
+      });
+      expect(focused).toHaveBeenCalledWith("config.displayName");
+      expect(result.current.variant).toBe("success");
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should show the error in a toast when only a part above the value takes focus", async () => {
+      const { result, save } = await renderRefused(
+        new PathError(["config", "owner"], new ValidationError("must exist")),
+      );
+      const above = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(refused.config, above);
+      });
+      expect(await save().settled()).toBe(false);
+      expect(result.current.variant).toBe("error");
+      await expectToast(result, "config.owner: must exist");
+      expect(above).not.toHaveBeenCalled();
+    });
+
+    it("should show the error in a toast when the value changes during the save", async () => {
+      const held = Promise.withResolvers<void>();
+      const { result, focused, save } = await renderRefused(unique(), {
+        held: held.promise,
+      });
+      const saving = save();
+      await saving.entered();
+      act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+      held.resolve();
+      expect(await saving.settled()).toBe(false);
+      await expectToast(result, "config.display_name: must be unique");
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("should show the error in a toast when the form re-points during the save", async () => {
+      const held = Promise.withResolvers<void>();
+      const { result, rerender, focused, save } = await renderRefused(unique(), {
+        held: held.promise,
+      });
+      const saving = save();
+      await saving.entered();
+      await act(async () => {
+        rerender({ key: "2" });
+      });
+      held.resolve();
+      expect(await saving.settled()).toBe(false);
+      await expectToast(result, "config.display_name: must be unique");
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("should leave the field alone when an autosave is refused", async () => {
+      const { result, focused } = await renderRefused(unique(), { autoSave: true });
+      act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+      await waitFor(() => expect(result.current.variant).toBe("error"));
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
     });
   });
 
