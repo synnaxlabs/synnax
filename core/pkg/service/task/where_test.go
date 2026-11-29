@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -93,13 +94,18 @@ var _ = Describe("Where", Ordered, func() {
 		) rack.Key {
 			return t.Rack
 		}))
+		devices := make(map[rack.Key]string, len(rackKeys))
 		for _, k := range rackKeys {
 			r := rack.Rack{Key: k, Name: "Rack"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return racks.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
+			devices[k] = createLabJackDevice(ctx, db, lj, k, uint32(k)).String()
 		}
 		for _, t := range v.Records {
+			if t.Type == "labjack_write" {
+				t.Config = msgpack.EncodedJSON{"device": devices[t.Rack]}
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())

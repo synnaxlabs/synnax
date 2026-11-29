@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
@@ -173,6 +174,10 @@ var legacyReimportErrors = map[string]string{
 	"ni_counter_read":    `unmarshal JSON string into Go float64 within "/meas_time"`,
 	"ni_counter_read_py": `unmarshal JSON string into Go float64 within "/meas_time"`,
 }
+
+// legacyRekeyed holds the task types whose import keys each device by its typed key.
+// An unversioned copy of an imported config would key the typed key again.
+var legacyRekeyed = set.New("labjack_read", "labjack_write")
 
 // legacyVariantDiscarded lists the keys a rewrite drops on purpose from one union
 // variant, keyed by the variant's type tag. It scopes a drop that legacyDiscarded
@@ -437,13 +442,14 @@ func rekeyed(raw []byte, keys map[float64]float64) []byte {
 // createFixtureTargets creates the channels, devices, and statuses that the fixtures in
 // testdata reference, so an import keeps every key. The channel of the index field of a
 // record is an index channel, and every other channel is virtual. It returns the key of
-// the channel created for each channel key in the fixtures.
+// the channel created for each channel key in the fixtures, and the device keys in the
+// fixtures.
 func createFixtureTargets(
 	ctx context.Context,
 	db *gorp.DB,
 	channels *channel.Service,
 	targets *tasktestutil.Targets,
-) map[float64]float64 {
+) (map[float64]float64, set.Set[device.Key]) {
 	GinkgoHelper()
 	var (
 		fixtureChannels = make(set.Set[float64])
@@ -534,7 +540,7 @@ func createFixtureTargets(
 	for st := range statuses {
 		Expect(targets.CreateStatus(ctx, st)).To(Succeed())
 	}
-	return keys
+	return keys, devices
 }
 
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
@@ -606,7 +612,8 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
 		}))
-		toCreated = createFixtureTargets(
+		var devices set.Set[device.Key]
+		toCreated, devices = createFixtureTargets(
 			ctx,
 			db,
 			channelSvc,
@@ -630,6 +637,33 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			ImEx:        imex.NewService(),
 			Enumeration: enumerationSvc,
 		}))
+		ljSvc := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+			Device: deviceSvc,
+		}))
+		// LabJack configs key each device by its typed key, so the LabJack fixtures
+		// need the LabJack devices that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := ljSvc.Devices.NewWriter(tx)
+			serial := uint32(470010000)
+			for d := range devices {
+				serial++
+				dev := ljdevice.Device{
+					Key:        device.TypedKey(d),
+					Rack:       rackSvc.EmbeddedKey,
+					Name:       d,
+					Serial:     serial,
+					Connection: ljdevice.ConnectionUSB,
+					Model:      ljdevice.ModelT7,
+					Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
+				}
+				if err := w.Create(ctx, &dev); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
 			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
@@ -655,11 +689,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Certificate: certSvc,
 				Rack:        rackSvc,
 			})).Stores(),
-			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-				Device: deviceSvc,
-			})).Stores(),
+			ljSvc.Stores(),
 			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,
@@ -921,7 +951,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 					To(MatchError(ContainSubstring(reimportErr)))
 			}
 			_, moved := legacySecrets[env.Type]
-			if unreadable || moved || icds {
+			if unreadable || moved || icds || legacyRekeyed.Contains(env.Type) {
 				Expect(
 					MustSucceed(
 						store.Decode(ctx, store.Version(), imported.Config),
