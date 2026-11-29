@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, TimeStamp } from "@synnaxlabs/x";
+import { type patch, TimeStamp, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import { z } from "zod";
 
@@ -42,13 +42,13 @@ const documentZ = z.object({
   master: ethercatMaster.keyZ,
   pdos: pdOsZ,
   opModes: opModeZ.array(),
-  switchedAt: TimeStamp.z.optional(),
+  switchedAt: zod.nullToUndefined(TimeStamp.z),
   identifier: z.string(),
   disabled: z.boolean(),
-  opMode: opModeChoiceZ.optional(),
+  opMode: zod.nullToUndefined(opModeChoiceZ),
   startupParameters: startupParameterZ.array(),
-  readIndex: channel.keyZ.optional(),
-  writeStateIndex: channel.keyZ.optional(),
+  readIndex: zod.nullToUndefined(channel.keyZ),
+  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   readBindings: readBindingZ.array(),
   writeBindings: writeBindingZ.array(),
 });

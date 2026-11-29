@@ -185,6 +185,20 @@ describe("EtherCAT slave", async () => {
   });
 
   describe("dispatch", () => {
+    it("should clear an optional field through a null set", async () => {
+      const s = await create();
+      await client.ethercat.slaves.dispatch(
+        s.key,
+        ethercat.slave.set({ path: ["read_index"], value: null }),
+      );
+      expect(
+        expectLive(client.ethercat.slaves.watch(s.key).getCached()).readIndex,
+      ).toBeUndefined();
+      expect(
+        (await client.ethercat.slaves.retrieve({ key: s.key })).readIndex,
+      ).toBeUndefined();
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const s = await create();
       await client.ethercat.slaves.dispatch(
