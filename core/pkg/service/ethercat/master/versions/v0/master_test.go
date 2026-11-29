@@ -38,7 +38,7 @@ var _ = Describe("Master", func() {
 		m := master()
 		Expect(m.GorpKey()).To(Equal(m.Key))
 		Expect(m.ResourceID()).To(Equal(resource.ID{
-			Type: resource.TypeEthercatMaster,
+			Type: resource.TypeEtherCATMaster,
 			Key:  m.Key.String(),
 		}))
 	})

@@ -21,5 +21,5 @@ func (m Master) GorpKey() Key { return m.Key }
 
 // ResourceID returns the resource identifier of the Master.
 func (m Master) ResourceID() resource.ID {
-	return resource.ID{Type: resource.TypeEthercatMaster, Key: m.Key.String()}
+	return resource.ID{Type: resource.TypeEtherCATMaster, Key: m.Key.String()}
 }
