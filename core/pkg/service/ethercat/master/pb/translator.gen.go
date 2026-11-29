@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
@@ -588,6 +589,8 @@ func UpdateFromPB(pb *Update) (master.Update, error) {
 			return r, err
 		}
 		r.Variant = master.ConfigurationUpdate{Configuration: inner}
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Update: no variant set")
 	}
 	return r, nil
 }
