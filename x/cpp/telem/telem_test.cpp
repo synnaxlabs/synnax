@@ -285,9 +285,8 @@ TEST(TimeStampTests, testISO8601EndsOfTheRange) {
     ASSERT_EQ(TimeStamp(-1).iso8601(), "1969-12-31T23:59:59.999999999Z");
 }
 
-/// @brief it should initialize a timespan from a long.
 /// @brief it should parse the duration strings that Go's time.ParseDuration accepts.
-TEST(TimeSpanTests, FromStringParsesGoDurations) {
+TEST(TimeSpanTests, testFromStringGoDurations) {
     using x::telem::TimeSpan;
     const std::vector<std::pair<std::string, TimeSpan>> cases = {
         {"0", TimeSpan(0)},
@@ -313,7 +312,7 @@ TEST(TimeSpanTests, FromStringParsesGoDurations) {
         {"16h", 16 * x::telem::HOUR},
         {"3h30m", 3 * x::telem::HOUR + 30 * x::telem::MINUTE},
         {"10.5s4m", 4 * x::telem::MINUTE + 10500 * x::telem::MILLISECOND},
-        {"-2m3.4s", -(2 * x::telem::MINUTE + 3400 * x::telem::MILLISECOND)},
+        {"-2m3.4s", -2 * x::telem::MINUTE - 3400 * x::telem::MILLISECOND},
         {"1h2m3s4ms5us6ns",
          x::telem::HOUR + 2 * x::telem::MINUTE + 3 * x::telem::SECOND +
              4 * x::telem::MILLISECOND + 5 * x::telem::MICROSECOND +
@@ -331,7 +330,7 @@ TEST(TimeSpanTests, FromStringParsesGoDurations) {
 }
 
 /// @brief it should refuse strings that are not durations or that overflow.
-TEST(TimeSpanTests, FromStringRefusesInvalidDurations) {
+TEST(TimeSpanTests, testFromStringInvalid) {
     for (const std::string str: {
              "",
              "3",
@@ -347,13 +346,16 @@ TEST(TimeSpanTests, FromStringRefusesInvalidDurations) {
              "9223372036854775.808us",
              "9223372036854ms775us808ns",
              "-9223372036854775809ns",
-         })
+         }) {
+        SCOPED_TRACE(str);
         ASSERT_OCCURRED_AS_P(
             x::telem::TimeSpan::from_string(str),
             x::errors::VALIDATION
-        ) << str;
+        );
+    }
 }
 
+/// @brief it should initialize a timespan from a long.
 TEST(TimeSpanTests, testConstructor) {
     const auto ts = TimeSpan(5);
     ASSERT_EQ(ts.nanoseconds(), 5);
