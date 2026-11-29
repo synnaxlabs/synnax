@@ -1722,6 +1722,7 @@ var _ = Describe("Read task", func() {
 					produceJSON(ctx, producer, topic, "",
 						map[string]any{"ts": 10e9, "v": 1.0, "w": 2.0})
 					expectStored(ctx, level.Key(), 1)
+					expectStored(ctx, temp.Key(), 1)
 					produceJSON(ctx, producer, topic, "",
 						map[string]any{"ts": 5e9, "v": 3.0, "w": "none"})
 					Eventually(func() string { return taskStatus(ctx, t).Message }).
