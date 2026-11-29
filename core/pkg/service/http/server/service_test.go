@@ -279,12 +279,6 @@ var _ = Describe("Service", func() {
 				s.Auth = server.Auth{Variant: server.BearerAuth{Token: uuid.New()}}
 			}),
 			Entry("a missing rack", func(s *server.Server) { s.Rack = 999 }),
-			Entry("a duplicate read", func(s *server.Server) {
-				s.Reads = []server.Read{
-					read("/now", "/t", http.QueryParam{Parameter: "a", Value: "1"}),
-					read("now", "/t", http.QueryParam{Parameter: "a", Value: "1"}),
-				}
-			}),
 			Entry("a duplicate write with a reordered query", func(s *server.Server) {
 				a := http.QueryParam{Parameter: "a", Value: "1"}
 				b := http.QueryParam{Parameter: "b", Value: "2"}
@@ -309,6 +303,20 @@ var _ = Describe("Service", func() {
 				},
 			),
 		)
+
+		It("Should refuse a read that duplicates another read", func(ctx SpecContext) {
+			s := newServer()
+			second := read("now", "/t", http.QueryParam{Parameter: "a", Value: "1"})
+			second.Channel = key(6)
+			s.Reads = []server.Read{
+				read("/now", "/t", http.QueryParam{Parameter: "a", Value: "1"}),
+				second,
+			}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("duplicates the read")),
+			))
+		})
 
 		DescribeTable("Should reject a malformed header or query parameter",
 			func(
