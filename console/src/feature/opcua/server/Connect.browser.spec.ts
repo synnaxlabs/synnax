@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, task, TimeSpan } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
@@ -70,6 +70,21 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
   });
 
+  it("should log in with a user name", async () => {
+    const { scan, result } = await openOnRunningRack();
+    fireEvent.click(screen.getByText("User name"));
+    fireEvent.change(await screen.findByPlaceholderText("User name"), {
+      target: { value: "operator" },
+    });
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.auth).toEqual({ type: "username", username: "operator" });
+  });
+
   it("should not create the server when the Driver fails to connect", async () => {
     const { scan } = await openOnRunningRack();
     const name = uniqueName("opcua_server");
@@ -85,6 +100,67 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(
       await client.opcua.servers.retrieve({ where: { name: { eq: name } } }),
     ).toEqual([]);
+  });
+
+  it("should send the password of a stored server through a grant", async () => {
+    const rack = await createRunningRack(client, "opc");
+    const scan = await rack.createTask({
+      name: uniqueName("opcua_scan"),
+      type: OPCUA.Device.SCAN_TYPE,
+      config: {},
+    });
+    const password = await client.secrets.set({
+      name: uniqueName("opcua_password"),
+      source: "stored",
+      value: "hunter2",
+    });
+    const server = await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opcua_server"),
+      connection: {
+        endpoint: "opc.tcp://plc:4840",
+        auth: { type: "username", username: "op", password: password.key },
+      },
+    });
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    const endpoint = await screen.findByDisplayValue("opc.tcp://plc:4840");
+    fireEvent.change(endpoint, { target: { value: "opc.tcp://other:4840" } });
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    const cmd = await answered;
+    expect(cmd.args).toHaveProperty("grant");
+    await waitFor(async () => {
+      const { connection } = await client.opcua.servers.retrieve({ key: server.key });
+      expect(connection).toMatchObject({
+        endpoint: "opc.tcp://other:4840",
+        auth: { type: "username", username: "op", password: password.key },
+      });
+    });
+  });
+
+  it("should refuse a login certificate with no private key", async () => {
+    const rack = await createRunningRack(client, "opc");
+    const cert = await client.certificates.set({
+      name: uniqueName("opcua_login_certificate"),
+      source: "stored",
+      pem: CERTIFICATE.pem,
+    });
+    const server = await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opcua_server"),
+      connection: {
+        endpoint: "opc.tcp://plc:4840",
+        auth: { type: "certificate", certificate: cert.key },
+      },
+    });
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    await screen.findByDisplayValue("opc.tcp://plc:4840");
+    pressSaveTrigger();
+    await screen.findByText(`Certificate ${cert.name} has no private key.`);
   });
 
   it("should read a request timeout typed alone as seconds", async () => {
