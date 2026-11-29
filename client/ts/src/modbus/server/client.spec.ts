@@ -67,11 +67,13 @@ describe("Modbus server", async () => {
       ).rejects.toSatisfy(ValidationError.matches);
     });
 
-    it("should replace a server whose key exists", async () => {
+    it("should throw a ValidationError for a key that another server holds", async () => {
       const s = await create();
-      await client.modbus.servers.create({ ...s, name: "Replaced" });
+      await expect(
+        client.modbus.servers.create({ ...s, name: "Other" }),
+      ).rejects.toSatisfy(ValidationError.matches);
       const retrieved = await client.modbus.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Replaced");
+      expect(retrieved.name).toBe(s.name);
     });
   });
 
