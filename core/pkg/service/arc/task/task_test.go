@@ -2354,6 +2354,97 @@ var _ = Describe("Task", Ordered, func() {
 				).Should(Succeed())
 			},
 		)
+
+		It(
+			"Should show no warning of a failed run after a restart",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				send := createVirtualCh(ctx, "blocked_send", telem.Uint8T)
+				fail := createVirtualCh(ctx, "blocked_fail", telem.Uint8T)
+				first := openHolder(
+					ctx,
+					ch,
+					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					100,
+				)
+				defer func() { Expect(first.Close()).To(Succeed()) }()
+				prog := arc.Text{Raw: fmt.Sprintf(`
+					authority 100
+					func spin() {
+						for {}
+					}
+					sequence write {
+						stage s {
+							42 -> %s
+						}
+					}
+					sequence overrun {
+						stage s {
+							interval(period=10ms) -> spin()
+						}
+					}
+					%s => write
+					%s => overrun
+				`, ch.Name, send.Name, fail.Name)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-blocked-restart",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				t := MustSucceed(newTextFactory(
+					ctx,
+					prog,
+					arctask.FactoryConfig{LoopBudget: 1000},
+				).ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				defer func() { Expect(t.Stop(false)).To(Succeed()) }()
+				trigger := func(c *channel.Channel) {
+					GinkgoHelper()
+					w := openHolder(
+						ctx,
+						c,
+						control.Subject{Key: uuid.New().String()},
+						255,
+					)
+					Expect(
+						w.Write(frame.NewUnary(c.Key(), telem.NewSeriesV[uint8](1))),
+					).
+						To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+				}
+				trigger(send)
+				Eventually(matchBlocked(ctx, svcTask.Key, fmt.Sprintf(
+					"Schematic 1 controls %s. The task cannot write to these "+
+						"channels until it gets control.",
+					ch.Name,
+				))).Should(Succeed())
+				trigger(fail)
+				failed := func(g Gomega) {
+					stat, err := retrieveStatus(ctx, svcTask.Key)
+					g.Expect(err).ToNot(HaveOccurred())
+					g.Expect(stat.Variant).To(Equal(status.VariantError))
+					g.Expect(stat.Message).To(Equal("Program ran too long"))
+				}
+				Eventually(failed).Should(Succeed())
+				second := openHolder(
+					ctx,
+					ch,
+					control.Subject{Key: uuid.New().String(), Name: "Schematic 2"},
+					150,
+				)
+				defer func() { Expect(second.Close()).To(Succeed()) }()
+				Consistently(failed, 200*time.Millisecond).Should(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				Consistently(func(g Gomega) {
+					stat, err := retrieveStatus(ctx, svcTask.Key)
+					g.Expect(err).ToNot(HaveOccurred())
+					g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}, 200*time.Millisecond).Should(Succeed())
+			},
+		)
 	})
 
 	Describe("Entry node one-shot", func() {
