@@ -191,7 +191,16 @@ var _ = Describe("Handler", func() {
 			&grpcmaster.CreateRequest{
 				Masters: []*masterpb.Master{{Key: "not-a-uuid"}},
 			},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		)).Error().To(MatchError(ContainSubstring(`"path":["masters"`)))
+	})
+
+	It("Should reject a retrieve with an invalid key", func(ctx SpecContext) {
+		Expect(grpcmaster.NewEtherCATMasterRetrieveServiceClient(conn).Exec(
+			ctx,
+			&pb.RetrieveRequest{Where: &masterpb.Where{
+				Key: &masterpb.UuidSet{Eq: new("not-a-uuid")},
+			}},
+		)).Error().To(MatchError(ContainSubstring("validation")))
 	})
 
 	It("Should reject a dispatch with an invalid master key", func(ctx SpecContext) {

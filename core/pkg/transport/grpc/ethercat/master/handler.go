@@ -72,13 +72,21 @@ var (
 	_ grpc.BackwardTranslator[master.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
 )
 
+// invalid types a request parse error as a validation error at path.
+func invalid(err error, path ...string) error {
+	return validate.PathedError(
+		errors.Wrap(validate.ErrValidation, err.Error()),
+		path...,
+	)
+}
+
 func (createRequestTranslator) Backward(
 	_ context.Context,
 	req *CreateRequest,
 ) (master.CreateRequest, error) {
 	list, err := masterpb.MastersFromPB(req.Masters)
 	if err != nil {
-		return master.CreateRequest{}, err
+		return master.CreateRequest{}, invalid(err, "masters")
 	}
 	return master.CreateRequest{Masters: list}, nil
 }
@@ -98,7 +106,11 @@ func (retrieveRequestTranslator) Backward(
 	_ context.Context,
 	req *pb.RetrieveRequest,
 ) (master.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
+	r, err := pb.RetrieveRequestFromPB(req)
+	if err != nil {
+		return master.RetrieveRequest{}, invalid(err)
+	}
+	return r, nil
 }
 
 func (retrieveResponseTranslator) Forward(
@@ -114,19 +126,12 @@ func (dispatchRequestTranslator) Backward(
 ) (master.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return master.DispatchRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"key",
-		)
+		return master.DispatchRequest{}, invalid(err, "key")
 	}
 	acts := make([]svcmaster.Action, len(req.Actions))
 	for i, b := range req.Actions {
 		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return master.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
+			return master.DispatchRequest{}, invalid(err, "actions", strconv.Itoa(i))
 		}
 	}
 	return master.DispatchRequest{
@@ -144,10 +149,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return master.DeleteRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"keys",
-		)
+		return master.DeleteRequest{}, invalid(err, "keys")
 	}
 	return master.DeleteRequest{Keys: keys}, nil
 }
