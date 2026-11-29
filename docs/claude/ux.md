@@ -604,8 +604,6 @@ bound, a log precision, or the line plot X channel.
   nothing.
 - Only a tag that shows a color dot shows as a dot in the count. Tags with other icons,
   such as channels, fold into a plain "+N".
-- A group whose tags are short names to read, such as the entries of an enumeration in
-  its select, never stacks. Each tag shows in full or folds into the count.
 - The list of hidden tags lines up their names. When one has a dot, a tag with no dot
   keeps the room of one.
 - An outlined group, such as a select in a form, keeps its outline at every step.
@@ -617,6 +615,9 @@ bound, a log precision, or the line plot X channel.
 - An option with a description shows the icon beside the name and the description under
   the name, through `Select.ItemDescription`. The dropdown is wide enough for each
   description on one line. Only a narrow window wraps it, and it is never cut.
+- An option shows a short preview after its name as one line of small, muted text, such
+  as the entries of an enumeration ("Open, Closed"). The preview fades at its end and
+  never wraps, so the option keeps the item height of its list. It is never tags.
 - A select with a few described options, such as the Arc performance level and the plot
   line sampling, has no search. A user reads the options instead.
 - A role select shows each role's icon (`Access.Role.icon`) beside its name, in the
