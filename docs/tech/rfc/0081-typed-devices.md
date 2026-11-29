@@ -230,10 +230,10 @@ Field groups per make:
 - **Modbus server**: `connection` and `requests` (RFC 0091 §2.0), `read_index`, register
   channel maps. Its `StatusDetails` hold the request counts as `stats` (RFC 0091 §2.7).
 - **HTTP server**: identity is the connect form's fields; configuration is `reads` and
-  `writes`. `host`, an optional `port`, and `base_path` replace `location`. `scheme` is
-  a union of `https` (with `certificate_validation_disabled`) and `http`, replacing
-  `secure` and `verify_ssl`. Credentials are `secret.Key` references. A write is keyed
-  by its method, path, and query; a read also by its pointer.
+  `writes`. `address` (a shared `net.Address`) and `base_path` replace `location`.
+  `scheme` is a union of `https` (with `certificate_validation_disabled`) and `http`,
+  replacing `secure` and `verify_ssl`. Credentials are `secret.Key` references. A write
+  is keyed by its method, path, and query; a read also by its pointer.
 - **MQTT broker**: `host`, `port?`, `transport` (`tcp`, or `tls` with an optional CA,
   client certificate, and `certificate_validation_disabled`), `auth`, `client_id?`,
   `keep_alive` (whole seconds), `mode` (`passive`, or `primary` with `host_id`),
@@ -417,7 +417,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - `secure: false` becomes `http`; otherwise `https` with
      `certificate_validation_disabled = !verify_ssl`, a missing `verify_ssl` being
      `true`.
-   - `location` parses into `host`, `port`, and `base_path`, or the row is quarantined.
+   - `location` parses into `address` (`host`, `port`) and `base_path`, or the row is
+     quarantined.
    - `timeout_ms` clamps to between 10 ms and 1 h; concurrency caps at 64.
    - `max_response_size` is dropped; the Driver default caps each response.
    - Task read fields and write endpoints become bindings, falling back to the map; a
