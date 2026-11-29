@@ -93,41 +93,47 @@ func (st *stamper) time(fr frame.Frame) (frame.Frame, error) {
 			holdsTime(out, clock, s) {
 			continue
 		}
-		stamps, ok, err := st.stampsOf(clock, s)
+		stamps, err := st.stampsOf(key, clock, s)
 		if err != nil {
 			return fr, err
 		}
-		if ok {
-			out = out.Append(clock, stamps)
-		}
+		out = out.Append(clock, stamps)
 	}
 	return out, nil
 }
 
-// stampsOf returns the stamps of clock at the alignments of s, reduced as the read
-// reduces s, and false when the clock holds none there.
+// stampsOf returns the stamps of clock at the alignments of s, a series of key, reduced
+// as the read reduces s. It fails when the clock holds no stamps there, since stored
+// data always takes its time from its clock.
 func (st *stamper) stampsOf(
-	clock channel.Key,
+	key, clock channel.Key,
 	s telem.Series,
-) (telem.Series, bool, error) {
+) (telem.Series, error) {
 	st.reader.SetBounds(s.TimeRange)
-	if !st.reader.SeekFirst() || !st.reader.Next(s.TimeRange.Span()) {
-		return telem.Series{}, false, st.reader.Error()
-	}
-	bounds := s.AlignmentBounds()
-	for _, stamps := range st.reader.Value().Get(clock).Series {
-		stamps = st.reduce(stamps, s.Multiple())
-		if !covers(stamps, s) {
-			continue
+	if st.reader.SeekFirst() && st.reader.Next(s.TimeRange.Span()) {
+		bounds := s.AlignmentBounds()
+		for _, stamps := range st.reader.Value().Get(clock).Series {
+			stamps = st.reduce(stamps, s.Multiple())
+			if !covers(stamps, s) {
+				continue
+			}
+			density := int(stamps.DataType.Density())
+			offset := uint32(bounds.Lower-stamps.Alignment) / stamps.Multiple()
+			start := int(offset) * density
+			stamps.Data = stamps.Data[start : start+int(s.Len())*density]
+			stamps.Alignment, stamps.TimeRange = s.Alignment, s.TimeRange
+			return stamps, nil
 		}
-		density := int(stamps.DataType.Density())
-		offset := uint32(bounds.Lower-stamps.Alignment) / stamps.Multiple()
-		start := int(offset) * density
-		stamps.Data = stamps.Data[start : start+int(s.Len())*density]
-		stamps.Alignment, stamps.TimeRange = s.Alignment, s.TimeRange
-		return stamps, true, nil
 	}
-	return telem.Series{}, false, nil
+	if err := st.reader.Error(); err != nil {
+		return telem.Series{}, err
+	}
+	return telem.Series{}, errors.Newf(
+		"channel %d holds samples in %s that its clock %d has no stamps for",
+		key,
+		s.TimeRange,
+		clock,
+	)
 }
 
 // reduce returns stamps reduced as the read reduces a data series whose samples step
