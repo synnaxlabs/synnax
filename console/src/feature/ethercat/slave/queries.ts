@@ -18,7 +18,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = ethercat.slave.RetrieveSingleParams;
 
 /** The EtherCAT slave with the key, with its status. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   ethercat.slave.Slave
 >({
@@ -44,6 +44,44 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
     return data;
   },
 });
+
+export interface SaveParams extends Pick<
+  ethercat.slave.Slave,
+  "key" | "name" | "identifier"
+> {}
+
+/** Names an EtherCAT slave and sets its identifier in one atomic write. */
+export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.UPDATE,
+  update: async ({ client, data }) => {
+    const { key, name, identifier } = data;
+    await client.ethercat.slaves.dispatch(key, [
+      ethercat.slave.set({ path: ["name"], value: name }),
+      ethercat.slave.set({ path: ["identifier"], value: identifier }),
+    ]);
+    return data;
+  },
+});
+
+export interface ChangeIdentifierParams extends Pick<
+  ethercat.slave.Slave,
+  "key" | "identifier"
+> {}
+
+export const { useUpdate: useChangeIdentifier } =
+  Flux.createUpdate<ChangeIdentifierParams>({
+    name: "EtherCAT slave identifier",
+    verbs: { present: "change", past: "changed", participle: "changing" },
+    update: async ({ client, data }) => {
+      const { key, identifier } = data;
+      await client.ethercat.slaves.dispatch(
+        key,
+        ethercat.slave.set({ path: ["identifier"], value: identifier }),
+      );
+      return data;
+    },
+  });
 
 export type DeleteParams = ethercat.slave.Key | ethercat.slave.Key[];
 
