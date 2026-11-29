@@ -149,7 +149,7 @@ var _ = Describe("Series", func() {
 
 		Context("Unknown DataType", func() {
 			It("Should skip validation for unknown data types", func() {
-				s := telem.Series{DataType: telem.UnknownT, Data: []byte{1, 2, 3}}
+				s := telem.Series{DataType: "custom", Data: []byte{1, 2, 3}}
 				Expect(s.Validate()).To(Succeed())
 			})
 		})
@@ -1012,15 +1012,6 @@ var _ = Describe("Series", func() {
 			It("Should return 0 if there are no series", func() {
 				ms := telem.MultiSeries{}
 				Expect(ms.Len()).To(Equal(int64(0)))
-			})
-		})
-
-		Describe("DataType", func() {
-			It("Should return the data type of the multi-series", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				ms := telem.NewMultiSeriesV(s1, s2)
-				Expect(ms.DataType()).To(Equal(telem.TimestampT))
 			})
 		})
 

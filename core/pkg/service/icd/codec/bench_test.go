@@ -119,7 +119,7 @@ var decodeKinds = []benchKind{
 		sample:   telem.MarshalVariableSample([]byte(`{"a":1,"b":[true,null]}`)),
 	},
 	{
-		name: "uuid", variant: icd.UuidJSONField{}, dataType: telem.UUIDT,
+		name: "uuid", variant: icd.UUIDJSONField{}, dataType: telem.UUIDT,
 		text: `"6ba7b810-9dad-11d1-80b4-00c04fd430c8"`, sample: benchUUID[:],
 	},
 	{
@@ -196,7 +196,7 @@ var encodeKinds = []benchKind{
 	},
 	{
 		name:     "uuid",
-		variant:  icd.UuidJSONField{},
+		variant:  icd.UUIDJSONField{},
 		dataType: telem.UUIDT,
 		text:     `"6ba7b810-9dad-11d1-80b4-00c04fd430c8"`,
 		sample:   benchUUID[:],
@@ -442,7 +442,7 @@ func BenchmarkJSONEncode(b *testing.B) {
 				TimeFormat: payload.TimeFormatUnixNs,
 				Default:    &icd.TimestampDefault{Variant: icd.NowTimestampDefault{}},
 			},
-			icd.UuidJSONField{
+			icd.UUIDJSONField{
 				Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
 			},
 			icd.FloatJSONField{Default: new(payload.Float(math.Pi))},
@@ -524,6 +524,47 @@ func BenchmarkTextEncode(b *testing.B) {
 				}
 				b.ReportAllocs()
 				b.SetBytes(int64(len(line)))
+				for b.Loop() {
+					if out, err = enc.Encode(out[:0], samples); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	})
+}
+
+// binaryBenchMessage returns a message of n little-endian 16-bit integer fields, each
+// scaled by 0.1 and bound to a float64 channel, and the payload of samples of 1000.
+func binaryBenchMessage(n int) (codec.BinaryMessage, []byte) {
+	fields := make([]icd.BinaryField, n)
+	for i := range fields {
+		b := bitsAt("f"+strconv.Itoa(i), uint16(i*16), 16)
+		b.Scale = 0.1
+		fields[i] = icd.BinaryField{Variant: icd.IntegerBinaryField{BinaryBaseField: b}}
+	}
+	return frame(telem.Float64T, fields...), bytes.Repeat([]byte{0x10, 0x27}, n)
+}
+
+func BenchmarkBinaryEncode(b *testing.B) {
+	b.Run("fields", func(b *testing.B) {
+		for _, n := range []int{1, 10, 100} {
+			b.Run(strconv.Itoa(n), func(b *testing.B) {
+				m, want := binaryBenchMessage(n)
+				enc, err := codec.NewBinaryEncoder(m)
+				if err != nil {
+					b.Fatal(err)
+				}
+				samples := make([][]byte, n)
+				for i := range samples {
+					samples[i] = float64Sample(1000)
+				}
+				out, err := enc.Encode(nil, samples)
+				if err != nil || !bytes.Equal(out, want) {
+					b.Fatalf("encode: %x, %v", out, err)
+				}
+				b.ReportAllocs()
+				b.SetBytes(int64(len(want)))
 				for b.Loop() {
 					if out, err = enc.Encode(out[:0], samples); err != nil {
 						b.Fatal(err)
