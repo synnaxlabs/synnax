@@ -283,6 +283,14 @@ describe("LabJack device", async () => {
       expect(retrieved.serial).toBe(d.serial);
     });
 
+    it("should rename the device", async () => {
+      const d = await create();
+      await client.labjack.devices.rename(d.key, "Renamed");
+      const retrieved = await client.labjack.devices.retrieve({ key: d.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.serial).toBe(d.serial);
+    });
+
     it("should set a channel map of the ports", async () => {
       const d = await create();
       const ch = await client.channels.create({
