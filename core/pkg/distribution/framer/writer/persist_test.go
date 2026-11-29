@@ -202,13 +202,12 @@ var _ = Describe("Persist", func() {
 				EnableAutoCommit: new(true),
 				Sync:             new(true),
 			}))
-			_, err := w.Write(frame.NewMulti(all, []telem.Series{
+			Expect(w.Write(frame.NewMulti(all, []telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11),
 				telem.NewSeriesV[int64](1, 2),
 				telem.NewSeriesSecondsTSV(10),
 				telem.NewSeriesV[int64](3, 4),
-			}))
-			Expect(err).To(MatchError(validate.ErrValidation))
+			}))).Error().To(MatchError(validate.ErrValidation))
 			Expect(visible(ctx)).To(Equal(int64(2)))
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(data2))).
 				Get(uint32(data2)).Len()).To(BeZero())
