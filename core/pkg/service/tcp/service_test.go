@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -121,6 +123,17 @@ var _ = Describe("Service", func() {
 		return icd.NewRemoveAction(icd.RemovePayload{Path: path, Key: key})
 	}
 
+	// taskStatus returns the status of the task with the given key.
+	taskStatus := func(ctx context.Context, key task.Key) task.Status {
+		GinkgoHelper()
+		var st task.Status
+		Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+			Where(status.MatchOwners[task.StatusDetails](task.ResourceID(key))).
+			Entry(&st).
+			Exec(ctx, db)).To(Succeed())
+		return st
+	}
+
 	Describe("Read", func() {
 		// entry returns an entry that reads the level of reading into the level
 		// channel, with poll when it is not nil.
@@ -171,39 +184,28 @@ var _ = Describe("Service", func() {
 			Expect(svc.Read.Hash(ctx, db, key)).ToNot(Equal(before))
 		})
 
-		DescribeTable("Should refuse an ICD edit that breaks an entry",
-			func(ctx SpecContext, act func() icd.Action, expected func() string) {
+		DescribeTable("Should drop an entry that an ICD edit leaves with nothing to "+
+			"read",
+			func(ctx SpecContext, act func() icd.Action) {
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"entries": []any{entry(nil)},
 				}))
 				before := MustSucceed(svc.Read.Hash(ctx, db, key))
-				Expect(apply(ctx, act())).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(
-						ContainSubstring("breaks task tcp_read: "+expected()),
-					),
-				))
-				Expect(svc.Read.Hash(ctx, db, key)).To(Equal(before))
+				Expect(apply(ctx, act())).To(Succeed())
+				Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).
+					To(BeEmpty())
+				Expect(svc.Read.Hash(ctx, db, key)).ToNot(Equal(before))
+				Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
 			},
-			Entry("removing the field that it binds",
-				func() icd.Action {
-					return remove(
-						levelField.Base().Key.String(),
-						"messages", reading.Key.String(), "payload", "fields",
-					)
-				},
-				func() string {
-					return "entries.0.messages.0.bindings.0.field: field " +
-						levelField.Base().Key.String() + " does not exist in message Reading"
-				},
-			),
-			Entry("removing the message that it reads",
-				func() icd.Action { return remove(reading.Key.String(), "messages") },
-				func() string {
-					return "entries.0.messages.0.message: message " +
-						reading.Key.String() + " does not exist in ICD Pump"
-				},
-			),
+			Entry("removing the field that it binds", func() icd.Action {
+				return remove(
+					levelField.Base().Key.String(),
+					"messages", reading.Key.String(), "payload", "fields",
+				)
+			}),
+			Entry("removing the message that it reads", func() icd.Action {
+				return remove(reading.Key.String(), "messages")
+			}),
 		)
 
 		It("Should decode an entry that a save refuses", func(ctx SpecContext) {
@@ -313,43 +315,51 @@ var _ = Describe("Service", func() {
 			Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
 		})
 
-		DescribeTable("Should refuse an ICD edit that breaks a target",
-			func(ctx SpecContext, act func() icd.Action, expected func() string) {
+		It("Should drop a target that an ICD edit leaves with no channel to send",
+			func(ctx SpecContext) {
 				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 					"targets": []any{target(nil)},
 				}))
-				before := MustSucceed(svc.Write.Hash(ctx, db, key))
-				Expect(apply(ctx, act())).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(
-						ContainSubstring("breaks task tcp_write: "+expected()),
-					),
-				))
-				Expect(svc.Write.Hash(ctx, db, key)).To(Equal(before))
+				Expect(apply(ctx, remove(
+					valveField.Base().Key.String(),
+					"messages", command.Key.String(), "payload", "fields",
+				))).To(Succeed())
+				Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+					To(BeEmpty())
+				Expect(taskStatus(ctx, key).Variant).
+					ToNot(Equal(status.VariantError))
 			},
-			Entry("adding a field with no default that it does not bind",
-				func() icd.Action {
-					return icd.NewSetAction(icd.SetPayload{
-						Path: []string{
-							"messages", command.Key.String(), "payload", "fields",
-						},
-						Value: []icd.BinaryField{
-							valveField, unitField, binaryField("mode", 2, nil),
-						},
-					})
-				},
-				func() string {
-					return "targets.0.message: field mode has no binding and no default"
-				},
-			),
-			Entry("removing the message that it sends",
-				func() icd.Action { return remove(command.Key.String(), "messages") },
-				func() string {
-					return "targets.0.message: message " + command.Key.String() +
-						" does not exist in ICD Pump"
-				},
-			),
 		)
+
+		It("Should drop a target whose message an ICD edit removes", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{target(nil)},
+			}))
+			Expect(apply(ctx, remove(command.Key.String(), "messages"))).To(Succeed())
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+				To(BeEmpty())
+		})
+
+		It("Should report an ICD edit that adds a field with no default on the "+
+			"task status", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{target(nil)},
+			}))
+			Expect(apply(ctx, icd.NewSetAction(icd.SetPayload{
+				Path: []string{"messages", command.Key.String(), "payload", "fields"},
+				Value: []icd.BinaryField{
+					valveField, unitField, binaryField("mode", 2, nil),
+				},
+			}))).To(Succeed())
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"targets.0.message: field mode has no binding and no default",
+			))
+		})
 
 		DescribeTable("Should refuse a target at the path of the problem",
 			func(ctx SpecContext, t func() map[string]any, expected string) {

@@ -102,38 +102,40 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	defer func() { err = cleanup(err) }()
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig]{
-			DB:              cfg.DB,
-			References:      readConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            readTaskType,
-			Ladder:          versions.ReadConfigLadder,
-			SetEntryKey:     (*ReadConfig).SetKey,
-			PatchEntry:      (*ReadConfig).Patch,
-			HashEntry:       (*ReadConfig).HashContent,
-			HashReferences:  s.hashRead,
-			CheckReferences: s.checkRead,
-			HashedTables:    []string{"icd"},
-			ResolveEntry:    s.resolveRead,
-			ValidateEntry:   (*ReadConfig).Validate,
+			DB:               cfg.DB,
+			References:       readConfigReferences(),
+			Instrumentation:  cfg.Instrumentation,
+			Type:             readTaskType,
+			Ladder:           versions.ReadConfigLadder,
+			SetEntryKey:      (*ReadConfig).SetKey,
+			PatchEntry:       (*ReadConfig).Patch,
+			HashEntry:        (*ReadConfig).HashContent,
+			HashReferences:   s.hashRead,
+			CheckReferences:  s.checkRead,
+			DetachReferences: s.detachRead,
+			HashedTables:     []string{"icd"},
+			ResolveEntry:     s.resolveRead,
+			ValidateEntry:    (*ReadConfig).Validate,
 		},
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
 		ctx, config.ServiceConfig[WriteConfig]{
-			DB:              cfg.DB,
-			References:      writeConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            writeTaskType,
-			Ladder:          versions.WriteConfigLadder,
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
-			HashReferences:  s.hashWrite,
-			CheckReferences: s.checkWrite,
-			HashedTables:    []string{"icd"},
-			ResolveEntry:    s.resolveWrite,
-			ValidateEntry:   (*WriteConfig).Validate,
+			DB:               cfg.DB,
+			References:       writeConfigReferences(),
+			Instrumentation:  cfg.Instrumentation,
+			Type:             writeTaskType,
+			Ladder:           versions.WriteConfigLadder,
+			SetEntryKey:      (*WriteConfig).SetKey,
+			PatchEntry:       (*WriteConfig).Patch,
+			HashEntry:        (*WriteConfig).HashContent,
+			HashReferences:   s.hashWrite,
+			CheckReferences:  s.checkWrite,
+			DetachReferences: s.detachWrite,
+			HashedTables:     []string{"icd"},
+			ResolveEntry:     s.resolveWrite,
+			ValidateEntry:    (*WriteConfig).Validate,
 		},
 	); !ok(err, s.Write) {
 		return nil, err
@@ -150,6 +152,16 @@ func (s *Service) resolveRead(
 	cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
 	return nil, s.checkRead(ctx, snap, cfg)
+}
+
+// detachRead removes from the entries of cfg each part that points at a part that its
+// ICD, read through snap, no longer holds.
+func (s *Service) detachRead(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) (bool, error) {
+	return s.reads.DetachEntries(ctx, snap, &cfg.Entries)
 }
 
 // checkRead checks each entry of cfg against its ICD and its channels, read through
@@ -182,6 +194,16 @@ func (s *Service) resolveWrite(
 	cfg *WriteConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
 	return nil, s.checkWrite(ctx, snap, cfg)
+}
+
+// detachWrite removes from the targets of cfg each part that points at a part that its
+// ICD, read through snap, no longer holds.
+func (s *Service) detachWrite(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) (bool, error) {
+	return s.writes.DetachTargets(ctx, snap, &cfg.Targets)
 }
 
 // checkWrite checks each target of cfg against its ICD and its channels, read through
