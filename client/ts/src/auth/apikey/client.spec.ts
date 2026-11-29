@@ -15,6 +15,33 @@ import { InvalidCredentialsError, InvalidTokenError } from "@/index";
 import { createTestAuthClient, createTestClient } from "@/testutil";
 
 describe("apiKey", () => {
+  describe("renewAt", () => {
+    const created = TimeStamp.seconds(1_000_000);
+    const key = (lifetime: TimeSpan | null): apiKey.APIKey => ({
+      key: "00000000-0000-0000-0000-000000000000",
+      subject: { type: "user", key: "u" },
+      name: "k",
+      created,
+      expires: lifetime == null ? TimeStamp.MAX : created.add(lifetime),
+    });
+
+    it("should never renew a key that never expires", () => {
+      expect(apiKey.renewAt(key(null)).equals(TimeStamp.MAX)).toBe(true);
+    });
+
+    it("should renew a long-lived key a week before it expires", () => {
+      expect(
+        apiKey.renewAt(key(TimeSpan.days(30))).equals(created.add(TimeSpan.days(23))),
+      ).toBe(true);
+    });
+
+    it("should renew a short-lived key halfway through its lifetime", () => {
+      expect(
+        apiKey.renewAt(key(TimeSpan.hours(2))).equals(created.add(TimeSpan.hours(1))),
+      ).toBe(true);
+    });
+  });
+
   describe("longestExpiry", () => {
     const max = TimeSpan.days(30);
     const sent = TimeStamp.seconds(1_000_000);

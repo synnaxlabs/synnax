@@ -29,15 +29,6 @@ const recordKey = (token: string): auth.apiKey.Key | null => {
   }
 };
 
-// The share of its lifetime after which the key is made again, so the scripts on this
-// computer never meet an expired key, whatever the skew between the clocks.
-const RENEW_AT = 0.8;
-
-const renewAt = (k: auth.apiKey.APIKey): TimeStamp =>
-  k.expires.equals(TimeStamp.MAX)
-    ? TimeStamp.MAX
-    : k.created.add(k.created.span(k.expires).mult(RENEW_AT));
-
 /** An API key saved for the scripts on this computer. */
 export interface Saved {
   token: string;
@@ -77,7 +68,7 @@ const create = async (
     await client.auth.apiKeys.delete(key.key).catch(console.error);
     throw errors.fromUnknown(e);
   }
-  if (saved) return { token, renewAt: renewAt(key) };
+  if (saved) return { token, renewAt: auth.apiKey.renewAt(key) };
   await client.auth.apiKeys.delete(key.key);
   return null;
 };
@@ -102,10 +93,10 @@ export const ensure = async (client: Synnax): Promise<Saved> => {
     if (expired.length > 0)
       await client.auth.apiKeys.delete(...expired.map((k) => k.key));
   };
-  if (saved != null && record != null && renewAt(record).after(now)) {
+  if (saved != null && record != null && auth.apiKey.renewAt(record).after(now)) {
     if (await saveAPIKey(saved, saved)) {
       await deleteExpired();
-      return { token: saved, renewAt: renewAt(record) };
+      return { token: saved, renewAt: auth.apiKey.renewAt(record) };
     }
   } else {
     const created = await create(client, saved);
