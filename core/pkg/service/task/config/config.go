@@ -76,6 +76,10 @@ type Store interface {
 	// under key, read through snap, or nil when the store sets none. It returns an
 	// error wrapping query.ErrNotFound when no record exists.
 	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
+	// Detach runs ServiceConfig.DetachReferences on the record stored under key, read
+	// through tx, and stores the result when it changed. It reports whether it did. It
+	// returns an error wrapping query.ErrNotFound when no record exists.
+	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
 	// Delete removes the records stored under keys. Delete is idempotent.
 	Delete(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
 	// Copy duplicates the record stored under from into a new record stored under to,
@@ -190,6 +194,12 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	//
 	// [OPTIONAL] - nil when e fits any record that it references.
 	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e *E) error
+	// DetachReferences removes from e each part that references a part of a record of
+	// HashedTables that no longer exists, read through snap. It reports whether it
+	// changed e.
+	//
+	// [OPTIONAL] - nil when e references no part of a record.
+	DetachReferences func(ctx context.Context, snap gorp.Snapshot, e *E) (bool, error)
 	// Migrations is the stored-shape migration chain for the record type. Empty for a
 	// type whose stored shape has never changed.
 	Migrations []gorp.Migration
@@ -246,6 +256,7 @@ func (c ServiceConfig[E]) Override(other ServiceConfig[E]) ServiceConfig[E] {
 	c.HashReferences = override.Nil(c.HashReferences, other.HashReferences)
 	c.HashedTables = override.Slice(c.HashedTables, other.HashedTables)
 	c.CheckReferences = override.Nil(c.CheckReferences, other.CheckReferences)
+	c.DetachReferences = override.Nil(c.DetachReferences, other.DetachReferences)
 	c.Migrations = override.Slice(c.Migrations, other.Migrations)
 	c.References = override.Slice(c.References, other.References)
 	c.Ladder = override.If(c.Ladder, other.Ladder, other.Ladder.Decode != nil)
@@ -274,6 +285,11 @@ func (c ServiceConfig[E]) Validate() error {
 	v.Ternary(
 		"check_references",
 		c.CheckReferences != nil && len(c.HashedTables) == 0,
+		"requires hashed_tables",
+	)
+	v.Ternary(
+		"detach_references",
+		c.DetachReferences != nil && len(c.HashedTables) == 0,
 		"requires hashed_tables",
 	)
 	v.NotNil("ladder.decode", c.Ladder.Decode)
@@ -528,6 +544,23 @@ func (s *Service[E]) Check(
 		return err
 	}
 	return s.cfg.CheckReferences(ctx, snap, &e)
+}
+
+// Detach implements Store.
+func (s *Service[E]) Detach(
+	ctx context.Context,
+	tx gorp.Tx,
+	key uuid.UUID,
+) (bool, error) {
+	e, err := s.retrieve(ctx, tx, key)
+	if err != nil || s.cfg.DetachReferences == nil {
+		return false, err
+	}
+	changed, err := s.cfg.DetachReferences(ctx, tx, &e)
+	if err != nil || !changed {
+		return false, err
+	}
+	return true, s.create(ctx, tx, &e)
 }
 
 func encode[E any](e E) (msgpack.EncodedJSON, error) {

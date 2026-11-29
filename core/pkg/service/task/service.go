@@ -175,7 +175,8 @@ func OpenService(
 	ok(nil, xio.NoFailCloserFunc(disconnect))
 	// A detach or retarget changes a config, and a write to a record that a config
 	// hashes can change its hash, so the task stores the new hash in the same
-	// transaction. That write fails when the config no longer fits the record.
+	// transaction. The write never fails because the config no longer fits the record:
+	// the task status reports it.
 	for _, t := range cfg.Configs.Types() {
 		store, _ := cfg.Configs.Store(t)
 		store.OnRewrite(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {

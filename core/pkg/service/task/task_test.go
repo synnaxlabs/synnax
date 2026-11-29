@@ -111,9 +111,13 @@ func createRoutingKeys(
 // brokenMessage is the status message that no watched config fits.
 const brokenMessage = "broken"
 
+// detachMessage is the status message that removes the targets of a watched config.
+const detachMessage = "detach"
+
 // openWatched opens the config store of watchedType on db. Its hash covers the message
-// of the status, read through stat, that the device field of a config names, and a
-// config does not fit a status whose message is brokenMessage.
+// of the status, read through stat, that the device field of a config names. A config
+// does not fit a status whose message is brokenMessage, and loses its targets to one
+// whose message is detachMessage.
 func openWatched(
 	ctx context.Context,
 	db *gorp.DB,
@@ -176,6 +180,24 @@ func openWatched(
 				)
 			}
 			return nil
+		},
+		DetachReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *kafka.WriteConfig,
+		) (bool, error) {
+			var st status.Status[any]
+			if err := stat.NewRetrieve[any]().
+				Where(status.MatchKeys[any](c.Device)).
+				Entry(&st).
+				Exec(ctx, snap); err != nil {
+				return false, err
+			}
+			if st.Message != detachMessage || len(c.Targets) == 0 {
+				return false, nil
+			}
+			c.Targets = nil
+			return true, nil
 		},
 	}))
 }
@@ -1286,27 +1308,131 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(*frames).To(BeEmpty())
 			})
 
-			It("Should fail a record write that the config no longer fits", func(
+			// taskStatus returns the status of the watched task.
+			taskStatus := func(ctx context.Context) task.Status {
+				GinkgoHelper()
+				var st task.Status
+				Expect(stat.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](watched.ResourceID())).
+					Entry(&st).
+					Exec(ctx, db)).To(Succeed())
+				return st
+			}
+			// setTaskStatus stores st as the status of the watched task.
+			setTaskStatus := func(ctx context.Context, st task.Status) {
+				GinkgoHelper()
+				st.Key = taskStatus(ctx).Key
+				st.Owner = new(watched.ResourceID())
+				st.Name = watched.Name
+				st.Time = telem.Now()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Set(ctx, &st)
+				})).To(Succeed())
+			}
+			const unfitDescription = "The config no longer fits: device: status is " +
+				"broken. Change the config, then deploy the task."
+
+			It("Should report a record write that the config no longer fits on the "+
+				"task status", func(ctx SpecContext) {
+				frames := collect()
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+				Expect(*frames).To(HaveLen(1))
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+			})
+
+			It("Should keep the details of a running instance in the error", func(
 				ctx SpecContext,
 			) {
-				frames := collect()
-				err := db.WithTx(ctx, func(tx gorp.Tx) error {
-					return stat.NewWriter(tx).Set(ctx, &status.Status[any]{
-						Key:     "st-watch",
-						Name:    "st-watch",
-						Message: brokenMessage,
-						Variant: status.VariantInfo,
-						Time:    telem.Now(),
-					})
+				details := task.StatusDetails{
+					Running:    true,
+					ConfigHash: watched.ConfigHash,
+					Rack:       testRack.Key,
+				}
+				setTaskStatus(ctx, task.Status{
+					Variant: status.VariantSuccess,
+					Message: "Task running",
+					Details: details,
 				})
-				Expect(err).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError("breaks task Watched: device: status is broken"),
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(Equal(
+					"The task still runs its last deployed config. " + unfitDescription,
 				))
-				_, pathed := errors.AsType[validate.PathError](err)
-				Expect(pathed).To(BeFalse())
-				Expect(stored(ctx)).To(Equal(watched.ConfigHash))
-				Expect(*frames).To(BeEmpty())
+				Expect(st.Details).To(Equal(details))
+			})
+
+			It("Should restore the placeholder once the config of a task that was "+
+				"never deployed fits again", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				setStatus(ctx, db, stat, "st-watch", "c")
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantDisabled))
+				Expect(st.Message).To(Equal("Task not deployed"))
+			})
+
+			It("Should say a deployed task can start once its config fits again",
+				func(ctx SpecContext) {
+					setTaskStatus(ctx, task.Status{
+						Variant: status.VariantSuccess,
+						Message: "Task running",
+						Details: task.StatusDetails{
+							Running:    true,
+							ConfigHash: watched.ConfigHash,
+						},
+					})
+					setStatus(ctx, db, stat, "st-watch", brokenMessage)
+					setStatus(ctx, db, stat, "st-watch", "c")
+					st := taskStatus(ctx)
+					Expect(st.Variant).To(Equal(status.VariantInfo))
+					Expect(st.Message).To(Equal("Task can start"))
+					Expect(st.Description).To(Equal(
+						"The config fits again. Deploy the task to run it.",
+					))
+					Expect(st.Details.Running).To(BeTrue())
+				},
+			)
+
+			It("Should replace the error when a config edit makes the config fit",
+				func(ctx SpecContext) {
+					setStatus(ctx, db, stat, "st-watch", brokenMessage)
+					setStatus(ctx, db, stat, "st-other", "b")
+					Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+						set([]string{"config", "device"}, "st-other"),
+					})).Error().ToNot(HaveOccurred())
+					Expect(taskStatus(ctx).Message).To(Equal("Task not deployed"))
+				},
+			)
+
+			It("Should leave the status of a task whose config fits", func(
+				ctx SpecContext,
+			) {
+				before := taskStatus(ctx)
+				setStatus(ctx, db, stat, "st-watch", "b")
+				Expect(taskStatus(ctx)).To(Equal(before))
+			})
+
+			It("Should remove the parts of the config that the record no longer "+
+				"holds, and broadcast the config", func(ctx SpecContext) {
+				Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+					set([]string{"config", "targets"}, []any{map[string]any{
+						"key": "t", "topic": "plant",
+					}}),
+				})).Error().ToNot(HaveOccurred())
+				frames := collect()
+				setStatus(ctx, db, stat, "st-watch", detachMessage)
+				cfg := MustSucceed(store.Read(ctx, db, watched.Key))
+				Expect(cfg["targets"]).To(BeEmpty())
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+				Expect(*frames).To(HaveLen(1))
+				Expect((*frames)[0].Actions).To(Equal([]task.Action{
+					set([]string{"config"}, cfg),
+					set([]string{"config_hash"}, stored(ctx)),
+				}))
 			})
 		})
 	})

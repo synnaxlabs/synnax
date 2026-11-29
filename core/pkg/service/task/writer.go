@@ -11,12 +11,14 @@ package task
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
@@ -44,6 +46,9 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// notDeployedMessage is the message of the status of a task with no live instance.
+const notDeployedMessage = "Task not deployed"
+
 // resolveStatus returns the status to persist for t. Without a provided status, a new
 // task has no live instance, so it gets a quiet "not deployed" placeholder. The owner
 // selects the status, so a provided key is ignored.
@@ -53,7 +58,7 @@ func resolveStatus(t *Task, provided *Status) *Status {
 			Owner:   new(t.ResourceID()),
 			Time:    telem.Now(),
 			Name:    t.Name,
-			Message: "Task not deployed",
+			Message: notDeployedMessage,
 			Variant: status.VariantDisabled,
 		}
 	}
@@ -233,6 +238,9 @@ func (w Writer) editConfig(
 	if t.ConfigHash, err = store.Hash(ctx, w.tx, t.Key); err != nil {
 		return nil, err
 	}
+	if err = w.reportFit(ctx, *t, store); err != nil {
+		return nil, err
+	}
 	var computed []Action
 	if changed {
 		stored, err := rec.Data()
@@ -292,27 +300,109 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 	return nil
 }
 
-// targetSet fails when the config of the task with the given key no longer fits a
-// record that it references, naming the task, and otherwise stores its hash as syncHash
-// does.
+// targetSet runs when a record that the config of the task with the given key
+// references is written. It removes from the config each part that references a part
+// that the record no longer holds, stores the hash of the config, and attaches a set of
+// each that changed. It then reports on the status of the task whether the config still
+// fits.
 func (w Writer) targetSet(ctx context.Context, key Key) error {
 	t, store, err := w.withStore(ctx, key)
 	if err != nil {
 		return err
 	}
-	if err = store.Check(ctx, w.tx, key); err != nil {
-		if !errors.Is(err, validate.ErrValidation) {
+	detached, err := store.Detach(ctx, w.tx, key)
+	if err != nil {
+		return err
+	}
+	rehashed, err := w.storeHash(ctx, store, &t)
+	if err != nil {
+		return err
+	}
+	var acts []Action
+	if detached {
+		stored, err := store.Read(ctx, w.tx, key)
+		if err != nil {
 			return err
 		}
-		// The path of the problem is in the task config, not in the record being
-		// written, so it travels as text rather than as a path error.
-		return validate.Errorf(
-			"breaks task %s: %s",
-			t.Name,
-			errors.MessageWithout(err, validate.ErrValidation),
+		acts = append(
+			acts,
+			NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
 		)
 	}
-	return w.attachHash(ctx, store, &t)
+	if rehashed {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"config_hash"},
+			Value: t.ConfigHash,
+		}))
+	}
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
+	return w.reportFit(ctx, t, store)
+}
+
+// unfitMessage is the message of the status that reportFit sets on a task whose config
+// no longer fits a record that it references.
+const unfitMessage = "Task cannot start"
+
+// reportFit sets an error status on t when its config no longer fits a record that it
+// references, and replaces that status once the config fits again. Either status keeps
+// the details of the deployed instance.
+func (w Writer) reportFit(ctx context.Context, t Task, store config.Store) error {
+	unfit := store.Check(ctx, w.tx, t.Key)
+	if unfit != nil && !errors.Is(unfit, validate.ErrValidation) {
+		return unfit
+	}
+	joined, err := w.statuses.Join[StatusDetails](
+		ctx,
+		w.tx,
+		[]resource.ID{t.ResourceID()},
+	)
+	if err != nil {
+		return err
+	}
+	var prev Status
+	if joined[0] != nil {
+		prev = *joined[0]
+	}
+	deployed := prev.Details.ConfigHash != ""
+	next := Status{
+		Key:     prev.Key,
+		Owner:   new(t.ResourceID()),
+		Time:    telem.Now(),
+		Name:    t.Name,
+		Details: prev.Details,
+	}
+	switch {
+	case unfit != nil:
+		next.Variant = status.VariantError
+		next.Message = unfitMessage
+		next.Description = fmt.Sprintf(
+			"The config no longer fits: %s. Change the config, then deploy the task.",
+			errors.MessageWithout(unfit, validate.ErrValidation),
+		)
+		if prev.Details.Running {
+			next.Description = "The task still runs its last deployed config. " +
+				next.Description
+		}
+		if prev.Variant == next.Variant && prev.Message == next.Message &&
+			prev.Description == next.Description {
+			return nil
+		}
+	case prev.Message != unfitMessage:
+		return nil
+	case !deployed:
+		next.Variant = status.VariantDisabled
+		next.Message = notDeployedMessage
+	default:
+		next.Variant = status.VariantInfo
+		next.Message = "Task can start"
+		next.Description = "The config fits again."
+		if prev.Details.ConfigHash != t.ConfigHash {
+			next.Description += " Deploy the task to run it."
+		}
+	}
+	return w.status.Set(ctx, &next)
 }
 
 // syncHash stores the hash of the config of the task with the given key, and attaches a
