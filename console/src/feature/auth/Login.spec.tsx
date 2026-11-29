@@ -565,10 +565,10 @@ describe("Auth login", () => {
         core: core.key,
         code: INVITE_CODE,
       });
-      fireEvent.change(await screen.findByPlaceholderText(USERNAME_PLACEHOLDER), {
+      fireEvent.change(await screen.findByLabelText(USERNAME_LABEL), {
         target: { value: "ada" },
       });
-      fireEvent.change(screen.getByPlaceholderText("seldon"), {
+      fireEvent.change(screen.getByLabelText("Password"), {
         target: { value: "secret" },
       });
       fireEvent.click(screen.getByText("Log in"));
@@ -583,7 +583,7 @@ describe("Auth login", () => {
       onTestFinished(() => sessionStorage.clear());
       const { store } = await renderLogin(ALPHA, undefined, beta);
       fireEvent.click(await screen.findByText(ALPHA.name));
-      await screen.findByPlaceholderText(USERNAME_PLACEHOLDER);
+      await screen.findByLabelText(USERNAME_LABEL);
       act(() => {
         store.dispatch(
           Session.Link.receiveInvite({ core: beta.key, code: INVITE_CODE }),
