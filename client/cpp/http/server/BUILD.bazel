@@ -27,6 +27,7 @@ cc_library(
         "//x/cpp/http",
         "//x/cpp/json",
         "//x/cpp/mem",
+        "//x/cpp/payload",
         "//x/cpp/telem",
         "//x/cpp/uuid",
     ],
