@@ -103,8 +103,8 @@ std::pair<Encoding, x::errors::Error> encoding_of(const synnax::icd::BinaryField
 std::pair<std::optional<std::uint64_t>, x::errors::Error>
 default_raw(const synnax::icd::BinaryField &f);
 
-/// @brief returns the bits that f, an integer field of a valid bit length, holds for
-/// value, or nothing when f cannot hold it.
+/// @brief returns value as 64-bit two's complement bits, or nothing when f, an integer
+/// field of a valid bit length, cannot hold it.
 std::optional<std::uint64_t>
 raw_bits(const synnax::icd::BinaryField &f, const synnax::icd::RawValue &value);
 

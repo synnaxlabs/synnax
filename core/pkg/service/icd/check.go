@@ -808,8 +808,8 @@ func fits(v int64, f BinaryField) bool {
 	return n == 64 || (v >= -(int64(1)<<(n-1)) && v < int64(1)<<(n-1))
 }
 
-// RawBits returns the bits that f, an integer field of a valid bit length, holds for v,
-// and false when f cannot hold v.
+// RawBits returns v as 64-bit two's complement bits, and false when f, an integer field
+// of a valid bit length, cannot hold v.
 func RawBits(f BinaryField, v RawValue) (uint64, bool) {
 	n := f.Base().BitLength
 	var raw uint64
@@ -830,9 +830,6 @@ func RawBits(f BinaryField, v RawValue) (uint64, bool) {
 		}
 	default:
 		panic(errors.Newf("icd: unknown raw value %T", x))
-	}
-	if n < 64 {
-		raw &= 1<<n - 1
 	}
 	return raw, true
 }

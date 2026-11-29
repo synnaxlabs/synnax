@@ -249,10 +249,10 @@ func (b *Binary) route(m BinaryMessage, i int) error {
 	return nil
 }
 
-// identifierBits returns the layout of the field of id in p and the bits that the field
-// holds for the identifier value. It returns an error wrapping validate.ErrValidation
-// when the field does not exist, is a float field, has an invalid layout, ends past the
-// payload length, or cannot hold the identifier value.
+// identifierBits returns the layout of the field of id in p and the bits it reads for
+// the identifier value. It returns an error wrapping validate.ErrValidation when the
+// field does not exist, is a float field, has an invalid layout, ends past the payload
+// length, or cannot hold the identifier value.
 func identifierBits(
 	id icd.FieldIdentifier,
 	p icd.BinaryPayload,
@@ -288,7 +288,8 @@ func identifierBits(
 			b.Name,
 		)
 	}
-	return bits, raw, nil
+	shift := 64 - bits.width
+	return bits, raw << shift >> shift, nil
 }
 
 // Decode finds the message that data, one payload, belongs to by its identifier fields

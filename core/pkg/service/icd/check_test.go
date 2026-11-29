@@ -652,7 +652,7 @@ var _ = Describe("RawBits", func() {
 	}
 
 	DescribeTable(
-		"Should give the bits that a field holds for a value of either variant",
+		"Should give the 64-bit two's complement bits of a value of either variant",
 		func(f icd.BinaryField, v icd.RawValue, want uint64) {
 			bits, fits := icd.RawBits(f, v)
 			Expect(fits).To(BeTrue())
@@ -663,7 +663,7 @@ var _ = Describe("RawBits", func() {
 		Entry("an integer value in an unsigned field", unsignedField(8), integer(255),
 			uint64(0xFF)),
 		Entry("a negative value in a signed field", integerField(8), integer(-1),
-			uint64(0xFF)),
+			uint64(math.MaxUint64)),
 		Entry("an unsigned value in a signed field", integerField(8), unsigned(127),
 			uint64(0x7F)),
 		Entry("2^31 in an unsigned 32-bit field", unsignedField(32),

@@ -417,7 +417,8 @@ x::errors::Error Binary::route(
         this->headers.push_back({.bits = bits});
         h = std::prev(this->headers.end());
     }
-    const auto raw = *raw_bits(*fields.at(id.field), id.value);
+    const auto shift = 64 - bits.width();
+    const auto raw = *raw_bits(*fields.at(id.field), id.value) << shift >> shift;
     const auto [it, inserted] = h->messages.try_emplace(raw, i);
     if (!inserted)
         return x::errors::Error(
