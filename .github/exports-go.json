@@ -786,20 +786,6 @@
       "receiver": "Writer",
       "name": "TakeBack",
       "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/segment",
-      "receiver": "Handle",
-      "name": "Hold",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/segment",
-      "receiver": "Handle",
-      "name": "Release",
-      "caller": "sy-6398-17c-pointer-log-engine"
     }
   ]
 }

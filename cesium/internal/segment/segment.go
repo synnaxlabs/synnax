@@ -241,7 +241,7 @@ func wholeSamples(p []byte) error {
 	return nil
 }
 
-// Commit marks the written bytes as committed, and returns their stream length and the
+// Commit marks the written bytes as committed, and returns the committed length and the
 // running checksum of the unfinished last block there.
 func (w *Writer) Commit() (length, tailCRC uint32) {
 	w.committed = w.at

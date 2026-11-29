@@ -20,9 +20,8 @@ import (
 // Budget limits the open file handles of a database, and runs every sync of their files
 // in one pool. To open a handle when the limit is reached, it closes the idle handle
 // that was used least recently, and syncs that handle first when it has unsynced bytes.
-// When every open handle is in use, the open waits for one to become idle, except for a
-// Hold, which opens past the limit. At most width file and directory syncs run at once.
-// A Budget is safe for concurrent use.
+// When every open handle is in use, the open waits for one to become idle. At most
+// width file and directory syncs run at once. A Budget is safe for concurrent use.
 type Budget struct {
 	limit int
 	exec  func(f func())
@@ -57,7 +56,7 @@ func NewBudget(limit, width int, exec func(f func())) (*Budget, error) {
 // first Sync of the handle also syncs the directory of name.
 func (b *Budget) Create(fs xfs.FS, name string) (*Handle, error) {
 	h := &Handle{b: b, fs: fs, name: name, flag: createFlag, fresh: true}
-	if _, err := h.acquire(false); err != nil {
+	if _, err := h.acquire(); err != nil {
 		return nil, err
 	}
 	h.release(false)
