@@ -115,14 +115,6 @@ func (s *Service) move(
 	if err != nil {
 		return legacy.Quarantine(ctx, tx, ins, d, err.Error())
 	}
-	if shared := resolvePins(&next); len(shared) > 0 {
-		ins.L.Warn(
-			"dropped LabJack ports whose pin has another role",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-			zap.Strings("ports", shared),
-		)
-	}
 	dropped, err := s.Devices.DropDangling(ctx, tx, &next)
 	if err != nil {
 		return err
@@ -141,6 +133,14 @@ func (s *Service) move(
 			zap.String("name", d.Name),
 		)
 	}
+	if shared := resolvePins(&next); len(shared) > 0 {
+		ins.L.Warn(
+			"dropped LabJack ports whose pin has another role",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.Strings("ports", shared),
+		)
+	}
 	var found []device.Device
 	if err = s.Devices.NewRetrieve().
 		Where(device.MatchSerials(next.Serial)).
@@ -149,17 +149,17 @@ func (s *Service) move(
 		return err
 	}
 	w := s.Devices.NewWriter(tx)
-	if len(found) > 0 {
-		if err = w.Delete(ctx, found[0].Key); err != nil {
-			return err
-		}
-	}
 	next.Key = legacy.TypedKey(d.Key)
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
 			return legacy.Quarantine(ctx, tx, ins, d, err.Error())
 		}
 		return err
+	}
+	if len(found) > 0 && found[0].Key != next.Key {
+		if err = w.Delete(ctx, found[0].Key); err != nil {
+			return err
+		}
 	}
 	if d.Group != nil {
 		ins.L.Warn(
@@ -219,9 +219,9 @@ func connection(location string) device.Connection {
 }
 
 // mux80 reports whether a T7 reads a port that only a Mux80 provides.
-func mux80(channels map[string]channel.Key) bool {
+func mux80[P ~string](channels map[P]channel.Key) bool {
 	for port := range channels {
-		n, err := strconv.Atoi(strings.TrimPrefix(port, "AIN"))
+		n, err := strconv.Atoi(strings.TrimPrefix(string(port), "AIN"))
 		if err == nil && n >= 48 && n <= 127 {
 			return true
 		}
@@ -274,7 +274,6 @@ func typedDevice(d legacy.Device) (device.Device, error) {
 		}
 	case device.ModelT7:
 		next.Ports.Variant = device.T7Ports{
-			Mux80Attached: mux80(p.AI.Channels),
 			AnalogInput:   inputs[device.T7AnalogInputPort](p.AI.Channels),
 			AnalogOutput:  outputs[device.AnalogOutputPort](p.AO.Channels),
 			DigitalInput:  inputs[device.T7DigitalPort](p.DI.Channels),
@@ -293,8 +292,9 @@ func typedDevice(d legacy.Device) (device.Device, error) {
 
 // resolvePins removes the ports that a 0.62 Console leaves behind when a pin takes
 // another role: an input on a pin that is also an output, a T4 analog input on a pin
-// that is also digital, and a T7 digital port that addresses an attached Mux80. It
-// returns the ports it removed.
+// that is also digital, and a T7 digital port that addresses an attached Mux80. A T7
+// has a Mux80 when it reads a port that only a Mux80 provides. It returns the ports it
+// removed.
 func resolvePins(d *device.Device) []string {
 	switch p := d.Ports.Variant.(type) {
 	case device.T4Ports:
@@ -311,6 +311,8 @@ func resolvePins(d *device.Device) []string {
 		return shared
 	case device.T7Ports:
 		shared := dropInputs(p.DigitalInput, p.DigitalOutput)
+		p.Mux80Attached = mux80(p.AnalogInput)
+		d.Ports.Variant = p
 		if !p.Mux80Attached {
 			return shared
 		}
@@ -388,7 +390,10 @@ func dropMissing(
 		}
 		results[1], err = dropCommands(p.DigitalOutput, exists)
 	}
-	return dropped || results[0] || results[1], err
+	if err != nil {
+		return false, err
+	}
+	return dropped || results[0] || results[1], nil
 }
 
 func dropCommands[P comparable](

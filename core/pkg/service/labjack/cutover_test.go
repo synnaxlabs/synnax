@@ -223,6 +223,25 @@ var _ = Describe("Cutover", func() {
 		Expect(ports.DigitalOutput).To(HaveKey(device.T7DigitalPort("DIO4")))
 	})
 
+	It("Should keep an input whose output on the same pin no longer exists", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 1)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[0]}},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO4": map[string]any{"command": 999999},
+				}},
+			},
+		})
+		ports := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ports.DigitalInput).To(HaveKey(device.T7DigitalPort("DIO4")))
+		Expect(ports.DigitalOutput).To(BeEmpty())
+	})
+
 	It("Should drop a T4 analog input on a pin that is also digital", func(
 		ctx SpecContext,
 	) {
@@ -343,6 +362,37 @@ var _ = Describe("Cutover", func() {
 		Expect(d.Key).To(Equal(legacy.TypedKey("470010001")))
 		Expect(d.Name).To(Equal("Bench T7"))
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
+	})
+
+	It("Should keep a typed device when its legacy row is quarantined", func(
+		ctx SpecContext,
+	) {
+		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+		}))
+		existing := device.Device{
+			Rack:       rackKey,
+			Name:       "T4-0001",
+			Serial:     440010001,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT4,
+			Ports:      device.Ports{Variant: device.T4Ports{}},
+		}
+		Expect(pre.Devices.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		Expect(pre.Close()).To(Succeed())
+		keys := createChannels(ctx, 1)
+		createLegacy(ctx, legacy.Device{
+			Key:   "440010001",
+			Model: "LJM_dtT4",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
+			},
+		})
+		svc := openLabJack(ctx)
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(existing.Key)).
+			Exists(ctx, node.DB)).To(BeTrue())
 	})
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
