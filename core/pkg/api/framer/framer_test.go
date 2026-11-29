@@ -781,7 +781,10 @@ var _ = Describe("Framer", func() {
 				}),
 			})).To(Succeed())
 			res := MustSucceed(client.Receive())
-			Expect(res.Err.Type).ToNot(BeEmpty())
+			Expect(res.Err.Data).To(ContainSubstring(
+				"series for channel %q has length 2",
+				data.Name,
+			))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 		})
