@@ -223,7 +223,7 @@ describe("EtherCAT slave", async () => {
           created.key,
           ethercat.slave.set({ path: ["name"], value: "" }),
         ),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toSatisfy(ValidationError.matches);
     });
 
     it("should throw a NotFoundError for a missing slave", async () => {

@@ -221,7 +221,7 @@ describe("EtherCAT master", async () => {
           created.key,
           ethercat.master.set({ path: ["name"], value: "" }),
         ),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toSatisfy(ValidationError.matches);
     });
 
     it("should throw a NotFoundError for a missing master", async () => {
