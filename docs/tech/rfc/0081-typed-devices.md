@@ -432,7 +432,9 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    order in `position` (`console/src/feature/ethercat/device/types.ts:50-51`). Slave
    rows grouped by `rack` and `network` yield one `ethercat.Master` per group, `rack`
    and `interface` from the group, `slaves` ordered by `position`, and each slave's
-   `master` set to the new key. OPC UA and LabJack rows change as follows:
+   `master` set to the new key. A master has no legacy key, so its key is the UUIDv5 of
+   its `rack` and `network` in a second namespace. OPC UA and LabJack rows change as
+   follows:
    - Timeouts in ms become `TimeSpan`; 0 takes the default, a lower value the minimum.
    - A user name becomes `username` auth; a password alone becomes `anonymous`, warned.
    - Mode `None` plus a policy is `sign`; secured with no policy gets `Basic256Sha256`.
@@ -457,15 +459,16 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
      quarantined.
    - `timeout_ms` clamps to between 10 ms and 1 h; concurrency caps at 64.
    - `max_response_size` is dropped; the Driver default caps each response.
-   - Task read fields and write endpoints become bindings, falling back to the map; a
-     read with index 0 takes its channel's index, or is dropped with a warning.
+   - Task read fields and write endpoints become bindings; a read with index 0 takes its
+     channel's index, or is dropped with a warning.
 
 3. Re-key statuses, ontology resources and edges, and policy object IDs.
-4. Each integration's task config migration rewrites its device references to the
-   UUIDv5 of the legacy key. OPC UA keeps `ns=` task node IDs parked in the config. The
-   OPC UA scan task resolves them when it connects to the server. For each one it sends
-   a `patch.Set` on `config/channels/<key>/node_id` to `/task/dispatch`, outside task
-   configure.
+4. Each integration's task config migration rewrites its device references to the UUIDv5
+   of the legacy key. OPC UA keeps `ns=` task node IDs parked in the config. The OPC UA
+   scan task resolves them when it connects to the server. For each one it sends a
+   `patch.Set` on `config/channels/<key>/node_id` to `/task/dispatch`, outside task
+   configure. An empty reference stays absent. A key with no typed row, because its
+   device was quarantined or deleted, is dropped as a missing reference, with a warning.
 5. Delete the legacy table.
 
 Steps 1 to 3 are one migration, step 4 is one per integration, and step 5 runs last.
