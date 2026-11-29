@@ -150,10 +150,24 @@ export class Paths {
           moved.add(event.key);
           schedule();
         });
+        // A trim drops a folder with no event, which would drop the path from the
+        // answer.
+        const offHold = groups.store.hold({
+          held: () => {
+            const held = new Set<group.Key>();
+            for (const key of members()) {
+              const g = channels.get(key)?.group;
+              if (g == null) continue;
+              for (const f of groups.getCachedChain(g).groups) held.add(f.key);
+            }
+            return held;
+          },
+        });
         return () => {
           clearTimeout(timer);
           offGroups();
           offChannels();
+          offHold();
         };
       },
       version: () => this.moves,
