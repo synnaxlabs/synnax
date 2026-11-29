@@ -62,6 +62,14 @@ replace(const std::filesystem::path &from, const std::filesystem::path &to);
 
 /// @brief writes a file at path with data, and replaces an existing file. A crash
 /// leaves the old file or the new one, and can leave a temp file named
-/// `<path>.tmp.<n>`. Returns after the new file is on the disk.
-x::errors::Error create(const std::filesystem::path &path, std::string_view data);
+/// `<path>.tmp.<n>`. Returns after the new file is on the disk. On POSIX, a new file
+/// gets mode less the umask, and a replaced file keeps its mode and owner. Returns an
+/// error when the process cannot give the new file the owner of the old one, such as a
+/// process without root that replaces a file of another user. On Windows, the file
+/// gets the access of its directory.
+x::errors::Error create(
+    const std::filesystem::path &path,
+    std::string_view data,
+    std::filesystem::perms mode
+);
 }
