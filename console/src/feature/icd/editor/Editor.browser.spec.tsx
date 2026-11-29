@@ -745,25 +745,15 @@ describe("ICD editor", () => {
     });
   });
 
-  it("should store a cycle time typed alone in milliseconds", async () => {
+  it.each([
+    ["alone in milliseconds", "100", TimeSpan.milliseconds(100)],
+    ["with a unit", "1.5s", TimeSpan.milliseconds(1500)],
+  ])("should store a cycle time typed %s", async (_, text, cycleTime) => {
     const ic = await createICD([createMessage([])]);
     await renderEditor(ic);
-    await typeCycleTime("100");
+    await typeCycleTime(text);
     await waitFor(async () =>
-      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-        TimeSpan.milliseconds(100),
-      ),
-    );
-  });
-
-  it("should store a cycle time typed with a unit", async () => {
-    const ic = await createICD([createMessage([])]);
-    await renderEditor(ic);
-    await typeCycleTime("1.5s");
-    await waitFor(async () =>
-      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-        TimeSpan.milliseconds(1500),
-      ),
+      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(cycleTime),
     );
   });
 
@@ -806,30 +796,18 @@ describe("ICD editor", () => {
     expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
   });
 
-  it("should refuse a cycle time of zero", async () => {
+  it.each([
+    ["of zero", "0", "Cycle time must be 1ns or more"],
+    ["past the largest time span", "3000000h", "Cycle time is too long"],
+  ])("should refuse a cycle time %s", async (_, text, error) => {
     const ic = await createICD([
       { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
     ]);
     await renderEditor(ic);
     const input = await screen.findByLabelText("Cycle time");
     fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "0" } });
-    expect(await screen.findByText("Cycle time must be 1ns or more")).toBeTruthy();
-    fireEvent.blur(input);
-    expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-      TimeSpan.milliseconds(250),
-    );
-  });
-
-  it("should refuse a cycle time past the largest time span", async () => {
-    const ic = await createICD([
-      { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
-    ]);
-    await renderEditor(ic);
-    const input = await screen.findByLabelText("Cycle time");
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "3000000h" } });
-    expect(await screen.findByText("Cycle time is too long")).toBeTruthy();
+    fireEvent.change(input, { target: { value: text } });
+    expect(await screen.findByText(error)).toBeTruthy();
     fireEvent.blur(input);
     expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
       TimeSpan.milliseconds(250),
@@ -1316,27 +1294,6 @@ describe("ICD editor", () => {
     );
     const options = await screen.findByRole("button", { name: "Options 1" });
     expect(await within(options).findByText("None")).toBeTruthy();
-  });
-
-  it("should show, set, and clear the min and max of a JSON field", async () => {
-    const ic = await createICD([
-      createJSONMessage([{ ...createJSONField("Temp", "/temp"), min: 0, max: 100 }]),
-    ]);
-    await renderEditor(ic);
-    expect(await screen.findByText("Min 0, Max 100")).toBeTruthy();
-    await openOptions(1);
-    const min = await screen.findByLabelText<HTMLInputElement>("Min");
-    fireEvent.change(min, { target: { value: "5" } });
-    fireEvent.blur(min);
-    const max = screen.getByLabelText<HTMLInputElement>("Max");
-    fireEvent.change(max, { target: { value: "" } });
-    fireEvent.blur(max);
-    await waitFor(async () => {
-      const field = await retrieveJSONField(ic.key);
-      expect(field.min).toBe(5);
-      expect(field).not.toHaveProperty("max");
-    });
-    expect(await screen.findByText("Min 5")).toBeTruthy();
   });
 
   it("should show, set, and clear the min and max of a JSON field", async () => {
