@@ -279,6 +279,18 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, c.Key).Key).To(Equal(c.Key))
 		})
 
+		It("Should refuse a key that is already stored", func(ctx SpecContext) {
+			c := create(ctx)
+			again := newCluster()
+			again.Key = c.Key
+			again.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("%s already exists", c.Key)),
+			))
+			Expect(retrieve(ctx, c.Key)).To(Equal(c))
+		})
+
 		It("Should accept brokers and reads that differ in one part of their key", func(
 			ctx SpecContext,
 		) {
