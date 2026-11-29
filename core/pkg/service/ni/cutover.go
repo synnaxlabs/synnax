@@ -429,10 +429,19 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 			Channel: optional(ch),
 		}
 	}
+	if err := digitalPorts(&next, p); err != nil {
+		return device.Device{}, err
+	}
+	return next, nil
+}
+
+// digitalPorts converts the digital lines of p onto next. Each legacy key is
+// <port>l<line>.
+func digitalPorts(next *device.Device, p legacyProperties) error {
 	for k, ch := range p.DigitalInput.Channels {
 		pn, ln, err := line(k)
 		if err != nil {
-			return device.Device{}, err
+			return err
 		}
 		in, ok := next.DigitalInput[pn]
 		if !ok {
@@ -447,7 +456,7 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 	for k, pair := range p.DigitalOutput.Channels {
 		pn, ln, err := line(k)
 		if err != nil {
-			return device.Device{}, err
+			return err
 		}
 		out, ok := next.DigitalOutput[pn]
 		if !ok {
@@ -462,5 +471,5 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		}
 		next.DigitalOutput[pn] = out
 	}
-	return next, nil
+	return nil
 }
