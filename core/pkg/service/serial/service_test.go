@@ -225,6 +225,12 @@ var _ = Describe("Service", func() {
 				},
 				"entries.0.poll.rate: must be greater than 0",
 			),
+			Entry("a poll above 1 GHz",
+				func() map[string]any {
+					return entry(map[string]any{"query": "AQ==", "rate": 2e9})
+				},
+				"entries.0.poll.rate: must be less than or equal to 1e+09",
+			),
 			Entry("a binding to a field that the message lacks",
 				func() map[string]any {
 					e := entry(nil)

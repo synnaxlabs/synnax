@@ -16,7 +16,7 @@ import { Flux } from "@synnaxlabs/pluto";
 import { color as xcolor, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useEffect } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Tree } from "@/feature/range/tree";
 import { createItemCounter } from "@/feature/range/tree/testutil";
@@ -152,10 +152,19 @@ describe("range tree", () => {
       const { label, ranges } = await createRanges();
       await renderTree(label, ranges, layout);
       const [, b] = ranges;
+      let sets = 0;
+      const stop = client.ranges.onSet(({ key }) => {
+        if (key === b.key) sets++;
+      });
+      onTestFinished(stop);
       await client.ranges.rename(b.key, "b2");
       await screen.findByText("b2");
-      await act(async () => {});
-      expect(Object.fromEntries(counts)).toEqual({ [b.key]: 1 });
+      // The cache sets the range once for the rename and once for the Core's echo.
+      await waitFor(() => expect(sets).toBeGreaterThanOrEqual(2));
+      await act(async () => await new Promise(requestAnimationFrame));
+      // How often the renamed item renders depends on when the Core answers, so only
+      // which items render is fixed.
+      expect([...counts.keys()]).toEqual([b.key]);
     },
   );
 
