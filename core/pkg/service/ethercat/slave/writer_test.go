@@ -98,14 +98,14 @@ var _ = Describe("Writer", func() {
 			VendorID:    2,
 			ProductCode: 0x0C1E3052,
 			Master:      m.Key,
-			Pdos: slave.PDOs{
+			PDOs: slave.PDOs{
 				Inputs: []slave.InputEntry{{
 					Name:      "Value",
 					Index:     0x6000,
 					SubIndex:  0x11,
 					BitLength: 16,
 					DataType:  "int16",
-					PdoIndex:  0x1A00,
+					PDOIndex:  0x1A00,
 				}},
 				Outputs: []slave.OutputEntry{{
 					Name:      "Output",
@@ -113,7 +113,7 @@ var _ = Describe("Writer", func() {
 					SubIndex:  1,
 					BitLength: 1,
 					DataType:  "uint8",
-					PdoIndex:  0x1600,
+					PDOIndex:  0x1600,
 				}},
 			},
 		}
@@ -229,7 +229,7 @@ var _ = Describe("Writer", func() {
 				SubIndex:  0x11,
 				BitLength: 16,
 				DataType:  "int16",
-				PdoIndex:  0x1A00,
+				PDOIndex:  0x1A00,
 			}}}
 			Expect(w.Apply(ctx, s.Key, slave.Update{Variant: slave.IdentityUpdate{
 				Identity: slave.Identity{
@@ -239,13 +239,13 @@ var _ = Describe("Writer", func() {
 					ProductCode: s.ProductCode,
 					Revision:    3,
 					Master:      s.Master,
-					Pdos:        pdos,
+					PDOs:        pdos,
 				},
 			}})).To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Serial).To(Equal(uint32(2002)))
 			Expect(got.Revision).To(Equal(uint32(3)))
-			Expect(got.Pdos).To(Equal(pdos))
+			Expect(got.PDOs).To(Equal(pdos))
 			Expect(got.Name).To(Equal("Inlet"))
 			Expect(got.Identifier).To(Equal("inlet"))
 		})

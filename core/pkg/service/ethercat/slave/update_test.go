@@ -29,7 +29,7 @@ var _ = Describe("Update", func() {
 			VendorID:    2,
 			ProductCode: 0x0C1E3052,
 			Master:      uuid.New(),
-			Pdos: slave.PDOs{
+			PDOs: slave.PDOs{
 				Inputs:  []slave.InputEntry{},
 				Outputs: []slave.OutputEntry{},
 			},

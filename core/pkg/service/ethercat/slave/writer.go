@@ -81,8 +81,8 @@ func validateSlave(s Slave) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	inputs := make(set.Set[address], len(s.Pdos.Inputs))
-	for _, e := range s.Pdos.Inputs {
+	inputs := make(set.Set[address], len(s.PDOs.Inputs))
+	for _, e := range s.PDOs.Inputs {
 		inputs.Add(address{index: e.Index, subIndex: e.SubIndex})
 	}
 	reads := make(set.Set[readKind], len(s.ReadBindings))
@@ -97,8 +97,8 @@ func validateSlave(s Slave) error {
 		}
 		reads.Add(k)
 	}
-	outputs := make(set.Set[address], len(s.Pdos.Outputs))
-	for _, e := range s.Pdos.Outputs {
+	outputs := make(set.Set[address], len(s.PDOs.Outputs))
+	for _, e := range s.PDOs.Outputs {
 		outputs.Add(address{index: e.Index, subIndex: e.SubIndex})
 	}
 	writes := make(set.Set[address], len(s.WriteBindings))

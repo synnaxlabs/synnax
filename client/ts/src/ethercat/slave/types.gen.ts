@@ -364,7 +364,7 @@ export const identityZ = z.object({
   /** revision is the revision number of the slave. */
   revision: z.uint32(),
   /** master is the master on whose bus the slave sits. */
-  master: ethercatMaster.keyZ
+  master: etherCATMaster.keyZ
     .min(1, "Master is required")
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Master is required"),
   /** pdos are the PDO entries that the scan found on the slave. */

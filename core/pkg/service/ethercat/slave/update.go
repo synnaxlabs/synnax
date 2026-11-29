@@ -96,7 +96,7 @@ func (w Writer) Apply(ctx context.Context, key Key, update Update) error {
 			s.ProductCode = v.ProductCode
 			s.Revision = v.Revision
 			s.Master = v.Master
-			s.Pdos = v.Pdos
+			s.PDOs = v.PDOs
 			return s, nil
 		})
 	case ConfigurationUpdate:
