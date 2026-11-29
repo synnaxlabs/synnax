@@ -10,7 +10,7 @@
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { NotFoundError, ValidationError } from "@/index";
+import { NotFoundError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -243,7 +243,7 @@ describe("NI chassis", async () => {
           c.key,
           ni.chassis.set({ path: ["name"], value: "" }),
         ),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow(/name/);
       expect(expectLive(client.ni.chassis.watch(c.key).getCached()).name).toBe(c.name);
     });
 
