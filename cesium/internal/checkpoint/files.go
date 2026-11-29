@@ -243,9 +243,8 @@ func prepareLog(fs xfs.FS, next uint64, size int64) error {
 // whose logs all exist from its generation to live. It returns the identities of the
 // parts that the two heads name, and of the parts in the root that neither names, and
 // removes no part. liveParts holds the identities of the parts that the head of live
-// names, or is nil to read them from the head when the root holds a part. It tries
-// every removal, then syncs the root, and returns the errors of the removals that
-// failed, which the next switch tries again.
+// names. It tries every removal, then syncs the root, and returns the errors of the
+// removals that failed, which the next switch tries again.
 func clean(
 	fs xfs.FS,
 	live uint64,
@@ -277,11 +276,6 @@ func clean(
 		}
 	}
 	var errs []error
-	if len(parts) > 0 && liveParts == nil {
-		if liveParts, err = readParts(fs, live); err != nil {
-			return nil, nil, err
-		}
-	}
 	named.Add(liveParts.Slice()...)
 	for id := range parts {
 		if !named.Contains(id) {
@@ -302,8 +296,11 @@ func clean(
 }
 
 // removeParts removes the part of each of ids from the root fs. It tries every removal,
-// then syncs the root.
+// then syncs the root when it removed any.
 func removeParts(fs xfs.FS, ids set.Set[uint64]) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	errs := make([]error, 0, len(ids))
 	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		errs = append(errs, fs.Remove(partName(id)))

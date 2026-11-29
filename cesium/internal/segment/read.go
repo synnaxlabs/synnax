@@ -49,11 +49,11 @@ func NewReader() *Reader {
 
 // Read reads len(p) stream bytes from stream offset off of the committed segment s in
 // r, and checks every block that it reads: a full block against its trailer, and the
-// unfinished last block against s.TailCRC. It reads each block with one ReadAt, and
-// reads a block that fails its check once more before it decides. A block that fails
-// twice returns an error that wraps place.ErrCorrupt and names the key, the segment,
-// and the stream offset of the block. A read past s.Length, or of a file that is
-// missing or shorter than s.Length, returns an error that wraps place.ErrCorrupt.
+// unfinished last block against its tail checksum. It reads each block with one ReadAt,
+// and reads a block that fails its check once more before it decides. A block that
+// fails twice returns an error that wraps place.ErrCorrupt and names the key, the
+// segment, and the stream offset of the block. A read past s.Length, or of a file that
+// is missing or shorter than s.Length, returns an error that wraps place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	if err := s.covers(p, off); err != nil {
 		return err
@@ -125,6 +125,16 @@ func (s *Committed) ReadStored(r io.ReaderAt, p []byte, off int64) error {
 		p, off = p[n:], off+int64(n)
 	}
 	return nil
+}
+
+// tailCRC returns the running checksum of the unfinished last block of s: TailCRC, or
+// the start sum of block 0 when s holds no byte, which a segment that no commit wrote
+// stores as 0.
+func (s *Committed) tailCRC() uint32 {
+	if s.Length == 0 {
+		return s.place(0).Start()
+	}
+	return s.TailCRC
 }
 
 // covers returns an error that wraps place.ErrCorrupt when the len(p) bytes at stream
@@ -209,9 +219,9 @@ func (s *Committed) readTwice(
 }
 
 // checkBlock checks b, read at file offset fileOff of s: a full block against the crc
-// of its trailer, or the unfinished last block against s.TailCRC.
+// of its trailer, or the unfinished last block against its tail checksum.
 func (s *Committed) checkBlock(fileOff int64, b []byte) error {
-	data, want := b, s.TailCRC
+	data, want := b, s.tailCRC()
 	if len(b) > BlockSize {
 		data = b[:BlockSize]
 		want = binary.LittleEndian.Uint32(b[BlockSize+crcOffset(s.Variable):])

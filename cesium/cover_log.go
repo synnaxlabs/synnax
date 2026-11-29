@@ -24,8 +24,8 @@ import (
 // count.
 type coverFile struct {
 	name string
-	// key is the key of a segment file, which the unlinks in flight of the key count,
-	// or 0 for a part.
+	// key is the key of a segment file, or 0 for a part. Cover counts the unlinks in
+	// flight of each key.
 	key ChannelKey
 	// segment is the identity of a segment file, whose read handles the removal closes
 	// first, or 0 for a part, which no read handle holds.
@@ -47,7 +47,7 @@ func (e *engine) pushDead(dead []state.Dead) {
 			sequence: d.Sequence,
 		}
 	}
-	e.push(files)
+	e.pushFiles(files)
 }
 
 // pushParts takes the part files of names, which no Load sees from count on, into
@@ -57,12 +57,12 @@ func (e *engine) pushParts(names []string, count uint64) {
 	for i, name := range names {
 		files[i] = coverFile{name: name, count: count}
 	}
-	e.push(files)
+	e.pushFiles(files)
 }
 
-// push takes files into cover, and unlinks on the executor each that the log covers
-// and that no read may use.
-func (e *engine) push(files []coverFile) {
+// pushFiles takes files into cover, and unlinks on the executor each that the log
+// covers and that no read may use.
+func (e *engine) pushFiles(files []coverFile) {
 	if len(files) == 0 {
 		return
 	}
@@ -232,7 +232,7 @@ func (e *engine) unlink(files []coverFile) {
 		}
 		if err = errors.Join(err, e.fs.Remove(f.name)); err != nil {
 			e.ins.L.Error(
-				"failed to unlink the file of a dead segment",
+				"failed to unlink a dead file",
 				zap.Uint32("key", f.key),
 				zap.String("file", f.name),
 				zap.Error(err),
