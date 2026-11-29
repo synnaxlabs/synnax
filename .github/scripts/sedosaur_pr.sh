@@ -28,16 +28,16 @@ refuse() {
     exit 0
 }
 
-if ! [[ "${PR:-}" =~ ^[1-9][0-9]*$ ]]; then
+if ! [[ ${PR:-} =~ ^[1-9][0-9]*$ ]]; then
     refuse "pr must be the number of a pull request."
 fi
 for sha in "${HEAD:-}" "${BASE:-}"; do
-    if [ -n "$sha" ] && ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+    if [ -n "$sha" ] && ! [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
         refuse "head and base must be full commit SHAs."
     fi
 done
-if [ -n "${POLICY:-}" ] && { [ "${REPLAY:-}" != true ] ||
-    ! [[ "$POLICY" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; }; then
+if [ -n "${POLICY:-}" ] && { [ "${REPLAY:-}" != true ] \
+    || ! [[ $POLICY =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; }; then
     refuse "policy must name a branch or commit, and only for a replay."
 fi
 
