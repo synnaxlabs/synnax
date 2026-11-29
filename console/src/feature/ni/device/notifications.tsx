@@ -24,7 +24,8 @@ const detailsZ = z.object({ unconfiguredNIDevice: ni.device.keyZ });
 
 /**
  * Notifies once for each unconfigured typed NI device that arrives on the change stream
- * and is new to the cache, such as a device that the Driver finds.
+ * and is new to the cache, such as a device that the Driver finds. A device written
+ * while the stream is down arrives through a fetch and gives no notice.
  */
 export const useListenForChanges = (): void => {
   const client = Synnax.use();

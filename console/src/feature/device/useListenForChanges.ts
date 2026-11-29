@@ -19,7 +19,8 @@ const modelName = ({ make, model }: device.Device): string =>
 
 /**
  * Notifies once for each unconfigured device that arrives on the change stream and is
- * new to the cache, such as a device that the Driver finds.
+ * new to the cache, such as a device that the Driver finds. A device written while the
+ * stream is down arrives through a fetch and gives no notice.
  */
 export const useListenForChanges = () => {
   const addStatus = Status.useAdder();
