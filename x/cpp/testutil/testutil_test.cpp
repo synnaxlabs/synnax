@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
 
 #include "x/cpp/errors/errors.h"
@@ -194,6 +195,23 @@ TEST_F(XTestTest, TestEventuallyFalseWithCustomTimeout) {
         std::chrono::milliseconds(10)
     );
     t.join();
+}
+
+/// @brief a timed-out EXPECT_EVENTUALLY_TRUE should let the test go on.
+TEST(Eventually, ExpectContinuesTestOnTimeout) {
+    static bool next_line_ran = false;
+    EXPECT_NONFATAL_FAILURE(
+        {
+            EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+                false,
+                std::chrono::milliseconds(10),
+                std::chrono::milliseconds(1)
+            );
+            next_line_ran = true;
+        },
+        "EVENTUALLY_TRUE timed out after 10ms"
+    );
+    ASSERT_TRUE(next_line_ran);
 }
 
 /// @brief ASSERT_NIL should only evaluate its expression once.
