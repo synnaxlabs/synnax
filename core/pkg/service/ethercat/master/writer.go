@@ -75,7 +75,8 @@ func validateMaster(m Master) error {
 
 // Create stores m and writes an unknown status when it has none. An existing status
 // takes the name and rack of m. A master with a nil key gets a new one. It returns a
-// validation error when m is invalid, repeats a slave key, or its rack does not exist.
+// validation error when m is invalid, repeats a slave key, its rack does not exist, or
+// a master with its key exists.
 // After the transaction commits, Create broadcasts a create action that carries the
 // stored master.
 func (w Writer) Create(ctx context.Context, m *Master) error {
@@ -85,7 +86,7 @@ func (w Writer) Create(ctx context.Context, m *Master) error {
 	if err := validateMaster(*m); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(m).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(m).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *m); err != nil {

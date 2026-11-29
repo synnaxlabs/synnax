@@ -111,20 +111,16 @@ var _ = Describe("Writer", func() {
 			Expect(w.Create(ctx, &m)).To(MatchError(validate.ErrValidation))
 		})
 
-		It("Should give an existing status the name of a replaced master", func(
-			ctx SpecContext,
-		) {
+		It("Should refuse a master whose key exists", func(ctx SpecContext) {
 			m := create(ctx)
-			running := statusOf(ctx, m)
-			running.Variant = status.VariantSuccess
-			running.Message = "Running"
-			Expect(stat.NewWriter(tx).Set(ctx, &running)).To(Succeed())
-			m.Name = "Replaced"
-			Expect(w.Create(ctx, &m)).To(Succeed())
-			s := statusOf(ctx, m)
-			Expect(s.Message).To(Equal("Running"))
-			Expect(s.Name).To(Equal("Replaced"))
-			Expect(s.Details.Rack).To(Equal(m.Rack))
+			again := newMaster()
+			again.Key = m.Key
+			again.Name = "Replaced"
+			Expect(w.Create(ctx, &again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, m.Key).Name).To(Equal(m.Name))
 		})
 
 		It("Should reject a bus order that repeats a slave", func(ctx SpecContext) {
