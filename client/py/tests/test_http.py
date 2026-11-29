@@ -756,7 +756,7 @@ class TestHTTPServerResource:
     def test_applies_the_defaults(self) -> None:
         """Should parse a server and fill in its defaults."""
         server = sy.http.server.Server.model_validate(self.SERVER)
-        assert isinstance(server.scheme, sy.http.server.HttpsScheme)
+        assert isinstance(server.scheme, sy.http.server.HTTPSScheme)
         assert server.scheme.certificate_validation_disabled is False
         assert server.port is None
         assert server.base_path == ""

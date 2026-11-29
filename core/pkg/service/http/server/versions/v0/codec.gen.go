@@ -430,10 +430,10 @@ func (rv *Response) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Scheme) EncodeOrc(w *orc.Writer) error {
 	switch v := s.Variant.(type) {
-	case HttpsScheme:
+	case HTTPSScheme:
 		w.String("https")
 		w.Bool(v.CertificateValidationDisabled)
-	case HttpScheme:
+	case HTTPScheme:
 		w.String("http")
 	default:
 		return errors.Newf("Scheme: nil or unknown variant %T", s.Variant)
@@ -449,13 +449,13 @@ func (s *Scheme) DecodeOrc(r *orc.Reader) error {
 	}
 	switch string(tag) {
 	case "https":
-		var v HttpsScheme
+		var v HTTPSScheme
 		if v.CertificateValidationDisabled, err = r.Bool(); err != nil {
 			return err
 		}
 		s.Variant = v
 	case "http":
-		var v HttpScheme
+		var v HTTPScheme
 		s.Variant = v
 	default:
 		return errors.Newf("Scheme: unknown variant %q", tag)

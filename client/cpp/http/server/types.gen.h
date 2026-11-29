@@ -75,27 +75,27 @@ struct ReadRequest {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief HttpsScheme sends requests over TLS.
-struct HttpsScheme {
+/// @brief HTTPSScheme sends requests over TLS.
+struct HTTPSScheme {
     std::string type = "https";
     /// @brief certificate_validation_disabled is true when the Driver accepts any
     /// server certificate.
     bool certificate_validation_disabled = false;
 
-    static HttpsScheme parse(x::json::Parser parser);
+    static HTTPSScheme parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief HttpScheme sends requests in plain text.
-struct HttpScheme {
+/// @brief HTTPScheme sends requests in plain text.
+struct HTTPScheme {
     std::string type = "http";
 
-    static HttpScheme parse(x::json::Parser parser);
+    static HTTPScheme parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
 /// @brief Scheme is the URL scheme that the Driver reaches a server with.
-using Scheme = std::variant<HttpsScheme, HttpScheme>;
+using Scheme = std::variant<HTTPSScheme, HTTPScheme>;
 
 Scheme parse_scheme(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Scheme &value);
@@ -282,7 +282,7 @@ struct Server {
     /// @brief name is a human-readable name for the server.
     std::string name;
     /// @brief scheme is the URL scheme that the Driver reaches the server with.
-    Scheme scheme = HttpsScheme{};
+    Scheme scheme = HTTPSScheme{};
     /// @brief host is the hostname or IP address of the server.
     std::string host;
     /// @brief port is the TCP port. Absent takes the default port of the scheme.

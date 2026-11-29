@@ -50,7 +50,7 @@ export interface ReadRequest extends z.infer<typeof readRequestZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** HttpsScheme sends requests over TLS. */
+/** HTTPSScheme sends requests over TLS. */
 export const httpsSchemeZ = z.object({
   type: z.literal("https"),
   /**
@@ -59,13 +59,13 @@ export const httpsSchemeZ = z.object({
    */
   certificateValidationDisabled: z.boolean().default(false),
 });
-export interface HttpsScheme extends z.infer<typeof httpsSchemeZ> {}
+export interface HTTPSScheme extends z.infer<typeof httpsSchemeZ> {}
 
-/** HttpScheme sends requests in plain text. */
+/** HTTPScheme sends requests in plain text. */
 export const httpSchemeZ = z.object({
   type: z.literal("http"),
 });
-export interface HttpScheme extends z.infer<typeof httpSchemeZ> {}
+export interface HTTPScheme extends z.infer<typeof httpSchemeZ> {}
 
 export const SCHEME_TYPES = ["https", "http"] as const;
 export const schemeTypeZ = z.enum(SCHEME_TYPES);
@@ -73,7 +73,7 @@ export type SchemeType = z.infer<typeof schemeTypeZ>;
 
 /** Scheme is the URL scheme that the Driver reaches a server with. */
 export const schemeZ = z.discriminatedUnion("type", [httpsSchemeZ, httpSchemeZ]);
-export type Scheme = HttpsScheme | HttpScheme;
+export type Scheme = HTTPSScheme | HTTPScheme;
 
 export const SCHEME_SCHEMAS: {
   [K in SchemeType]: z.ZodType<Extract<Scheme, { type: K }>>;

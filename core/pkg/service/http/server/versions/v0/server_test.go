@@ -32,7 +32,7 @@ var _ = Describe("Server", func() {
 			),
 			Rack:                  1,
 			Name:                  "Weather API",
-			Scheme:                v0.Scheme{Variant: v0.HttpsScheme{}},
+			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{}},
 			Host:                  "api.example.com",
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
@@ -267,7 +267,7 @@ var _ = Describe("Server", func() {
 			s.BasePath = "/api/v1"
 		}),
 		Entry("plain HTTP", func(s *v0.Server) {
-			s.Scheme = v0.Scheme{Variant: v0.HttpScheme{}}
+			s.Scheme = v0.Scheme{Variant: v0.HTTPScheme{}}
 		}),
 		Entry("a whole body pointer", func(s *v0.Server) {
 			s.Reads = []v0.Read{read("")}

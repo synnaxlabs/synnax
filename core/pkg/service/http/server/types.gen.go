@@ -26,17 +26,17 @@ type SchemeVariant = versions.SchemeVariant
 type SchemeType = versions.SchemeType
 
 const (
-	// HttpsSchemeType sends requests over TLS.
-	HttpsSchemeType SchemeType = versions.HttpsSchemeType
-	// HttpSchemeType sends requests in plain text.
-	HttpSchemeType SchemeType = versions.HttpSchemeType
+	// HTTPSSchemeType sends requests over TLS.
+	HTTPSSchemeType SchemeType = versions.HTTPSSchemeType
+	// HTTPSchemeType sends requests in plain text.
+	HTTPSchemeType SchemeType = versions.HTTPSchemeType
 )
 
-// HttpsScheme sends requests over TLS.
-type HttpsScheme = versions.HttpsScheme
+// HTTPSScheme sends requests over TLS.
+type HTTPSScheme = versions.HTTPSScheme
 
-// HttpScheme sends requests in plain text.
-type HttpScheme = versions.HttpScheme
+// HTTPScheme sends requests in plain text.
+type HTTPScheme = versions.HTTPScheme
 
 // Auth holds the credentials that the Driver sends with each request.
 type Auth = versions.Auth

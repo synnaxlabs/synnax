@@ -49,10 +49,10 @@ type Key = uuid.UUID
 type SchemeType string
 
 const (
-	// HttpsSchemeType sends requests over TLS.
-	HttpsSchemeType SchemeType = "https"
-	// HttpSchemeType sends requests in plain text.
-	HttpSchemeType SchemeType = "http"
+	// HTTPSSchemeType sends requests over TLS.
+	HTTPSSchemeType SchemeType = "https"
+	// HTTPSchemeType sends requests in plain text.
+	HTTPSchemeType SchemeType = "http"
 )
 
 // SchemeVariant is implemented by every Scheme variant.
@@ -60,20 +60,20 @@ type SchemeVariant interface {
 	isSchemeVariant()
 }
 
-// HttpsScheme sends requests over TLS.
-type HttpsScheme struct {
+// HTTPSScheme sends requests over TLS.
+type HTTPSScheme struct {
 	// CertificateValidationDisabled is true when the Driver accepts any server
 	// certificate.
 	CertificateValidationDisabled bool `json:"certificate_validation_disabled" msgpack:"certificate_validation_disabled"`
 }
 
-func (HttpsScheme) isSchemeVariant() {}
+func (HTTPSScheme) isSchemeVariant() {}
 
-// HttpScheme sends requests in plain text.
-type HttpScheme struct {
+// HTTPScheme sends requests in plain text.
+type HTTPScheme struct {
 }
 
-func (HttpScheme) isSchemeVariant() {}
+func (HTTPScheme) isSchemeVariant() {}
 
 // Scheme is the URL scheme that the Driver reaches a server with.
 type Scheme struct {
@@ -85,16 +85,16 @@ func (u Scheme) MarshalJSONTo(enc *jsontext.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.WriteToken(jsontext.Null)
-	case HttpsScheme:
+	case HTTPSScheme:
 		return json.MarshalEncode(enc, struct {
 			Type SchemeType `json:"type"`
-			HttpsScheme
-		}{Type: HttpsSchemeType, HttpsScheme: v})
-	case HttpScheme:
+			HTTPSScheme
+		}{Type: HTTPSSchemeType, HTTPSScheme: v})
+	case HTTPScheme:
 		return json.MarshalEncode(enc, struct {
 			Type SchemeType `json:"type"`
-			HttpScheme
-		}{Type: HttpSchemeType, HttpScheme: v})
+			HTTPScheme
+		}{Type: HTTPSchemeType, HTTPScheme: v})
 	default:
 		return errors.Newf("Scheme: unknown variant %T", v)
 	}
@@ -120,24 +120,24 @@ func (u *Scheme) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case HttpsSchemeType:
+	case HTTPSSchemeType:
 		var v struct {
 			Type SchemeType `json:"type"`
-			HttpsScheme
+			HTTPSScheme
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.HttpsScheme
-	case HttpSchemeType:
+		u.Variant = v.HTTPSScheme
+	case HTTPSchemeType:
 		var v struct {
 			Type SchemeType `json:"type"`
-			HttpScheme
+			HTTPScheme
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.HttpScheme
+		u.Variant = v.HTTPScheme
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -151,10 +151,10 @@ func (u *Scheme) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Type returns the type of the active variant, or an empty type when there is none.
 func (u Scheme) Type() SchemeType {
 	switch u.Variant.(type) {
-	case HttpsScheme:
-		return HttpsSchemeType
-	case HttpScheme:
-		return HttpSchemeType
+	case HTTPSScheme:
+		return HTTPSSchemeType
+	case HTTPScheme:
+		return HTTPSchemeType
 	}
 	return ""
 }
@@ -978,7 +978,7 @@ type Server struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (s *Server) SetDefaults() {
 	s.HealthCheck.SetDefaults()
-	s.Scheme.Variant = HttpsScheme{}
+	s.Scheme.Variant = HTTPSScheme{}
 	s.Timeout = 1000000000
 	s.MaxConcurrentRequests = 6
 	s.Auth.Variant = NoneAuth{}
