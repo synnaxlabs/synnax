@@ -93,6 +93,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/spatial"
@@ -1489,12 +1490,12 @@ var _ = Describe("Resource search", Ordered, func() {
 
 	It("Should find HTTP servers by name", func(ctx SpecContext) {
 		s := httpserver.Server{
-			Key:    uuid.New(),
-			Rack:   layer.Rack.EmbeddedKey,
-			Name:   "Pump Gateway",
-			Scheme: httpserver.Scheme{Variant: httpserver.HTTPSScheme{}},
-			Host:   "pump.example.com",
-			Auth:   httpserver.Auth{Variant: httpserver.NoneAuth{}},
+			Key:     uuid.New(),
+			Rack:    layer.Rack.EmbeddedKey,
+			Name:    "Pump Gateway",
+			Scheme:  httpserver.Scheme{Variant: httpserver.HttpsScheme{}},
+			Address: net.Address{Host: "pump.example.com"},
+			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[httpserver.Key, httpserver.Server]().
