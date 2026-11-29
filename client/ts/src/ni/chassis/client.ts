@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter } from "@synnaxlabs/x";
+import { array, type destructor, filter, id } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { type Action, dispatchReqZ, dispatchResZ } from "@/ni/chassis/actions.gen";
 import {
   type Chassis,
   chassisZ,
@@ -227,6 +228,25 @@ export class Client extends query.Retriever<
   }
 
   /**
+   * Applies the actions to the chassis in one transaction of the Core. Each action
+   * edits only its path, so concurrent edits to different fields both survive. Actions
+   * hold the snake_case form that the Core stores. The cache holds the result when
+   * dispatch resolves.
+   * @throws {NotFoundError} if the chassis does not exist.
+   * @throws {ValidationError} if the chassis cannot hold an action.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.cfg.unary.send(
+      "/ni/chassis/dispatch",
+      { key, dispatchKey: id.create(), actions: array.toArray(actions) },
+      dispatchReqZ,
+      dispatchResZ,
+    );
+    // The fetch ingests the stored record unless a newer stream set arrived.
+    await this.fetchThrough({ key });
+  }
+
+  /**
    * Deletes the chassis with their statuses and the devices they hold. The devices
    * leave the device cache when their deletes stream in.
    */
@@ -247,10 +267,16 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  /** Subscribes to every chassis set delivered to the cache. Statuses excluded. */
-  onSet(handler: (chassis: Stored) => void): destructor.Destructor {
+  /**
+   * Subscribes to every chassis set delivered to the cache, with where the set came
+   * from and whether the chassis is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (chassis: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 
