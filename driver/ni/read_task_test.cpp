@@ -490,6 +490,7 @@ TEST_F(AnalogReadTest, testStopAbortsBlockedRead) {
         )
     );
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_TRUE(mock_hw->wait_until_blocked(std::chrono::seconds(5)));
     const auto stopping = std::chrono::steady_clock::now();
     rt->stop("stop_cmd", true);
