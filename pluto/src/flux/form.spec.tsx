@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, query } from "@synnaxlabs/client";
+import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -475,6 +475,79 @@ describe("useForm", () => {
       expect(await running).toBe(true);
       expect(await queued).toBe(false);
       expect(focused).toHaveBeenCalledWith("name");
+    });
+  });
+
+  describe("a save that the Core refuses at one value", () => {
+    const refusedSchema = z.object({ key: z.string(), displayName: z.string() });
+    const refused = deep.path<z.infer<typeof refusedSchema>>();
+
+    const renderRefused = (error: Error, autoSave = false) => {
+      const { result } = renderHook(
+        () => ({
+          ...Flux.createForm<Params, typeof refusedSchema>({
+            initialValues: { key: "", displayName: "Oven" },
+            schema: refusedSchema,
+            name: "test",
+            update: async () => {
+              throw error;
+            },
+          })({ query: null, autoSave, autoSaveDebounce: 0 }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      const focused = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(refused.displayName, focused);
+      });
+      // act flushes the result that the save sets before the spec reads it.
+      const save = async () => {
+        let saved: boolean | undefined;
+        await act(async () => {
+          saved = await result.current.saveAsync();
+        });
+        return saved;
+      };
+      return { result, focused, save };
+    };
+
+    const unique = () =>
+      new PathError(["display_name"], new ValidationError("must be unique"));
+
+    it("should put the error on the field of the value as a sentence and focus it", async () => {
+      const { result, focused, save } = renderRefused(unique());
+      expect(await save()).toBe(false);
+      expect(result.current.form.get(refused.displayName).status).toMatchObject({
+        variant: "error",
+        message: "Display name must be unique",
+      });
+      expect(focused).toHaveBeenCalledWith("displayName");
+      expect(result.current.variant).toBe("success");
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should show the error in a toast when no part shows the value", async () => {
+      const { result, save } = renderRefused(
+        new PathError(["owner"], new ValidationError("must exist")),
+      );
+      expect(await save()).toBe(false);
+      expect(result.current.variant).toBe("error");
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update test", description: "owner: must exist" },
+        ]),
+      );
+    });
+
+    it("should leave the field alone when an autosave is refused", async () => {
+      const { result, focused } = renderRefused(unique(), true);
+      act(() => result.current.form.set(refused.displayName, "Kiln"));
+      await waitFor(() => expect(result.current.variant).toBe("error"));
+      expect(result.current.form.get(refused.displayName).status.variant).not.toBe(
+        "error",
+      );
+      expect(focused).not.toHaveBeenCalled();
     });
   });
 
