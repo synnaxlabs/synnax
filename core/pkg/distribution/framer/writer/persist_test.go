@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Persist", func() {
@@ -171,6 +172,47 @@ var _ = Describe("Persist", func() {
 			Expect(durable(ctx)).To(BeZero())
 			Expect(w.Close()).To(Succeed())
 			Expect(durable(ctx)).To(Equal(int64(2)))
+		},
+	)
+
+	It(
+		"Should commit the earlier index groups when an auto commit meets a failure in "+
+			"a later group",
+		func(ctx SpecContext) {
+			idx2, data2 := channel.NewKey(1, 3), channel.NewKey(1, 4)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      uint32(idx2),
+					Name:     "persist_time_2",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key:      uint32(data2),
+					Name:     "persist_2",
+					Index:    uint32(idx2),
+					DataType: telem.Int64T,
+				},
+			)).To(Succeed())
+			all := channel.Keys{idx, data, idx2, data2}
+			w := MustSucceed(svc.Open(ctx, writer.Config{
+				Keys:             all,
+				Start:            10 * telem.SecondTS,
+				EnableAutoCommit: new(true),
+				Sync:             new(true),
+			}))
+			_, err := w.Write(frame.NewMulti(all, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](1, 2),
+				telem.NewSeriesSecondsTSV(10),
+				telem.NewSeriesV[int64](3, 4),
+			}))
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(visible(ctx)).To(Equal(int64(2)))
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(data2))).
+				Get(uint32(data2)).Len()).To(BeZero())
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
 		},
 	)
 })

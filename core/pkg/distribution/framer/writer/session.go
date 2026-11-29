@@ -177,15 +177,15 @@ func (s *session) write(
 	if s.autoIndex != nil {
 		st = s.autoIndex.stamp(st)
 	}
+	// The Cesium writer of an auto commit session commits each index group after
+	// its write.
 	written, err := s.w.Write(ctx, st)
 	refused := errors.Is(err, control.ErrUnauthorized)
 	if err != nil && !refused {
 		return false, err
 	}
 	if s.autoCommit {
-		if _, err = s.commit(ctx); errors.Is(err, control.ErrUnauthorized) {
-			refused = true
-		} else if err != nil {
+		if err = s.maybeSync(); err != nil {
 			return false, err
 		}
 	}

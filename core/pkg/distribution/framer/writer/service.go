@@ -158,6 +158,7 @@ func (c Config) toStorage() cesium.WriterConfig {
 		Authorities:       c.Authorities,
 		ErrOnUnauthorized: c.ErrOnUnauthorized,
 		Mode:              c.Mode,
+		EnableAutoCommit:  c.EnableAutoCommit,
 	}
 }
 
