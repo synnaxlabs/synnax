@@ -140,8 +140,8 @@ func (s *Service) ReplacedEntries(
 	return s.entries(ctx, snap, replaced, visible)
 }
 
-// planDelete returns the plan of the delete of groups with no token, and the IDs of
-// the folders.
+// planDelete returns the plan of the delete of groups with no token, and the IDs of the
+// folders.
 func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,

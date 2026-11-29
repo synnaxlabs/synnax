@@ -48,9 +48,8 @@ type Deleter struct {
 	// Entries returns the records beyond the holders of removed that the delete
 	// touches, with the effects that Plan returned for removed, such as the tombstones
 	// that a channel delete replaces. Its entries offer no choice. hidden holds the
-	// entries that visible hides for a reason beyond their records, such as a folder on
-	// a tombstone's path, which count in Plan.Hidden. It reads snap only. Nil adds
-	// none.
+	// entries that visible hides beyond their records, which count in Plan.Hidden. It
+	// reads snap only. Nil adds none.
 	Entries func(
 		ctx context.Context,
 		snap gorp.Snapshot,
