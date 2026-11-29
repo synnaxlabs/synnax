@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
@@ -175,7 +176,19 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.OPCUAServerCreate = noop.UnaryServer[server.CreateRequest, server.CreateResponse]{}
 	t.OPCUAServerRetrieve = noop.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]{}
 	t.OPCUAServerUpdate = noop.UnaryServer[server.UpdateRequest, server.UpdateResponse]{}
+	t.OPCUAServerDispatch = noop.UnaryServer[server.DispatchRequest, server.DispatchResponse]{}
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
+	// HTTP SERVER
+	t.HTTPServerCreate = noop.UnaryServer[
+		httpserver.CreateRequest,
+		httpserver.CreateResponse,
+	]{}
+	t.HTTPServerRetrieve = noop.UnaryServer[
+		httpserver.RetrieveRequest,
+		httpserver.RetrieveResponse,
+	]{}
+	t.HTTPServerUpdate = noop.UnaryServer[httpserver.UpdateRequest, struct{}]{}
+	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
 
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}

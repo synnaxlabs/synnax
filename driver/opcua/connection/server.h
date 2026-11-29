@@ -17,4 +17,8 @@ namespace driver::opcua::connection {
 /// @brief returns the configuration that connects to a stored OPC UA server. The
 /// password and certificates stay unread, as for a Config parsed from JSON.
 Config from_server(const ::synnax::opcua::server::Connection &conn);
+
+/// @brief parses the connection that a command sends: a stored server's connection
+/// under "server_connection", or else a configuration under "connection".
+Config from_command(x::json::Parser &parser);
 }

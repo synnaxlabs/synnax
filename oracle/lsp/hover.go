@@ -65,7 +65,7 @@ var hoverDocs = map[string]string{
 	"@include": "**@include**\n\nRetrieve requests can ask the Core to fill this " +
 		"field.",
 	"@index": "**@index**\n\nIndex configuration for the field.\n\n" +
-		"Expressions: `lookup`, `sorted`",
+		"Expressions: `lookup`, `sorted`, `unique`",
 	"@ref": "**@ref**\n\nThe field holds the keys of other resources.\n\n" +
 		"Expressions: `on_delete cascade|restrict|detach|inline|weak` (required), " +
 		"`kind place|use` (required), `types` (required for resource IDs), " +
@@ -92,8 +92,9 @@ var hoverDocs = map[string]string{
 	"multiple_of": "**multiple_of** *value*\n\nAn integer or a telem.TimeSpan must be " +
 		"a whole multiple of this positive step. A telem.TimeSpan step may be a " +
 		"duration, such as 1s.",
-	"unique": "**unique** *field*\n\nNo two items of a list share the value of " +
-		"this field of the item.",
+	"unique": "**unique**\n\nOn `@validate unique field`: no two items of a list " +
+		"share the value of this field of the item. On `@index unique`: no two " +
+		"records hold the same value, and a record without a value holds none.",
 	"pattern": "**pattern** *\"regex\"*\n\nRegex pattern constraint.",
 	"use_input": "**use_input**\n\nUse `z.input` instead of `z.infer` for the " +
 		"generated TypeScript type.",
