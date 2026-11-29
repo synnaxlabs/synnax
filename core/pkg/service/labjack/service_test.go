@@ -337,6 +337,7 @@ var _ = Describe("Service", func() {
 					Entry(&stored).Exec(ctx, fresh)).To(Succeed())
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,
+					Status: freshStatus,
 					Device: freshDevices,
 				}))
 				var got labjack.ReadConfig
