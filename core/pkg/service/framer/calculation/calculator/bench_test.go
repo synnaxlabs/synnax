@@ -552,11 +552,10 @@ func (e *benchEnv) openClockCalculator(
 		{Name: "a", DataType: telem.Float32T, LocalIndex: indexes[0].LocalKey},
 		{Name: "b", DataType: telem.Float32T, LocalIndex: indexes[clocks-1].LocalKey},
 	}
-	sum := channel.Channel{
+	sum := calctestutil.Calculation{
 		Name:       "sum",
 		DataType:   telem.Float32T,
-		Virtual:    true,
 		Expression: "return a + b",
 	}
-	return indexes, bases, e.openCalculator(b, bases, &sum)
+	return indexes, bases, e.openCalculator(b, bases, sum)
 }

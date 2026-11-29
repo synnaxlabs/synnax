@@ -106,7 +106,7 @@ def go(
     """Returns the group for the Go benchmarks of package that match pattern. A
     benchtime or cpu sets the -test flag of that name, and cpu pins GOMAXPROCS."""
     binary = "{bin}/" + package.replace("/", "-") + ".test"
-    flags = (f"-test.benchtime={benchtime}",) if benchtime else ()
+    flags: tuple[str, ...] = (f"-test.benchtime={benchtime}",) if benchtime else ()
     flags += (f"-test.cpu={cpu}",) if cpu else ()
     return Group(
         name,

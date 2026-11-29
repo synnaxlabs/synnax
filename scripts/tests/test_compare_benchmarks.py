@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import platform
 import subprocess
 import sys
 from dataclasses import replace
@@ -535,7 +536,7 @@ class TestParse:
     def test_should_reject_a_platform_with_no_host_facts(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setattr(cb.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(platform, "system", lambda: "Windows")
         with pytest.raises(SystemExit) as error:
             cb.parse(["--base", "a", "--head", "b"])
         assert error.value.code == 2
