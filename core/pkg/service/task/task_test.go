@@ -117,8 +117,7 @@ const detachMessage = "detach"
 // openWatched opens the config store of watchedType on db. Its hash covers the message
 // of the status, read through stat, that the device field of a config names. A config
 // does not fit a status whose message is brokenMessage or no status at all, and loses
-// its
-// targets to one whose message is detachMessage.
+// its targets to one whose message is detachMessage.
 func openWatched(
 	ctx context.Context,
 	db *gorp.DB,
@@ -152,9 +151,6 @@ func openWatched(
 						return []string{"device"}
 					},
 					Detach: func(c *kafka.WriteConfig, _ string) { c.Device = "" },
-					Retarget: func(c *kafka.WriteConfig, _, to string) {
-						c.Device = to
-					},
 				},
 			),
 		},
