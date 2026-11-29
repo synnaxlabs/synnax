@@ -12,6 +12,7 @@ package v3_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v1"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,6 +37,7 @@ var _ = Describe("Validate", func() {
 	)
 
 	It("Should accept a topic with no wildcard", func() {
-		Expect(v3.PlainReadEntry{Topic: "plant/line_1/temp"}.Validate()).To(Succeed())
+		entry := v3.PlainReadEntry{Topic: "plant/line_1/temp", Qos: v1.QoSAtMostOnce}
+		Expect(entry.Validate()).To(Succeed())
 	})
 })
