@@ -7,15 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
 import { render } from "@testing-library/react";
-import type { FC, PropsWithChildren } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createSynnaxWrapper } from "@/testutil";
 
-const client = createTestClient();
+const wrapper = createSynnaxWrapper({ client: null });
 
 const drawOf = (variant: string): "tube" | "jacketed" =>
   variant === "jacketed" ? "jacketed" : "tube";
@@ -37,11 +35,6 @@ const line = (
 });
 
 describe("Drawing", () => {
-  let wrapper: FC<PropsWithChildren>;
-  beforeAll(async () => {
-    wrapper = await createAsyncSynnaxWrapper({ client });
-  });
-
   const draw = (lines: Lines.Line[]): SVGElement =>
     render(
       <svg>
