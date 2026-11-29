@@ -200,11 +200,9 @@ var _ = Describe("Placement", func() {
 			createDevice(ctx, "470010001", createRack(ctx, "First"))
 			createDevice(ctx, "470010002", createRack(ctx, "Second"))
 			other := createRack(ctx, "Other")
-			Expect(createAnalogRead(ctx, other, "470010001", "470010002")).Error().
-				To(MatchError(And(
-					MatchError(validate.ErrValidation),
-					ContainSubstring("must be on one rack"),
-				)))
+			_, err := createAnalogRead(ctx, other, "470010001", "470010002")
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring("must be on one rack")))
 		},
 	)
 
@@ -214,15 +212,14 @@ var _ = Describe("Placement", func() {
 			createDevice(ctx, "470010001", first)
 			createDevice(ctx, "470010002", createRack(ctx, "Second"))
 			t := MustSucceed(createAnalogRead(ctx, first, "470010001"))
-			Expect(apply(
+			_, err := apply(
 				ctx,
 				t.Key,
 				[]string{"config", "channels"},
 				channels("470010001", "470010002"),
-			)).Error().To(MatchError(And(
-				MatchError(validate.ErrValidation),
-				ContainSubstring("must be on one rack"),
-			)))
+			)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring("must be on one rack")))
 			Expect(retrieve(ctx, t.Key).Rack).To(Equal(first))
 		},
 	)
