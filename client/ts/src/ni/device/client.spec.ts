@@ -14,7 +14,13 @@ import { NotFoundError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  requestsTo,
+  spyOnSend,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -294,6 +300,87 @@ describe("NI device", async () => {
           ni.device.set({ path: ["name"], value: "Missing" }),
         ),
       ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should throw a NotFoundError for a missing device with no actions", async () => {
+      await expect(client.ni.devices.dispatch(uuid.create(), [])).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("should resolve with no actions for an existing device", async () => {
+      const d = await create();
+      await expect(client.ni.devices.dispatch(d.key, [])).resolves.toBeUndefined();
+    });
+
+    it("should resolve once the Core stores the actions, with no retrieve", async () => {
+      const d = await create();
+      await client.ni.devices.retrieve({ key: d.key });
+      const send = spyOnSend(client);
+      await client.ni.devices.dispatch(
+        d.key,
+        ni.device.set({ path: ["name"], value: "Stored" }),
+      );
+      send.mockRestore();
+      expect(requestsTo(send, "/ni/device/retrieve")).toEqual([]);
+      expect(expectLive(client.ni.devices.watch(d.key).getCached()).name).toBe(
+        "Stored",
+      );
+    });
+
+    it("should clear a cached chassis from an identity update without one", async () => {
+      const chassis = await client.ni.chassis.create({
+        rack: rack.key,
+        name: "PXI1",
+        resourceName: id.create(),
+        model: "PXIe-1083",
+      });
+      const d = await client.ni.devices.create({
+        rack: rack.key,
+        name: "Dev1",
+        resourceName: id.create(),
+        model: "PXIe-4300",
+        chassis: chassis.key,
+      });
+      await other.ni.devices.retrieve({ key: d.key });
+      await waitForStreamLive(other.connection);
+      expect(expectLive(other.ni.devices.watch(d.key).getCached()).chassis).toBe(
+        chassis.key,
+      );
+      const send = spyOnSend(other);
+      await client.ni.devices.update(d.key, {
+        group: "identity",
+        rack: rack.key,
+        serial: "NULLCHASSIS",
+        resourceName: d.resourceName,
+        model: d.model,
+      });
+      await expect
+        .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
+        .toBe("NULLCHASSIS");
+      send.mockRestore();
+      expect(
+        expectLive(other.ni.devices.watch(d.key).getCached()).chassis,
+      ).toBeUndefined();
+      expect(requestsTo(send, "/ni/device/retrieve")).toEqual([]);
+    });
+
+    it("should keep the last of several dispatches after the echoes arrive", async () => {
+      const d = await create();
+      await other.ni.devices.retrieve({ key: d.key });
+      await client.ni.devices.retrieve({ key: d.key });
+      await waitForStreamLive(other.connection);
+      const rename = (value: string) => ni.device.set({ path: ["name"], value });
+      await Promise.all([
+        client.ni.devices.dispatch(d.key, rename("First")),
+        client.ni.devices.dispatch(d.key, rename("Second")),
+      ]);
+      await expect
+        .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).name)
+        .toBe("Second");
+      expect(expectLive(client.ni.devices.watch(d.key).getCached()).name).toBe(
+        "Second",
+      );
     });
   });
 
