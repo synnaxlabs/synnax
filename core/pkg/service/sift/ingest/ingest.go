@@ -1016,8 +1016,9 @@ func (e *Engine) stored(
 	ts telem.TimeStamp,
 ) (found bool, err error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   channel.Keys{ch},
-		Bounds: telem.TimeRange{Start: ts, End: telem.TimeStampMax},
+		Keys:        channel.Keys{ch},
+		UntimedKeys: channel.Keys{ch},
+		Bounds:      telem.TimeRange{Start: ts, End: telem.TimeStampMax},
 	})
 	if err != nil {
 		return false, err
