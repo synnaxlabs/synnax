@@ -170,7 +170,7 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("plaintext variant", v0.Transport{Variant: v0.PlaintextTransport{}}),
-			Entry("tls variant", v0.Transport{Variant: v0.TlsTransport{
+			Entry("tls variant", v0.Transport{Variant: v0.TLSTransport{
 				CaCertificate:     new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
 				ClientCertificate: new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 			}}),
@@ -580,7 +580,7 @@ func FuzzDecodeTransport(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Transport{Variant: v0.TlsTransport{
+		seed := v0.Transport{Variant: v0.TLSTransport{
 			CaCertificate:     new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
 			ClientCertificate: new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 		}}

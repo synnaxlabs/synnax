@@ -65,8 +65,8 @@ type TransportType string
 const (
 	// PlaintextTransportType connects over plain TCP.
 	PlaintextTransportType TransportType = "plaintext"
-	// TlsTransportType connects over TLS.
-	TlsTransportType TransportType = "tls"
+	// TLSTransportType connects over TLS.
+	TLSTransportType TransportType = "tls"
 )
 
 // TransportVariant is implemented by every Transport variant.
@@ -80,8 +80,8 @@ type PlaintextTransport struct {
 
 func (PlaintextTransport) isTransportVariant() {}
 
-// TlsTransport connects over TLS.
-type TlsTransport struct {
+// TLSTransport connects over TLS.
+type TLSTransport struct {
 	// CaCertificate is the certificate authority that signs the certificates of the
 	// brokers. Absent trusts the system roots.
 	CaCertificate *certificate.Key `json:"ca_certificate,omitzero" msgpack:"ca_certificate,omitempty"`
@@ -90,7 +90,7 @@ type TlsTransport struct {
 	ClientCertificate *certificate.Key `json:"client_certificate,omitzero" msgpack:"client_certificate,omitempty"`
 }
 
-func (TlsTransport) isTransportVariant() {}
+func (TLSTransport) isTransportVariant() {}
 
 // Transport is the transport that the Core connects to the brokers of a cluster over.
 type Transport struct {
@@ -107,11 +107,11 @@ func (u Transport) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type TransportType `json:"type"`
 			PlaintextTransport
 		}{Type: PlaintextTransportType, PlaintextTransport: v})
-	case TlsTransport:
+	case TLSTransport:
 		return json.MarshalEncode(enc, struct {
 			Type TransportType `json:"type"`
-			TlsTransport
-		}{Type: TlsTransportType, TlsTransport: v})
+			TLSTransport
+		}{Type: TLSTransportType, TLSTransport: v})
 	default:
 		return errors.Newf("Transport: unknown variant %T", v)
 	}
@@ -146,15 +146,15 @@ func (u *Transport) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.PlaintextTransport
-	case TlsTransportType:
+	case TLSTransportType:
 		var v struct {
 			Type TransportType `json:"type"`
-			TlsTransport
+			TLSTransport
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.TlsTransport
+		u.Variant = v.TLSTransport
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -170,8 +170,8 @@ func (u Transport) Type() TransportType {
 	switch u.Variant.(type) {
 	case PlaintextTransport:
 		return PlaintextTransportType
-	case TlsTransport:
-		return TlsTransportType
+	case TLSTransport:
+		return TLSTransportType
 	}
 	return ""
 }

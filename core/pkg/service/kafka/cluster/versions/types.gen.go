@@ -31,15 +31,15 @@ type TransportType = v0.TransportType
 const (
 	// PlaintextTransportType connects over plain TCP.
 	PlaintextTransportType TransportType = v0.PlaintextTransportType
-	// TlsTransportType connects over TLS.
-	TlsTransportType TransportType = v0.TlsTransportType
+	// TLSTransportType connects over TLS.
+	TLSTransportType TransportType = v0.TLSTransportType
 )
 
 // PlaintextTransport connects over plain TCP.
 type PlaintextTransport = v0.PlaintextTransport
 
-// TlsTransport connects over TLS.
-type TlsTransport = v0.TlsTransport
+// TLSTransport connects over TLS.
+type TLSTransport = v0.TLSTransport
 
 // Credentials carries the user name and password of a SASL mechanism.
 type Credentials = v0.Credentials

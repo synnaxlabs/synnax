@@ -288,7 +288,7 @@ func (t Transport) EncodeOrc(w *orc.Writer) error {
 	switch v := t.Variant.(type) {
 	case PlaintextTransport:
 		w.String("plaintext")
-	case TlsTransport:
+	case TLSTransport:
 		w.String("tls")
 		if v.CaCertificate != nil {
 			w.Bool(true)
@@ -319,7 +319,7 @@ func (t *Transport) DecodeOrc(r *orc.Reader) error {
 		var v PlaintextTransport
 		t.Variant = v
 	case "tls":
-		var v TlsTransport
+		var v TLSTransport
 		{
 			present, err := r.Bool()
 			if err != nil {

@@ -82,7 +82,7 @@ class PlaintextTransport(BaseModel):
     type: Literal["plaintext"] = "plaintext"
 
 
-class TlsTransport(BaseModel):
+class TLSTransport(BaseModel):
     """Connects over TLS."""
 
     type: Literal["tls"] = "tls"
@@ -92,7 +92,7 @@ class TlsTransport(BaseModel):
 
 # Is the transport that the Core connects to the brokers of a cluster over.
 Transport = Annotated[
-    PlaintextTransport | TlsTransport,
+    PlaintextTransport | TLSTransport,
     Field(discriminator="type"),
 ]
 

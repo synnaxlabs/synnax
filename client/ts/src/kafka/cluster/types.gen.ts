@@ -75,7 +75,7 @@ export const plaintextTransportZ = z.object({
 });
 export interface PlaintextTransport extends z.infer<typeof plaintextTransportZ> {}
 
-/** TlsTransport connects over TLS. */
+/** TLSTransport connects over TLS. */
 export const tlsTransportZ = z.object({
   type: z.literal("tls"),
   /**
@@ -89,7 +89,7 @@ export const tlsTransportZ = z.object({
    */
   clientCertificate: certificate.keyZ.optional(),
 });
-export interface TlsTransport extends z.infer<typeof tlsTransportZ> {}
+export interface TLSTransport extends z.infer<typeof tlsTransportZ> {}
 
 export const TRANSPORT_TYPES = ["plaintext", "tls"] as const;
 export const transportTypeZ = z.enum(TRANSPORT_TYPES);
@@ -102,7 +102,7 @@ export const transportZ = z.discriminatedUnion("type", [
   plaintextTransportZ,
   tlsTransportZ,
 ]);
-export type Transport = PlaintextTransport | TlsTransport;
+export type Transport = PlaintextTransport | TLSTransport;
 
 export const TRANSPORT_SCHEMAS: {
   [K in TransportType]: z.ZodType<Extract<Transport, { type: K }>>;
