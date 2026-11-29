@@ -9,7 +9,7 @@
 
 import type { channel, icd, Synnax } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { DataType, type deep, unique } from "@synnaxlabs/x";
+import { array, DataType, type deep, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
 
@@ -27,14 +27,7 @@ export interface ReadSource {
 export const mostRead = (sources: Pick<ReadSource, "icd">[]): icd.Key | undefined => {
   const counts = new Map<icd.Key, number>();
   for (const { icd: key } of sources) counts.set(key, (counts.get(key) ?? 0) + 1);
-  let most: icd.Key | undefined;
-  let count = 0;
-  for (const [key, n] of counts)
-    if (n > count) {
-      most = key;
-      count = n;
-    }
-  return most;
+  return array.maxBy([...counts], ([, n]) => n)?.[0];
 };
 
 /** The messages of each ICD, by ICD key. */
