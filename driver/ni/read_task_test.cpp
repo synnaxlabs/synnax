@@ -19,6 +19,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/errors/errors.h"
 #include "driver/ni/daqmx/mock.h"
@@ -59,7 +60,7 @@ TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -88,7 +89,7 @@ TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -126,7 +127,7 @@ TEST(ReadTaskConfigTest, testNonExistingAnalogReadDevice) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = "definitely_not_an_existing_device";
+    j["channels"][0]["device"] = x::uuid::create().to_string();
     j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
@@ -139,7 +140,7 @@ TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -163,7 +164,7 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -193,7 +194,7 @@ TEST(ReadTaskConfigTest, testNoEnabledChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -222,7 +223,7 @@ TEST(ReadTaskConfigTest, testUnknownChannelType) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -281,7 +282,7 @@ protected:
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
         auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_device"),
+            .key = x::uuid::create().to_string(),
             .rack = rack.key,
             .location = "dev1",
             .make = "ni",
@@ -864,7 +865,7 @@ protected:
         auto rack = ASSERT_NIL_P(client->racks.create("digital_rack"));
 
         auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni"),
+            .key = x::uuid::create().to_string(),
             .rack = rack.key,
             .location = "dev1",
             .make = "ni",
@@ -1063,7 +1064,7 @@ protected:
         auto rack = ASSERT_NIL_P(client->racks.create("counter_rack"));
 
         auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni"),
+            .key = x::uuid::create().to_string(),
             .rack = rack.key,
             .location = "Dev1",
             .make = "ni",

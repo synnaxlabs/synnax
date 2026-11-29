@@ -12,12 +12,13 @@
 package ni
 
 import (
+	"slices"
 	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 )
 
 // analogReadConfigReferences returns the references of AnalogReadConfig.
@@ -598,7 +599,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogReadConfig, device.Key]{
 			Name:     "channels.device",
-			Table:    "device",
+			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *AnalogReadConfig) []device.Key {
@@ -606,125 +607,65 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case AIVoltageChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIAccelChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIBridgeChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AICurrentChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIForceBridgeTableChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIForceBridgeTwoPointLinChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIForceIEPEChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIMicrophoneChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIPressureBridgeTableChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIPressureBridgeTwoPointLinChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIResistanceChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIRTDChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIStrainGaugeChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AITempBuiltinChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIThermocoupleChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AITorqueBridgeTableChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AITorqueBridgeTwoPointLinChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIVelocityIEPEChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIAccel4WireDCVoltageChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIAccelChargeChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIChargeChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AICurrentRMSChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIForceBridgePolynomialChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIFreqVoltageChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIPressureBridgePolynomialChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIThermistorIExChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIThermistorVExChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AITorqueBridgePolynomialChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIVoltageRMSChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case AIVoltageWithExcitChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					}
 				}
 				return targets
@@ -857,160 +798,131 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 				return nil
 			},
 			Detach: func(e *AnalogReadConfig, t device.Key) {
-				for i3 := range e.Channels {
-					switch v4 := e.Channels[i3].Variant.(type) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v3 AIChannel) bool {
+					switch v4 := v3.Variant.(type) {
 					case AIVoltageChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIAccelChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIBridgeChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AICurrentChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIForceBridgeTableChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIForceBridgeTwoPointLinChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIForceIEPEChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIMicrophoneChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIPressureBridgeTableChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIPressureBridgeTwoPointLinChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIResistanceChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIRTDChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIStrainGaugeChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AITempBuiltinChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIThermocoupleChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AITorqueBridgeTableChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AITorqueBridgeTwoPointLinChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIVelocityIEPEChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIAccel4WireDCVoltageChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIAccelChargeChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIChargeChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AICurrentRMSChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIForceBridgePolynomialChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIFreqVoltageChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIPressureBridgePolynomialChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIThermistorIExChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIThermistorVExChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AITorqueBridgePolynomialChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIVoltageRMSChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case AIVoltageWithExcitChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					}
-				}
+					return false
+				})
 			},
 			Retarget: func(e *AnalogReadConfig, to map[device.Key]device.Key) {
 				for i5 := range e.Channels {
@@ -1408,7 +1320,7 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, CounterReadConfig, device.Key]{
 			Name:     "channels.device",
-			Table:    "device",
+			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *CounterReadConfig) []device.Key {
@@ -1416,49 +1328,27 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case CIFrequencyChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CIEdgeCountChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CIPeriodChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CIPulseWidthChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CISemiPeriodChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CITwoEdgeSepChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CIVelocityLinearChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CIVelocityAngularChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CIPositionLinearChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CIPositionAngularChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					case CIDutyCycleChannel:
-						if v2.Device != "" {
-							targets = append(targets, v2.Device)
-						}
+						targets = append(targets, v2.Device)
 					}
 				}
 				return targets
@@ -1515,65 +1405,55 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 				return nil
 			},
 			Detach: func(e *CounterReadConfig, t device.Key) {
-				for i3 := range e.Channels {
-					switch v4 := e.Channels[i3].Variant.(type) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v3 CIChannel) bool {
+					switch v4 := v3.Variant.(type) {
 					case CIFrequencyChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CIEdgeCountChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CIPeriodChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CIPulseWidthChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CISemiPeriodChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CITwoEdgeSepChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CIVelocityLinearChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CIVelocityAngularChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CIPositionLinearChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CIPositionAngularChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					case CIDutyCycleChannel:
 						if v4.Device == t {
-							v4.Device = ""
+							return true
 						}
-						e.Channels[i3].Variant = v4
 					}
-				}
+					return false
+				})
 			},
 			Retarget: func(e *CounterReadConfig, to map[device.Key]device.Key) {
 				for i5 := range e.Channels {
@@ -1645,20 +1525,13 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 	return []gorp.Reference[uuid.UUID, AnalogWriteConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *AnalogWriteConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
-				}
+				targets = append(targets, e.Device)
 				return targets
-			},
-			Detach: func(e *AnalogWriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
-				}
 			},
 			Retarget: func(e *AnalogWriteConfig, to map[device.Key]device.Key) {
 				if t, ok := to[e.Device]; ok {
@@ -1812,20 +1685,13 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 	return []gorp.Reference[uuid.UUID, DigitalReadConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalReadConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *DigitalReadConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
-				}
+				targets = append(targets, e.Device)
 				return targets
-			},
-			Detach: func(e *DigitalReadConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
-				}
 			},
 			Retarget: func(e *DigitalReadConfig, to map[device.Key]device.Key) {
 				if t, ok := to[e.Device]; ok {
@@ -1878,20 +1744,13 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 	return []gorp.Reference[uuid.UUID, DigitalWriteConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *DigitalWriteConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
-				}
+				targets = append(targets, e.Device)
 				return targets
-			},
-			Detach: func(e *DigitalWriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
-				}
 			},
 			Retarget: func(e *DigitalWriteConfig, to map[device.Key]device.Key) {
 				if t, ok := to[e.Device]; ok {
