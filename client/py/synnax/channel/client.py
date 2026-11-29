@@ -45,7 +45,6 @@ from synnax.telem import (
     TimeRange,
 )
 from synnax.util import request_where, returns_one, sole
-from synnax.util.send_required import send_required
 from x import control, filter
 from x.lists import normalize
 
@@ -249,8 +248,8 @@ class Client:
         :returns: The number of channels.
         :raises AccessDenied: If the caller cannot retrieve every channel.
         """
-        return send_required(
-            self._client, "/channel/count-limited", Empty(), CountLimitedResponse
+        return self._client.send(
+            "/channel/count-limited", Empty(), CountLimitedResponse
         ).count
 
     @overload
