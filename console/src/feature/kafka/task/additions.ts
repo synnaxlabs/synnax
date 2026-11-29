@@ -227,7 +227,7 @@ const isBlocked = ({ split, matches }: ICD.Route<MessageRead>): boolean =>
  * @returns whether the records of the keys of shape in icdKey can start to read message
  * for the kind of shape. The Core must then give message the documents of shape, and
  * give the documents of each other shape of those keys what it gives them now. A record
- * that reads message already cannot.
+ * whose messages take shape starts no read. Another record that reads message cannot.
  * @param shapes - The shapes of the sample of shape.
  */
 export const isKindReusable = (
@@ -242,6 +242,7 @@ export const isKindReusable = (
   return shape.sources.every((key) => {
     const own = messages.get(key);
     if (own == null || icds.get(key) !== icdKey) return true;
+    if (routeOf(shape, own).message != null) return true;
     if (own.some((r) => r.message === message.key)) return false;
     const after = [
       ...own,
