@@ -11,6 +11,7 @@ package device
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 
 	"github.com/synnaxlabs/alamos"
@@ -25,7 +26,8 @@ import (
 const quarantineKVPrefix = "sy_device_quarantine/"
 
 // Quarantine stages the JSON encoding of d under the KV key
-// sy_device_quarantine/<key> and logs a warning with reason. It leaves d in place.
+// sy_device_quarantine/<key> and logs a warning with reason. It leaves d in place. It
+// stages d without its properties when JSON cannot encode them.
 func Quarantine(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -33,9 +35,18 @@ func Quarantine(
 	d Device,
 	reason string,
 ) error {
-	b, err := json.Marshal(d, json.Deterministic(true))
+	b, err := json.Marshal(d, json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
-		return err
+		// JSON cannot encode a NaN or an infinite float in the properties.
+		ins.L.Warn(
+			"staged device without properties that JSON cannot encode",
+			zap.String("key", d.Key),
+			zap.Error(err),
+		)
+		d.Properties = nil
+		if b, err = json.Marshal(d, json.Deterministic(true)); err != nil {
+			return err
+		}
 	}
 	if err = tx.Set(ctx, []byte(quarantineKVPrefix+d.Key), b); err != nil {
 		return err

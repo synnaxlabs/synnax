@@ -11,6 +11,7 @@ package device_test
 
 import (
 	"encoding/json/v2"
+	"math"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -81,6 +82,31 @@ var _ = Describe("Cutover", func() {
 			Expect(svc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, tx)).To(BeTrue())
+		})
+	})
+
+	Describe("Quarantine with properties that JSON cannot encode", func() {
+		It("Should keep a string that is not valid UTF-8", func(ctx SpecContext) {
+			dev.Properties = msgpack.EncodedJSON{"serial": "\xff\xfe"}
+			Expect(device.Quarantine(
+				ctx, tx, alamos.Instrumentation{}, dev, "bad serial",
+			)).To(Succeed())
+			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
+			DeferClose(closer)
+			Expect(string(b)).To(ContainSubstring(`"serial"`))
+		})
+
+		It("Should stage the device without a NaN property", func(ctx SpecContext) {
+			dev.Properties = msgpack.EncodedJSON{"rate": math.NaN()}
+			Expect(device.Quarantine(
+				ctx, tx, alamos.Instrumentation{}, dev, "bad rate",
+			)).To(Succeed())
+			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
+			DeferClose(closer)
+			var staged device.Device
+			Expect(json.Unmarshal(b, &staged)).To(Succeed())
+			Expect(staged.Key).To(Equal(dev.Key))
+			Expect(staged.Properties).To(BeEmpty())
 		})
 	})
 

@@ -726,19 +726,19 @@
       "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/service/successor",
       "name": "Set",
-      "caller": "sy-5127-device-migration-ni"
+      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
     },
     {
       "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
       "name": "Quarantine",
-      "caller": "sy-5127-device-migration-ni"
+      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
     },
     {
       "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
       "name": "CarryStatus",
-      "caller": "sy-5127-device-migration-ni"
+      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
     },
     {
       "module": "core",
