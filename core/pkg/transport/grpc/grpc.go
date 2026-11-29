@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
+	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -240,6 +241,18 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.MQTTBrokerDispatch = noop.UnaryServer[mqttbroker.DispatchRequest, struct{}]{}
 	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
+
+	// TCP SERVER
+	t.TCPServerCreate = noop.UnaryServer[
+		apitcpserver.CreateRequest,
+		apitcpserver.CreateResponse,
+	]{}
+	t.TCPServerRetrieve = noop.UnaryServer[
+		apitcpserver.RetrieveRequest,
+		apitcpserver.RetrieveResponse,
+	]{}
+	t.TCPServerDispatch = noop.UnaryServer[apitcpserver.DispatchRequest, struct{}]{}
+	t.TCPServerDelete = noop.UnaryServer[apitcpserver.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[

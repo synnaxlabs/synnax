@@ -63,6 +63,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
+	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -802,6 +803,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		SiftEnvironmentDelete: unary[environment.DeleteRequest, struct{}](
 			router,
 			"/api/v1/sift/environment/delete",
+		),
+
+		// TCP SERVER
+		TCPServerCreate: unary[tcpserver.CreateRequest, tcpserver.CreateResponse](
+			router,
+			"/api/v1/tcp/server/create",
+		),
+		TCPServerRetrieve: unary[
+			tcpserver.RetrieveRequest,
+			tcpserver.RetrieveResponse,
+		](router, "/api/v1/tcp/server/retrieve"),
+		TCPServerDispatch: unary[tcpserver.DispatchRequest, struct{}](
+			router,
+			"/api/v1/tcp/server/dispatch",
+		),
+		TCPServerDelete: unary[tcpserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/tcp/server/delete",
 		),
 
 		// ACCESS
