@@ -55,7 +55,7 @@ const serial = deep.variant(connectionPath, "transport", "rtu");
 const policyPath = path.requestPolicy;
 
 /** The connect form of a typed Modbus server. Closes with the key of the server. */
-export const Connect = ({
+const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
