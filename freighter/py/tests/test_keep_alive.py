@@ -30,9 +30,6 @@ _TIMEOUT = 1.0
 _KEEP_ALIVE = KeepAlive(interval=_INTERVAL, timeout=_TIMEOUT)
 # How long an overdue stream waits for its next message before it fails.
 STALL_GRACE = 0.5
-# The earliest that a stream can fail after the link stalls: the last keep-alive may
-# precede the stall by one interval.
-_EARLIEST_STALL = _TIMEOUT - _INTERVAL + STALL_GRACE
 # The caller's timeout for each read of an overdue stream.
 _POLL = 0.05
 _CODEC = JSONCodec()
@@ -52,6 +49,8 @@ class _Server:
         self.data_count = 0
         self.closes = False
         self.sends_parts = False
+        # When the server sent its last keep-alive, by time.monotonic.
+        self.sent_at = 0.0
 
     def handle(self, ws: ServerConnection) -> None:
         assert ws.request is not None
@@ -61,7 +60,9 @@ class _Server:
         sends_keep_alives = "keep_alive" in self.keep_alive_query
 
         def keep_alive() -> None:
-            ws.send(f'{{"type":"keep_alive","elapsed":{time.monotonic_ns() - start}}}')
+            now = time.monotonic_ns()
+            self.sent_at = now / 1e9
+            ws.send(f'{{"type":"keep_alive","elapsed":{now - start}}}')
 
         if sends_keep_alives:
             keep_alive()
@@ -235,10 +236,9 @@ class TestSyncStream:
         url, s = server
         stream = _sync(url).stream("/", Empty, Empty)
         s.live.clear()
-        start = time.monotonic()
         with pytest.raises(Unreachable, match="no keep-alive"):
             stream.receive()
-        assert time.monotonic() - start >= _EARLIEST_STALL
+        assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
         with pytest.raises(Unreachable):
             stream.receive()
 
@@ -360,10 +360,9 @@ class TestAsyncStream:
         url, s = server
         stream = await _async(url).stream("/", Empty, Empty)
         s.live.clear()
-        start = time.monotonic()
         with pytest.raises(Unreachable, match="no keep-alive"):
             await stream.receive()
-        assert time.monotonic() - start >= _EARLIEST_STALL
+        assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
 
     async def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose loop blocks past the timeout."""
