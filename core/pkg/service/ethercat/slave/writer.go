@@ -127,8 +127,8 @@ func validateSlave(s Slave) error {
 // Create stores s and writes an unknown status when it has none. An existing status
 // takes the name and rack of s. A slave with a nil key gets a new one. It returns a
 // validation error when s is invalid, a binding does not address one entry of its
-// PDOs, or its rack or master does not exist. After the transaction commits, Create
-// broadcasts a create action that carries the stored slave.
+// PDOs, its rack or master does not exist, or a slave with its key exists. After the
+// transaction commits, Create broadcasts a create action that carries the stored slave.
 func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -136,7 +136,7 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if err := validateSlave(*s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {

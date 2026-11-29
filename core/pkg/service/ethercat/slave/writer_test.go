@@ -158,20 +158,16 @@ var _ = Describe("Writer", func() {
 			).To(Equal(slave.StatusDetails{Rack: s.Rack, Slave: s.Key}))
 		})
 
-		It("Should give an existing status the name of a replaced slave", func(
-			ctx SpecContext,
-		) {
+		It("Should refuse a slave whose key exists", func(ctx SpecContext) {
 			s := create(ctx)
-			running := statusOf(ctx, s)
-			running.Variant = status.VariantSuccess
-			running.Message = "Running"
-			Expect(stat.NewWriter(tx).Set(ctx, &running)).To(Succeed())
-			s.Name = "Replaced"
-			Expect(w.Create(ctx, &s)).To(Succeed())
-			st := statusOf(ctx, s)
-			Expect(st.Message).To(Equal("Running"))
-			Expect(st.Name).To(Equal("Replaced"))
-			Expect(st.Details.Rack).To(Equal(s.Rack))
+			again := newSlave()
+			again.Key = s.Key
+			again.Name = "Replaced"
+			Expect(w.Create(ctx, &again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).To(Equal(s.Name))
 		})
 
 		It("Should refuse a slave whose master does not exist", func(ctx SpecContext) {
