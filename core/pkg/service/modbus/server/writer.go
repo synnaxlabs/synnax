@@ -278,7 +278,7 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 	if err := validateServer(*s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	return w.setStatus(ctx, *s)
