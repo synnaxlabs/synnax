@@ -151,6 +151,7 @@ Tombstone struct {
         keeps the path of a deleted channel that a display still holds, so a channel
         made at the path later can take its place.
     """
+    @go entry   "channel_tombstone"
     @go marshal
     @go output  "core/pkg/service/channel"
     @pb omit
