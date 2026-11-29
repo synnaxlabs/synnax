@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"sync"
 
 	"github.com/cockroachdb/cmux"
@@ -180,7 +181,9 @@ func (s *Server) start() (err error) {
 		}
 		s.addresses = append(
 			s.addresses,
-			address.Newf("%s:%d", l.Address.Host(), tcpAddr.Port),
+			address.Address(
+				net.JoinHostPort(l.Address.Host(), strconv.Itoa(tcpAddr.Port)),
+			),
 		)
 		sCtx.Go(func(ctx context.Context) error {
 			mux := cmux.New(lis)
