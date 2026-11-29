@@ -121,9 +121,9 @@ SYNNAX_DRIVER_PORT=9090
 SYNNAX_DRIVER_API_KEY=syk_...
 SYNNAX_DRIVER_SECURE=false
 SYNNAX_DRIVER_CORRECT_SKEW=true
-SYNNAX_DRIVER_OP_TIMEOUT=60
-SYNNAX_DRIVER_POLL_INTERVAL=1
-SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
+SYNNAX_DRIVER_OP_TIMEOUT=60s
+SYNNAX_DRIVER_POLL_INTERVAL=1s
+SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30s
 SYNNAX_DRIVER_WORKER_COUNT=4
 ```
 
@@ -168,9 +168,9 @@ The file cannot hold comments.
     "correct_skew": true
   },
   "manager": {
-    "op_timeout": 60,
-    "poll_interval": 1,
-    "shutdown_timeout": 30,
+    "op_timeout": "60s",
+    "poll_interval": "1s",
+    "shutdown_timeout": "30s",
     "worker_count": 4
   },
   "integrations": ["arc", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc"],
@@ -235,25 +235,25 @@ a key is saved, the Driver ignores a username and password and logs a warning.
   the computer.
 </Field.Item>
 
-<Field.Item name="clock_skew_threshold" default="1000000000">
-  The difference between the clock of the computer and the clock of the Core, in
-  nanoseconds, above which the rack status shows the warning [Clock out of sync with the
+<Field.Item name="clock_skew_threshold" type="duration" default='"1s"'>
+  The difference between the clock of the computer and the clock of the Core above which
+  the rack status shows the warning [Clock out of sync with the
   Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). In the
-  configuration file, it goes in `connection`.
+  configuration file, it goes in `connection`. A plain number is a number of
+  nanoseconds.
 </Field.Item>
 
-<Field.Item name="op_timeout" default="60">
-  The number of seconds that one step of a task operation, such as a start, can run
-  before the task status warns "Still working after" that time. The operation keeps
-  running.
+<Field.Item name="op_timeout" type="duration" default='"60s"'>
+  The time that one step of a task operation, such as a start, can run before the task
+  status warns "Still working after" that time. The operation keeps running.
 </Field.Item>
 
-<Field.Item name="poll_interval" default="1">
-  The number of seconds between two checks for task operations that have not finished.
+<Field.Item name="poll_interval" type="duration" default='"1s"'>
+  The time between two checks for task operations that have not finished.
 </Field.Item>
 
-<Field.Item name="shutdown_timeout" default="30">
-  The number of seconds that the Driver waits for task operations when it stops.
+<Field.Item name="shutdown_timeout" type="duration" default='"30s"'>
+  The time that the Driver waits for task operations when it stops.
 </Field.Item>
 
 <Field.Item name="worker_count" default="4">
@@ -276,3 +276,7 @@ a key is saved, the Driver ignores a username and password and logs a warning.
 </Field.List>
 
 For a boolean environment variable, use `true` or `false`.
+
+A duration is a number with a unit, such as `500ms`, `30s`, or `1h30m`. The units are
+`ns`, `us`, `ms`, `s`, `m`, and `h`. A plain number, such as `30`, is a number of
+seconds, except for `clock_skew_threshold`, where it is a number of nanoseconds.

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -877,6 +878,52 @@ TimeSpan::from_string(std::string_view str) {
     if (total == limit) return {TimeSpan::min(), x::errors::NIL};
     return {TimeSpan(-static_cast<std::int64_t>(total)), x::errors::NIL};
 }
+
+/// @brief reads the duration setting name from a JSON, argument, or environment
+/// parser. A duration string such as "30s" or "1h30m" is parsed by
+/// TimeSpan::from_string. A number, in JSON or as text, counts in number_unit.
+/// @returns default_value when name is missing. Binds a field error to p and returns
+/// default_value when the value is not a duration or a number.
+template<typename Parser>
+TimeSpan duration_field(
+    Parser &p,
+    const std::string &name,
+    const TimeSpan &default_value,
+    const TimeSpan &number_unit = SECOND
+) {
+    const auto from_number = [&](const double n) {
+        const double ns = n * static_cast<double>(number_unit.nanoseconds());
+        if (!std::isfinite(ns) || std::abs(ns) >= 0x1p63) {
+            p.field_err(name, "duration is out of range");
+            return default_value;
+        }
+        return TimeSpan(static_cast<std::int64_t>(ns));
+    };
+    std::optional<std::string> text;
+    if constexpr (std::is_same_v<Parser, x::json::Parser>) {
+        const auto value = p.field(name, std::optional<x::json::json>());
+        if (!value.has_value()) return default_value;
+        if (value->is_number()) return from_number(value->template get<double>());
+        if (!value->is_string()) {
+            p.field_err(name, "expected a duration such as \"30s\" or a number");
+            return default_value;
+        }
+        text = value->template get<std::string>();
+    } else
+        text = p.field(name, std::optional<std::string>());
+    if (!text.has_value()) return default_value;
+    char *end = nullptr;
+    const double n = std::strtod(text->c_str(), &end);
+    if (!text->empty() && end == text->c_str() + text->size() && std::isfinite(n))
+        return from_number(n);
+    const auto [span, err] = TimeSpan::from_string(*text);
+    if (err) {
+        p.field_err(name, err);
+        return default_value;
+    }
+    return span;
+}
+
 /// @brief the maximum representable timestamp, marking an open/unbounded end.
 inline constexpr TimeStamp TIME_STAMP_MAX = TimeStamp::max();
 /// @brief the minimum representable timestamp.

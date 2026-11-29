@@ -12,6 +12,9 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/args/args.h"
+#include "x/cpp/defer/defer.h"
+#include "x/cpp/env/env.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -353,6 +356,79 @@ TEST(TimeSpanTests, testFromStringInvalid) {
             x::errors::VALIDATION
         );
     }
+}
+
+/// @brief it should read a duration string from JSON.
+TEST(DurationFieldTests, testJSONString) {
+    x::json::Parser p(x::json::json{{"timeout", "1m30s"}});
+    ASSERT_EQ(duration_field(p, "timeout", SECOND), 90 * SECOND);
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should read a JSON number in the number unit.
+TEST(DurationFieldTests, testJSONNumber) {
+    x::json::Parser p(x::json::json{{"a", 1.5}, {"b", 250}});
+    ASSERT_EQ(duration_field(p, "a", SECOND), 1500 * MILLISECOND);
+    ASSERT_EQ(duration_field(p, "b", SECOND, NANOSECOND), 250 * NANOSECOND);
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should return the default for a missing or null value.
+TEST(DurationFieldTests, testJSONMissing) {
+    x::json::Parser p(x::json::json{{"b", nullptr}});
+    ASSERT_EQ(duration_field(p, "a", 7 * SECOND), 7 * SECOND);
+    ASSERT_EQ(duration_field(p, "b", 7 * SECOND), 7 * SECOND);
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should refuse a value that is not a duration or a number.
+TEST(DurationFieldTests, testJSONInvalid) {
+    for (const auto &value: {
+             x::json::json("10x"),
+             x::json::json("ten"),
+             x::json::json(true),
+             x::json::json(1e300),
+         }) {
+        x::json::Parser p(x::json::json{{"timeout", value}});
+        ASSERT_EQ(duration_field(p, "timeout", SECOND), SECOND) << value;
+        ASSERT_TRUE(p.error().matches(x::errors::VALIDATION)) << value;
+        ASSERT_NE(p.error().data().find("timeout"), std::string::npos) << value;
+    }
+}
+
+/// @brief it should read a flag as a duration string or a number of seconds.
+TEST(DurationFieldTests, testArgs) {
+    x::args::Parser p(std::vector<std::string>{"prog", "--a", "250ms", "--b=2.5"});
+    ASSERT_EQ(duration_field(p, "a", SECOND), 250 * MILLISECOND);
+    ASSERT_EQ(duration_field(p, "b", SECOND), 2500 * MILLISECOND);
+    ASSERT_EQ(duration_field(p, "c", SECOND), SECOND);
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should refuse a malformed flag with the name of the flag.
+TEST(DurationFieldTests, testArgsInvalid) {
+    x::args::Parser p(std::vector<std::string>{"prog", "--a", "5 seconds"});
+    ASSERT_EQ(duration_field(p, "a", SECOND), SECOND);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    ASSERT_NE(p.error().data().find("a: "), std::string::npos);
+}
+
+/// @brief it should read an environment variable as a duration or a number.
+TEST(DurationFieldTests, testEnv) {
+    x::env::set("DURATION_TEST_A", "2h");
+    x::env::set("DURATION_TEST_B", "45");
+    x::env::set("DURATION_TEST_C", "2d");
+    x::defer::defer unset([] {
+        x::env::unset("DURATION_TEST_A");
+        x::env::unset("DURATION_TEST_B");
+        x::env::unset("DURATION_TEST_C");
+    });
+    x::env::Parser p("DURATION_TEST");
+    ASSERT_EQ(duration_field(p, "a", SECOND), 2 * HOUR);
+    ASSERT_EQ(duration_field(p, "b", SECOND), 45 * SECOND);
+    ASSERT_NIL(p.error());
+    ASSERT_EQ(duration_field(p, "c", SECOND), SECOND);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
 /// @brief it should initialize a timespan from a long.

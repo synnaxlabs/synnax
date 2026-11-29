@@ -176,6 +176,30 @@ TEST(ConfigOverride, PartialDoesNotClobber) {
     EXPECT_EQ(cfg.host, "localhost");
 }
 
+/// @brief it should read clock_skew_threshold as a duration string.
+TEST(ConfigOverride, ClockSkewThresholdDurationString) {
+    const auto cfg = load(R"({"clock_skew_threshold":"250ms"})");
+    EXPECT_EQ(cfg.clock_skew_threshold, 250 * x::telem::MILLISECOND);
+}
+
+/// @brief it should read a number in clock_skew_threshold as nanoseconds.
+TEST(ConfigOverride, ClockSkewThresholdLegacyNumber) {
+    const auto cfg = load(R"({"clock_skew_threshold":2000000000})");
+    EXPECT_EQ(cfg.clock_skew_threshold, 2 * x::telem::SECOND);
+}
+
+/// @brief it should refuse a malformed clock_skew_threshold.
+TEST(ConfigOverride, ClockSkewThresholdBadString) {
+    synnax::Config cfg;
+    auto parser = x::json::Parser(
+        std::string(R"({"clock_skew_threshold":"2 seconds"})")
+    );
+    cfg.override(parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+    EXPECT_NE(parser.error().data().find("clock_skew_threshold"), std::string::npos);
+    EXPECT_EQ(cfg.clock_skew_threshold, x::telem::SECOND);
+}
+
 /// @brief the secure field always prints.
 TEST(ConfigStream, AlwaysShowsSecure) {
     const synnax::Config cfg;

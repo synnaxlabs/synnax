@@ -111,7 +111,8 @@ synnax-driver start --standalone
 The flags below apply only with `--standalone`. `--standalone`, `--disable-sig-stop`,
 and `--disable-stdin-stop` take no value: they turn on when they are present. The other
 flags take a value, as `--port 9091` or `--port=9091`. For a boolean value, use `true`
-or `false`.
+or `false`. For a duration, use a number with a unit, as `--op-timeout 90s`. A plain
+number is a number of seconds, except for `--clock-skew-threshold`.
 
 <Field.List>
 
@@ -174,24 +175,24 @@ or `false`.
   the computer. Takes a value.
 </Field.Item>
 
-<Field.Item name="--clock-skew-threshold" default="1000000000">
-  The difference between the clock of the computer and the clock of the Core, in
-  nanoseconds, above which the rack status shows the warning [Clock out of sync with the
-  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core).
+<Field.Item name="--clock-skew-threshold" type="duration" default='"1s"'>
+  The difference between the clock of the computer and the clock of the Core above which
+  the rack status shows the warning [Clock out of sync with the
+  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
+  number is a number of nanoseconds.
 </Field.Item>
 
-<Field.Item name="--op-timeout" default="60">
-  The number of seconds that one step of a task operation, such as a start, can run
-  before the task status warns "Still working after" that time. The operation keeps
-  running.
+<Field.Item name="--op-timeout" type="duration" default='"60s"'>
+  The time that one step of a task operation, such as a start, can run before the task
+  status warns "Still working after" that time. The operation keeps running.
 </Field.Item>
 
-<Field.Item name="--poll-interval" default="1">
-  The number of seconds between two checks for task operations that have not finished.
+<Field.Item name="--poll-interval" type="duration" default='"1s"'>
+  The time between two checks for task operations that have not finished.
 </Field.Item>
 
-<Field.Item name="--shutdown-timeout" default="30">
-  The number of seconds that the Driver waits for task operations when it stops.
+<Field.Item name="--shutdown-timeout" type="duration" default='"30s"'>
+  The time that the Driver waits for task operations when it stops.
 </Field.Item>
 
 <Field.Item name="--worker-count" default="4">

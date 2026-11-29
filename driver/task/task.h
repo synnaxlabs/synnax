@@ -405,21 +405,16 @@ struct ManagerConfig {
 
     template<typename Parser>
     void override(Parser &p) {
-        const auto op_timeout_s = p.field("op_timeout", this->op_timeout.seconds());
-        this->op_timeout = x::telem::TimeSpan(static_cast<int64_t>(op_timeout_s * 1e9));
-        const auto poll_interval_s = p.field(
+        this->op_timeout = x::telem::duration_field(p, "op_timeout", this->op_timeout);
+        this->poll_interval = x::telem::duration_field(
+            p,
             "poll_interval",
-            this->poll_interval.seconds()
+            this->poll_interval
         );
-        this->poll_interval = x::telem::TimeSpan(
-            static_cast<int64_t>(poll_interval_s * 1e9)
-        );
-        const auto shutdown_timeout_s = p.field(
+        this->shutdown_timeout = x::telem::duration_field(
+            p,
             "shutdown_timeout",
-            this->shutdown_timeout.seconds()
-        );
-        this->shutdown_timeout = x::telem::TimeSpan(
-            static_cast<int64_t>(shutdown_timeout_s * 1e9)
+            this->shutdown_timeout
         );
         this->worker_count = p.field(
             "worker_count",
@@ -431,11 +426,11 @@ struct ManagerConfig {
 
     friend std::ostream &operator<<(std::ostream &os, const ManagerConfig &cfg) {
         os << "  " << x::log::SHALE() << "op timeout" << x::log::RESET() << ": "
-           << cfg.op_timeout.seconds() << "s\n"
+           << cfg.op_timeout << "\n"
            << "  " << x::log::SHALE() << "poll interval" << x::log::RESET() << ": "
-           << cfg.poll_interval.seconds() << "s\n"
+           << cfg.poll_interval << "\n"
            << "  " << x::log::SHALE() << "shutdown timeout" << x::log::RESET() << ": "
-           << cfg.shutdown_timeout.seconds() << "s\n"
+           << cfg.shutdown_timeout << "\n"
            << "  " << x::log::SHALE() << "worker count" << x::log::RESET() << ": "
            << cfg.worker_count;
         return os;
