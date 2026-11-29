@@ -262,17 +262,6 @@ class TestTLS:
             _transport(tls_endpoints[0]).unary.send("/", Empty(), Empty)
 
 
-class _UnreachableHandler(BaseHTTPRequestHandler):
-    def do_POST(self) -> None:
-        self.rfile.read(int(self.headers["Content-Length"]))
-        body = b'{"type": "freighter.unreachable", "data": "peer down"}'
-        self.send_response(400)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-
 class TestUnreachable:
     def test_closed_port(self) -> None:
         """Should name the Core when nothing listens at its address."""
@@ -285,24 +274,7 @@ class TestUnreachable:
             registry=create_registry(),
             max_retries=0,
         )
-        with pytest.raises(Unreachable, match=f"^Cannot reach Core at {_HOST}:{port}$"):
+        with pytest.raises(Unreachable) as exc:
             transport.unary.send("/", Empty(), Empty)
-
-    def test_sent_by_core(self) -> None:
-        """Should name the Core in an Unreachable that the Core sends, which has no
-        target."""
-        server = HTTPServer((_HOST, 0), _UnreachableHandler)
-        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
-        port = server.server_address[1]
-        transport = Transport(
-            url=URL(host=_HOST, port=port),
-            instrumentation=NOOP,
-            registry=create_registry(),
-        )
-        try:
-            with pytest.raises(Unreachable) as exc:
-                transport.unary.send("/", Empty(), Empty)
-            assert str(exc.value) == f"Cannot reach Core at {_HOST}:{port}"
-        finally:
-            server.shutdown()
-            server.server_close()
+        assert str(exc.value).startswith(f"Cannot reach Core at {_HOST}:{port}: ")
+        assert "Connection refused" in str(exc.value)

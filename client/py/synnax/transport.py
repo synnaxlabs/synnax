@@ -46,14 +46,15 @@ _MIN_KEEP_ALIVE = TimeSpan.SECOND
 
 
 def _unreachable_middleware(url: URL) -> Middleware:
-    """Names the Core in each Unreachable that a unary request raises."""
-    message = f"Cannot reach Core at {url.host}:{url.port}"
+    """Names the Core in each Unreachable that a unary request raises, ahead of the
+    cause."""
+    prefix = f"Cannot reach Core at {url.host}:{url.port}"
 
     def middleware(ctx: Context, next_: Next) -> Context:
         try:
             return next_(ctx)
         except Unreachable as e:
-            raise Unreachable(target=e.target, message=message) from e
+            raise Unreachable(target=e.target, message=f"{prefix}: {e}") from e
 
     return middleware
 
