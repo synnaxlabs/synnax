@@ -68,7 +68,10 @@ var _ = Describe("Transport", func() {
 
 	It("Should refuse an unknown transport type", func() {
 		var t v0.Transport
-		Expect(json.Unmarshal([]byte(`{"type":"quic"}`), &t)).To(HaveOccurred())
+		Expect(json.Unmarshal([]byte(`{"type":"quic"}`), &t)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("quic")),
+		))
 	})
 
 	DescribeTable("Should reject an invalid transport",
