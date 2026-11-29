@@ -402,7 +402,7 @@ func (c *Codec) readDataType() (telem.DataType, error) {
 		return "", err
 	}
 	dt := telem.DataTypeCode(code).DataType()
-	if dt == telem.UnknownT {
+	if dt == "" {
 		return "", invalidf(
 			"remote sent data type code %d, which this codec does not know",
 			code,
