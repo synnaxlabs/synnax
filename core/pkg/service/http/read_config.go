@@ -69,7 +69,8 @@ func (r readResolver) hash(
 }
 
 // checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
-// read through snap, as resolve does for a config that lifts nothing.
+// read through snap, as resolve does for a config that lifts nothing. It also checks
+// that each message of the endpoint with fields binds one.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -79,7 +80,7 @@ func (r readResolver) checkReferences(
 	if err := r.reads.Check(ctx, snap, reads, nil); err != nil {
 		return err
 	}
-	return read.CheckBound(reads)
+	return r.reads.CheckBound(ctx, snap, reads)
 }
 
 // detachReferences removes from the endpoints of cfg each binding of a field that its
