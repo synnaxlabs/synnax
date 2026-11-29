@@ -70,15 +70,15 @@ type Base = versions.Base
 // Where is a filter that selects views.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Type selects by type.
-	Type *filter.Set[Type] `json:"type,omitzero" msgpack:"type,omitempty"`
+	Type *filter.Set[Type] `json:"type,omitzero"`
 }

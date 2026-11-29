@@ -50,29 +50,29 @@ type Key = v1.Key
 type Status[Details any] struct {
 	// Key is a unique identifier for this status. The Core assigns a UUID when a status
 	// has no key and its owner holds no status.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is the name of what the status is about, such as a task, device, or rack.
 	// Empty when the status is not about a named thing.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Variant indicates the severity of the status. One of success, info, warning,
 	// error, loading, or disabled.
-	Variant Variant `json:"variant" msgpack:"variant"`
+	Variant Variant `json:"variant"`
 	// Message says what happened in one short line, such as "Failed to start task" or
 	// "Started task". A status that reports a state names the state instead, such as
 	// "Driver not running".
-	Message string `json:"message" msgpack:"message"`
+	Message string `json:"message"`
 	// Description says why it happened and what to do now, in full sentences. Raw error
 	// text goes here, never in the message. Empty when the message says enough.
-	Description string `json:"description" msgpack:"description"`
+	Description string `json:"description"`
 	// Time is the timestamp when the status was created.
-	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	Time telem.TimeStamp `json:"time"`
 	// Details contains optional component-specific custom details for the status.
-	Details Details `json:"details" msgpack:"details"`
+	Details Details `json:"details"`
 	// Labels are the keys of the labels attached to the status.
-	Labels []label.Key `json:"labels" msgpack:"labels"`
+	Labels []label.Key `json:"labels"`
 	// Owner is the resource the status reports on, such as a task, device, or rack. An
 	// owner holds at most one status. Empty for a status that no resource owns.
-	Owner *resource.ID `json:"owner,omitzero" msgpack:"owner,omitempty"`
+	Owner *resource.ID `json:"owner,omitzero"`
 }
 
 // ToAny converts s to a Status[any].
@@ -93,19 +93,19 @@ func (s Status[Details]) ToAny() Status[any] {
 // Where is a filter that selects statuses.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Variant selects by variant.
-	Variant *filter.Set[Variant] `json:"variant,omitzero" msgpack:"variant,omitempty"`
+	Variant *filter.Set[Variant] `json:"variant,omitzero"`
 	// Labels matches statuses that have any of the given labels.
-	Labels []label.Key `json:"labels,omitzero" msgpack:"labels,omitempty"`
+	Labels []label.Key `json:"labels,omitzero"`
 	// Owners matches the statuses that the given resources own.
-	Owners []resource.ID `json:"owners,omitzero" msgpack:"owners,omitempty"`
+	Owners []resource.ID `json:"owners,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

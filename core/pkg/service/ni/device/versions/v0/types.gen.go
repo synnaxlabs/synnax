@@ -27,33 +27,33 @@ type Key = uuid.UUID
 // InputPorts holds the channels that a device reads into.
 type InputPorts struct {
 	// Index is the index channel of the channels that read the ports.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Channels maps a port to the channel that holds its samples.
-	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
+	Channels map[string]channel.Key `json:"channels"`
 }
 
 // CommandStatePair is the pair of channels that writes to one port.
 type CommandStatePair struct {
 	// Command is the channel that commands the port.
-	Command channel.Key `json:"command" msgpack:"command"`
+	Command channel.Key `json:"command"`
 	// State is the channel that holds the state of the port.
-	State channel.Key `json:"state" msgpack:"state"`
+	State channel.Key `json:"state"`
 }
 
 // OutputPorts holds the channels that a device writes through.
 type OutputPorts struct {
 	// StateIndex is the index channel of the state channels.
-	StateIndex channel.Key `json:"state_index" msgpack:"state_index"`
+	StateIndex channel.Key `json:"state_index"`
 	// Channels maps a port to the channels that write to it.
-	Channels map[string]CommandStatePair `json:"channels" msgpack:"channels"`
+	Channels map[string]CommandStatePair `json:"channels"`
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the device belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Device is the key of the device.
-	Device Key `json:"device" msgpack:"device"`
+	Device Key `json:"device"`
 }
 
 // Status is the operational status of a device.
@@ -62,37 +62,37 @@ type Status = status.Status[StatusDetails]
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
 type Device struct {
 	// Key uniquely identifies the device.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack the device is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Serial is the serial number of the device, or its NI-MAX resource name when it is
 	// simulated.
-	Serial string `json:"serial" msgpack:"serial"`
+	Serial string `json:"serial"`
 	// Model is the product name of the device.
-	Model string `json:"model" msgpack:"model"`
+	Model string `json:"model"`
 	// Alias is the DAQmx alias of the device.
-	Alias string `json:"alias" msgpack:"alias"`
+	Alias string `json:"alias"`
 	// Simulated is true when the device is simulated in NI-MAX.
-	Simulated bool `json:"simulated" msgpack:"simulated"`
+	Simulated bool `json:"simulated"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
-	Chassis *chassis.Key `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
+	Chassis *chassis.Key `json:"chassis,omitzero"`
 	// Identifier is the prefix of the device's channel names. The device is
 	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	Identifier string `json:"identifier"`
 	// AnalogInput are the channels of the analog input ports.
-	AnalogInput InputPorts `json:"analog_input" msgpack:"analog_input"`
+	AnalogInput InputPorts `json:"analog_input"`
 	// AnalogOutput are the channels of the analog output ports.
-	AnalogOutput OutputPorts `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput OutputPorts `json:"analog_output"`
 	// CounterInput are the channels of the counter input ports.
-	CounterInput InputPorts `json:"counter_input" msgpack:"counter_input"`
+	CounterInput InputPorts `json:"counter_input"`
 	// DigitalInput are the channels of the digital input lines.
-	DigitalInput InputPorts `json:"digital_input" msgpack:"digital_input"`
+	DigitalInput InputPorts `json:"digital_input"`
 	// DigitalOutput are the channels of the digital output lines.
-	DigitalOutput OutputPorts `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput OutputPorts `json:"digital_output"`
 	// Status is the current operational status of the device.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

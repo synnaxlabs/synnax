@@ -95,19 +95,19 @@ type Key = v1.Key
 // Panel is a project-owned tree of visualization tabs.
 type Panel struct {
 	// Key is the unique identifier for this panel.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the panel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Root is the root of the panel tree.
-	Root Node `json:"root" msgpack:"root"`
+	Root Node `json:"root"`
 	// Parent is the parent resource for the panel in the ontology. Required on create
 	// and absent on retrieve.
-	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *resource.ID `json:"parent,omitzero"`
 	// Icon is the key of the icon that marks the panel in lists. When null, the Console
 	// draws its default panel icon.
-	Icon *string `json:"icon,omitzero" msgpack:"icon,omitempty"`
+	Icon *string `json:"icon,omitzero"`
 	// Color is the color of the panel's icon. When null, the theme picks it.
-	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Color `json:"color,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

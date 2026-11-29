@@ -20,14 +20,14 @@ type Key = uuid.UUID
 // can have roles assigned for permission management.
 type User struct {
 	// Key is the unique identifier for this user.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Username is the unique login name for the user.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// FirstName is the user's first name.
-	FirstName string `json:"first_name" msgpack:"first_name"`
+	FirstName string `json:"first_name"`
 	// LastName is the user's last name.
-	LastName string `json:"last_name" msgpack:"last_name"`
+	LastName string `json:"last_name"`
 	// RootUser is true if this is a root/admin user with full system access. Root users
 	// cannot be deleted.
-	RootUser bool `json:"root_user" msgpack:"root_user"`
+	RootUser bool `json:"root_user"`
 }

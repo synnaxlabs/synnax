@@ -24,14 +24,14 @@ type Key = v0.Key
 // user holds one role, which grants its permissions.
 type User struct {
 	// Key is the unique identifier for this user.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is the user's display name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// RootUser is true if this is a root/admin user with full system access. Root users
 	// cannot be deleted.
-	RootUser bool `json:"root_user" msgpack:"root_user"`
+	RootUser bool `json:"root_user"`
 	// Role is the role that grants the user its permissions.
-	Role role.Key `json:"role" msgpack:"role"`
+	Role role.Key `json:"role"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

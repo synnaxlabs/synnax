@@ -32,9 +32,9 @@ type Key = v0.Key
 // TimestampConfig is per-channel timestamp display configuration.
 type TimestampConfig struct {
 	// Format controls how channel timestamps are rendered.
-	Format telem.TimestampFormat `json:"format" msgpack:"format"`
+	Format telem.TimestampFormat `json:"format"`
 	// Tz is the time zone used when rendering timestamps.
-	Tz telem.TimeZone `json:"tz" msgpack:"tz"`
+	Tz telem.TimeZone `json:"tz"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -49,18 +49,18 @@ func (t TimestampConfig) Validate() error {
 // ChannelEntry is a per-channel display configuration entry within a log.
 type ChannelEntry struct {
 	// Channel is the channel this entry references.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Color is the display color for the channel.
-	Color color.Color `json:"color" msgpack:"color"`
+	Color color.Color `json:"color"`
 	// Notation is the numeric notation used to render samples.
-	Notation notation.Notation `json:"notation" msgpack:"notation"`
+	Notation notation.Notation `json:"notation"`
 	// Precision is the number of decimal digits to display. -1 means "use the log-level
 	// precision"; 17 is the maximum significant digits for a float64.
-	Precision int32 `json:"precision" msgpack:"precision"`
+	Precision int32 `json:"precision"`
 	// Alias is a human-readable alias displayed in place of the channel name.
-	Alias string `json:"alias" msgpack:"alias"`
+	Alias string `json:"alias"`
 	// Timestamp is the per-channel timestamp display configuration.
-	Timestamp TimestampConfig `json:"timestamp" msgpack:"timestamp"`
+	Timestamp TimestampConfig `json:"timestamp"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -104,17 +104,17 @@ func (c ChannelEntry) Validate() error {
 // capabilities.
 type Log struct {
 	// Key is the unique identifier for this log.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the log.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Channels are the channels displayed in this log, in order.
-	Channels []ChannelEntry `json:"channels" msgpack:"channels"`
+	Channels []ChannelEntry `json:"channels"`
 	// TimestampPrecision is the precision of displayed timestamps (0-3).
-	TimestampPrecision int32 `json:"timestamp_precision" msgpack:"timestamp_precision"`
+	TimestampPrecision int32 `json:"timestamp_precision"`
 	// ChannelNamesHidden is true when channel names are hidden.
-	ChannelNamesHidden bool `json:"channel_names_hidden" msgpack:"channel_names_hidden"`
+	ChannelNamesHidden bool `json:"channel_names_hidden"`
 	// ReceiptTimestampHidden is true when the receipt timestamp column is hidden.
-	ReceiptTimestampHidden bool `json:"receipt_timestamp_hidden" msgpack:"receipt_timestamp_hidden"`
+	ReceiptTimestampHidden bool `json:"receipt_timestamp_hidden"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -21,9 +21,9 @@ import (
 // Cursor is a position in an order of arcs: the sort value and the key of a arc.
 type Cursor struct {
 	// Key is the key of the arc at the position.
-	Key servicearc.Key `json:"key" msgpack:"key"`
+	Key servicearc.Key `json:"key"`
 	// Name is the name of the arc at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that arcs can be sorted by.
@@ -46,9 +46,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of arcs.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -62,21 +62,21 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve arcs.
 type RetrieveRequest struct {
 	// Where selects the arcs to retrieve. An absent where selects all of them.
-	Where *servicearc.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *servicearc.Where `json:"where,omitzero"`
 	// SearchTerm keeps the arcs that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the arcs. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the arcs strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most arcs to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeProgram includes the program of each record.
-	IncludeProgram bool `json:"include_program" msgpack:"include_program"`
+	IncludeProgram bool `json:"include_program"`
 	// IncludeChanges includes the changes of each record.
-	IncludeChanges bool `json:"include_changes" msgpack:"include_changes"`
+	IncludeChanges bool `json:"include_changes"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -92,7 +92,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the arcs a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Arcs are the arcs the request selects.
-	Arcs []servicearc.Arc `json:"arcs" msgpack:"arcs"`
+	Arcs []servicearc.Arc `json:"arcs"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

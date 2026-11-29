@@ -41,33 +41,33 @@ func (e Edition) IsValid() bool {
 // License is the signed set of claims a Core verifies.
 type License struct {
 	// Jti is the unique identifier of the license.
-	Jti uuid.UUID `json:"jti" msgpack:"jti"`
+	Jti uuid.UUID `json:"jti"`
 	// Iat is when the license was issued, in seconds since the Unix epoch.
-	Iat uint32 `json:"iat" msgpack:"iat"`
+	Iat uint32 `json:"iat"`
 	// Exp is when the license stops applying, in seconds since the Unix epoch. Absent
 	// when it never stops applying on its own.
-	Exp *uint32 `json:"exp,omitzero" msgpack:"exp,omitempty"`
+	Exp *uint32 `json:"exp,omitzero"`
 	// ClaimsVersion is the version of the claim set.
-	ClaimsVersion uint8 `json:"claims_version" msgpack:"claims_version"`
+	ClaimsVersion uint8 `json:"claims_version"`
 	// Organization is the organization the license belongs to.
-	Organization uuid.UUID `json:"organization" msgpack:"organization"`
+	Organization uuid.UUID `json:"organization"`
 	// Edition is the edition the license applies to.
-	Edition Edition `json:"edition" msgpack:"edition"`
+	Edition Edition `json:"edition"`
 	// Fingerprints is the set of machine fingerprints the license is bound to. Empty
 	// when the license runs on any machine.
-	Fingerprints []string `json:"fingerprints" msgpack:"fingerprints"`
+	Fingerprints []string `json:"fingerprints"`
 	// FingerprintScheme is the scheme that produced the fingerprints.
-	FingerprintScheme uint8 `json:"fingerprint_scheme" msgpack:"fingerprint_scheme"`
+	FingerprintScheme uint8 `json:"fingerprint_scheme"`
 	// Machines is how many machines may run under the license.
-	Machines uint32 `json:"machines" msgpack:"machines"`
+	Machines uint32 `json:"machines"`
 	// Channels is the channel cap per Core. Zero means unlimited.
-	Channels uint32 `json:"channels" msgpack:"channels"`
+	Channels uint32 `json:"channels"`
 	// MaxVersion is the highest Core minor version the license covers, as "0.62".
 	// Absent means any version.
-	MaxVersion *string `json:"max_version,omitzero" msgpack:"max_version,omitempty"`
+	MaxVersion *string `json:"max_version,omitzero"`
 	// Required is the claims a Core must understand to accept the license. A Core that
 	// does not know one of them refuses the license key.
-	Required []string `json:"required" msgpack:"required"`
+	Required []string `json:"required"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -108,13 +108,13 @@ type Fingerprint []string
 // Info is what the Core knows about its license.
 type Info struct {
 	// State is whether a license covers the Core.
-	State State `json:"state" msgpack:"state"`
+	State State `json:"state"`
 	// Warning explains a near or past expiry, or why the license is expired.
-	Warning string `json:"warning" msgpack:"warning"`
+	Warning string `json:"warning"`
 	// Fingerprint identifies the machine the Core runs on.
-	Fingerprint Fingerprint `json:"fingerprint" msgpack:"fingerprint"`
+	Fingerprint Fingerprint `json:"fingerprint"`
 	// License is the license that applies, if any.
-	License *License `json:"license,omitzero" msgpack:"license,omitempty"`
+	License *License `json:"license,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

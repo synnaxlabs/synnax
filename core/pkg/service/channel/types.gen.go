@@ -63,28 +63,28 @@ type Channel = versions.Channel
 // Where is a filter that selects channels.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Leaseholder selects by leaseholder.
-	Leaseholder *filter.Set[node.Key] `json:"leaseholder,omitzero" msgpack:"leaseholder,omitempty"`
+	Leaseholder *filter.Set[node.Key] `json:"leaseholder,omitzero"`
 	// DataType selects by data_type.
-	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero"`
 	// IsIndex selects by is_index.
-	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
+	IsIndex *filter.Bool `json:"is_index,omitzero"`
 	// Internal selects by internal.
-	Internal *filter.Bool `json:"internal,omitzero" msgpack:"internal,omitempty"`
+	Internal *filter.Bool `json:"internal,omitzero"`
 	// Virtual matches virtual channels that are not calculated, or every other channel
 	// when false.
-	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
+	Virtual *bool `json:"virtual,omitzero"`
 	// Groups matches the channels in any of the given groups.
-	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	Groups []group.Key `json:"groups,omitzero"`
 	// Grouped matches the channels in a group, or in no group when false.
-	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	Grouped *bool `json:"grouped,omitzero"`
 }

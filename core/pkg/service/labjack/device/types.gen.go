@@ -292,19 +292,19 @@ type Device = versions.Device
 // Where is a filter that selects LabJack devices.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Serial selects by serial.
-	Serial *filter.Ordered[uint32] `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *filter.Ordered[uint32] `json:"serial,omitzero"`
 	// Model selects by model.
-	Model *filter.Set[Model] `json:"model,omitzero" msgpack:"model,omitempty"`
+	Model *filter.Set[Model] `json:"model,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 }

@@ -17,7 +17,6 @@ import (
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // legacyXY is a point under the Go field names Cores before v0.54 stored.
@@ -48,7 +47,7 @@ var _ = Describe("Graph", func() {
 				Edges: ir.Edges{{Source: ir.Handle{Node: "n1", Param: "output"}}},
 			}
 			var decoded v0.Graph
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(g)), &decoded)).
+			Expect(xmsgpack.Unmarshal(MustSucceed(xmsgpack.Marshal(g)), &decoded)).
 				To(Succeed())
 			Expect(decoded).To(Equal(g))
 		})
@@ -58,7 +57,7 @@ var _ = Describe("Graph", func() {
 				Viewport: v0.Viewport{Position: spatial.XY{X: 5, Y: 6}, Zoom: 2},
 			}
 			var decoded v0.Graph
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(g)), &decoded)).
+			Expect(xmsgpack.Unmarshal(MustSucceed(xmsgpack.Marshal(g)), &decoded)).
 				To(Succeed())
 			Expect(decoded).To(Equal(g))
 		})
@@ -82,7 +81,7 @@ var _ = Describe("Graph", func() {
 				}},
 			}
 			var decoded v0.Graph
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(legacy)), &decoded)).
+			Expect(xmsgpack.Unmarshal(MustSucceed(xmsgpack.Marshal(legacy)), &decoded)).
 				To(Succeed())
 			Expect(decoded.Viewport).To(Equal(
 				v0.Viewport{Position: spatial.XY{X: 5, Y: 6}, Zoom: 2},

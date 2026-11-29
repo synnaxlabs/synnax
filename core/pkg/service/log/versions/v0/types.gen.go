@@ -25,10 +25,10 @@ type Key = uuid.UUID
 // capabilities.
 type Log struct {
 	// Key is the unique identifier for this log.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the log.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Data is the log configuration including message formatting, filtering rules, and
 	// display options.
-	Data msgpack.EncodedJSON `json:"data" msgpack:"data"`
+	Data msgpack.EncodedJSON `json:"data"`
 }

@@ -25,12 +25,12 @@ type Key = uuid.UUID
 // handles, and dynamic state visualization.
 type Schematic struct {
 	// Key is the unique identifier for this schematic.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the schematic.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Data is the schematic content including symbols, connections, and layout
 	// configuration.
-	Data msgpack.EncodedJSON `json:"data" msgpack:"data"`
+	Data msgpack.EncodedJSON `json:"data"`
 	// Snapshot indicates whether this schematic represents a saved snapshot state.
-	Snapshot bool `json:"snapshot" msgpack:"snapshot"`
+	Snapshot bool `json:"snapshot"`
 }

@@ -24,9 +24,9 @@ type Key = uuid.UUID
 // is persisted as raw JSON.
 type Symbol struct {
 	// Data holds the symbol specification as raw decoded JSON.
-	Data msgpack.EncodedJSON `json:"data" msgpack:"data"`
+	Data msgpack.EncodedJSON `json:"data"`
 	// Name is the human-readable symbol name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Key is the symbol's unique identifier.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 }

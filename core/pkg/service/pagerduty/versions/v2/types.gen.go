@@ -25,10 +25,10 @@ type Alert = v1.Alert
 type TaskConfig struct {
 	task.StartConfig
 	// RoutingKey is the secret that holds the PagerDuty Events API v2 routing key.
-	RoutingKey *secret.Key `json:"routing_key,omitzero" msgpack:"routing_key,omitempty"`
+	RoutingKey *secret.Key `json:"routing_key,omitzero"`
 	// PlainRoutingKey is the routing key in plain text, which only configs from before
 	// secrets carry. A write moves it into a new secret and clears it.
-	PlainRoutingKey *string `json:"plain_routing_key,omitzero" msgpack:"plain_routing_key,omitempty"`
+	PlainRoutingKey *string `json:"plain_routing_key,omitzero"`
 	// Alerts are the alerts the task evaluates.
-	Alerts []Alert `json:"alerts" msgpack:"alerts"`
+	Alerts []Alert `json:"alerts"`
 }

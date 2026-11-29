@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("User", func() {
@@ -35,9 +34,9 @@ var _ = Describe("User", func() {
 				LastName:  "Smith",
 				RootUser:  true,
 			}
-			data := MustSucceed(msgpack.Marshal(original))
+			data := MustSucceed(xmsgpack.Marshal(original))
 			var decoded v0.User
-			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
+			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Key).To(Equal(original.Key))
 			Expect(decoded.Username).To(Equal("alice"))
 			Expect(decoded.FirstName).To(Equal("Alice"))
@@ -54,9 +53,9 @@ var _ = Describe("User", func() {
 				Key:      key,
 				Username: "bob",
 			}
-			data := MustSucceed(msgpack.Marshal(legacy))
+			data := MustSucceed(xmsgpack.Marshal(legacy))
 			var decoded v0.User
-			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
+			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Key).To(Equal(key))
 			Expect(decoded.Username).To(Equal("bob"))
 		})
@@ -69,9 +68,9 @@ var _ = Describe("User", func() {
 				"first_name": "Charlie",
 				"last_name":  "Brown",
 			}
-			data := MustSucceed(msgpack.Marshal(mixed))
+			data := MustSucceed(xmsgpack.Marshal(mixed))
 			var decoded v0.User
-			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
+			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Key).To(Equal(key))
 			Expect(decoded.Username).To(Equal("charlie"))
 			Expect(decoded.FirstName).To(Equal("Charlie"))

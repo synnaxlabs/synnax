@@ -21,9 +21,9 @@ import (
 // Cursor is a position in an order of views: the sort value and the key of a view.
 type Cursor struct {
 	// Key is the key of the view at the position.
-	Key serviceview.Key `json:"key" msgpack:"key"`
+	Key serviceview.Key `json:"key"`
 	// Name is the name of the view at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that views can be sorted by.
@@ -46,9 +46,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of views.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -62,15 +62,15 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve views.
 type RetrieveRequest struct {
 	// Where selects the views to retrieve. An absent where selects all of them.
-	Where *serviceview.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *serviceview.Where `json:"where,omitzero"`
 	// SearchTerm keeps the views that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the views. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the views strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most views to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -86,7 +86,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the views a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Views are the views the request selects.
-	Views []serviceview.View `json:"views" msgpack:"views"`
+	Views []serviceview.View `json:"views"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -148,7 +148,7 @@ type ScalarVariant interface {
 // NumberScalar is a JSON number.
 type NumberScalar struct {
 	// Value is the number.
-	Value float64 `json:"value" msgpack:"value"`
+	Value float64 `json:"value"`
 }
 
 func (NumberScalar) isScalarVariant() {}
@@ -156,7 +156,7 @@ func (NumberScalar) isScalarVariant() {}
 // StringScalar is a JSON string.
 type StringScalar struct {
 	// Value is the string.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 func (StringScalar) isScalarVariant() {}
@@ -164,7 +164,7 @@ func (StringScalar) isScalarVariant() {}
 // BooleanScalar is a JSON boolean.
 type BooleanScalar struct {
 	// Value is the boolean.
-	Value bool `json:"value" msgpack:"value"`
+	Value bool `json:"value"`
 }
 
 func (BooleanScalar) isScalarVariant() {}

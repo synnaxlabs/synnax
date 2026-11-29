@@ -125,42 +125,42 @@ const (
 // CreatePayload replaces the document with the given created state. Emitted by the Core
 // on create so remote caches ingest new documents; clients never dispatch it.
 type CreatePayload struct {
-	LinePlot LinePlot `json:"line_plot" msgpack:"line_plot"`
+	LinePlot LinePlot `json:"line_plot"`
 }
 
 // SetTitleVisiblePayload sets whether the plot title is shown above the plot.
 type SetTitleVisiblePayload struct {
-	Visible bool `json:"visible" msgpack:"visible"`
+	Visible bool `json:"visible"`
 }
 
 // SetTitleLevelPayload sets the typography level of the plot title.
 type SetTitleLevelPayload struct {
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 }
 
 // SetLegendHiddenPayload sets whether the plot legend is hidden.
 type SetLegendHiddenPayload struct {
-	Hidden bool `json:"hidden" msgpack:"hidden"`
+	Hidden bool `json:"hidden"`
 }
 
 // SetLegendPositionPayload sets the anchor position of the plot legend within the
 // container.
 type SetLegendPositionPayload struct {
-	Position spatial.StickyXY `json:"position" msgpack:"position"`
+	Position spatial.StickyXY `json:"position"`
 }
 
 // AddChannelPayload appends the channel to the channels array bound to the y-axis named
 // by axis_key. No-op when the channel is already present.
 type AddChannelPayload struct {
-	AxisKey YAxisKey    `json:"axis_key" msgpack:"axis_key"`
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	AxisKey YAxisKey    `json:"axis_key"`
+	Channel channel.Key `json:"channel"`
 }
 
 // RemoveChannelPayload removes the channel from the y-axis named by axis_key. No-op
 // when the channel is not present.
 type RemoveChannelPayload struct {
-	AxisKey YAxisKey    `json:"axis_key" msgpack:"axis_key"`
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	AxisKey YAxisKey    `json:"axis_key"`
+	Channel channel.Key `json:"channel"`
 }
 
 // SetChannelsPayload replaces the entire set of channels bound to the y-axis named by
@@ -168,27 +168,27 @@ type RemoveChannelPayload struct {
 // dropped; channels not previously present are added. Existing channels keep their line
 // styling.
 type SetChannelsPayload struct {
-	AxisKey  YAxisKey      `json:"axis_key" msgpack:"axis_key"`
-	Channels []channel.Key `json:"channels" msgpack:"channels"`
+	AxisKey  YAxisKey      `json:"axis_key"`
+	Channels []channel.Key `json:"channels"`
 }
 
 // SetXChannelPayload replaces the single channel bound to the x-axis named by axis_key.
 type SetXChannelPayload struct {
-	AxisKey XAxisKey    `json:"axis_key" msgpack:"axis_key"`
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	AxisKey XAxisKey    `json:"axis_key"`
+	Channel channel.Key `json:"channel"`
 }
 
 // AddRangePayload appends the range reference to the plot's ranges. No-op when a
 // reference to the same range or window is already present.
 type AddRangePayload struct {
-	Range ranger.Ref `json:"range" msgpack:"range"`
+	Range ranger.Ref `json:"range"`
 }
 
 // RemoveRangePayload removes the reference to the same range or window as range from
 // the plot's ranges. No-op when there is none. Relative x axes return to absolute time
 // with auto bounds when no range left has a zero.
 type RemoveRangePayload struct {
-	Range ranger.Ref `json:"range" msgpack:"range"`
+	Range ranger.Ref `json:"range"`
 }
 
 // SetRangesPayload replaces the plot's range references with ranges, such as when the
@@ -197,110 +197,110 @@ type RemoveRangePayload struct {
 // are unaffected. Relative x axes return to absolute time with auto bounds when no
 // range left has a zero.
 type SetRangesPayload struct {
-	Ranges []ranger.Ref `json:"ranges" msgpack:"ranges"`
+	Ranges []ranger.Ref `json:"ranges"`
 }
 
 // SetRangeT0Payload sets the zero of the saved range on a relative time axis. Null
 // resets it to the range start. No-op when the plot does not show the range.
 type SetRangeT0Payload struct {
-	Range ranger.Key       `json:"range" msgpack:"range"`
-	T0    *telem.TimeStamp `json:"t0,omitzero" msgpack:"t0,omitempty"`
+	Range ranger.Key       `json:"range"`
+	T0    *telem.TimeStamp `json:"t0,omitzero"`
 }
 
 // SetRangeColorPayload sets the color that a relative time axis draws the reference to
 // the same range or window as range in. No-op when there is none.
 type SetRangeColorPayload struct {
-	Range ranger.Ref `json:"range" msgpack:"range"`
-	Color color.Ref  `json:"color" msgpack:"color"`
+	Range ranger.Ref `json:"range"`
+	Color color.Ref  `json:"color"`
 }
 
 // SetAxisTimeModePayload sets where the x axis named by key draws the ranges. A change
 // of mode returns the axis bounds to auto.
 type SetAxisTimeModePayload struct {
-	Key      XAxisKey  `json:"key" msgpack:"key"`
-	TimeMode *TimeMode `json:"time_mode,omitzero" msgpack:"time_mode,omitempty"`
+	Key      XAxisKey  `json:"key"`
+	TimeMode *TimeMode `json:"time_mode,omitzero"`
 }
 
 // SetAxisLabelPayload sets the label rendered along the axis identified by key.
 type SetAxisLabelPayload struct {
-	Key   AxisKey `json:"key" msgpack:"key"`
-	Label string  `json:"label" msgpack:"label"`
+	Key   AxisKey `json:"key"`
+	Label string  `json:"label"`
 }
 
 // SetAxisLabelDirectionPayload sets the orientation in which the axis label is laid
 // out.
 type SetAxisLabelDirectionPayload struct {
-	Key            AxisKey           `json:"key" msgpack:"key"`
-	LabelDirection spatial.Direction `json:"label_direction" msgpack:"label_direction"`
+	Key            AxisKey           `json:"key"`
+	LabelDirection spatial.Direction `json:"label_direction"`
 }
 
 // SetAxisLabelLevelPayload sets the typography level of the axis label.
 type SetAxisLabelLevelPayload struct {
-	Key        AxisKey    `json:"key" msgpack:"key"`
-	LabelLevel text.Level `json:"label_level" msgpack:"label_level"`
+	Key        AxisKey    `json:"key"`
+	LabelLevel text.Level `json:"label_level"`
 }
 
 // SetAxisBoundsPayload sets the axis value-space window together with its per-edge
 // manual override flags. The two travel together: fixing a bound enables the manual
 // override for that edge, so callers set both at once.
 type SetAxisBoundsPayload struct {
-	Key          AxisKey               `json:"key" msgpack:"key"`
-	Bounds       *spatial.ClosedBounds `json:"bounds,omitzero" msgpack:"bounds,omitempty"`
-	ManualBounds ManualBounds          `json:"manual_bounds" msgpack:"manual_bounds"`
+	Key          AxisKey               `json:"key"`
+	Bounds       *spatial.ClosedBounds `json:"bounds,omitzero"`
+	ManualBounds ManualBounds          `json:"manual_bounds"`
 }
 
 // SetAxisTickSpacingPayload sets the target pixel distance between adjacent tick marks.
 type SetAxisTickSpacingPayload struct {
-	Key         AxisKey `json:"key" msgpack:"key"`
-	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	Key         AxisKey `json:"key"`
+	TickSpacing float64 `json:"tick_spacing"`
 }
 
 // SetAxisTypePayload sets the axis tick label style. Null resets it to the default,
 // which the Console derives (linear, or time for a timestamp-bound x-axis) at render
 // time.
 type SetAxisTypePayload struct {
-	Key  AxisKey   `json:"key" msgpack:"key"`
-	Type *TickType `json:"type,omitzero" msgpack:"type,omitempty"`
+	Key  AxisKey   `json:"key"`
+	Type *TickType `json:"type,omitzero"`
 }
 
 // SetLineLabelPayload sets the label of the line identified by key. Null resets it to
 // derive from the channel name at render time.
 type SetLineLabelPayload struct {
-	Key   string  `json:"key" msgpack:"key"`
-	Label *string `json:"label,omitzero" msgpack:"label,omitempty"`
+	Key   string  `json:"key"`
+	Label *string `json:"label,omitzero"`
 }
 
 // SetLineColorPayload sets the color of the line identified by key to a named or a
 // fixed color. Null gives the line the series color that the fewest other lines use.
 type SetLineColorPayload struct {
-	Key   string     `json:"key" msgpack:"key"`
-	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Key   string     `json:"key"`
+	Color *color.Ref `json:"color,omitzero"`
 }
 
 // SetLineStrokeWidthPayload sets the stroke width, in pixels, of the line identified by
 // key.
 type SetLineStrokeWidthPayload struct {
-	Key         string  `json:"key" msgpack:"key"`
-	StrokeWidth float64 `json:"stroke_width" msgpack:"stroke_width"`
+	Key         string  `json:"key"`
+	StrokeWidth float64 `json:"stroke_width"`
 }
 
 // SetLineAggregationPayload sets how the line identified by key reduces a pixel group.
 type SetLineAggregationPayload struct {
-	Key         string      `json:"key" msgpack:"key"`
-	Aggregation Aggregation `json:"aggregation" msgpack:"aggregation"`
+	Key         string      `json:"key"`
+	Aggregation Aggregation `json:"aggregation"`
 }
 
 // SetLineDetailPayload sets the number of sample groups per pixel column of the line.
 type SetLineDetailPayload struct {
-	Key    string `json:"key" msgpack:"key"`
-	Detail Detail `json:"detail" msgpack:"detail"`
+	Key    string `json:"key"`
+	Detail Detail `json:"detail"`
 }
 
 // SetLinePayload replaces the line with line.key in place, inserting it when no such
 // line exists. The fine-grained setLine* actions cover per-field edits; this
 // full-object form restores a line dropped by reconciliation.
 type SetLinePayload struct {
-	Line Line `json:"line" msgpack:"line"`
+	Line Line `json:"line"`
 }
 
 // SetRulePayload inserts the rule if no rule with rule.key exists, otherwise replaces
@@ -308,57 +308,57 @@ type SetLinePayload struct {
 // this full-object form creates a rule or restores one removed by another action's
 // inverse.
 type SetRulePayload struct {
-	Rule Rule `json:"rule" msgpack:"rule"`
+	Rule Rule `json:"rule"`
 }
 
 // SetRuleLabelPayload sets the label of the rule identified by key.
 type SetRuleLabelPayload struct {
-	Key   string `json:"key" msgpack:"key"`
-	Label string `json:"label" msgpack:"label"`
+	Key   string `json:"key"`
+	Label string `json:"label"`
 }
 
 // SetRuleColorPayload sets the color of the rule identified by key to a named or a
 // fixed color. Null gives the rule the series color that the fewest other rules use.
 type SetRuleColorPayload struct {
-	Key   string     `json:"key" msgpack:"key"`
-	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Key   string     `json:"key"`
+	Color *color.Ref `json:"color,omitzero"`
 }
 
 // SetRuleAxisPayload sets the axis the rule identified by key is anchored to.
 type SetRuleAxisPayload struct {
-	Key  string  `json:"key" msgpack:"key"`
-	Axis AxisKey `json:"axis" msgpack:"axis"`
+	Key  string  `json:"key"`
+	Axis AxisKey `json:"axis"`
 }
 
 // SetRuleLineWidthPayload sets the line width, in pixels, of the rule identified by
 // key.
 type SetRuleLineWidthPayload struct {
-	Key       string  `json:"key" msgpack:"key"`
-	LineWidth float64 `json:"line_width" msgpack:"line_width"`
+	Key       string  `json:"key"`
+	LineWidth float64 `json:"line_width"`
 }
 
 // SetRuleLineDashPayload sets the dash length, in pixels, of the rule identified by
 // key.
 type SetRuleLineDashPayload struct {
-	Key      string  `json:"key" msgpack:"key"`
-	LineDash float64 `json:"line_dash" msgpack:"line_dash"`
+	Key      string  `json:"key"`
+	LineDash float64 `json:"line_dash"`
 }
 
 // SetRuleUnitsPayload sets the unit label of the rule identified by key.
 type SetRuleUnitsPayload struct {
-	Key   string `json:"key" msgpack:"key"`
-	Units string `json:"units" msgpack:"units"`
+	Key   string `json:"key"`
+	Units string `json:"units"`
 }
 
 // SetRulePositionPayload sets the value-space position of the rule identified by key.
 type SetRulePositionPayload struct {
-	Key      string  `json:"key" msgpack:"key"`
-	Position float64 `json:"position" msgpack:"position"`
+	Key      string  `json:"key"`
+	Position float64 `json:"position"`
 }
 
 // RemoveRulePayload removes the rule with the given key, if present.
 type RemoveRulePayload struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // SetPayload replaces the value at a path in the line plot.
@@ -377,47 +377,47 @@ type MovePayload patch.Move
 // Action is a discriminated union for all LinePlot mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type                  string                        `json:"type" msgpack:"type"`
-	Create                *CreatePayload                `json:"create,omitzero" msgpack:"create,omitempty"`
-	SetTitleVisible       *SetTitleVisiblePayload       `json:"set_title_visible,omitzero" msgpack:"set_title_visible,omitempty"`
-	SetTitleLevel         *SetTitleLevelPayload         `json:"set_title_level,omitzero" msgpack:"set_title_level,omitempty"`
-	SetLegendHidden       *SetLegendHiddenPayload       `json:"set_legend_hidden,omitzero" msgpack:"set_legend_hidden,omitempty"`
-	SetLegendPosition     *SetLegendPositionPayload     `json:"set_legend_position,omitzero" msgpack:"set_legend_position,omitempty"`
-	AddChannel            *AddChannelPayload            `json:"add_channel,omitzero" msgpack:"add_channel,omitempty"`
-	RemoveChannel         *RemoveChannelPayload         `json:"remove_channel,omitzero" msgpack:"remove_channel,omitempty"`
-	SetChannels           *SetChannelsPayload           `json:"set_channels,omitzero" msgpack:"set_channels,omitempty"`
-	SetXChannel           *SetXChannelPayload           `json:"set_x_channel,omitzero" msgpack:"set_x_channel,omitempty"`
-	AddRange              *AddRangePayload              `json:"add_range,omitzero" msgpack:"add_range,omitempty"`
-	RemoveRange           *RemoveRangePayload           `json:"remove_range,omitzero" msgpack:"remove_range,omitempty"`
-	SetRanges             *SetRangesPayload             `json:"set_ranges,omitzero" msgpack:"set_ranges,omitempty"`
-	SetRangeT0            *SetRangeT0Payload            `json:"set_range_t0,omitzero" msgpack:"set_range_t0,omitempty"`
-	SetRangeColor         *SetRangeColorPayload         `json:"set_range_color,omitzero" msgpack:"set_range_color,omitempty"`
-	SetAxisTimeMode       *SetAxisTimeModePayload       `json:"set_axis_time_mode,omitzero" msgpack:"set_axis_time_mode,omitempty"`
-	SetAxisLabel          *SetAxisLabelPayload          `json:"set_axis_label,omitzero" msgpack:"set_axis_label,omitempty"`
-	SetAxisLabelDirection *SetAxisLabelDirectionPayload `json:"set_axis_label_direction,omitzero" msgpack:"set_axis_label_direction,omitempty"`
-	SetAxisLabelLevel     *SetAxisLabelLevelPayload     `json:"set_axis_label_level,omitzero" msgpack:"set_axis_label_level,omitempty"`
-	SetAxisBounds         *SetAxisBoundsPayload         `json:"set_axis_bounds,omitzero" msgpack:"set_axis_bounds,omitempty"`
-	SetAxisTickSpacing    *SetAxisTickSpacingPayload    `json:"set_axis_tick_spacing,omitzero" msgpack:"set_axis_tick_spacing,omitempty"`
-	SetAxisType           *SetAxisTypePayload           `json:"set_axis_type,omitzero" msgpack:"set_axis_type,omitempty"`
-	SetLineLabel          *SetLineLabelPayload          `json:"set_line_label,omitzero" msgpack:"set_line_label,omitempty"`
-	SetLineColor          *SetLineColorPayload          `json:"set_line_color,omitzero" msgpack:"set_line_color,omitempty"`
-	SetLineStrokeWidth    *SetLineStrokeWidthPayload    `json:"set_line_stroke_width,omitzero" msgpack:"set_line_stroke_width,omitempty"`
-	SetLineAggregation    *SetLineAggregationPayload    `json:"set_line_aggregation,omitzero" msgpack:"set_line_aggregation,omitempty"`
-	SetLineDetail         *SetLineDetailPayload         `json:"set_line_detail,omitzero" msgpack:"set_line_detail,omitempty"`
-	SetLine               *SetLinePayload               `json:"set_line,omitzero" msgpack:"set_line,omitempty"`
-	SetRule               *SetRulePayload               `json:"set_rule,omitzero" msgpack:"set_rule,omitempty"`
-	SetRuleLabel          *SetRuleLabelPayload          `json:"set_rule_label,omitzero" msgpack:"set_rule_label,omitempty"`
-	SetRuleColor          *SetRuleColorPayload          `json:"set_rule_color,omitzero" msgpack:"set_rule_color,omitempty"`
-	SetRuleAxis           *SetRuleAxisPayload           `json:"set_rule_axis,omitzero" msgpack:"set_rule_axis,omitempty"`
-	SetRuleLineWidth      *SetRuleLineWidthPayload      `json:"set_rule_line_width,omitzero" msgpack:"set_rule_line_width,omitempty"`
-	SetRuleLineDash       *SetRuleLineDashPayload       `json:"set_rule_line_dash,omitzero" msgpack:"set_rule_line_dash,omitempty"`
-	SetRuleUnits          *SetRuleUnitsPayload          `json:"set_rule_units,omitzero" msgpack:"set_rule_units,omitempty"`
-	SetRulePosition       *SetRulePositionPayload       `json:"set_rule_position,omitzero" msgpack:"set_rule_position,omitempty"`
-	RemoveRule            *RemoveRulePayload            `json:"remove_rule,omitzero" msgpack:"remove_rule,omitempty"`
-	Set                   *SetPayload                   `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove                *RemovePayload                `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert                *InsertPayload                `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move                  *MovePayload                  `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type                  string                        `json:"type"`
+	Create                *CreatePayload                `json:"create,omitzero"`
+	SetTitleVisible       *SetTitleVisiblePayload       `json:"set_title_visible,omitzero"`
+	SetTitleLevel         *SetTitleLevelPayload         `json:"set_title_level,omitzero"`
+	SetLegendHidden       *SetLegendHiddenPayload       `json:"set_legend_hidden,omitzero"`
+	SetLegendPosition     *SetLegendPositionPayload     `json:"set_legend_position,omitzero"`
+	AddChannel            *AddChannelPayload            `json:"add_channel,omitzero"`
+	RemoveChannel         *RemoveChannelPayload         `json:"remove_channel,omitzero"`
+	SetChannels           *SetChannelsPayload           `json:"set_channels,omitzero"`
+	SetXChannel           *SetXChannelPayload           `json:"set_x_channel,omitzero"`
+	AddRange              *AddRangePayload              `json:"add_range,omitzero"`
+	RemoveRange           *RemoveRangePayload           `json:"remove_range,omitzero"`
+	SetRanges             *SetRangesPayload             `json:"set_ranges,omitzero"`
+	SetRangeT0            *SetRangeT0Payload            `json:"set_range_t0,omitzero"`
+	SetRangeColor         *SetRangeColorPayload         `json:"set_range_color,omitzero"`
+	SetAxisTimeMode       *SetAxisTimeModePayload       `json:"set_axis_time_mode,omitzero"`
+	SetAxisLabel          *SetAxisLabelPayload          `json:"set_axis_label,omitzero"`
+	SetAxisLabelDirection *SetAxisLabelDirectionPayload `json:"set_axis_label_direction,omitzero"`
+	SetAxisLabelLevel     *SetAxisLabelLevelPayload     `json:"set_axis_label_level,omitzero"`
+	SetAxisBounds         *SetAxisBoundsPayload         `json:"set_axis_bounds,omitzero"`
+	SetAxisTickSpacing    *SetAxisTickSpacingPayload    `json:"set_axis_tick_spacing,omitzero"`
+	SetAxisType           *SetAxisTypePayload           `json:"set_axis_type,omitzero"`
+	SetLineLabel          *SetLineLabelPayload          `json:"set_line_label,omitzero"`
+	SetLineColor          *SetLineColorPayload          `json:"set_line_color,omitzero"`
+	SetLineStrokeWidth    *SetLineStrokeWidthPayload    `json:"set_line_stroke_width,omitzero"`
+	SetLineAggregation    *SetLineAggregationPayload    `json:"set_line_aggregation,omitzero"`
+	SetLineDetail         *SetLineDetailPayload         `json:"set_line_detail,omitzero"`
+	SetLine               *SetLinePayload               `json:"set_line,omitzero"`
+	SetRule               *SetRulePayload               `json:"set_rule,omitzero"`
+	SetRuleLabel          *SetRuleLabelPayload          `json:"set_rule_label,omitzero"`
+	SetRuleColor          *SetRuleColorPayload          `json:"set_rule_color,omitzero"`
+	SetRuleAxis           *SetRuleAxisPayload           `json:"set_rule_axis,omitzero"`
+	SetRuleLineWidth      *SetRuleLineWidthPayload      `json:"set_rule_line_width,omitzero"`
+	SetRuleLineDash       *SetRuleLineDashPayload       `json:"set_rule_line_dash,omitzero"`
+	SetRuleUnits          *SetRuleUnitsPayload          `json:"set_rule_units,omitzero"`
+	SetRulePosition       *SetRulePositionPayload       `json:"set_rule_position,omitzero"`
+	RemoveRule            *RemoveRulePayload            `json:"remove_rule,omitzero"`
+	Set                   *SetPayload                   `json:"set,omitzero"`
+	Remove                *RemovePayload                `json:"remove,omitzero"`
+	Insert                *InsertPayload                `json:"insert,omitzero"`
+	Move                  *MovePayload                  `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

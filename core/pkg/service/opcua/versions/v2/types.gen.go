@@ -32,12 +32,12 @@ type BaseChannel = v1.BaseChannel
 type ReadChannel struct {
 	BaseChannel
 	// Channel is the Synnax channel that samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// IsIndex is true when the channel's Synnax channel is the task's index.
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
+	IsIndex bool `json:"is_index"`
 	// Field is the path to a member of the node's structure value. Names join with '.',
 	// and '&' escapes the next character. Empty reads the whole value.
-	Field string `json:"field" msgpack:"field"`
+	Field string `json:"field"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -91,7 +91,7 @@ func (UnarySampling) isSamplingVariant() {}
 // ArraySampling reads an array of samples from each node on each read.
 type ArraySampling struct {
 	// Size is the number of samples in each array the node returns.
-	Size uint32 `json:"size" msgpack:"size"`
+	Size uint32 `json:"size"`
 }
 
 func (ArraySampling) isSamplingVariant() {}
@@ -210,14 +210,14 @@ func (u Sampling) Validate() error {
 type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device representing the OPC UA server.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Sampling is how the task samples each node.
-	Sampling Sampling `json:"sampling" msgpack:"sampling"`
+	Sampling Sampling `json:"sampling"`
 	// Channels are the OPC UA nodes the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 	// NaNFillEnabled is true when a bad value of a float channel is written as NaN.
 	// When false, a bad value skips the read for every channel that shares its index.
-	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
+	NaNFillEnabled bool `json:"nan_fill_enabled"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

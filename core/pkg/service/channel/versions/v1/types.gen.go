@@ -63,35 +63,35 @@ type Operation = v0.Operation
 // use APIChannel instead.
 type Channel struct {
 	// Name is the human-readable channel name.
-	Name Name `json:"name" msgpack:"name"`
+	Name Name `json:"name"`
 	// Leaseholder is the node that holds the lease for this channel and is authorized
 	// to accept writes.
-	Leaseholder node.Key `json:"leaseholder" msgpack:"leaseholder"`
+	Leaseholder node.Key `json:"leaseholder"`
 	// DataType is the data type of samples stored in this channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// IsIndex is true if this channel is an index channel. Index channels must have
 	// int64 values (TIMESTAMP data type) written in ascending order, and are most
 	// commonly Unix nanosecond timestamps.
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
+	IsIndex bool `json:"is_index"`
 	// LocalKey is the locally-unique portion of this channel's key.
-	LocalKey LocalKey `json:"local_key" msgpack:"local_key"`
+	LocalKey LocalKey `json:"local_key"`
 	// LocalIndex is the locally-unique portion of the index channel's key.
-	LocalIndex LocalKey `json:"local_index" msgpack:"local_index"`
+	LocalIndex LocalKey `json:"local_index"`
 	// Virtual is true if this channel does not persist data and is used only for
 	// streaming.
-	Virtual bool `json:"virtual" msgpack:"virtual"`
+	Virtual bool `json:"virtual"`
 	// Concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
-	Concurrency control.Concurrency `json:"concurrency" msgpack:"concurrency"`
+	Concurrency control.Concurrency `json:"concurrency"`
 	// Internal is true if this is a system channel hidden from normal user queries.
-	Internal bool `json:"internal" msgpack:"internal"`
+	Internal bool `json:"internal"`
 	// Operations contains aggregation operations applied to this channel's data.
-	Operations []Operation `json:"operations" msgpack:"operations"`
+	Operations []Operation `json:"operations"`
 	// Expression is an Arc expression for calculated channels. If set, the channel is
 	// automatically configured as virtual.
-	Expression string `json:"expression" msgpack:"expression"`
+	Expression string `json:"expression"`
 	// Group is the group the channel sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -16,10 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/x/color/versions/v0"
 	v2 "github.com/synnaxlabs/x/color/versions/v2"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 func alphaEntries() []TableEntry {

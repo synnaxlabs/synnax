@@ -65,12 +65,12 @@ type ValueCellConfig = v2.ValueCellConfig
 // Row is a single row in a table, with a key, height, and ordered cell keys.
 type Row struct {
 	// Key is the unique identifier for this row within the table.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Size is the height of the row in pixels.
-	Size float64 `json:"size" msgpack:"size"`
+	Size float64 `json:"size"`
 	// Cells is the ordered list of cell keys in this row from left to right. Each key
 	// points at an entry in the table's cells map.
-	Cells []string `json:"cells" msgpack:"cells"`
+	Cells []string `json:"cells"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -109,9 +109,9 @@ func (r Row) Validate() error {
 // Column is a single column in a table, with a key and width.
 type Column struct {
 	// Key is the unique identifier for this column within the table.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Size is the width of the column in pixels.
-	Size float64 `json:"size" msgpack:"size"`
+	Size float64 `json:"size"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -152,17 +152,17 @@ func (c Column) Validate() error {
 // options.
 type Table struct {
 	// Key is the unique identifier for this table.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the table.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Rows are the table rows in display order, top to bottom.
-	Rows []Row `json:"rows" msgpack:"rows"`
+	Rows []Row `json:"rows"`
 	// Columns are the table columns in display order, left to right.
-	Columns []Column `json:"columns" msgpack:"columns"`
+	Columns []Column `json:"columns"`
 	// Cells contains all cells in the table, keyed by cell key. Cell positions are
 	// derived from rows[*].cells[*] references; cells not referenced by any row are
 	// orphaned and will be pruned on the next structural edit.
-	Cells map[string]CellConfig `json:"cells" msgpack:"cells"`
+	Cells map[string]CellConfig `json:"cells"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

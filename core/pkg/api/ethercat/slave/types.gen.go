@@ -21,27 +21,27 @@ import (
 // Cursor is a position in an order of slaves: the sort value and the key of a slave.
 type Cursor struct {
 	// Key is the key of the slave at the position.
-	Key ethercatslave.Key `json:"key" msgpack:"key"`
+	Key ethercatslave.Key `json:"key"`
 }
 
 // RetrieveRequest is a request to retrieve slaves.
 type RetrieveRequest struct {
 	// Where selects the slaves to retrieve. An absent where selects all of them.
-	Where *ethercatslave.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *ethercatslave.Where `json:"where,omitzero"`
 	// SearchTerm keeps the slaves that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// After starts the slaves strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most slaves to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // RetrieveResponse holds the slaves a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Slaves are the slaves the request selects.
-	Slaves []ethercatslave.Slave `json:"slaves" msgpack:"slaves"`
+	Slaves []ethercatslave.Slave `json:"slaves"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

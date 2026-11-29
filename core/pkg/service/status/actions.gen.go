@@ -19,14 +19,14 @@ const ActionTypeSet = "set"
 // SetPayload replaces the status with the given state. Emitted by the Core on every
 // write to the status; clients never dispatch it.
 type SetPayload struct {
-	Status Status[any] `json:"status" msgpack:"status"`
+	Status Status[any] `json:"status"`
 }
 
 // Action is a discriminated union for all Status mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type string      `json:"type" msgpack:"type"`
-	Set  *SetPayload `json:"set,omitzero" msgpack:"set,omitempty"`
+	Type string      `json:"type"`
+	Set  *SetPayload `json:"set,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

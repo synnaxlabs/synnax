@@ -22,15 +22,15 @@ import (
 // Cursor is a position in an order of ranges: the sort value and the key of a range.
 type Cursor struct {
 	// Key is the key of the range at the position.
-	Key serviceranger.Key `json:"key" msgpack:"key"`
+	Key serviceranger.Key `json:"key"`
 	// Name is the name of the range at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 	// TimeRangeStart is the time range start of the range at the position, when the
 	// order sorts by it.
-	TimeRangeStart *telem.TimeStamp `json:"time_range_start,omitzero" msgpack:"time_range_start,omitempty"`
+	TimeRangeStart *telem.TimeStamp `json:"time_range_start,omitzero"`
 	// TimeRangeEnd is the time range end of the range at the position, when the order
 	// sorts by it.
-	TimeRangeEnd *telem.TimeStamp `json:"time_range_end,omitzero" msgpack:"time_range_end,omitempty"`
+	TimeRangeEnd *telem.TimeStamp `json:"time_range_end,omitzero"`
 }
 
 // OrderField is a field that ranges can be sorted by.
@@ -59,9 +59,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of ranges.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -75,15 +75,15 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve ranges.
 type RetrieveRequest struct {
 	// Where selects the ranges to retrieve. An absent where selects all of them.
-	Where *serviceranger.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *serviceranger.Where `json:"where,omitzero"`
 	// SearchTerm keeps the ranges that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the ranges. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the ranges strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most ranges to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -99,7 +99,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the ranges a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Ranges are the ranges the request selects.
-	Ranges []serviceranger.Range `json:"ranges" msgpack:"ranges"`
+	Ranges []serviceranger.Range `json:"ranges"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

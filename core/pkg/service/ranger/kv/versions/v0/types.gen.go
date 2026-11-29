@@ -17,9 +17,9 @@ import ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v1"
 // arbitrary metadata storage on time ranges.
 type Pair struct {
 	// Range is the unique identifier of the range owning this key-value pair.
-	Range ranger.Key `json:"range" msgpack:"range"`
+	Range ranger.Key `json:"range"`
 	// Key is the metadata key name.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Value is the metadata value stored as a string for flexibility.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }

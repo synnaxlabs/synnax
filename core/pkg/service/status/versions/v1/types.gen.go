@@ -44,24 +44,24 @@ type Key = v0.Key
 // human-readable name and labels for categorization and filtering.
 type Status[Details any] struct {
 	// Key is a unique identifier for this status, auto-generated if not provided.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is the name of what the status is about, such as a task, device, or rack.
 	// Empty when the status is not about a named thing.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Variant indicates the severity of the status. One of success, info, warning,
 	// error, loading, or disabled.
-	Variant Variant `json:"variant" msgpack:"variant"`
+	Variant Variant `json:"variant"`
 	// Message says what happened in one short line, such as "Failed to start task" or
 	// "Started task". A status that reports a state names the state instead, such as
 	// "Driver not running".
-	Message string `json:"message" msgpack:"message"`
+	Message string `json:"message"`
 	// Description says why it happened and what to do now, in full sentences. Raw error
 	// text goes here, never in the message. Empty when the message says enough.
-	Description string `json:"description" msgpack:"description"`
+	Description string `json:"description"`
 	// Time is the timestamp when the status was created.
-	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	Time telem.TimeStamp `json:"time"`
 	// Details contains optional component-specific custom details for the status.
-	Details Details `json:"details" msgpack:"details"`
+	Details Details `json:"details"`
 	// Labels contains optional labels for categorization and filtering.
-	Labels []label.Label `json:"labels,omitzero" msgpack:"labels,omitempty"`
+	Labels []label.Label `json:"labels,omitzero"`
 }

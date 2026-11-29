@@ -104,17 +104,17 @@ func (f FlowControl) IsValid() bool {
 // Properties configures the serial port of a serial device.
 type Properties struct {
 	// Port is the path of the port, such as /dev/ttyUSB0 or COM3.
-	Port string `json:"port" msgpack:"port"`
+	Port string `json:"port"`
 	// BaudRate is the speed of the port, in bits per second.
-	BaudRate uint32 `json:"baud_rate" msgpack:"baud_rate"`
+	BaudRate uint32 `json:"baud_rate"`
 	// DataBits is the number of data bits in each character, from 5 to 8.
-	DataBits uint8 `json:"data_bits" msgpack:"data_bits"`
+	DataBits uint8 `json:"data_bits"`
 	// Parity is the parity bit of each character.
-	Parity Parity `json:"parity" msgpack:"parity"`
+	Parity Parity `json:"parity"`
 	// StopBits is the number of stop bits that end each character.
-	StopBits StopBits `json:"stop_bits" msgpack:"stop_bits"`
+	StopBits StopBits `json:"stop_bits"`
 	// FlowControl is how the port stops a sender that is too fast.
-	FlowControl FlowControl `json:"flow_control" msgpack:"flow_control"`
+	FlowControl FlowControl `json:"flow_control"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

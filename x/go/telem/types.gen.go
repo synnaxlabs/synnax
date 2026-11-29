@@ -288,7 +288,7 @@ type ReductionVariant interface {
 // StrideReduction keeps every factor-th sample of each series read.
 type StrideReduction struct {
 	// Factor is the stride. Values below 2 keep every sample.
-	Factor uint32 `json:"factor" msgpack:"factor"`
+	Factor uint32 `json:"factor"`
 }
 
 func (StrideReduction) isReductionVariant() {}
@@ -297,9 +297,9 @@ func (StrideReduction) isReductionVariant() {}
 // point_limit points. Channels on one index reduce over the same groups.
 type LimitReduction struct {
 	// Aggregation selects the points each group of samples reduces to.
-	Aggregation Aggregation `json:"aggregation" msgpack:"aggregation"`
+	Aggregation Aggregation `json:"aggregation"`
 	// PointLimit is the number of points each channel reduces to.
-	PointLimit uint32 `json:"point_limit" msgpack:"point_limit"`
+	PointLimit uint32 `json:"point_limit"`
 }
 
 func (LimitReduction) isReductionVariant() {}

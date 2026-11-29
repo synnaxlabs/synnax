@@ -338,7 +338,7 @@ func (BuiltInCJC) isCJCVariant() {}
 // ConstValCJC uses a fixed reference temperature.
 type ConstValCJC struct {
 	// Val is the reference temperature, in the channel's units.
-	Val float64 `json:"val" msgpack:"val"`
+	Val float64 `json:"val"`
 }
 
 func (ConstValCJC) isCJCVariant() {}
@@ -346,7 +346,7 @@ func (ConstValCJC) isCJCVariant() {}
 // ChanCJC reads the reference temperature from another channel.
 type ChanCJC struct {
 	// Port is the port of the channel that measures the reference.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 }
 
 func (ChanCJC) isCJCVariant() {}
@@ -533,7 +533,7 @@ type NoneScale = v3.NoneScale
 // MinMaxVal bounds the expected signal range in scaled units.
 type MinMaxVal struct {
 	// Range is the expected signal range, in scaled units.
-	Range spatial.ClosedBounds `json:"range" msgpack:"range"`
+	Range spatial.ClosedBounds `json:"range"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -552,7 +552,7 @@ func (m MinMaxVal) Validate() error {
 // Terminal configures the terminal wiring of an analog input channel.
 type Terminal struct {
 	// TerminalConfig selects the terminal configuration (RSE, NRSE, Diff, ...).
-	TerminalConfig nidevice.TerminalConfig `json:"terminal_config" msgpack:"terminal_config"`
+	TerminalConfig nidevice.TerminalConfig `json:"terminal_config"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -599,17 +599,17 @@ type CustomScale = v3.CustomScale
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Port is the physical port the channel reads from.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 	// Device is the key of the device the channel belongs to.
-	Device legacydevice.Key `json:"device" msgpack:"device"`
+	Device legacydevice.Key `json:"device"`
 }
 
 // AIChannelVariant is implemented by every AIChannel variant.
@@ -653,9 +653,9 @@ type AIAccelChannel struct {
 	CurrentExcitation
 	CustomScale
 	// Units are the units of the acceleration measurement.
-	Units AccelUnits `json:"units" msgpack:"units"`
+	Units AccelUnits `json:"units"`
 	// SensitivityUnits are the units of the accelerometer sensitivity.
-	SensitivityUnits AccelSensitivityUnits `json:"sensitivity_units" msgpack:"sensitivity_units"`
+	SensitivityUnits AccelSensitivityUnits `json:"sensitivity_units"`
 }
 
 func (AIAccelChannel) isAIChannelVariant() {}
@@ -691,7 +691,7 @@ type AIBridgeChannel struct {
 	VoltageExcitation
 	CustomScale
 	// Units are the electrical output units of the bridge.
-	Units ElectricalUnits `json:"units" msgpack:"units"`
+	Units ElectricalUnits `json:"units"`
 }
 
 func (AIBridgeChannel) isAIChannelVariant() {}
@@ -724,9 +724,9 @@ type AICurrentChannel struct {
 	Terminal
 	CustomScale
 	// ShuntResistorLoc selects where the shunt resistor is located.
-	ShuntResistorLoc ShuntResistorLocation `json:"shunt_resistor_loc" msgpack:"shunt_resistor_loc"`
+	ShuntResistorLoc ShuntResistorLocation `json:"shunt_resistor_loc"`
 	// ExtShuntResistorVal is the external shunt resistor value, in Ohms.
-	ExtShuntResistorVal float64 `json:"ext_shunt_resistor_val" msgpack:"ext_shunt_resistor_val"`
+	ExtShuntResistorVal float64 `json:"ext_shunt_resistor_val"`
 }
 
 func (AICurrentChannel) isAIChannelVariant() {}
@@ -760,9 +760,9 @@ type AIForceBridgeTableChannel struct {
 	Table
 	CustomScale
 	// Units are the units of the force measurement.
-	Units ForceUnits `json:"units" msgpack:"units"`
+	Units ForceUnits `json:"units"`
 	// PhysicalUnits are the physical units of the calibration table.
-	PhysicalUnits ForceUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits ForceUnits `json:"physical_units"`
 }
 
 func (AIForceBridgeTableChannel) isAIChannelVariant() {}
@@ -802,9 +802,9 @@ type AIForceBridgeTwoPointLinChannel struct {
 	TwoPointLin
 	CustomScale
 	// Units are the units of the force measurement.
-	Units ForceUnits `json:"units" msgpack:"units"`
+	Units ForceUnits `json:"units"`
 	// PhysicalUnits are the physical units of the two-point calibration.
-	PhysicalUnits ForceUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits ForceUnits `json:"physical_units"`
 }
 
 func (AIForceBridgeTwoPointLinChannel) isAIChannelVariant() {}
@@ -858,9 +858,9 @@ type AIForceIEPEChannel struct {
 	CurrentExcitation
 	CustomScale
 	// Units are the units of the force measurement.
-	Units ForceUnits `json:"units" msgpack:"units"`
+	Units ForceUnits `json:"units"`
 	// SensitivityUnits are the units of the IEPE sensor sensitivity.
-	SensitivityUnits ForceSensitivityUnits `json:"sensitivity_units" msgpack:"sensitivity_units"`
+	SensitivityUnits ForceSensitivityUnits `json:"sensitivity_units"`
 }
 
 func (AIForceIEPEChannel) isAIChannelVariant() {}
@@ -895,9 +895,9 @@ type AIMicrophoneChannel struct {
 	CurrentExcitation
 	CustomScale
 	// MicSensitivity is the microphone sensitivity, in mV/Pa.
-	MicSensitivity float64 `json:"mic_sensitivity" msgpack:"mic_sensitivity"`
+	MicSensitivity float64 `json:"mic_sensitivity"`
 	// MaxSndPressLevel is the maximum expected sound pressure level, in dB.
-	MaxSndPressLevel float64 `json:"max_snd_press_level" msgpack:"max_snd_press_level"`
+	MaxSndPressLevel float64 `json:"max_snd_press_level"`
 }
 
 func (AIMicrophoneChannel) isAIChannelVariant() {}
@@ -928,9 +928,9 @@ type AIPressureBridgeTableChannel struct {
 	Table
 	CustomScale
 	// Units are the units of the pressure measurement.
-	Units PressureUnits `json:"units" msgpack:"units"`
+	Units PressureUnits `json:"units"`
 	// PhysicalUnits are the physical units of the calibration table.
-	PhysicalUnits PressureUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits PressureUnits `json:"physical_units"`
 }
 
 func (AIPressureBridgeTableChannel) isAIChannelVariant() {}
@@ -970,9 +970,9 @@ type AIPressureBridgeTwoPointLinChannel struct {
 	TwoPointLin
 	CustomScale
 	// Units are the units of the pressure measurement.
-	Units PressureUnits `json:"units" msgpack:"units"`
+	Units PressureUnits `json:"units"`
 	// PhysicalUnits are the physical units of the two-point calibration.
-	PhysicalUnits PressureUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits PressureUnits `json:"physical_units"`
 }
 
 func (AIPressureBridgeTwoPointLinChannel) isAIChannelVariant() {}
@@ -1054,11 +1054,11 @@ type AIRTDChannel struct {
 	Resistance
 	CurrentExcitation
 	// Units are the units of the temperature measurement.
-	Units TemperatureUnits `json:"units" msgpack:"units"`
+	Units TemperatureUnits `json:"units"`
 	// RTDType selects the RTD resistance-temperature curve.
-	RTDType RTDType `json:"rtd_type" msgpack:"rtd_type"`
+	RTDType RTDType `json:"rtd_type"`
 	// R0 is the sensor resistance at 0 degrees Celsius, in Ohms.
-	R0 float64 `json:"r0" msgpack:"r0"`
+	R0 float64 `json:"r0"`
 }
 
 func (AIRTDChannel) isAIChannelVariant() {}
@@ -1091,17 +1091,17 @@ type AIStrainGaugeChannel struct {
 	VoltageExcitation
 	CustomScale
 	// StrainConfig selects the strain-gauge bridge configuration.
-	StrainConfig StrainConfig `json:"strain_config" msgpack:"strain_config"`
+	StrainConfig StrainConfig `json:"strain_config"`
 	// GageFactor is the gauge factor of the strain gauge.
-	GageFactor float64 `json:"gage_factor" msgpack:"gage_factor"`
+	GageFactor float64 `json:"gage_factor"`
 	// InitialBridgeVoltage is the bridge output voltage in the unloaded state.
-	InitialBridgeVoltage float64 `json:"initial_bridge_voltage" msgpack:"initial_bridge_voltage"`
+	InitialBridgeVoltage float64 `json:"initial_bridge_voltage"`
 	// NominalGageResistance is the nominal gauge resistance, in Ohms.
-	NominalGageResistance float64 `json:"nominal_gage_resistance" msgpack:"nominal_gage_resistance"`
+	NominalGageResistance float64 `json:"nominal_gage_resistance"`
 	// PoissonRatio is the Poisson ratio of the measured material.
-	PoissonRatio float64 `json:"poisson_ratio" msgpack:"poisson_ratio"`
+	PoissonRatio float64 `json:"poisson_ratio"`
 	// LeadWireResistance is the resistance of the lead wires, in Ohms.
-	LeadWireResistance float64 `json:"lead_wire_resistance" msgpack:"lead_wire_resistance"`
+	LeadWireResistance float64 `json:"lead_wire_resistance"`
 }
 
 func (AIStrainGaugeChannel) isAIChannelVariant() {}
@@ -1128,17 +1128,17 @@ func (a AIStrainGaugeChannel) Validate() error {
 // AITempBuiltinChannel reads temperature from the device's built-in sensor.
 type AITempBuiltinChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Device is the key of the device the channel belongs to.
-	Device legacydevice.Key `json:"device" msgpack:"device"`
+	Device legacydevice.Key `json:"device"`
 	// Units are the units of the temperature measurement.
-	Units TemperatureUnits `json:"units" msgpack:"units"`
+	Units TemperatureUnits `json:"units"`
 }
 
 func (AITempBuiltinChannel) isAIChannelVariant() {}
@@ -1161,11 +1161,11 @@ type AIThermocoupleChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	// Units are the units of the temperature measurement.
-	Units TemperatureUnits `json:"units" msgpack:"units"`
+	Units TemperatureUnits `json:"units"`
 	// ThermocoupleType selects the thermocouple alloy type.
-	ThermocoupleType ThermocoupleType `json:"thermocouple_type" msgpack:"thermocouple_type"`
+	ThermocoupleType ThermocoupleType `json:"thermocouple_type"`
 	// CJC is the cold-junction compensation applied to the reading.
-	CJC CJC `json:"cjc" msgpack:"cjc"`
+	CJC CJC `json:"cjc"`
 }
 
 func (AIThermocoupleChannel) isAIChannelVariant() {}
@@ -1198,9 +1198,9 @@ type AITorqueBridgeTableChannel struct {
 	Table
 	CustomScale
 	// Units are the units of the torque measurement.
-	Units TorqueUnits `json:"units" msgpack:"units"`
+	Units TorqueUnits `json:"units"`
 	// PhysicalUnits are the physical units of the calibration table.
-	PhysicalUnits TorqueUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits TorqueUnits `json:"physical_units"`
 }
 
 func (AITorqueBridgeTableChannel) isAIChannelVariant() {}
@@ -1240,9 +1240,9 @@ type AITorqueBridgeTwoPointLinChannel struct {
 	TwoPointLin
 	CustomScale
 	// Units are the units of the torque measurement.
-	Units TorqueUnits `json:"units" msgpack:"units"`
+	Units TorqueUnits `json:"units"`
 	// PhysicalUnits are the physical units of the two-point calibration.
-	PhysicalUnits TorqueUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits TorqueUnits `json:"physical_units"`
 }
 
 func (AITorqueBridgeTwoPointLinChannel) isAIChannelVariant() {}
@@ -1296,9 +1296,9 @@ type AIVelocityIEPEChannel struct {
 	CurrentExcitation
 	CustomScale
 	// Units are the units of the velocity measurement.
-	Units VelocityUnits `json:"units" msgpack:"units"`
+	Units VelocityUnits `json:"units"`
 	// SensitivityUnits are the units of the IEPE sensor sensitivity.
-	SensitivityUnits VelocitySensitivityUnits `json:"sensitivity_units" msgpack:"sensitivity_units"`
+	SensitivityUnits VelocitySensitivityUnits `json:"sensitivity_units"`
 }
 
 func (AIVelocityIEPEChannel) isAIChannelVariant() {}
@@ -1336,12 +1336,12 @@ type AIAccel4WireDCVoltageChannel struct {
 	VoltageExcitation
 	CustomScale
 	// Units are the units of the acceleration measurement.
-	Units AccelUnits `json:"units" msgpack:"units"`
+	Units AccelUnits `json:"units"`
 	// SensitivityUnits are the units of the accelerometer sensitivity.
-	SensitivityUnits AccelSensitivityUnits `json:"sensitivity_units" msgpack:"sensitivity_units"`
+	SensitivityUnits AccelSensitivityUnits `json:"sensitivity_units"`
 	// ScaledByExcitation is true when the excitation voltage is used to scale the
 	// reading.
-	ScaledByExcitation bool `json:"scaled_by_excitation" msgpack:"scaled_by_excitation"`
+	ScaledByExcitation bool `json:"scaled_by_excitation"`
 }
 
 func (AIAccel4WireDCVoltageChannel) isAIChannelVariant() {}
@@ -1377,9 +1377,9 @@ type AIAccelChargeChannel struct {
 	Sensitivity
 	CustomScale
 	// Units are the units of the acceleration measurement.
-	Units AccelUnits `json:"units" msgpack:"units"`
+	Units AccelUnits `json:"units"`
 	// SensitivityUnits are the units of the accelerometer sensitivity.
-	SensitivityUnits AccelChargeSensitivityUnits `json:"sensitivity_units" msgpack:"sensitivity_units"`
+	SensitivityUnits AccelChargeSensitivityUnits `json:"sensitivity_units"`
 }
 
 func (AIAccelChargeChannel) isAIChannelVariant() {}
@@ -1412,7 +1412,7 @@ type AIChargeChannel struct {
 	Terminal
 	CustomScale
 	// Units are the units of the charge measurement.
-	Units ChargeUnits `json:"units" msgpack:"units"`
+	Units ChargeUnits `json:"units"`
 }
 
 func (AIChargeChannel) isAIChannelVariant() {}
@@ -1443,9 +1443,9 @@ type AICurrentRMSChannel struct {
 	Terminal
 	CustomScale
 	// ShuntResistorLoc selects where the shunt resistor is located.
-	ShuntResistorLoc ShuntResistorLocation `json:"shunt_resistor_loc" msgpack:"shunt_resistor_loc"`
+	ShuntResistorLoc ShuntResistorLocation `json:"shunt_resistor_loc"`
 	// ExtShuntResistorVal is the external shunt resistor value, in Ohms.
-	ExtShuntResistorVal float64 `json:"ext_shunt_resistor_val" msgpack:"ext_shunt_resistor_val"`
+	ExtShuntResistorVal float64 `json:"ext_shunt_resistor_val"`
 }
 
 func (AICurrentRMSChannel) isAIChannelVariant() {}
@@ -1479,9 +1479,9 @@ type AIForceBridgePolynomialChannel struct {
 	BridgePolynomial
 	CustomScale
 	// Units are the units of the force measurement.
-	Units ForceUnits `json:"units" msgpack:"units"`
+	Units ForceUnits `json:"units"`
 	// PhysicalUnits are the physical units of the polynomial calibration.
-	PhysicalUnits ForceUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits ForceUnits `json:"physical_units"`
 }
 
 func (AIForceBridgePolynomialChannel) isAIChannelVariant() {}
@@ -1517,9 +1517,9 @@ type AIFreqVoltageChannel struct {
 	MinMaxVal
 	CustomScale
 	// ThresholdLevel is the voltage level at which a cycle is counted.
-	ThresholdLevel float64 `json:"threshold_level" msgpack:"threshold_level"`
+	ThresholdLevel float64 `json:"threshold_level"`
 	// Hysteresis is the hysteresis applied around the threshold level.
-	Hysteresis float64 `json:"hysteresis" msgpack:"hysteresis"`
+	Hysteresis float64 `json:"hysteresis"`
 }
 
 func (AIFreqVoltageChannel) isAIChannelVariant() {}
@@ -1549,9 +1549,9 @@ type AIPressureBridgePolynomialChannel struct {
 	BridgePolynomial
 	CustomScale
 	// Units are the units of the pressure measurement.
-	Units PressureUnits `json:"units" msgpack:"units"`
+	Units PressureUnits `json:"units"`
 	// PhysicalUnits are the physical units of the polynomial calibration.
-	PhysicalUnits PressureUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits PressureUnits `json:"physical_units"`
 }
 
 func (AIPressureBridgePolynomialChannel) isAIChannelVariant() {}
@@ -1588,13 +1588,13 @@ type AIThermistorIExChannel struct {
 	Resistance
 	CurrentExcitation
 	// Units are the units of the temperature measurement.
-	Units TemperatureUnits `json:"units" msgpack:"units"`
+	Units TemperatureUnits `json:"units"`
 	// A is the first Steinhart-Hart coefficient.
-	A float64 `json:"a" msgpack:"a"`
+	A float64 `json:"a"`
 	// B is the second Steinhart-Hart coefficient.
-	B float64 `json:"b" msgpack:"b"`
+	B float64 `json:"b"`
 	// C is the third Steinhart-Hart coefficient.
-	C float64 `json:"c" msgpack:"c"`
+	C float64 `json:"c"`
 }
 
 func (AIThermistorIExChannel) isAIChannelVariant() {}
@@ -1625,15 +1625,15 @@ type AIThermistorVExChannel struct {
 	Resistance
 	VoltageExcitation
 	// Units are the units of the temperature measurement.
-	Units TemperatureUnits `json:"units" msgpack:"units"`
+	Units TemperatureUnits `json:"units"`
 	// A is the first Steinhart-Hart coefficient.
-	A float64 `json:"a" msgpack:"a"`
+	A float64 `json:"a"`
 	// B is the second Steinhart-Hart coefficient.
-	B float64 `json:"b" msgpack:"b"`
+	B float64 `json:"b"`
 	// C is the third Steinhart-Hart coefficient.
-	C float64 `json:"c" msgpack:"c"`
+	C float64 `json:"c"`
 	// R1 is the reference resistor value, in Ohms.
-	R1 float64 `json:"r1" msgpack:"r1"`
+	R1 float64 `json:"r1"`
 }
 
 func (AIThermistorVExChannel) isAIChannelVariant() {}
@@ -1667,9 +1667,9 @@ type AITorqueBridgePolynomialChannel struct {
 	BridgePolynomial
 	CustomScale
 	// Units are the units of the torque measurement.
-	Units TorqueUnits `json:"units" msgpack:"units"`
+	Units TorqueUnits `json:"units"`
 	// PhysicalUnits are the physical units of the polynomial calibration.
-	PhysicalUnits TorqueUnits `json:"physical_units" msgpack:"physical_units"`
+	PhysicalUnits TorqueUnits `json:"physical_units"`
 }
 
 func (AITorqueBridgePolynomialChannel) isAIChannelVariant() {}
@@ -1734,10 +1734,10 @@ type AIVoltageWithExcitChannel struct {
 	VoltageExcitation
 	CustomScale
 	// BridgeConfig selects the physical bridge wiring.
-	BridgeConfig BridgeConfig `json:"bridge_config" msgpack:"bridge_config"`
+	BridgeConfig BridgeConfig `json:"bridge_config"`
 	// ScaledByExcitation is true when the excitation voltage is used to scale the
 	// reading.
-	ScaledByExcitation bool `json:"scaled_by_excitation" msgpack:"scaled_by_excitation"`
+	ScaledByExcitation bool `json:"scaled_by_excitation"`
 }
 
 func (AIVoltageWithExcitChannel) isAIChannelVariant() {}
@@ -2537,17 +2537,17 @@ type ZIndex = v3.ZIndex
 // BaseCIChannel carries the fields every NI counter input channel shares.
 type BaseCIChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Port is the physical counter the channel uses.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 	// Device is the key of the device the counter belongs to.
-	Device legacydevice.Key `json:"device" msgpack:"device"`
+	Device legacydevice.Key `json:"device"`
 }
 
 // CIChannelVariant is implemented by every CIChannel variant.
@@ -2561,17 +2561,17 @@ type CIFrequencyChannel struct {
 	CustomScale
 	MinMaxVal
 	// Units are the units of the frequency measurement.
-	Units CIFreqUnits `json:"units" msgpack:"units"`
+	Units CIFreqUnits `json:"units"`
 	// Edge selects the edge the counter responds to.
-	Edge CIEdge `json:"edge" msgpack:"edge"`
+	Edge CIEdge `json:"edge"`
 	// MeasMethod selects the measurement method.
-	MeasMethod CIMeasMethod `json:"meas_method" msgpack:"meas_method"`
+	MeasMethod CIMeasMethod `json:"meas_method"`
 	// MeasTime is the averaging window for high-frequency measurement.
-	MeasTime telem.TimeSpan `json:"meas_time" msgpack:"meas_time"`
+	MeasTime telem.TimeSpan `json:"meas_time"`
 	// Divisor is the counter divisor for large-range measurement.
-	Divisor uint32 `json:"divisor" msgpack:"divisor"`
+	Divisor uint32 `json:"divisor"`
 	// Terminal is the terminal the counter signal is wired to.
-	Terminal string `json:"terminal" msgpack:"terminal"`
+	Terminal string `json:"terminal"`
 }
 
 func (CIFrequencyChannel) isCIChannelVariant() {}
@@ -2612,13 +2612,13 @@ func (c CIFrequencyChannel) Validate() error {
 type CIEdgeCountChannel struct {
 	BaseCIChannel
 	// ActiveEdge selects the edge that increments the count.
-	ActiveEdge CIEdge `json:"active_edge" msgpack:"active_edge"`
+	ActiveEdge CIEdge `json:"active_edge"`
 	// CountDirection selects the direction the counter counts.
-	CountDirection CICountDirection `json:"count_direction" msgpack:"count_direction"`
+	CountDirection CICountDirection `json:"count_direction"`
 	// InitialCount is the value the counter starts at.
-	InitialCount uint32 `json:"initial_count" msgpack:"initial_count"`
+	InitialCount uint32 `json:"initial_count"`
 	// Terminal is the terminal the counter signal is wired to.
-	Terminal string `json:"terminal" msgpack:"terminal"`
+	Terminal string `json:"terminal"`
 }
 
 func (CIEdgeCountChannel) isCIChannelVariant() {}
@@ -2644,17 +2644,17 @@ type CIPeriodChannel struct {
 	CustomScale
 	MinMaxVal
 	// Units are the units of the period measurement.
-	Units CITimeUnits `json:"units" msgpack:"units"`
+	Units CITimeUnits `json:"units"`
 	// StartingEdge selects the edge that starts a period measurement.
-	StartingEdge CIEdge `json:"starting_edge" msgpack:"starting_edge"`
+	StartingEdge CIEdge `json:"starting_edge"`
 	// MeasMethod selects the measurement method.
-	MeasMethod CIMeasMethod `json:"meas_method" msgpack:"meas_method"`
+	MeasMethod CIMeasMethod `json:"meas_method"`
 	// MeasTime is the averaging window for high-frequency measurement.
-	MeasTime telem.TimeSpan `json:"meas_time" msgpack:"meas_time"`
+	MeasTime telem.TimeSpan `json:"meas_time"`
 	// Divisor is the counter divisor for large-range measurement.
-	Divisor uint32 `json:"divisor" msgpack:"divisor"`
+	Divisor uint32 `json:"divisor"`
 	// Terminal is the terminal the counter signal is wired to.
-	Terminal string `json:"terminal" msgpack:"terminal"`
+	Terminal string `json:"terminal"`
 }
 
 func (CIPeriodChannel) isCIChannelVariant() {}
@@ -2697,11 +2697,11 @@ type CIPulseWidthChannel struct {
 	CustomScale
 	MinMaxVal
 	// Units are the units of the pulse-width measurement.
-	Units CITimeUnits `json:"units" msgpack:"units"`
+	Units CITimeUnits `json:"units"`
 	// StartingEdge selects the edge that starts a pulse-width measurement.
-	StartingEdge CIEdge `json:"starting_edge" msgpack:"starting_edge"`
+	StartingEdge CIEdge `json:"starting_edge"`
 	// Terminal is the terminal the counter signal is wired to.
-	Terminal string `json:"terminal" msgpack:"terminal"`
+	Terminal string `json:"terminal"`
 }
 
 func (CIPulseWidthChannel) isCIChannelVariant() {}
@@ -2737,9 +2737,9 @@ type CISemiPeriodChannel struct {
 	CustomScale
 	MinMaxVal
 	// Units are the units of the semi-period measurement.
-	Units CITimeUnits `json:"units" msgpack:"units"`
+	Units CITimeUnits `json:"units"`
 	// Terminal is the terminal the counter signal is wired to.
-	Terminal string `json:"terminal" msgpack:"terminal"`
+	Terminal string `json:"terminal"`
 }
 
 func (CISemiPeriodChannel) isCIChannelVariant() {}
@@ -2773,15 +2773,15 @@ type CITwoEdgeSepChannel struct {
 	CustomScale
 	MinMaxVal
 	// Units are the units of the two-edge-separation measurement.
-	Units CITimeUnits `json:"units" msgpack:"units"`
+	Units CITimeUnits `json:"units"`
 	// FirstEdge selects the edge that starts the measurement.
-	FirstEdge CIEdge `json:"first_edge" msgpack:"first_edge"`
+	FirstEdge CIEdge `json:"first_edge"`
 	// SecondEdge selects the edge that stops the measurement.
-	SecondEdge CIEdge `json:"second_edge" msgpack:"second_edge"`
+	SecondEdge CIEdge `json:"second_edge"`
 	// FirstTerminal is the terminal the first edge's signal is wired to.
-	FirstTerminal string `json:"first_terminal" msgpack:"first_terminal"`
+	FirstTerminal string `json:"first_terminal"`
 	// SecondTerminal is the terminal the second edge's signal is wired to.
-	SecondTerminal string `json:"second_terminal" msgpack:"second_terminal"`
+	SecondTerminal string `json:"second_terminal"`
 }
 
 func (CITwoEdgeSepChannel) isCIChannelVariant() {}
@@ -2819,15 +2819,15 @@ type CIVelocityLinearChannel struct {
 	CustomScale
 	MinMaxVal
 	// Units are the units of the velocity measurement.
-	Units CILinearVelocityUnits `json:"units" msgpack:"units"`
+	Units CILinearVelocityUnits `json:"units"`
 	// DecodingType selects the encoder decoding type.
-	DecodingType CIDecodingType `json:"decoding_type" msgpack:"decoding_type"`
+	DecodingType CIDecodingType `json:"decoding_type"`
 	// DistPerPulse is the linear distance per encoder pulse.
-	DistPerPulse float64 `json:"dist_per_pulse" msgpack:"dist_per_pulse"`
+	DistPerPulse float64 `json:"dist_per_pulse"`
 	// TerminalA is the terminal for encoder channel A.
-	TerminalA string `json:"terminal_a" msgpack:"terminal_a"`
+	TerminalA string `json:"terminal_a"`
 	// TerminalB is the terminal for encoder channel B.
-	TerminalB string `json:"terminal_b" msgpack:"terminal_b"`
+	TerminalB string `json:"terminal_b"`
 }
 
 func (CIVelocityLinearChannel) isCIChannelVariant() {}
@@ -2864,15 +2864,15 @@ type CIVelocityAngularChannel struct {
 	CustomScale
 	MinMaxVal
 	// Units are the units of the velocity measurement.
-	Units CIAngularVelocityUnits `json:"units" msgpack:"units"`
+	Units CIAngularVelocityUnits `json:"units"`
 	// DecodingType selects the encoder decoding type.
-	DecodingType CIDecodingType `json:"decoding_type" msgpack:"decoding_type"`
+	DecodingType CIDecodingType `json:"decoding_type"`
 	// PulsesPerRev is the number of encoder pulses per revolution.
-	PulsesPerRev uint32 `json:"pulses_per_rev" msgpack:"pulses_per_rev"`
+	PulsesPerRev uint32 `json:"pulses_per_rev"`
 	// TerminalA is the terminal for encoder channel A.
-	TerminalA string `json:"terminal_a" msgpack:"terminal_a"`
+	TerminalA string `json:"terminal_a"`
 	// TerminalB is the terminal for encoder channel B.
-	TerminalB string `json:"terminal_b" msgpack:"terminal_b"`
+	TerminalB string `json:"terminal_b"`
 }
 
 func (CIVelocityAngularChannel) isCIChannelVariant() {}
@@ -2910,17 +2910,17 @@ type CIPositionLinearChannel struct {
 	CustomScale
 	ZIndex
 	// Units are the units of the position measurement.
-	Units CILinearPositionUnits `json:"units" msgpack:"units"`
+	Units CILinearPositionUnits `json:"units"`
 	// DecodingType selects the encoder decoding type.
-	DecodingType CIDecodingType `json:"decoding_type" msgpack:"decoding_type"`
+	DecodingType CIDecodingType `json:"decoding_type"`
 	// DistPerPulse is the linear distance per encoder pulse.
-	DistPerPulse float64 `json:"dist_per_pulse" msgpack:"dist_per_pulse"`
+	DistPerPulse float64 `json:"dist_per_pulse"`
 	// InitialPos is the position the encoder starts at.
-	InitialPos float64 `json:"initial_pos" msgpack:"initial_pos"`
+	InitialPos float64 `json:"initial_pos"`
 	// TerminalA is the terminal for encoder channel A.
-	TerminalA string `json:"terminal_a" msgpack:"terminal_a"`
+	TerminalA string `json:"terminal_a"`
 	// TerminalB is the terminal for encoder channel B.
-	TerminalB string `json:"terminal_b" msgpack:"terminal_b"`
+	TerminalB string `json:"terminal_b"`
 }
 
 func (CIPositionLinearChannel) isCIChannelVariant() {}
@@ -2951,17 +2951,17 @@ type CIPositionAngularChannel struct {
 	CustomScale
 	ZIndex
 	// Units are the units of the position measurement.
-	Units CIAngularPositionUnits `json:"units" msgpack:"units"`
+	Units CIAngularPositionUnits `json:"units"`
 	// DecodingType selects the encoder decoding type.
-	DecodingType CIDecodingType `json:"decoding_type" msgpack:"decoding_type"`
+	DecodingType CIDecodingType `json:"decoding_type"`
 	// PulsesPerRev is the number of encoder pulses per revolution.
-	PulsesPerRev uint32 `json:"pulses_per_rev" msgpack:"pulses_per_rev"`
+	PulsesPerRev uint32 `json:"pulses_per_rev"`
 	// InitialAngle is the angle the encoder starts at.
-	InitialAngle float64 `json:"initial_angle" msgpack:"initial_angle"`
+	InitialAngle float64 `json:"initial_angle"`
 	// TerminalA is the terminal for encoder channel A.
-	TerminalA string `json:"terminal_a" msgpack:"terminal_a"`
+	TerminalA string `json:"terminal_a"`
 	// TerminalB is the terminal for encoder channel B.
-	TerminalB string `json:"terminal_b" msgpack:"terminal_b"`
+	TerminalB string `json:"terminal_b"`
 }
 
 func (CIPositionAngularChannel) isCIChannelVariant() {}
@@ -2993,9 +2993,9 @@ type CIDutyCycleChannel struct {
 	CustomScale
 	MinMaxVal
 	// ActiveEdge selects the edge the counter responds to.
-	ActiveEdge CIEdge `json:"active_edge" msgpack:"active_edge"`
+	ActiveEdge CIEdge `json:"active_edge"`
 	// Terminal is the terminal the counter signal is wired to.
-	Terminal string `json:"terminal" msgpack:"terminal"`
+	Terminal string `json:"terminal"`
 }
 
 func (CIDutyCycleChannel) isCIChannelVariant() {}
@@ -3382,11 +3382,11 @@ const (
 // BaseAOChannel carries the fields every NI analog output channel shares.
 type BaseAOChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the channel is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Port is the physical port the channel writes to.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 }
 
 // CommandedAOChannel carries the command and state channels of a commanded analog
@@ -3427,13 +3427,13 @@ func (a AOCurrentChannel) Validate() error {
 type AOFuncGenChannel struct {
 	BaseAOChannel
 	// WaveType selects the waveform to generate.
-	WaveType WaveType `json:"wave_type" msgpack:"wave_type"`
+	WaveType WaveType `json:"wave_type"`
 	// Frequency is the waveform frequency, in Hertz.
-	Frequency float64 `json:"frequency" msgpack:"frequency"`
+	Frequency float64 `json:"frequency"`
 	// Amplitude is the waveform amplitude.
-	Amplitude float64 `json:"amplitude" msgpack:"amplitude"`
+	Amplitude float64 `json:"amplitude"`
 	// Offset is the waveform DC offset.
-	Offset float64 `json:"offset" msgpack:"offset"`
+	Offset float64 `json:"offset"`
 }
 
 func (AOFuncGenChannel) isAOChannelVariant() {}
@@ -3630,17 +3630,17 @@ func (u *AOChannel) SetBase(base BaseAOChannel) {
 // DIChannel is a digital input channel the task acquires from.
 type DIChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Port is the physical port the channel reads from.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 	// Line is the digital line within the port the channel reads from.
-	Line uint8 `json:"line" msgpack:"line"`
+	Line uint8 `json:"line"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3654,21 +3654,21 @@ func (d DIChannel) Validate() error {
 // DOChannel is a digital output channel the task drives.
 type DOChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the channel is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// CmdChannel is the Synnax channel commands are read from.
-	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+	CmdChannel channel.Key `json:"cmd_channel"`
 	// StateChannel is the Synnax channel the output state is written to.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	StateChannel channel.Key `json:"state_channel"`
 	// CmdChannelName is the human-readable name of the command channel.
-	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
+	CmdChannelName string `json:"cmd_channel_name"`
 	// StateChannelName is the human-readable name of the state channel.
-	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
+	StateChannelName string `json:"state_channel_name"`
 	// Port is the physical port the channel writes to.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 	// Line is the digital line within the port the channel writes to.
-	Line uint8 `json:"line" msgpack:"line"`
+	Line uint8 `json:"line"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3684,7 +3684,7 @@ func (d DOChannel) Validate() error {
 type AnalogReadConfig struct {
 	task.ReadConfig
 	// Channels are the analog input channels the task acquires.
-	Channels []AIChannel `json:"channels" msgpack:"channels"`
+	Channels []AIChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3727,7 +3727,7 @@ func (a AnalogReadConfig) Validate() error {
 type CounterReadConfig struct {
 	task.ReadConfig
 	// Channels are the counter input channels the task acquires.
-	Channels []CIChannel `json:"channels" msgpack:"channels"`
+	Channels []CIChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3772,7 +3772,7 @@ type WriteConfig = v3.WriteConfig
 type AnalogWriteConfig struct {
 	WriteConfig
 	// Channels are the analog output channels the task drives.
-	Channels []AOChannel `json:"channels" msgpack:"channels"`
+	Channels []AOChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3814,9 +3814,9 @@ func (a AnalogWriteConfig) Validate() error {
 type DigitalReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device the task acquires from.
-	Device legacydevice.Key `json:"device" msgpack:"device"`
+	Device legacydevice.Key `json:"device"`
 	// Channels are the digital input channels the task acquires.
-	Channels []DIChannel `json:"channels" msgpack:"channels"`
+	Channels []DIChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3858,7 +3858,7 @@ func (d DigitalReadConfig) Validate() error {
 type DigitalWriteConfig struct {
 	WriteConfig
 	// Channels are the digital output channels the task drives.
-	Channels []DOChannel `json:"channels" msgpack:"channels"`
+	Channels []DOChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

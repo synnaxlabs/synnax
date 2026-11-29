@@ -43,13 +43,13 @@ type Spec = v2.Spec
 // diagrams.
 type Symbol struct {
 	// Key is the unique identifier for this symbol.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the symbol.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Data is the complete symbol specification.
-	Data Spec `json:"data" msgpack:"data"`
+	Data Spec `json:"data"`
 	// Group is the group the symbol sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

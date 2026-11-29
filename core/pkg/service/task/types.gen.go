@@ -99,23 +99,23 @@ type NoneScale = versions.NoneScale
 // Where is a filter that selects tasks.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Type selects by type.
-	Type *filter.String `json:"type,omitzero" msgpack:"type,omitempty"`
+	Type *filter.String `json:"type,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 	// Internal selects by internal.
-	Internal *filter.Bool `json:"internal,omitzero" msgpack:"internal,omitempty"`
+	Internal *filter.Bool `json:"internal,omitzero"`
 	// Arcs matches the tasks that run any of the Arcs with the given keys.
-	Arcs []uuid.UUID `json:"arcs,omitzero" msgpack:"arcs,omitempty"`
+	Arcs []uuid.UUID `json:"arcs,omitzero"`
 	// ICDs matches the tasks that use any of the ICDs with the given keys.
-	ICDs []uuid.UUID `json:"icds,omitzero" msgpack:"icds,omitempty"`
+	ICDs []uuid.UUID `json:"icds,omitzero"`
 }

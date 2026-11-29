@@ -44,37 +44,37 @@ const (
 // CreatePayload replaces the document with the given created state. Emitted by the Core
 // on create so remote caches ingest new documents; clients never dispatch it.
 type CreatePayload struct {
-	Schematic Schematic `json:"schematic" msgpack:"schematic"`
+	Schematic Schematic `json:"schematic"`
 }
 
 // SetNodePositionPayload moves a node to a new position.
 type SetNodePositionPayload struct {
-	Key      string     `json:"key" msgpack:"key"`
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Key      string     `json:"key"`
+	Position spatial.XY `json:"position"`
 }
 
 // SetNodePayload inserts the node if no node with the same key exists, otherwise
 // replaces the existing node and its config in place.
 type SetNodePayload struct {
-	Node Node `json:"node" msgpack:"node"`
+	Node Node `json:"node"`
 }
 
 // RemoveNodePayload removes the node and the edges that connect to it. The children of
 // a removed group box move to the parent of the group box. No-op when no node has the
 // key.
 type RemoveNodePayload struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // AddEdgePayload appends the edge to the schematic. No-op when an edge with the same
 // key already exists, or when the source or target node does not exist.
 type AddEdgePayload struct {
-	Edge Edge `json:"edge" msgpack:"edge"`
+	Edge Edge `json:"edge"`
 }
 
 // RemoveEdgePayload removes the edge with the given key, if present.
 type RemoveEdgePayload struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // SetPayload replaces the value at a path in the schematic's name, group, or project,
@@ -97,17 +97,17 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Schematic mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type            string                  `json:"type" msgpack:"type"`
-	Create          *CreatePayload          `json:"create,omitzero" msgpack:"create,omitempty"`
-	SetNodePosition *SetNodePositionPayload `json:"set_node_position,omitzero" msgpack:"set_node_position,omitempty"`
-	SetNode         *SetNodePayload         `json:"set_node,omitzero" msgpack:"set_node,omitempty"`
-	RemoveNode      *RemoveNodePayload      `json:"remove_node,omitzero" msgpack:"remove_node,omitempty"`
-	AddEdge         *AddEdgePayload         `json:"add_edge,omitzero" msgpack:"add_edge,omitempty"`
-	RemoveEdge      *RemoveEdgePayload      `json:"remove_edge,omitzero" msgpack:"remove_edge,omitempty"`
-	Set             *SetPayload             `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove          *RemovePayload          `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert          *InsertPayload          `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move            *MovePayload            `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type            string                  `json:"type"`
+	Create          *CreatePayload          `json:"create,omitzero"`
+	SetNodePosition *SetNodePositionPayload `json:"set_node_position,omitzero"`
+	SetNode         *SetNodePayload         `json:"set_node,omitzero"`
+	RemoveNode      *RemoveNodePayload      `json:"remove_node,omitzero"`
+	AddEdge         *AddEdgePayload         `json:"add_edge,omitzero"`
+	RemoveEdge      *RemoveEdgePayload      `json:"remove_edge,omitzero"`
+	Set             *SetPayload             `json:"set,omitzero"`
+	Remove          *RemovePayload          `json:"remove,omitzero"`
+	Insert          *InsertPayload          `json:"insert,omitzero"`
+	Move            *MovePayload            `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

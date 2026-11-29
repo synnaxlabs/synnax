@@ -25,17 +25,17 @@ type LinkKey = uuid.UUID
 // issuer.
 type Link struct {
 	// Key is the unique identifier for this link.
-	Key LinkKey `json:"key" msgpack:"key"`
+	Key LinkKey `json:"key"`
 	// User is the user the provider account logs in as.
-	User user.Key `json:"user" msgpack:"user"`
+	User user.Key `json:"user"`
 	// Issuer is the issuer URL of the provider that proved the account, its `iss`
 	// claim. With account, it identifies the provider account.
-	Issuer string `json:"issuer" msgpack:"issuer"`
+	Issuer string `json:"issuer"`
 	// Account is the provider's permanent ID for the account, its `sub` claim.
-	Account string `json:"account" msgpack:"account"`
+	Account string `json:"account"`
 	// Label names the account for people: its `email`, `name`, or `preferred_username`
 	// claim when the account linked. It is empty when the provider sent none.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

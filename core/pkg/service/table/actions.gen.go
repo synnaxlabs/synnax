@@ -52,7 +52,7 @@ const (
 // CreatePayload replaces the document with the given created state. Emitted by the Core
 // on create so remote caches ingest new documents; clients never dispatch it.
 type CreatePayload struct {
-	Table Table `json:"table" msgpack:"table"`
+	Table Table `json:"table"`
 }
 
 // AddRowPayload inserts a row with the given key at the given index. Three flows:
@@ -68,17 +68,17 @@ type CreatePayload struct {
 // replaced by the column index. Bootstrapped columns derive their keys from the row's
 // key the same way. Out-of-range indices clamp to the end.
 type AddRowPayload struct {
-	Index        uint32  `json:"index" msgpack:"index"`
-	Key          string  `json:"key" msgpack:"key"`
-	Size         float64 `json:"size" msgpack:"size"`
-	Cells        []Cell  `json:"cells" msgpack:"cells"`
-	CellTemplate *Cell   `json:"cell_template,omitzero" msgpack:"cell_template,omitempty"`
+	Index        uint32  `json:"index"`
+	Key          string  `json:"key"`
+	Size         float64 `json:"size"`
+	Cells        []Cell  `json:"cells"`
+	CellTemplate *Cell   `json:"cell_template,omitzero"`
 }
 
 // RemoveRowPayload removes the row with the given key and its cells. No-op if no row
 // has the key.
 type RemoveRowPayload struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // AddColPayload inserts a column with the given key at the given index. Three flows:
@@ -95,38 +95,38 @@ type RemoveRowPayload struct {
 // the same way. Cells whose index exceeds the row count are dropped. Out-of-range
 // indices clamp to the end of every row's cells list.
 type AddColPayload struct {
-	Index        uint32  `json:"index" msgpack:"index"`
-	Key          string  `json:"key" msgpack:"key"`
-	Size         float64 `json:"size" msgpack:"size"`
-	Cells        []Cell  `json:"cells" msgpack:"cells"`
-	CellTemplate *Cell   `json:"cell_template,omitzero" msgpack:"cell_template,omitempty"`
+	Index        uint32  `json:"index"`
+	Key          string  `json:"key"`
+	Size         float64 `json:"size"`
+	Cells        []Cell  `json:"cells"`
+	CellTemplate *Cell   `json:"cell_template,omitzero"`
 }
 
 // RemoveColPayload removes the column with the given key and its cell in every row.
 // No-op if no column has the key.
 type RemoveColPayload struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // ResizeRowPayload resizes the row with the given key. No-op if no row has the key.
 type ResizeRowPayload struct {
-	Key  string  `json:"key" msgpack:"key"`
-	Size float64 `json:"size" msgpack:"size"`
+	Key  string  `json:"key"`
+	Size float64 `json:"size"`
 }
 
 // ResizeColPayload resizes the column with the given key. No-op if no column has the
 // key.
 type ResizeColPayload struct {
-	Key  string  `json:"key" msgpack:"key"`
-	Size float64 `json:"size" msgpack:"size"`
+	Key  string  `json:"key"`
+	Size float64 `json:"size"`
 }
 
 // MoveRowPayload moves the row with the given key so that it ends up at index to,
 // shifting the rows in between by one. The row keeps its size and cells. No-op if no
 // row has the key; to clamps to the last row.
 type MoveRowPayload struct {
-	Key string `json:"key" msgpack:"key"`
-	To  uint32 `json:"to" msgpack:"to"`
+	Key string `json:"key"`
+	To  uint32 `json:"to"`
 }
 
 // MoveColPayload moves the column with the given key so that it ends up at index to,
@@ -134,14 +134,14 @@ type MoveRowPayload struct {
 // every row. No-op if no column has the key; to clamps to the last column. A row
 // missing a cell at the old or new index is left unchanged.
 type MoveColPayload struct {
-	Key string `json:"key" msgpack:"key"`
-	To  uint32 `json:"to" msgpack:"to"`
+	Key string `json:"key"`
+	To  uint32 `json:"to"`
 }
 
 // SetCellPayload replaces the config of the cell with the key cell.key. No-op if no row
 // holds a cell with that key.
 type SetCellPayload struct {
-	Cell Cell `json:"cell" msgpack:"cell"`
+	Cell Cell `json:"cell"`
 }
 
 // EraseCellsPayload erases the cells whose keys are in cells. Any row whose every cell
@@ -149,8 +149,8 @@ type SetCellPayload struct {
 // row/column removal have their config replaced with the template, keeping their
 // original keys. Keys that no row holds are skipped.
 type EraseCellsPayload struct {
-	Cells    []string   `json:"cells" msgpack:"cells"`
-	Template CellConfig `json:"template" msgpack:"template"`
+	Cells    []string   `json:"cells"`
+	Template CellConfig `json:"template"`
 }
 
 // SetPayload replaces the value at a path in the table's name, group, or project, or in
@@ -172,22 +172,22 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Table mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type       string             `json:"type" msgpack:"type"`
-	Create     *CreatePayload     `json:"create,omitzero" msgpack:"create,omitempty"`
-	AddRow     *AddRowPayload     `json:"add_row,omitzero" msgpack:"add_row,omitempty"`
-	RemoveRow  *RemoveRowPayload  `json:"remove_row,omitzero" msgpack:"remove_row,omitempty"`
-	AddCol     *AddColPayload     `json:"add_col,omitzero" msgpack:"add_col,omitempty"`
-	RemoveCol  *RemoveColPayload  `json:"remove_col,omitzero" msgpack:"remove_col,omitempty"`
-	ResizeRow  *ResizeRowPayload  `json:"resize_row,omitzero" msgpack:"resize_row,omitempty"`
-	ResizeCol  *ResizeColPayload  `json:"resize_col,omitzero" msgpack:"resize_col,omitempty"`
-	MoveRow    *MoveRowPayload    `json:"move_row,omitzero" msgpack:"move_row,omitempty"`
-	MoveCol    *MoveColPayload    `json:"move_col,omitzero" msgpack:"move_col,omitempty"`
-	SetCell    *SetCellPayload    `json:"set_cell,omitzero" msgpack:"set_cell,omitempty"`
-	EraseCells *EraseCellsPayload `json:"erase_cells,omitzero" msgpack:"erase_cells,omitempty"`
-	Set        *SetPayload        `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove     *RemovePayload     `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert     *InsertPayload     `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move       *MovePayload       `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type       string             `json:"type"`
+	Create     *CreatePayload     `json:"create,omitzero"`
+	AddRow     *AddRowPayload     `json:"add_row,omitzero"`
+	RemoveRow  *RemoveRowPayload  `json:"remove_row,omitzero"`
+	AddCol     *AddColPayload     `json:"add_col,omitzero"`
+	RemoveCol  *RemoveColPayload  `json:"remove_col,omitzero"`
+	ResizeRow  *ResizeRowPayload  `json:"resize_row,omitzero"`
+	ResizeCol  *ResizeColPayload  `json:"resize_col,omitzero"`
+	MoveRow    *MoveRowPayload    `json:"move_row,omitzero"`
+	MoveCol    *MoveColPayload    `json:"move_col,omitzero"`
+	SetCell    *SetCellPayload    `json:"set_cell,omitzero"`
+	EraseCells *EraseCellsPayload `json:"erase_cells,omitzero"`
+	Set        *SetPayload        `json:"set,omitzero"`
+	Remove     *RemovePayload     `json:"remove,omitzero"`
+	Insert     *InsertPayload     `json:"insert,omitzero"`
+	Move       *MovePayload       `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

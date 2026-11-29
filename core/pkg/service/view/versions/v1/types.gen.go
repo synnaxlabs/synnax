@@ -28,9 +28,9 @@ type Key = v0.Key
 // Base carries the fields shared by every view variant.
 type Base struct {
 	// Key is the unique identifier for this view.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the view.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -44,15 +44,15 @@ func (b Base) Validate() error {
 // RangeQuery filters the ranges shown by a range view.
 type RangeQuery struct {
 	// HasLabels restricts the view to ranges carrying any of these labels.
-	HasLabels []label.Key `json:"has_labels" msgpack:"has_labels"`
+	HasLabels []label.Key `json:"has_labels"`
 }
 
 // StatusQuery filters the statuses shown by a status view.
 type StatusQuery struct {
 	// HasLabels restricts the view to statuses carrying any of these labels.
-	HasLabels []label.Key `json:"has_labels" msgpack:"has_labels"`
+	HasLabels []label.Key `json:"has_labels"`
 	// Variants restricts the view to statuses of these variants.
-	Variants []status.Variant `json:"variants" msgpack:"variants"`
+	Variants []status.Variant `json:"variants"`
 }
 
 // ViewType is the "type" value that selects a variant of View.
@@ -74,7 +74,7 @@ type ViewVariant interface {
 type RangeView struct {
 	Base
 	// Query filters the ranges the view shows.
-	Query RangeQuery `json:"query" msgpack:"query"`
+	Query RangeQuery `json:"query"`
 }
 
 func (RangeView) isViewVariant() {}
@@ -91,7 +91,7 @@ func (r RangeView) Validate() error {
 type StatusView struct {
 	Base
 	// Query filters the statuses the view shows.
-	Query StatusQuery `json:"query" msgpack:"query"`
+	Query StatusQuery `json:"query"`
 }
 
 func (StatusView) isViewVariant() {}

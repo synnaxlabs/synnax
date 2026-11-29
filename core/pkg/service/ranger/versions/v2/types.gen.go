@@ -26,40 +26,40 @@ type Key = v1.Key
 // for labeling and categorizing telemetry data within specific time periods.
 type Range struct {
 	// Key is the unique identifier for this range.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the range.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// TimeRange is the temporal extent of the range, defining its start and end
 	// timestamps.
-	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange telem.TimeRange `json:"time_range"`
 	// Color is an optional display color for visual identification of the range in user
 	// interfaces.
-	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Color `json:"color,omitzero"`
 	// Labels are the keys of the labels attached to the range.
-	Labels []label.Key `json:"labels" msgpack:"labels"`
+	Labels []label.Key `json:"labels"`
 	// Parent is the key of the range this range is nested in. Empty for a top-level
 	// range.
-	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *Key `json:"parent,omitzero"`
 }
 
 // Where is a filter that selects ranges.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Overlaps matches ranges whose time range overlaps the given range.
-	Overlaps *telem.TimeRange `json:"overlaps,omitzero" msgpack:"overlaps,omitempty"`
+	Overlaps *telem.TimeRange `json:"overlaps,omitzero"`
 	// Labels matches ranges that have any of the given labels.
-	Labels []label.Key `json:"labels,omitzero" msgpack:"labels,omitempty"`
+	Labels []label.Key `json:"labels,omitzero"`
 	// Parents matches the ranges nested in any of the given ranges.
-	Parents []Key `json:"parents,omitzero" msgpack:"parents,omitempty"`
+	Parents []Key `json:"parents,omitzero"`
 }
 
 // Ref is the range a visualization shows: a range saved in the Core, or an inline

@@ -72,16 +72,16 @@ type IdentifierVariant interface {
 // CANIdentifier matches a CAN frame by arbitration identifier.
 type CANIdentifier struct {
 	// ID is the CAN arbitration identifier.
-	ID uint32 `json:"id" msgpack:"id"`
+	ID uint32 `json:"id"`
 	// Extended is true when the identifier is a 29-bit extended identifier.
-	Extended bool `json:"extended" msgpack:"extended"`
+	Extended bool `json:"extended"`
 	// Fd is true when the message is sent as a CAN FD frame.
-	Fd bool `json:"fd" msgpack:"fd"`
+	Fd bool `json:"fd"`
 	// BitrateSwitched is true when a CAN FD frame switches to the data bitrate.
-	BitrateSwitched bool `json:"bitrate_switched" msgpack:"bitrate_switched"`
+	BitrateSwitched bool `json:"bitrate_switched"`
 	// Mask is the bit mask applied to both identifiers before matching. When absent the
 	// identifiers must match exactly.
-	Mask *uint32 `json:"mask,omitzero" msgpack:"mask,omitempty"`
+	Mask *uint32 `json:"mask,omitzero"`
 }
 
 func (CANIdentifier) isIdentifierVariant() {}
@@ -89,9 +89,9 @@ func (CANIdentifier) isIdentifierVariant() {}
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
 type FieldIdentifier struct {
 	// Field is the key of the message field that holds the identifier.
-	Field FieldKey `json:"field" msgpack:"field"`
+	Field FieldKey `json:"field"`
 	// Value is the raw value the field must hold.
-	Value int32 `json:"value" msgpack:"value"`
+	Value int32 `json:"value"`
 }
 
 func (FieldIdentifier) isIdentifierVariant() {}
@@ -191,21 +191,21 @@ func (u Identifier) Validate() error {
 // BaseField carries the parts every message field shares.
 type BaseField struct {
 	// Key is the unique identifier for the field within its message.
-	Key FieldKey `json:"key" msgpack:"key"`
+	Key FieldKey `json:"key"`
 	// Name is the name of the field, unique within its message.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Scale multiplies the raw value on decode.
-	Scale float64 `json:"scale" msgpack:"scale"`
+	Scale float64 `json:"scale"`
 	// Offset is added to the scaled value on decode.
-	Offset float64 `json:"offset" msgpack:"offset"`
+	Offset float64 `json:"offset"`
 	// Units is the engineering unit of the decoded value.
-	Units string `json:"units" msgpack:"units"`
+	Units string `json:"units"`
 	// Min is the smallest decoded value a write task accepts. When absent the field's
 	// encoding sets the limit.
-	Min *float64 `json:"min,omitzero" msgpack:"min,omitempty"`
+	Min *float64 `json:"min,omitzero"`
 	// Max is the largest decoded value a write task accepts. When absent the field's
 	// encoding sets the limit.
-	Max *float64 `json:"max,omitzero" msgpack:"max,omitempty"`
+	Max *float64 `json:"max,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -235,20 +235,20 @@ type BinaryField struct {
 	// StartBit is the bit where the field starts, numbered as in a DBC file: the least
 	// significant bit for little-endian fields and the most significant bit for
 	// big-endian fields.
-	StartBit uint16 `json:"start_bit" msgpack:"start_bit"`
+	StartBit uint16 `json:"start_bit"`
 	// BitLength is the number of bits in the field, from 1 to 64.
-	BitLength uint8 `json:"bit_length" msgpack:"bit_length"`
+	BitLength uint8 `json:"bit_length"`
 	// ByteOrder is the byte order of the field.
-	ByteOrder ByteOrder `json:"byte_order" msgpack:"byte_order"`
+	ByteOrder ByteOrder `json:"byte_order"`
 	// Kind is the kind of the raw bits: an IEEE 754 float of 32 or 64 bits, a two's
 	// complement integer, or an unsigned integer. No other kind is valid.
-	Kind payload.Kind `json:"kind" msgpack:"kind"`
+	Kind payload.Kind `json:"kind"`
 	// Multiplexor is the key of the field that selects whether this field is present.
 	// When absent the field is always present.
-	Multiplexor *FieldKey `json:"multiplexor,omitzero" msgpack:"multiplexor,omitempty"`
+	Multiplexor *FieldKey `json:"multiplexor,omitzero"`
 	// MultiplexValues are the raw values of the multiplexor for which this field is
 	// present.
-	MultiplexValues []int32 `json:"multiplex_values" msgpack:"multiplex_values"`
+	MultiplexValues []int32 `json:"multiplex_values"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -309,7 +309,7 @@ type TextFieldVariant interface {
 type DelimitedTextField struct {
 	BaseField
 	// Position is the zero-based item index after splitting on the delimiter.
-	Position uint32 `json:"position" msgpack:"position"`
+	Position uint32 `json:"position"`
 }
 
 func (DelimitedTextField) isTextFieldVariant() {}
@@ -331,7 +331,7 @@ func (d DelimitedTextField) Validate() error {
 type TaggedTextField struct {
 	BaseField
 	// Tag is the text that comes just before the value in the line.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 }
 
 func (TaggedTextField) isTextFieldVariant() {}
@@ -480,7 +480,7 @@ type JSONBaseField struct {
 	BaseField
 	// Pointer is the JSON Pointer to the value in the document. An empty pointer is the
 	// whole document.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -505,9 +505,9 @@ type JSONFieldVariant interface {
 type FloatJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.FloatEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.FloatEntry `json:"enum_values"`
 	// Default is the value when the document has none. Absent requires one.
-	Default *payload.Float `json:"default,omitzero" msgpack:"default,omitempty"`
+	Default *payload.Float `json:"default,omitzero"`
 }
 
 func (FloatJSONField) isJSONFieldVariant() {}
@@ -529,9 +529,9 @@ func (f FloatJSONField) Validate() error {
 type IntegerJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.IntegerEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.IntegerEntry `json:"enum_values"`
 	// Default is the value when the document has none. Absent requires one.
-	Default *payload.Integer `json:"default,omitzero" msgpack:"default,omitempty"`
+	Default *payload.Integer `json:"default,omitzero"`
 }
 
 func (IntegerJSONField) isJSONFieldVariant() {}
@@ -553,9 +553,9 @@ func (i IntegerJSONField) Validate() error {
 type UnsignedJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.UnsignedEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.UnsignedEntry `json:"enum_values"`
 	// Default is the value when the document has none. Absent requires one.
-	Default *payload.Unsigned `json:"default,omitzero" msgpack:"default,omitempty"`
+	Default *payload.Unsigned `json:"default,omitzero"`
 }
 
 func (UnsignedJSONField) isJSONFieldVariant() {}
@@ -577,9 +577,9 @@ func (u UnsignedJSONField) Validate() error {
 type StringJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.StringEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.StringEntry `json:"enum_values"`
 	// Default is the value when the document has none. Absent requires one.
-	Default *string `json:"default,omitzero" msgpack:"default,omitempty"`
+	Default *string `json:"default,omitzero"`
 }
 
 func (StringJSONField) isJSONFieldVariant() {}
@@ -601,9 +601,9 @@ func (s StringJSONField) Validate() error {
 type BooleanJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.BooleanEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.BooleanEntry `json:"enum_values"`
 	// Default is the value when the document has none. Absent requires one.
-	Default *bool `json:"default,omitzero" msgpack:"default,omitempty"`
+	Default *bool `json:"default,omitzero"`
 }
 
 func (BooleanJSONField) isJSONFieldVariant() {}
@@ -625,9 +625,9 @@ func (b BooleanJSONField) Validate() error {
 type TimestampJSONField struct {
 	JSONBaseField
 	// TimeFormat is the encoding of the timestamp.
-	TimeFormat payload.TimeFormat `json:"time_format" msgpack:"time_format"`
+	TimeFormat payload.TimeFormat `json:"time_format"`
 	// Default is the value when the document has none. Absent requires one.
-	Default *telem.TimeStamp `json:"default,omitzero" msgpack:"default,omitempty"`
+	Default *telem.TimeStamp `json:"default,omitzero"`
 }
 
 func (TimestampJSONField) isJSONFieldVariant() {}
@@ -1002,7 +1002,7 @@ func (u *JSONField) SetBase(base JSONBaseField) {
 // JSONBaseMatch carries the parts every JSON match rule shares.
 type JSONBaseMatch struct {
 	// Pointer is the JSON Pointer to the value the rule tests.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 }
 
 // JSONMatchType is the "type" value that selects a variant of JSONMatch.
@@ -1030,7 +1030,7 @@ type JSONMatchVariant interface {
 type FloatJSONMatch struct {
 	JSONBaseMatch
 	// Value is the float the value must equal.
-	Value payload.Float `json:"value" msgpack:"value"`
+	Value payload.Float `json:"value"`
 }
 
 func (FloatJSONMatch) isJSONMatchVariant() {}
@@ -1039,7 +1039,7 @@ func (FloatJSONMatch) isJSONMatchVariant() {}
 type IntegerJSONMatch struct {
 	JSONBaseMatch
 	// Value is the signed integer the value must equal.
-	Value payload.Integer `json:"value" msgpack:"value"`
+	Value payload.Integer `json:"value"`
 }
 
 func (IntegerJSONMatch) isJSONMatchVariant() {}
@@ -1048,7 +1048,7 @@ func (IntegerJSONMatch) isJSONMatchVariant() {}
 type UnsignedJSONMatch struct {
 	JSONBaseMatch
 	// Value is the unsigned integer the value must equal.
-	Value payload.Unsigned `json:"value" msgpack:"value"`
+	Value payload.Unsigned `json:"value"`
 }
 
 func (UnsignedJSONMatch) isJSONMatchVariant() {}
@@ -1057,7 +1057,7 @@ func (UnsignedJSONMatch) isJSONMatchVariant() {}
 type StringJSONMatch struct {
 	JSONBaseMatch
 	// Value is the string the value must equal.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 func (StringJSONMatch) isJSONMatchVariant() {}
@@ -1066,7 +1066,7 @@ func (StringJSONMatch) isJSONMatchVariant() {}
 type BooleanJSONMatch struct {
 	JSONBaseMatch
 	// Value is the boolean the value must equal.
-	Value bool `json:"value" msgpack:"value"`
+	Value bool `json:"value"`
 }
 
 func (BooleanJSONMatch) isJSONMatchVariant() {}
@@ -1259,12 +1259,12 @@ type PayloadVariant interface {
 // BinaryPayload is a payload of raw bytes.
 type BinaryPayload struct {
 	// Length is the payload length in bytes. When absent the length is variable.
-	Length *uint16 `json:"length,omitzero" msgpack:"length,omitempty"`
+	Length *uint16 `json:"length,omitzero"`
 	// Identifier selects the frames that belong to the message. When absent every frame
 	// on the bus belongs to it.
-	Identifier *Identifier `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
+	Identifier *Identifier `json:"identifier,omitzero"`
 	// Fields are the values the payload carries.
-	Fields []BinaryField `json:"fields" msgpack:"fields"`
+	Fields []BinaryField `json:"fields"`
 }
 
 func (BinaryPayload) isPayloadVariant() {}
@@ -1285,12 +1285,12 @@ func (b BinaryPayload) Validate() error {
 // TextPayload is a payload of one text line.
 type TextPayload struct {
 	// Delimiter splits the items of the line.
-	Delimiter string `json:"delimiter" msgpack:"delimiter"`
+	Delimiter string `json:"delimiter"`
 	// Prefix is the text a line must start with to belong to the message. An empty
 	// prefix matches every line.
-	Prefix string `json:"prefix" msgpack:"prefix"`
+	Prefix string `json:"prefix"`
 	// Fields are the values the line carries.
-	Fields []TextField `json:"fields" msgpack:"fields"`
+	Fields []TextField `json:"fields"`
 }
 
 func (TextPayload) isPayloadVariant() {}
@@ -1315,9 +1315,9 @@ func (t TextPayload) Validate() error {
 type JSONPayload struct {
 	// Match selects the documents that belong to the message. When absent every
 	// document belongs to it.
-	Match *JSONMatch `json:"match,omitzero" msgpack:"match,omitempty"`
+	Match *JSONMatch `json:"match,omitzero"`
 	// Fields are the values the document carries.
-	Fields []JSONField `json:"fields" msgpack:"fields"`
+	Fields []JSONField `json:"fields"`
 }
 
 func (JSONPayload) isPayloadVariant() {}
@@ -1456,11 +1456,11 @@ func (u Payload) Validate() error {
 // Message is the layout of one message a system sends or receives.
 type Message struct {
 	// Key is the unique identifier for the message within its ICD.
-	Key MessageKey `json:"key" msgpack:"key"`
+	Key MessageKey `json:"key"`
 	// Name is the name of the message, unique within its ICD.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Payload is the layout of the message's payload.
-	Payload Payload `json:"payload" msgpack:"payload"`
+	Payload Payload `json:"payload"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1476,11 +1476,11 @@ func (m Message) Validate() error {
 // how to parse each one.
 type ICD struct {
 	// Key is the unique identifier for the ICD.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the ICD.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Messages are the messages the ICD holds.
-	Messages []Message `json:"messages" msgpack:"messages"`
+	Messages []Message `json:"messages"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1497,22 +1497,22 @@ func (ic ICD) Validate() error {
 // ReadBinding writes the value of one message field to a channel.
 type ReadBinding struct {
 	// Field is the key of the message field to read.
-	Field FieldKey `json:"field" msgpack:"field"`
+	Field FieldKey `json:"field"`
 	// Channel is the channel the value of the field is written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// DataType is the data type of the channel that a client creates for the field.
 	// Empty takes the default of the field's kind. The Core ignores it once the channel
 	// exists.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 // ReadMessage reads one message of an ICD.
 type ReadMessage struct {
 	// Message is the key of the ICD message to read.
-	Message MessageKey `json:"message" msgpack:"message"`
+	Message MessageKey `json:"message"`
 	// Index is the key of the field whose channel indexes the others. Absent when the
 	// task stamps samples on arrival, or with the timestamp of the Kafka record.
-	Index *FieldKey `json:"index,omitzero" msgpack:"index,omitempty"`
+	Index *FieldKey `json:"index,omitzero"`
 	// Bindings are the fields the task reads. A field with no binding is not read.
-	Bindings []ReadBinding `json:"bindings" msgpack:"bindings"`
+	Bindings []ReadBinding `json:"bindings"`
 }

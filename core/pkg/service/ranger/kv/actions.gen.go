@@ -32,7 +32,7 @@ const (
 // CreatePayload replaces the pair with the given created state. Emitted by the Core
 // when a pair is created or overwritten whole; clients never dispatch it.
 type CreatePayload struct {
-	Pair Pair `json:"pair" msgpack:"pair"`
+	Pair Pair `json:"pair"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -52,12 +52,12 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Pair mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type   string         `json:"type"`
+	Create *CreatePayload `json:"create,omitzero"`
+	Set    *SetPayload    `json:"set,omitzero"`
+	Remove *RemovePayload `json:"remove,omitzero"`
+	Insert *InsertPayload `json:"insert,omitzero"`
+	Move   *MovePayload   `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

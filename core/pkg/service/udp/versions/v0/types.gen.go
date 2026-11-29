@@ -25,9 +25,9 @@ import (
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the UDP device to read from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Entries contains the devices on the socket and the messages each one sends.
-	Entries []icd.ReadEntry `json:"entries" msgpack:"entries"`
+	Entries []icd.ReadEntry `json:"entries"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -45,9 +45,9 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.StartConfig
 	// Device is the key of the UDP device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Targets contains the messages the task sends to the remote.
-	Targets []icd.WriteTarget `json:"targets" msgpack:"targets"`
+	Targets []icd.WriteTarget `json:"targets"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

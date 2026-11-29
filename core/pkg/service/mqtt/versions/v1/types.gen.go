@@ -97,23 +97,23 @@ func (s SparkplugDataType) IsValid() bool {
 // ReadField is a single value extracted from the JSON payload of a topic.
 type ReadField struct {
 	// Key uniquely identifies the field within the entry.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable field name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the field is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel the extracted value is written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Pointer is the JSON Pointer to the value within the payload. An empty pointer
 	// takes the whole payload.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// DataType is the data type of the extracted value.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
 	// timestamps. Required for timestamp channels.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 	// EnumValues maps string labels in the payload to numeric channel values.
-	EnumValues []payload.EnumEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.EnumEntry `json:"enum_values"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -153,9 +153,9 @@ func (r ReadField) Validate() error {
 // BaseReadEntry carries the fields every read entry shares.
 type BaseReadEntry struct {
 	// Key uniquely identifies the entry within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the entry is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 }
 
 // ReadEntryType is the "type" value that selects a variant of ReadEntry.
@@ -177,17 +177,17 @@ type ReadEntryVariant interface {
 type PlainReadEntry struct {
 	BaseReadEntry
 	// Topic is the topic to subscribe to. It holds no wildcards.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Qos is the quality of service of the subscription.
-	Qos QoS `json:"qos" msgpack:"qos"`
+	Qos QoS `json:"qos"`
 	// RetainedIgnored is true when the task drops the retained message that the broker
 	// sends on subscribe.
-	RetainedIgnored bool `json:"retained_ignored" msgpack:"retained_ignored"`
+	RetainedIgnored bool `json:"retained_ignored"`
 	// Fields contains the values to extract from each payload.
-	Fields []ReadField `json:"fields" msgpack:"fields"`
+	Fields []ReadField `json:"fields"`
 	// Index is the key of the field whose channel indexes the others. Empty when the
 	// task stamps samples on arrival.
-	Index string `json:"index" msgpack:"index"`
+	Index string `json:"index"`
 }
 
 func (PlainReadEntry) isReadEntryVariant() {}
@@ -212,19 +212,19 @@ func (p PlainReadEntry) Validate() error {
 type SparkplugReadEntry struct {
 	BaseReadEntry
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
+	Device string `json:"device"`
 	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 	// Channel is the Synnax channel the tag value is written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Name is the human-readable name of the channel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// DataType is the data type of the channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 func (SparkplugReadEntry) isReadEntryVariant() {}
@@ -363,9 +363,9 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the broker device to read from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Entries contains the topics and tags to read.
-	Entries []ReadEntry `json:"entries" msgpack:"entries"`
+	Entries []ReadEntry `json:"entries"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -383,21 +383,21 @@ type ChannelField struct {
 	// Pointer is the JSON Pointer where the channel value is placed in the payload. An
 	// empty pointer sends the bare value as the entire payload, in which case the
 	// target may not declare any additional fields.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// JSONType is the JSON type the channel value is serialized as.
-	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
+	JSONType payload.JSONType `json:"json_type"`
 	// Channel is the Synnax command channel that triggers the publish.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Name is the human-readable name of the command channel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// DataType is the data type of the command channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// TimeFormat is the output encoding when the command channel holds timestamps. An
 	// unset format is ISO 8601.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 	// EnumValues maps numeric channel values to string labels. Only valid when
 	// json_type is 'string'.
-	EnumValues []payload.EnumEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.EnumEntry `json:"enum_values"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -439,9 +439,9 @@ func (c ChannelField) Validate() error {
 // BaseWriteField carries the fields every write payload field shares.
 type BaseWriteField struct {
 	// Key uniquely identifies the field within the target.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Pointer is the JSON Pointer where the value is placed in the payload.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 }
 
 // WriteFieldType is the "type" value that selects a variant of WriteField.
@@ -464,9 +464,9 @@ type WriteFieldVariant interface {
 type StaticWriteField struct {
 	BaseWriteField
 	// JSONType is the JSON type the value is serialized as.
-	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
+	JSONType payload.JSONType `json:"json_type"`
 	// Value is the fixed JSON value placed at the pointer.
-	Value any `json:"value" msgpack:"value"`
+	Value any `json:"value"`
 }
 
 func (StaticWriteField) isWriteFieldVariant() {}
@@ -488,9 +488,9 @@ func (s StaticWriteField) Validate() error {
 type GeneratedWriteField struct {
 	BaseWriteField
 	// Generator is the generator that produces a fresh value per publish.
-	Generator payload.GeneratorType `json:"generator" msgpack:"generator"`
+	Generator payload.GeneratorType `json:"generator"`
 	// TimeFormat is the output encoding for timestamp generators. Defaults to iso8601.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 }
 
 func (GeneratedWriteField) isWriteFieldVariant() {}
@@ -640,9 +640,9 @@ func (u *WriteField) SetBase(base BaseWriteField) {
 // BaseWriteTarget carries the fields every write target shares.
 type BaseWriteTarget struct {
 	// Key uniquely identifies the target within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the target is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 }
 
 // WriteTargetType is the "type" value that selects a variant of WriteTarget.
@@ -664,15 +664,15 @@ type WriteTargetVariant interface {
 type PlainWriteTarget struct {
 	BaseWriteTarget
 	// Topic is the topic to publish to.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Qos is the quality of service of the publish.
-	Qos QoS `json:"qos" msgpack:"qos"`
+	Qos QoS `json:"qos"`
 	// Retained is true when the broker retains the published message.
-	Retained bool `json:"retained" msgpack:"retained"`
+	Retained bool `json:"retained"`
 	// Channel is the command channel whose writes trigger the publish.
-	Channel ChannelField `json:"channel" msgpack:"channel"`
+	Channel ChannelField `json:"channel"`
 	// Fields contains additional static or generated payload fields.
-	Fields []WriteField `json:"fields" msgpack:"fields"`
+	Fields []WriteField `json:"fields"`
 }
 
 func (PlainWriteTarget) isWriteTargetVariant() {}
@@ -699,19 +699,19 @@ func (p PlainWriteTarget) Validate() error {
 type SparkplugWriteTarget struct {
 	BaseWriteTarget
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
+	Device string `json:"device"`
 	// Tag is the name of the tag to command.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 	// TagType is the Sparkplug B data type the command value is sent as.
-	TagType SparkplugDataType `json:"tag_type" msgpack:"tag_type"`
+	TagType SparkplugDataType `json:"tag_type"`
 	// Channel is the Synnax command channel whose writes trigger the command.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Name is the human-readable name of the command channel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 func (SparkplugWriteTarget) isWriteTargetVariant() {}
@@ -860,9 +860,9 @@ func (u *WriteTarget) SetBase(base BaseWriteTarget) {
 type WriteConfig struct {
 	task.StartConfig
 	// Device is the key of the broker device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Targets contains the topics and tags to write to.
-	Targets []WriteTarget `json:"targets" msgpack:"targets"`
+	Targets []WriteTarget `json:"targets"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -915,21 +915,21 @@ func (s ScanConfig) Validate() error {
 // EdgeTag is a single tag published by a Sparkplug B edge node task.
 type EdgeTag struct {
 	// Key uniquely identifies the tag within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the tag is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Name is the Sparkplug B name of the tag.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Channel is the Synnax channel whose value the tag publishes.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// TagType is the Sparkplug B data type the tag is published as.
-	TagType SparkplugDataType `json:"tag_type" msgpack:"tag_type"`
+	TagType SparkplugDataType `json:"tag_type"`
 	// CommandChannel is the Synnax channel that takes values written to the tag. Zero
 	// when the tag rejects writes.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
+	CommandChannel channel.Key `json:"command_channel"`
 	// CommandChannelName is the name of the command channel that the Console creates at
 	// configure when the tag has none. Absent when the tag rejects writes.
-	CommandChannelName *string `json:"command_channel_name,omitzero" msgpack:"command_channel_name,omitempty"`
+	CommandChannelName *string `json:"command_channel_name,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -969,16 +969,16 @@ func (e EdgeTag) Validate() error {
 type EdgeConfig struct {
 	task.StartConfig
 	// Device is the key of the broker device to publish to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Authority is the control authority, from 0 to 255, of the writes that inbound tag
 	// commands make.
-	Authority uint8 `json:"authority" msgpack:"authority"`
+	Authority uint8 `json:"authority"`
 	// Tags contains the tags the edge node publishes.
-	Tags []EdgeTag `json:"tags" msgpack:"tags"`
+	Tags []EdgeTag `json:"tags"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

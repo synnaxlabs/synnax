@@ -23,13 +23,13 @@ type Key uint64
 // StatusDetails contains task-specific status details including execution state.
 type StatusDetails struct {
 	// Task is the key of the task this status pertains to.
-	Task Key `json:"task" msgpack:"task"`
+	Task Key `json:"task"`
 	// Running is true if the task is currently executing.
-	Running bool `json:"running" msgpack:"running"`
+	Running bool `json:"running"`
 	// Cmd is the last command executed on this task.
-	Cmd string `json:"cmd" msgpack:"cmd"`
+	Cmd string `json:"cmd"`
 	// Data contains task-specific status data.
-	Data msgpack.EncodedJSON `json:"data,omitzero" msgpack:"data,omitempty"`
+	Data msgpack.EncodedJSON `json:"data,omitzero"`
 }
 
 // Status is task-specific status information including execution state and
@@ -41,19 +41,19 @@ type Status = status.Status[StatusDetails]
 // for devices.
 type Task struct {
 	// Key is the composite identifier for this task.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the task.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
 	// Determines which hardware integration handles the task.
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 	// Config is task-specific configuration stored as JSON. Structure varies by task
 	// type.
-	Config msgpack.EncodedJSON `json:"config" msgpack:"config"`
+	Config msgpack.EncodedJSON `json:"config"`
 	// Internal is true if this is an internal system task.
-	Internal bool `json:"internal" msgpack:"internal"`
+	Internal bool `json:"internal"`
 	// Snapshot is true if this task is an immutable snapshot copy of another task.
-	Snapshot bool `json:"snapshot" msgpack:"snapshot"`
+	Snapshot bool `json:"snapshot"`
 	// Status is the current execution status of the task.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
