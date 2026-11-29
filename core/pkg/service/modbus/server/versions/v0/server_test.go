@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -29,8 +30,7 @@ var _ = Describe("Server", func() {
 		return v0.TCPConnection{
 			Timeout: telem.Second,
 			Retries: 1,
-			Host:    "plc",
-			Port:    502,
+			Address: net.Address{Host: "plc"},
 			UnitID:  255,
 		}
 	}
@@ -102,7 +102,7 @@ var _ = Describe("Server", func() {
 			Expect(s.RequestPolicy).To(Equal(server().RequestPolicy))
 			Expect(s.Validate()).To(Succeed())
 		},
-		Entry("TCP", `{"transport": "tcp", "host": "plc"}`, tcp()),
+		Entry("TCP", `{"transport": "tcp", "address": {"host": "plc"}}`, tcp()),
 		Entry(
 			"RTU",
 			`{"transport": "rtu", "serial_port": "/dev/ttyUSB0"}`,
@@ -175,14 +175,14 @@ var _ = Describe("Server", func() {
 		}, "transport"),
 		Entry("no host", func(s *v0.Server) {
 			c := tcp()
-			c.Host = ""
+			c.Address.Host = ""
 			s.Connection = v0.Connection{Variant: c}
-		}, "host"),
+		}, "address.host"),
 		Entry("port 0", func(s *v0.Server) {
 			c := tcp()
-			c.Port = 0
+			c.Address.Port = new(uint16(0))
 			s.Connection = v0.Connection{Variant: c}
-		}, "port"),
+		}, "address.port"),
 		Entry("a timeout under a millisecond", func(s *v0.Server) {
 			c := tcp()
 			c.Timeout = telem.Microsecond
@@ -320,8 +320,7 @@ var _ = Describe("Connection", func() {
 		Entry("TCP", v0.Connection{Variant: v0.TCPConnection{
 			BytesSwapped: true,
 			Timeout:      500 * telem.Millisecond,
-			Host:         "plc",
-			Port:         502,
+			Address:      net.Address{Host: "plc", Port: new(uint16(1502))},
 			UnitID:       3,
 		}}),
 		Entry("RTU", v0.Connection{Variant: v0.RtuConnection{

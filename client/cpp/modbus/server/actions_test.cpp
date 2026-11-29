@@ -21,7 +21,7 @@ TEST(Actions, CreateRoundTrip) {
     Server s;
     s.name = "PLC";
     TCPConnection tcp;
-    tcp.host = "plc.local";
+    tcp.address.host = "plc.local";
     s.connection = tcp;
     const x::json::Parser parser(to_json(create({.server = s})));
     const auto action = parse_action(parser);
@@ -33,13 +33,16 @@ TEST(Actions, CreateRoundTrip) {
 /// @brief it should parse a set action from the JSON that it writes.
 TEST(Actions, SetRoundTrip) {
     const x::json::Parser parser(
-        to_json(set({.path = {"connection", "host"}, .value = "boiler"}))
+        to_json(set({.path = {"connection", "address", "host"}, .value = "boiler"}))
     );
     const auto action = parse_action(parser);
     ASSERT_NIL(parser.error());
     ASSERT_TRUE(std::holds_alternative<SetPayload>(action));
     const auto &payload = std::get<SetPayload>(action);
-    ASSERT_EQ(payload.path, (std::vector<std::string>{"connection", "host"}));
+    ASSERT_EQ(
+        payload.path,
+        (std::vector<std::string>{"connection", "address", "host"})
+    );
     ASSERT_EQ(payload.value, "boiler");
 }
 }

@@ -63,7 +63,7 @@ var _ = Describe("Actions", func() {
 		tcp, ok := res.Connection.Variant.(server.TCPConnection)
 		Expect(ok).To(BeTrue())
 		Expect(tcp.Timeout).To(Equal(5 * telem.Second))
-		Expect(tcp.Host).To(Equal("boiler"))
+		Expect(tcp.Address.Host).To(Equal("boiler"))
 	})
 
 	It("Should change the transport by its type", func() {

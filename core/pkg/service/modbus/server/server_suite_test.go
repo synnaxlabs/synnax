@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -47,8 +48,7 @@ func tcp(host string) server.Connection {
 	return server.Connection{Variant: server.TCPConnection{
 		Timeout: telem.Second,
 		Retries: 1,
-		Host:    host,
-		Port:    502,
+		Address: net.Address{Host: host},
 		UnitID:  255,
 	}}
 }

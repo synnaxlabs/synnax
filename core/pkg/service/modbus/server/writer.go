@@ -90,8 +90,8 @@ func validateServer(s Server) error {
 	v := validate.New("Server")
 	if tcp, ok := s.Connection.Variant.(TCPConnection); ok {
 		v.Ternary(
-			"connection.host",
-			!isHost(tcp.Host),
+			"connection.address.host",
+			!isHost(tcp.Address.Host),
 			"must be a hostname, an IPv4 address, or an IPv6 address",
 		)
 	}
