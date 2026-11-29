@@ -163,7 +163,7 @@ var _ = Describe("Check: executor", func() {
 			OnRefused: func(records []log.Record, err error) {
 				errs.add(st.Refused(records, err))
 			},
-			Switched: func(g uint64) {
+			OnSwitched: func(g uint64) {
 				errs.add(st.Switch(g))
 				switched <- g
 			},
@@ -207,7 +207,7 @@ var _ = Describe("Check: executor", func() {
 			OnDurable: func(uint64, []log.Record) {},
 			Prepare:   cp.Prepare,
 			OnRefused: func([]log.Record, error) {},
-			Switched: func(g uint64) {
+			OnSwitched: func(g uint64) {
 				cp.Head(g, &state.Snapshot{})
 				switched <- g
 			},

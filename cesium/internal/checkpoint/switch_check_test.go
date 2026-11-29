@@ -70,7 +70,7 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 		OnRefused: func(records []log.Record, err error) {
 			errs.add(st.Refused(records, err))
 		},
-		Switched:   func(g uint64) { errs.add(st.Switch(g)) },
+		OnSwitched: func(g uint64) { errs.add(st.Switch(g)) },
 		DB:         db,
 		Generation: 1,
 		Sequence:   1,
