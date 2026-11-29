@@ -191,14 +191,14 @@ describe("HTTP Task Types", () => {
       };
       expect(HTTP.Task.deployReadConfigZ.safeParse(config).error?.issues).toMatchObject(
         [
-          {
-            message: "Value is required",
-            path: ["endpoints", 0, "headers", 1, "value"],
-          },
           { message: "Name is required", path: ["endpoints", 0, "headers", 2, "name"] },
           {
             message: "Parameter is required",
             path: ["endpoints", 0, "queryParams", 0, "parameter"],
+          },
+          {
+            message: "Value is required",
+            path: ["endpoints", 0, "headers", 1, "value"],
           },
         ],
       );

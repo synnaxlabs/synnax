@@ -14,7 +14,14 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, id, map, type payload, type record, unique, uuid } from "@synnaxlabs/x";
-import type { Dispatch, FC, ReactElement, RefObject, SetStateAction } from "react";
+import type {
+  Dispatch,
+  FC,
+  ReactElement,
+  ReactNode,
+  RefObject,
+  SetStateAction,
+} from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
 import { MessageMark } from "@/platform/icd/Details";
@@ -52,6 +59,7 @@ import {
   type SourceNode,
 } from "@/platform/icd/tree/nodes";
 import { useStructure } from "@/platform/icd/tree/structure";
+import { useDeleteItem } from "@/platform/icd/tree/useDeleteItem";
 import { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, in the task's form. */
@@ -306,9 +314,11 @@ export interface UseReturn {
   /** Adds a field to a message of a source and to its ICD, reads it, and selects it. */
   addField: (source: string, read: number) => void;
   /**
-   * Adds a message with no fields to a source and to its ICD. Its match has the type of
-   * the source's other matches. A value match tests their pointer, so the messages tell
-   * payloads apart. A present match has an empty pointer for the user to fill in.
+   * Adds a message with no fields to a source and to its ICD, in the format of the
+   * source's other messages. A text message splits on their delimiter, and has an empty
+   * prefix for the user to fill in. A JSON match has the type of the source's other
+   * matches. A value match tests their pointer, so the messages tell payloads apart. A
+   * present match has an empty pointer for the user to fill in.
    */
   addMessage: (source: string) => void;
   /**
@@ -355,6 +365,7 @@ export const use = <
 }: UseArgs<S, G>): UseReturn => {
   const ctx = PForm.useContext();
   const formats = useFormats();
+  const deleteItem = useDeleteItem();
   const { groups: grouping } = layout;
   const lists = (): List<S>[] =>
     grouping == null
@@ -407,19 +418,26 @@ export const use = <
     const source = ctx.get(path).value;
     const form = formatOf(formats, source.icd);
     const held = form.value().messages;
-    const rule = source.messages
-      .map(({ message }) => held.find(({ key }) => key === message)?.payload)
-      .find((p) => p?.format === "json" && p.match != null);
+    const payloads = source.messages.map(
+      ({ message }) => held.find(({ key }) => key === message)?.payload,
+    );
+    const sibling = payloads.find((p) => p != null);
+    const rule = payloads.find((p) => p?.format === "json" && p.match != null);
     const match = rule?.format === "json" ? rule.match : undefined;
     const pointer = match?.type === "present" ? "" : (match?.pointer ?? "");
     const message: icd.Message = {
       key: uuid.create(),
       name: messageName(sourceKey, held),
-      payload: {
-        format: "json",
-        match: createMatch(match?.type ?? "string", pointer),
-        fields: [],
-      },
+      payload:
+        sibling == null || sibling.format === "json"
+          ? {
+              format: "json",
+              match: createMatch(match?.type ?? "string", pointer),
+              fields: [],
+            }
+          : sibling.format === "text"
+            ? { format: "text", delimiter: sibling.delimiter, prefix: "", fields: [] }
+            : createPayload(sibling.format),
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
@@ -714,9 +732,14 @@ export const use = <
     )
       onDuplicate = () => duplicateSources(sources);
     let onRemove: (() => void) | undefined;
-    if (fields.length > 0 && fields.length === chosen.length)
-      onRemove = () => removeFields(fields);
-    else if (isRemovable(chosen)) onRemove = () => removeNodes(chosen);
+    let deleteMenuItem: ReactNode;
+    if (fields.length > 0 && fields.length === chosen.length) {
+      const deleted = fields.map(({ source, read: r, field }) => {
+        const { icd: icdKey, messages } = ctx.get(pathOf(source)).value;
+        return { icd: icdKey, message: messages[r].message, field };
+      });
+      deleteMenuItem = deleteItem(deleted, () => removeFields(fields));
+    } else if (isRemovable(chosen)) onRemove = () => removeNodes(chosen);
     const tareChannels = fields.flatMap(({ source, read, field }) => {
       if (ctx.get(disabledPath(source)).value) return [];
       const binding = ctx
@@ -728,6 +751,7 @@ export const use = <
       <Task.Views.ContextMenu
         keys={keys}
         onRemove={onRemove}
+        deleteMenuItem={deleteMenuItem}
         onEnable={
           off.length > 0 && !(bindDisabled && off.some(({ kind }) => kind === "field"))
             ? () => setEnabled(switchable, true)
