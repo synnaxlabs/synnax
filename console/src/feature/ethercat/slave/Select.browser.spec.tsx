@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { ethercat, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
@@ -80,5 +81,30 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
       expect(screen.getByText(sibling.name)).toBeTruthy();
       expect(screen.queryByText(other.name)).toBeNull();
     });
+  });
+
+  it("should badge the selected slave from its connected flag", async () => {
+    const slave = await createSlave(client, master);
+    await renderSelect(vi.fn());
+    fireEvent.click(await findDialogTrigger());
+    fireEvent.change(await screen.findByPlaceholderText("Search EtherCAT slaves..."), {
+      target: { value: slave.name },
+    });
+    fireEvent.click(await screen.findByText(slave.name));
+    await waitFor(async () =>
+      expect((await findDialogTrigger()).textContent).toContain("Disconnected"),
+    );
+    await client.statuses.set(
+      status.create<typeof ethercat.slave.statusDetailsZ>({
+        owner: ethercat.slave.resourceID(slave.key),
+        variant: "success",
+        message: "Slave connected",
+        details: { rack: rack.key, slave: slave.key, connected: true },
+      }),
+    );
+    await waitFor(async () =>
+      expect((await findDialogTrigger()).textContent).toContain("Connected"),
+    );
+    expect((await findDialogTrigger()).textContent).not.toContain("Disconnected");
   });
 });

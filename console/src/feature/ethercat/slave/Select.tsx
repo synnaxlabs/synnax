@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ethercat } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -34,6 +34,13 @@ const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
       <PDevice.StatusIndicator status={item.status} tooltipLocation="left" />
     </Select.Item>
   );
+};
+
+const renderStatus = (entry: unknown): ReactElement | undefined => {
+  const parsed = ethercat.slave.slaveZ.safeParse(entry);
+  return parsed.success ? (
+    <PDevice.StatusBadge status={parsed.data.status} />
+  ) : undefined;
 };
 
 const BASE_QUERY = { includeStatus: true } as const;
@@ -74,6 +81,7 @@ const SelectList = ({
       onFetchMore={more}
       onSearch={search}
       status={status}
+      triggerProps={{ renderEndContent: renderStatus }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
