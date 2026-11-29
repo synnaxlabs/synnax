@@ -105,6 +105,83 @@ var _ = Describe("Actions", func() {
 			To(Equal(server.UsernameAuth{Username: "op"}))
 	})
 
+	Describe("Server trust", func() {
+		cert := uuid.New()
+		pinned := server.ServerTrust{
+			Variant: server.PinnedServerTrust{Certificate: cert},
+		}
+		firstUse := server.ServerTrust{Variant: server.FirstUseServerTrust{}}
+		DescribeTable("Should refuse a path action that changes the trust",
+			func(trust server.ServerTrust, a server.Action) {
+				base.Connection.Security = signed(trust)
+				Expect(server.Reduce(base, a)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("changes only through a pin")),
+				))
+			},
+			Entry("a set of the trust", firstUse, set(
+				[]string{"connection", "security", "server_trust"},
+				map[string]any{"type": "validation_disabled"},
+			)),
+			Entry("a set of the pinned certificate", pinned, set(
+				[]string{"connection", "security", "server_trust", "certificate"},
+				uuid.New(),
+			)),
+			Entry("a set of the security that holds the trust", pinned, set(
+				[]string{"connection", "security"},
+				map[string]any{
+					"type":         "sign",
+					"policy":       "Basic256Sha256",
+					"server_trust": map[string]any{"type": "first_use"},
+				},
+			)),
+		)
+
+		It("Should keep the trust when a set changes the security type", func() {
+			base.Connection.Security = signed(pinned)
+			res := MustSucceed(server.Reduce(base, set(
+				[]string{"connection", "security"},
+				map[string]any{
+					"type":   "sign_and_encrypt",
+					"policy": "Basic256Sha256",
+					"server_trust": map[string]any{
+						"type":        "pinned",
+						"certificate": cert,
+					},
+				},
+			)))
+			Expect(res.Connection.Security.Variant).
+				To(BeAssignableToTypeOf(server.SignAndEncryptSecurity{}))
+		})
+
+		It("Should secure a connection without security at first use", func() {
+			res := MustSucceed(server.Reduce(base, set(
+				[]string{"connection", "security"},
+				map[string]any{
+					"type":         "sign",
+					"policy":       "Basic256Sha256",
+					"server_trust": map[string]any{"type": "first_use"},
+				},
+			)))
+			Expect(res.Connection.Security.Variant).
+				To(BeAssignableToTypeOf(server.SignSecurity{}))
+		})
+
+		It("Should refuse to secure a connection with a pinned certificate", func() {
+			Expect(server.Reduce(base, set(
+				[]string{"connection", "security"},
+				map[string]any{
+					"type":   "sign",
+					"policy": "Basic256Sha256",
+					"server_trust": map[string]any{
+						"type":        "pinned",
+						"certificate": uuid.New(),
+					},
+				},
+			))).Error().To(MatchError(ContainSubstring("changes only through a pin")))
+		})
+	})
+
 	It("Should ignore a set guarded for another login type", func() {
 		res := MustSucceed(server.Reduce(base, server.NewSetAction(server.SetPayload{
 			Path:  []string{"connection", "auth", "username"},

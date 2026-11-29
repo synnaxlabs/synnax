@@ -94,13 +94,28 @@ func (p MovePayload) Handle(s Server) (Server, error) {
 	return apply(s, patch.Move(p))
 }
 
+// apply refuses an action that changes the server trust, as only a pin changes it. An
+// action that secures a connection without security may start it at first use.
 func apply[A patch.Action](s Server, a A) (Server, error) {
+	before, wasSecured := securedChannel(s.Connection)
 	c, err := patch.Begin(a)
 	if err == nil {
 		err = s.Patch(c)
 	}
 	if err != nil {
 		return Server{}, err
+	}
+	after, secured := securedChannel(s.Connection)
+	_, firstUse := after.ServerTrust.Variant.(FirstUseServerTrust)
+	switch {
+	case !secured:
+	case wasSecured && after.ServerTrust == before.ServerTrust:
+	case !wasSecured && firstUse:
+	default:
+		return Server{}, pinError(
+			"connection.security.server_trust",
+			"changes only through a pin",
+		)
 	}
 	return s, nil
 }
