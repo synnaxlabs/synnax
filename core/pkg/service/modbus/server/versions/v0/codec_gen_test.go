@@ -88,7 +88,7 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("tcp variant", v0.Connection{Variant: v0.TcpConnection{
+			Entry("tcp variant", v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: fullyPopulatedBaseConnection,
 				Host:           "test_1",
 				Port:           3,
@@ -232,7 +232,7 @@ var _ = Describe("Codec", func() {
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack: rack.Key(3),
 				Name: "test_3",
-				Connection: v0.Connection{Variant: v0.TcpConnection{
+				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: fullyPopulatedBaseConnection,
 					Host:           "test_5",
 					Port:           7,
@@ -266,7 +266,7 @@ var _ = Describe("Codec", func() {
 				Key:  uuid.Nil(),
 				Rack: rack.Key(0),
 				Name: "",
-				Connection: v0.Connection{Variant: v0.TcpConnection{
+				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: v0.BaseConnection{
 						BytesSwapped: false,
 						WordsSwapped: false,
@@ -294,7 +294,7 @@ var _ = Describe("Codec", func() {
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack: rack.Key(3),
 				Name: "test_3",
-				Connection: v0.Connection{Variant: v0.TcpConnection{
+				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: v0.BaseConnection{
 						BytesSwapped: true,
 						WordsSwapped: false,
@@ -427,7 +427,7 @@ func BenchmarkEncodeDecodeBaseLocation(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeConnection(b *testing.B) {
-	seed := v0.Connection{Variant: v0.TcpConnection{
+	seed := v0.Connection{Variant: v0.TCPConnection{
 		BaseConnection: fullyPopulatedBaseConnection,
 		Host:           "test_1",
 		Port:           3,
@@ -551,7 +551,7 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Rack: rack.Key(3),
 		Name: "test_3",
-		Connection: v0.Connection{Variant: v0.TcpConnection{
+		Connection: v0.Connection{Variant: v0.TCPConnection{
 			BaseConnection: fullyPopulatedBaseConnection,
 			Host:           "test_5",
 			Port:           7,
@@ -752,7 +752,7 @@ func FuzzDecodeBaseLocation(f *testing.F) {
 
 func FuzzDecodeConnection(f *testing.F) {
 	{
-		seed := v0.Connection{Variant: v0.TcpConnection{
+		seed := v0.Connection{Variant: v0.TCPConnection{
 			BaseConnection: fullyPopulatedBaseConnection,
 			Host:           "test_1",
 			Port:           3,
@@ -1054,7 +1054,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack: rack.Key(3),
 			Name: "test_3",
-			Connection: v0.Connection{Variant: v0.TcpConnection{
+			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: fullyPopulatedBaseConnection,
 				Host:           "test_5",
 				Port:           7,
@@ -1095,7 +1095,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Key:  uuid.Nil(),
 			Rack: rack.Key(0),
 			Name: "",
-			Connection: v0.Connection{Variant: v0.TcpConnection{
+			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: v0.BaseConnection{
 					BytesSwapped: false,
 					WordsSwapped: false,
@@ -1130,7 +1130,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack: rack.Key(3),
 			Name: "test_3",
-			Connection: v0.Connection{Variant: v0.TcpConnection{
+			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: v0.BaseConnection{
 					BytesSwapped: true,
 					WordsSwapped: false,

@@ -166,8 +166,8 @@ func (b BaseConnection) Validate() error {
 type ConnectionType string
 
 const (
-	// TcpConnectionType connects to a server over Modbus TCP.
-	TcpConnectionType ConnectionType = "tcp"
+	// TCPConnectionType connects to a server over Modbus TCP.
+	TCPConnectionType ConnectionType = "tcp"
 	// RtuConnectionType connects to a unit on a serial line over Modbus RTU.
 	RtuConnectionType ConnectionType = "rtu"
 )
@@ -177,8 +177,8 @@ type ConnectionVariant interface {
 	isConnectionVariant()
 }
 
-// TcpConnection connects to a server over Modbus TCP.
-type TcpConnection struct {
+// TCPConnection connects to a server over Modbus TCP.
+type TCPConnection struct {
 	BaseConnection
 	// Host is the hostname, IPv4, or IPv6 address of the server.
 	Host string `json:"host" msgpack:"host"`
@@ -188,10 +188,10 @@ type TcpConnection struct {
 	UnitID uint8 `json:"unit_id" msgpack:"unit_id"`
 }
 
-func (TcpConnection) isConnectionVariant() {}
+func (TCPConnection) isConnectionVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (t *TcpConnection) SetDefaults() {
+func (t *TCPConnection) SetDefaults() {
 	t.BaseConnection.SetDefaults()
 	t.Port = 502
 	t.UnitID = 255
@@ -199,8 +199,8 @@ func (t *TcpConnection) SetDefaults() {
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (t TcpConnection) Validate() error {
-	v := validate.New("TcpConnection")
+func (t TCPConnection) Validate() error {
+	v := validate.New("TCPConnection")
 	v.NotEmptyString("host", t.Host)
 	v.GreaterThanEq("port", t.Port, 1)
 	v.Exec(t.BaseConnection.Validate)
@@ -258,11 +258,11 @@ func (u Connection) MarshalJSONTo(enc *jsontext.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.WriteToken(jsontext.Null)
-	case TcpConnection:
+	case TCPConnection:
 		return json.MarshalEncode(enc, struct {
 			Type ConnectionType `json:"transport"`
-			TcpConnection
-		}{Type: TcpConnectionType, TcpConnection: v})
+			TCPConnection
+		}{Type: TCPConnectionType, TCPConnection: v})
 	case RtuConnection:
 		return json.MarshalEncode(enc, struct {
 			Type ConnectionType `json:"transport"`
@@ -293,16 +293,16 @@ func (u *Connection) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case TcpConnectionType:
+	case TCPConnectionType:
 		var v struct {
 			Type ConnectionType `json:"transport"`
-			TcpConnection
+			TCPConnection
 		}
-		v.TcpConnection.SetDefaults()
+		v.TCPConnection.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.TcpConnection
+		u.Variant = v.TCPConnection
 	case RtuConnectionType:
 		var v struct {
 			Type ConnectionType `json:"transport"`
@@ -327,8 +327,8 @@ func (u *Connection) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // there is none.
 func (u Connection) Transport() ConnectionType {
 	switch u.Variant.(type) {
-	case TcpConnection:
-		return TcpConnectionType
+	case TCPConnection:
+		return TCPConnectionType
 	case RtuConnection:
 		return RtuConnectionType
 	}
@@ -341,7 +341,7 @@ func (u Connection) Validate() error {
 	v := validate.New("Connection")
 	v.Ternary("transport", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
-	case TcpConnection:
+	case TCPConnection:
 		v.Exec(variant.Validate)
 	case RtuConnection:
 		v.Exec(variant.Validate)
@@ -352,7 +352,7 @@ func (u Connection) Validate() error {
 // Base returns the fields every variant shares, or the zero value if Variant is nil.
 func (u Connection) Base() BaseConnection {
 	switch variant := u.Variant.(type) {
-	case TcpConnection:
+	case TCPConnection:
 		return variant.BaseConnection
 	case RtuConnection:
 		return variant.BaseConnection
@@ -363,7 +363,7 @@ func (u Connection) Base() BaseConnection {
 // SetBase replaces the fields every variant shares. It panics if Variant is nil.
 func (u *Connection) SetBase(base BaseConnection) {
 	switch variant := u.Variant.(type) {
-	case TcpConnection:
+	case TCPConnection:
 		variant.BaseConnection = base
 		u.Variant = variant
 	case RtuConnection:

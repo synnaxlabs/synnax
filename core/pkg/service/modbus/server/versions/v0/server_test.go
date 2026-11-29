@@ -24,8 +24,8 @@ import (
 )
 
 var _ = Describe("Server", func() {
-	tcp := func() v0.TcpConnection {
-		return v0.TcpConnection{
+	tcp := func() v0.TCPConnection {
+		return v0.TCPConnection{
 			Timeout: telem.Second,
 			Retries: 1,
 			Host:    "plc",

@@ -128,7 +128,7 @@ export interface Stats extends z.infer<typeof statsZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** TcpConnection connects to a server over Modbus TCP. */
+/** TCPConnection connects to a server over Modbus TCP. */
 export const tcpConnectionZ = baseConnectionZ.extend({
   transport: z.literal("tcp"),
   /** host is the hostname, IPv4, or IPv6 address of the server. */
@@ -138,7 +138,7 @@ export const tcpConnectionZ = baseConnectionZ.extend({
   /** unitId is the unit that requests address. */
   unitId: zod.uint8.default(255),
 });
-export interface TcpConnection extends z.infer<typeof tcpConnectionZ> {}
+export interface TCPConnection extends z.infer<typeof tcpConnectionZ> {}
 
 /** RtuConnection connects to a unit on a serial line over Modbus RTU. */
 export const rtuConnectionZ = baseConnectionZ.extend({
@@ -168,7 +168,7 @@ export const connectionZ = z.discriminatedUnion("transport", [
   tcpConnectionZ,
   rtuConnectionZ,
 ]);
-export type Connection = TcpConnection | RtuConnection;
+export type Connection = TCPConnection | RtuConnection;
 
 export const CONNECTION_SCHEMAS: {
   [K in ConnectionType]: z.ZodType<Extract<Connection, { transport: K }>>;

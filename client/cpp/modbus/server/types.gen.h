@@ -233,8 +233,8 @@ struct RequestPolicy {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief TcpConnection connects to a server over Modbus TCP.
-struct TcpConnection : public BaseConnection {
+/// @brief TCPConnection connects to a server over Modbus TCP.
+struct TCPConnection : public BaseConnection {
     std::string transport = "tcp";
     /// @brief host is the hostname, IPv4, or IPv6 address of the server.
     std::string host;
@@ -243,7 +243,7 @@ struct TcpConnection : public BaseConnection {
     /// @brief unit_id is the unit that requests address.
     std::uint8_t unit_id = 255;
 
-    static TcpConnection parse(x::json::Parser parser);
+    static TCPConnection parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -267,7 +267,7 @@ struct RtuConnection : public BaseConnection {
 };
 
 /// @brief Connection holds the settings that the Driver connects to a server with.
-using Connection = std::variant<TcpConnection, RtuConnection>;
+using Connection = std::variant<TCPConnection, RtuConnection>;
 
 Connection parse_connection(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Connection &value);
