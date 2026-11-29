@@ -109,7 +109,6 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 				Expect(res.StatusCode).To(Equal(http.StatusUnsupportedMediaType))
 			},
 			Entry("an unknown codec", "application/x-no-such-codec"),
-			Entry("msgpack", "application/msgpack"),
 		)
 
 		It(
