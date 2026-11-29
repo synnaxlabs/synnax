@@ -471,11 +471,20 @@ TEST(TestCommonWriteTask, StartAnsweredAfterStreamerOpens) {
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
-    x::defer::defer stop([&] { write_task->stop("", false); });
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("", false);
+    });
     ASSERT_FALSE(write_task->start("start_cmd_2", cancel));
     EXPECT_TRUE(ctx->snapshot().empty());
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto statuses = ctx->snapshot();
     EXPECT_EQ(statuses[0].details.cmd, "start_cmd");
@@ -811,11 +820,20 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
-    x::defer::defer stop([&] { write_task->stop("stop_cmd", true); });
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("stop_cmd", true);
+    });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -843,11 +861,20 @@ TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
         )
     );
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
-    x::defer::defer stop([&] { write_task->stop("stop_cmd", true); });
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("stop_cmd", true);
+    });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     // The failed command stops the task, which waits for the state writer to open.
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
