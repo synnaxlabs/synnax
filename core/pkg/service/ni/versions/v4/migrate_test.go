@@ -72,6 +72,7 @@ var _ = Describe("AnalogWriteMigration", func() {
 				Key:      uuid.New(),
 				Channels: []v3.AOChannel{funcGen(0), funcGen(5)},
 			}
+			stored.Device = legacyKey
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			MustSucceed(gorp.OpenTable(
 				ctx,
@@ -79,6 +80,7 @@ var _ = Describe("AnalogWriteMigration", func() {
 			))
 			Expect(gorp.NewCreate[uuid.UUID, v3.AnalogWriteConfig]().
 				Entry(&stored).Exec(ctx, db)).To(Succeed())
+			createSuccessor(ctx, db)
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
@@ -177,14 +179,20 @@ var _ = Describe("CounterReadMigration", func() {
 					Key: uuid.New(),
 					Channels: []v3.CIChannel{
 						{Variant: v3.CIFrequencyChannel{
-							BaseCIChannel: v3.BaseCIChannel{Key: "freq"},
-							CustomScale:   noScale,
-							MeasTime:      0.002,
+							BaseCIChannel: v3.BaseCIChannel{
+								Key:    "freq",
+								Device: legacyKey,
+							},
+							CustomScale: noScale,
+							MeasTime:    0.002,
 						}},
 						{Variant: v3.CIPeriodChannel{
-							BaseCIChannel: v3.BaseCIChannel{Key: "period"},
-							CustomScale:   noScale,
-							MeasTime:      0.0005,
+							BaseCIChannel: v3.BaseCIChannel{
+								Key:    "period",
+								Device: legacyKey,
+							},
+							CustomScale: noScale,
+							MeasTime:    0.0005,
 						}},
 					},
 				},
@@ -339,6 +347,7 @@ func runStored[I, O gorp.Entry[uuid.UUID]](
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, I]{DB: db}))
 	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(&old).Exec(ctx, db)).To(Succeed())
+	createSuccessor(ctx, db)
 	core, logs := observer.New(zapcore.WarnLevel)
 	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 		ZapLogger: zap.New(core),
@@ -374,12 +383,20 @@ var _ = Describe("AnalogReadMigration", func() {
 					Key: uuid.New(),
 					Channels: []v3.AIChannel{
 						{Variant: v3.AIThermocoupleChannel{
-							BaseAIChannel: v3.BaseAIChannel{Key: "tc", Port: 1},
-							CJC:           v3.CJC{Variant: v3.ChanCJC{Port: 65536}},
+							BaseAIChannel: v3.BaseAIChannel{
+								Key:    "tc",
+								Port:   1,
+								Device: legacyKey,
+							},
+							CJC: v3.CJC{Variant: v3.ChanCJC{Port: 65536}},
 						}},
 						{Variant: v3.AIVoltageChannel{
-							BaseAIChannel: v3.BaseAIChannel{Key: "v", Port: 70000},
-							CustomScale:   noScale,
+							BaseAIChannel: v3.BaseAIChannel{
+								Key:    "v",
+								Port:   70000,
+								Device: legacyKey,
+							},
+							CustomScale: noScale,
 						}},
 					},
 				},
@@ -450,9 +467,13 @@ var _ = Describe("Stored migrations", func() {
 				v3.CounterReadConfig{
 					Key: uuid.New(),
 					Channels: []v3.CIChannel{{Variant: v3.CIFrequencyChannel{
-						BaseCIChannel: v3.BaseCIChannel{Key: "ctr", Port: 70000},
-						CustomScale:   noScale,
-						Divisor:       4,
+						BaseCIChannel: v3.BaseCIChannel{
+							Key:    "ctr",
+							Port:   70000,
+							Device: legacyKey,
+						},
+						CustomScale: noScale,
+						Divisor:     4,
 					}}},
 				},
 			)
@@ -460,17 +481,19 @@ var _ = Describe("Stored migrations", func() {
 			return storedPort{base.Port, base.Disabled, fields}
 		}),
 		Entry("analog write", func(ctx SpecContext) storedPort {
+			old := v3.AnalogWriteConfig{
+				Key: uuid.New(),
+				Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
+					BaseAOChannel: v3.BaseAOChannel{Key: "ao", Port: 70000},
+					CustomScale:   noScale,
+				}}},
+			}
+			old.Device = legacyKey
 			got, fields := runStored[v3.AnalogWriteConfig, v4.AnalogWriteConfig](
 				ctx,
 				"ni_analog_write_config",
 				v4.AnalogWriteMigration,
-				v3.AnalogWriteConfig{
-					Key: uuid.New(),
-					Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
-						BaseAOChannel: v3.BaseAOChannel{Key: "ao", Port: 70000},
-						CustomScale:   noScale,
-					}}},
-				},
+				old,
 			)
 			base := got.Channels[0].Base()
 			return storedPort{base.Port, base.Disabled, fields}
@@ -482,6 +505,7 @@ var _ = Describe("Stored migrations", func() {
 				v4.DigitalReadMigration,
 				v3.DigitalReadConfig{
 					Key:      uuid.New(),
+					Device:   legacyKey,
 					Channels: []v3.DIChannel{{Key: "di", Port: 70000, Line: 4}},
 				},
 			)
@@ -489,14 +513,16 @@ var _ = Describe("Stored migrations", func() {
 			return storedPort{ch.Port, ch.Disabled, fields}
 		}),
 		Entry("digital write", func(ctx SpecContext) storedPort {
+			old := v3.DigitalWriteConfig{
+				Key:      uuid.New(),
+				Channels: []v3.DOChannel{{Key: "do", Port: 65536, Line: 3}},
+			}
+			old.Device = legacyKey
 			got, fields := runStored[v3.DigitalWriteConfig, v4.DigitalWriteConfig](
 				ctx,
 				"ni_digital_write_config",
 				v4.DigitalWriteMigration,
-				v3.DigitalWriteConfig{
-					Key:      uuid.New(),
-					Channels: []v3.DOChannel{{Key: "do", Port: 65536, Line: 3}},
-				},
+				old,
 			)
 			ch := got.Channels[0]
 			return storedPort{ch.Port, ch.Disabled, fields}
