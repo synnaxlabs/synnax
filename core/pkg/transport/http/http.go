@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
@@ -623,6 +624,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/update",
 		),
+		NIDeviceDispatch: unary[nidevice.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ni/device/dispatch",
+		),
 		NIDeviceDelete: unary[nidevice.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ni/device/delete",
@@ -640,6 +645,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		NIChassisUpdate: unary[nichassis.UpdateRequest, nichassis.UpdateResponse](
 			router,
 			"/api/v1/ni/chassis/update",
+		),
+		NIChassisDispatch: unary[nichassis.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ni/chassis/dispatch",
 		),
 		NIChassisDelete: unary[nichassis.DeleteRequest, struct{}](
 			router,
@@ -662,6 +671,23 @@ func Bind(layer *api.Layer, router *http.Router) {
 		OPCUAServerDelete: unary[server.DeleteRequest, struct{}](
 			router,
 			"/api/v1/opcua/server/delete",
+		),
+		// HTTP SERVER
+		HTTPServerCreate: unary[
+			httpserver.CreateRequest,
+			httpserver.CreateResponse,
+		](router, "/api/v1/http/server/create"),
+		HTTPServerRetrieve: unary[
+			httpserver.RetrieveRequest,
+			httpserver.RetrieveResponse,
+		](router, "/api/v1/http/server/retrieve"),
+		HTTPServerUpdate: unary[httpserver.UpdateRequest, struct{}](
+			router,
+			"/api/v1/http/server/update",
+		),
+		HTTPServerDelete: unary[httpserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/http/server/delete",
 		),
 
 		// LABJACK DEVICE

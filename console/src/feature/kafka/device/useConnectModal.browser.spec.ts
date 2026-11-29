@@ -208,9 +208,8 @@ describe("Kafka.Device.useConnectModal", () => {
     );
   });
 
-  // A running rack keeps Connect enabled while none is chosen, so the save fails
-  // validation. That error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
+  // A running rack keeps Connect enabled while none is chosen.
+  it("should refuse to connect with no rack chosen", async () => {
     await createRunningRack(client, "kafka");
     await renderModalOpener(Kafka.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");

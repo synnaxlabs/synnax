@@ -728,7 +728,7 @@ const MessagePlans = ({ device, children }: MessagePlansProps): ReactElement => 
       source.messages.flatMap((read, r): BoundMessage[] => {
         const message = ICD.messageOf(messages, source, r);
         if (message == null) return [];
-        const fields = ICD.readFields(ICD.jsonFields(message), read);
+        const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
         return [{ source, read: r, message, fields }];
       }),
     );
