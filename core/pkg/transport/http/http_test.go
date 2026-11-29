@@ -268,6 +268,8 @@ var _ = Describe("HTTP", func() {
 				"unary LabJack device delete",
 				http.MethodPost,
 				"/api/v1/labjack/device/delete",
+			),
+			Entry(
 				"unary MQTT broker update",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/update",
