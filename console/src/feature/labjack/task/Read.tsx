@@ -232,10 +232,13 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
   const details = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <ChannelDetails {...p} device={device} />
   );
-  const resolve = (c: ReadChannel) => ({
-    channel:
-      properties?.[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0,
-  });
+  const resolve = (c: ReadChannel) => {
+    if (properties == null) return null;
+    return {
+      channel:
+        properties[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0,
+    };
+  };
   const detailsTitle = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <DetailsTitle {...p} model={model} />
   );

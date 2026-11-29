@@ -204,8 +204,9 @@ const ChannelList = ({ device }: ChannelListProps) => {
     />
   );
   const resolve = (c: WriteChannel) => {
+    if (properties == null) return null;
     const pair =
-      properties?.[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
+      properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
       PlatformDevice.ZERO_COMMAND_STATE_PAIR;
     return { cmdChannel: pair.command, stateChannel: pair.state };
   };
