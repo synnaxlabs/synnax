@@ -19,9 +19,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// errDiskFull is the error of Prepare when the root holds maxLogs logs below the next
-// log.
-var errDiskFull = errors.New("disk full")
+// ErrDiskFull is the error that Prepare reports when the root holds 16 logs below the
+// next log.
+var ErrDiskFull = errors.New("disk full")
 
 // maxLogs is the most logs that the root keeps while heads fail.
 const maxLogs = 16
@@ -90,8 +90,8 @@ func (o *Owner) signal() {
 }
 
 // Prepare queues the file of the log of generation next and the removal of a leftover
-// head of that generation. It reports the result to the Prepared hook: an error when
-// the root holds maxLogs logs below next.
+// head of that generation. It reports the result to the Prepared hook: an error that
+// wraps ErrDiskFull when the root holds maxLogs logs below next.
 func (o *Owner) Prepare(next uint64) {
 	o.mu.Lock()
 	o.mu.prepare = append(o.mu.prepare, next)
@@ -173,7 +173,7 @@ func (o *Owner) prepare(next uint64) error {
 		return err
 	}
 	if n >= maxLogs {
-		return errors.Wrapf(errDiskFull, "%d logs since the oldest head", n)
+		return errors.Wrapf(ErrDiskFull, "%d logs since the oldest head", n)
 	}
 	return prepareLog(o.cfg.FS, next, o.cfg.LogSize)
 }

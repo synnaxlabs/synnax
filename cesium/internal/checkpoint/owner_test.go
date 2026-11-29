@@ -268,8 +268,10 @@ var _ = Describe("Owner", func() {
 					}
 					c.Prepare(17)
 					Eventually(p.count).WithTimeout(fileTimeout).Should(Equal(1))
-					Expect(p.errs[0]).
-						To(MatchError("16 logs since the oldest head: disk full"))
+					Expect(p.errs[0]).To(SatisfyAll(
+						MatchError(checkpoint.ErrDiskFull),
+						MatchError("16 logs since the oldest head: disk full"),
+					))
 					Expect(exists(log.Name(17))).To(BeFalse())
 					Expect(fs.Remove(log.Name(1))).To(Succeed())
 					c.Prepare(17)
