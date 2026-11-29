@@ -766,16 +766,20 @@ describe("Schematic toolbar Properties", () => {
     interface RenderLinesParams {
       selected: string[];
       e1?: Partial<schematic.PipeEdgeConfig>;
+      createConfig?: (key: string) => Record<string, unknown>;
     }
 
-    const renderLines = async ({ selected, e1 = {} }: RenderLinesParams) => {
-      const Harness = (): ReactElement => <TabToolbar />;
-      return await renderSchematic(Harness, {
+    const renderLines = async ({
+      selected,
+      e1 = {},
+      createConfig = createValveConfig,
+    }: RenderLinesParams) =>
+      await renderSchematic(TabToolbar, {
         schematic: {
           nodes: ["n1", "n2", "n3"].map((key) => ({
             key,
             position: { x: 0, y: 0 },
-            config: schematic.nodeConfigZ.parse(createValveConfig()),
+            config: schematic.nodeConfigZ.parse(createConfig(key)),
           })),
           edges: [
             {
@@ -802,7 +806,6 @@ describe("Schematic toolbar Properties", () => {
           },
         },
       });
-    };
 
     const linesOf = async (key: string, field: string): Promise<unknown[]> => {
       const [e1, e2] = await Promise.all([
@@ -813,38 +816,10 @@ describe("Schematic toolbar Properties", () => {
     };
 
     it("shows no Arrange section for a line and a symbol that cannot turn", async () => {
-      await renderSchematic(TabToolbar, {
-        schematic: {
-          nodes: [
-            {
-              key: "n1",
-              position: { x: 0, y: 0 },
-              config: schematic.nodeConfigZ.parse(createLineNodeConfig()),
-            },
-            {
-              key: "n2",
-              position: { x: 200, y: 0 },
-              config: schematic.nodeConfigZ.parse(createValveConfig()),
-            },
-          ],
-          edges: [
-            {
-              key: "e1",
-              source: { node: "n1", param: "out" },
-              target: { node: "n2", param: "in" },
-              config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
-            },
-          ],
-        },
-        sessionState: {
-          editable: true,
-          selected: ["n1", "e1"],
-          toolbar: {
-            selectedTab: "properties",
-            selectedSymbolGroup: "general",
-            changing: false,
-          },
-        },
+      await renderLines({
+        selected: ["n1", "e1"],
+        createConfig: (key) =>
+          key === "n1" ? createLineNodeConfig() : createValveConfig(),
       });
       await screen.findByText("Line labels");
       expect(screen.queryByText("Arrange")).toBeNull();

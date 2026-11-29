@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -18,8 +18,6 @@ import type { ReactElement } from "react";
 import type { MultiEdit } from "@/platform/multiedit";
 
 type Config = Schematic.Edge.Config;
-
-const { Segmented } = Schematic.Edge;
 
 const manualOf = (config: Config): boolean =>
   config.bends.length > 0 || config.segments.length > 0;
@@ -41,33 +39,26 @@ export const LineSections = ({
 }: LineSectionsProps): ReactElement => {
   const all = [...configs.values()];
   const [first] = all;
-  const edit = (
-    fn: (config: Config) => Config,
-    only: (config: Config) => boolean = () => true,
-  ): void =>
-    onChange(
-      Array.from(configs)
-        .filter(([, config]) => only(config))
-        .map(([key, base]) => ({ key, base, next: fn(base) })),
-    );
+  const edit = (fn: (config: Config) => Config): void =>
+    onChange(Array.from(configs, ([key, base]) => ({ key, base, next: fn(base) })));
   const editLabel = (label: Partial<schematic.EdgeLabel>): void =>
     edit((c) => ({ ...c, label: { ...c.label, ...label } }));
-  const manual = all.filter(manualOf).length;
-  const handleReset = () => edit((c) => ({ ...c, bends: [], segments: [] }), manualOf);
+  const manualCount = all.filter(manualOf).length;
+  const handleReset = () => edit((c) => ({ ...c, bends: [], segments: [] }));
   return (
     <>
       <Form.Section title="Line style">
         <Input.Item label="Type" padHelpText={false}>
-          <Segmented.SelectVariant
+          <Schematic.Edge.Segmented.SelectVariant
             value={first.variant}
             onChange={(variant: Schematic.Edge.Variant) =>
-              edit((c) => schematic.edgeConfigZ.parse({ ...c, variant }))
+              edit((c) => ({ ...c, variant }))
             }
           />
         </Input.Item>
         <Input.Item label="Width" padHelpText={false}>
           <Input.Numeric
-            {...Segmented.WIDTH_INPUT_PROPS}
+            {...Schematic.Edge.Segmented.WIDTH_INPUT_PROPS}
             value={first.strokeWidth}
             onChange={(strokeWidth) => edit((c) => ({ ...c, strokeWidth }))}
           />
@@ -90,10 +81,16 @@ export const LineSections = ({
       </Form.Section>
       <Form.Section
         title="Route"
-        actions={manual > 0 && <Segmented.ResetRoute onClick={handleReset} />}
+        actions={
+          manualCount > 0 && (
+            <Schematic.Edge.Segmented.ResetRoute onClick={handleReset} />
+          )
+        }
       >
-        <Segmented.RouteField
-          manual={manual === 0 ? false : manual === all.length ? true : undefined}
+        <Schematic.Edge.Segmented.RouteField
+          manual={
+            manualCount === 0 ? false : manualCount === all.length ? true : undefined
+          }
         />
       </Form.Section>
     </>

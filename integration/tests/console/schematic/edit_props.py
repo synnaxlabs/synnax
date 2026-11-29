@@ -14,10 +14,10 @@ from console.schematic import Button, Properties, Schematic, Symbol, Value
 CHANNEL_NAME = "button_cmd"
 INDEX_NAME = "button_idx"
 
-# Display names of every schematic edge variant, mirroring the items of
-# SelectVariant in Pluto's edge/common/segmented/Form.tsx. A name whose key does not
-# resolve in the edge registry crashes the schematic graph view, so this list guards
-# every option the user can pick.
+# Display names of every schematic edge variant, mirroring the items of SelectVariant in
+# Pluto's edge/common/segmented/Form.tsx. A name whose key does not resolve in the edge
+# registry crashes the schematic graph view, so this list guards every option the user
+# can pick.
 EDGE_VARIANTS = [
     "Pipe",
     "Hose",
