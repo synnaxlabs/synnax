@@ -293,7 +293,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   /**
    * @returns the write of the held message of fit, for a topic picked whole to send
    * shape. The message gains each field of shape that it lacks. Each field of shape
-   * takes a channel, but a timestamp sends the time of each write.
+   * takes a channel, except a timestamp with a default, such as an appended one.
    */
   const reuse = (fit: HeldFit, shape: json.Shape | null): Sent => {
     const form = ICD.formatOf(formats, fit.icd);

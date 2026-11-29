@@ -22,7 +22,7 @@ import {
 } from "@/platform/icd/Formats";
 import { createMessage } from "@/platform/icd/inferred";
 import { jsonFields, mostRead, retrieveMessages } from "@/platform/icd/read";
-import { covers } from "@/platform/icd/reuse/reuse";
+import { Reuse } from "@/platform/icd/reuse";
 import { Task } from "@/platform/task";
 
 const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
@@ -82,10 +82,27 @@ export const suit = (
   return [channelBinding(first.key), ...suited.filter((b) => b.field !== first.key)];
 };
 
+type ValueMatch = Exclude<icd.JSONMatch, { type: "present" }>;
+
+const NUMBER_TYPES: readonly string[] = ["float", "integer", "unsigned"];
+
+/** @returns rule's value as a value of field, or undefined if field cannot hold it. */
+const ruleValue = (
+  rule: ValueMatch,
+  field: icd.JSONField,
+): icd.WriteValue | undefined => {
+  const numeric = NUMBER_TYPES.includes(rule.type) && NUMBER_TYPES.includes(field.type);
+  if (!numeric && rule.type !== field.type) return undefined;
+  let value: unknown = rule.value;
+  if (numeric) value = field.type === "float" ? Number(rule.value) : String(rule.value);
+  const parsed = icd.writeValueZ.safeParse({ type: field.type, value });
+  return parsed.success ? parsed.data : undefined;
+};
+
 /**
  * @returns the write of message, with the bindings that a new pick starts with. The
  * field that a value match rule reads sends the value of the rule, so each write meets
- * the rule.
+ * the rule, or takes a channel when its type cannot hold the value.
  * @param bound - The keys of the fields that take a channel even with a default.
  */
 export const create = (
@@ -97,16 +114,15 @@ export const create = (
   const rule = match?.type === "present" ? undefined : match;
   const ruled =
     rule == null ? undefined : fields.find(({ pointer }) => pointer === rule.pointer);
-  const fixed: icd.WriteBinding[] =
-    rule == null || ruled == null
-      ? []
-      : [
-          {
-            type: "value",
-            field: ruled.key,
-            value: icd.writeValueZ.parse({ type: rule.type, value: rule.value }),
-          },
-        ];
+  const fixed: icd.WriteBinding[] = [];
+  if (rule != null && ruled != null) {
+    const value = ruleValue(rule, ruled);
+    fixed.push(
+      value == null
+        ? channelBinding(ruled.key)
+        : { type: "value", field: ruled.key, value },
+    );
+  }
   const channels = bound.filter((key) => key !== ruled?.key).map(channelBinding);
   return { message: message.key, bindings: suit([...fixed, ...channels], fields) };
 };
@@ -124,7 +140,7 @@ export const append = (
 ): icd.JSONField[] => {
   const held = jsonFields(message);
   const lacked = fields
-    .filter(({ pointer }) => !held.some((f) => covers(f, pointer)))
+    .filter(({ pointer }) => !held.some((f) => Reuse.covers(f, pointer)))
     .map((field) =>
       field.default == null
         ? icd.jsonFieldZ.parse({ ...field, default: ZERO_DEFAULTS[field.type] })

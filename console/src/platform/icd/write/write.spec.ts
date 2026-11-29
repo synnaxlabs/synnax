@@ -155,6 +155,33 @@ describe("ICD.Write.create value rules", () => {
   });
 });
 
+describe("ICD.Write.create value rules of another type", () => {
+  const rpm = createField("rpm", "float");
+  const ruled = (field: icd.JSONField, match: icd.JSONMatch) =>
+    icd.messageZ.parse({
+      name: "pump",
+      payload: { format: "json", match, fields: [field, rpm] },
+    });
+
+  it("should send a number rule value as the type of the field it reads", () => {
+    const kind = createField("kind", "integer", { default: "0" });
+    const message = ruled(kind, { type: "float", pointer: "/kind", value: 1 });
+    expect(ICD.Write.create(message).bindings).toEqual([
+      { type: "value", field: kind.key, value: { type: "integer", value: "1" } },
+      onChannel(rpm),
+    ]);
+  });
+
+  it("should put the field on a channel when its type cannot hold the rule value", () => {
+    const kind = createField("kind", "integer", { default: "0" });
+    const message = ruled(kind, { type: "float", pointer: "/kind", value: 1.5 });
+    expect(ICD.Write.create(message).bindings).toEqual([
+      onChannel(kind),
+      onChannel(rpm),
+    ]);
+  });
+});
+
 describe("ICD.Write.append", () => {
   it("should append each field that no held field covers, with the zero of its type", () => {
     const status = createField("status", "json");

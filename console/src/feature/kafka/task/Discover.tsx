@@ -362,11 +362,6 @@ const findReading = (
   return { ...found, options, kinds };
 };
 
-/**
- * @returns the target of the kind of a shape in the ICD of fits: the message that the
- * shape chose there, else the best fit. A null choice, or no best fit, makes a new
- * message.
- */
 const NO_STORED: ReadonlySet<icd.MessageKey> = new Set();
 
 /**
@@ -419,6 +414,11 @@ const chosenOf = (
     ? undefined
     : (options.find(({ fit }) => fit.message.key === choice) ?? best);
 
+/**
+ * @returns the target of the kind of a shape in the ICD of fits: the message that the
+ * shape chose there, else the best fit. A null choice, or no best fit, makes a new
+ * message.
+ */
 const kindTarget = (
   fits: KindFits,
   choice: icd.MessageKey | null | undefined,
