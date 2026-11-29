@@ -727,6 +727,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/mqtt/broker/update",
 		),
+		MQTTBrokerDispatch: unary[mqttbroker.DispatchRequest, struct{}](
+			router,
+			"/api/v1/mqtt/broker/dispatch",
+		),
 		MQTTBrokerDelete: unary[mqttbroker.DeleteRequest, struct{}](
 			router,
 			"/api/v1/mqtt/broker/delete",

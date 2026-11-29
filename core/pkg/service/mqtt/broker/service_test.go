@@ -561,7 +561,7 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Apply", func() {
+	Describe("ApplyUpdate", func() {
 		It("Should write the identity group and keep the bindings", func(
 			ctx SpecContext,
 		) {
@@ -573,7 +573,7 @@ var _ = Describe("Service", func() {
 			update.Port = new(uint16(8883))
 			update.ClientID = new("plant-core")
 			update.KeepAlive = 60 * telem.Second
-			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, broker.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
 				Variant: broker.IdentityUpdate{Identity: update},
 			})).To(Succeed())
 			got := retrieve(ctx, b.Key)
@@ -594,7 +594,7 @@ var _ = Describe("Service", func() {
 				Writes:       []broker.Write{sparkplugWrite("Speed")},
 				EdgeCommands: []broker.EdgeCommand{edgeCommand("Setpoint")},
 			}
-			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, broker.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
 				Variant: broker.ConfigurationUpdate{Configuration: configuration},
 			})).To(Succeed())
 			got := retrieve(ctx, b.Key)
@@ -608,7 +608,7 @@ var _ = Describe("Service", func() {
 			b := create(ctx)
 			update := identity(b)
 			update.Rack = createRack(ctx, broker.Integration)
-			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, broker.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
 				Variant: broker.IdentityUpdate{Identity: update},
 			})).To(Succeed())
 			Expect(retrieveStatus(ctx, b.Key).Details.Rack).To(Equal(update.Rack))
@@ -623,7 +623,7 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			update := identity(b)
 			update.Rack = createRack(ctx, broker.Integration)
-			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, broker.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
 				Variant: broker.IdentityUpdate{Identity: update},
 			})).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
@@ -647,7 +647,7 @@ var _ = Describe("Service", func() {
 			"Should reject an invalid update",
 			func(ctx SpecContext, update func(broker.Broker) broker.Update) {
 				b := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, b.Key, update(b))).
+				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, update(b))).
 					To(MatchError(validate.ErrValidation))
 				Expect(retrieve(ctx, b.Key)).To(Equal(b))
 			},
@@ -686,16 +686,81 @@ var _ = Describe("Service", func() {
 			b := create(ctx)
 			update := identity(b)
 			update.Rack = createRack(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, broker.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
 				Variant: broker.IdentityUpdate{Identity: update},
 			})).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
 		})
 
 		It("Should return not found for a missing broker", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), broker.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), broker.Update{
 				Variant: broker.ConfigurationUpdate{},
 			})).To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Apply", func() {
+		set := func(path string, value any) broker.Action {
+			return broker.NewSetAction(broker.SetPayload{
+				Path:  []string{path},
+				Value: value,
+			})
+		}
+
+		It("Should keep edits to different fields from separate dispatches", func(
+			ctx SpecContext,
+		) {
+			b := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("name", "Mixer"))).
+				To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("port", 8883))).
+				To(Succeed())
+			got := retrieve(ctx, b.Key)
+			Expect(got.Name).To(Equal("Mixer"))
+			Expect(got.Port).To(HaveValue(Equal(uint16(8883))))
+			Expect(got.Host).To(Equal(b.Host))
+			Expect(retrieveStatus(ctx, b.Key).Name).To(Equal("Mixer"))
+		})
+
+		It("Should clear the port when an update leaves it out", func(
+			ctx SpecContext,
+		) {
+			b := newBroker()
+			b.Port = new(uint16(8883))
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
+				Variant: broker.IdentityUpdate{Identity: identity(newBroker())},
+			})).To(Succeed())
+			Expect(retrieve(ctx, b.Key).Port).To(BeNil())
+		})
+
+		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
+			b := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				b.Key,
+				set("name", "Mixer"),
+				set("host", "tcp://bad host"),
+			)).To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, b.Key).Name).To(Equal(b.Name))
+		})
+
+		It("Should refuse a create action", func(ctx SpecContext) {
+			b := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				b.Key,
+				broker.NewCreateAction(broker.CreatePayload{Broker: b}),
+			)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should do nothing for an empty action list", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
+		})
+
+		It("Should refuse a broker that does not exist", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("name", "Mixer"))).
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 
