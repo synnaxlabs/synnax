@@ -31,18 +31,20 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Device } from "@/feature/kafka/device";
 import {
+  blockOf,
   carriedFields,
   defaultPicks,
+  type FieldDefaults,
   freeShapes,
+  type Inputs,
   isExtendable,
   isReusable,
   type Picks,
   type Reads,
   sourceKey,
-  splitOf,
   takenPointers,
 } from "@/feature/kafka/task/additions";
-import type { TopicPick } from "@/feature/kafka/task/plan";
+import { findProblem, type Plan, type TopicPick } from "@/feature/kafka/task/plan";
 import { browseTopics, sampleTopic } from "@/feature/kafka/task/scan";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
@@ -79,6 +81,12 @@ export interface Params {
   formats?: ICD.Formats;
   /** The ICD that the most records of the task read. */
   home?: icd.Key;
+  /**
+   * @returns what an add of the picks of topics puts in the ICDs and the task, as the
+   * add plans it. Absent, the panes say what the ICDs fit.
+   * @param holders - The ICDs that no form opens, whose messages the picks can read.
+   */
+  plan?: (topics: TopicPick[], holders: icd.ICD[]) => Plan;
 }
 
 /** A topic picked whole. */
@@ -104,6 +112,8 @@ export interface Result {
   whole: WholePick[];
   /** The message that each topic picked whole sends, or null for one from its shape. */
   format: Format | null;
+  /** The ICDs that no form opens, whose messages the picks can read. */
+  holders: icd.ICD[];
 }
 
 const FRAME = "records";
@@ -117,6 +127,8 @@ const readNothing = (): Reads => NO_READS;
 const NO_FORMATS: ICD.Formats = new Map();
 
 const ANY_KEY: ICD.Picker.Lock = { checked: true, label: "Any key" };
+
+const SEARCHING = "Finding messages";
 
 const NOT_EXTENDABLE: ICD.Picker.Lock = { checked: false, label: "No JSON message" };
 
@@ -204,6 +216,23 @@ const show = (value: unknown): string | null => {
   return typeof value === "string" ? value : JSON.stringify(value);
 };
 
+/**
+ * @returns the messages that the device stores channels for at the keys of shapes, the
+ * shapes of a sample of topic.
+ */
+const storedAt = (
+  topic: string,
+  shapes: json.Shape[],
+  device: Device.Device,
+): icd.MessageKey[] =>
+  unique.unique(
+    shapes
+      .flatMap(({ sources }) => sources)
+      .flatMap((k) =>
+        ICD.Stored.messagesAt(device.properties.read, sourceKey(topic, k)),
+      ),
+  );
+
 /** @returns the ICD messages that the new records of a sampled topic read. */
 const findReading = (
   topic: string,
@@ -214,19 +243,9 @@ const findReading = (
   home?: icd.Key,
 ): ICD.Reuse.Result => {
   const shapes = freeShapes(sample.shapes, reads);
-  const isStored = (message: icd.MessageKey) =>
-    shapes.some(({ sources }) =>
-      sources.some(
-        (k) =>
-          device.properties.read[ICD.Stored.key(sourceKey(topic, k), message)] != null,
-      ),
-    );
-  const stored = new Set(
-    icds.flatMap(({ messages }) => messages.map(({ key }) => key)).filter(isStored),
-  );
   const source = {
     shapes: shapes.map((shape) => ICD.Reuse.shapeOf(shape, newestFirst(sample, shape))),
-    stored,
+    stored: new Set(storedAt(topic, shapes, device)),
   };
   return ICD.Reuse.find(source, icds, home);
 };
@@ -241,46 +260,95 @@ const reusedFit = (
   i: number,
 ): ICD.Reuse.Fit | undefined => {
   const fit = reading?.fits[i];
-  return fit != null && isReusable(shape, fit) ? fit : undefined;
+  return fit != null && isReusable(shape, ICD.jsonFields(fit.message))
+    ? fit
+    : undefined;
 };
 
 /**
- * @returns the reading of found when it reuses a message for a shape of free that
- * picks holds fields of.
+ * @returns the reading of found with the fits that shapes of free reuse, or nothing
+ * when no shape with picks reuses a message.
  */
 const reusedReading = (
   found: ICD.Reuse.Result,
   free: json.Shape[],
   picks: Picks,
-): ICD.Reuse.Reading | undefined =>
-  free.some(
-    (shape, i) =>
-      (picks.get(json.shapeKey(shape))?.size ?? 0) > 0 &&
-      reusedFit(found, shape, i) != null,
-  )
-    ? found.reading
-    : undefined;
+): ICD.Reuse.Reading | undefined => {
+  if (found.reading == null) return undefined;
+  const fits = free.map((shape, i) => reusedFit(found, shape, i));
+  const reuses = free.some(
+    (shape, i) => fits[i] != null && (picks.get(json.shapeKey(shape))?.size ?? 0) > 0,
+  );
+  return reuses ? { ...found.reading, fits } : undefined;
+};
 
 /**
- * @returns what the new records of a shape read, by the position of the shape in the
- * free shapes of its sample.
+ * @returns what the new records of a shape read: the message of fit, else the count of
+ * messages that tie for it. i is the position of the shape in the free shapes of its
+ * sample.
  */
 const readingNote = (
   found: ICD.Reuse.Result,
+  fit: ICD.Reuse.Fit | undefined,
   shape: json.Shape,
   i: number,
 ): string | undefined => {
   if (i < 0) return undefined;
   const { reading, candidates } = found;
-  const fit = reusedFit(found, shape, i);
   if (reading != null && fit != null)
     return `Reads ${fit.message.name} of ${reading.name}`;
   const tied = candidates
     .filter(({ icd: k }) => reading == null || k === reading.icd)
     .flatMap(({ fits }) => fits[i] ?? [])
-    .filter((f) => isReusable(shape, f)).length;
+    .filter(({ message }) => isReusable(shape, ICD.jsonFields(message))).length;
   return tied < 2 ? undefined : `Fits ${tied} messages`;
 };
+
+/**
+ * @returns the fit whose message the new records of a free shape read in the planned
+ * add, by the position of the shape in the free shapes of its sample.
+ * @param reused - The keys of the picked shapes that the plan reuses a message for.
+ */
+const plannedFit = (
+  found: ICD.Reuse.Result,
+  shape: json.Shape,
+  i: number,
+  picked: boolean,
+  reused: Set<string> | undefined,
+): ICD.Reuse.Fit | undefined =>
+  picked && reused != null && !reused.has(json.shapeKey(shape))
+    ? undefined
+    : reusedFit(found, shape, i);
+
+/**
+ * @returns defaults with the text of the Default input of the field at pointer of a
+ * shape of topic. Empty text drops it.
+ */
+const withDefault = (
+  defaults: Map<string, FieldDefaults>,
+  topic: string,
+  shape: string,
+  pointer: string,
+  text: string,
+): Map<string, FieldDefaults> => {
+  const ofShape = new Map(defaults.get(topic)?.get(shape));
+  if (text === "") ofShape.delete(pointer);
+  else ofShape.set(pointer, text);
+  const ofTopic: FieldDefaults = new Map(defaults.get(topic));
+  ofTopic.set(shape, ofShape);
+  return new Map(defaults).set(topic, ofTopic);
+};
+
+const NO_DEFAULTS: FieldDefaults = new Map();
+
+/** A request to focus the Default input of the field at pointer of a shape of topic. */
+interface Focus {
+  topic: string;
+  shape: string;
+  pointer: string;
+  /** Counts the requests, so each new one focuses the input again. */
+  request: number;
+}
 
 /** A partition that the browse could not measure can hide records. */
 const holdsRecords = ({ records, error }: kafka.Topic): boolean =>
@@ -420,9 +488,22 @@ interface TopicValuesProps {
   reads: Reads;
   /** The ICD messages that the new records of the topic read. */
   found: ICD.Reuse.Result;
+  /** Whether a stored message of the topic has no ICD yet, as the search reads on. */
+  searching: boolean;
+  /**
+   * The keys of the picked shapes whose new records read a held message in the planned
+   * add. Absent, each picked shape reads the message that found fits to it.
+   */
+  reused?: Set<string>;
   label: Params["label"];
   value: Picks;
   onChange: (value: Picks) => void;
+  /** The text of each Default input. */
+  defaults: FieldDefaults;
+  /** The Default inputs of the fields that the planned add creates. */
+  inputs?: Inputs;
+  onDefaultChange: (shape: string, pointer: string, text: string) => void;
+  focus?: Omit<Focus, "topic">;
 }
 
 /** The fields of each shape of a sample of a topic, to pick. */
@@ -433,9 +514,15 @@ const TopicValues = ({
   sample,
   reads,
   found,
+  searching,
+  reused,
   label,
   value,
   onChange,
+  defaults: texts,
+  inputs,
+  onDefaultChange,
+  focus,
 }: TopicValuesProps) => {
   const { shapes } = sample;
   const free = freeShapes(shapes, reads);
@@ -444,25 +531,48 @@ const TopicValues = ({
   const groups = shapes.map((shape, i): ICD.Picker.ValueGroup => {
     const newest = newestFirst(sample, shape);
     const extendable = isExtendable(shape, reads);
-    const split = splitOf(shape, reads);
+    const block = blockOf(shape, reads);
     const taken = takenPointers(shape, reads);
     const carried = carriedFields(shape, reads);
+    const shapeKey = json.shapeKey(shape);
+    const position = free.indexOf(shape);
+    // A search that reads on can still change the reading.
+    const waits = searching && position >= 0;
+    const fit =
+      block == null && !waits
+        ? plannedFit(found, shape, position, value.has(shapeKey), reused)
+        : undefined;
+    let note: string | undefined;
+    if (block != null) note = block.note;
+    else if (waits) note = SEARCHING;
+    else note = readingNote(found, fit, shape, position);
     return {
       title: titleOf(shape, label),
-      note:
-        split == null
-          ? readingNote(found, shape, free.indexOf(shape))
-          : ICD.Picker.splitNote(split),
+      note,
       values: shape.fields.map((f, j): ICD.Picker.Value => {
         const key = `${i}${f.pointer}`;
         fields.set(key, [json.shapeKey(shape), f.pointer]);
         let lock: ICD.Picker.Lock | undefined;
-        if (split != null) lock = ICD.Picker.SPLIT;
+        if (block != null) lock = block.lock;
         else if (j === shape.index) lock = ICD.Picker.INDEX;
         else if (taken.has(f.pointer))
           lock = carried.has(f.pointer) ? ANY_KEY : ICD.Picker.TAKEN;
         else if (!extendable) lock = NOT_EXTENDABLE;
-        return { ...valueOf(key, f, ICD.readKind(f), newest), lock };
+        const notes = [
+          ...(fit != null && fit.missing.includes(f.pointer)
+            ? [`Adds to ${fit.message.name}`]
+            : []),
+          ...(f.optional ? ["Missing from some records"] : []),
+        ];
+        const shown = { ...valueOf(key, f, ICD.readKind(f), newest), lock };
+        if (notes.length > 0) shown.note = notes.join(" · ");
+        const input = inputs?.get(shapeKey);
+        if (input?.has(f.pointer) === true) {
+          shown.default = texts.get(shapeKey)?.get(f.pointer) ?? "";
+          const problem = input.get(f.pointer);
+          if (problem != null) shown.problem = problem;
+        }
+        return shown;
       }),
     };
   });
@@ -480,6 +590,7 @@ const TopicValues = ({
     onChange(next);
   };
   const defaults = defaultsOf(shapes, reads);
+  const focused = shapes.findIndex((shape) => json.shapeKey(shape) === focus?.shape);
   return (
     <>
       <ICD.Picker.PaneHeader
@@ -496,6 +607,16 @@ const TopicValues = ({
         groups={groups}
         value={picked}
         onChange={handleChange}
+        onDefaultChange={(key, text) => {
+          const field = fields.get(key);
+          if (field == null) throw new Error(`No field has the key ${key}`);
+          onDefaultChange(field[0], field[1], text);
+        }}
+        focus={
+          focus == null || focused < 0
+            ? undefined
+            : { key: `${focused}${focus.pointer}`, request: focus.request }
+        }
       />
     </>
   );
@@ -559,6 +680,7 @@ const Content = ({
   label,
   formats = NO_FORMATS,
   home,
+  plan,
   close,
   kind,
 }: ContentProps) => {
@@ -568,6 +690,14 @@ const Content = ({
   const [selected, setSelected] = useState<string | null>(null);
   const [entered, setEntered] = useState<string[]>([]);
   const [picks, setPicks] = useState<Map<string, TopicPick>>(() => new Map());
+  const [defaults, setDefaults] = useState<Map<string, FieldDefaults>>(() => new Map());
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const [queued, setQueued] = useState<{ record: string | null } | null>(null);
+  // A topic that the user selects takes no focus from a refused add.
+  const select = (topic: string) => {
+    setSelected(topic);
+    setFocus(null);
+  };
   const [wholePicks, setWholePicks] = useState<WholePicks>(() => new Map());
   const [format, setFormat] = useState<Format | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -635,6 +765,85 @@ const Content = ({
       void loadSample(activeEntry.name);
   }, [activeEntry, activeSample, loadSample]);
 
+  const storedIn = (topic: string): icd.MessageKey[] => {
+    const sample = reads.get(topic);
+    if (sample?.variant !== "success") return [];
+    return storedAt(topic, freeShapes(sample.data.shapes, readsOf(topic)), device);
+  };
+  const opened = new Set(
+    icds.flatMap(({ messages }) => messages.map(({ key }) => key)),
+  );
+  // A pick of a whole topic never reads a message of an ICD.
+  const searched = whole
+    ? []
+    : unique.unique([...(active == null ? [] : [active]), ...picks.keys()]);
+  const holders = ICD.Stored.useHolders(
+    searched.flatMap(storedIn).filter((m) => !opened.has(m)),
+  );
+  const holds = (message: icd.MessageKey): boolean =>
+    holders.icds.some(({ messages }) => messages.some(({ key }) => key === message));
+  /**
+   * @returns the ICDs whose messages new records of topic can read: each open ICD, and
+   * each ICD that holds a message stored at the topic.
+   */
+  const candidatesOf = (
+    topic: string,
+  ): Pick<icd.ICD, "key" | "name" | "messages">[] => {
+    const stored = new Set(storedIn(topic));
+    return [
+      ...icds,
+      ...holders.icds.filter(({ messages }) =>
+        messages.some(({ key }) => stored.has(key)),
+      ),
+    ];
+  };
+  const searchingIn = (topic: string): boolean =>
+    holders.searching && storedIn(topic).some((m) => !opened.has(m) && !holds(m));
+
+  // The picks that the add makes. A shape that its pane locks picks nothing.
+  const added = [...picks.values()]
+    .flatMap((pick): TopicPick[] => {
+      const held = readsOf(pick.topic);
+      const extendable = new Set(
+        pick.shapes.filter((s) => isExtendable(s, held)).map(json.shapeKey),
+      );
+      const kept: Picks = new Map(
+        [...pick.picks].filter(([key]) => extendable.has(key)),
+      );
+      if (kept.size === 0) return [];
+      const texts = defaults.get(pick.topic);
+      const next = {
+        ...pick,
+        picks: kept,
+        ...(texts == null ? {} : { defaults: texts }),
+      };
+      const sample = reads.get(pick.topic);
+      if (sample?.variant !== "success") return [next];
+      const found = findReading(
+        pick.topic,
+        sample.data,
+        held,
+        device,
+        candidatesOf(pick.topic),
+        home,
+      );
+      const free = freeShapes(sample.data.shapes, held);
+      const reading = reusedReading(found, free, kept);
+      return [reading == null ? next : { ...next, reading }];
+    })
+    .sort(compare.by(({ topic }) => topic));
+  const addedOf = (topic: string): Picks | undefined =>
+    added.find((pick) => pick.topic === topic)?.picks;
+  const planned = plan?.(added, holders.icds);
+  const reusedIn = (topic: string): Set<string> | undefined =>
+    planned == null
+      ? undefined
+      : new Set(
+          (planned.additions.get(topic)?.added ?? []).flatMap(({ shape, reused }) =>
+            reused === true && shape != null ? [shape] : [],
+          ),
+        );
+
   const trimmed = term.trim();
   const visible = entries.filter(({ name }) => search.matches(name, trimmed));
   // The pane shows the active topic only while the list shows it.
@@ -643,7 +852,7 @@ const Content = ({
   const items = visible.map((entry): ICD.Picker.TreeItem => {
     const { name, listed: topic } = entry;
     const sample = reads.get(name);
-    let picked = countOf(picks.get(name)?.picks);
+    let picked = countOf(addedOf(name));
     let free =
       sample?.variant === "success"
         ? countOf(defaultsOf(sample.data.shapes, readsOf(name)))
@@ -686,7 +895,7 @@ const Content = ({
   };
 
   const handlePick = async (topic: string) => {
-    setSelected(topic);
+    select(topic);
     if (whole) {
       await pickWhole(topic);
       return;
@@ -704,7 +913,7 @@ const Content = ({
 
   const handleTerm = () => {
     setEntered((prev) => unique.unique([...prev, trimmed]));
-    setSelected(trimmed);
+    select(trimmed);
     setTerm("");
     if (whole) void pickWhole(trimmed);
   };
@@ -735,7 +944,7 @@ const Content = ({
         nodes={visible.map(({ name }) => ({ key: name }))}
         items={items}
         active={active}
-        onActivate={setSelected}
+        onActivate={select}
         onPick={(topic) => void handlePick(topic)}
         emptyContent={
           <ICD.Picker.Notice
@@ -821,12 +1030,27 @@ const Content = ({
           warning={warning === "" ? null : warning}
           sample={data}
           reads={readsOf(topic)}
-          found={findReading(topic, data, readsOf(topic), device, icds, home)}
+          found={findReading(
+            topic,
+            data,
+            readsOf(topic),
+            device,
+            candidatesOf(topic),
+            home,
+          )}
+          searching={searchingIn(topic)}
+          reused={reusedIn(topic)}
           label={label}
-          value={picks.get(topic)?.picks ?? new Map()}
+          value={addedOf(topic) ?? new Map()}
           onChange={(value) =>
             setPicks((prev) => withTopic(prev, topic, data.shapes, value))
           }
+          defaults={defaults.get(topic) ?? NO_DEFAULTS}
+          inputs={planned?.inputs.get(topic)}
+          onDefaultChange={(shape, pointer, text) =>
+            setDefaults((prev) => withDefault(prev, topic, shape, pointer, text))
+          }
+          focus={focus?.topic === topic ? focus : undefined}
         />
       );
   } else if (whole && activeSample.data.missing)
@@ -851,26 +1075,47 @@ const Content = ({
 
   const count = whole
     ? wholePicks.size
-    : [...picks.values()].reduce((n, p) => n + countOf(p.picks), 0);
-  const finish = (record: string | null) =>
+    : added.reduce((n, p) => n + countOf(p.picks), 0);
+  // An add refuses while a Default input spells no default, and focuses that input.
+  const waitsFor = (record: string | null): boolean =>
+    added.some(({ topic }) => searchingIn(topic)) ||
+    (record != null && searchingIn(record));
+  const finish = (record: string | null) => {
+    if (waitsFor(record)) {
+      setQueued({ record });
+      return;
+    }
+    const problem = planned == null ? undefined : findProblem(planned);
+    if (problem != null) {
+      const { topic, shape, pointer } = problem;
+      setSelected(topic);
+      if (!visible.some(({ name }) => name === topic)) setTerm("");
+      setFocus((prev) => ({
+        topic,
+        shape,
+        pointer,
+        request: (prev?.request ?? 0) + 1,
+      }));
+      return;
+    }
     close({
-      topics: [...picks.values()]
-        .map((pick): TopicPick => {
-          const sample = reads.get(pick.topic);
-          if (sample?.variant !== "success") return pick;
-          const held = readsOf(pick.topic);
-          const found = findReading(pick.topic, sample.data, held, device, icds, home);
-          const free = freeShapes(sample.data.shapes, held);
-          const reading = reusedReading(found, free, pick.picks);
-          return reading == null ? pick : { ...pick, reading };
-        })
-        .sort(compare.by(({ topic }) => topic)),
+      topics: added,
       record,
       whole: [...wholePicks]
         .map(([topic, shape]): WholePick => ({ topic, shape }))
         .sort(compare.by(({ topic }) => topic)),
       format,
+      holders: holders.icds,
     });
+  };
+
+  // An add that a search holds runs with the plan of the finished search.
+  const waiting = queued != null && waitsFor(queued.record);
+  useEffect(() => {
+    if (queued == null || waiting) return;
+    setQueued(null);
+    finish(queued.record);
+  }, [queued, waiting]);
 
   let emptyRecord: ReactNode = null;
   if (
@@ -929,6 +1174,7 @@ const Content = ({
       <ICD.Picker.Footer
         counts={[[kind.noun, count]]}
         idle={kind.noun}
+        loading={queued != null}
         onAdd={() => finish(null)}
         onCancel={() => close()}
       >
