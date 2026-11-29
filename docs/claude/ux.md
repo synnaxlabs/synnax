@@ -635,15 +635,14 @@ bound, a log precision, or the line plot X channel.
 ### Devices
 
 - Status sits at the right end. In a list, such as the device tree, select items, and
-  the find view, a device shows its status as a dot (`Device.StatusIndicator`), and a
-  Driver shows its heart. A closed device select shows a badge instead (see Menus and
-  selects). A list is for scanning, and a chosen device answers one question, so it gets
-  words.
-- The integration says how a device's location reads (`Device.LocationFormat`). The
-  telling part is gray l9 and the rest l7: the slot of an EtherCAT path, the host of an
-  address, and the first address of a list with a count. An address hides the schemes of
-  its integration, such as `https://` and `mqtts://`, because a scheme never tells two
-  of its devices apart. While any part is hidden or cut, a tooltip shows the whole
+  the find view, a device shows its status as a dot (`Status.Indicator`), and a Driver
+  shows its heart. A closed device select shows a badge instead (see Menus and selects).
+  A list is for scanning, and a chosen device answers one question, so it gets words.
+- The integration says how a device's location reads (`Location.Format`). The telling
+  part is gray l9 and the rest l7: the slot of an EtherCAT path, the host of an address,
+  and the first address of a list with a count. An address hides the schemes of its
+  integration, such as `https://` and `mqtts://`, because a scheme never tells two of
+  its devices apart. While any part is hidden or cut, a tooltip shows the whole
   location.
 - A device tree item is one line: the logo, the name, and the location at the right end.
   The location gives up its width first, down to its telling part, and then the name
