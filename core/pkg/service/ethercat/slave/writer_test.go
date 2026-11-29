@@ -288,6 +288,52 @@ var _ = Describe("Writer", func() {
 			Expect(statusOf(ctx, s).Name).To(Equal("Inlet"))
 		})
 
+		It("Should write startup parameters and clear omitted optionals", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			params := []slave.StartupParameter{
+				{Variant: slave.Int8StartupParameter{
+					StartupParameterBase: slave.StartupParameterBase{
+						Index:    0x8000,
+						SubIndex: 0x01,
+						Name:     "Filter",
+					},
+					Value: -5,
+				}},
+				{Variant: slave.Uint16StartupParameter{
+					StartupParameterBase: slave.StartupParameterBase{
+						Index:    0x8010,
+						SubIndex: 0x02,
+						Name:     "Range",
+					},
+					Value: 600,
+				}},
+			}
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
+				Name:              "Inlet",
+				Identifier:        "inlet",
+				OpMode:            &slave.OpModeChoice{Index: 1, AssignActivate: 0x300},
+				StartupParameters: params,
+				ReadIndex:         &chs[0],
+				WriteStateIndex:   &chs[1],
+			}))).To(Succeed())
+			got := retrieve(ctx, s.Key)
+			Expect(got.StartupParameters).To(Equal(params))
+			Expect(got.OpMode).ToNot(BeNil())
+			Expect(got.ReadIndex).To(HaveValue(Equal(chs[0])))
+			Expect(got.WriteStateIndex).To(HaveValue(Equal(chs[1])))
+			Expect(w.ApplyUpdate(ctx, s.Key, configure(slave.Configuration{
+				Name:       "Inlet",
+				Identifier: "inlet",
+			}))).To(Succeed())
+			got = retrieve(ctx, s.Key)
+			Expect(got.StartupParameters).To(BeEmpty())
+			Expect(got.OpMode).To(BeNil())
+			Expect(got.ReadIndex).To(BeNil())
+			Expect(got.WriteStateIndex).To(BeNil())
+		})
+
 		It("Should accept two read bindings of one entry with different kinds", func(
 			ctx SpecContext,
 		) {
