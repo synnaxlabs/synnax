@@ -1555,6 +1555,114 @@ describe("Kafka read form", () => {
         expect((await client.icds.retrieve(key)).messages).toHaveLength(2);
     });
 
+    it("should not read a held message for a new kind that would take another kind of the record", async () => {
+      const rec = await createRpmRecord();
+      const time = createTimeField();
+      const status: icd.Message = {
+        key: uuid.create(),
+        name: "status",
+        payload: {
+          format: "json",
+          match: { type: "present", pointer: "/status" },
+          fields: [time, createField("status", "float")],
+        },
+      };
+      const { draft, dev } = await renderRead({
+        records: [rec],
+        beforeRender: async () =>
+          await client.icds.dispatch(
+            rec.icd,
+            icd.insert({
+              path: ["messages"],
+              value: status,
+              after: rec.messages[0].message,
+            }),
+          ),
+      });
+      const dialog = await openAddData(dev, {
+        data: sampleOf(createKind("/rpm", "/status"), createKind("/fault", "/status")),
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      await dialog.findByText("3 fields selected");
+      expect(dialog.queryByRole("button", { name: /^Message of / })).toBeNull();
+      fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+      const [record] = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[0].messages).toHaveLength(2);
+        return next;
+      });
+      const { messages } = await client.icds.retrieve(record.icd);
+      expect(messages.map(({ name }) => name)).toEqual([
+        "pump",
+        "status",
+        "oven pump fault",
+      ]);
+      expect(record.messages[1].message).toBe(messages[2].key);
+    });
+
+    it("should give a new message to each of two new kinds that one held message fits", async () => {
+      const rec = await createRpmRecord();
+      const fault = createFault(rec.messages[0].message);
+      const { draft, dev } = await renderRead({
+        records: [rec],
+        beforeRender: async () => await client.icds.dispatch(rec.icd, fault.insert),
+      });
+      const dialog = await openAddData(dev, {
+        data: sampleOf(createKind("/a", "/fault"), createKind("/b", "/fault")),
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      await dialog.findByText("4 fields selected");
+      expect(dialog.queryByRole("button", { name: /^Message of / })).toBeNull();
+      fireEvent.click(dialog.getByRole("button", { name: "Add 4 fields" }));
+      const [record] = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[0].messages).toHaveLength(3);
+        return next;
+      });
+      const { messages } = await client.icds.retrieve(record.icd);
+      expect(messages.map(({ name }) => name)).toEqual([
+        "pump",
+        "fault",
+        "oven pump a",
+        "oven pump b",
+      ]);
+      expect(record.messages.slice(1).map(({ message }) => message)).toEqual([
+        messages[2].key,
+        messages[3].key,
+      ]);
+    });
+
+    it("should give a new message to the kind of a shape that also has a key of no record", async () => {
+      const rec = await createRpmRecord();
+      const fault = createFault(rec.messages[0].message);
+      const { draft, dev } = await renderRead({
+        records: [rec],
+        beforeRender: async () => await client.icds.dispatch(rec.icd, fault.insert),
+      });
+      const dialog = await openAddData(dev, {
+        data: sampleOf({ ...createKind("/fault"), sources: ["pump", "valve"] }),
+      });
+      await waitFor(() => expect(messageOf("pump,")).toMatch(/^fault of format/));
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const records = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next).toHaveLength(2);
+        expect(next[0].messages).toHaveLength(2);
+        return next;
+      });
+      const { messages } = await client.icds.retrieve(rec.icd);
+      expect(messages.map(({ name }) => name)).toEqual([
+        "pump",
+        "fault",
+        "oven pump fault",
+      ]);
+      const [pump, valve] = records;
+      expect(pump.messages[1].message).toBe(messages[2].key);
+      expect(valve).toMatchObject({ recordKey: "valve", icd: rec.icd });
+      expect(valve.messages.map(({ message }) => message)).toEqual([fault.message.key]);
+    });
+
     it("should give a field that two kinds of one held message share the labels of both", async () => {
       const time = createTimeField();
       const rec = await createRecord({

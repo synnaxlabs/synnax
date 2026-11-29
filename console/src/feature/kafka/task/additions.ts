@@ -204,23 +204,68 @@ export const isExtendable = (shape: json.Shape, reads: Reads): boolean =>
   blockOf(shape, reads) == null;
 
 /**
- * @returns the messages that the records of the keys of shape read, by ICD, for each
- * ICD whose records read no message that the Core gives the documents of shape. A pick
- * of shape gives those records a message for its kind.
+ * @returns the ICDs whose records of the keys of shape read no message that the Core
+ * gives the documents of shape. A pick of shape gives those records a message for its
+ * kind.
  */
-export const kindsOf = (
+export const kindsOf = (shape: json.Shape, { messages, icds }: Reads): icd.Key[] =>
+  unique.unique(
+    shape.sources.flatMap((key) => {
+      const own = messages.get(key);
+      const icdKey = icds.get(key);
+      return own == null || icdKey == null || routeOf(shape, own).message != null
+        ? []
+        : [icdKey];
+    }),
+  );
+
+/** @returns whether a route gives documents no message, because they fit several. */
+const isBlocked = ({ split, matches }: ICD.Route<MessageRead>): boolean =>
+  split != null || matches != null;
+
+/**
+ * @returns whether the records of the keys of shape in icdKey can start to read message
+ * for the kind of shape. The Core must then give message the documents of shape, and
+ * give the documents of each other shape of those keys what it gives them now. A record
+ * that reads message already cannot.
+ * @param shapes - The shapes of the sample of shape.
+ */
+export const isKindReusable = (
   shape: json.Shape,
+  message: icd.Message,
+  icdKey: icd.Key,
+  shapes: json.Shape[],
   { messages, icds }: Reads,
-): Map<icd.Key, Set<icd.MessageKey>> => {
-  const kinds = new Map<icd.Key, Set<icd.MessageKey>>();
-  for (const key of shape.sources) {
+): boolean => {
+  const { payload } = message;
+  if (payload.format !== "json") return false;
+  return shape.sources.every((key) => {
     const own = messages.get(key);
-    const icdKey = icds.get(key);
-    if (own == null || icdKey == null || routeOf(shape, own).message != null) continue;
-    const read = map.getOrInsert(kinds, icdKey, () => new Set());
-    for (const { message } of own) read.add(message);
-  }
-  return kinds;
+    if (own == null || icds.get(key) !== icdKey) return true;
+    if (own.some((r) => r.message === message.key)) return false;
+    const after = [
+      ...own,
+      {
+        read: own.length,
+        message: message.key,
+        name: message.name,
+        match: payload.match,
+        fields: new Map(payload.fields.map((f) => [f.pointer, f])),
+      },
+    ];
+    return shapes
+      .filter(({ sources }) => sources.includes(key))
+      .every((other) => {
+        const next = routeOf(other, after);
+        if (other === shape)
+          return !isBlocked(next) && next.message?.message === message.key;
+        const now = routeOf(other, own);
+        return (
+          isBlocked(next) === isBlocked(now) &&
+          next.message?.message === now.message?.message
+        );
+      });
+  });
 };
 
 /**
@@ -570,7 +615,8 @@ export interface KindMessage {
  * Starts a read on record of the held message of fit, for the picked fields of shape
  * and its timestamp. The draft of the message gains each of those fields that it lacks.
  * @returns false, changing nothing, when the message as its draft leaves it no longer
- * fits shape.
+ * fits shape, or when the record cannot read it for the kind of shape.
+ * @param shapes - The shapes of the sample of shape.
  * @throws if held has no message of fit.
  */
 const readHeld = (
@@ -580,9 +626,12 @@ const readHeld = (
   { message: { key } }: ICD.Reuse.Fit,
   held: icd.Message[],
   drafts: Map<icd.MessageKey, Draft>,
+  shapes: json.Shape[],
+  reads: Reads,
 ): boolean => {
   const message = held.find((m) => m.key === key);
   if (message == null) throw new Error(`No held message has the key ${key}`);
+  if (!isKindReusable(shape, message, record.icd, shapes, reads)) return false;
   const draft = drafts.get(key) ?? {
     icd: record.icd,
     message: key,
@@ -643,6 +692,7 @@ export const createExtensions = (
   const drafts = new Map<icd.MessageKey, Draft>();
   const kinds = new Map<string, KindMessage>();
   const reused = new Set<string>();
+  const reads = readsOf(records, messagesOf);
   for (const shape of shapes) {
     const shapeKey = json.shapeKey(shape);
     const pointers = picks.get(shapeKey);
@@ -664,7 +714,10 @@ export const createExtensions = (
       if (picked.length === 0) continue;
       if (routed == null) {
         const fit = targets.get(shapeKey)?.find(({ icd: k }) => k === record.icd)?.fit;
-        if (fit != null && readHeld(shape, picked, record, fit, held, drafts)) {
+        if (
+          fit != null &&
+          readHeld(shape, picked, record, fit, held, drafts, shapes, reads)
+        ) {
           reused.add(shapeKey);
           continue;
         }

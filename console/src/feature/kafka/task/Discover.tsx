@@ -40,6 +40,7 @@ import {
   groupsOf,
   type Inputs,
   isExtendable,
+  isKindReusable,
   isReusable,
   kindsOf,
   type Picks,
@@ -312,19 +313,22 @@ const findReading = (
   );
   const kinds = new Map(
     sample.shapes.flatMap((shape): [string, KindFits[]][] => {
-      if (!isExtendable(shape, reads)) return [];
+      // The select of a shape with a key of no record picks for its new records.
+      if (shapes.includes(shape) || !isExtendable(shape, reads)) return [];
       const unread = kindsOf(shape, reads);
-      if (unread.size === 0) return [];
+      if (unread.length === 0) return [];
       const one: ICD.Reuse.Source = {
         shapes: [ICD.Reuse.shapeOf(shape, newestFirst(sample, shape))],
         stored: new Set(storedAt(topic, [shape], device)),
       };
       const reusable = ({ message }: ICD.Reuse.Fit) =>
         isReusable(shape, ICD.jsonFields(message));
-      const fits = [...unread].map(([key, read]): KindFits => {
+      const fits = unread.map((key): KindFits => {
         const held = icds.find((ic) => ic.key === key);
         if (held == null) throw new Error(`No open ICD has the key ${key}`);
-        const messages = held.messages.filter((m) => !read.has(m.key));
+        const messages = held.messages.filter((m) =>
+          isKindReusable(shape, m, key, sample.shapes, reads),
+        );
         const optionOf = (fit: ICD.Reuse.Fit): Option => ({
           icd: key,
           name: held.name,
@@ -689,7 +693,7 @@ const TopicValues = ({
       block == null && !waits && position >= 0 ? resolved[position] : undefined;
     // The records of a shape with no new record read a message for its kind. The user
     // chooses it only when they all read one ICD.
-    const kinds = position < 0 && block == null ? found.kinds.get(shapeKey) : undefined;
+    const kinds = block == null ? found.kinds.get(shapeKey) : undefined;
     const kind = kinds?.length === 1 ? kinds[0] : undefined;
     const choice = choices.get(shapeKey);
     const chosen = kind == null ? res?.option?.fit : kindTarget(kind, choice).fit;
