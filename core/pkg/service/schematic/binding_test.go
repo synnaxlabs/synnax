@@ -395,24 +395,27 @@ var _ = Describe("Symbol node bindings", func() {
 
 		DescribeTable(
 			"Should remove the bindings that the save orphans",
+			// The matchers are built in the spec, after the suite creates its channels.
 			func(
 				ctx SpecContext,
 				act func() symbol.Action,
-				states types.GomegaMatcher,
-				commands types.GomegaMatcher,
+				states func() types.GomegaMatcher,
+				commands func() types.GomegaMatcher,
 			) {
 				save(ctx, act())
 				cfg := as[schematic.SymbolNodeConfig](
 					stored(ctx).Nodes[0].Config.Variant,
 				)
-				Expect(cfg.States).To(states)
-				Expect(cfg.Commands).To(commands)
+				Expect(cfg.States).To(states())
+				Expect(cfg.Commands).To(commands())
 			},
 			Entry(
 				"a binding of a removed state",
 				func() symbol.Action { return removeLevel },
-				HaveExactElements(HaveField("Key", "active")),
-				Equal(bound().Commands),
+				func() types.GomegaMatcher {
+					return HaveExactElements(HaveField("Key", "active"))
+				},
+				func() types.GomegaMatcher { return Equal(bound().Commands) },
 			),
 			Entry(
 				"the bounds of a state that becomes an enumeration",
@@ -425,11 +428,16 @@ var _ = Describe("Symbol node bindings", func() {
 						}}),
 					})
 				},
-				HaveExactElements(
-					Equal(bound().States[0]),
-					SatisfyAll(HaveField("Key", "level"), HaveField("Bounds", BeNil())),
-				),
-				Equal(bound().Commands),
+				func() types.GomegaMatcher {
+					return HaveExactElements(
+						Equal(bound().States[0]),
+						SatisfyAll(
+							HaveField("Key", "level"),
+							HaveField("Bounds", BeNil()),
+						),
+					)
+				},
+				func() types.GomegaMatcher { return Equal(bound().Commands) },
 			),
 			Entry(
 				"the default of a state that becomes a number",
@@ -442,11 +450,13 @@ var _ = Describe("Symbol node bindings", func() {
 						}}),
 					})
 				},
-				HaveExactElements(
-					Equal(fits().States[0]),
-					Equal(bound().States[1]),
-				),
-				Equal(bound().Commands),
+				func() types.GomegaMatcher {
+					return HaveExactElements(
+						Equal(fits().States[0]),
+						Equal(bound().States[1]),
+					)
+				},
+				func() types.GomegaMatcher { return Equal(bound().Commands) },
 			),
 			Entry(
 				"a binding of a removed command",
@@ -456,8 +466,8 @@ var _ = Describe("Symbol node bindings", func() {
 						Key:  "reset",
 					})
 				},
-				Equal(bound().States),
-				BeEmpty(),
+				func() types.GomegaMatcher { return Equal(bound().States) },
+				func() types.GomegaMatcher { return BeEmpty() },
 			),
 			Entry(
 				"a binding of a command that gains a state",
@@ -467,8 +477,8 @@ var _ = Describe("Symbol node bindings", func() {
 						Value: "active",
 					})
 				},
-				Equal(bound().States),
-				BeEmpty(),
+				func() types.GomegaMatcher { return Equal(bound().States) },
+				func() types.GomegaMatcher { return BeEmpty() },
 			),
 		)
 
@@ -606,8 +616,10 @@ var _ = Describe("Symbol node bindings", func() {
 			"a binding of a command that has a state",
 			func(SpecContext) schematic.SymbolNodeConfig {
 				return schematic.SymbolNodeConfig{
-					Spec:     customRef(sym),
-					Commands: []schematic.CommandBinding{{Key: "activate", Channel: ch2}},
+					Spec: customRef(sym),
+					Commands: []schematic.CommandBinding{
+						{Key: "activate", Channel: ch2},
+					},
 				}
 			},
 			BeEmpty(),
