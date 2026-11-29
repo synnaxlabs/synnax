@@ -182,20 +182,17 @@ func (s *Service) NewStream(
 		}
 	}
 	distCfg := cfg.distribution()
-	// A chunked read counts the samples of each channel on its own, so it reads each
-	// index beside the chunks of its data instead of chunking the index too.
-	var times *chunkTime
-	if clocks := chunkClocks(cfg, channels); calcTransform == nil && len(clocks) > 0 {
-		if times, err = newChunkTime(ctx, s.cfg.Framer, cfg, clocks); err != nil {
-			return nil, err
+	var stamps *stamper
+	if calcTransform == nil {
+		if clocks := clocksOf(cfg, channels); len(clocks) > 0 {
+			if stamps, err = newStamper(ctx, s.cfg.Framer, cfg, clocks); err != nil {
+				return nil, err
+			}
+			// A requested clock comes back only as the time of the keys it times.
+			distCfg.Keys = lo.Without(distCfg.Keys, clocks...)
 		}
 	} else {
 		distCfg.Keys = lo.Uniq(append(distCfg.Keys, indexes...))
-		if calcTransform == nil {
-			distCfg.Clocks, distCfg.UntimedKeys = indexes, cfg.UntimedKeys
-		}
-	}
-	if calcTransform != nil {
 		// A calculation must see every sample its expression was written over. Fed a
 		// strided or aggregated input, a stateful expression returns a different signal
 		// rather than a reduced one, so the reduction stays above the calculation.
@@ -203,15 +200,15 @@ func (s *Service) NewStream(
 	}
 	dist, err := s.cfg.Framer.NewStreamIterator(ctx, distCfg)
 	if err != nil {
-		if times != nil {
-			err = errors.Combine(err, times.indexes.Close())
+		if stamps != nil {
+			err = errors.Combine(err, stamps.indexes.Close())
 		}
 		return nil, err
 	}
 	p.SetSegment("distribution", dist)
 	var routeInletsTo, routeOutletFrom address.Address = "distribution", "distribution"
-	if times != nil {
-		p.SetSegment("time", times)
+	if stamps != nil {
+		p.SetSegment("time", stamps)
 		p.MustConnect[Response](routeOutletFrom, "time", 25)
 		routeOutletFrom = "time"
 	}
@@ -231,8 +228,8 @@ func (s *Service) NewStream(
 	}, nil
 }
 
-// timeIndexes returns the index of each stored channel in channels that cfg reads with
-// its time, when cfg does not request the index.
+// timeIndexes returns the index of each stored channel in channels that a calculated
+// read takes with its time, when cfg does not request the index.
 func timeIndexes(cfg Config, channels []channel.Channel) channel.Keys {
 	var indexes channel.Keys
 	for _, ch := range channels {
@@ -246,14 +243,8 @@ func timeIndexes(cfg Config, channels []channel.Channel) channel.Keys {
 	return lo.Uniq(indexes)
 }
 
-// chunkClocks returns the index of each timed stored data channel in channels when cfg
-// reads in chunks, and none otherwise. A limit read takes no chunks, so the
-// distribution iterator reduces its index beside its data.
-func chunkClocks(cfg Config, channels []channel.Channel) channel.Keys {
-	_, limit := cfg.Reduction.Variant.(telem.LimitReduction)
-	if cfg.ChunkSize <= 0 || limit {
-		return nil
-	}
+// clocksOf returns the clock of each timed stored data channel in channels.
+func clocksOf(cfg Config, channels []channel.Channel) channel.Keys {
 	var clocks channel.Keys
 	for _, ch := range channels {
 		index := ch.Index()

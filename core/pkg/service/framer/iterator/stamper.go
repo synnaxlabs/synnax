@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -23,44 +22,42 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// chunkTime adds to each data response of a chunked read the time of each timed series,
-// which it reads from the series' index over the series' time range. A chunked read
-// counts the samples of each channel on its own, so a chunk of an index that other
-// channels share holds other samples than a chunk of one of its data channels.
-type chunkTime struct {
+// stamper adds to each data response the time of each timed series, which it reads
+// from the series' clock over the series' time range. Each storage iterator moves
+// through its own samples, so the read leaves the clocks out of its storage keys
+// instead of reading them beside their data.
+type stamper struct {
 	confluence.AbstractLinear[Response, Response]
-	// indexes reads the stamps of the indexes of the timed keys.
-	indexes *framer.Iterator
-	keys    set.Set[channel.Key]
-	untimed set.Set[channel.Key]
-	clocks  set.Set[channel.Key]
+	// indexes reads the stamps of the clocks of the timed keys.
+	indexes   *framer.Iterator
+	untimed   set.Set[channel.Key]
+	clocks    set.Set[channel.Key]
+	reduction telem.Reduction
 }
 
-func newChunkTime(
+func newStamper(
 	ctx context.Context,
 	dist *framer.Service,
 	cfg Config,
-	indexes channel.Keys,
-) (*chunkTime, error) {
+	clocks channel.Keys,
+) (*stamper, error) {
 	it, err := dist.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:      indexes,
-		Bounds:    cfg.Bounds,
-		ChunkSize: cfg.ChunkSize,
-		Reduction: cfg.Reduction,
+		Keys:   clocks,
+		Bounds: cfg.Bounds,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &chunkTime{
-		indexes: it,
-		keys:    set.New(cfg.Keys...),
-		untimed: set.New(cfg.UntimedKeys...),
-		clocks:  set.New(indexes...),
+	return &stamper{
+		indexes:   it,
+		untimed:   set.New(cfg.UntimedKeys...),
+		clocks:    set.New(clocks...),
+		reduction: cfg.Reduction,
 	}, nil
 }
 
 // Flow implements confluence.Flow.
-func (t *chunkTime) Flow(ctx signal.Context, opts ...confluence.Option) {
+func (t *stamper) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(t.Out)
 	ctx.Go(func(ctx context.Context) (err error) {
@@ -88,12 +85,12 @@ func (t *chunkTime) Flow(ctx signal.Context, opts ...confluence.Option) {
 
 // time returns fr with the time of each of its timed series that fr does not already
 // hold under the series' clock.
-func (t *chunkTime) time(fr frame.Frame) (frame.Frame, error) {
+func (t *stamper) time(fr frame.Frame) (frame.Frame, error) {
 	out := fr
 	for key, s := range fr.Entries() {
 		clock := channel.Key(s.Clock)
-		if key == clock || !t.keys.Contains(key) || t.untimed.Contains(key) ||
-			!t.clocks.Contains(clock) || holdsTime(out, clock, s) {
+		if t.untimed.Contains(key) || !t.clocks.Contains(clock) ||
+			holdsTime(out, clock, s) {
 			continue
 		}
 		stamps, ok, err := t.stampsOf(clock, s)
@@ -107,18 +104,19 @@ func (t *chunkTime) time(fr frame.Frame) (frame.Frame, error) {
 	return out, nil
 }
 
-// stampsOf returns the stamps of clock at the alignments of s, and false when the index
-// holds none there.
-func (t *chunkTime) stampsOf(
+// stampsOf returns the stamps of clock at the alignments of s, reduced as the read
+// reduces s, and false when the clock holds none there.
+func (t *stamper) stampsOf(
 	clock channel.Key,
 	s telem.Series,
 ) (telem.Series, bool, error) {
 	t.indexes.SetBounds(s.TimeRange)
-	if !t.indexes.SeekFirst() || !t.indexes.Next(iterator.AutoSpan) {
+	if !t.indexes.SeekFirst() || !t.indexes.Next(s.TimeRange.Span()) {
 		return telem.Series{}, false, t.indexes.Error()
 	}
 	bounds := s.AlignmentBounds()
 	for _, stamps := range t.indexes.Value().Get(clock).Series {
+		stamps = t.reduce(stamps, s.Multiple())
 		if !covers(stamps, s) {
 			continue
 		}
@@ -130,6 +128,23 @@ func (t *chunkTime) stampsOf(
 		return stamps, true, nil
 	}
 	return telem.Series{}, false, nil
+}
+
+// reduce returns stamps reduced as the read reduces a data series whose samples step
+// by multiple alignments.
+func (t *stamper) reduce(stamps telem.Series, multiple uint32) telem.Series {
+	if multiple <= 1 {
+		return stamps
+	}
+	if limit, ok := t.reduction.Variant.(telem.LimitReduction); ok {
+		agg := limit.Aggregation
+		groupSize := multiple * uint32(agg.PointsPerGroup())
+		reduced, _, _ := stamps.ReduceCut(agg, groupSize)
+		return reduced
+	}
+	stamps = stamps.Downsample(multiple)
+	stamps.AlignmentMultiple = multiple
+	return stamps
 }
 
 // holdsTime reports whether fr holds a series of clock at every alignment of s.

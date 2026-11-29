@@ -2232,7 +2232,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 		})
 		DescribeTable(
 			"Should keep the samples of a late data channel that its index keeps",
-			func(ctx SpecContext, suffix string, calculated bool) {
+			func(ctx SpecContext, suffix string, calculated bool, stamps telem.Series) {
 				indexCh := &channel.Channel{
 					Name:     "late_downsample_time_" + suffix,
 					DataType: telem.TimestampT,
@@ -2290,8 +2290,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				v := iter.Value()
-				Expect(v.Get(indexCh.Key()).Series[0]).
-					To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 3, 5, 7)))
+				Expect(v.Get(indexCh.Key()).Series[0]).To(MatchSeriesData(stamps))
 				data := v.Get(dataCh.Key()).Series[0]
 				Expect(data).To(MatchSeriesDataV[float32](5, 7))
 				Expect(data.AlignmentMultiple).To(Equal(uint32(2)))
@@ -2304,8 +2303,19 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				}
 				Expect(iter.Close()).To(Succeed())
 			},
-			Entry("Without a calculation", "plain", false),
-			Entry("With a calculation", "calculated", true),
+			// A read takes a requested index as the time of the keys it times.
+			Entry(
+				"Without a calculation",
+				"plain",
+				false,
+				telem.NewSeriesSecondsTSV(5, 7),
+			),
+			Entry(
+				"With a calculation",
+				"calculated",
+				true,
+				telem.NewSeriesSecondsTSV(1, 3, 5, 7),
+			),
 		)
 		DescribeTable(
 			"Should not downsample when factor is 0 or 1",
