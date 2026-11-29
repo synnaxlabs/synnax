@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // Frame is a performance-optimized record of numeric keys to series.
@@ -262,17 +261,15 @@ func (f Frame[K]) RawKeyAt(i int) K {
 }
 
 var (
-	_ json.MarshalerTo      = Frame[int8]{}
-	_ json.UnmarshalerFrom  = &Frame[int8]{}
-	_ msgpack.CustomEncoder = Frame[int8]{}
-	_ msgpack.CustomDecoder = &Frame[int8]{}
+	_ json.MarshalerTo     = Frame[int8]{}
+	_ json.UnmarshalerFrom = &Frame[int8]{}
 )
 
 // serializableFrame is a helper type for serializing the Frame to encoded
 // representations.
 type serializableFrame[K comparable] struct {
-	Keys   []K      `json:"keys"   msgpack:"keys"`
-	Series []Series `json:"series" msgpack:"series"`
+	Keys   []K      `json:"keys"`
+	Series []Series `json:"series"`
 }
 
 // MarshalJSONTo implements json.MarshalerTo to handle data masking.
@@ -288,25 +285,6 @@ func (f Frame[K]) MarshalJSONTo(enc *jsontext.Encoder) error {
 func (f *Frame[K]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	var frame serializableFrame[K]
 	if err := json.UnmarshalDecode(dec, &frame); err != nil {
-		return err
-	}
-	*f = Frame[K]{keys: frame.Keys, series: frame.Series}
-	return nil
-}
-
-// EncodeMsgpack implements msgpack.CustomEncoder to handle data masking.
-func (f Frame[K]) EncodeMsgpack(enc *msgpack.Encoder) error {
-	return enc.Encode(serializableFrame[K]{
-		Keys:   f.KeysSlice(),
-		Series: f.SeriesSlice(),
-	})
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder. It replaces the receiver whole, so a
-// mask left over from an earlier value cannot filter the decoded entries.
-func (f *Frame[K]) DecodeMsgpack(dec *msgpack.Decoder) error {
-	var frame serializableFrame[K]
-	if err := dec.Decode(&frame); err != nil {
 		return err
 	}
 	*f = Frame[K]{keys: frame.Keys, series: frame.Series}

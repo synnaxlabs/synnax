@@ -21,7 +21,7 @@ cc_library(
 
 cc_library(
     name = "file",
-    srcs = ["file.cpp"] + select({
+    srcs = select({
         "@platforms//os:windows": ["file_windows.cpp"],
         "//conditions:default": ["file_posix.cpp"],
     }),

@@ -51,7 +51,7 @@ interface SelectAIChannelTypeFieldProps extends Pick<
    * The hardware of the channel's device. An unscaled switch to current takes its
    * widest current range.
    */
-  hardware?: ni.Hardware;
+  hardware?: ni.device.Hardware;
 }
 
 export const SelectAIChannelTypeField = ({
@@ -74,7 +74,7 @@ export const SelectAIChannelTypeField = ({
       const range = scaled ? undefined : defaultAIRange(prevType, merged, hardware);
       set(path, {
         ...merged,
-        ...(range != null && { minVal: range.lower, maxVal: range.upper }),
+        ...(range != null && { range }),
         type: next.type,
       } as AIChannel);
     }}
