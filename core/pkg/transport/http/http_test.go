@@ -225,11 +225,6 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/opcua/server/create",
 			),
 			Entry(
-				"unary OPC UA server update",
-				http.MethodPost,
-				"/api/v1/opcua/server/update",
-			),
-			Entry(
 				"unary OPC UA server dispatch",
 				http.MethodPost,
 				"/api/v1/opcua/server/dispatch",

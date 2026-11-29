@@ -57,26 +57,6 @@ var _ = Describe("Unresolved", func() {
 		Expect(got.Unresolved).To(Equal(s.Unresolved))
 	})
 
-	It("Should keep the unresolved bindings on a configuration update", func(
-		ctx SpecContext,
-	) {
-		s := newServer(read, write("ns=3;s=Valve"))
-		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-			Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-				Reads: []server.Read{{Key: "5", Node: "i=2258", Index: 1, Channel: 5}},
-			}},
-		})).To(Succeed())
-		var got server.Server
-		Expect(e.svc.NewRetrieve().
-			Where(server.MatchKeys(s.Key)).
-			Entry(&got).
-			Exec(ctx, tx)).To(Succeed())
-		Expect(got.Reads).
-			To(Equal([]server.Read{{Key: "5", Node: "i=2258", Index: 1, Channel: 5}}))
-		Expect(got.Unresolved).To(Equal(s.Unresolved))
-	})
-
 	DescribeTable("Should refuse a node ID that does not name its namespace by index",
 		func(ctx SpecContext, node string) {
 			s := newServer(read, write(node))

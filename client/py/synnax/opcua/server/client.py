@@ -20,7 +20,6 @@ from synnax.opcua.server.types_gen import (
     RetrieveRequest,
     RetrieveResponse,
     Server,
-    Update,
     Where,
     WhereInput,
 )
@@ -38,15 +37,6 @@ class _CreateResponse(BaseModel):
     servers: list[Server]
 
 
-class _UpdateRequest(BaseModel):
-    key: Key
-    update: Update
-
-
-class _UpdateResponse(BaseModel):
-    server: Server
-
-
 class _DispatchRequest(BaseModel):
     key: Key
     actions: list[actions_gen.Action]
@@ -61,7 +51,7 @@ class _DeleteRequest(BaseModel):
 
 
 class Client:
-    """Creates, retrieves, updates, and deletes OPC UA servers."""
+    """Creates, retrieves, dispatches to, and deletes OPC UA servers."""
 
     _client: UnaryClient
 
@@ -86,19 +76,6 @@ class Client:
         req = _CreateRequest(servers=normalize(servers))
         res = self._client.send("/opcua/server/create", req, _CreateResponse)
         return res.servers[0] if is_single else res.servers
-
-    def update(self, key: Key, update: Update) -> Server:
-        """Writes one field group to a server and keeps the other group as stored.
-        The update replaces the whole group, so a field it leaves out is cleared.
-
-        :param key: The key of the server.
-        :param update: The field group to write.
-        :returns: The server as stored, without its status.
-        :raises NotFoundError: If no server has the key.
-        :raises ValidationError: If the update is invalid.
-        """
-        req = _UpdateRequest(key=key, update=update)
-        return self._client.send("/opcua/server/update", req, _UpdateResponse).server
 
     def dispatch(
         self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
