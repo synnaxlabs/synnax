@@ -72,13 +72,7 @@ const Connect = ({
                   padHelpText={false}
                   inputProps={HOST_INPUT_PROPS}
                 />
-                <Form.NumericField
-                  path={path.address.port}
-                  label="Port"
-                  padHelpText={false}
-                  inputProps={PORT_INPUT_PROPS}
-                  emptiable
-                />
+                <PortField />
               </Flex.Box>
               <Form.TextField
                 path={path.basePath}
@@ -193,4 +187,25 @@ const SelectScheme = (props: Select.ButtonsProps<http.server.SchemeType>) => (
     <Select.Item<http.server.SchemeType> itemKey="https">HTTPS</Select.Item>
     <Select.Item<http.server.SchemeType> itemKey="http">HTTP</Select.Item>
   </Select.Buttons>
+);
+
+/** An empty port takes the default of the scheme. */
+const PortField = (): ReactElement => (
+  <Form.Field<number | undefined>
+    path={path.address.port}
+    label="Port"
+    padHelpText={false}
+    emptiable
+  >
+    {({ value, onChange, ...p }) => (
+      <Input.Numeric
+        {...p}
+        {...PORT_INPUT_PROPS}
+        value={value ?? NaN}
+        emptyValue={NaN}
+        onChange={onChange}
+        onClear={() => onChange(undefined)}
+      />
+    )}
+  </Form.Field>
 );
