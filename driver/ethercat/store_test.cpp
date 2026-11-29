@@ -28,7 +28,7 @@ TEST(Store, MasterMergeKeepsBusOrder) {
     const auto merged = merge_identity(stored, found);
     ASSERT_EQ(merged.slaves, order);
     ASSERT_EQ(merged.name, "Bus");
-    ASSERT_EQ(merged.rack, 3);
+    ASSERT_EQ(merged.rack, 3U);
     ASSERT_EQ(merged.network_name, "Eth 2");
 }
 
@@ -39,7 +39,7 @@ TEST(Store, SlaveMergeKeepsSwitchTime) {
     const SlaveResource found{.serial = 7, .revision = 4};
     const auto merged = merge_identity(stored, found);
     ASSERT_EQ(merged.switched_at, x::telem::TimeStamp(10));
-    ASSERT_EQ(merged.revision, 4);
+    ASSERT_EQ(merged.revision, 4U);
     ASSERT_EQ(merged.name, "Thermocouples");
 }
 

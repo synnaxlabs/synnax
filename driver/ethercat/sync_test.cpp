@@ -135,7 +135,7 @@ TEST(Sync, CreatesAndKeepsSlaves) {
     found.revision = 3;
     ASSERT_NIL(slaves.sync({found}));
     const auto got = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(stored.key));
-    ASSERT_EQ(got.revision, 3);
+    ASSERT_EQ(got.revision, 3U);
     ASSERT_EQ(got.name, "Thermocouples");
 }
 
@@ -160,7 +160,7 @@ TEST(Sync, MatchesZeroSerialSlaveByBusOrder) {
     ASSERT_NIL(slaves.sync(found));
     ASSERT_NIL(store.write_bus_order(m.key, {found[0].key, found[1].key}));
     m = ASSERT_NIL_P(env.client->ethercat.masters.retrieve(m.key));
-    ASSERT_EQ(m.slaves.size(), 2);
+    ASSERT_EQ(m.slaves.size(), 2U);
     const auto stored = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
         synnax::ethercat::slave::Where{.master = m.key}
     ));
@@ -172,7 +172,7 @@ TEST(Sync, MatchesZeroSerialSlaveByBusOrder) {
     const auto after = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
         synnax::ethercat::slave::Where{.master = m.key}
     ));
-    ASSERT_EQ(after.size(), 2);
+    ASSERT_EQ(after.size(), 2U);
 }
 
 /// @brief it should mark a slave that a scan no longer finds as disconnected.
