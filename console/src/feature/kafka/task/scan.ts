@@ -49,6 +49,21 @@ export const browseTopics = async (
   );
 
 /**
+ * @returns the sample of topic that the Kafka scan task reads from a cluster.
+ * @param newest - True to read only the newest records, newest first.
+ * @throws when the scan task fails the command.
+ */
+const sample = async (
+  client: Synnax,
+  device: Device.Device,
+  topic: string,
+  newest?: boolean,
+): Promise<kafka.SampleResult> => {
+  const args = kafka.sampleArgsZ.parse({ device: device.key, topics: [topic], newest });
+  return kafka.sampleResultZ.parse(await execute(client, device, "sample", args));
+};
+
+/**
  * @returns the records that the Kafka scan task reads from a topic of a cluster, and
  * the shapes of their values. The error of the result says why it read fewer records
  * than it asked for.
@@ -58,16 +73,13 @@ export const sampleTopic = async (
   client: Synnax,
   device: Device.Device,
   topic: string,
-): Promise<kafka.SampledTopic> => {
-  const args = kafka.sampleArgsZ.parse({ device: device.key, topics: [topic] });
-  const data = await execute(client, device, "sample", args);
-  return kafka.sampleResultZ.parse(data).topics[0];
-};
+): Promise<kafka.SampledTopic> => (await sample(client, device, topic)).topics[0];
 
 /**
- * @returns the newest record with key that a sample of topic reads, or null when it
- * reads none. An empty key matches every record.
- * @throws when the topic does not exist, or when the sample could not read it.
+ * @returns the newest record with key that a sample of the newest records of topic
+ * reads, or null when it reads none. An empty key matches every record.
+ * @throws when the topic does not exist, when the sample could not read it, or when the
+ * answer left out records that could hold the key.
  */
 export const lastRecord = async (
   client: Synnax,
@@ -75,13 +87,11 @@ export const lastRecord = async (
   topic: string,
   key: string,
 ): Promise<ICD.Sample | null> => {
-  const { records, missing, error } = await sampleTopic(client, device, topic);
-  const last = records
-    .filter((r) => key === "" || r.key === key)
-    .reduce<kafka.SampledRecord | null>(
-      (a, b) => (a == null || !b.time.before(a.time) ? b : a),
-      null,
-    );
+  const {
+    topics: [{ records, missing, error }],
+    truncated,
+  } = await sample(client, device, topic, true);
+  const last = records.find((r) => key === "" || r.key === key);
   if (last != null) {
     const { time, format, payload } = last;
     // A schema registry value comes as hex, as a binary one does.
@@ -89,5 +99,11 @@ export const lastRecord = async (
   }
   if (missing) throw new Error(`Topic ${topic} does not exist.`);
   if (error !== "") throw new Error(error);
+  if (truncated)
+    throw new Error(
+      key === ""
+        ? `The newest record of ${topic} does not fit.`
+        : `Key ${key} is not in the newest records of ${topic} that fit.`,
+    );
   return null;
 };

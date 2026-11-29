@@ -1223,7 +1223,7 @@ describe("Kafka read form", () => {
       });
 
       /** @returns the answer of a sample of the topic, with its overrides. */
-      const sampledOf = (topic: object) => ({
+      const sampledOf = (topic: object, truncated = false) => ({
         data: {
           topics: [
             {
@@ -1235,7 +1235,7 @@ describe("Kafka read form", () => {
               ...topic,
             },
           ],
-          truncated: false,
+          truncated,
         },
       });
 
@@ -1288,16 +1288,16 @@ describe("Kafka read form", () => {
           sampledRecord("oven-1", 1, "text", "1,2"),
         ];
         const cmd = await openRecord(TEXT, sampledOf({ records }), "oven-1");
-        expect(cmd.args).toMatchObject({ topics: [TOPIC] });
+        expect(cmd.args).toMatchObject({ topics: [TOPIC], newest: true });
         expect((await screen.findByText("3.5")).nextSibling?.textContent).toBe("0");
         expect(screen.queryByText("9")).toBeNull();
       });
 
       it("should show the later of two records with the same time", async () => {
-        // The Core sends the records of a partition in offset order.
+        // The Core lists the records of a newest sample newest first.
         const records = [
-          { ...sampledRecord("", 5, "text", "5,6"), offset: 6 },
           { ...sampledRecord("", 5, "text", "7,8"), offset: 7 },
+          { ...sampledRecord("", 5, "text", "5,6"), offset: 6 },
         ];
         await openRecord(TEXT, sampledOf({ records }));
         await screen.findByText("7");
@@ -1316,6 +1316,24 @@ describe("Kafka read form", () => {
         await openRecord(TEXT, sampledOf({ records }), "oven-1");
         await screen.findByText(`Read no record with key oven-1 from ${TOPIC}.`);
       });
+
+      it.each([
+        ["no key", "", `The newest record of ${TOPIC} does not fit.`],
+        [
+          "a key",
+          "oven-1",
+          `Key oven-1 is not in the newest records of ${TOPIC} that fit.`,
+        ],
+      ])(
+        "should say that the answer left out records for a record of %s",
+        async (_, recordKey, description) => {
+          const records =
+            recordKey === "" ? [] : [sampledRecord("oven-2", 1, "text", "1,2")];
+          await openRecord(TEXT, sampledOf({ records }, true), recordKey);
+          await screen.findByText("Failed to read the last payload");
+          screen.getByText(description);
+        },
+      );
 
       it.each([
         ["does not exist", { missing: true }, `Topic ${TOPIC} does not exist.`],
