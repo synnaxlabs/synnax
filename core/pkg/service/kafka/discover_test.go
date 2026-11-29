@@ -728,6 +728,38 @@ var _ = Describe("Discover", func() {
 				},
 			)
 
+			It("Should hold no record older than one over 16 MiB",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 2, map[string]string{
+						"max.message.bytes": strconv.Itoa(32 << 20),
+					})).To(Succeed())
+					cl := newKafkaClient(
+						kgo.RecordPartitioner(kgo.ManualPartitioner()),
+						kgo.ProducerBatchMaxBytes(32<<20),
+					)
+					base := time.Now().Add(-time.Minute)
+					huge := strings.Repeat("x", 17<<20)
+					for i := range 6 {
+						value := fmt.Appendf(nil, `{"v":%d}`, i)
+						if i == 4 {
+							value = fmt.Appendf(nil, `{"huge":%q}`, huge)
+						}
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(i % 2),
+							Timestamp: base.Add(time.Duration(i) * time.Second),
+							Value:     value,
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 10)
+					Expect(truncated).To(BeTrue())
+					Expect(t.Records).To(HaveLen(1))
+					Expect(t.Records[0].Partition).To(Equal(int32(1)))
+					Expect(t.Records[0].Offset).To(Equal(int64(2)))
+				},
+			)
+
 			It("Should hold no record older than one it drops at 16 MiB",
 				func(ctx SpecContext) {
 					topic := uniqueTopic()

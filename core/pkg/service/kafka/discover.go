@@ -554,9 +554,10 @@ func newSampleResult(
 
 // fetchSamples reads the records of each batch of ranges in turn, holding at most
 // sampleByteLimit bytes of records. At the limit it stops, or, when newest is true, it
-// drops the oldest record of the topic that holds the most bytes, and each record of
-// that topic older than one it dropped. Each topic then holds its newest records. It
-// sets the first error of each topic in errs and reports whether it left out records.
+// drops the oldest record of the topic that holds the most bytes. A record over the
+// limit is dropped too. When newest is true, a topic drops each record older than one
+// it dropped, so it holds its newest records. It sets the first error of each topic in
+// errs and reports whether it left out records.
 func fetchSamples(
 	ctx context.Context,
 	props Properties,
@@ -572,12 +573,38 @@ func fetchSamples(
 		total int
 		full  bool
 	)
+	// drop leaves out r and each held record of its topic that is not newer than r.
+	drop := func(r *kgo.Record) {
+		full = true
+		if cut := cuts[r.Topic]; cut != nil && newestFirst(r, cut) > 0 {
+			return
+		}
+		cuts[r.Topic] = r
+		rs := held[r.Topic]
+		kept := rs[:0]
+		for _, h := range rs {
+			if newestFirst(h, r) < 0 {
+				kept = append(kept, h)
+				continue
+			}
+			n := recordSize(h)
+			sizes[r.Topic] -= n
+			total -= n
+		}
+		clear(rs[len(kept):])
+		held[r.Topic] = kept
+	}
 	hold := func(r *kgo.Record) {
 		size := recordSize(r)
-		cut := cuts[r.Topic]
-		if size > sampleByteLimit ||
-			!newest && (full || total+size > sampleByteLimit) ||
-			cut != nil && newestFirst(r, cut) > 0 {
+		if !newest && (full || total+size > sampleByteLimit) {
+			full = true
+			return
+		}
+		if newest && size > sampleByteLimit {
+			drop(r)
+			return
+		}
+		if cut := cuts[r.Topic]; cut != nil && newestFirst(r, cut) > 0 {
 			full = true
 			return
 		}
@@ -585,17 +612,8 @@ func fetchSamples(
 		sizes[r.Topic] += size
 		total += size
 		for total > sampleByteLimit {
-			full = true
-			topic := largestTopic(sizes)
-			rs := held[topic]
-			i := oldestOf(rs)
-			cuts[topic] = rs[i]
-			n := recordSize(rs[i])
-			last := len(rs) - 1
-			rs[i], rs[last] = rs[last], nil
-			held[topic] = rs[:last]
-			sizes[topic] -= n
-			total -= n
+			rs := held[largestTopic(sizes)]
+			drop(rs[oldestOf(rs)])
 		}
 	}
 	for _, ranges := range batches {
