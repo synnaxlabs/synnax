@@ -642,25 +642,7 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Channel",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
       "name": "Config",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Limits",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "NewChannel",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
     {
@@ -668,24 +650,6 @@
       "package": "github.com/synnaxlabs/cesium/internal/state",
       "name": "Open",
       "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Pointer",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Segment",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Snapshot",
-      "caller": "sy-6398-17b-pointer-log-state"
     },
     {
       "module": "cesium",
@@ -709,20 +673,6 @@
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
       "name": "WriterKey",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "receiver": "Channel",
-      "name": "All",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "receiver": "Channel",
-      "name": "Len",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
     {
@@ -835,6 +785,20 @@
       "package": "github.com/synnaxlabs/cesium/internal/state",
       "receiver": "Writer",
       "name": "TakeBack",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/segment",
+      "receiver": "Handle",
+      "name": "Hold",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/segment",
+      "receiver": "Handle",
+      "name": "Release",
       "caller": "sy-6398-17c-pointer-log-engine"
     }
   ]
