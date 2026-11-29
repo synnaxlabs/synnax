@@ -108,13 +108,31 @@ describe("NI.Device read channels with typed devices", () => {
     expect(stored.counterInput).toEqual({ 0: { index, channel: ctr0 } });
   });
 
+  it("should keep both kinds when two kinds are written at once", async () => {
+    const dev = await createDevice();
+    const index = await createIndex();
+    const [ctr0, ai0] = await Promise.all([1, 2].map(() => createData(index)));
+    await Promise.all([
+      NI.Device.writeChannels(client, dev.key, "counterInput", EMPTY, {
+        index,
+        channels: { "0": ctr0 },
+      }),
+      NI.Device.writeChannels(client, dev.key, "analogInput", EMPTY, {
+        index,
+        channels: { "0": ai0 },
+      }),
+    ]);
+    const stored = await client.ni.devices.retrieve({ key: dev.key });
+    expect(stored.counterInput).toEqual({ 0: { index, channel: ctr0 } });
+    expect(stored.analogInput.channels).toEqual({ 0: ai0 });
+  });
+
   it("should report a device without an identifier as unconfigured", async () => {
     const dev = await createDevice();
-    await client.ni.devices.update(dev.key, {
-      ...ni.device.configurationZ.parse(dev),
-      identifier: "",
-      group: "configuration",
-    });
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["identifier"], value: "" }),
+    );
     const [target] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
     expect(target.configured).toBe(false);
   });

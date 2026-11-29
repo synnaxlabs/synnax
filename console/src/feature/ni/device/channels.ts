@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, type device, ni, type Synnax } from "@synnaxlabs/client";
-import { deep, primitive } from "@synnaxlabs/x";
+import { deep, patch, primitive } from "@synnaxlabs/x";
 
 import { useByKeys, useTypedByKeys } from "@/feature/ni/device/queries";
 import { type Device, SCHEMAS } from "@/feature/ni/device/types";
@@ -295,11 +295,15 @@ const writeTyped = async <K extends ChannelKind>(
 ): Promise<void> => {
   const stored = await client.ni.devices.retrieve({ key });
   const merged = MERGE[kind](TYPED_CHANNELS[kind](stored), before, after);
-  const written = await client.ni.devices.update(key, {
-    ...ni.device.configurationZ.parse(stored),
-    ...TO_TYPED[kind](merged),
-    group: "configuration",
-  });
+  const written = { ...stored, ...TO_TYPED[kind](merged) };
+  const actions = patch.diff(ni.device.deviceZ, stored, written);
+  if (actions.length > 0)
+    await client.ni.devices.dispatch(
+      key,
+      actions.map((a) =>
+        patch.camelToSnake(a, { schema: ni.device.deviceZ, data: stored }),
+      ),
+    );
   // A typed map without a device-level index drops an index that has no channels.
   const index = indexOf(merged);
   if (primitive.isNonZero(index) && indexOf(TYPED_CHANNELS[kind](written)) !== index)
