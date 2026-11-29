@@ -467,7 +467,7 @@ var _ = Describe("Service", func() {
 				ctx,
 				u,
 				[]access.Action{access.ActionDelete},
-				resource.ID{Type: resource.TypeEthercatSlave},
+				resource.ID{Type: resource.TypeEtherCATSlave},
 			)
 			Expect(del(testutil.AuthedCtx(ctx, u), req)).Error().ToNot(HaveOccurred())
 			Expect(svc.EtherCAT.Slaves.NewRetrieve().
