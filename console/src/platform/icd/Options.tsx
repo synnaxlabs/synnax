@@ -19,6 +19,7 @@ import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { ZERO_DEFAULTS } from "@/platform/icd/default";
 import { EnumValues } from "@/platform/icd/EnumValues";
 import { ValueField } from "@/platform/icd/ValueField";
 
@@ -52,20 +53,6 @@ const LIMITED: Record<Limited["type"], true> = {
 };
 
 const isLimited = (field: icd.JSONField): field is Limited => field.type in LIMITED;
-
-const ZERO_DEFAULTS: {
-  [T in Type]: NonNullable<Extract<icd.JSONField, { type: T }>["default"]>;
-} = {
-  float: 0,
-  integer: "0",
-  unsigned: "0",
-  string: "",
-  boolean: false,
-  timestamp: { type: "now" },
-  uuid: { type: "random" },
-  json: "null",
-  bytes: "",
-};
 
 const TIMESTAMP_DEFAULTS: Record<icd.TimestampDefaultType, () => icd.TimestampDefault> =
   {

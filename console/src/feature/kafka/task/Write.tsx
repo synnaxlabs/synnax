@@ -20,7 +20,7 @@ import { deep, id, type json, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { Device } from "@/feature/kafka/device";
-import { createDiscoverModal, type Format } from "@/feature/kafka/task/Discover";
+import { createDiscoverModal, type HeldFit } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import {
   deployWriteConfigZ,
@@ -216,6 +216,12 @@ const useAddTargetsModal = createDiscoverModal({
   whole: true,
 });
 
+/** The ICD message that a new target sends, with its bindings. */
+interface Sent {
+  icd: icd.Key;
+  message: icd.WriteMessage;
+}
+
 const duplicate = (target: WriteTarget): WriteTarget => ({
   ...target,
   key: id.create(),
@@ -284,37 +290,81 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
       onExpand,
     });
 
+  /**
+   * @returns the write of the held message of fit, for a topic picked whole to send
+   * shape. The message gains each field of shape that it lacks. Each field of shape
+   * takes a channel, but a timestamp sends the time of each write.
+   */
+  const reuse = (fit: HeldFit, shape: json.Shape | null): Sent => {
+    const form = ICD.formatOf(formats, fit.icd);
+    const messageOf = (): icd.Message => {
+      const message = form.value().messages.find(({ key }) => key === fit.message.key);
+      if (message == null) throw new Error(`The ICD no longer has ${fit.message.name}`);
+      return message;
+    };
+    const sampled = ICD.createFields(shape?.fields ?? []);
+    ICD.Write.append(form, messageOf(), sampled);
+    const message = messageOf();
+    const bound = ICD.jsonFields(message)
+      .filter(
+        (f) =>
+          f.type !== "timestamp" &&
+          sampled.some(({ pointer }) => ICD.Reuse.covers(f, pointer)),
+      )
+      .map(({ key }) => key);
+    return { icd: fit.icd, message: ICD.Write.create(message, bound) };
+  };
+
   const add = async () => {
     if (client == null) throw new DisconnectedError();
+    const held = targets.value();
     const result = await addTargets({
       device,
       topic: currentGroup ?? "",
-      topics: targets.value().map(({ topic }) => topic),
+      topics: held.map(({ topic }) => topic),
       label: keyLabel,
+      formats,
+      home: ICD.mostRead(held),
     });
     if (result == null || result.whole.length === 0) return;
     const { whole, format } = result;
-    let sent: Format[];
-    if (format != null) sent = whole.map(() => format);
+    let sent: Sent[];
+    if (format != null)
+      sent = whole.map(() => ({
+        icd: format.icd,
+        message: ICD.Write.create(format.message),
+      }));
     else {
-      const { icd: icdKey, messages } = await ICD.Write.addMessages({
-        client,
-        formats,
-        targets: targets.value(),
-        name: device.name,
-        messages: whole.map(({ topic, shape }) => ({
-          name: topic,
-          fields: ICD.createFields(shape?.fields ?? []),
-        })),
+      const fresh = whole.filter(({ fit }) => fit == null);
+      const created = new Map<string, Sent>();
+      if (fresh.length > 0) {
+        const { icd: icdKey, messages } = await ICD.Write.addMessages({
+          client,
+          formats,
+          targets: held,
+          name: device.name,
+          messages: fresh.map(({ topic, shape }) => ({
+            name: topic,
+            fields: ICD.createFields(shape?.fields ?? []),
+          })),
+        });
+        fresh.forEach(({ topic }, i) =>
+          created.set(topic, { icd: icdKey, message: ICD.Write.create(messages[i]) }),
+        );
+      }
+      sent = whole.map(({ topic, shape, fit }) => {
+        if (fit != null) return reuse(fit, shape);
+        const write = created.get(topic);
+        if (write == null) throw new Error(`No message was made for ${topic}`);
+        return write;
       });
-      sent = messages.map((message) => ({ icd: icdKey, message }));
     }
     const added = whole.map(({ topic, shape }, i) =>
       kafka.writeTargetZ.parse({
         topic,
         recordKey: recordKeyOf(shape),
         icd: sent[i].icd,
-        message: ICD.Write.create(sent[i].message),
+        message: sent[i].message,
       }),
     );
     targets.push(added);

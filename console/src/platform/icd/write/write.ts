@@ -7,14 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type icd, type Synnax } from "@synnaxlabs/client";
+import { channel, icd, type Synnax } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 
 import { bindingDataType, encodes } from "@/platform/icd/dataType";
-import { formatOf, type Formats, useMessages } from "@/platform/icd/Formats";
+import { ZERO_DEFAULTS } from "@/platform/icd/default";
+import {
+  appendFields,
+  formatOf,
+  type Formats,
+  type Inserter,
+  useMessages,
+} from "@/platform/icd/Formats";
 import { createMessage } from "@/platform/icd/inferred";
 import { jsonFields, mostRead, retrieveMessages } from "@/platform/icd/read";
+import { covers } from "@/platform/icd/reuse/reuse";
 import { Task } from "@/platform/task";
 
 const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
@@ -74,11 +82,39 @@ export const suit = (
   return [channelBinding(first.key), ...suited.filter((b) => b.field !== first.key)];
 };
 
-/** @returns the write of message, with the bindings that a new pick starts with. */
-export const create = (message: icd.Message): icd.WriteMessage => ({
+/**
+ * @returns the write of message, with the bindings that a new pick starts with.
+ * @param bound - The keys of the fields that take a channel even with a default.
+ */
+export const create = (
+  message: icd.Message,
+  bound: icd.FieldKey[] = [],
+): icd.WriteMessage => ({
   message: message.key,
-  bindings: suit([], jsonFields(message)),
+  bindings: suit(bound.map(channelBinding), jsonFields(message)),
 });
+
+/**
+ * Appends each of fields at a pointer that no field of message covers, with the zero of
+ * its type as its default when it has none, so each other write of the message still
+ * sends it.
+ * @returns the fields it appends.
+ */
+export const append = (
+  to: Inserter,
+  message: icd.Message,
+  fields: icd.JSONField[],
+): icd.JSONField[] => {
+  const held = jsonFields(message);
+  const lacked = fields
+    .filter(({ pointer }) => !held.some((f) => covers(f, pointer)))
+    .map((field) =>
+      field.default == null
+        ? icd.jsonFieldZ.parse({ ...field, default: ZERO_DEFAULTS[field.type] })
+        : field,
+    );
+  return appendFields(to, message, lacked);
+};
 
 export interface AddMessagesParams {
   client: Synnax;
@@ -101,7 +137,7 @@ export interface AddMessagesResult {
 /** @returns field, sending the write time when it is a timestamp with no default. */
 const sendWriteTime = (field: icd.JSONField): icd.JSONField =>
   field.type === "timestamp" && field.default == null
-    ? { ...field, default: { type: "now" } }
+    ? { ...field, default: ZERO_DEFAULTS.timestamp }
     : field;
 
 const createMessages = (

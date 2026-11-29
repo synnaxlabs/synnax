@@ -177,6 +177,39 @@ const clickAddTargets = async () => {
 };
 
 /**
+ * Opens Add targets on a sample of the shapes of the topic that the browse lists.
+ * @returns queries scoped to the dialog, once it shows the shapes.
+ */
+const openSampledTargets = async (dev: device.Device, shapes: object[]) => {
+  const { answered } = await answerScan(dev, "sample", {
+    browse: { data: browseOf(listTopic(TOPIC)) },
+    sample: { data: sampleOfTopic(TOPIC, ...shapes) },
+  });
+  const dialog = await clickAddTargets();
+  await answered;
+  await dialog.findByText(/ · \d+ records?( with |$)/);
+  return dialog;
+};
+
+/** @returns the select of the message that a pick of the topic sends. */
+const getMessageSelect = () => screen.getByRole("button", { name: /^Message of / });
+
+/** Picks the topic and adds it. @returns the targets once the task holds count. */
+const pickAndAdd = async (
+  dialog: ReturnType<typeof within>,
+  draft: task.Key,
+  count: number,
+) => {
+  fireEvent.click(dialog.getByRole("checkbox", { name: `Pick ${TOPIC}` }));
+  fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));
+  return await waitFor(async () => {
+    const targets = await retrieveTargets(draft);
+    expect(targets).toHaveLength(count);
+    return targets;
+  });
+};
+
+/**
  * Adds the target of a topic that the browse lists, from a sample of the shapes.
  * @returns the targets of the task once it holds count of them.
  */
@@ -287,7 +320,7 @@ describe("Kafka Write form", () => {
     const [, added] = await addSampledTarget(
       dev,
       draft.key,
-      [createShape(["pump-1"], 2, "/speed")],
+      [createShape(["pump-1"], 2, "/flow")],
       2,
     );
     expect(added.icd).toBe(ic.key);
@@ -819,6 +852,112 @@ describe("Kafka Write form", () => {
     await clickDeploy(container);
     await screen.findByText("Topic is required");
   });
+  describe("sending a held message", () => {
+    it("should send the held message that fits a topic, with a channel on each field", async () => {
+      const { ic, message, target } = await createTarget([
+        createField("speed", "float"),
+      ]);
+      const { dev, draft } = await renderWrite([target]);
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      // The topic sends two kinds of records, so a field tells each shape apart.
+      const dialog = await openSampledTargets(dev, [
+        { ...createShape(["pump-1"], 5, "/speed"), present: 0 },
+        { ...createShape(["pump-2"], 1, "/flow"), present: 0 },
+      ]);
+      expect(getMessageSelect().textContent).toBe(`${message.name} of ${ic.name}`);
+      const [, added] = await pickAndAdd(dialog, draft.key, 2);
+      expect(added).toMatchObject({
+        icd: ic.key,
+        message: {
+          message: message.key,
+          bindings: [{ type: "channel", field: ICD.jsonFields(message)[0].key }],
+        },
+      });
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(saved.messages).toHaveLength(1);
+    });
+
+    it("should append the fields that a held message lacks, with the zero of each type as its default", async () => {
+      const speed = createField("speed", "float");
+      const { ic, message, target } = await createTarget([speed]);
+      const { dev, draft } = await renderWrite([target]);
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      const shape = createShape(["pump-1"], 2, "/speed", "/flow");
+      const dialog = await openSampledTargets(dev, [
+        {
+          ...shape,
+          fields: [
+            ...shape.fields,
+            createInferredField("/time", "timestamp", "number", "unix_ms"),
+          ],
+        },
+      ]);
+      expect(dialog.getAllByText(`Adds to ${message.name}`)).toHaveLength(2);
+      const [first, added] = await pickAndAdd(dialog, draft.key, 2);
+      const saved = await waitFor(async () => {
+        const [next] = await client.icds.retrieve([ic.key]);
+        expect(ICD.jsonFields(next.messages[0])).toHaveLength(3);
+        return next;
+      });
+      const fields = ICD.jsonFields(saved.messages[0]);
+      expect(fields).toMatchObject([
+        { pointer: "/speed" },
+        { pointer: "/flow", type: "float", default: 0 },
+        { pointer: "/time", type: "timestamp", default: { type: "now" } },
+      ]);
+      expect(added.message.message).toBe(message.key);
+      expect(added.message.bindings).toEqual([
+        { type: "channel", field: speed.key, channel: 0 },
+        { type: "channel", field: fields[1].key, channel: 0 },
+      ]);
+      expect(first.message.bindings).toEqual(target.message.bindings);
+    });
+
+    it("should make a new message for a topic when the user picks New message", async () => {
+      const { ic, message, target } = await createTarget([
+        createField("speed", "float"),
+      ]);
+      const { dev, draft } = await renderWrite([target]);
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      const dialog = await openSampledTargets(dev, [
+        createShape(["pump-1"], 2, "/speed"),
+      ]);
+      fireEvent.click(getMessageSelect());
+      fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+      await waitFor(() => expect(getMessageSelect().textContent).toBe("New message"));
+      const [, added] = await pickAndAdd(dialog, draft.key, 2);
+      expect(added.icd).toBe(ic.key);
+      expect(added.message.message).not.toBe(message.key);
+      await waitFor(async () => {
+        const [saved] = await client.icds.retrieve([ic.key]);
+        expect(saved.messages.map(({ name }) => name)).toEqual([message.name, TOPIC]);
+      });
+    });
+
+    it("should make a new message for a topic that two held messages fit equally", async () => {
+      const { ic, message, target } = await createTarget([
+        createField("speed", "float"),
+      ]);
+      const twin = icd.messageZ.parse({
+        name: uniqueName("twin"),
+        payload: { format: "json", fields: [createField("speed", "float")] },
+      });
+      await client.icds.dispatch(
+        ic.key,
+        icd.insert({ path: ["messages"], value: twin, after: message.key }),
+      );
+      const { dev, draft } = await renderWrite([target]);
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      const dialog = await openSampledTargets(dev, [
+        createShape(["pump-1"], 2, "/speed"),
+      ]);
+      await dialog.findByText("Fits 2 messages");
+      expect(getMessageSelect().textContent).toBe("New message");
+      const [, added] = await pickAndAdd(dialog, draft.key, 2);
+      expect([message.key, twin.key]).not.toContain(added.message.message);
+    });
+  });
+
   describe("adding fields", () => {
     const retrieveFields = async (ic: icd.ICD, message: icd.Message) => {
       const [retrieved] = await client.icds.retrieve([ic.key]);
