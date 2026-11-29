@@ -131,4 +131,38 @@ TEST(Client, DispatchOfInvalidActionIsValidation) {
         x::errors::VALIDATION
     );
 }
+
+/// @brief it should reject a retrieve of one slave with a limit or a cursor.
+TEST(Client, RejectsPagingOnRetrieveOne) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.ethercat.slaves.retrieve(
+            Where{.name = "EL3102"},
+            x::filter::one,
+            RetrieveOptions{.limit = 1}
+        ),
+        x::errors::VALIDATION
+    );
+    ASSERT_OCCURRED_AS_P(
+        client.ethercat.slaves.retrieve(
+            Where{.name = "EL3102"},
+            x::filter::one,
+            RetrieveOptions{.after = Cursor{}}
+        ),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should return MULTIPLE_RESULTS when more than one slave matches a
+/// retrieve of one.
+TEST(Client, RetrieveOneOfManyIsMultipleResults) {
+    const auto client = new_test_client();
+    const auto m = create_master(client);
+    std::vector slaves{new_slave(m, 1), new_slave(m, 2)};
+    ASSERT_NIL(client.ethercat.slaves.create(slaves));
+    ASSERT_OCCURRED_AS_P(
+        client.ethercat.slaves.retrieve(Where{.master = m.key}, x::filter::one),
+        x::errors::MULTIPLE_RESULTS
+    );
+}
 }
