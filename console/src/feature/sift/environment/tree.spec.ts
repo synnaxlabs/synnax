@@ -15,7 +15,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createEnvironment } from "@/feature/sift/testutil";
+import { createEnvironment, createRack } from "@/feature/sift/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -28,7 +28,7 @@ import {
 const client = createTestClient();
 
 describe("Sift environment tree item", async () => {
-  const rack = await client.racks.create({ name: uniqueName("sift_rack") });
+  const rack = await createRack(client);
   const renderEnvironmentTree = async (): Promise<sift.environment.Environment> => {
     const env = await createEnvironment(client, rack.key);
     await renderLiveTree({

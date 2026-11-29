@@ -9,18 +9,17 @@
 
 import { NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createEnvironment } from "@/feature/sift/testutil";
+import { createEnvironment, createRack } from "@/feature/sift/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 
 describe("Sift environment queries", async () => {
-  const rack = await client.racks.create({ name: uniqueName("sift_rack") });
+  const rack = await createRack(client);
 
   it("should retrieve the environment with its status", async () => {
     const env = await createEnvironment(client, rack.key);

@@ -47,6 +47,10 @@ export const createSiftDevice = async (
     Device.SCHEMAS,
   );
 
+/** Creates a rack that runs the Sift integration on the live Core. */
+export const createRack = async (client: Synnax): Promise<rack.Rack> =>
+  await client.racks.create({ name: uniqueName("sift_rack"), integrations: ["sift"] });
+
 /** Creates a Sift environment on the live Core, with a new API key. */
 export const createEnvironment = async (
   client: Synnax,
