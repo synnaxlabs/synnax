@@ -159,6 +159,7 @@ public:
 /// Its source shares the connection that acquire gives with the other tasks on the
 /// device.
 /// @param cfg the options of the task.
+/// @param datagram true when each read on the connection gives one datagram.
 /// @param claims holds the device for the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
 /// error of icd::Receiver::create, and the error of ReadClaims::claim.
@@ -169,12 +170,14 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::vector<synnax::icd::ReadEntry> &entries,
     const std::string &device,
     Acquire acquire,
+    bool datagram,
     ReadClaims &claims
 );
 
 /// @brief configures a write task that sends targets to a device. Its sink shares the
 /// connection that acquire gives with the other tasks on the device.
 /// @param cfg the options of the task.
+/// @param datagram true when each write on the connection sends one datagram.
 /// @returns the error of the retrieve of the ICDs of targets or their channels, and the
 /// error of icd::Sender::create.
 std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
@@ -182,6 +185,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const synnax::task::Task &task,
     const synnax::task::StartConfig &cfg,
     const std::vector<synnax::icd::WriteTarget> &targets,
-    Acquire acquire
+    Acquire acquire,
+    bool datagram
 );
 }

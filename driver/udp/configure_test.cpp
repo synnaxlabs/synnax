@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -93,12 +94,31 @@ protected:
         return statuses.empty() ? synnax::task::Status{} : statuses.back();
     }
 
-    /// @returns an entry that reads lines of one text field into the channel with key,
-    /// on an ICD that it creates.
-    synnax::icd::ReadEntry lines(const synnax::channel::Key key) {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
+    /// @returns the task of a commanded configure of a write task with cfg, or nullptr
+    /// when the configure fails.
+    std::unique_ptr<task::Task> configure_write(const synnax::udp::WriteConfig &cfg) {
+        this->cancel.start();
+        auto [tsk, handled] = this->factory->configure_task(
+            this->ctx,
+            synnax::task::Task{
+                .key = x::uuid::create(),
+                .name = "udp write",
+                .type = WRITE_TASK_TYPE,
+                .config = cfg.to_json(),
+            },
+            "start-cmd",
+            this->cancel
+        );
+        this->cancel.stop();
+        EXPECT_TRUE(handled);
+        return std::move(tsk);
+    }
+
+    /// @returns an ICD of one text message with field v, which it creates.
+    synnax::icd::ICD text(
+        const synnax::icd::DelimitedTextField &v,
+        std::optional<synnax::icd::Framing> framing
+    ) {
         synnax::icd::Message m;
         m.key = x::uuid::create();
         m.name = "reading";
@@ -106,13 +126,26 @@ protected:
         synnax::icd::ICD ic;
         ic.key = x::uuid::create();
         ic.name = "sensor";
-        ic.framing = synnax::icd::DelimitedFraming{};
+        ic.framing = std::move(framing);
         ic.messages = {m};
         EXPECT_NIL(this->client->icds.create(ic));
+        return ic;
+    }
+
+    /// @returns an entry that reads one text field into the channel with key, on an ICD
+    /// with framing that it creates.
+    synnax::icd::ReadEntry lines(
+        const synnax::channel::Key key,
+        std::optional<synnax::icd::Framing> framing = synnax::icd::DelimitedFraming{}
+    ) {
+        synnax::icd::DelimitedTextField v;
+        v.key = x::uuid::create();
+        v.name = "v";
+        const auto ic = this->text(v, std::move(framing));
         return {
             .icd = ic.key,
             .messages = {{
-                .message = m.key,
+                .message = ic.messages[0].key,
                 .bindings = {{.field = v.key, .channel = key}},
             }},
         };
@@ -139,21 +172,7 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnDeviceWithNoRemote) {
     cfg.targets = {
         {.icd = x::uuid::create(), .message = {.message = x::uuid::create()}}
     };
-    this->cancel.start();
-    const auto [tsk, handled] = this->factory->configure_task(
-        this->ctx,
-        synnax::task::Task{
-            .key = x::uuid::create(),
-            .name = "udp write",
-            .type = WRITE_TASK_TYPE,
-            .config = cfg.to_json(),
-        },
-        "start-cmd",
-        this->cancel
-    );
-    this->cancel.stop();
-    ASSERT_TRUE(handled);
-    ASSERT_EQ(tsk, nullptr);
+    ASSERT_EQ(this->configure_write(cfg), nullptr);
     const auto statuses = this->ctx->snapshot();
     ASSERT_EQ(statuses.size(), 1);
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
@@ -178,5 +197,39 @@ TEST_F(UDPConfigure, RefusesSecondReadTaskOnDevice) {
     );
     first.reset();
     EXPECT_NE(this->configure_task(entry), nullptr);
+}
+
+/// @brief it should configure a read task of an ICD with no framing, since each
+/// datagram holds one message.
+TEST_F(UDPConfigure, ConfiguresReadTaskOfUnframedICD) {
+    EXPECT_NE(
+        this->configure_task(this->lines(this->channel().key, std::nullopt)),
+        nullptr
+    );
+}
+
+/// @brief it should configure a write task of an ICD with no framing, since each
+/// datagram holds one message.
+TEST_F(UDPConfigure, ConfiguresWriteTaskOfUnframedICD) {
+    synnax::udp::Properties props;
+    props.local_address = "127.0.0.1";
+    props.local_port = 5031;
+    props.remote = synnax::udp::Remote{.host = "127.0.0.1", .port = 5032};
+    this->dev.key = make_unique_channel_name("udp_device");
+    this->dev.properties = props.to_json();
+    ASSERT_NIL(this->client->devices.create(this->dev));
+    synnax::icd::DelimitedTextField v;
+    v.key = x::uuid::create();
+    v.name = "v";
+    const auto ic = this->text(v, std::nullopt);
+    synnax::icd::ChannelWriteBinding b;
+    b.field = v.key;
+    b.channel = this->channel().key;
+    synnax::udp::WriteConfig cfg;
+    cfg.device = this->dev.key;
+    cfg.targets = {
+        {.icd = ic.key, .message = {.message = ic.messages[0].key, .bindings = {b}}}
+    };
+    EXPECT_NE(this->configure_write(cfg), nullptr);
 }
 }

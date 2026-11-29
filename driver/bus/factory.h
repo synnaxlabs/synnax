@@ -48,6 +48,9 @@ struct FactoryConfig {
     std::string kind;
     /// @brief connect acquires the connection to a device.
     Connect<Properties> connect;
+    /// @brief datagram is true when each read and write on a connection is one
+    /// datagram.
+    bool datagram = false;
     /// @brief check_write returns the error that keeps a write task from sending to a
     /// device, when set.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_write;
@@ -83,6 +86,7 @@ class Factory final : public task::Factory {
             cfg.entries,
             dev.key,
             this->acquire(dev),
+            this->cfg.datagram,
             this->claims
         );
     }
@@ -102,7 +106,14 @@ class Factory final : public task::Factory {
         if (this->cfg.check_write)
             if (const auto check_err = this->cfg.check_write(dev))
                 return {common::ConfigureResult{}, check_err};
-        return configure_targets(ctx, task, cfg, cfg.targets, this->acquire(dev));
+        return configure_targets(
+            ctx,
+            task,
+            cfg,
+            cfg.targets,
+            this->acquire(dev),
+            this->cfg.datagram
+        );
     }
 
 public:

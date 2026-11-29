@@ -43,6 +43,7 @@ std::unique_ptr<task::Factory> create_factory() {
         .write_type = WRITE_TASK_TYPE,
         .kind = "UDP",
         .connect = [devices](const Device &dev) { return devices->acquire(dev); },
+        .datagram = true,
         .check_write =
             [](const Device &dev) {
                 if (dev.props.remote.has_value()) return x::errors::NIL;
