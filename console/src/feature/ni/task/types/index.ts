@@ -362,22 +362,6 @@ const deployReadRateShape = {
 
 const deployStateRateZ = z.number().positive().max(50000);
 
-// NI-DAQmx refuses a channel whose minimum is not below its maximum.
-const validateRanges = ({
-  value: channels,
-  issues,
-}: z.core.ParsePayload<(AIChannel | AOChannel | CIChannel)[]>) =>
-  channels.forEach((c, i) => {
-    if (c.disabled || !("range" in c) || c.range.lower < c.range.upper) return;
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Minimum value must be less than maximum value",
-      path: [i, "range", "lower"],
-      input: channels,
-    });
-  });
-
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
@@ -386,7 +370,6 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     channels: z
       .array(ni.aiChannelZ)
       .check(Task.validateReadChannels)
-      .check(validateRanges)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -414,7 +397,6 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     channels: z
       .array(ni.ciChannelZ)
       .check(Task.validateReadChannels)
-      .check(validateRanges)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -448,7 +430,6 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   channels: z
     .array(aoChannelZ)
     .check(Task.validateWriteChannels)
-    .check(validateRanges)
     .check(Task.validateEnabledChannel),
 });
 
