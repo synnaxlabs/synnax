@@ -58,6 +58,8 @@ var _ = Describe("Task migration", func() {
 			DB:      db,
 			Channel: channelSvc,
 			ICD:     icds,
+			Status:  statusSvc,
+			Secret:  secretSvc,
 		}))
 		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
@@ -176,6 +178,8 @@ var _ = Describe("ICDMigration", func() {
 			DB:      db,
 			Channel: channelSvc,
 			ICD:     icdSvc,
+			Status:  statusSvc,
+			Secret:  secretSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -360,6 +364,8 @@ var _ = Describe("WriteICDMigration", func() {
 			DB:      db,
 			Channel: channelSvc,
 			ICD:     icdSvc,
+			Status:  statusSvc,
+			Secret:  secretSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
