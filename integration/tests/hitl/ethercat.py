@@ -20,6 +20,7 @@ Position | Slave
 from pydantic import JsonValue
 
 import synnax as sy
+from framework.test_case import TestCase
 from framework.utils import hold
 from tests.driver.task import ReadTaskCase, WriteTaskCase, create_channel, create_index
 
@@ -51,18 +52,27 @@ STG_DC: dict[str, JsonValue] = {
 }
 """The DC timing that Dewesoft gives a 6xSTG: SYNC0 every 1 µs and SYNC1 every 1 s."""
 
+FAULT: str | None = (
+    "The rig is miswired: the IOLITE bus is on the Intel I350 port, not the Realtek "
+    "USB adapter, and on bus 2 of the GATE, not bus 1"
+)
+"""Why every EtherCAT test skips, or None when the rig is wired right."""
+
 _SCAN_TIMEOUT = 30 * sy.TimeSpan.SECOND
 START_TIMEOUT = sy.TimeSpan.MINUTE
 """The Driver retries a bus start for up to a minute."""
 
 
-def prepare_bus(client: sy.Synnax) -> dict[int, sy.Device]:
+def prepare_bus(case: TestCase) -> dict[int, sy.Device]:
     """Returns the slaves of the bus by position, once the Driver reports each slave in
     SLAVES present at its position. Sets each 6xSTG to DC, as every task brings each
-    slave of the bus to OP.
+    slave of the bus to OP. Skips the case if FAULT is set.
 
     :raises TimeoutError: If the Driver does not report the slaves within 30 seconds.
     """
+    if FAULT is not None:
+        case.skip(FAULT)
+    client = case.client
     found: dict[int, sy.Device] = {}
 
     def complete() -> dict[int, sy.Device] | None:
@@ -192,7 +202,7 @@ class EtherCATRead(ReadTaskCase[sy.ethercat.ReadTask]):
     slaves: dict[int, sy.Device]
 
     def retrieve_device(self) -> sy.Device:
-        self.slaves = prepare_bus(self.client)
+        self.slaves = prepare_bus(self)
         return self.slaves[STGS[0]]
 
     def create(
@@ -245,7 +255,7 @@ class EtherCATWrite(WriteTaskCase[sy.ethercat.WriteTask]):
     command_values: list[list[float]] | None = [[1, 0], [0, 1]]
 
     def retrieve_device(self) -> sy.Device:
-        return prepare_bus(self.client)[DO]
+        return prepare_bus(self)[DO]
 
     def create(
         self,
