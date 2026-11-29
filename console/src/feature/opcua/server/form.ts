@@ -9,7 +9,7 @@
 
 import { opcua } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { caseconv, deep, narrow } from "@synnaxlabs/x";
+import { deep, patch } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 /** The fields of a server that the connect form edits. The key is absent until the
@@ -37,53 +37,8 @@ const ZERO_FORM_VALUES: FormValues = {
 
 export type FormQuery = { key: opcua.server.Key };
 
-const FIELDS: Array<"rack" | "name" | "connection"> = ["rack", "name", "connection"];
-
-const DISCRIMINATORS = ["type", "mode"];
-
-const sameVariant = (a: Record<string, unknown>, b: Record<string, unknown>) =>
-  DISCRIMINATORS.every((d) => a[d] === b[d]);
-
-/**
- * @returns the actions that turn stored into next. Each action edits the deepest field
- * that changed, so a concurrent edit to another field, such as a pinned server
- * certificate, survives. A change of union variant sets the whole union.
- */
-const diff = (
-  path: string[],
-  stored: unknown,
-  next: unknown,
-): opcua.server.Action[] => {
-  if (deep.equal(stored, next)) return [];
-  if (!narrow.isObject(stored) || !narrow.isObject(next) || !sameVariant(stored, next))
-    return next === undefined
-      ? [opcua.server.remove({ path: path.slice(0, -1), key: path[path.length - 1] })]
-      : [opcua.server.set({ path, value: next })];
-  const keys = new Set([...Object.keys(stored), ...Object.keys(next)]);
-  return [...keys].flatMap((k) => diff([...path, k], stored[k], next[k]));
-};
-
-/** Converts an action on the camelCase form values to the snake_case server paths. */
-const toServerPaths = (
-  stored: opcua.server.Server,
-  action: opcua.server.Action,
-): opcua.server.Action => {
-  if (action.type === "set") {
-    const { path, convert } = caseconv.camelToSnakePath(action.set.path, {
-      schema: opcua.server.serverZ,
-      data: stored,
-    });
-    return opcua.server.set({ path, value: convert(action.set.value) });
-  }
-  if (action.type === "remove") {
-    const { path } = caseconv.camelToSnakePath(
-      [...action.remove.path, action.remove.key],
-      { schema: opcua.server.serverZ, data: stored },
-    );
-    return opcua.server.remove({ path: path.slice(0, -1), key: path[path.length - 1] });
-  }
-  throw new Error(`The connect form does not send ${action.type} actions.`);
-};
+// The key is not a field that a save edits.
+const editedZ = formSchema.omit({ key: true });
 
 /**
  * A form over the rack, name, and connection of an OPC UA server. The first save of a
@@ -97,20 +52,20 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
     const { rack, name, connection } = await client.opcua.servers.retrieve({ key });
     return { key, rack, name, connection };
   },
-  update: async ({ client, value, set }) => {
-    const { key, ...rest } = value();
-    if (key == null) {
-      const created = await client.opcua.servers.create(rest);
+  update: async ({ client, value, set, stored }) => {
+    const { key, ...next } = value();
+    if (key == null || stored == null) {
+      const created = await client.opcua.servers.create(next);
       set(path.key, created.key);
       return;
     }
-    const stored = await client.opcua.servers.retrieve({ key });
-    const actions = FIELDS.flatMap((field) =>
-      diff([field], stored[field], rest[field]),
-    );
+    const { key: _, ...base } = stored;
+    const actions = patch.diff(editedZ, base, next);
     await client.opcua.servers.dispatch(
       key,
-      actions.map((a) => toServerPaths(stored, a)),
+      actions.map((action) =>
+        patch.camelToSnake(action, { schema: editedZ, data: base }),
+      ),
     );
   },
 });
