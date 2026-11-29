@@ -52,10 +52,10 @@ type Key = uuid.UUID
 type TransportType string
 
 const (
-	// TcpTransportType connects over plain TCP.
-	TcpTransportType TransportType = "tcp"
-	// TlsTransportType connects over TLS.
-	TlsTransportType TransportType = "tls"
+	// TCPTransportType connects over plain TCP.
+	TCPTransportType TransportType = "tcp"
+	// TLSTransportType connects over TLS.
+	TLSTransportType TransportType = "tls"
 )
 
 // TransportVariant is implemented by every Transport variant.
@@ -63,14 +63,14 @@ type TransportVariant interface {
 	isTransportVariant()
 }
 
-// TcpTransport connects over plain TCP.
-type TcpTransport struct {
+// TCPTransport connects over plain TCP.
+type TCPTransport struct {
 }
 
-func (TcpTransport) isTransportVariant() {}
+func (TCPTransport) isTransportVariant() {}
 
-// TlsTransport connects over TLS.
-type TlsTransport struct {
+// TLSTransport connects over TLS.
+type TLSTransport struct {
 	// CaCertificate is the certificate authority that signs the certificate of the
 	// broker. Absent trusts the system roots.
 	CaCertificate *certificate.Key `json:"ca_certificate,omitzero" msgpack:"ca_certificate,omitempty"`
@@ -82,7 +82,7 @@ type TlsTransport struct {
 	CertificateValidationDisabled bool `json:"certificate_validation_disabled" msgpack:"certificate_validation_disabled"`
 }
 
-func (TlsTransport) isTransportVariant() {}
+func (TLSTransport) isTransportVariant() {}
 
 // Transport is the transport that the Core connects to a broker over.
 type Transport struct {
@@ -94,16 +94,16 @@ func (u Transport) MarshalJSONTo(enc *jsontext.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.WriteToken(jsontext.Null)
-	case TcpTransport:
+	case TCPTransport:
 		return json.MarshalEncode(enc, struct {
 			Type TransportType `json:"type"`
-			TcpTransport
-		}{Type: TcpTransportType, TcpTransport: v})
-	case TlsTransport:
+			TCPTransport
+		}{Type: TCPTransportType, TCPTransport: v})
+	case TLSTransport:
 		return json.MarshalEncode(enc, struct {
 			Type TransportType `json:"type"`
-			TlsTransport
-		}{Type: TlsTransportType, TlsTransport: v})
+			TLSTransport
+		}{Type: TLSTransportType, TLSTransport: v})
 	default:
 		return errors.Newf("Transport: unknown variant %T", v)
 	}
@@ -129,24 +129,24 @@ func (u *Transport) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case TcpTransportType:
+	case TCPTransportType:
 		var v struct {
 			Type TransportType `json:"type"`
-			TcpTransport
+			TCPTransport
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.TcpTransport
-	case TlsTransportType:
+		u.Variant = v.TCPTransport
+	case TLSTransportType:
 		var v struct {
 			Type TransportType `json:"type"`
-			TlsTransport
+			TLSTransport
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.TlsTransport
+		u.Variant = v.TLSTransport
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -160,10 +160,10 @@ func (u *Transport) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Type returns the type of the active variant, or an empty type when there is none.
 func (u Transport) Type() TransportType {
 	switch u.Variant.(type) {
-	case TcpTransport:
-		return TcpTransportType
-	case TlsTransport:
-		return TlsTransportType
+	case TCPTransport:
+		return TCPTransportType
+	case TLSTransport:
+		return TLSTransportType
 	}
 	return ""
 }
@@ -906,7 +906,7 @@ type Broker struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (b *Broker) SetDefaults() {
 	b.Sparkplug.SetDefaults()
-	b.Transport.Variant = TcpTransport{}
+	b.Transport.Variant = TCPTransport{}
 	b.Auth.Variant = NoneAuth{}
 	b.KeepAlive = 30000000000
 }

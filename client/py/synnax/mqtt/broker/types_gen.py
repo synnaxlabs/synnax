@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Annotated, Literal, TypeAlias, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from synnax import (
     certificate,
@@ -25,7 +25,7 @@ from synnax import (
     status as status_,
 )
 from synnax.resource import ID
-from x import telem
+from x import telem, validate
 
 Key: TypeAlias = UUID
 
@@ -46,13 +46,13 @@ class EdgeCommand(BaseModel):
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
-class TcpTransport(BaseModel):
+class TCPTransport(BaseModel):
     """Connects over plain TCP."""
 
     type: Literal["tcp"] = "tcp"
 
 
-class TlsTransport(BaseModel):
+class TLSTransport(BaseModel):
     """Connects over TLS."""
 
     type: Literal["tls"] = "tls"
@@ -63,7 +63,7 @@ class TlsTransport(BaseModel):
 
 # Is the transport that the Core connects to a broker over.
 Transport = Annotated[
-    TcpTransport | TlsTransport,
+    TCPTransport | TLSTransport,
     Field(discriminator="type"),
 ]
 
@@ -114,7 +114,7 @@ class PlainRead(BaseModel):
 
     type: Literal["plain"] = "plain"
     topic: str = Field(min_length=1)
-    message: icd.MessageKey
+    message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
     pointer: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
@@ -144,7 +144,7 @@ class PlainWrite(BaseModel):
 
     type: Literal["plain"] = "plain"
     topic: str = Field(min_length=1)
-    field: icd.FieldKey
+    field: Annotated[icd.FieldKey, AfterValidator(validate.non_nil_uuid)]
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
@@ -224,7 +224,7 @@ class Broker(BaseModel):
     name: str = Field(min_length=1)
     host: str = Field(min_length=1)
     port: int | None = Field(default=None, ge=1, le=65535)
-    transport: Transport = Field(default_factory=lambda: TcpTransport(type="tcp"))
+    transport: Transport = Field(default_factory=lambda: TCPTransport(type="tcp"))
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     client_id: str | None = Field(default=None, min_length=1)
     keep_alive: telem.TimeSpan = Field(

@@ -456,9 +456,9 @@ func (sm *SparkplugMode) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (t Transport) EncodeOrc(w *orc.Writer) error {
 	switch v := t.Variant.(type) {
-	case TcpTransport:
+	case TCPTransport:
 		w.String("tcp")
-	case TlsTransport:
+	case TLSTransport:
 		w.String("tls")
 		if v.CaCertificate != nil {
 			w.Bool(true)
@@ -487,10 +487,10 @@ func (t *Transport) DecodeOrc(r *orc.Reader) error {
 	}
 	switch string(tag) {
 	case "tcp":
-		var v TcpTransport
+		var v TCPTransport
 		t.Variant = v
 	case "tls":
-		var v TlsTransport
+		var v TLSTransport
 		{
 			present, err := r.Bool()
 			if err != nil {

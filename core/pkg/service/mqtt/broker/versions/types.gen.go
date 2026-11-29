@@ -26,17 +26,17 @@ type TransportVariant = v0.TransportVariant
 type TransportType = v0.TransportType
 
 const (
-	// TcpTransportType connects over plain TCP.
-	TcpTransportType TransportType = v0.TcpTransportType
-	// TlsTransportType connects over TLS.
-	TlsTransportType TransportType = v0.TlsTransportType
+	// TCPTransportType connects over plain TCP.
+	TCPTransportType TransportType = v0.TCPTransportType
+	// TLSTransportType connects over TLS.
+	TLSTransportType TransportType = v0.TLSTransportType
 )
 
-// TcpTransport connects over plain TCP.
-type TcpTransport = v0.TcpTransport
+// TCPTransport connects over plain TCP.
+type TCPTransport = v0.TCPTransport
 
-// TlsTransport connects over TLS.
-type TlsTransport = v0.TlsTransport
+// TLSTransport connects over TLS.
+type TLSTransport = v0.TLSTransport
 
 // Auth holds the credentials that the Core connects to a broker with.
 type Auth = v0.Auth

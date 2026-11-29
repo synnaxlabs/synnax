@@ -63,7 +63,7 @@ var _ = Describe("Codec", func() {
 				Name:      "test_3",
 				Host:      "test_4",
 				Port:      new(uint16(6)),
-				Transport: v0.Transport{Variant: v0.TcpTransport{}},
+				Transport: v0.Transport{Variant: v0.TCPTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				ClientID:  new(string("test_8")),
 				KeepAlive: telem.TimeSpan(10),
@@ -102,7 +102,7 @@ var _ = Describe("Codec", func() {
 				Name:      "",
 				Host:      "",
 				Port:      nil,
-				Transport: v0.Transport{Variant: v0.TcpTransport{}},
+				Transport: v0.Transport{Variant: v0.TCPTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				ClientID:  nil,
 				KeepAlive: telem.TimeSpan(0),
@@ -120,7 +120,7 @@ var _ = Describe("Codec", func() {
 				Name:      "test_3",
 				Host:      "test_4",
 				Port:      new(uint16(6)),
-				Transport: v0.Transport{Variant: v0.TcpTransport{}},
+				Transport: v0.Transport{Variant: v0.TCPTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				ClientID:  new(string("test_8")),
 				KeepAlive: telem.TimeSpan(10),
@@ -238,8 +238,8 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("tcp variant", v0.Transport{Variant: v0.TcpTransport{}}),
-			Entry("tls variant", v0.Transport{Variant: v0.TlsTransport{
+			Entry("tcp variant", v0.Transport{Variant: v0.TCPTransport{}}),
+			Entry("tls variant", v0.Transport{Variant: v0.TLSTransport{
 				CaCertificate:                 new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
 				ClientCertificate:             new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 				CertificateValidationDisabled: true,
@@ -297,7 +297,7 @@ func BenchmarkEncodeDecodeBroker(b *testing.B) {
 		Name:      "test_3",
 		Host:      "test_4",
 		Port:      new(uint16(6)),
-		Transport: v0.Transport{Variant: v0.TcpTransport{}},
+		Transport: v0.Transport{Variant: v0.TCPTransport{}},
 		Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 		ClientID:  new(string("test_8")),
 		KeepAlive: telem.TimeSpan(10),
@@ -428,7 +428,7 @@ func BenchmarkEncodeDecodeSparkplugMode(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeTransport(b *testing.B) {
-	seed := v0.Transport{Variant: v0.TcpTransport{}}
+	seed := v0.Transport{Variant: v0.TCPTransport{}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -515,7 +515,7 @@ func FuzzDecodeBroker(f *testing.F) {
 			Name:      "test_3",
 			Host:      "test_4",
 			Port:      new(uint16(6)),
-			Transport: v0.Transport{Variant: v0.TcpTransport{}},
+			Transport: v0.Transport{Variant: v0.TCPTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			ClientID:  new(string("test_8")),
 			KeepAlive: telem.TimeSpan(10),
@@ -561,7 +561,7 @@ func FuzzDecodeBroker(f *testing.F) {
 			Name:      "",
 			Host:      "",
 			Port:      nil,
-			Transport: v0.Transport{Variant: v0.TcpTransport{}},
+			Transport: v0.Transport{Variant: v0.TCPTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			ClientID:  nil,
 			KeepAlive: telem.TimeSpan(0),
@@ -586,7 +586,7 @@ func FuzzDecodeBroker(f *testing.F) {
 			Name:      "test_3",
 			Host:      "test_4",
 			Port:      new(uint16(6)),
-			Transport: v0.Transport{Variant: v0.TcpTransport{}},
+			Transport: v0.Transport{Variant: v0.TCPTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			ClientID:  new(string("test_8")),
 			KeepAlive: telem.TimeSpan(10),
@@ -824,7 +824,7 @@ func FuzzDecodeSparkplugMode(f *testing.F) {
 
 func FuzzDecodeTransport(f *testing.F) {
 	{
-		seed := v0.Transport{Variant: v0.TcpTransport{}}
+		seed := v0.Transport{Variant: v0.TCPTransport{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -832,7 +832,7 @@ func FuzzDecodeTransport(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Transport{Variant: v0.TlsTransport{
+		seed := v0.Transport{Variant: v0.TLSTransport{
 			CaCertificate:                 new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
 			ClientCertificate:             new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 			CertificateValidationDisabled: true,

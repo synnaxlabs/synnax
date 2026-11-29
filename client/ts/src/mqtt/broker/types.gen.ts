@@ -39,13 +39,13 @@ export interface EdgeCommand extends z.infer<typeof edgeCommandZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** TcpTransport connects over plain TCP. */
+/** TCPTransport connects over plain TCP. */
 export const tcpTransportZ = z.object({
   type: z.literal("tcp"),
 });
-export interface TcpTransport extends z.infer<typeof tcpTransportZ> {}
+export interface TCPTransport extends z.infer<typeof tcpTransportZ> {}
 
-/** TlsTransport connects over TLS. */
+/** TLSTransport connects over TLS. */
 export const tlsTransportZ = z.object({
   type: z.literal("tls"),
   /**
@@ -63,7 +63,7 @@ export const tlsTransportZ = z.object({
    */
   certificateValidationDisabled: z.boolean().default(false),
 });
-export interface TlsTransport extends z.infer<typeof tlsTransportZ> {}
+export interface TLSTransport extends z.infer<typeof tlsTransportZ> {}
 
 export const TRANSPORT_TYPES = ["tcp", "tls"] as const;
 export const transportTypeZ = z.enum(TRANSPORT_TYPES);
@@ -71,7 +71,7 @@ export type TransportType = z.infer<typeof transportTypeZ>;
 
 /** Transport is the transport that the Core connects to a broker over. */
 export const transportZ = z.discriminatedUnion("type", [tcpTransportZ, tlsTransportZ]);
-export type Transport = TcpTransport | TlsTransport;
+export type Transport = TCPTransport | TLSTransport;
 
 export const TRANSPORT_SCHEMAS: {
   [K in TransportType]: z.ZodType<Extract<Transport, { type: K }>>;
@@ -149,7 +149,9 @@ export const plainReadZ = z.object({
   /** topic is the topic to subscribe to. It holds no wildcards. */
   topic: z.string().min(1, "Topic is required"),
   /** message is the ICD message that the payloads of the topic hold. */
-  message: icd.messageKeyZ.min(1, "Message is required"),
+  message: icd.messageKeyZ
+    .min(1, "Message is required")
+    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Message is required"),
   /** pointer is the JSON Pointer to the value in the message. */
   pointer: z.string().default(""),
   /** index is the index channel of the channel. */
@@ -198,7 +200,9 @@ export const plainWriteZ = z.object({
   /** topic is the topic to publish to. It holds no wildcards and no leading $. */
   topic: z.string().min(1, "Topic is required"),
   /** field is the ICD field that a command sets in the published message. */
-  field: icd.fieldKeyZ.min(1, "Field is required"),
+  field: icd.fieldKeyZ
+    .min(1, "Field is required")
+    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Field is required"),
   /** channel is the channel whose commands publish the message. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
