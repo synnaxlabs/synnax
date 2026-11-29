@@ -166,19 +166,19 @@ void configure_http(const Config &config, FactoryList &factories) {
 
 void configure_serial(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, serial::INTEGRATION_NAME, []() {
-        return std::make_unique<serial::Factory>();
+        return serial::create_factory();
     });
 }
 
 void configure_tcp(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, tcp::INTEGRATION_NAME, []() {
-        return std::make_unique<tcp::Factory>();
+        return tcp::create_factory();
     });
 }
 
 void configure_udp(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, udp::INTEGRATION_NAME, []() {
-        return std::make_unique<udp::Factory>();
+        return udp::create_factory();
     });
 }
 

@@ -73,7 +73,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::vector<synnax::icd::ReadEntry> &entries,
     const std::string &device,
     Acquire acquire,
-    Readers &readers
+    const bool datagram,
+    ReadClaims &claims
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> channels;
@@ -89,10 +90,10 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         entries,
         resources.icds,
         resources.channels,
-        false
+        datagram
     );
     if (receiver_err) return {common::ConfigureResult{}, receiver_err};
-    auto [claim, claim_err] = readers.claim(device, task);
+    auto [claim, claim_err] = claims.claim(device, task);
     if (claim_err) return {common::ConfigureResult{}, claim_err};
     std::vector<synnax::channel::Channel> bound;
     bound.reserve(resources.channels.size());

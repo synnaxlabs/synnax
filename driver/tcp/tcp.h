@@ -13,15 +13,14 @@
 #include <string>
 #include <utility>
 
+#include "client/cpp/tcp/json.gen.h"
 #include "client/cpp/tcp/types.gen.h"
-#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
 #include "driver/task/task.h"
-#include "driver/transport/connection.h"
+#include "driver/transport/transport.h"
 
 namespace driver::tcp {
 /// @brief INTEGRATION_NAME is the name of the TCP integration.
@@ -42,34 +41,15 @@ const x::telem::TimeSpan CONNECT_TIMEOUT = 2 * x::telem::SECOND;
 using Device = bus::Device<synnax::tcp::Properties>;
 
 /// @brief Devices shares the connection to each TCP device among the tasks on the
-/// device. It is safe for concurrent use.
-class Devices {
-    transport::Connections connections;
+/// device.
+using Devices = bus::Devices<synnax::tcp::Properties>;
 
-public:
-    /// @brief acquires the connection to dev, and connects when no task on dev holds it
-    /// open. A device that does not answer does not fail, since each turn on the
-    /// connection connects again.
-    /// @returns transport::CONFIG_ERROR when the properties of dev name no host or no
-    /// port, or when another task holds dev with other properties.
-    std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
-    acquire(const Device &dev);
-};
+/// @brief connects to the server of props.
+/// @returns transport::CONFIG_ERROR when props name no host or no port.
+std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
+open(const synnax::tcp::Properties &props);
 
-/// @brief Factory configures the tasks that read and send ICD messages on TCP
+/// @brief creates the factory of the tasks that read and send ICD messages on TCP
 /// connections. The tasks on one device share its connection.
-class Factory final : public task::Factory {
-    std::shared_ptr<Devices> devices = std::make_shared<Devices>();
-    bus::Readers readers{"TCP"};
-
-public:
-    std::string name() override { return INTEGRATION_NAME; }
-
-    std::pair<std::unique_ptr<task::Task>, bool> configure_task(
-        const std::shared_ptr<task::Context> &ctx,
-        const synnax::task::Task &task,
-        const std::string &cmd_key,
-        x::breaker::Breaker &cancel
-    ) override;
-};
+std::unique_ptr<task::Factory> create_factory();
 }
