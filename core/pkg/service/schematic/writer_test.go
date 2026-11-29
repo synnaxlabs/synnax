@@ -61,7 +61,7 @@ var _ = Describe("Writer", func() {
 		)
 
 		DescribeTable("Should keep the gauge bounds of a decoded schematic",
-			func(ctx SpecContext, config string, expected spatial.ClosedBounds) {
+			func(ctx SpecContext, config string, expected spatial.Endpoints) {
 				tx := DeferClose(db.OpenTx())
 				var s schematic.Schematic
 				Expect(json.Unmarshal([]byte(
@@ -82,27 +82,19 @@ var _ = Describe("Writer", func() {
 			Entry(
 				"explicit zero upper bound stays",
 				`{"variant":"gauge","bounds":{"lower":-10,"upper":0}}`,
-				spatial.ClosedBounds{Lower: -10, Upper: 0},
+				spatial.Endpoints{Lower: -10, Upper: 0},
 			),
 			Entry(
 				"omitted bounds take the default",
 				`{"variant":"gauge"}`,
-				spatial.ClosedBounds{Lower: 0, Upper: 100},
+				spatial.Endpoints{Lower: 0, Upper: 100},
+			),
+			Entry(
+				"inverted bounds stay",
+				`{"variant":"gauge","bounds":{"lower":100,"upper":0}}`,
+				spatial.Endpoints{Lower: 100, Upper: 0},
 			),
 		)
-		It("Should refuse a gauge whose lower bound is not below its upper", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			var s schematic.Schematic
-			Expect(json.Unmarshal([]byte(
-				`{"name":"gauges","nodes":[{"key":"g1","config":`+
-					`{"variant":"gauge","bounds":{"lower":5,"upper":5}}}]}`,
-			), &s)).To(Succeed())
-			s.Project = &proj.Key
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).
-				To(MatchError(ContainSubstring("must be less than upper")))
-		})
 		It(
 			"Should return a validation error when the name is empty",
 			func(ctx SpecContext) {

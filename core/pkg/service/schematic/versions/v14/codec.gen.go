@@ -412,8 +412,9 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-		w.Float64(float64(v.Bounds.Lower))
-		w.Float64(float64(v.Bounds.Upper))
+		if err := v.Bounds.EncodeOrc(w); err != nil {
+			return err
+		}
 		w.Uint16(uint16(v.BarWidth))
 		if err := v.Location.EncodeOrc(w); err != nil {
 			return err
@@ -768,8 +769,9 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		}
 		w.String(string(v.Notation))
 		w.Int64(int64(v.StalenessTimeout))
-		w.Float64(float64(v.Bounds.Lower))
-		w.Float64(float64(v.Bounds.Upper))
+		if err := v.Bounds.EncodeOrc(w); err != nil {
+			return err
+		}
 		if v.LevelColor != nil {
 			w.Bool(true)
 			if err := v.LevelColor.EncodeOrc(w); err != nil {
@@ -1084,10 +1086,7 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				v.StrokeColor = &hv
 			}
 		}
-		if v.Bounds.Lower, err = r.Float64(); err != nil {
-			return err
-		}
-		if v.Bounds.Upper, err = r.Float64(); err != nil {
+		if err = v.Bounds.DecodeOrc(r); err != nil {
 			return err
 		}
 		if v.BarWidth, err = r.Uint16(); err != nil {
@@ -1776,10 +1775,7 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			v.StalenessTimeout = telem.TimeSpan(rawV)
 		}
-		if v.Bounds.Lower, err = r.Float64(); err != nil {
-			return err
-		}
-		if v.Bounds.Upper, err = r.Float64(); err != nil {
+		if err = v.Bounds.DecodeOrc(r); err != nil {
 			return err
 		}
 		{
@@ -2014,8 +2010,9 @@ func (sic ScaleIndicatorConfig) EncodeOrc(w *orc.Writer) error {
 	}
 	w.String(string(sic.Notation))
 	w.Int64(int64(sic.StalenessTimeout))
-	w.Float64(float64(sic.Bounds.Lower))
-	w.Float64(float64(sic.Bounds.Upper))
+	if err := sic.Bounds.EncodeOrc(w); err != nil {
+		return err
+	}
 	if sic.LevelColor != nil {
 		w.Bool(true)
 		if err := sic.LevelColor.EncodeOrc(w); err != nil {
@@ -2090,10 +2087,7 @@ func (sic *ScaleIndicatorConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		sic.StalenessTimeout = telem.TimeSpan(rawV)
 	}
-	if sic.Bounds.Lower, err = r.Float64(); err != nil {
-		return err
-	}
-	if sic.Bounds.Upper, err = r.Float64(); err != nil {
+	if err = sic.Bounds.DecodeOrc(r); err != nil {
 		return err
 	}
 	{
