@@ -989,6 +989,19 @@ describe("Kafka Write form", () => {
       expect(ICD.jsonFields(saved.messages[0])[1].default).toBeUndefined();
     });
 
+    it("should offer no held message that lacks a field to a user who cannot update its ICD", async () => {
+      const { target } = await createTarget([createField("speed", "float")]);
+      const { dev } = await renderWrite([target], {
+        as: await createICDReaderClient(client),
+      });
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      const dialog = await openSampledTargets(dev, [
+        createShape(["pump-1"], 2, "/speed", "/flow"),
+      ]);
+      expect(screen.queryByRole("button", { name: /^Message of / })).toBeNull();
+      expect(dialog.queryByText(/^Adds to /)).toBeNull();
+    });
+
     it("should make a new message for a topic when the user picks New message", async () => {
       const { ic, message, target } = await createTarget([
         createField("speed", "float"),

@@ -17,7 +17,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 import {
   compare,
   id,
@@ -367,12 +367,14 @@ const NO_STORED: ReadonlySet<icd.MessageKey> = new Set();
 
 /**
  * @returns the held messages that a topic picked whole can send for shape: those of the
- * ICD that fits it best, else of each ICD that ties for it, best first in each ICD.
+ * ICD that fits it best, else of each ICD that ties for it, best first in each ICD. A
+ * message that lacks a field of shape fits only when the user can edit its ICD.
  */
 const findWhole = (
   sample: kafka.SampledTopic,
   shape: json.Shape,
   icds: Pick<icd.ICD, "key" | "name" | "messages">[],
+  editable: (key: icd.Key) => boolean,
   home?: icd.Key,
 ): Fits => {
   // A target sends one shape, so its message needs no rule that tells shapes apart.
@@ -386,11 +388,9 @@ const findWhole = (
   const options = icds
     .filter(({ key }) => keys.includes(key))
     .flatMap(({ key, name, messages }) =>
-      ICD.Reuse.fitsOf(sent, messages, NO_STORED).map((fit) => ({
-        icd: key,
-        name,
-        fit,
-      })),
+      ICD.Reuse.fitsOf(sent, messages, NO_STORED)
+        .filter(({ missing }) => missing.length === 0 || editable(key))
+        .map((fit) => ({ icd: key, name, fit })),
     );
   const best = reading?.fits[0];
   const tied = candidates
@@ -926,7 +926,7 @@ const WholeValues = ({
   onChoiceChange,
   formats,
 }: WholeValuesProps) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const newest = newestFirst(sample, shape);
   const option = chosenOf(fits, choice);
   const chosen = option?.fit;
@@ -997,6 +997,8 @@ const Content = ({
 }: ContentProps) => {
   const { whole = false } = kind;
   const icds = ICD.useValues(formats);
+  const client = Synnax.use();
+  const editable = (key: icd.Key) => ICD.Write.editable({ client, formats, icd: key });
   const [term, setTerm] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [entered, setEntered] = useState<string[]>([]);
@@ -1343,7 +1345,7 @@ const Content = ({
           sample={data}
           shape={shape}
           label={label}
-          fits={findWhole(data, shape, icds, home)}
+          fits={findWhole(data, shape, icds, editable, home)}
           formats={formats}
           choice={wholeChoices.get(topic)}
           onChoiceChange={(choice) =>
@@ -1442,7 +1444,7 @@ const Content = ({
         .map(([topic, shape]): WholePick => {
           const sample = reads.get(topic);
           if (shape == null || sample?.variant !== "success") return { topic, shape };
-          const fits = findWhole(sample.data, shape, icds, home);
+          const fits = findWhole(sample.data, shape, icds, editable, home);
           const option = chosenOf(fits, wholeChoices.get(topic));
           if (option == null) return { topic, shape };
           return { topic, shape, fit: { icd: option.icd, ...option.fit } };

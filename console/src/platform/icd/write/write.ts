@@ -189,7 +189,7 @@ export interface EditParams {
 }
 
 /** @returns whether the user can edit the ICD, through its open form or on the Core. */
-const editable = ({ client, formats, icd: key }: EditParams): boolean => {
+export const editable = ({ client, formats, icd: key }: EditParams): boolean => {
   const form = formats.get(key);
   if (form != null) return form.mode === "normal";
   return Access.updateGranted({ client, id: icd.resourceID(key) });
