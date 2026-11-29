@@ -2622,17 +2622,18 @@ describe("Kafka read form", () => {
       });
 
       it("should give the other keys their best fit in the ICD that a pick chose", async () => {
-        const { draft, dev, y } = await renderTie();
+        const { draft, dev, y } = await renderTie({ flow: true });
         const dialog = await openAddData(dev, {
           data: sampleOf(
             floatsOf("oven-2", 1, "pressure"),
-            floatsOf("oven-5", 1, "pressure"),
+            floatsOf("oven-5", 1, "flow"),
             floatsOf("oven-7", 1, "level"),
           ),
         });
-        await dialog.findByText("Fits 2 messages");
+        expect(await dialog.findAllByText("Fits 2 messages")).toHaveLength(2);
         await pickMessage("oven-2", `oven-6 of ${y.name}`);
-        await waitFor(() => expect(messageOf("oven-5")).toBe(`oven-6 of ${y.name}`));
+        await waitFor(() => expect(messageOf("oven-5")).toBe(`flow of ${y.name}`));
+        expect(dialog.queryByText("Fits 2 messages")).toBeNull();
         fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
         fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
         const records = await recordsOf(draft.key, 6);
@@ -2641,22 +2642,26 @@ describe("Kafka read form", () => {
             y.rec.icd,
           );
         const { messages } = await client.icds.retrieve(y.rec.icd);
-        expect(messages.map(({ name }) => name)).toEqual(["oven-6", "oven oven-7"]);
+        expect(messages.map(({ name }) => name)).toEqual([
+          "oven-6",
+          "flow",
+          "oven oven-7",
+        ]);
       });
 
       it("should keep a pick in one ICD when a later pick of another key chose another", async () => {
-        const { draft, dev, x, y } = await renderTie();
+        const { draft, dev, x, y } = await renderTie({ flow: true });
         const dialog = await openAddData(dev, {
           data: sampleOf(
             floatsOf("oven-2", 1, "pressure"),
-            floatsOf("oven-5", 1, "pressure"),
+            floatsOf("oven-5", 1, "flow"),
           ),
         });
-        await pickMessage("oven-5", `oven-4 of ${x.name}`);
-        await waitFor(() => expect(messageOf("oven-5")).toBe(`oven-4 of ${x.name}`));
+        await pickMessage("oven-5", `flow of ${x.name}`);
+        await waitFor(() => expect(messageOf("oven-5")).toBe(`flow of ${x.name}`));
         await pickMessage("oven-2", `oven-6 of ${y.name}`);
         await waitFor(() => expect(messageOf("oven-2")).toBe(`oven-6 of ${y.name}`));
-        expect(messageOf("oven-5")).toBe(`oven-4 of ${x.name}`);
+        expect(messageOf("oven-5")).toBe(`flow of ${x.name}`);
         expect(dialog.queryByText(/^Moved with/)).toBeNull();
         fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
         fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));

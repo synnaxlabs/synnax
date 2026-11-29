@@ -371,9 +371,9 @@ export interface Target {
  * message matches the documents that hold that field.
  * @param heldIn - The messages of an ICD, or of the ICD that the most records read for
  * undefined, as the forms hold them now. A new message takes none of their names.
- * @param targets - The target of each free shape, by position. A shape with none gets
- * a new message in the ICD that the most records read. A shape gets a new message
- * instead of its fit when the message gains a field in this add that cannot read it.
+ * @param targets - The target of each free shape, by position. A shape with none gets a
+ * new message in the ICD that the most records read. A shape gets a new message instead
+ * of its fit when the message gains a field in this add that cannot read it.
  * @param appends - What messages gain in this add. A held message gains the fields
  * that its new records read and it lacks.
  */

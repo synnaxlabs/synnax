@@ -254,8 +254,8 @@ interface Found extends ICD.Reuse.Result {
 }
 
 /**
- * The message that the user chose for the new records of each free shape of a topic,
- * by shape key, latest last. Null chooses a new message.
+ * The message that the user chose for the new records of each free shape of a topic, by
+ * shape key, latest last. Null chooses a new message.
  */
 type Choices = Map<string, icd.MessageKey | null>;
 
@@ -372,9 +372,9 @@ const targetsOf = (
 };
 
 /**
- * @returns the count of messages of icdKey that tie for the new records of a shape,
- * or of each ICD that ties for none, when two or more do. i is the position of the
- * shape in the free shapes of its sample.
+ * @returns the count of messages of icdKey that tie for the new records of a shape, or
+ * of each ICD that ties for none, when two or more do. i is the position of the shape
+ * in the free shapes of its sample.
  */
 const tieNote = (
   { candidates }: Found,
