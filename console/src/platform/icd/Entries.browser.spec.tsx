@@ -12,7 +12,7 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
-import { DataType } from "@synnaxlabs/x";
+import { DataType, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -142,6 +142,62 @@ describe("ICD.Entries", () => {
       expect(entry.messages.map(({ message }) => message)).toEqual(
         messages.map(({ key }) => key),
       );
+    });
+  });
+
+  it("should add a field to the message of an entry from its details", async () => {
+    const json = icd.jsonPayloadZ.parse({ format: "json" });
+    const entry = await createEntry(client, json);
+    const { key } = await renderEntries({ entries: [entry] });
+    const { name } = await client.icds.retrieve(entry.icd);
+    fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+    const details = await findDetailsPane();
+    fireEvent.click(await within(details).findByRole("button", { name: "Add field" }));
+    await waitFor(async () => {
+      const [saved] = await retrieveEntries(key);
+      const { messages } = await client.icds.retrieve(saved.icd);
+      expect(messages[0].payload.fields).toHaveLength(1);
+      expect(saved.messages[0].bindings.map(({ field }) => field)).toEqual([
+        messages[0].payload.fields[0].key,
+      ]);
+    });
+  });
+
+  it("should show and edit a message of an entry that reads several", async () => {
+    const message = (name: string, value: string): icd.Message => ({
+      key: uuid.create(),
+      name,
+      payload: icd.jsonPayloadZ.parse({
+        format: "json",
+        match: { type: "string", pointer: "/kind", value },
+      }),
+    });
+    const reads = [message("Reading", "reading"), message("Alarm", "alarm")];
+    const format = await client.icds.create({
+      name: uniqueName("icd"),
+      messages: reads,
+    });
+    const { key } = await renderEntries({
+      entries: [
+        icd.readEntryZ.parse({
+          icd: format.key,
+          messages: reads.map((m) => icd.readMessageZ.parse({ message: m.key })),
+        }),
+      ],
+    });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^Alarm/ }));
+    const details = await findDetailsPane();
+    await within(details).findByDisplayValue("Alarm");
+    await within(details).findByText("Values");
+    await within(details).findByDisplayValue("alarm");
+    await within(details).findByText("Arrival time");
+    fireEvent.click(within(details).getByRole("button", { name: "Add field" }));
+    await waitFor(async () => {
+      const [saved] = await retrieveEntries(key);
+      const { messages } = await client.icds.retrieve(format.key);
+      const alarm = messages.find(({ name }) => name === "Alarm");
+      expect(alarm?.payload.fields).toHaveLength(1);
+      expect(saved.messages.map(({ bindings }) => bindings.length)).toEqual([0, 1]);
     });
   });
 
