@@ -429,10 +429,14 @@ Server struct {
         @doc value "limits and paces the requests that the Driver sends."
     }
     reads          Read[] = [] {
-        @doc value "bind the values that read tasks read to their channels."
+        @doc value       "bind the values that read tasks read to their channels."
+        @validate unique channel
     }
     writes         Write[] = [] {
-        @doc value "bind the values that write tasks write to their command channels."
+        @doc value       """
+            bind the values that write tasks write to their command channels.
+        """
+        @validate unique channel
     }
     status         Status?       {
         @doc value  "is the current connection status of the server."
@@ -442,6 +446,7 @@ Server struct {
 
     @create
     @doc value     "is a Modbus server that a rack's Driver connects to."
+    @go entry      "modbus_server"
     @go marshal
     @go migrate
     @resource type "modbus_server"

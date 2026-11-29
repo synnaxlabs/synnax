@@ -1334,6 +1334,8 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (s Server) Validate() error {
 	v := validate.New("Server")
 	v.NotEmptyString("name", s.Name)
+	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
+	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })
 	v.Exec(func() error { return validate.PathedError(s.RequestPolicy.Validate(), "request_policy") })
 	for i := range s.Reads {
