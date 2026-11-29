@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // TimeRangeToPB converts TimeRange to TimeRange.
@@ -212,6 +213,8 @@ func ReductionFromPB(pb *Reduction) (telem.Reduction, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Reduction: no variant set")
 	}
 	return r, nil
 }

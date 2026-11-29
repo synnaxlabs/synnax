@@ -284,7 +284,8 @@ type Layer struct {
 	// OPCUA owns the OPC UA servers and the stored configuration records of the OPC UA
 	// task types.
 	OPCUA *opcua.Service
-	// LabJack owns the stored configuration records of the LabJack task types.
+	// LabJack owns the LabJack devices and the stored configuration records of the
+	// LabJack task types.
 	LabJack *labjack.Service
 	// Modbus owns the stored configuration records of the Modbus task types.
 	Modbus *modbus.Service
@@ -998,7 +999,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Properties: map[string]func(msgpack.EncodedJSON) error{
 			serial.Make: device.CheckProperties[serial.Properties](),
 			tcp.Make:    device.CheckProperties[tcp.Properties](),
-			udp.Make:    device.CheckProperties[udp.Properties](),
+			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),
 		},
 	}); !ok(err, l.Device) {
 		return nil, err
@@ -1024,6 +1025,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.LabJack, err = labjack.OpenService(ctx, labjack.ServiceConfig{
 		Instrumentation: cfg.Child("labjack"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
@@ -1204,12 +1207,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
 			resource.TypeLabel:           l.Label.Resources(),
+			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
-			resource.TypeNiChassis:       l.NI.Chassis.Resources(),
-			resource.TypeNiDevice:        l.NI.Devices.Resources(),
+			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
+			resource.TypeNIDevice:        l.NI.Devices.Resources(),
 			resource.TypeNode:            l.Node.Resources(),
-			resource.TypeOpcuaServer:     l.OPCUA.Servers.Resources(),
+			resource.TypeOPCUAServer:     l.OPCUA.Servers.Resources(),
 			resource.TypePanel:           l.Panel.Resources(),
 			resource.TypePolicy:          l.RBAC.Policy.Resources(),
 			resource.TypeProject:         l.Project.Resources(),

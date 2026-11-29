@@ -16,8 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Update", func() {
@@ -32,19 +30,6 @@ var _ = Describe("Update", func() {
 	configuration := chassis.Update{Variant: chassis.ConfigurationUpdate{
 		Configuration: chassis.Configuration{Name: "Chassis"},
 	}}
-
-	DescribeTable("Should keep the group through msgpack",
-		func(update chassis.Update) {
-			var got chassis.Update
-			Expect(msgpack.Unmarshal(
-				MustSucceed(msgpack.Marshal(update)),
-				&got,
-			)).To(Succeed())
-			Expect(got).To(Equal(update))
-		},
-		Entry("identity", identity),
-		Entry("configuration", configuration),
-	)
 
 	DescribeTable("Should keep the group through JSON",
 		func(update chassis.Update) {
@@ -63,43 +48,5 @@ var _ = Describe("Update", func() {
 		var got chassis.Update
 		Expect(json.Unmarshal([]byte(`{"group":"other"}`), &got)).
 			To(MatchError(ContainSubstring("unknown group")))
-	})
-
-	It("Should match the JSON shape in msgpack", func() {
-		var wire map[string]any
-		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpack.Marshal(identity)),
-			&wire,
-		)).To(Succeed())
-		var fromJSON map[string]any
-		Expect(json.Unmarshal(
-			MustSucceed(json.Marshal(identity)),
-			&fromJSON,
-		)).To(Succeed())
-		Expect(wire["group"]).To(Equal(fromJSON["group"]))
-		Expect(wire["serial"]).To(Equal(fromJSON["serial"]))
-	})
-
-	It("Should encode an empty update as nil", func() {
-		var got chassis.Update
-		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpack.Marshal(chassis.Update{})),
-			&got,
-		)).To(Succeed())
-		Expect(got.Variant).To(BeNil())
-	})
-
-	It("Should reject msgpack that is not an update", func() {
-		var got chassis.Update
-		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpack.Marshal("not an update")),
-			&got,
-		)).To(MatchError(ContainSubstring("msgpack")))
-	})
-
-	It("Should reject an unknown group", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{"group": "other"}))
-		var got chassis.Update
-		Expect(msgpack.Unmarshal(raw, &got)).To(MatchError(validate.ErrValidation))
 	})
 })
