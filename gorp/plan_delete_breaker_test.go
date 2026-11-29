@@ -423,7 +423,9 @@ var _ = Describe("PlanDelete breaker", func() {
 			Eventually(held).Should(BeClosed())
 			effects := MustSucceed(channels.PlanDelete(ctx, db, []uint32{1}))
 			close(release)
-			Expect(<-committed).To(MatchError(ContainSubstring("disk full")))
+			Eventually(
+				committed,
+			).Should(Receive(MatchError(ContainSubstring("disk full"))))
 			Expect(calcs.NewRetrieve().
 				Where(gorp.MatchKeys[string, pdCalc]("phantom")).
 				Exists(ctx, db)).To(BeFalse())
