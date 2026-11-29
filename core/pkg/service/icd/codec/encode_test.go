@@ -288,29 +288,37 @@ var _ = Describe("JSONEncoder", func() {
 		Expect(second).To(BeNumerically("<=", telem.Now()))
 	})
 
-	It("Should write a new UUID at each encode for a random default", func() {
-		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
-			{Variant: icd.UUIDJSONField{
-				Key:     uuid.New(),
-				Name:    "v",
-				Scale:   1,
-				Pointer: "/v",
-				Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
-			}},
-		})))
-		idOf := func() uuid.UUID {
-			GinkgoHelper()
-			doc := MustSucceed(enc.Encode(nil, nil))
-			var v struct {
-				V string `json:"v"`
+	DescribeTable("Should write a new UUID at each encode for a random default",
+		func(bindings []codec.Binding, samples [][]byte) {
+			enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
+				{Variant: icd.UUIDJSONField{
+					Key:     fixedKey,
+					Name:    "v",
+					Scale:   1,
+					Pointer: "/v",
+					Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
+				}},
+			}, bindings...)))
+			idOf := func() uuid.UUID {
+				GinkgoHelper()
+				doc := MustSucceed(enc.Encode(nil, samples))
+				var v struct {
+					V string `json:"v"`
+				}
+				Expect(json.Unmarshal(doc, &v)).To(Succeed())
+				return MustSucceed(uuid.Parse(v.V))
 			}
-			Expect(json.Unmarshal(doc, &v)).To(Succeed())
-			return MustSucceed(uuid.Parse(v.V))
-		}
-		first, second := idOf(), idOf()
-		Expect(first).ToNot(Equal(uuid.Nil()))
-		Expect(second).ToNot(Equal(first))
-	})
+			first, second := idOf(), idOf()
+			Expect(first).ToNot(Equal(uuid.Nil()))
+			Expect(second).ToNot(Equal(first))
+		},
+		Entry("on an unbound field", nil, nil),
+		Entry(
+			"on a bound field with a nil sample",
+			[]codec.Binding{{Field: fixedKey, DataType: telem.UUIDT}},
+			[][]byte{nil},
+		),
+	)
 
 	It("Should report which bindings have a default", func() {
 		mode, temp := uuid.New(), uuid.New()
@@ -331,32 +339,6 @@ var _ = Describe("JSONEncoder", func() {
 		Expect(enc.HasDefault(0)).To(BeTrue())
 		Expect(enc.HasDefault(1)).To(BeFalse())
 	})
-
-	It("Should write a new UUID at each encode for a bound field with a nil sample",
-		func() {
-			key := uuid.New()
-			enc := MustSucceed(codec.NewJSONEncoder(message(
-				[]icd.JSONField{{Variant: icd.UUIDJSONField{
-					Key:     key,
-					Name:    "v",
-					Scale:   1,
-					Pointer: "/v",
-					Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
-				}}},
-				codec.Binding{Field: key, DataType: telem.UUIDT},
-			)))
-			idOf := func() uuid.UUID {
-				GinkgoHelper()
-				doc := MustSucceed(enc.Encode(nil, [][]byte{nil}))
-				var v struct {
-					V string `json:"v"`
-				}
-				Expect(json.Unmarshal(doc, &v)).To(Succeed())
-				return MustSucceed(uuid.Parse(v.V))
-			}
-			Expect(idOf()).ToNot(Equal(idOf()))
-		},
-	)
 
 	It("Should fail to encode a nil sample whose field has no default", func() {
 		key := uuid.New()
@@ -674,43 +656,35 @@ var _ = Describe("JSONEncoder", func() {
 		Expect(dst).To(MatchJSON(`{"id":7,"temp":40,"count":3,"state":"run"}`))
 	})
 
-	It("Should write a now default without allocating", func() {
-		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
-			{Variant: icd.TimestampJSONField{
-				Key:        uuid.New(),
-				Name:       "at",
-				Scale:      1,
-				Pointer:    "/at",
-				TimeFormat: payload.TimeFormatISO8601,
-				Default:    &icd.TimestampDefault{Variant: icd.NowTimestampDefault{}},
-			}},
-		})))
-		dst := make([]byte, 0, 256)
-		var err error
-		encode := func() { dst, err = enc.Encode(dst[:0], nil) }
-		Expect(testing.AllocsPerRun(100, encode)).To(BeZero())
-		Expect(err).ToNot(HaveOccurred())
-	})
-
-	It("Should write a random default without allocating", func() {
-		if raceEnabled {
-			Skip("uuid.NewV4 allocates under the race detector")
-		}
-		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
-			{Variant: icd.UUIDJSONField{
-				Key:     uuid.New(),
-				Name:    "id",
-				Scale:   1,
-				Pointer: "/id",
-				Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
-			}},
-		})))
-		dst := make([]byte, 0, 256)
-		var err error
-		encode := func() { dst, err = enc.Encode(dst[:0], nil) }
-		Expect(testing.AllocsPerRun(100, encode)).To(BeZero())
-		Expect(err).ToNot(HaveOccurred())
-	})
+	DescribeTable("Should write a generated default without allocating",
+		func(f icd.JSONFieldVariant, raceAllocates bool) {
+			if raceAllocates && raceEnabled {
+				Skip("uuid.NewV4 allocates under the race detector")
+			}
+			fields := []icd.JSONField{{Variant: f}}
+			enc := MustSucceed(codec.NewJSONEncoder(message(fields)))
+			dst := make([]byte, 0, 256)
+			var err error
+			encode := func() { dst, err = enc.Encode(dst[:0], nil) }
+			Expect(testing.AllocsPerRun(100, encode)).To(BeZero())
+			Expect(err).ToNot(HaveOccurred())
+		},
+		Entry("now", icd.TimestampJSONField{
+			Key:        uuid.New(),
+			Name:       "at",
+			Scale:      1,
+			Pointer:    "/at",
+			TimeFormat: payload.TimeFormatISO8601,
+			Default:    &icd.TimestampDefault{Variant: icd.NowTimestampDefault{}},
+		}, false),
+		Entry("random", icd.UUIDJSONField{
+			Key:     uuid.New(),
+			Name:    "id",
+			Scale:   1,
+			Pointer: "/id",
+			Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
+		}, true),
+	)
 })
 
 var fixedKey = uuid.MustParse("00000000-0000-4000-8000-0000000000aa")
