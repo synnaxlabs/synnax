@@ -30,6 +30,7 @@ class HardwareCase(TestCase):
         super().__init__(**kwargs)
         self._test_rack_keys: list[int] = []
         self._test_device_keys: list[str] = []
+        self._test_ni_device_keys: list[sy.ni.device.Key] = []
         self._test_task_keys: list[sy.task.Key] = []
         self._test_icd_keys: list[sy.icd.Key] = []
 
@@ -50,6 +51,14 @@ class HardwareCase(TestCase):
         """Create devices that teardown deletes."""
         created: list[sy.Device] = self.client.devices.create(devices)
         self.track_test_devices(created)
+        return created
+
+    def create_test_ni_devices(
+        self, devices: list[sy.ni.device.Device]
+    ) -> list[sy.ni.device.Device]:
+        """Create NI devices that teardown deletes."""
+        created = self.client.ni.devices.create(devices)
+        self._test_ni_device_keys.extend(d.key for d in created)
         return created
 
     def track_test_devices(self, devices: list[sy.Device]) -> None:
@@ -102,6 +111,8 @@ class HardwareCase(TestCase):
             with self._try_to("delete test devices"):
                 if self._test_device_keys:
                     self.client.devices.delete(self._test_device_keys)
+                if self._test_ni_device_keys:
+                    self.client.ni.devices.delete(self._test_ni_device_keys)
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)
