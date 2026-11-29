@@ -9,7 +9,13 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { channel, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
+import {
+  channel,
+  DisconnectedError,
+  type icd,
+  kafka,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -154,8 +160,11 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
   const isPreview = Task.useIsPreview();
   const target = PForm.useFieldValue(path);
   const message = ICD.useMessage(target.icd, target.message.message);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...target, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) =>
+      set(path, { ...target, icd: icdKey, message: sent }),
+    );
   const handleAddressChange = () => set(path.message, ICD.Write.unbind(target.message));
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
@@ -293,9 +302,13 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   /**
    * @returns the write of the held message of fit, for a topic picked whole to send
    * shape. The message gains each field of shape that it lacks. Each field of shape
-   * takes a channel, except a timestamp with a default, such as an appended one.
+   * takes a channel, but a timestamp sends the time of each write.
    */
-  const reuse = (fit: HeldFit, shape: json.Shape | null): Sent => {
+  const reuse = async (
+    client: Synnax,
+    fit: HeldFit,
+    shape: json.Shape | null,
+  ): Promise<Sent> => {
     const form = ICD.formatOf(formats, fit.icd);
     const messageOf = (): icd.Message => {
       const message = form.value().messages.find(({ key }) => key === fit.message.key);
@@ -312,7 +325,14 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
           sampled.some(({ pointer }) => ICD.Reuse.covers(f, pointer)),
       )
       .map(({ key }) => key);
-    return { icd: fit.icd, message: ICD.Write.create(message, bound) };
+    const sent = await ICD.Write.send({
+      client,
+      formats,
+      icd: fit.icd,
+      message,
+      bound,
+    });
+    return { icd: fit.icd, message: sent };
   };
 
   const add = async () => {
@@ -329,12 +349,10 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
     if (result == null || result.whole.length === 0) return;
     const { whole, format } = result;
     let sent: Sent[];
-    if (format != null)
-      sent = whole.map(() => ({
-        icd: format.icd,
-        message: ICD.Write.create(format.message),
-      }));
-    else {
+    if (format != null) {
+      const message = await ICD.Write.send({ client, formats, ...format });
+      sent = whole.map(() => ({ icd: format.icd, message }));
+    } else {
       const fresh = whole.filter(({ fit }) => fit == null);
       const created = new Map<string, Sent>();
       if (fresh.length > 0) {
@@ -352,12 +370,17 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
           created.set(topic, { icd: icdKey, message: ICD.Write.create(messages[i]) }),
         );
       }
-      sent = whole.map(({ topic, shape, fit }) => {
-        if (fit != null) return reuse(fit, shape);
+      sent = [];
+      // One at a time, so each reuse of a message sees the edits of the last.
+      for (const { topic, shape, fit } of whole) {
+        if (fit != null) {
+          sent.push(await reuse(client, fit, shape));
+          continue;
+        }
         const write = created.get(topic);
         if (write == null) throw new Error(`No message was made for ${topic}`);
-        return write;
-      });
+        sent.push(write);
+      }
     }
     const added = whole.map(({ topic, shape }, i) =>
       kafka.writeTargetZ.parse({

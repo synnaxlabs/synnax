@@ -153,8 +153,11 @@ const PlainTargetPane = ({
   const formats = ICD.useFormats();
   const target = PForm.useFieldValue(path);
   const message = ICD.useMessage(target.icd, target.message.message);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...target, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) =>
+      set(path, { ...target, icd: icdKey, message: sent }),
+    );
   // A message that this form created and no other target sends follows its topic while
   // it keeps the name that the topic gave it.
   const follow = (topic: string) => {
@@ -262,13 +265,12 @@ const createSparkplugTarget = (tag?: SparkplugTag): SparkplugWriteTarget => {
   return { ...target, ...tagID, tagType: toSparkplugDataType(dataType) };
 };
 
-const createPlainTarget = (topic: string, { icd, message }: Format): PlainWriteTarget =>
-  mqtt.plainWriteTargetZ.parse({
-    type: "plain",
-    topic,
-    icd,
-    message: ICD.Write.create(message),
-  });
+const createPlainTarget = (
+  topic: string,
+  icdKey: icd.Key,
+  message: icd.WriteMessage,
+): PlainWriteTarget =>
+  mqtt.plainWriteTargetZ.parse({ type: "plain", topic, icd: icdKey, message });
 
 /** A topic to write, and the message format of its target. */
 interface Draft {
@@ -429,11 +431,16 @@ const Targets = ({
       made.push(...messages.map((message) => ({ icd: key, message })));
       onCreate((prev) => [...prev, ...messages.map(({ key }) => key)]);
     }
-    const created = additions.map((a) =>
-      isDraft(a)
-        ? createPlainTarget(a.topic, a.format ?? made[inferred.indexOf(a)])
-        : a,
-    );
+    const created: (PlainWriteTarget | SparkplugWriteTarget)[] = [];
+    for (const a of additions) {
+      if (!isDraft(a)) {
+        created.push(a);
+        continue;
+      }
+      const format = a.format ?? made[inferred.indexOf(a)];
+      const message = await ICD.Write.send({ client, formats, ...format });
+      created.push(createPlainTarget(a.topic, format.icd, message));
+    }
     list.push(created);
     onSelect([created[0].key]);
     onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf(created)]));

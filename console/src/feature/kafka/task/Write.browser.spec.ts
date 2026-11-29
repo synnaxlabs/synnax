@@ -916,6 +916,42 @@ describe("Kafka Write form", () => {
       expect(first.message.bindings).toEqual(target.message.bindings);
     });
 
+    it("should send the write time from a held timestamp field with no default", async () => {
+      const speed = createField("speed", "float");
+      const time = icd.jsonFieldZ.parse({
+        name: "time",
+        pointer: "/time",
+        type: "timestamp",
+        timeFormat: "unix_ms",
+      });
+      const { ic, target } = await createTarget([speed, time]);
+      const { dev, draft } = await renderWrite([target]);
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      const shape = createShape(["pump-1"], 2, "/speed");
+      const dialog = await openSampledTargets(dev, [
+        {
+          ...shape,
+          fields: [
+            ...shape.fields,
+            createInferredField("/time", "timestamp", "number", "unix_ms"),
+          ],
+        },
+      ]);
+      expect(dialog.getByText("Sends the write time")).toBeTruthy();
+      const [first, added] = await pickAndAdd(dialog, draft.key, 2);
+      expect(added.message.bindings).toEqual([
+        { type: "channel", field: speed.key, channel: 0 },
+      ]);
+      expect(first.message.bindings).toEqual(target.message.bindings);
+      await waitFor(async () => {
+        const [saved] = await client.icds.retrieve([ic.key]);
+        expect(ICD.jsonFields(saved.messages[0])[1]).toMatchObject({
+          key: time.key,
+          default: { type: "now" },
+        });
+      });
+    });
+
     it("should make a new message for a topic when the user picks New message", async () => {
       const { ic, message, target } = await createTarget([
         createField("speed", "float"),

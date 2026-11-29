@@ -926,10 +926,14 @@ const WholeValues = ({
   const newest = newestFirst(sample, shape);
   const chosen = chosenOf(fits, choice)?.fit;
   const title = titleOf(shape, label);
+  const held = ICD.jsonFields(chosen?.message);
   const values = shape.fields.map((f): ICD.Picker.Value => {
     const value = valueOf(f.pointer, f, f.kind, newest);
-    return chosen?.missing.includes(f.pointer) === true
-      ? { ...value, note: `Adds to ${chosen.message.name}` }
+    if (chosen?.missing.includes(f.pointer) === true)
+      return { ...value, note: `Adds to ${chosen.message.name}` };
+    const field = held.find(({ pointer }) => pointer === f.pointer);
+    return field != null && ICD.Write.takesWriteTime(field)
+      ? { ...value, note: "Sends the write time" }
       : value;
   });
   const group: ICD.Picker.ValueGroup = {

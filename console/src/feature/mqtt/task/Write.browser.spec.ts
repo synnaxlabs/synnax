@@ -613,6 +613,33 @@ describe("MQTT Write form", () => {
       expect(modeGroup.getByText('Sends its default, "auto".')).toBeTruthy();
     });
 
+    it("should send the write time from a timestamp field with no default when a message is picked", async () => {
+      const { target, message: first } = await createFormatTarget([
+        createField("value", "float"),
+      ]);
+      const setpoint = createField("setpoint", "float");
+      const time = createField("time", "timestamp", { timeFormat: "unix_ms" });
+      const { ic, message } = await createFormat([setpoint, time]);
+      const { draft } = await renderWrite([target]);
+      await pickMessageFormat(first.name, message.name, ic.name);
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          {
+            icd: ic.key,
+            message: {
+              message: message.key,
+              bindings: [{ type: "channel", field: setpoint.key, channel: 0 }],
+            },
+          },
+        ]),
+      );
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(ICD.jsonFields(saved.messages[0])[1]).toMatchObject({
+        key: time.key,
+        default: { type: "now" },
+      });
+    });
+
     it("should send a fixed value for a field set to Value", async () => {
       const setpoint = createField("setpoint", "float");
       const mode = createField("mode", "string");

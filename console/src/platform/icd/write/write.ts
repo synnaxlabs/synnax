@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, icd, type Synnax } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
+import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 
 import { bindingDataType, encodes } from "@/platform/icd/dataType";
@@ -18,10 +19,16 @@ import {
   formatOf,
   type Formats,
   type Inserter,
+  useFormats,
   useMessages,
 } from "@/platform/icd/Formats";
 import { createMessage } from "@/platform/icd/inferred";
-import { jsonFields, mostRead, retrieveMessages } from "@/platform/icd/read";
+import {
+  fieldsPath,
+  jsonFields,
+  mostRead,
+  retrieveMessages,
+} from "@/platform/icd/read";
 import { Reuse } from "@/platform/icd/reuse";
 import { Task } from "@/platform/task";
 
@@ -167,11 +174,79 @@ export interface AddMessagesResult {
   messages: icd.Message[];
 }
 
+/** @returns whether field is a timestamp with no default, to send the write time. */
+export const takesWriteTime = (field: icd.JSONField): field is icd.TimestampJSONField =>
+  field.type === "timestamp" && field.default == null;
+
 /** @returns field, sending the write time when it is a timestamp with no default. */
 const sendWriteTime = (field: icd.JSONField): icd.JSONField =>
-  field.type === "timestamp" && field.default == null
-    ? { ...field, default: ZERO_DEFAULTS.timestamp }
-    : field;
+  takesWriteTime(field) ? { ...field, default: ZERO_DEFAULTS.timestamp } : field;
+
+export interface SendParams {
+  client: Synnax;
+  /** The open forms of the ICDs that the targets send messages of. */
+  formats: Formats;
+  /** The ICD of message. */
+  icd: icd.Key;
+  message: icd.Message;
+  /** The keys of the fields that take a channel even with a default. */
+  bound?: icd.FieldKey[];
+}
+
+/**
+ * @returns the write of message for a new target, as create gives it. Each timestamp
+ * field with no default that the write leaves unbound gains the "now" default in the
+ * ICD, through its open form or else on the Core, so it sends the time of each write. A
+ * target that binds the field keeps its channel. When the user cannot edit the open
+ * form, the field takes a channel instead.
+ */
+export const send = async ({
+  client,
+  formats,
+  icd: key,
+  message,
+  bound = [],
+}: SendParams): Promise<icd.WriteMessage> => {
+  const form = formats.get(key);
+  if (message.payload.format !== "json" || form?.mode === "preview")
+    return create(message, bound);
+  const { fields } = message.payload;
+  const write = create(
+    { ...message, payload: { ...message.payload, fields: fields.map(sendWriteTime) } },
+    bound,
+  );
+  const edits = fields
+    .filter((f) => takesWriteTime(f) && !write.bindings.some((b) => b.field === f.key))
+    .map(sendWriteTime);
+  if (edits.length === 0) return write;
+  const path = fieldsPath(message.key);
+  if (form != null) form.batch(() => edits.forEach((f) => form.set(path[f.key], f)));
+  else
+    await client.icds.dispatch(
+      key,
+      edits.map((f) => icd.set({ path: String(path[f.key]).split("."), value: f })),
+    );
+  return write;
+};
+
+/**
+ * @returns a function that sends the message of a format pick, as send does, then
+ * calls onSent with its write. A failure shows an error status.
+ */
+export const usePick = (): ((
+  key: icd.Key,
+  message: icd.Message,
+  onSent: (write: icd.WriteMessage) => void,
+) => void) => {
+  const client = PSynnax.use();
+  const formats = useFormats();
+  const handleError = Status.useErrorHandler();
+  return (key, message, onSent) =>
+    handleError(async () => {
+      if (client == null) throw new DisconnectedError();
+      onSent(await send({ client, formats, icd: key, message }));
+    }, "Failed to pick message format");
+};
 
 const createMessages = (
   messages: AddMessagesParams["messages"],
