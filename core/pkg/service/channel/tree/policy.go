@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // Policy is what a heal does with a link that holds the key of a deleted channel.
@@ -58,9 +59,9 @@ func (p Policies) of(id gorp.ReferenceID) (Policy, bool) {
 // names a table that Kept keeps whole, and each reference that retargets can.
 func (p Policies) check(refs []gorp.ReferenceInfo) error {
 	var invalid, kept, stale, unmapped, fixed []string
-	held := make(map[gorp.ReferenceID]bool, len(refs))
+	held := make(set.Set[gorp.ReferenceID], len(refs))
 	for _, r := range refs {
-		held[r.ID] = true
+		held.Add(r.ID)
 	}
 	for id, policy := range p.Links {
 		switch {
@@ -68,7 +69,7 @@ func (p Policies) check(refs []gorp.ReferenceInfo) error {
 			invalid = append(invalid, referenceText(id))
 		case p.Kept != nil && p.Kept(id.Table):
 			kept = append(kept, referenceText(id))
-		case !held[id]:
+		case !held.Contains(id):
 			stale = append(stale, referenceText(id))
 		}
 	}

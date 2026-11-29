@@ -55,7 +55,7 @@ var _ = Describe("Policies", Ordered, func() {
 		Table: "channel_tombstone",
 		Name:  "rewires.from",
 	}
-	check := func(ctx SpecContext, p tree.Policies) error {
+	check := func(p tree.Policies) error {
 		GinkgoHelper()
 		svc := MustSucceed(tree.OpenService(tree.ServiceConfig{
 			Channel:  channels,
@@ -72,36 +72,30 @@ var _ = Describe("Policies", Ordered, func() {
 	}
 
 	Describe("Check", func() {
-		It("Should pass when each channel link maps to one policy", func(
-			ctx SpecContext,
-		) {
+		It("Should pass when each channel link maps to one policy", func() {
 			Expect(all).To(HaveKey(tombstoneRewires))
-			Expect(check(ctx, tree.Policies{Links: all})).To(Succeed())
+			Expect(check(tree.Policies{Links: all})).To(Succeed())
 		})
 
-		It("Should name a channel link with no policy", func(ctx SpecContext) {
+		It("Should name a channel link with no policy", func() {
 			links := maps.Clone(all)
 			delete(links, tombstoneRewires)
-			Expect(check(ctx, tree.Policies{Links: links})).To(MatchError(
+			Expect(check(tree.Policies{Links: links})).To(MatchError(
 				"[channel.tree] - no policy for channel_tombstone.rewires.from",
 			))
 		})
 
-		It("Should name a policy for a reference that no table holds", func(
-			ctx SpecContext,
-		) {
+		It("Should name a policy for a reference that no table holds", func() {
 			nothing := gorp.ReferenceID{Table: "nothing", Name: "channel"}
-			Expect(check(ctx, tree.Policies{
+			Expect(check(tree.Policies{
 				Links: with(nothing, tree.PolicyKeep),
 			})).To(MatchError(
 				"[channel.tree] - policies for nothing.channel, which no table holds",
 			))
 		})
 
-		It("Should name a policy for a table that Kept keeps whole", func(
-			ctx SpecContext,
-		) {
-			Expect(check(ctx, tree.Policies{
+		It("Should name a policy for a table that Kept keeps whole", func() {
+			Expect(check(tree.Policies{
 				Links: all,
 				Kept:  func(table string) bool { return table == "channel_tombstone" },
 			})).To(MatchError(
@@ -110,20 +104,16 @@ var _ = Describe("Policies", Ordered, func() {
 			))
 		})
 
-		It("Should name a retarget policy for a reference that cannot retarget", func(
-			ctx SpecContext,
-		) {
+		It("Should name a retarget policy for a link that cannot retarget", func() {
 			links := with(tombstoneRewires, tree.PolicyRetarget)
-			Expect(check(ctx, tree.Policies{Links: links})).To(MatchError(
+			Expect(check(tree.Policies{Links: links})).To(MatchError(
 				"[channel.tree] - channel_tombstone.rewires.from cannot retarget",
 			))
 		})
 
-		It("Should name a policy that is not one of the policies", func(
-			ctx SpecContext,
-		) {
+		It("Should name a policy that is not one of the policies", func() {
 			links := with(tombstoneRewires, tree.Policy(9))
-			Expect(check(ctx, tree.Policies{Links: links})).To(MatchError(
+			Expect(check(tree.Policies{Links: links})).To(MatchError(
 				"[channel.tree] - no valid policy for channel_tombstone.rewires.from",
 			))
 		})

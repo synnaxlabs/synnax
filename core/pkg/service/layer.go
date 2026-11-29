@@ -1418,9 +1418,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	return l, nil
 }
 
+// typedDevices are the resource types of the devices whose tables hold their own
+// channel
+// links. A heal keeps each of them on the deleted key.
+var typedDevices = []resource.Type{
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeLabjackDevice,
+}
+
 // channelPolicies returns what a heal does with each reference to the channel table:
 // displays move onto the channel that takes the path, while task configs, typed
-// devices, the index, statuses, and path histories keep the deleted key.
+// devices, the index, statuses, and path histories keep the deleted key. A line plot
+// keeps its links, since a delete detaches them before any heal.
 func channelPolicies() tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1432,7 +1442,7 @@ func channelPolicies() tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: retarget,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
-			{Table: "lineplot", Name: "channels"}:                            retarget,
+			{Table: "lineplot", Name: "channels"}:                            keep,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "channel", Name: "rewires.from"}:                         keep,
@@ -1443,13 +1453,7 @@ func channelPolicies() tree.Policies {
 			if _, ok := taskconfig.TaskOf(gorp.Target{Table: table}); ok {
 				return true
 			}
-			switch resource.Type(table) {
-			case resource.TypeNIDevice,
-				resource.TypeOPCUAServer,
-				resource.TypeLabjackDevice:
-				return true
-			}
-			return false
+			return slices.Contains(typedDevices, resource.Type(table))
 		},
 	}
 }
