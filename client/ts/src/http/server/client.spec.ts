@@ -36,7 +36,7 @@ describe("HTTP server", async () => {
     it("should mint a key and store the server with its defaults", async () => {
       const s = await create();
       expect(s.key).not.toHaveLength(0);
-      expect(s.scheme).toEqual({ type: "https" });
+      expect(s.scheme).toEqual({ type: "https", certificateValidationDisabled: false });
       expect(s.auth).toEqual({ type: "none" });
       const retrieved = await client.http.servers.retrieve({ key: s.key });
       expect(retrieved).toEqual(s);
@@ -50,12 +50,12 @@ describe("HTTP server", async () => {
       expect(servers.map(({ name }) => name)).toEqual(["A", "B"]);
     });
 
-    it("should throw a ValidationError for a server with no host", async () => {
+    it("should throw a ValidationError for a server on a missing rack", async () => {
       await expect(
         client.http.servers.create({
-          rack: rack.key,
-          name: "Bad",
-          address: { host: "" },
+          rack: 999_999,
+          name: "Orphan",
+          address: { host: "weather.example.com" },
         }),
       ).rejects.toSatisfy(ValidationError.matches);
     });
@@ -182,6 +182,33 @@ describe("HTTP server", async () => {
       ]);
     });
 
+    it("should cache the request path that the Core normalizes", async () => {
+      const s = await create();
+      const index = await client.channels.create({
+        name: `http_time_${id.create()}`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const cmd = await client.channels.create({
+        name: `http_pump_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        index: index.key,
+      });
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.insert({
+          path: ["writes"],
+          value: {
+            key: "pump",
+            request: { method: "POST", path: "pump", query: [] },
+            channel: cmd.key,
+          },
+        }),
+      );
+      const cached = expectLive(client.http.servers.watch(s.key).getCached());
+      expect(cached.writes[0].request.path).toBe("/pump");
+    });
+
     it("should deliver a dispatch to another client's cache", async () => {
       const s = await create();
       await other.http.servers.retrieve({ key: s.key });
@@ -200,7 +227,7 @@ describe("HTTP server", async () => {
       await expect(
         client.http.servers.dispatch(
           s.key,
-          http.server.set({ path: ["address", "host"], value: "" }),
+          http.server.set({ path: ["name"], value: "" }),
         ),
       ).rejects.toSatisfy(ValidationError.matches);
     });
