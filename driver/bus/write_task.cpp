@@ -132,7 +132,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
         icds.insert(target.icd);
         for (const auto &b: target.message.bindings)
             if (const auto *cb = std::get_if<synnax::icd::ChannelWriteBinding>(&b);
-                cb != nullptr && cb->channel != 0)
+                cb != nullptr)
                 commands.insert(cb->channel);
     }
     auto [resources, retrieve_err] = icd::retrieve(*ctx->client, icds, commands);
