@@ -45,10 +45,10 @@ func encode(
 	from telem.TimeStamp,
 	last []telem.TimeStamp,
 	send func(*ingestv1.IngestWithConfigDataStreamRequest) error,
-) (telem.TimeStamp, int64, error) {
+) (telem.TimeStamp, uint64, error) {
 	var (
 		next    = from
-		samples int64
+		samples uint64
 		columns = make([]*column, len(f.channels))
 	)
 	for i, ch := range f.channels {
