@@ -259,7 +259,7 @@ TEST(RTU, InterruptEndsWaitForReply) {
     auto dev = ASSERT_NIL_P(manager.acquire(conn));
 
     x::errors::Error err;
-    std::thread reading([&] {
+    std::jthread reading([&] {
         uint16_t reg = 0;
         err = dev->read_registers(device::HoldingRegister, 0, 1, &reg);
     });
