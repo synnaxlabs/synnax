@@ -178,6 +178,9 @@ ReadRequest struct {
 }
 
 Read struct {
+    key     string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     request ReadRequest {
         @doc value "is the request whose responses hold the value."
     }
@@ -196,6 +199,9 @@ Read struct {
 }
 
 Write struct {
+    key     string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     request Request     {
         @doc value "is the request that commands send."
     }

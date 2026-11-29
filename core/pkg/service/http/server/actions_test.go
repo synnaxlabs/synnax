@@ -96,24 +96,56 @@ var _ = Describe("Actions", func() {
 		))).Error().To(MatchError(validate.ErrValidation))
 	})
 
-	It("Should replace the reads with a set of the whole list", func() {
-		res := MustSucceed(server.Reduce(base, set(
-			[]string{"reads"},
-			[]map[string]any{{
-				"request": map[string]any{"method": "GET", "path": "/a"},
-				"pointer": "/v",
-				"index":   1,
-				"channel": 3,
-			}},
+	read := func(key string, channel int) map[string]any {
+		return map[string]any{
+			"key":     key,
+			"request": map[string]any{"method": "GET", "path": "/" + key, "query": []any{}},
+			"index":   1,
+			"channel": channel,
+		}
+	}
+
+	It("Should insert a read after another read", func() {
+		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
+			server.InsertPayload{Path: []string{"reads"}, Value: read("a", 3)},
 		)))
-		Expect(res.Reads).To(HaveLen(1))
-		Expect(res.Reads[0].Pointer).To(Equal("/v"))
-		Expect(res.Reads[0].Channel).To(BeEquivalentTo(3))
+		res = MustSucceed(server.Reduce(res, server.NewInsertAction(
+			server.InsertPayload{Path: []string{"reads"}, Value: read("b", 4)},
+		)))
+		Expect(res.Reads).To(HaveLen(2))
+		Expect(res.Reads[1].Key).To(Equal("b"))
 	})
 
-	It("Should reject a set into one read", func() {
-		Expect(server.Reduce(base, set([]string{"reads", "0", "pointer"}, "/v"))).
-			Error().To(MatchError(validate.ErrValidation))
+	It("Should set a field of one read by its key", func() {
+		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
+			server.InsertPayload{Path: []string{"reads"}, Value: read("a", 3)},
+		)))
+		res = MustSucceed(server.Reduce(res, set([]string{"reads", "a", "pointer"}, "/v")))
+		Expect(res.Reads[0].Pointer).To(Equal("/v"))
+	})
+
+	It("Should move a write to the front", func() {
+		res := base
+		for i, k := range []string{"a", "b"} {
+			res = MustSucceed(server.Reduce(res, server.NewInsertAction(
+				server.InsertPayload{Path: []string{"writes"}, Value: map[string]any{
+					"key":     k,
+					"request": map[string]any{"method": "POST", "path": "/" + k, "query": []any{}},
+					"channel": 3 + i,
+				}},
+			)))
+		}
+		res = MustSucceed(server.Reduce(res, server.NewMoveAction(
+			server.MovePayload{Path: []string{"writes"}, Key: "b"},
+		)))
+		Expect(res.Writes[0].Key).To(Equal("b"))
+		Expect(res.Writes[1].Key).To(Equal("a"))
+	})
+
+	It("Should reject an insert of a read with no key", func() {
+		Expect(server.Reduce(base, server.NewInsertAction(
+			server.InsertPayload{Path: []string{"reads"}, Value: read("", 3)},
+		))).Error().To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should reject a path past the rack", func() {
