@@ -54,7 +54,7 @@ class _Command(TestCase):
 
     def setup(self) -> None:
         self.tasks = []
-        self.stg = prepare_bus(self.client)[STGS[0]]
+        self.stg = prepare_bus(self)[STGS[0]]
 
     def teardown(self) -> None:
         for tsk in self.tasks:

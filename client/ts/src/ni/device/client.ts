@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter } from "@synnaxlabs/x";
+import { array, type destructor, filter, id } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { type Action, dispatchReqZ, dispatchResZ } from "@/ni/device/actions.gen";
 import {
   type Device,
   deviceZ,
@@ -226,6 +227,25 @@ export class Client extends query.Retriever<
     return device;
   }
 
+  /**
+   * Applies the actions to the device in one transaction of the Core. Each action edits
+   * only its path, so concurrent edits to different fields both survive. Actions hold
+   * the snake_case form that the Core stores. The cache holds the result when dispatch
+   * resolves.
+   * @throws {NotFoundError} if the device does not exist.
+   * @throws {ValidationError} if the device cannot hold an action.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.cfg.unary.send(
+      "/ni/device/dispatch",
+      { key, dispatchKey: id.create(), actions: array.toArray(actions) },
+      dispatchReqZ,
+      dispatchResZ,
+    );
+    // The fetch ingests the stored record unless a newer stream set arrived.
+    await this.fetchThrough({ key });
+  }
+
   /** Deletes the devices with their statuses. */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     const keysArr = array.toArray(keys);
@@ -244,10 +264,16 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  /** Subscribes to every device set delivered to the cache. Statuses excluded. */
-  onSet(handler: (device: Stored) => void): destructor.Destructor {
+  /**
+   * Subscribes to every device set delivered to the cache, with where the set came
+   * from and whether the device is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (device: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 

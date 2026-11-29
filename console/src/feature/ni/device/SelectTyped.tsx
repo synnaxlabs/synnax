@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
+import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -39,7 +39,7 @@ const ListItem = (props: List.ItemRenderProps<ni.device.Key>) => {
           {model}
         </Text.Text>
       </Flex.Box>
-      <PDevice.StatusIndicator status={status} tooltipLocation="left" />
+      <Status.Indicator status={status} tooltipLocation="left" />
     </Select.Item>
   );
 };
