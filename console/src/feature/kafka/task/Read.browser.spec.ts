@@ -1986,6 +1986,119 @@ describe("Kafka read form", () => {
       );
     });
 
+    describe("for a user who cannot update the ICD", () => {
+      /** Expects button to be off, with a tooltip that gives reason. */
+      const expectRefused = async (button: HTMLElement, reason: string) => {
+        expect(button.getAttribute("aria-disabled")).toBe("true");
+        fireEvent.pointerOver(button, { pointerType: "mouse" });
+        expect((await screen.findByRole("tooltip")).textContent).toBe(reason);
+      };
+
+      /** @returns the name of the ICD of the first record of the task. */
+      const icdNameOf = async (key: task.Key) =>
+        (await client.icds.retrieve((await retrieveRecords(key))[0].icd)).name;
+
+      /** Renders a task whose message oven-1 lacks /pressure of a sampled new key. */
+      const renderPressure = async () => {
+        const time = createTimeField();
+        const { draft, dev } = await renderRead({
+          fields: [time, createField("temperature", "float")],
+          recordKey: "oven-1",
+          index: time.key,
+          as: await createICDReaderClient(client),
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        const dialog = await openAddData(dev, {
+          data: sampleOf({
+            ...OVEN_SHAPE,
+            sources: ["oven-2"],
+            fields: [
+              ...OVEN_SHAPE.fields.slice(0, 2),
+              createInferredField("/pressure", "float", "number"),
+            ],
+          }),
+        });
+        await dialog.findByText("Adds to oven-1");
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        return { dialog, name: await icdNameOf(draft.key) };
+      };
+
+      /** Renders a task whose ICD holds the message fault for the kind of /fault. */
+      const renderFault = async (...pointers: string[]) => {
+        const rec = await createRpmRecord();
+        const fault = createFault(rec.messages[0].message);
+        const { dev } = await renderRead({
+          records: [rec],
+          beforeRender: async () => await client.icds.dispatch(rec.icd, fault.insert),
+          as: await createICDReaderClient(client),
+        });
+        const dialog = await openAddData(dev, {
+          data: sampleOf(createKind("/rpm"), createKind("/fault", ...pointers)),
+        });
+        return { dialog, name: (await client.icds.retrieve(rec.icd)).name };
+      };
+
+      it("should refuse fields that a held message lacks, until the user unpicks them", async () => {
+        const { dialog, name } = await renderPressure();
+        await expectRefused(
+          dialog.getByRole("button", { name: "Add 2 fields" }),
+          `Adds to oven-1 of ${name}, which you cannot edit`,
+        );
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record /pressure" }));
+        await waitFor(() =>
+          expect(
+            dialog
+              .getByRole("button", { name: "Add 1 field" })
+              .getAttribute("aria-disabled"),
+          ).toBeNull(),
+        );
+      });
+
+      it("should refuse a new message for a new key", async () => {
+        const { dialog, name } = await renderPressure();
+        await pickMessage("oven-2", "New message");
+        await waitFor(() => expect(messageOf("oven-2")).toBe("New message"));
+        await expectRefused(
+          dialog.getByRole("button", { name: "Add 2 fields" }),
+          `New messages go to ${name}, which you cannot edit`,
+        );
+      });
+
+      it("should refuse fields that a held message lacks for a new kind", async () => {
+        const { dialog, name } = await renderFault("/code");
+        await dialog.findByText("Adds to fault");
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        await expectRefused(
+          dialog.getByRole("button", { name: "Add 2 fields" }),
+          `Adds to fault of ${name}, which you cannot edit`,
+        );
+      });
+
+      it("should refuse a new message for a new kind", async () => {
+        const { dialog, name } = await renderFault();
+        await pickMessage("pump", "New message");
+        await waitFor(() => expect(messageOf("pump")).toBe("New message"));
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        await expectRefused(
+          dialog.getByRole("button", { name: "Add 1 field" }),
+          `New messages go to ${name}, which you cannot edit`,
+        );
+      });
+
+      it("should refuse an empty record, which adds a message", async () => {
+        const { draft, dev } = await renderRead({
+          fields: [createField("temperature", "float")],
+          as: await createICDReaderClient(client),
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        const dialog = await openAddData(dev, { data: sampleOf() });
+        await expectRefused(
+          await dialog.findByRole("button", { name: "Add an empty record" }),
+          `New messages go to ${await icdNameOf(draft.key)}, which you cannot edit`,
+        );
+      });
+    });
+
     describe("defaults", () => {
       const optional = (pointer: string) => ({
         ...createInferredField(pointer, "float", "number"),

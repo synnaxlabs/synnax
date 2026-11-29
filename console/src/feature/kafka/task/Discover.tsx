@@ -50,7 +50,12 @@ import {
   takenPointers,
   type Target,
 } from "@/feature/kafka/task/additions";
-import { findProblem, type Plan, type TopicPick } from "@/feature/kafka/task/plan";
+import {
+  editsOf,
+  findProblem,
+  type Plan,
+  type TopicPick,
+} from "@/feature/kafka/task/plan";
 import { browseTopics, sampleTopic } from "@/feature/kafka/task/scan";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
@@ -93,8 +98,9 @@ export interface Params {
    * @returns what an add of the picks of topics puts in the ICDs and the task, as the
    * add plans it. Absent, the panes say what the ICDs fit.
    * @param holders - The ICDs that no form opens, whose messages the picks can read.
+   * @param record - The topic that gets an empty record, if any.
    */
-  plan?: (topics: TopicPick[], holders: icd.ICD[]) => Plan;
+  plan?: (topics: TopicPick[], holders: icd.ICD[], record?: string) => Plan;
 }
 
 /** A held message of an ICD, and how it fits a shape. */
@@ -1433,13 +1439,23 @@ const Content = ({
         return { topic, shape, fit: { icd: option.icd, ...option.fit } };
       })
       .sort(compare.by(({ topic }) => topic));
-  const disabledReason =
+  const readDisabledReason = (p?: Plan): string | undefined =>
+    p == null
+      ? undefined
+      : ICD.addDisabledReason({
+          client,
+          formats,
+          icds: [...icds, ...holders.icds],
+          edits: editsOf(p, home),
+        });
+  let disabledReason: string | undefined;
+  if (!whole) disabledReason = readDisabledReason(planned);
+  else if (
     addDisabledReason != null &&
-    whole &&
     format == null &&
     wholeOf().some(({ fit }) => fit == null)
-      ? addDisabledReason
-      : undefined;
+  )
+    disabledReason = addDisabledReason;
   const finish = (record: string | null) => {
     if (waitsFor(record)) {
       setQueued({ record });
@@ -1483,7 +1499,10 @@ const Content = ({
     (activeTopic == null || activeTopic.readable)
   )
     emptyRecord = (
-      <ICD.Picker.SideAction onClick={() => finish(shown.name)}>
+      <ICD.Picker.SideAction
+        disabledReason={readDisabledReason(plan?.(added, holders.icds, shown.name))}
+        onClick={() => finish(shown.name)}
+      >
         Add an empty record
       </ICD.Picker.SideAction>
     );
