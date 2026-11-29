@@ -98,8 +98,13 @@ var _ = Describe("Actions", func() {
 
 	read := func(key string, channel int) map[string]any {
 		return map[string]any{
-			"key":     key,
-			"request": map[string]any{"method": "GET", "path": "/" + key, "query": []any{}},
+			"key": key,
+			"request": map[string]any{
+				"method": "GET",
+				"path":   "/" + key,
+				"query":  []any{},
+			},
+			"pointer": "/v",
 			"index":   1,
 			"channel": channel,
 		}
@@ -109,10 +114,13 @@ var _ = Describe("Actions", func() {
 		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
 			server.InsertPayload{Path: []string{"reads"}, Value: read("a", 3)},
 		)))
-		res = MustSucceed(server.Reduce(res, server.NewInsertAction(
-			server.InsertPayload{Path: []string{"reads"}, Value: read("b", 4)},
-		)))
+		res = MustSucceed(
+			server.Reduce(res, server.NewInsertAction(server.InsertPayload{
+				Path: []string{"reads"}, Value: read("b", 4), After: new("a"),
+			})),
+		)
 		Expect(res.Reads).To(HaveLen(2))
+		Expect(res.Reads[0].Key).To(Equal("a"))
 		Expect(res.Reads[1].Key).To(Equal("b"))
 	})
 
@@ -120,21 +128,34 @@ var _ = Describe("Actions", func() {
 		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
 			server.InsertPayload{Path: []string{"reads"}, Value: read("a", 3)},
 		)))
-		res = MustSucceed(server.Reduce(res, set([]string{"reads", "a", "pointer"}, "/v")))
-		Expect(res.Reads[0].Pointer).To(Equal("/v"))
+		res = MustSucceed(
+			server.Reduce(res, set([]string{"reads", "a", "pointer"}, "/w")),
+		)
+		Expect(res.Reads[0].Pointer).To(Equal("/w"))
 	})
 
 	It("Should move a write to the front", func() {
 		res := base
+		var after *string
 		for i, k := range []string{"a", "b"} {
-			res = MustSucceed(server.Reduce(res, server.NewInsertAction(
-				server.InsertPayload{Path: []string{"writes"}, Value: map[string]any{
-					"key":     k,
-					"request": map[string]any{"method": "POST", "path": "/" + k, "query": []any{}},
-					"channel": 3 + i,
-				}},
-			)))
+			res = MustSucceed(
+				server.Reduce(res, server.NewInsertAction(server.InsertPayload{
+					Path: []string{"writes"},
+					Value: map[string]any{
+						"key": k,
+						"request": map[string]any{
+							"method": "POST",
+							"path":   "/" + k,
+							"query":  []any{},
+						},
+						"channel": 3 + i,
+					},
+					After: after,
+				})),
+			)
+			after = new(k)
 		}
+		Expect(res.Writes[0].Key).To(Equal("a"))
 		res = MustSucceed(server.Reduce(res, server.NewMoveAction(
 			server.MovePayload{Path: []string{"writes"}, Key: "b"},
 		)))
