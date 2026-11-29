@@ -28,6 +28,7 @@
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/net/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -399,10 +400,9 @@ struct Server {
     std::string name;
     /// @brief scheme is the URL scheme that the Driver reaches the server with.
     Scheme scheme = HTTPSScheme{};
-    /// @brief host is the hostname or IP address of the server.
-    std::string host;
-    /// @brief port is the TCP port. Absent takes the default port of the scheme.
-    std::optional<std::uint16_t> port;
+    /// @brief address is the address of the server. An absent port takes the default of
+    /// the scheme.
+    ::x::net::Address address;
     /// @brief base_path is the path that prefixes the path of every request.
     std::string base_path = "";
     /// @brief timeout is the timeout of each request.
@@ -433,10 +433,9 @@ struct Identity {
     std::string name;
     /// @brief scheme is the URL scheme that the Driver reaches the server with.
     Scheme scheme = HTTPSScheme{};
-    /// @brief host is the hostname or IP address of the server.
-    std::string host;
-    /// @brief port is the TCP port. Absent takes the default port of the scheme.
-    std::optional<std::uint16_t> port;
+    /// @brief address is the address of the server. An absent port takes the default of
+    /// the scheme.
+    ::x::net::Address address;
     /// @brief base_path is the path that prefixes the path of every request.
     std::string base_path = "";
     /// @brief timeout is the timeout of each request.

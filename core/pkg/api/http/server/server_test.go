@@ -53,7 +53,7 @@ var _ = Describe("Service", func() {
 		s.Key = uuid.New()
 		s.Rack = svc.Rack.EmbeddedKey
 		s.Name = "API-" + uuid.New().String()
-		s.Host = "api.example.com"
+		s.Address.Host = "api.example.com"
 		for _, override := range overrides {
 			override(&s)
 		}
@@ -342,7 +342,7 @@ var _ = Describe("Service", func() {
 				testutil.AuthedCtx(ctx, u),
 				apiserver.CreateRequest{Servers: []server.Server{
 					newServer(
-						func(s *server.Server) { s.Host = "" },
+						func(s *server.Server) { s.Address.Host = "" },
 					),
 				}},
 			)).Error().To(MatchError(validate.ErrValidation))
@@ -358,8 +358,7 @@ var _ = Describe("Service", func() {
 						Rack:                  s.Rack,
 						Name:                  "Renamed",
 						Scheme:                s.Scheme,
-						Host:                  s.Host,
-						Port:                  s.Port,
+						Address:               s.Address,
 						BasePath:              s.BasePath,
 						Timeout:               s.Timeout,
 						MaxConcurrentRequests: s.MaxConcurrentRequests,
@@ -445,8 +444,7 @@ var _ = Describe("Service", func() {
 						Rack:                  other.Key,
 						Name:                  s.Name,
 						Scheme:                s.Scheme,
-						Host:                  s.Host,
-						Port:                  s.Port,
+						Address:               s.Address,
 						BasePath:              s.BasePath,
 						Timeout:               s.Timeout,
 						MaxConcurrentRequests: s.MaxConcurrentRequests,
