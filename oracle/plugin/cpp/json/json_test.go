@@ -125,7 +125,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 				`if (!parser.field_has_err("name") && `+
 					"!std::regex_search(result.name, name_pattern))\n"+
 					`        parser.field_err("name", "lowercase only");`,
-				"if (result.tag.has_value() && "+
+				"if (result.tag.has_value() && !parser.field_has_err(\"tag\") && "+
 					"!std::regex_search(*result.tag, tag_pattern))\n"+
 					`        parser.field_err("tag", "must match ^t");`,
 			)
