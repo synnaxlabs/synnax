@@ -81,10 +81,11 @@ func (u *Update) DecodeMsgpack(dec *msgpack.Decoder) error {
 	return nil
 }
 
-// Apply replaces the field group that update carries on the server stored under key and
-// keeps the other group as stored. It returns an error wrapping query.ErrNotFound when
-// no server is stored under key and a validation error when update is invalid.
-func (w Writer) Apply(ctx context.Context, key Key, update Update) error {
+// ApplyUpdate replaces the field group that update carries on the server stored under
+// key and keeps the other group as stored. It returns an error wrapping
+// query.ErrNotFound when no server is stored under key and a validation error when
+// update is invalid.
+func (w Writer) ApplyUpdate(ctx context.Context, key Key, update Update) error {
 	switch v := update.Variant.(type) {
 	case IdentityUpdate:
 		return w.update(ctx, key, func(s Server) (Server, error) {
