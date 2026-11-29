@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from synnax import device, rack as rack_, task
 from synnax.exceptions import ValidationError
+from synnax.ni import device as ni_device
 from synnax.ni.types_gen import (
     AIChannel,
     AnalogReadConfig,
@@ -30,20 +31,17 @@ from synnax.telem import CrudeRate, Rate
 MAKE = "NI"
 
 
-def _assign_channel_devices(
-    channels: list[AIChannel] | list[CIChannel], device_key: device.Key
-) -> None:
-    """Assigns the task-level device to channels missing one; raises when neither the
-    channel nor the task carries a device."""
-    for i, channel in enumerate(channels):
-        if len(channel.device) == 0:
-            if len(device_key) == 0:
-                raise ValidationError(
-                    f"No device provided for channel {i + 1} in task and no device "
-                    "provided directly to the task. Please provide a device for the "
-                    "channel or set the device for the task."
-                )
-            channel.device = device_key
+def _refuse_task_device(device_key: object) -> None:
+    if device_key is not None:
+        raise ValidationError(
+            "The device argument of this task is removed. Set device on each channel."
+        )
+
+
+def _require_device(device_key: ni_device.Key | None) -> ni_device.Key:
+    if device_key is None:
+        raise ValidationError("A device is required to create this task.")
+    return device_key
 
 
 class AnalogReadTask(
@@ -53,8 +51,7 @@ class AnalogReadTask(
     cluster. For detailed information on configuring and operating an analog read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/analog-read-task
 
-    :param device: The key of the Synnax NI device to read from. Used as the default
-        for channels that do not carry their own device.
+    :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
@@ -73,7 +70,7 @@ class AnalogReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: object = None,
         name: str = "",
         sample_rate: CrudeRate = 10,
         stream_rate: CrudeRate = 5,
@@ -85,6 +82,7 @@ class AnalogReadTask(
             self._internal = internal
             self.config = AnalogReadConfig.model_validate(internal.config)
             return
+        _refuse_task_device(device)
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = AnalogReadConfig(
             sample_rate=Rate(sample_rate),
@@ -94,7 +92,6 @@ class AnalogReadTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-        _assign_channel_devices(self.config.channels, device)
 
 
 class AnalogWriteTask(
@@ -104,7 +101,7 @@ class AnalogWriteTask(
     on configuring and operating an analog write task, see
     https://docs.synnaxlabs.com/reference/hardware/ni/analog-write-task
 
-    :param device: The key of the Synnax NI device to write to.
+    :param device: The key of the NI device to write to. Required to create the task.
     :param name: A human-readable name for the task.
     :param state_rate: The rate at which to write task channel states to the Synnax
         cluster.
@@ -121,7 +118,7 @@ class AnalogWriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: ni_device.Key | None = None,
         name: str = "",
         state_rate: CrudeRate = 10,
         data_saving_disabled: bool = False,
@@ -134,7 +131,7 @@ class AnalogWriteTask(
             return
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = AnalogWriteConfig(
-            device=device,
+            device=_require_device(device),
             state_rate=Rate(state_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
@@ -150,8 +147,7 @@ class CounterReadTask(
     cluster. For detailed information on configuring and operating a counter read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/counter-read-task
 
-    :param device: The key of the Synnax NI device to read from. Used as the default
-        for channels that do not carry their own device.
+    :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
@@ -170,7 +166,7 @@ class CounterReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: object = None,
         name: str = "",
         sample_rate: CrudeRate = 10,
         stream_rate: CrudeRate = 5,
@@ -182,6 +178,7 @@ class CounterReadTask(
             self._internal = internal
             self.config = CounterReadConfig.model_validate(internal.config)
             return
+        _refuse_task_device(device)
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = CounterReadConfig(
             sample_rate=Rate(sample_rate),
@@ -191,7 +188,6 @@ class CounterReadTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-        _assign_channel_devices(self.config.channels, device)
 
 
 class DigitalReadTask(
@@ -201,7 +197,7 @@ class DigitalReadTask(
     cluster. For detailed information on configuring and operating a digital read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/digital-read-task
 
-    :param device: The key of the Synnax NI device to read from.
+    :param device: The key of the NI device to read from. Required to create the task.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
@@ -219,7 +215,7 @@ class DigitalReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: ni_device.Key | None = None,
         name: str = "",
         sample_rate: CrudeRate = 10,
         stream_rate: CrudeRate = 5,
@@ -233,7 +229,7 @@ class DigitalReadTask(
             return
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = DigitalReadConfig(
-            device=device,
+            device=_require_device(device),
             sample_rate=Rate(sample_rate),
             stream_rate=Rate(stream_rate),
             data_saving_disabled=data_saving_disabled,
@@ -250,7 +246,7 @@ class DigitalWriteTask(
     on configuring and operating a digital write task, see
     https://docs.synnaxlabs.com/reference/hardware/ni/digital-write-task
 
-    :param device: The key of the Synnax NI device to write to.
+    :param device: The key of the NI device to write to. Required to create the task.
     :param name: A human-readable name for the task.
     :param state_rate: The rate at which to write task channel states to the Synnax
         cluster.
@@ -267,7 +263,7 @@ class DigitalWriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: ni_device.Key | None = None,
         name: str = "",
         state_rate: CrudeRate = 10,
         data_saving_disabled: bool = False,
@@ -280,7 +276,7 @@ class DigitalWriteTask(
             return
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = DigitalWriteConfig(
-            device=device,
+            device=_require_device(device),
             state_rate=Rate(state_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
