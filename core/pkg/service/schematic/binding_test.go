@@ -17,7 +17,6 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
@@ -41,11 +40,11 @@ var _ = Describe("Symbol node bindings", func() {
 			Spec: customRef(sym),
 			States: []schematic.StateBinding{
 				{Key: "active", Source: &schematic.Source{
-					Variant: schematic.ChannelSource{Key: new(channel.Key(1))},
+					Variant: schematic.ChannelSource{Key: new(ch1)},
 				}},
 				{Key: "level", Bounds: &spatial.ClosedBounds{Lower: 10, Upper: 20}},
 			},
-			Commands: []schematic.CommandBinding{{Key: "reset", Channel: 2}},
+			Commands: []schematic.CommandBinding{{Key: "reset", Channel: ch2}},
 		}
 	}
 	diagram := func(nodes ...schematic.Node) schematic.Schematic {
@@ -111,7 +110,7 @@ var _ = Describe("Symbol node bindings", func() {
 		s := diagram(symbolNode("n", schematic.SymbolNodeConfig{
 			Spec:     symbol.Ref{Variant: symbol.MissingRef{Key: "gone"}},
 			States:   []schematic.StateBinding{{Key: "anything"}},
-			Commands: []schematic.CommandBinding{{Key: "anything", Channel: 2}},
+			Commands: []schematic.CommandBinding{{Key: "anything", Channel: ch2}},
 		}))
 		Expect(create(ctx, &s)).To(Succeed())
 	})
@@ -595,8 +594,8 @@ var _ = Describe("Symbol node bindings", func() {
 				return schematic.SymbolNodeConfig{
 					Spec: customRef(sym),
 					Commands: []schematic.CommandBinding{
-						{Key: "gone", Channel: 2},
-						{Key: "reset", Channel: 2},
+						{Key: "gone", Channel: ch2},
+						{Key: "reset", Channel: ch2},
 					},
 				}
 			},
@@ -608,7 +607,7 @@ var _ = Describe("Symbol node bindings", func() {
 			func(SpecContext) schematic.SymbolNodeConfig {
 				return schematic.SymbolNodeConfig{
 					Spec:     customRef(sym),
-					Commands: []schematic.CommandBinding{{Key: "activate", Channel: 2}},
+					Commands: []schematic.CommandBinding{{Key: "activate", Channel: ch2}},
 				}
 			},
 			BeEmpty(),
