@@ -370,7 +370,7 @@ var _ = Describe("Delete", Ordered, func() {
 			Serial:       uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
-			AnalogInput:  nidevice.AnalogInputPorts{Index: index.Key()},
+			AnalogInput:  nidevice.AnalogInputPorts{Index: new(index.Key())},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.NI.Devices.NewWriter(tx).Create(ctx, &dev)
