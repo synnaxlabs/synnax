@@ -436,8 +436,7 @@ type sampleResult struct {
 // of the newest records of each partition, and infers the shapes of their values. A
 // topic that cannot be read carries the reason and does not stop the others. It holds
 // at most sampleByteLimit bytes of records. The answer keeps the records that
-// driver.Fit keeps, cut at the first one it leaves out when args.Newest is true, and
-// the shapes come from every record held.
+// driver.Fit keeps, and the shapes come from every record held.
 func sampleTopics(
 	ctx context.Context,
 	props Properties,
@@ -506,9 +505,6 @@ func sampleTopics(
 		return sampleResult{}, err
 	}
 	for i := range res.Topics {
-		if args.Newest {
-			kept[i] = newestRun(kept[i], sampled[i])
-		}
 		res.Topics[i].Records = kept[i]
 	}
 	res.Truncated = truncated || full
@@ -556,17 +552,11 @@ func newSampleResult(
 	return res, readable
 }
 
-// partitionKey names one partition of a topic.
-type partitionKey struct {
-	topic     string
-	partition int32
-}
-
 // fetchSamples reads the records of each batch of ranges in turn, holding at most
 // sampleByteLimit bytes of records. At the limit it stops, or, when newest is true, it
-// drops the oldest records of the partition that holds the most bytes, so that each
-// partition keeps its newest records. It sets the first error of each topic in errs
-// and reports whether it left out records.
+// drops the oldest record of the topic that holds the most bytes, and each record of
+// that topic older than one it dropped. Each topic then holds its newest records. It
+// sets the first error of each topic in errs and reports whether it left out records.
 func fetchSamples(
 	ctx context.Context,
 	props Properties,
@@ -575,31 +565,38 @@ func fetchSamples(
 	errs map[string]error,
 ) (map[string][]*kgo.Record, bool, error) {
 	var (
-		held  = make(map[partitionKey][]*kgo.Record)
-		sizes = make(map[partitionKey]int)
+		held  = make(map[string][]*kgo.Record)
+		sizes = make(map[string]int)
+		// cuts holds the newest record that each topic dropped.
+		cuts  = make(map[string]*kgo.Record)
 		total int
 		full  bool
 	)
 	hold := func(r *kgo.Record) {
 		size := recordSize(r)
+		cut := cuts[r.Topic]
 		if size > sampleByteLimit ||
-			!newest && (full || total+size > sampleByteLimit) {
+			!newest && (full || total+size > sampleByteLimit) ||
+			cut != nil && newestFirst(r, cut) > 0 {
 			full = true
 			return
 		}
-		for total+size > sampleByteLimit {
+		held[r.Topic] = append(held[r.Topic], r)
+		sizes[r.Topic] += size
+		total += size
+		for total > sampleByteLimit {
 			full = true
-			k := largestPartition(sizes)
-			n := recordSize(held[k][0])
-			held[k][0] = nil
-			held[k] = held[k][1:]
-			sizes[k] -= n
+			topic := largestTopic(sizes)
+			rs := held[topic]
+			i := oldestOf(rs)
+			cuts[topic] = rs[i]
+			n := recordSize(rs[i])
+			last := len(rs) - 1
+			rs[i], rs[last] = rs[last], nil
+			held[topic] = rs[:last]
+			sizes[topic] -= n
 			total -= n
 		}
-		k := partitionKey{topic: r.Topic, partition: r.Partition}
-		held[k] = append(held[k], r)
-		sizes[k] += size
-		total += size
 	}
 	for _, ranges := range batches {
 		failed, err := fetch(ctx, props, ranges, hold)
@@ -615,42 +612,33 @@ func fetchSamples(
 			break
 		}
 	}
-	records := make(map[string][]*kgo.Record)
-	for k, rs := range held {
-		records[k.topic] = append(records[k.topic], rs...)
-	}
-	return records, full, nil
+	return held, full, nil
 }
 
-// largestPartition returns the partition of sizes that holds the most bytes. A tie
-// goes to the first partition by topic, then by number.
-func largestPartition(sizes map[partitionKey]int) partitionKey {
+// largestTopic returns the topic of sizes that holds the most bytes. A tie goes to the
+// first topic by name.
+func largestTopic(sizes map[string]int) string {
 	var (
-		largest partitionKey
+		largest string
 		most    = -1
 	)
-	for k, n := range sizes {
-		if c := cmp.Or(
-			cmp.Compare(n, most),
-			cmp.Compare(largest.topic, k.topic),
-			cmp.Compare(largest.partition, k.partition),
-		); c > 0 {
-			largest, most = k, n
+	for topic, n := range sizes {
+		if n > most || n == most && topic < largest {
+			largest, most = topic, n
 		}
 	}
 	return largest
 }
 
-// newestRun returns the records of kept up to the first record of sampled that
-// driver.Fit left out, so that a newest sample leaves out no record newer than one it
-// keeps.
-func newestRun(kept, sampled []sampledRecord) []sampledRecord {
-	for i, r := range kept {
-		if r.Partition != sampled[i].Partition || r.Offset != sampled[i].Offset {
-			return kept[:i]
+// oldestOf returns the index of the record of rs that newestFirst orders last.
+func oldestOf(rs []*kgo.Record) int {
+	oldest := 0
+	for i, r := range rs {
+		if newestFirst(r, rs[oldest]) > 0 {
+			oldest = i
 		}
 	}
-	return kept
+	return oldest
 }
 
 // byOffset orders records by partition, then by offset.

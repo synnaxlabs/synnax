@@ -727,6 +727,37 @@ var _ = Describe("Discover", func() {
 					Expect(offsetsOf(t)).To(Equal([]int64{19}))
 				},
 			)
+
+			It("Should hold no record older than one it drops at 16 MiB",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					Expect(cluster.CreateTopic(topic, 2, nil)).To(Succeed())
+					cl := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
+					base := time.Now().Add(-time.Minute)
+					big := strings.Repeat("x", 900<<10)
+					for i := range 40 {
+						value := fmt.Appendf(nil, `{"v":%d}`, i)
+						if i%2 == 0 {
+							value = fmt.Appendf(nil, `{"big":%q}`, big)
+						}
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(i % 2),
+							Timestamp: base.Add(time.Duration(i) * time.Second),
+							Value:     value,
+						}).FirstErr()).To(Succeed())
+					}
+					t, truncated := sampleNewest(ctx, topic, 40)
+					Expect(truncated).To(BeTrue())
+					held := map[int32]int{}
+					for _, r := range t.Records {
+						held[r.Partition]++
+					}
+					Expect(held).To(Equal(map[int32]int{0: 18, 1: 19}))
+					Expect(t.Records[0].Partition).To(Equal(int32(1)))
+					Expect(t.Records[0].Offset).To(Equal(int64(19)))
+				},
+			)
 		})
 
 		It("Should not wait for the fetch timeout on a topic written in transactions",
