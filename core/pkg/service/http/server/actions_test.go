@@ -93,20 +93,25 @@ var _ = Describe("Actions", func() {
 		))).Error().To(MatchError(validate.ErrValidation))
 	})
 
-	DescribeTable("Should reject a list edit of the bindings",
-		func(act server.Action) {
-			Expect(server.Reduce(base, act)).Error().
-				To(MatchError(validate.ErrValidation))
-		},
-		Entry("an insert into the reads", server.NewInsertAction(server.InsertPayload{
-			Path:  []string{"reads"},
-			Value: map[string]any{"pointer": "/a", "index": 1, "channel": 3},
-		})),
-		Entry("a move in the writes", server.NewMoveAction(server.MovePayload{
-			Path: []string{"writes"},
-			Key:  "0",
-		})),
-	)
+	It("Should replace the reads with a set of the whole list", func() {
+		res := MustSucceed(server.Reduce(base, set(
+			[]string{"reads"},
+			[]map[string]any{{
+				"request": map[string]any{"method": "GET", "path": "/a"},
+				"pointer": "/v",
+				"index":   1,
+				"channel": 3,
+			}},
+		)))
+		Expect(res.Reads).To(HaveLen(1))
+		Expect(res.Reads[0].Pointer).To(Equal("/v"))
+		Expect(res.Reads[0].Channel).To(BeEquivalentTo(3))
+	})
+
+	It("Should reject a set into one read", func() {
+		Expect(server.Reduce(base, set([]string{"reads", "0", "pointer"}, "/v"))).
+			Error().To(MatchError(validate.ErrValidation))
+	})
 
 	It("Should reject a path past the rack", func() {
 		Expect(server.Reduce(base, set([]string{"rack", "key"}, 2))).Error().

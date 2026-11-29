@@ -351,10 +351,6 @@ Server struct {
 
     action Remove = patch.Remove
 
-    action Insert = patch.Insert
-
-    action Move = patch.Move
-
     @create
     @doc value     "is an HTTP server that a rack's Driver connects to."
     @go entry      "http_server"

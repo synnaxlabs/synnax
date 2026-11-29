@@ -136,8 +136,21 @@ func (a *Auth) Patch(c patch.Cursor) error {
 		}
 		a.Variant = v
 		return nil
-	case APIKeyAuth:
-		c, ok := c.Guard("type", "api_key")
+	case APIKeyHeaderAuth:
+		c, ok := c.Guard("type", "api_key_header")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(a, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		a.Variant = v
+		return nil
+	case APIKeyQueryParamAuth:
+		c, ok := c.Guard("type", "api_key_query_param")
 		if !ok {
 			return nil
 		}
@@ -185,16 +198,24 @@ func (ba *BasicAuth) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (apika *APIKeyAuth) Patch(c patch.Cursor) error {
+func (apikha *APIKeyHeaderAuth) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
-		return patch.Value(&apika.Key, c.Next())
-	case "send_as":
-		return patch.Defaulted(&apika.SendAs, c.Next(), func(def *APIKeyAuth) {
-			apika.SendAs = def.SendAs
-		})
-	case "name":
-		return patch.Value(&apika.Name, c.Next())
+		return patch.Value(&apikha.Key, c.Next())
+	case "header":
+		return patch.Value(&apikha.Header, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (apikqpa *APIKeyQueryParamAuth) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&apikqpa.Key, c.Next())
+	case "parameter":
+		return patch.Value(&apikqpa.Parameter, c.Next())
 	default:
 		return c.UnknownField()
 	}
