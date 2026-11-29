@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -73,6 +74,11 @@ var _ = Describe("Cutover", func() {
 		}))
 	})
 
+	inTx := func(ctx context.Context, f func(tx gorp.Tx) error) {
+		GinkgoHelper()
+		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
+	}
+
 	createChannels := func(ctx context.Context, count int) channel.Keys {
 		GinkgoHelper()
 		chs := make([]channel.Channel, count)
@@ -83,7 +89,9 @@ var _ = Describe("Cutover", func() {
 				Virtual:  true,
 			}
 		}
-		Expect(channels.NewWriter(node.DB).CreateMany(ctx, &chs)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).CreateMany(ctx, &chs)
+		})
 		return channel.KeysFromChannels(chs)
 	}
 
@@ -100,7 +108,9 @@ var _ = Describe("Cutover", func() {
 		if d.Name == "" {
 			d.Name = "T7-0001"
 		}
-		Expect(devices.NewWriter(node.DB).Create(ctx, &d)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &d)
+		})
 		return d
 	}
 
@@ -320,9 +330,12 @@ var _ = Describe("Cutover", func() {
 	It("Should warn when a device leaves its group", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
 		g := group.Group{Name: "Pumps", Parent: new(rackKey.ResourceID())}
-		Expect(groups.NewWriter(node.DB).Create(ctx, &g)).To(Succeed())
-		Expect(devices.NewWriter(node.DB).SetGroup(ctx, &g.Key, d.Key)).
-			To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).Create(ctx, &g)
+		})
+		inTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
+		})
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),
@@ -354,7 +367,9 @@ var _ = Describe("Cutover", func() {
 			Model:      device.ModelT7,
 			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
-		Expect(pre.Devices.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
+		})
 		Expect(pre.Close()).To(Succeed())
 		createLegacy(ctx, legacy.Device{Key: "470010001", Name: "Bench T7"})
 		svc := openLabJack(ctx)
@@ -379,7 +394,9 @@ var _ = Describe("Cutover", func() {
 			Model:      device.ModelT4,
 			Ports:      device.Ports{Variant: device.T4Ports{}},
 		}
-		Expect(pre.Devices.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
+		})
 		Expect(pre.Close()).To(Succeed())
 		keys := createChannels(ctx, 1)
 		createLegacy(ctx, legacy.Device{
@@ -404,7 +421,9 @@ var _ = Describe("Cutover", func() {
 			Variant: status.VariantSuccess,
 			Message: "Device present",
 		}
-		Expect(stat.NewWriter(node.DB).Set(ctx, &s)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return stat.NewWriter(tx).Set(ctx, &s)
+		})
 		typed := retrieve(ctx, openLabJack(ctx), d.Key)
 		var got device.Status
 		Expect(stat.NewRetrieve[device.StatusDetails]().
@@ -449,7 +468,9 @@ var _ = Describe("Cutover", func() {
 			Make:     "NI",
 			Model:    "NI 9205",
 		}
-		Expect(devices.NewWriter(node.DB).Create(ctx, &ni)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &ni)
+		})
 		openLabJack(ctx)
 		Expect(devices.NewRetrieve().
 			Where(legacy.MatchKeys(ni.Key)).
