@@ -107,9 +107,10 @@ var _ = Describe("Cutover", func() {
 	openLabJack := func(ctx context.Context) *labjack.Service {
 		GinkgoHelper()
 		return MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-			DB:     node.DB,
-			Status: stat,
-			Legacy: devices,
+			DB:      node.DB,
+			Status:  stat,
+			Legacy:  devices,
+			Channel: channels,
 		}))
 	}
 
@@ -168,6 +169,95 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 	})
 
+	It("Should drop indexes and outputs whose channels no longer exist", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 2)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"readIndex":       999998,
+				"writeStateIndex": 999999,
+				"AO": map[string]any{"channels": map[string]any{
+					"DAC0": map[string]any{"command": 999997},
+					"DAC1": map[string]any{"command": keys[0], "state": 999996},
+				}},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO5": map[string]any{"command": 999995},
+					"DIO6": map[string]any{"command": keys[1]},
+				}},
+			},
+		})
+		d := retrieve(ctx, openLabJack(ctx), "470010001")
+		Expect(d.ReadIndex).To(BeNil())
+		Expect(d.WriteStateIndex).To(BeNil())
+		ports := d.Ports.Variant.(device.T7Ports)
+		Expect(ports.AnalogOutput).To(Equal(
+			map[device.AnalogOutputPort]device.CommandStatePair{
+				"DAC1": {Command: keys[0]},
+			},
+		))
+		Expect(ports.DigitalOutput).To(Equal(
+			map[device.T7DigitalPort]device.CommandStatePair{
+				"DIO6": {Command: keys[1]},
+			},
+		))
+	})
+
+	It("Should drop an input on a pin that is also an output", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 2)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[0]}},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO4": map[string]any{"command": keys[1]},
+				}},
+			},
+		})
+		ports := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ports.DigitalInput).To(BeEmpty())
+		Expect(ports.DigitalOutput).To(HaveKey(device.T7DigitalPort("DIO4")))
+	})
+
+	It("Should drop a T4 analog input on a pin that is also digital", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 2)
+		createLegacy(ctx, legacy.Device{
+			Key:   "440010001",
+			Model: "LJM_dtT4",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{"AIN4": keys[0]}},
+				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[1]}},
+			},
+		})
+		ports := retrieve(ctx, openLabJack(ctx), "440010001").
+			Ports.Variant.(device.T4Ports)
+		Expect(ports.AnalogInput).To(BeEmpty())
+		Expect(ports.DigitalInput).To(HaveKey(device.T4DigitalPort("DIO4")))
+	})
+
+	It("Should drop a digital port that addresses an attached Mux80", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 2)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
+				"DI": map[string]any{"channels": map[string]any{"DIO20": keys[1]}},
+			},
+		})
+		ports := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ports.Mux80Attached).To(BeTrue())
+		Expect(ports.DigitalInput).To(BeEmpty())
+	})
+
 	It("Should attach a Mux80 to a T7 that reads AIN48 and up", func(ctx SpecContext) {
 		keys := createChannels(ctx, 1)
 		createLegacy(ctx, legacy.Device{
@@ -222,6 +312,7 @@ var _ = Describe("Cutover", func() {
 			DB:              node.DB,
 			Status:          stat,
 			Legacy:          devices,
+			Channel:         channels,
 			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 		}))
 		Expect(logs.FilterMessageSnippet("left its group").

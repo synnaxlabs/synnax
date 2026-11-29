@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions/legacy"
@@ -56,6 +57,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
+	// Channel checks that the channels of each legacy device still exist.
+	//
+	// [REQUIRED when Legacy is set]
+	Channel *channel.Service
 	alamos.Instrumentation
 }
 
@@ -68,6 +73,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Device = override.Nil(c.Device, other.Device)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -78,6 +84,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("device", c.Device)
+	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
 	return v.Error()
 }
 
@@ -120,7 +127,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DB:              cfg.DB,
 			Namespace:       "labjack_cutover",
 			Migrations: []gorp.Migration{
-				s.legacyMigration(cfg.Legacy, cfg.Status),
+				s.legacyMigration(cfg.Legacy, cfg.Status, cfg.Channel),
 			},
 		}); !ok(err, nil) {
 			return nil, err
