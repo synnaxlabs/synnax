@@ -205,7 +205,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		mqttbroker.RetrieveRequest,
 		mqttbroker.RetrieveResponse,
 	]{}
-	t.MQTTBrokerUpdate = noop.UnaryServer[mqttbroker.UpdateRequest, struct{}]{}
 	t.MQTTBrokerDispatch = noop.UnaryServer[mqttbroker.DispatchRequest, struct{}]{}
 	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
 

@@ -724,10 +724,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			mqttbroker.RetrieveRequest,
 			mqttbroker.RetrieveResponse,
 		](router, "/api/v1/mqtt/broker/retrieve"),
-		MQTTBrokerUpdate: unary[mqttbroker.UpdateRequest, struct{}](
-			router,
-			"/api/v1/mqtt/broker/update",
-		),
 		MQTTBrokerDispatch: unary[mqttbroker.DispatchRequest, struct{}](
 			router,
 			"/api/v1/mqtt/broker/dispatch",
