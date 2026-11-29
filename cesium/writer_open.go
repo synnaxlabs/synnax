@@ -94,6 +94,10 @@ type WriterConfig struct {
 	Mode WriterMode
 }
 
+// commitsNeverPersist is the persist interval of the internal writers. Their commits
+// never persist the index: Writer.Sync and Writer.Close do.
+const commitsNeverPersist = telem.TimeSpanMax
+
 var _ config.Config[WriterConfig] = WriterConfig{}
 
 // Validate implements config.Config.
@@ -143,32 +147,16 @@ func (c WriterConfig) authority(i int) xcontrol.Authority {
 	return c.Authorities[i]
 }
 
-// commitsNeverPersist is the persist interval of the internal writers. Their commits
-// never persist the index: Writer.Sync and Writer.Close do.
-const commitsNeverPersist = telem.TimeSpanMax
-
-// OpenWriter opens a writer of cfgs.
+// OpenWriter implements DB.
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
-	cfg, opened, err := db.openWriters(ctx, cfgs...)
-	if err != nil {
-		return nil, err
-	}
-	return db.assembleWriter(opened, *cfg.EnableAutoCommit), nil
+	return db.newWriter(ctx, cfgs...)
 }
 
-// openedWriters are the internal writers that a Writer holds.
-type openedWriters struct {
-	domain   map[ChannelKey]*idxWriter
-	virtual  map[ChannelKey]*virtual.Writer
-	keyToIdx map[ChannelKey]*idxWriter
-}
-
-// openWriters opens the internal writers of cfgs.
-func (db *DB) openWriters(
+func (db *DB) newWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,
-) (cfg WriterConfig, opened openedWriters, err error) {
-	cfg, err = config.New(WriterConfig{
+) (w *Writer, err error) {
+	cfg, err := config.New(WriterConfig{
 		ControlSubject:    xcontrol.Subject{Key: uuid.New().String()},
 		Authorities:       []xcontrol.Authority{xcontrol.AuthorityAbsolute},
 		ErrOnUnauthorized: new(false),
@@ -176,11 +164,11 @@ func (db *DB) openWriters(
 		EnableAutoCommit:  new(false),
 	}, cfgs...)
 	if err != nil {
-		return cfg, opened, err
+		return nil, err
 	}
 	cfg, dbs, err := db.channelDBsFor(cfg)
 	if err != nil {
-		return cfg, opened, err
+		return nil, err
 	}
 	var (
 		domainWriters  = make(map[ChannelKey]*idxWriter)
@@ -208,7 +196,7 @@ func (db *DB) openWriters(
 		domainWriters,
 		keyToIdx,
 	); err != nil {
-		return cfg, opened, err
+		return nil, err
 	}
 	if controlUpdate.Transfers, err = openDataWriters(
 		ctx,
@@ -218,31 +206,33 @@ func (db *DB) openWriters(
 		keyToIdx,
 		controlUpdate.Transfers,
 	); err != nil {
-		return cfg, opened, err
+		return nil, err
 	}
 
 	if len(controlUpdate.Transfers) > 0 {
 		db.notifyControlUpdate(controlUpdate)
 	}
-	return cfg, openedWriters{
-		domain:   domainWriters,
-		virtual:  virtualWriters,
-		keyToIdx: keyToIdx,
-	}, nil
+
+	return db.assembleWriter(cfg, domainWriters, virtualWriters, keyToIdx), nil
 }
 
-// assembleWriter returns a Writer over the opened writers.
-func (db *DB) assembleWriter(opened openedWriters, autoCommit bool) *Writer {
+// assembleWriter returns a Writer of cfg over the opened writers.
+func (db *DB) assembleWriter(
+	cfg WriterConfig,
+	domainWriters map[ChannelKey]*idxWriter,
+	virtualWriters map[ChannelKey]*virtual.Writer,
+	keyToIdx map[ChannelKey]*idxWriter,
+) *Writer {
 	return &Writer{
 		internal: slices.SortedFunc(
-			maps.Values(opened.domain),
+			maps.Values(domainWriters),
 			func(a, b *idxWriter) int { return cmp.Compare(a.idx.ch.Key, b.idx.ch.Key) },
 		),
-		virtual:            &virtualWriter{internal: opened.virtual},
-		keyToIdx:           opened.keyToIdx,
+		virtual:            &virtualWriter{internal: virtualWriters},
+		keyToIdx:           keyToIdx,
 		authorizeEndDomain: db.authorizeEndDomain,
 		updateDBControl:    db.notifyControlUpdate,
-		autoCommit:         autoCommit,
+		autoCommit:         *cfg.EnableAutoCommit,
 	}
 }
 
@@ -252,9 +242,9 @@ func (db *DB) notifyControlUpdate(update ControlUpdate) {
 	db.controlUpdates.notify(update)
 }
 
-// channelDBsFor returns cfg and the DBs of its channels and of their indexes. Writers
-// open on these copies with db.mu unlocked, because an open can block on the file
-// system. It returns ErrDBClosed if db is closed.
+// channelDBsFor returns cfg with AutoIndex applied, and the DBs of its channels and of
+// their indexes. Writers open on these copies with db.mu unlocked, because an open can
+// block on the file system. It returns ErrDBClosed if db is closed.
 func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
