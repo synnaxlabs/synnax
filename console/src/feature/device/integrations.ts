@@ -49,11 +49,7 @@ export const NETWORK: Network[] = [
     ContextMenuItems: OPCUA.ContextMenuItems,
     RackMenuItems: OPCUA.Device.RackMenuItems,
   },
-  {
-    ...Modbus.Device.NETWORK,
-    ...(FLAGS.typedModbusServers ? { Connect: Modbus.Server.Connect } : {}),
-    ContextMenuItems: Modbus.ContextMenuItems,
-  },
+  { ...Modbus.Device.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
   { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
@@ -93,3 +89,15 @@ export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 export const FIND_HARDWARE: Hardware[] = FLAGS.typedNIDevices
   ? HARDWARE.map((h) => (h === NI_HARDWARE ? withNIMenus(NI.Device.TYPED_HARDWARE) : h))
   : HARDWARE;
+
+/**
+ * The integrations that the connect picker connects by address. With
+ * `typedModbusServers` on, a new Modbus server goes to the typed server table.
+ */
+export const CONNECT_NETWORK: Network[] = FLAGS.typedModbusServers
+  ? NETWORK.map((n) =>
+      n.key === Modbus.Device.INTEGRATION_KEY
+        ? { ...n, Connect: Modbus.Server.Connect }
+        : n,
+    )
+  : NETWORK;
