@@ -72,13 +72,21 @@ var (
 	_ grpc.BackwardTranslator[slave.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
 )
 
+// invalid types a request parse error as a validation error at path.
+func invalid(err error, path ...string) error {
+	return validate.PathedError(
+		errors.Wrap(validate.ErrValidation, err.Error()),
+		path...,
+	)
+}
+
 func (createRequestTranslator) Backward(
 	_ context.Context,
 	req *CreateRequest,
 ) (slave.CreateRequest, error) {
 	list, err := slavepb.SlavesFromPB(req.Slaves)
 	if err != nil {
-		return slave.CreateRequest{}, err
+		return slave.CreateRequest{}, invalid(err, "slaves")
 	}
 	return slave.CreateRequest{Slaves: list}, nil
 }
@@ -98,7 +106,11 @@ func (retrieveRequestTranslator) Backward(
 	_ context.Context,
 	req *pb.RetrieveRequest,
 ) (slave.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
+	r, err := pb.RetrieveRequestFromPB(req)
+	if err != nil {
+		return slave.RetrieveRequest{}, invalid(err)
+	}
+	return r, nil
 }
 
 func (retrieveResponseTranslator) Forward(
@@ -114,19 +126,12 @@ func (dispatchRequestTranslator) Backward(
 ) (slave.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return slave.DispatchRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"key",
-		)
+		return slave.DispatchRequest{}, invalid(err, "key")
 	}
 	acts := make([]svcslave.Action, len(req.Actions))
 	for i, b := range req.Actions {
 		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return slave.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
+			return slave.DispatchRequest{}, invalid(err, "actions", strconv.Itoa(i))
 		}
 	}
 	return slave.DispatchRequest{
@@ -144,10 +149,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return slave.DeleteRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"keys",
-		)
+		return slave.DeleteRequest{}, invalid(err, "keys")
 	}
 	return slave.DeleteRequest{Keys: keys}, nil
 }

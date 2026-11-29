@@ -34,6 +34,12 @@ var _ = Describe("Handler", func() {
 		) (slave.CreateResponse, error) {
 			return slave.CreateResponse{}, nil
 		})
+		transport.EtherCATSlaveRetrieve.BindHandler(func(
+			context.Context,
+			slave.RetrieveRequest,
+		) (slave.RetrieveResponse, error) {
+			return slave.RetrieveResponse{}, nil
+		})
 		transport.EtherCATSlaveDispatch.BindHandler(func(
 			context.Context,
 			slave.DispatchRequest,
@@ -161,7 +167,16 @@ var _ = Describe("Handler", func() {
 			&grpcslave.CreateRequest{
 				Slaves: []*slavepb.Slave{{Key: "not-a-uuid"}},
 			},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		)).Error().To(MatchError(ContainSubstring(`"path":["slaves"`)))
+	})
+
+	It("Should reject a retrieve with an invalid key", func(ctx SpecContext) {
+		Expect(grpcslave.NewEtherCATSlaveRetrieveServiceClient(conn).Exec(
+			ctx,
+			&pb.RetrieveRequest{Where: &slavepb.Where{
+				Key: &slavepb.UuidSet{Eq: new("not-a-uuid")},
+			}},
+		)).Error().To(MatchError(ContainSubstring("validation")))
 	})
 
 	It("Should reject a dispatch with an invalid slave key", func(ctx SpecContext) {
