@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <memory>
-#include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -168,7 +169,10 @@ std::pair<Receiver, x::errors::Error> receiver(
     transport::Clock now = std::chrono::steady_clock::now
 ) {
     std::vector<std::size_t> positions(entries.size());
-    std::iota(positions.begin(), positions.end(), 0);
+    std::ranges::copy(
+        std::views::iota(std::size_t{0}, entries.size()),
+        positions.begin()
+    );
     return Receiver::create(
         entries,
         positions,
