@@ -83,26 +83,31 @@ var _ = Describe("Check: logs while heads fail", func() {
 		for _, g := range []uint64{1, 2, 3} {
 			Expect(log.Prepare(fs, g, logSize)).To(Succeed())
 		}
-		Expect(checkpoint.Write(fs, 1, checkpoint.Encode(db, 1, &state.Snapshot{
-			Sequence: 1,
-		}))).To(Succeed())
-		// head runs a checkpointer over fs for the head of generation, and returns the
-		// error of Close, which is the error of that head.
+		Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{Sequence: 1})).To(Succeed())
+		// head runs an owner over fs for the head of generation until Close, and
+		// returns the error that the owner reports for that head.
 		head := func(generation uint64) error {
 			GinkgoHelper()
+			failed := &calls{}
 			c := MustSucceed(checkpoint.New(checkpoint.Config{
-				FS:       fs,
-				DB:       db,
-				LogSize:  logSize,
-				Prepared: func(uint64, error) {},
-				Executor: goExec,
+				FS:         fs,
+				DB:         db,
+				LogSize:    logSize,
+				OnPrepared: func(uint64, error) {},
+				OnFailed:   failed.on,
+				Executor:   goExec,
 			}))
 			ran := make(chan error, 1)
 			go func() { ran <- c.Run(context.Background()) }()
 			c.Head(generation, sample(2))
-			err := c.Close()
+			c.Close()
 			Eventually(ran).Should(Receive(BeNil()))
-			return err
+			failed.mu.Lock()
+			defer failed.mu.Unlock()
+			for _, g := range failed.generations {
+				Expect(g).To(Equal(generation))
+			}
+			return errors.Join(failed.errs...)
 		}
 		Expect(head(2)).To(MatchError(errSync))
 		Expect(head(3)).To(Succeed())
@@ -128,21 +133,20 @@ var _ = Describe("Check: logs while heads fail", func() {
 		)
 		fs := xfs.NewMem()
 		Expect(log.Prepare(fs, 1, size)).To(Succeed())
-		Expect(checkpoint.Write(fs, 1, checkpoint.Encode(db, 1, &state.Snapshot{
-			Sequence: 1,
-		}))).To(Succeed())
-		p := &prepared{}
+		Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{Sequence: 1})).To(Succeed())
+		p := &calls{}
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:       fs,
-			DB:       db,
-			LogSize:  size,
-			Prepared: p.on,
-			Executor: goExec,
+			FS:         fs,
+			DB:         db,
+			LogSize:    size,
+			OnPrepared: p.on,
+			OnFailed:   noFailure,
+			Executor:   goExec,
 		}))
 		ran := make(chan error, 1)
 		go func() { ran <- c.Run(context.Background()) }()
 		DeferCleanup(func() {
-			Expect(c.Close()).To(Succeed())
+			c.Close()
 			Eventually(ran).Should(Receive(BeNil()))
 		})
 		// The log asks for log 2 at its start. At each switch it asks for the log after
@@ -168,8 +172,9 @@ var _ = Describe("Check: logs while heads fail", func() {
 		Expect(logs).To(BeNumerically("<=", maxLogs))
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		Expect(p.errs).To(ContainElement(
+		Expect(p.errs).To(ContainElement(SatisfyAll(
+			MatchError(checkpoint.ErrDiskFull),
 			MatchError("16 logs since the oldest head: disk full"),
-		))
+		)))
 	})
 })

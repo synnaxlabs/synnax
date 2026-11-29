@@ -116,11 +116,12 @@ var _ = Describe("Check: executor", func() {
 			OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
 		}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
 		cp = MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:       fs,
-			DB:       db,
-			LogSize:  logSize,
-			Prepared: func(uint64, error) {},
-			Executor: ex,
+			FS:         fs,
+			DB:         db,
+			LogSize:    logSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   func(_ uint64, err error) { errs.add(err) },
+			Executor:   ex,
 		}))
 		runOwners(errs, st.Run, cp.Run)
 		Expect(st.Switch(2)).To(Succeed())
@@ -193,12 +194,13 @@ var _ = Describe("Check: executor", func() {
 			FS:      fs,
 			DB:      db,
 			LogSize: logSize,
-			Prepared: func(next uint64, err error) {
+			OnPrepared: func(next uint64, err error) {
 				l.Prepared(next, err)
 				if err == nil {
 					ready <- next
 				}
 			},
+			OnFailed: func(_ uint64, err error) { errs.add(err) },
 			Executor: ex,
 		}))
 		l = MustSucceed(log.Start(log.Config{

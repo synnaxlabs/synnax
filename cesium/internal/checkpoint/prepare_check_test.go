@@ -22,17 +22,18 @@ import (
 )
 
 var _ = Describe("Check: prepare after a failed sync", func() {
-	// prepare runs a checkpointer over fs until the spec ends. It returns a function
+	// prepare runs an owner over fs until the spec ends. It returns a function
 	// that queues the prepare of log 4 and returns its result.
 	prepare := func(fs xfs.FS) func() error {
 		GinkgoHelper()
-		p := &prepared{}
+		p := &calls{}
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:       fs,
-			DB:       db,
-			LogSize:  logSize,
-			Prepared: p.on,
-			Executor: goExec,
+			FS:         fs,
+			DB:         db,
+			LogSize:    logSize,
+			OnPrepared: p.on,
+			OnFailed:   noFailure,
+			Executor:   goExec,
 		}))
 		start(c)
 		return func() error {

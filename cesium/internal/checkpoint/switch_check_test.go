@@ -33,9 +33,9 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 	GinkgoHelper()
 	errs := &ownerErrs{}
 	Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
-	Expect(checkpoint.Write(fs, 1, checkpoint.Encode(db, 1, &state.Snapshot{
+	Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{
 		Limits: state.Limits{Segments: 1, Alignments: 1},
-	}))).To(Succeed())
+	})).To(Succeed())
 	var (
 		l     *log.Log
 		cp    *checkpoint.Owner
@@ -52,12 +52,13 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 		FS:      fs,
 		DB:      db,
 		LogSize: logSize,
-		Prepared: func(next uint64, err error) {
+		OnPrepared: func(next uint64, err error) {
 			l.Prepared(next, err)
 			if err == nil {
 				ready <- next
 			}
 		},
+		OnFailed: func(_ uint64, err error) { errs.add(err) },
 		Executor: exec,
 	}))
 	l = MustSucceed(log.Start(log.Config{
@@ -150,10 +151,10 @@ var _ = Describe("Switch check", func() {
 		fs := xfs.NewMem()
 		l, _ := owners(fs, func(f func()) { go f() })
 		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-		var h checkpoint.Header
+		var head *state.Snapshot
 		Eventually(func() error {
 			var err error
-			h, _, err = checkpoint.Read(fs, 2)
+			_, head, err = checkpoint.Read(fs, 2)
 			return err
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 		f := MustSucceed(fs.Open(log.Name(2), os.O_RDONLY))
@@ -162,7 +163,7 @@ var _ = Describe("Switch check", func() {
 		Expect(f.Close()).To(Succeed())
 		lh := MustSucceed(log.DecodeHeader(b, db, 2, 0))
 		// No segment is open, so log 2 starts with no Seals entry.
-		Expect(h.Sequence).To(Equal(lh.Sequence - 1))
+		Expect(head.Sequence).To(Equal(lh.Sequence - 1))
 	})
 
 	It("Should write a head at a switch that covers no entry of the next log, when "+
@@ -179,10 +180,10 @@ var _ = Describe("Switch check", func() {
 		MustSucceed(l.Append(&e).Wait())
 		Expect(w.Close()).To(Succeed())
 		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-		var h checkpoint.Header
+		var head *state.Snapshot
 		Eventually(func() error {
 			var err error
-			h, _, err = checkpoint.Read(fs, 2)
+			_, head, err = checkpoint.Read(fs, 2)
 			return err
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 		f := MustSucceed(fs.Open(log.Name(2), os.O_RDONLY))
@@ -194,8 +195,8 @@ var _ = Describe("Switch check", func() {
 		lh := MustSucceed(log.DecodeHeader(b, db, 2, 0))
 		sealed := sealSequence(b)
 		Expect(sealed).ToNot(BeZero(), "log 2 holds no Seal of the open segment")
-		Expect(h.Sequence).To(Equal(lh.Sequence - 1))
-		Expect(sealed).To(BeNumerically(">", h.Sequence))
+		Expect(head.Sequence).To(Equal(lh.Sequence - 1))
+		Expect(sealed).To(BeNumerically(">", head.Sequence))
 	})
 
 	It("Should refuse a head whose chunk table offset wraps past 2^64, with no panic",
