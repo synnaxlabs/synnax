@@ -169,6 +169,9 @@ func (e *EdgeLabel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (e EdgeLabel) Validate() error {
 	v := validate.New("EdgeLabel")
 	v.Ternaryf("level", !e.Level.IsValid(), "invalid level: %v", e.Level)
+	for i := range e.Positions {
+		v.Exec(func() error { return validate.PathedError(e.Positions[i].Validate(), "positions", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 
@@ -180,6 +183,15 @@ type EdgeLabelPosition struct {
 	// Below is true when the copy sits on the other side of the edge: below it, or
 	// right of it.
 	Below bool `json:"below" msgpack:"below"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (e EdgeLabelPosition) Validate() error {
+	v := validate.New("EdgeLabelPosition")
+	v.GreaterThanEq("along", e.Along, 0)
+	v.LessThanEq("along", e.Along, 1)
+	return v.Error()
 }
 
 // EdgeConfigType is the "variant" value that selects a variant of EdgeConfig.
