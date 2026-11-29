@@ -230,10 +230,10 @@ Field groups per make:
 - **Modbus server**: `connection` and `requests` (RFC 0091 §2.0), `read_index`, register
   channel maps. Its `StatusDetails` hold the request counts as `stats` (RFC 0091 §2.7).
 - **HTTP server**: identity is the connect form's fields; configuration is `reads` and
-  `writes`. `host`, an optional `port`, and `base_path` replace `location`. `scheme` is
-  a union of `https` (with `certificate_validation_disabled`) and `http`, replacing
-  `secure` and `verify_ssl`. Credentials are `secret.Key` references. A write is keyed
-  by its method, path, and query; a read also by its pointer.
+  `writes`. `address` (a shared `net.Address`) and `base_path` replace `location`.
+  `scheme` is a union of `https` (with `certificate_validation_disabled`) and `http`,
+  replacing `secure` and `verify_ssl`. Credentials are `secret.Key` references. A write
+  is keyed by its method, path, and query; a read also by its pointer.
 - **MQTT broker**: `host`, `port?`, `transport` (`tcp`, or `tls` with an optional CA,
   client certificate, and `certificate_validation_disabled`), `auth`, `client_id?`,
   `keep_alive` (whole seconds), `mode` (`passive`, or `primary` with `host_id`),

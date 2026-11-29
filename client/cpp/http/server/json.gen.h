@@ -24,6 +24,7 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/net/json.gen.h"
 #include "x/cpp/telem/telem.h"
 
 namespace synnax::http::server {
@@ -164,9 +165,8 @@ inline Server Server::parse(x::json::Parser parser) {
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HTTPSScheme{}},
-        .host = parser.required_field<std::string>("host"),
-        .port = parser.field<std::optional<std::uint16_t>>("port"),
+                                       : Scheme{HttpsScheme{}},
+        .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
             "timeout",
@@ -191,8 +191,7 @@ inline x::json::json Server::to_json() const {
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["scheme"] = ::synnax::http::server::to_json(this->scheme);
-    j["host"] = this->host;
-    if (this->port.has_value()) j["port"] = *this->port;
+    j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
     j["max_concurrent_requests"] = this->max_concurrent_requests;
@@ -233,9 +232,8 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HTTPSScheme{}},
-        .host = parser.required_field<std::string>("host"),
-        .port = parser.field<std::optional<std::uint16_t>>("port"),
+                                       : Scheme{HttpsScheme{}},
+        .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
             "timeout",
@@ -256,8 +254,7 @@ inline x::json::json Identity::to_json() const {
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["scheme"] = ::synnax::http::server::to_json(this->scheme);
-    j["host"] = this->host;
-    if (this->port.has_value()) j["port"] = *this->port;
+    j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
     j["max_concurrent_requests"] = this->max_concurrent_requests;
@@ -324,8 +321,8 @@ inline x::json::json RetrieveResponse::to_json() const {
     return j;
 }
 
-inline HTTPSScheme HTTPSScheme::parse(x::json::Parser parser) {
-    HTTPSScheme result;
+inline HttpsScheme HttpsScheme::parse(x::json::Parser parser) {
+    HttpsScheme result;
     result.certificate_validation_disabled = parser.field<bool>(
         "certificate_validation_disabled",
         false
@@ -334,20 +331,20 @@ inline HTTPSScheme HTTPSScheme::parse(x::json::Parser parser) {
     return result;
 }
 
-inline x::json::json HTTPSScheme::to_json() const {
+inline x::json::json HttpsScheme::to_json() const {
     x::json::json j = x::json::json::object();
     j["certificate_validation_disabled"] = this->certificate_validation_disabled;
     j["type"] = this->type;
     return j;
 }
 
-inline HTTPScheme HTTPScheme::parse(x::json::Parser parser) {
-    HTTPScheme result;
+inline HttpScheme HttpScheme::parse(x::json::Parser parser) {
+    HttpScheme result;
     result.type = parser.field<std::string>("type");
     return result;
 }
 
-inline x::json::json HTTPScheme::to_json() const {
+inline x::json::json HttpScheme::to_json() const {
     x::json::json j = x::json::json::object();
     j["type"] = this->type;
     return j;
@@ -524,8 +521,8 @@ inline x::json::json ConfigurationUpdate::to_json() const {
 
 inline Scheme parse_scheme(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "https") return HTTPSScheme::parse(parser);
-    if (discriminator == "http") return HTTPScheme::parse(parser);
+    if (discriminator == "https") return HttpsScheme::parse(parser);
+    if (discriminator == "http") return HttpScheme::parse(parser);
     parser.field_err("type", "unknown Scheme type: " + discriminator);
     return {};
 }

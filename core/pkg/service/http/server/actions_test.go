@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,8 +29,8 @@ var _ = Describe("Actions", func() {
 			Key:                   uuid.New(),
 			Rack:                  1,
 			Name:                  "Weather API",
-			Scheme:                server.Scheme{Variant: server.HTTPSScheme{}},
-			Host:                  "api.example.com",
+			Scheme:                server.Scheme{Variant: server.HttpsScheme{}},
+			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
 			Auth:                  server.Auth{Variant: server.NoneAuth{}},
@@ -52,19 +53,21 @@ var _ = Describe("Actions", func() {
 	})
 
 	It("Should set the host and keep the other fields", func() {
-		res := MustSucceed(server.Reduce(base, set([]string{"host"}, "b.example.com")))
-		Expect(res.Host).To(Equal("b.example.com"))
+		res := MustSucceed(
+			server.Reduce(base, set([]string{"address", "host"}, "b.example.com")),
+		)
+		Expect(res.Address.Host).To(Equal("b.example.com"))
 		Expect(res.Name).To(Equal(base.Name))
 		Expect(res.Scheme).To(Equal(base.Scheme))
 	})
 
 	It("Should set the port and then remove it", func() {
-		res := MustSucceed(server.Reduce(base, set([]string{"port"}, 8443)))
-		Expect(res.Port).To(HaveValue(BeEquivalentTo(8443)))
+		res := MustSucceed(server.Reduce(base, set([]string{"address", "port"}, 8443)))
+		Expect(res.Address.Port).To(HaveValue(BeEquivalentTo(8443)))
 		res = MustSucceed(server.Reduce(res, server.NewRemoveAction(
-			server.RemovePayload{Path: []string{}, Key: "port"},
+			server.RemovePayload{Path: []string{"address"}, Key: "port"},
 		)))
-		Expect(res.Port).To(BeNil())
+		Expect(res.Address.Port).To(BeNil())
 	})
 
 	It("Should change the auth by its type", func() {

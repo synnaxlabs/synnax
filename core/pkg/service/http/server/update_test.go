@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -26,11 +27,13 @@ import (
 var _ = Describe("Update", func() {
 	identity := server.Update{Variant: server.IdentityUpdate{
 		Identity: server.Identity{
-			Rack:                  1,
-			Name:                  "Weather API",
-			Scheme:                server.Scheme{Variant: server.HTTPScheme{}},
-			Host:                  "weather.example.com",
-			Port:                  new(uint16(8080)),
+			Rack:   1,
+			Name:   "Weather API",
+			Scheme: server.Scheme{Variant: server.HttpScheme{}},
+			Address: net.Address{
+				Host: "weather.example.com",
+				Port: new(uint16(8080)),
+			},
 			BasePath:              "/api",
 			Timeout:               250 * telem.Millisecond,
 			MaxConcurrentRequests: 4,
@@ -100,7 +103,7 @@ var _ = Describe("Update", func() {
 			update, ok := identity.Variant.(server.IdentityUpdate)
 			Expect(ok).To(BeTrue())
 			id := update.Identity
-			id.Host = host
+			id.Address.Host = host
 			if valid {
 				Expect(id.Validate()).To(Succeed())
 			} else {
@@ -159,10 +162,10 @@ var _ = Describe("Update", func() {
 
 	It("Should apply the identity defaults that msgpack leaves out", func() {
 		raw := MustSucceed(msgpack.Marshal(map[string]any{
-			"group": "identity",
-			"rack":  1,
-			"name":  "Weather API",
-			"host":  "weather.example.com",
+			"group":   "identity",
+			"rack":    1,
+			"name":    "Weather API",
+			"address": map[string]any{"host": "weather.example.com"},
 		}))
 		var got server.Update
 		Expect(msgpack.Unmarshal(raw, &got)).To(Succeed())
@@ -170,7 +173,7 @@ var _ = Describe("Update", func() {
 		expected.SetDefaults()
 		expected.Rack = 1
 		expected.Name = "Weather API"
-		expected.Host = "weather.example.com"
+		expected.Address.Host = "weather.example.com"
 		Expect(got.Variant).To(Equal(server.IdentityUpdate{Identity: expected}))
 		Expect(expected.Validate()).To(Succeed())
 	})

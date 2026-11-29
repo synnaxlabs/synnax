@@ -57,10 +57,11 @@ func (s *Server) Patch(c patch.Cursor) error {
 			})
 		}
 		return s.Scheme.Patch(c)
-	case "host":
-		return patch.Value(&s.Host, c.Next())
-	case "port":
-		return patch.OptionalValue(&s.Port, c.Next())
+	case "address":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&s.Address, c)
+		}
+		return s.Address.Patch(c)
 	case "base_path":
 		return patch.Value(&s.BasePath, c.Next())
 	case "timeout":

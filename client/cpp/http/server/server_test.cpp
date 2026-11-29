@@ -20,7 +20,7 @@ x::json::json valid_server() {
         {"key", "22222222-2222-4222-8222-222222222222"},
         {"rack", 1},
         {"name", "Weather API"},
-        {"host", "api.example.com"},
+        {"address", {{"host", "api.example.com"}}},
     };
 }
 }
@@ -30,9 +30,9 @@ TEST(Server, AppliesDefaults) {
     x::json::Parser parser(valid_server());
     const auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
-    const auto &scheme = std::get<HTTPSScheme>(server.scheme);
+    const auto &scheme = std::get<HttpsScheme>(server.scheme);
     ASSERT_FALSE(scheme.certificate_validation_disabled);
-    ASSERT_FALSE(server.port.has_value());
+    ASSERT_FALSE(server.address.port.has_value());
     ASSERT_EQ(server.base_path, "");
     ASSERT_EQ(server.timeout, x::telem::SECOND);
     ASSERT_EQ(server.max_concurrent_requests, 6);
@@ -49,8 +49,8 @@ TEST(Server, RoundTrips) {
     ASSERT_NIL(parser.error());
     const auto key = x::uuid::create();
     server.auth = APIKeyQueryParamAuth{.key = key, .parameter = "k"};
-    server.scheme = HTTPScheme{};
-    server.port = 8080;
+    server.scheme = HttpScheme{};
+    server.address.port = 8080;
     server.reads.push_back(
         Read{
             .request =
@@ -76,8 +76,8 @@ TEST(Server, RoundTrips) {
     const auto &auth = std::get<APIKeyQueryParamAuth>(parsed.auth);
     ASSERT_EQ(auth.key, key);
     ASSERT_EQ(auth.parameter, "k");
-    ASSERT_TRUE(std::holds_alternative<HTTPScheme>(parsed.scheme));
-    ASSERT_EQ(parsed.port, 8080);
+    ASSERT_TRUE(std::holds_alternative<HttpScheme>(parsed.scheme));
+    ASSERT_EQ(parsed.address.port, 8080);
     ASSERT_EQ(parsed.reads.at(0).request.query.at(0).value, "si");
     ASSERT_EQ(parsed.reads.at(0).pointer, "/t");
     ASSERT_EQ(parsed.reads.at(0).channel, 2);

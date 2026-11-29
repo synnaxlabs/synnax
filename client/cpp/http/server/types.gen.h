@@ -28,6 +28,7 @@
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/net/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -85,27 +86,27 @@ struct ReadRequest {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief HTTPSScheme sends requests over TLS.
-struct HTTPSScheme {
+/// @brief HttpsScheme sends requests over TLS.
+struct HttpsScheme {
     std::string type = "https";
     /// @brief certificate_validation_disabled is true when the Driver accepts any
     /// server certificate.
     bool certificate_validation_disabled = false;
 
-    static HTTPSScheme parse(x::json::Parser parser);
+    static HttpsScheme parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief HTTPScheme sends requests in plain text.
-struct HTTPScheme {
+/// @brief HttpScheme sends requests in plain text.
+struct HttpScheme {
     std::string type = "http";
 
-    static HTTPScheme parse(x::json::Parser parser);
+    static HttpScheme parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
 /// @brief Scheme is the URL scheme that the Driver reaches a server with.
-using Scheme = std::variant<HTTPSScheme, HTTPScheme>;
+using Scheme = std::variant<HttpsScheme, HttpScheme>;
 
 Scheme parse_scheme(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Scheme &value);
@@ -398,11 +399,10 @@ struct Server {
     /// @brief name is a human-readable name for the server.
     std::string name;
     /// @brief scheme is the URL scheme that the Driver reaches the server with.
-    Scheme scheme = HTTPSScheme{};
-    /// @brief host is the hostname or IP address of the server.
-    std::string host;
-    /// @brief port is the TCP port. Absent takes the default port of the scheme.
-    std::optional<std::uint16_t> port;
+    Scheme scheme = HttpsScheme{};
+    /// @brief address is the address of the server. An absent port takes the default of
+    /// the scheme.
+    ::x::net::Address address;
     /// @brief base_path is the path that prefixes the path of every request.
     std::string base_path = "";
     /// @brief timeout is the timeout of each request.
@@ -432,11 +432,10 @@ struct Identity {
     /// @brief name is a human-readable name for the server.
     std::string name;
     /// @brief scheme is the URL scheme that the Driver reaches the server with.
-    Scheme scheme = HTTPSScheme{};
-    /// @brief host is the hostname or IP address of the server.
-    std::string host;
-    /// @brief port is the TCP port. Absent takes the default port of the scheme.
-    std::optional<std::uint16_t> port;
+    Scheme scheme = HttpsScheme{};
+    /// @brief address is the address of the server. An absent port takes the default of
+    /// the scheme.
+    ::x::net::Address address;
     /// @brief base_path is the path that prefixes the path of every request.
     std::string base_path = "";
     /// @brief timeout is the timeout of each request.

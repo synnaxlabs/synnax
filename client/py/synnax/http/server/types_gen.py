@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import channel as channel_, rack as rack_, secret, status as status_
 from synnax.resource import ID
-from x import filter, http, telem, validate
+from x import filter, http, net, telem, validate
 
 Key: TypeAlias = UUID
 
@@ -61,14 +61,14 @@ class ReadRequest(BaseModel):
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
-class HTTPSScheme(BaseModel):
+class HttpsScheme(BaseModel):
     """Sends requests over TLS."""
 
     type: Literal["https"] = "https"
     certificate_validation_disabled: bool = False
 
 
-class HTTPScheme(BaseModel):
+class HttpScheme(BaseModel):
     """Sends requests in plain text."""
 
     type: Literal["http"] = "http"
@@ -76,7 +76,7 @@ class HTTPScheme(BaseModel):
 
 # Is the URL scheme that the Driver reaches a server with.
 Scheme = Annotated[
-    HTTPSScheme | HTTPScheme,
+    HttpsScheme | HttpScheme,
     Field(discriminator="type"),
 ]
 
@@ -313,8 +313,8 @@ class Server(BaseModel):
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         scheme: Is the URL scheme that the Driver reaches the server with.
-        host: Is the hostname or IP address of the server.
-        port: Is the TCP port. Absent takes the default port of the scheme.
+        address: Is the address of the server. An absent port takes the default of the
+            scheme.
         base_path: Is the path that prefixes the path of every request.
         timeout: Is the timeout of each request.
         max_concurrent_requests: Is the largest number of requests in flight to the
@@ -329,9 +329,8 @@ class Server(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
-    host: str = Field(min_length=1)
-    port: int | None = Field(default=None, ge=1, le=65535)
+    scheme: Scheme = Field(default_factory=lambda: HttpsScheme(type="https"))
+    address: net.Address
     base_path: str = ""
     timeout: telem.TimeSpan = Field(
         default=telem.TimeSpan(1000000000), ge=10000000, le=3600000000000
@@ -359,8 +358,8 @@ class Identity(BaseModel):
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         scheme: Is the URL scheme that the Driver reaches the server with.
-        host: Is the hostname or IP address of the server.
-        port: Is the TCP port. Absent takes the default port of the scheme.
+        address: Is the address of the server. An absent port takes the default of the
+            scheme.
         base_path: Is the path that prefixes the path of every request.
         timeout: Is the timeout of each request.
         max_concurrent_requests: Is the largest number of requests in flight to the
@@ -371,9 +370,8 @@ class Identity(BaseModel):
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
-    host: str = Field(min_length=1)
-    port: int | None = Field(default=None, ge=1, le=65535)
+    scheme: Scheme = Field(default_factory=lambda: HttpsScheme(type="https"))
+    address: net.Address
     base_path: str = ""
     timeout: telem.TimeSpan = Field(
         default=telem.TimeSpan(1000000000), ge=10000000, le=3600000000000
