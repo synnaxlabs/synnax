@@ -55,7 +55,7 @@ var _ = Describe("Codec", func() {
 									{
 										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
 										Channel:  channel.Key(15),
-										DataType: telem.DataType("test_15"),
+										DataType: new(telem.DataType("test_15")),
 									},
 								},
 							},
@@ -149,7 +149,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
 								Channel:  channel.Key(15),
-								DataType: telem.DataType("test_15"),
+								DataType: new(telem.DataType("test_15")),
 							},
 						},
 					},
@@ -232,7 +232,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 								{
 									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
 									Channel:  channel.Key(15),
-									DataType: telem.DataType("test_15"),
+									DataType: new(telem.DataType("test_15")),
 								},
 							},
 						},

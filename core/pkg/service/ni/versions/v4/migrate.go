@@ -92,6 +92,12 @@ func MigrateCJC(ctx context.Context, old v3.CJC) (CJC, error) {
 	return cjc, nil
 }
 
+// MigrateTerminal lifts a v3 terminal to v4. The NI device schema now defines its
+// terminal configuration, with the same values.
+func MigrateTerminal(ctx context.Context, old v3.Terminal) (Terminal, error) {
+	return autoMigrateTerminal(ctx, old)
+}
+
 // MigrateDIChannel lifts a v3 digital input channel to v4. A port above 65535 clamps
 // and disables the channel.
 func MigrateDIChannel(ctx context.Context, old v3.DIChannel) (DIChannel, error) {
@@ -133,7 +139,7 @@ func MigrateAnalogReadConfig(
 		if !ok {
 			continue
 		}
-		c, ok := tc.Cjc.Variant.(v3.ChanCJC)
+		c, ok := tc.CJC.Variant.(v3.ChanCJC)
 		if !ok {
 			continue
 		}
@@ -317,7 +323,7 @@ func logAIChannel(l changeLog, old v3.AIChannel, migrated AIChannel) error {
 	if !ok {
 		return nil
 	}
-	oldCJC, ok := tc.Cjc.Variant.(v3.ChanCJC)
+	oldCJC, ok := tc.CJC.Variant.(v3.ChanCJC)
 	if !ok {
 		return nil
 	}
@@ -325,11 +331,11 @@ func logAIChannel(l changeLog, old v3.AIChannel, migrated AIChannel) error {
 	if !ok {
 		return errVariantChanged(o.Key, migrated.Variant)
 	}
-	newCJC, ok := newTC.Cjc.Variant.(ChanCJC)
+	newCJC, ok := newTC.CJC.Variant.(ChanCJC)
 	if !ok {
-		return errVariantChanged(o.Key, newTC.Cjc.Variant)
+		return errVariantChanged(o.Key, newTC.CJC.Variant)
 	}
-	logNumber(l, "Cjc.Port", oldCJC.Port, newCJC.Port)
+	logNumber(l, "CJC.Port", oldCJC.Port, newCJC.Port)
 	return nil
 }
 

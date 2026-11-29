@@ -97,6 +97,25 @@ func (d *Dimensions) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (e Endpoints) EncodeOrc(w *orc.Writer) error {
+	w.Float64(float64(e.Lower))
+	w.Float64(float64(e.Upper))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (e *Endpoints) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if e.Lower, err = r.Float64(); err != nil {
+		return err
+	}
+	if e.Upper, err = r.Float64(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (lxy LocationXY) EncodeOrc(w *orc.Writer) error {
 	w.String(string(lxy.X))
 	w.String(string(lxy.Y))
