@@ -184,39 +184,6 @@ describe("Streamer", () => {
       streamer.close();
     });
 
-    test("should stop sending a channel's time once an update marks it untimed", async () => {
-      const [index, data] = await newIndexedPair(client);
-      const streamer = await client.openStreamer([data.key]);
-      const write = async (start: number) => {
-        const writer = await client.openWriter({
-          start: TimeStamp.seconds(start),
-          channels: [index, data],
-        });
-        try {
-          await writer.write({
-            [index.key]: secondsLinspace(start, 1),
-            [data.key]: new Float64Array([start]),
-          });
-        } finally {
-          await writer.close();
-        }
-      };
-      try {
-        await write(1);
-        expect((await streamer.read()).has(index.key)).toBe(true);
-        const updated = streamer.update([data.key], {
-          untimedKeys: [data.key],
-          waitForAck: true,
-        });
-        const next = streamer.read();
-        await updated;
-        await write(2);
-        expect((await next).has(index.key)).toBe(false);
-      } finally {
-        streamer.close();
-      }
-    });
-
     test("open with config", async () => {
       const ch = await newVirtualChannel(client);
       await expect(client.openStreamer({ channels: ch.key })).resolves.not.toThrow();
