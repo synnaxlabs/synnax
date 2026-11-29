@@ -1465,6 +1465,19 @@ Node union on variant {
 					min float64 { @go validate max 3 }
 				}
 			`, "test.Range.min has a @go validate rule, but only lt <field> and"),
+			Entry("with a portable pattern that is not a regex", `
+				Device struct {
+					name string { @validate pattern "^(a$" }
+				}
+			`, "test.Device.name has a pattern rule that is not valid"),
+			Entry("with both a portable and a Go pattern", `
+				Device struct {
+					name string {
+						@validate pattern "^a$"
+						@go validate pattern "^b$"
+					}
+				}
+			`, "test.Device.name has both a @validate and a @go validate pattern rule"),
 			Entry("with a pattern on a number", `
 				Range struct {
 					min float64 { @go validate pattern "^a$" }

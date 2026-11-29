@@ -682,12 +682,18 @@ func typeName(ref resolution.TypeRef, table *resolution.Table) string {
 	return ref.Name
 }
 
-// validatePatternRules errors on a field or a type that sets a pattern rule when its
-// type chain already sets one, since one value cannot carry both patterns.
+// validatePatternRules errors on a @validate pattern that Go cannot compile, and on a
+// field or a type that sets a pattern rule when its type chain already sets one, since
+// one value cannot carry both patterns. A field cannot set both @validate pattern and
+//
+//	@go	validate pattern.
 func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
+			if p := regexProblem(t.QualifiedName, t.Domains); p != "" {
+				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
+			}
 			chain := validation.TypeChain(
 				resolution.TypeRef{Name: t.QualifiedName},
 				table,
@@ -703,6 +709,15 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 			for _, f := range ownedFields(t, form, table) {
 				if !hasPattern(f.Domains) {
 					continue
+				}
+				name := t.QualifiedName + "." + f.Name
+				if p := regexProblem(name, f.Domains); p != "" {
+					diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
+				}
+				if validation.Matches(f.Domains, "go") != nil {
+					diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+						"%s has both a @validate and a @go validate pattern rule", name,
+					))
 				}
 				chain := validation.TypeChain(f.Type, table)
 				if validation.TypeRules(chain).Pattern != nil {
@@ -808,6 +823,19 @@ func isEmptyRange(rules *validation.Rules) bool {
 
 func hasPattern(domains map[string]resolution.Domain) bool {
 	return validation.Parse(domains["validate"]).Pattern != nil
+}
+
+// regexProblem returns the problem of the @validate pattern in domains that Go cannot
+// compile, or an empty string.
+func regexProblem(name string, domains map[string]resolution.Domain) string {
+	pattern := validation.Parse(domains["validate"]).Pattern
+	if pattern == nil {
+		return ""
+	}
+	if _, err := regexp.Compile(*pattern); err != nil {
+		return fmt.Sprintf("%s has a pattern rule that is not valid: %v", name, err)
+	}
+	return ""
 }
 
 // validateByteRules errors on a max_bytes rule on a field or a type that is not a
