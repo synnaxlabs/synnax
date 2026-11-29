@@ -186,7 +186,7 @@ const Connect = ({
               )}
               {kindOf(authType) === "api_key" && (
                 <>
-                  <Input.Item label="Send as" padHelpText={false}>
+                  <Input.Item label="Key location" padHelpText={false}>
                     <SelectSendAs
                       value={authType === "api_key_header" ? "header" : "query_param"}
                       onChange={handleSendAs}
