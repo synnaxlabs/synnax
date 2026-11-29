@@ -285,16 +285,7 @@ var _ = Describe("Multi", func() {
 		})
 
 		It("Should be deleted with no allocation", func() {
-			txn.cleanups = make([]func(bool), 0, 1)
-			del := func() {
-				m.StageDelete(txn, 7)
-				for _, fn := range txn.cleanups {
-					fn(false)
-				}
-				txn.cleanups = txn.cleanups[:0]
-			}
-			del()
-			Expect(testing.AllocsPerRun(100, del)).To(BeZero())
+			Expect(allocsPerScope(txn, func() { m.StageDelete(txn, 7) })).To(BeZero())
 		})
 	})
 
@@ -332,6 +323,29 @@ var _ = Describe("Multi", func() {
 
 		It("Should be false before the bulk load finishes", func() {
 			Expect(index.NewMulti[*scope, int, string]().Empty(txn)).To(BeFalse())
+		})
+	})
+
+	Describe("Changes of a scope", func() {
+		It("Should allocate nothing for a scope that stages nothing", func() {
+			values := []string{"a", "b"}
+			var current bool
+			Expect(allocsPerScope(txn, func() {
+				current = m.Current(txn, 1, values)
+			})).To(BeZero())
+			Expect(current).To(BeTrue())
+		})
+
+		It("Should reuse its changes, allocating nothing to stage a delete", func() {
+			Expect(allocsPerScope(txn, func() { m.StageDelete(txn, 2) })).To(BeZero())
+		})
+
+		It("Should allocate nothing to stage a new key with no value", func() {
+			key := 100
+			Expect(allocsPerScope(txn, func() {
+				key++
+				m.Stage(txn, key, nil)
+			})).To(BeZero())
 		})
 	})
 

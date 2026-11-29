@@ -34,18 +34,18 @@ type Multi[S Scope, K, V comparable] struct {
 	// nothing before, and gone the keys in none that it deleted, so that such a key
 	// needs no delta. Transactions write one at a time, so one list serves them all.
 	fresh struct {
-		scope      S
-		keys       set.Set[K]
-		gone       set.Set[K]
+		scope S
+		keys  set.Set[K]
+		gone  set.Set[K]
+		// peak is the most keys that keys or gone held since the last finish. A
+		// cleared map keeps the room of its peak, so finishFresh drops both by it.
+		peak       int
 		registered bool
 	}
 	// endFresh is finishFresh, bound once so that registering it allocates nothing.
 	endFresh func(committed bool)
 	overlay  overlay[S, *delta[K, V]]
 }
-
-// freshRetained is the most keys that fresh keeps room for between transactions.
-const freshRetained = 1024
 
 // NewMulti returns an empty Multi that waits for its bulk load.
 func NewMulti[S Scope, K, V comparable]() *Multi[S, K, V] {
@@ -133,6 +133,7 @@ func (m *Multi[S, K, V]) stageFresh(scope S, key K) bool {
 		m.fresh.keys = make(set.Set[K])
 	}
 	m.fresh.keys.Add(key)
+	m.fresh.peak = max(m.fresh.peak, len(m.fresh.keys))
 	return true
 }
 
@@ -167,6 +168,7 @@ func (m *Multi[S, K, V]) stageGone(scope S, key K) bool {
 		m.fresh.gone = make(set.Set[K])
 	}
 	m.fresh.gone.Add(key)
+	m.fresh.peak = max(m.fresh.peak, len(m.fresh.gone))
 	return true
 }
 
@@ -208,19 +210,14 @@ func (m *Multi[S, K, V]) finishFresh(committed bool) {
 			m.none.Remove(k)
 		}
 	}
-	m.fresh.keys = retain(m.fresh.keys)
-	m.fresh.gone = retain(m.fresh.gone)
-	var none S
-	m.fresh.scope, m.fresh.registered = none, false
-}
-
-// retain empties keys, and drops it when it grew past freshRetained.
-func retain[K comparable](keys set.Set[K]) set.Set[K] {
-	if len(keys) > freshRetained {
-		return nil
+	if m.fresh.peak > retained {
+		m.fresh.keys, m.fresh.gone = nil, nil
+	} else {
+		clear(m.fresh.keys)
+		clear(m.fresh.gone)
 	}
-	clear(keys)
-	return keys
+	var none S
+	m.fresh.scope, m.fresh.peak, m.fresh.registered = none, 0, false
 }
 
 // freshOf reports whether key is in fresh for scope. Call it with mu held.
@@ -347,12 +344,10 @@ func (m *Multi[S, K, V]) staged(scope S) bool {
 	o := &m.overlay
 	o.mu.RLock()
 	defer o.mu.RUnlock()
-	for s, d := range o.deltas {
-		if (s == scope || s.Committing()) && len(d.forward) > 0 {
-			return true
-		}
+	if isNone(o.scope) || (o.scope != scope && !o.scope.Committing()) {
+		return false
 	}
-	return false
+	return len(o.d.forward) > 0
 }
 
 // CommittingEach returns, at each position of values, the keys that a transaction in
@@ -404,10 +399,8 @@ func (m *Multi[S, K, V]) Holding(scope S, holding bool) ([]K, error) {
 func (m *Multi[S, K, V]) CommittingHolding(holding bool) []K {
 	keys := make(set.Set[K])
 	m.overlay.mu.RLock()
-	for scope, d := range m.overlay.deltas {
-		if scope.Committing() {
-			d.applyHolding(keys, holding)
-		}
+	if d, ok := m.overlay.committing(); ok {
+		d.applyHolding(keys, holding)
 	}
 	m.overlay.mu.RUnlock()
 	if !holding {
