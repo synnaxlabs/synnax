@@ -66,4 +66,13 @@ export interface Spec<
   needsPosition?: boolean;
   /** Overrides the default fallback of each color field it lists. */
   colorFallbacks?: ColorFallbacks;
+  /** routing is how lines treat the symbol. Defaults to "around". */
+  routing?: Routing;
 }
+
+/**
+ * Routing is how lines treat a symbol. Lines route "around" its body and meet it at
+ * their handles, meet at its "center" from any side like a junction, or pass
+ * "through" it like a group frame.
+ */
+export type Routing = "around" | "center" | "through";
