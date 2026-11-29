@@ -81,20 +81,21 @@ export const ZERO_AUTH_CONFIGS: Record<AuthType, AuthConfig> = {
   basic: { type: "basic", username: "", password: "" },
 };
 
-export const headersZ = http.headerZ
-  .array()
-  .check(
-    zod.uniqueBy<http.Header, "name">("name", (name) => `Duplicate header "${name}"`),
-  );
+export const headersZ = http.headerZ.array().check(
+  zod.uniqueBy<http.Header, "name">(
+    "name",
+    (name) => `Duplicate header "${name}"`,
+    ({ name }) => name === "",
+  ),
+);
 
-export const queryParamsZ = http.queryParamZ
-  .array()
-  .check(
-    zod.uniqueBy<http.QueryParam, "parameter">(
-      "parameter",
-      (parameter) => `Duplicate query parameter "${parameter}"`,
-    ),
-  );
+export const queryParamsZ = http.queryParamZ.array().check(
+  zod.uniqueBy<http.QueryParam, "parameter">(
+    "parameter",
+    (parameter) => `Duplicate query parameter "${parameter}"`,
+    ({ parameter }) => parameter === "",
+  ),
+);
 
 /** Drops the rows with no name, which the Driver skipped, from a stored list. */
 const dropBlankRows =

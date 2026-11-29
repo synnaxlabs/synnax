@@ -762,6 +762,17 @@ describe("HTTP Device Properties", () => {
       const result = HTTP.Device.headersZ.safeParse([{ name: "", value: "a" }]);
       expect(result.success).toBe(false);
     });
+
+    it("should report only the required name of each blank header", () => {
+      const result = HTTP.Device.headersZ.safeParse([
+        { name: "", value: "a" },
+        { name: "", value: "b" },
+      ]);
+      expect(result.error?.issues).toMatchObject([
+        { message: "Name is required", path: [0, "name"] },
+        { message: "Name is required", path: [1, "name"] },
+      ]);
+    });
   });
 
   describe("queryParamsZ", () => {
@@ -798,6 +809,17 @@ describe("HTTP Device Properties", () => {
         { parameter: "", value: "a" },
       ]);
       expect(result.success).toBe(false);
+    });
+
+    it("should report only the required name of each blank parameter", () => {
+      const result = HTTP.Device.queryParamsZ.safeParse([
+        { parameter: "", value: "a" },
+        { parameter: "", value: "b" },
+      ]);
+      expect(result.error?.issues).toMatchObject([
+        { message: "Parameter is required", path: [0, "parameter"] },
+        { message: "Parameter is required", path: [1, "parameter"] },
+      ]);
     });
   });
 });
