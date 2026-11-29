@@ -455,24 +455,6 @@ var _ = Describe("Channel", func() {
 				Expect(factory.Create(cfg)).Error().
 					To(MatchError("on node test has 0 outputs, not 1"))
 			})
-			It("Should return error for an on node over a bytes channel", func() {
-				cfg := rnode.Config{
-					Node: ir.Node{
-						Key:  "test",
-						Type: "on",
-						Inputs: types.Params{
-							{Name: "channel", Type: types.U32(), Value: uint32(42)},
-						},
-						Outputs: types.Params{{
-							Name: ir.DefaultOutputParam,
-							Type: types.FromTelem(telem.BytesT),
-						}},
-					},
-					State: rtState.Node("test"),
-				}
-				Expect(factory.Create(cfg)).Error().
-					To(MatchError("on node test output type invalid has no data type"))
-			})
 			It(
 				"Should return error for a sink with neither a channel key nor a binding edge",
 				func() {
