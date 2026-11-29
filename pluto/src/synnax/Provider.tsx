@@ -13,7 +13,13 @@ import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { record } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import z from "zod";
 
 import { Aether } from "@/aether";
@@ -92,9 +98,6 @@ const addClockSkewStatus = (
 const reasonOf = (status: connection.Status): connection.Reason | undefined =>
   status.variant === "error" ? status.details.reason : undefined;
 
-const isUsable = ({ variant }: connection.Status): boolean =>
-  variant === "success" || variant === "warning";
-
 interface TestProviderProps extends PropsWithChildren {
   client: Synnax | null;
   status?: connection.Status;
@@ -158,13 +161,20 @@ export const Provider = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
-  const handleChange = (connStatus: connection.Status, lost: boolean) => {
+  // Whether the last status added for the current client is not a success. A success
+  // only replaces such a status, so a first connection adds none.
+  const failureShownRef = useRef(false);
+
+  const handleChange = (connStatus: connection.Status) => {
     const prev = ref.current.status;
     const changed =
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
       reasonOf(prev) !== reasonOf(connStatus);
-    if (changed && (connStatus.variant !== "success" || lost)) addStatus(connStatus);
+    if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
+      addStatus(connStatus);
+      failureShownRef.current = connStatus.variant !== "success";
+    }
     addClockSkewStatus(addStatus, prev, connStatus);
     if (connStatus.details.epoch !== prev.details.epoch) setResetKey((key) => key + 1);
     setState((prev) => ({ ...prev, status: connStatus }));
@@ -188,16 +198,10 @@ export const Provider = ({
     });
     setState({ client, status: client.connection.status });
     setResetKey((key) => key + 1);
-    // A success is news only after the connection went away or an error showed.
-    let connected = false;
-    let lost = false;
-    const detach = client.connection.onChange((connStatus) => {
-      handleChangeRef.current(connStatus, lost);
-      if (isUsable(connStatus)) {
-        connected = true;
-        lost = false;
-      } else if (connected || connStatus.variant === "error") lost = true;
-    });
+    failureShownRef.current = false;
+    const detach = client.connection.onChange((connStatus) =>
+      handleChangeRef.current(connStatus),
+    );
     return () => {
       detach();
       // Effect cleanup cannot await. The failure is logged rather than pushed
