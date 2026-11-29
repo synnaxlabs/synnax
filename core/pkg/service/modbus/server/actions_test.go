@@ -34,6 +34,7 @@ var _ = Describe("Actions", func() {
 		}
 	})
 	address := func(s server.Server) net.Address {
+		GinkgoHelper()
 		tcp, ok := s.Connection.Variant.(server.TCPConnection)
 		Expect(ok).To(BeTrue())
 		return tcp.Address
