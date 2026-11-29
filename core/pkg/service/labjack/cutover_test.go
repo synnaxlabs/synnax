@@ -214,6 +214,34 @@ var _ = Describe("Cutover", func() {
 		))
 	})
 
+	It("Should move a T8 with a dangling output state", func(ctx SpecContext) {
+		keys := createChannels(ctx, 3)
+		createLegacy(ctx, legacy.Device{
+			Key:   "480010001",
+			Model: "LJM_dtT8",
+			Properties: msgpack.EncodedJSON{
+				"readIndex": keys[0],
+				"AI": map[string]any{
+					"channels": map[string]any{"AIN0": keys[1]},
+				},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO4": map[string]any{"command": keys[2], "state": 999999},
+				}},
+			},
+		})
+		d := retrieve(ctx, openLabJack(ctx), "480010001")
+		Expect(d.Model).To(Equal(device.ModelT8))
+		ports := d.Ports.Variant.(device.T8Ports)
+		Expect(ports.AnalogInput).To(Equal(
+			map[device.T8AnalogInputPort]channel.Key{"AIN0": keys[1]},
+		))
+		Expect(ports.DigitalOutput).To(Equal(
+			map[device.T8DigitalPort]device.CommandStatePair{
+				"DIO4": {Command: keys[2]},
+			},
+		))
+	})
+
 	It("Should drop an input on a pin that is also an output", func(
 		ctx SpecContext,
 	) {
