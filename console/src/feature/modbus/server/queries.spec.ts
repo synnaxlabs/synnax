@@ -86,5 +86,22 @@ describe("Modbus server queries", async () => {
       });
       expect(servers.map((s) => s.key)).toEqual([key]);
     });
+
+    it("should update a server whose create committed before a lost reply", async () => {
+      const server = await createServer();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("renamed");
+      const { result } = renderHook(
+        () =>
+          Modbus.Server.useForm({
+            query: null,
+            initialValues: { ...Modbus.Server.formSchema.parse(server), name },
+          }),
+        { wrapper },
+      );
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.name).toBe(name);
+    });
   });
 });
