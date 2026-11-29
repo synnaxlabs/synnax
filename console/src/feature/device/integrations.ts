@@ -12,7 +12,6 @@ import type { ComponentType } from "react";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
-import { LabJack } from "@/feature/labjack";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
@@ -81,7 +80,6 @@ const LABJACK_HARDWARE = withLabJackMenus(LabJack.Device.HARDWARE);
 
 export const HARDWARE: Hardware[] = [
   NI_HARDWARE,
-  LABJACK_HARDWARE,
   {
     ...EtherCAT.Device.HARDWARE,
     ContextMenuItems: EtherCAT.ContextMenuItems,
