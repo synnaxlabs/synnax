@@ -750,9 +750,7 @@ var _ = Describe("Framer", func() {
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		})
 
-		It("Should send the error of a write to the client and keep serving", func(
-			ctx SpecContext,
-		) {
+		It("Should send the error of a write to the client", func(ctx SpecContext) {
 			index := createIndex(ctx)
 			data := channel.Channel{
 				Name:       UniqueChannelName(),
@@ -787,7 +785,12 @@ var _ = Describe("Framer", func() {
 				data.Name,
 			))
 			Expect(client.CloseSend()).To(Succeed())
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"frame must have the same length for all series",
+				)),
+			)))
 		})
 
 		DescribeTable(
@@ -843,7 +846,12 @@ var _ = Describe("Framer", func() {
 				res := MustSucceed(client.Receive())
 				Expect(res.Err.Data).To(expected(index, data))
 				Expect(client.CloseSend()).To(Succeed())
-				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
+				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"frame must have the same length for all series",
+					)),
+				)))
 			},
 			Entry(
 				"hidden from a subject that may only write",
