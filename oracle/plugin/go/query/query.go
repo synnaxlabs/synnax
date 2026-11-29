@@ -905,8 +905,8 @@ func isScalar(ref resolution.TypeRef, table *resolution.Table) bool {
 			return true
 		}
 	}
-	switch base := resolution.PrimitiveBase(ref, table); {
-	case base == "string", base == "bool", base == "uuid":
+	switch base := resolution.PrimitiveBase(ref, table); base {
+	case "string", "bool", "uuid":
 		return true
 	default:
 		return resolution.IsNumberPrimitive(base)
