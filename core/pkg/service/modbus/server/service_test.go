@@ -498,8 +498,16 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, dir gorp.Direction, expected []string) {
 				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
 			},
-			Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
 		)
 		DescribeTable(
 			"Should start strictly past the name and key",
