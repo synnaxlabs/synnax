@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, TimeSpan } from "@synnaxlabs/client";
+import { http, type secret, TimeSpan } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -16,13 +16,18 @@ import { afterAll, describe, expect, it } from "vitest";
 import { HTTP } from "@/feature/http";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("HTTP.Server.useConnectModal", () => {
   const created: http.server.Key[] = [];
-  afterAll(async () => await client.http.servers.delete(created));
+  const secrets: secret.Key[] = [];
+  afterAll(async () => {
+    await client.http.servers.delete(created);
+    await client.secrets.delete(secrets);
+  });
   // A running rack lets the form connect. Call it inside a test.
   const createServer = async (
     fields: Partial<http.server.New> = {},
