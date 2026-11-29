@@ -320,6 +320,33 @@ describe("ICD.Entries", () => {
     });
   });
 
+  it("should add a message with the match rule of the other entries to an entry that reads no message its ICD holds", async () => {
+    const reading = await createEntry(
+      client,
+      icd.jsonPayloadZ.parse({
+        format: "json",
+        match: { type: "integer", pointer: "/id", value: "3" },
+      }),
+    );
+    const gone = icd.readEntryZ.parse({ icd: reading.icd, messages: [] });
+    const { key } = await renderEntries({ entries: [reading, gone] });
+    const { name } = await client.icds.retrieve(reading.icd);
+    const items = await screen.findAllByRole("treeitem", { name: new RegExp(name) });
+    fireEvent.contextMenu(items[items.length - 1]);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Add message" }));
+    await waitFor(async () => {
+      const [, entry] = await retrieveEntries(key);
+      expect(entry.messages).toHaveLength(1);
+      const { messages } = await client.icds.retrieve(entry.icd);
+      const added = messages.find(({ key }) => key === entry.messages[0].message);
+      expect(added?.payload).toEqual({
+        format: "json",
+        match: { type: "integer", pointer: "/id", value: "0" },
+        fields: [],
+      });
+    });
+  });
+
   it("should list the fields of an entry", async () => {
     const payload = icd.textPayloadZ.parse({
       format: "text",
