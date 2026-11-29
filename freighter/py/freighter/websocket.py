@@ -7,10 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import asyncio
 import selectors
 import socket
 import ssl
 import threading
+import time
+from collections import deque
 from collections.abc import Buffer, Callable, MutableMapping
 from contextlib import ExitStack
 from typing import Any, Literal, Self, override
@@ -19,6 +22,7 @@ from pydantic import BaseModel
 from websockets.asyncio.client import ClientConnection as AsyncClientConnection, connect
 from websockets.client import ClientProtocol
 from websockets.exceptions import (
+    ConnectionClosed,
     ConnectionClosedError as ConnectionClosedError,
     ConnectionClosedOK,
 )
@@ -27,9 +31,11 @@ from websockets.sync.client import (
     connect as sync_connect,
     reconnect as SyncConnector,
 )
+from websockets.typing import Data
 
 from freighter.context import Context
 from freighter.exceptions import EOF, StreamClosed
+from freighter.keep_alive import KeepAlive, Liveness
 from freighter.proxy import resolve
 from freighter.stream import AsyncStream, AsyncStreamClient, Stream, StreamClient
 from freighter.transport import RQ, RS, AsyncMiddlewareCollector, MiddlewareCollector
@@ -38,6 +44,38 @@ from x.codec import Codec
 from x.exceptions import ExceptionPayload, Registry
 
 _CONTEXT_CANCELLED_CLOSE_CODE = 1001
+
+# A text message that says the next binary message is a part of a message, and that
+# more parts follow it. The last part has no marker.
+_PART_MARKER = '{"type":"part"}'
+
+
+class _Parts:
+    """Joins a message that the server sends in parts. It keeps the parts between
+    receives, so a receive that times out or is canceled loses none."""
+
+    def __init__(self) -> None:
+        self._parts: list[bytes] = []
+        self._next_is_part = False
+
+    def add(self, data: str | bytes) -> bytes | None:
+        """Adds a received WebSocket message.
+
+        :returns: The full message, or None while parts are missing.
+        """
+        if data == _PART_MARKER:
+            self._next_is_part = True
+            return None
+        assert isinstance(data, bytes)
+        if self._next_is_part:
+            self._next_is_part = False
+            self._parts.append(data)
+            return None
+        if not self._parts:
+            return data
+        joined = b"".join([*self._parts, data])
+        self._parts = []
+        return joined
 
 
 def _handle_close_err(e: ConnectionClosedOK) -> Exception:
@@ -114,6 +152,10 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     _server_closed: Exception | None
     _send_closed: bool
     _res_msg_t: type[Message[RS]]
+    _parts: _Parts
+    _liveness: Liveness
+    _held: deque[bytes]
+    _recv_closed: ConnectionClosed | None
 
     def __init__(
         self,
@@ -122,6 +164,7 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         registry: Registry,
         ws: AsyncClientConnection,
         res_t: type[RS],
+        liveness: Liveness,
     ):
         self._encoder = encoder
         self._registry = registry
@@ -129,6 +172,10 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         self._send_closed = False
         self._server_closed = None
         self._res_msg_t = _new_res_msg_t(res_t)
+        self._parts = _Parts()
+        self._liveness = liveness
+        self._held = deque()
+        self._recv_closed = None
 
     @override
     async def receive(self) -> RS:
@@ -138,10 +185,9 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             raise server_closed
 
         try:
-            data = await self._internal.recv()
+            data = await self._next()
         except ConnectionClosedOK as e:
             raise _handle_close_err(e) from e
-        assert isinstance(data, bytes)
         msg = self._encoder.decode(data, self._res_msg_t)
 
         if msg.type == "close":
@@ -172,10 +218,10 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     async def receive_open_ack(self) -> None:
         """Waits for the server to ack the open. Closes the connection on failure."""
         try:
-            msg = await self._internal.recv()
-            assert isinstance(msg, bytes)
+            msg = await self._next()
             decoded_msg = self._encoder.decode(msg, Message)
             if decoded_msg.type == "open":
+                _drop_ping_timeout(self._internal, self._liveness)
                 return
             exc = self._registry.decode(decoded_msg.error)
             if exc is not None:
@@ -216,8 +262,77 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         finally:
             await self._internal.close()
 
+    async def _next(self) -> bytes:
+        while True:
+            # Reading ahead only once the held messages are out keeps a slow reader
+            # from holding without bound.
+            if not self._held:
+                await self._read_ahead()
+            if self._held:
+                return self._held.popleft()
+            if self._recv_closed is not None:
+                raise self._recv_closed
+            try:
+                data = await _recv_within(self._internal, self._liveness.remaining())
+            except TimeoutError:
+                continue
+            msg = _take(self._parts, self._liveness, data)
+            if msg is not None:
+                return msg
+
+    async def _read_ahead(self) -> None:
+        # Reads ahead past the deadline, holding data, until a keep-alive that the
+        # server sent within the timeout shows that the link is live. A close ends the
+        # read-ahead, and the held messages go out before it.
+        while self._recv_closed is None and self._liveness.overdue():
+            try:
+                data = await _recv_within(self._internal, self._liveness.grace())
+            except TimeoutError:
+                self._held.clear()
+                self._server_closed = self._liveness.unreachable()
+                self._internal.transport.abort()
+                raise self._server_closed from None
+            except ConnectionClosed as e:
+                self._recv_closed = e
+                return
+            _hold(self._held, self._parts, self._liveness, data)
+
+
+def _take(parts: _Parts, liveness: Liveness, data: Data) -> bytes | None:
+    """Returns the full message that data completes, or None for a keep-alive or a
+    part of a message."""
+    if isinstance(data, bytes) or data == _PART_MARKER:
+        return parts.add(data)
+    liveness.receive(data)
+    return None
+
+
+def _hold(held: deque[bytes], parts: _Parts, liveness: Liveness, data: Data) -> None:
+    # A part of a message shows that the link moves, so it restarts the grace period.
+    if isinstance(data, bytes):
+        liveness.heard()
+    msg = _take(parts, liveness, data)
+    if msg is not None:
+        held.append(msg)
+
+
+async def _recv_within(ws: AsyncClientConnection, wait: float | None) -> Data:
+    async with asyncio.timeout(wait):
+        return await ws.recv()
+
+
+def _drop_ping_timeout(
+    ws: AsyncClientConnection | SyncClientProtocol, liveness: Liveness
+) -> None:
+    # A server that sends keep-alives sends one before the open ack. The keep-alive
+    # then detects stalls, and the ping timeout would fail a caller that pauses its
+    # reads: websockets stops reading pongs while its message queue is full.
+    if liveness.armed:
+        ws.ping_timeout = None
+
 
 _DEFAULT_MAX_SIZE = 2**20
+_NO_KEEP_ALIVE = KeepAlive(interval=0)
 
 
 class SyncWebsocketStream(Stream[RQ, RS]):
@@ -228,6 +343,10 @@ class SyncWebsocketStream(Stream[RQ, RS]):
     _server_closed: Exception | None
     _send_closed: bool
     _res_msg_t: type[Message[RS]]
+    _parts: _Parts
+    _liveness: Liveness
+    _held: deque[bytes]
+    _recv_closed: ConnectionClosed | None
 
     def __init__(
         self,
@@ -236,6 +355,7 @@ class SyncWebsocketStream(Stream[RQ, RS]):
         registry: Registry,
         connector: SyncConnector,
         res_t: type[RS],
+        liveness: Liveness,
     ):
         self._encoder = encoder
         self._registry = registry
@@ -244,6 +364,10 @@ class SyncWebsocketStream(Stream[RQ, RS]):
         self._send_closed = False
         self._server_closed = None
         self._res_msg_t = _new_res_msg_t(res_t)
+        self._parts = _Parts()
+        self._liveness = liveness
+        self._held = deque()
+        self._recv_closed = None
 
     @override
     def receive(self, *, timeout: float | None = None) -> RS:
@@ -252,10 +376,9 @@ class SyncWebsocketStream(Stream[RQ, RS]):
             raise server_closed
 
         try:
-            data = self._internal.recv(timeout)
+            data = self._next(timeout)
         except ConnectionClosedOK as e:
             raise _handle_close_err(e) from e
-        assert isinstance(data, bytes)
         msg = self._encoder.decode(data, self._res_msg_t)
 
         if msg.type == "close":
@@ -271,10 +394,10 @@ class SyncWebsocketStream(Stream[RQ, RS]):
     def receive_open_ack(self) -> None:
         """Waits for the server to ack the open. Closes the connection on failure."""
         try:
-            msg = self._internal.recv()
-            assert isinstance(msg, bytes)
+            msg = self._next(None)
             decoded_msg = self._encoder.decode(msg, self._res_msg_t)
             if decoded_msg.type == "open":
+                _drop_ping_timeout(self._internal, self._liveness)
                 return
             exc = self._registry.decode(decoded_msg.error)
             if exc is not None:
@@ -329,6 +452,50 @@ class SyncWebsocketStream(Stream[RQ, RS]):
             return self._server_closed
         finally:
             self._connection.close()
+
+    def _next(self, timeout: float | None) -> bytes:
+        end = None if timeout is None else time.monotonic() + timeout
+        while True:
+            if not self._held:
+                self._read_ahead(end)
+            if self._held:
+                return self._held.popleft()
+            if self._recv_closed is not None:
+                raise self._recv_closed
+            remaining = self._liveness.remaining()
+            left = None if end is None else end - time.monotonic()
+            caller_first = left is not None and (remaining is None or left <= remaining)
+            try:
+                data = self._internal.recv(left if caller_first else remaining)
+            except TimeoutError:
+                if caller_first:
+                    raise
+                continue
+            msg = _take(self._parts, self._liveness, data)
+            if msg is not None:
+                return msg
+
+    def _read_ahead(self, end: float | None) -> None:
+        # Reads ahead past the deadline, holding data, until a keep-alive that the
+        # server sent within the timeout shows that the link is live. A close ends the
+        # read-ahead, and the held messages go out before it.
+        while self._recv_closed is None and self._liveness.overdue():
+            wait = self._liveness.grace()
+            left = None if end is None else end - time.monotonic()
+            caller_first = left is not None and wait > 0 and left < wait
+            try:
+                data = self._internal.recv(left if caller_first else wait)
+            except TimeoutError:
+                if caller_first:
+                    raise
+                self._held.clear()
+                self._server_closed = self._liveness.unreachable()
+                self._internal.close_socket()
+                raise self._server_closed from None
+            except ConnectionClosed as e:
+                self._recv_closed = e
+                return
+            _hold(self._held, self._parts, self._liveness, data)
 
 
 class _TLSSocket(socket.socket):
@@ -423,6 +590,7 @@ class _Base:
     _max_message_size: int
     _ssl_context: ssl.SSLContext | None
     _proxy: str | None
+    _keep_alive: KeepAlive
     _kwargs: dict[str, Any]
 
     def __init__(
@@ -433,8 +601,10 @@ class _Base:
         base_url: URL,
         max_message_size: int = _DEFAULT_MAX_SIZE,
         ssl_context: ssl.SSLContext | None = None,
+        keep_alive: KeepAlive,
         **kwargs: Any,
     ) -> None:
+        self._keep_alive = keep_alive
         self._encoder = encoder
         self._registry = registry
         self._ssl_context = ssl_context
@@ -448,6 +618,12 @@ class _Base:
     def additional_headers(self, others: MutableMapping[str, str]) -> dict[str, str]:
         return {"Content-Type": self._encoder.content_type(), **others}
 
+    def _url(self, target: str) -> str:
+        return self._endpoint.child(target).stringify() + self._keep_alive.query()
+
+    def _liveness(self, target: str) -> Liveness:
+        return Liveness(self._keep_alive, self._endpoint.child(target).stringify())
+
 
 class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
     """An implementation of AsyncStreamClient that is backed by a WebSocket"""
@@ -460,6 +636,7 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
         base_url: URL,
         max_message_size: int = _DEFAULT_MAX_SIZE,
         ssl_context: ssl.SSLContext | None = None,
+        keep_alive: KeepAlive = _NO_KEEP_ALIVE,
         **kwargs: Any,
     ) -> None:
         """
@@ -469,6 +646,9 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
         :param max_message_size: The maximum size of a message to receive.
         :param ssl_context: The TLS context that verifies the server. The client uses
             TLS when set and a plain connection when None.
+        :param keep_alive: Detects a stream that stalls. Defaults to no keep-alives. A
+            stream to a server that sends keep-alives ignores the ping timeout in
+            kwargs.
         :param kwargs: Options for the websockets connect function.
 
         The client connects through the proxy that freighter.proxy.resolve picks for
@@ -482,6 +662,7 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
             base_url=base_url,
             max_message_size=max_message_size,
             ssl_context=ssl_context,
+            keep_alive=keep_alive,
             **kwargs,
         )
 
@@ -498,7 +679,7 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
         async def finalizer(ctx: Context) -> Context:
             out_ctx = Context(protocol="websocket", target=target, role="client")
             ws = await connect(
-                self._endpoint.child(target).stringify(),
+                self._url(target),
                 additional_headers=self.additional_headers(ctx.params),
                 max_size=self._max_message_size,
                 ssl=self._ssl_context,
@@ -506,7 +687,11 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
                 **self._kwargs,
             )
             socket = AsyncWebsocketStream[RQ, RS](
-                encoder=self._encoder, registry=self._registry, ws=ws, res_t=res_t
+                encoder=self._encoder,
+                registry=self._registry,
+                ws=ws,
+                res_t=res_t,
+                liveness=self._liveness(target),
             )
             await socket.receive_open_ack()
             socket_container[0] = socket
@@ -535,6 +720,7 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
             base_url=self._endpoint,
             max_message_size=self._max_message_size,
             ssl_context=self._ssl_context,
+            keep_alive=self._keep_alive,
             **self._kwargs,
         )
         # Copy middleware
@@ -552,6 +738,7 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
         base_url: URL,
         max_message_size: int = _DEFAULT_MAX_SIZE,
         ssl_context: ssl.SSLContext | None = None,
+        keep_alive: KeepAlive = _NO_KEEP_ALIVE,
         **kwargs: Any,
     ) -> None:
         """
@@ -561,6 +748,9 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
         :param max_message_size: The maximum size of a message to receive.
         :param ssl_context: The TLS context that verifies the server. The client uses
             TLS when set and a plain connection when None.
+        :param keep_alive: Detects a stream that stalls. Defaults to no keep-alives. A
+            stream to a server that sends keep-alives ignores the ping timeout in
+            kwargs.
         :param kwargs: Options for the websockets connect function.
 
         The client connects through the proxy that freighter.proxy.resolve picks for
@@ -574,6 +764,7 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
             base_url=base_url,
             max_message_size=max_message_size,
             ssl_context=ssl_context,
+            keep_alive=keep_alive,
             **kwargs,
         )
 
@@ -589,7 +780,7 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
         def finalizer(ctx: Context) -> Context:
             out_ctx = Context(protocol="websocket", target=target, role="client")
             connector = sync_connect(
-                self._endpoint.child(target).stringify(),
+                self._url(target),
                 additional_headers=self.additional_headers(ctx.params),
                 max_size=self._max_message_size,
                 legacy=False,
@@ -603,6 +794,7 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
                 registry=self._registry,
                 connector=connector,
                 res_t=res_t,
+                liveness=self._liveness(target),
             )
             socket.receive_open_ack()
             socket_container[0] = socket
@@ -630,6 +822,7 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
             base_url=self._endpoint,
             max_message_size=self._max_message_size,
             ssl_context=self._ssl_context,
+            keep_alive=self._keep_alive,
             **self._kwargs,
         )
         # Copy middleware

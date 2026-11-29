@@ -53,6 +53,100 @@ type StatusDetails = versions.StatusDetails
 // Status is the operational status of a device.
 type Status = versions.Status
 
+// TerminalConfig selects the terminal configuration for an analog input channel.
+type TerminalConfig = versions.TerminalConfig
+
+const (
+	// TerminalConfigCfgDefault uses the default terminal configuration of the port.
+	TerminalConfigCfgDefault TerminalConfig = versions.TerminalConfigCfgDefault
+	// TerminalConfigRse is referenced single ended.
+	TerminalConfigRse TerminalConfig = versions.TerminalConfigRse
+	// TerminalConfigNrse is non-referenced single ended.
+	TerminalConfigNrse TerminalConfig = versions.TerminalConfigNrse
+	// TerminalConfigDiff is differential.
+	TerminalConfigDiff TerminalConfig = versions.TerminalConfigDiff
+	// TerminalConfigPseudoDiff is pseudo-differential.
+	TerminalConfigPseudoDiff TerminalConfig = versions.TerminalConfigPseudoDiff
+)
+
+// AIChannelType is the type of an analog input channel.
+type AIChannelType = versions.AIChannelType
+
+const (
+	AIChannelTypeAIVoltage                   AIChannelType = versions.AIChannelTypeAIVoltage
+	AIChannelTypeAIAccel                     AIChannelType = versions.AIChannelTypeAIAccel
+	AIChannelTypeAIBridge                    AIChannelType = versions.AIChannelTypeAIBridge
+	AIChannelTypeAICurrent                   AIChannelType = versions.AIChannelTypeAICurrent
+	AIChannelTypeAIForceBridgeTable          AIChannelType = versions.AIChannelTypeAIForceBridgeTable
+	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = versions.AIChannelTypeAIForceBridgeTwoPointLin
+	AIChannelTypeAIForceIEPE                 AIChannelType = versions.AIChannelTypeAIForceIEPE
+	AIChannelTypeAIMicrophone                AIChannelType = versions.AIChannelTypeAIMicrophone
+	AIChannelTypeAIPressureBridgeTable       AIChannelType = versions.AIChannelTypeAIPressureBridgeTable
+	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = versions.AIChannelTypeAIPressureBridgeTwoPointLin
+	AIChannelTypeAIResistance                AIChannelType = versions.AIChannelTypeAIResistance
+	AIChannelTypeAIRTD                       AIChannelType = versions.AIChannelTypeAIRTD
+	AIChannelTypeAIStrainGauge               AIChannelType = versions.AIChannelTypeAIStrainGauge
+	AIChannelTypeAITempBuiltin               AIChannelType = versions.AIChannelTypeAITempBuiltin
+	AIChannelTypeAIThermocouple              AIChannelType = versions.AIChannelTypeAIThermocouple
+	AIChannelTypeAITorqueBridgeTable         AIChannelType = versions.AIChannelTypeAITorqueBridgeTable
+	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = versions.AIChannelTypeAITorqueBridgeTwoPointLin
+	AIChannelTypeAIVelocityIEPE              AIChannelType = versions.AIChannelTypeAIVelocityIEPE
+	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = versions.AIChannelTypeAIAccel4WireDCVoltage
+	AIChannelTypeAIAccelCharge               AIChannelType = versions.AIChannelTypeAIAccelCharge
+	AIChannelTypeAICharge                    AIChannelType = versions.AIChannelTypeAICharge
+	AIChannelTypeAICurrentRMS                AIChannelType = versions.AIChannelTypeAICurrentRMS
+	AIChannelTypeAIForceBridgePolynomial     AIChannelType = versions.AIChannelTypeAIForceBridgePolynomial
+	AIChannelTypeAIFreqVoltage               AIChannelType = versions.AIChannelTypeAIFreqVoltage
+	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = versions.AIChannelTypeAIPressureBridgePolynomial
+	AIChannelTypeAIThermistorIEx             AIChannelType = versions.AIChannelTypeAIThermistorIEx
+	AIChannelTypeAIThermistorVEx             AIChannelType = versions.AIChannelTypeAIThermistorVEx
+	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = versions.AIChannelTypeAITorqueBridgePolynomial
+	AIChannelTypeAIVoltageRMS                AIChannelType = versions.AIChannelTypeAIVoltageRMS
+	AIChannelTypeAIVoltageWithExcit          AIChannelType = versions.AIChannelTypeAIVoltageWithExcit
+)
+
+// AOChannelType is the type of an analog output channel.
+type AOChannelType = versions.AOChannelType
+
+const (
+	AOChannelTypeAOCurrent AOChannelType = versions.AOChannelTypeAOCurrent
+	AOChannelTypeAOFuncGen AOChannelType = versions.AOChannelTypeAOFuncGen
+	AOChannelTypeAOVoltage AOChannelType = versions.AOChannelTypeAOVoltage
+)
+
+// CIChannelType is the type of a counter input channel.
+type CIChannelType = versions.CIChannelType
+
+const (
+	CIChannelTypeCIFrequency       CIChannelType = versions.CIChannelTypeCIFrequency
+	CIChannelTypeCIEdgeCount       CIChannelType = versions.CIChannelTypeCIEdgeCount
+	CIChannelTypeCIPeriod          CIChannelType = versions.CIChannelTypeCIPeriod
+	CIChannelTypeCIPulseWidth      CIChannelType = versions.CIChannelTypeCIPulseWidth
+	CIChannelTypeCISemiPeriod      CIChannelType = versions.CIChannelTypeCISemiPeriod
+	CIChannelTypeCITwoEdgeSep      CIChannelType = versions.CIChannelTypeCITwoEdgeSep
+	CIChannelTypeCIVelocityLinear  CIChannelType = versions.CIChannelTypeCIVelocityLinear
+	CIChannelTypeCIVelocityAngular CIChannelType = versions.CIChannelTypeCIVelocityAngular
+	CIChannelTypeCIPositionLinear  CIChannelType = versions.CIChannelTypeCIPositionLinear
+	CIChannelTypeCIPositionAngular CIChannelType = versions.CIChannelTypeCIPositionAngular
+	CIChannelTypeCIDutyCycle       CIChannelType = versions.CIChannelTypeCIDutyCycle
+)
+
+// AnalogInputPort is an analog input port of an NI device.
+type AnalogInputPort = versions.AnalogInputPort
+
+// AnalogOutputPort is an analog output port of an NI device.
+type AnalogOutputPort = versions.AnalogOutputPort
+
+// CounterPort is a counter of an NI device.
+type CounterPort = versions.CounterPort
+
+// DigitalPort is a digital port of an NI device.
+type DigitalPort = versions.DigitalPort
+
+// Hardware is what the Driver reads from DAQmx about the ports, rates, and ranges of an
+// NI device.
+type Hardware = versions.Hardware
+
 var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Where is a filter that selects NI devices.
@@ -90,6 +184,9 @@ type Identity struct {
 	Model string `json:"model" msgpack:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
 	Chassis *chassis.Key `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
+	// Hardware is what the Driver read from DAQmx about the device. An update without
+	// it keeps the stored value.
+	Hardware *Hardware `json:"hardware,omitzero" msgpack:"hardware,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -99,6 +196,9 @@ func (i Identity) Validate() error {
 	v.NonZero("rack", i.Rack)
 	v.NotEmptyString("resource_name", i.ResourceName)
 	v.NotEmptyString("model", i.Model)
+	if i.Hardware != nil {
+		v.Exec(func() error { return validate.PathedError(i.Hardware.Validate(), "hardware") })
+	}
 	return v.Error()
 }
 

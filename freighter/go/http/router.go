@@ -48,6 +48,13 @@ type RouterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 256 MiB.
 	StreamMessageSizeLimit int64
+	// StreamPartSize is the largest WebSocket message in bytes that a stream server
+	// sends to a peer that asks for keep-alives. A larger message goes out in parts, so
+	// that a keep-alive waits behind at most one part. The write deadline applies to
+	// each part.
+	//
+	// [OPTIONAL] - Defaults to 1 MiB.
+	StreamPartSize int
 }
 
 var _ config.Config[RouterConfig] = RouterConfig{}
@@ -56,6 +63,7 @@ var _ config.Config[RouterConfig] = RouterConfig{}
 func (r RouterConfig) Validate() error {
 	v := validate.New("http.router")
 	v.NotNil("errors", r.Errors)
+	v.Positive("stream_part_size", r.StreamPartSize)
 	return v.Error()
 }
 
@@ -69,6 +77,7 @@ func (r RouterConfig) Override(other RouterConfig) RouterConfig {
 	r.StreamMessageSizeLimit = override.Numeric(
 		r.StreamMessageSizeLimit, other.StreamMessageSizeLimit,
 	)
+	r.StreamPartSize = override.Numeric(r.StreamPartSize, other.StreamPartSize)
 	return r
 }
 
@@ -80,6 +89,7 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 		RouterConfig{
 			StreamWriteDeadline:    10 * time.Second,
 			StreamMessageSizeLimit: 256 << 20,
+			StreamPartSize:         1 << 20,
 		},
 		configs...,
 	)
@@ -185,6 +195,7 @@ func (r *Router) NewStreamServer[RQ, RS freighter.Payload](
 		serverCtx:           r.streamCtx,
 		writeDeadline:       r.cfg.StreamWriteDeadline,
 		messageSizeLimit:    r.cfg.StreamMessageSizeLimit,
+		partSize:            r.cfg.StreamPartSize,
 		wg:                  r.streamWg,
 	}
 	r.register(path, http.MethodGet, s, s.fiberHandler)

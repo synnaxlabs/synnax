@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <random>
 #include <string>
 #include <system_error>
 
@@ -132,5 +133,27 @@ replace(const std::filesystem::path &from, const std::filesystem::path &to) {
         ))
         return last_error("failed to rename " + from.string());
     return x::errors::NIL;
+}
+
+x::errors::Error create(
+    const std::filesystem::path &path,
+    const std::string_view data,
+    std::filesystem::perms
+) {
+    auto tmp = path;
+    tmp += ".tmp." + std::to_string(std::random_device()());
+    auto err = [&] {
+        auto [file, open_err] = File::open(tmp);
+        if (open_err) return open_err;
+        if (auto e = file->truncate(0)) return e;
+        if (auto e = file->write(data)) return e;
+        return file->sync();
+    }();
+    if (!err) err = replace(tmp, path);
+    if (err) {
+        std::error_code ec;
+        std::filesystem::remove(tmp, ec);
+    }
+    return err;
 }
 }

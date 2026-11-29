@@ -707,10 +707,24 @@ A Node.js script does not exit until you close the client.
   name="keep_alive"
   id="python-keep-alive"
   type="TimeSpan | float"
-  default="30 s"
+  default="5 s"
 >
-  How often the client pings the Core on each stream connection, such as the connection
-  of a streamer or a writer. A number is seconds.
+  How often the Core sends a keep-alive message on each open stream, such as a streamer
+  or a writer. Use 0 to ask for none, or at least 1 second. A number is seconds.
+</Field.Item>
+
+<Field.Item
+  name="keep_alive_timeout"
+  id="python-keep-alive-timeout"
+  type="TimeSpan | float | None"
+  default="three intervals"
+>
+  How long after the Core sent its last keep-alive that arrived a stream read raises
+  `Unreachable`. The read fails up to 500 ms after the timeout. The timeout must be
+  longer than the interval. The Core sends a large message in parts of at most
+  `--stream-part-size` (1 MiB), so the timeout must also be long enough to receive one
+  part, and the data that the link buffers, on the slowest link. Use 0 to wait with no
+  limit. A number is seconds.
 </Field.Item>
 
 <Field.Item name="max_retries" id="python-max-retries" type="int" default="3">
@@ -823,6 +837,16 @@ A Node.js script does not exit until you close the client.
   client prints a warning.
 </Field.Item>
 
+<Field.Item
+  name="streamOpenTimeout"
+  id="typescript-stream-open-timeout"
+  type="TimeSpan"
+  default="10 s"
+>
+  The longest a stream waits to open. A streamer that reconnects tries again after an
+  open that times out. Set it to zero for no limit.
+</Field.Item>
+
 <Field.Item name="name" id="typescript-name" type="string">
   A name for the Core, which the client shows in its connection status messages.
 </Field.Item>
@@ -830,6 +854,17 @@ A Node.js script does not exit until you close the client.
 <Field.Item name="retry" id="typescript-retry" type="object">
   How the client retries a request that fails to reach the Core: `baseInterval` (1 s),
   `maxInterval`, `maxRetries` (5), `scale` (1), and `jitter` (0).
+</Field.Item>
+
+<Field.Item name="streamKeepAlive" id="typescript-stream-keep-alive" type="object">
+  How each open stream, such as a streamer or a writer, detects a lost connection. The
+  Core sends a keep-alive message every `interval` (5 s, at least 1 s). A stream fails
+  with `Unreachable` within 500 ms after `timeout` (three intervals) passes from when
+  the Core sent its last keep-alive that arrived. The timeout must be longer than the
+  interval. The Core sends a large message in parts of at most `--stream-part-size` (1
+  MiB), so the timeout must also be long enough to receive one part, and the data that
+  the link buffers, on the slowest link. With an `interval` of `TimeSpan.ZERO`, a stream
+  waits with no limit.
 </Field.Item>
 
 <Field.Item name="cache" id="typescript-cache" type="boolean" default="true">
