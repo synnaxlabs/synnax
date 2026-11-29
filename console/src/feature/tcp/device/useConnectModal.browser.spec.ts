@@ -69,7 +69,7 @@ describe("TCP.Device.useConnectModal", () => {
     );
   });
 
-  it("should show the schema error of a blank host at its input", async () => {
+  it("should show that a blank host is required at its input", async () => {
     const rack = await createRunningRack(client, TCP.Device.INTEGRATION_KEY);
     await renderModalOpener(TCP.Device.useConnectModal, [{ rack: rack.key }], {
       client,
@@ -81,9 +81,7 @@ describe("TCP.Device.useConnectModal", () => {
       target: { value: "   " },
     });
     pressSaveTrigger();
-    expect(
-      await screen.findByText(/expected string to have >=1 characters/),
-    ).toBeTruthy();
+    expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
   it("should put the host and the port in one row", async () => {
