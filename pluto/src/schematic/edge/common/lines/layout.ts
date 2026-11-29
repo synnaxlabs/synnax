@@ -145,8 +145,6 @@ const stitch = (pipe: Pipe, source: Body, target: Body): xy.XY[] | null => {
         targetBox: target.box,
         middleSegments: pipe.segments,
       }),
-      1,
-      false,
     ),
   );
   const n = points.length;

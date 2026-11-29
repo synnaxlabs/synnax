@@ -9,19 +9,13 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { Base } from "@/schematic/edge/common/base";
-import { Path } from "@/schematic/edge/common/path";
+import { Lines } from "@/schematic/edge/common/lines";
 import { Segmented } from "@/schematic/edge/common/segmented";
 import type { Spec } from "@/schematic/edge/spec";
 
 export const spec: Spec<"pipe", schematic.PipeEdgeConfig> = Segmented.createSpec(
   "pipe",
   "Pipe",
-  ({ points, crossings, color, strokeWidth }) => (
-    <Base.Base
-      path={Path.rounded(points, crossings)}
-      color={color}
-      strokeWidth={strokeWidth}
-    />
-  ),
+  "tube",
+  Lines.tubeWidth,
 );

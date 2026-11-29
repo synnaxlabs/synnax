@@ -13,6 +13,8 @@ import {
   Handle as RFHandle,
   type HandleProps as RFHandleProps,
   type Position as RFPosition,
+  useEdgesStore,
+  useNodeId,
 } from "@xyflow/react";
 import type { ReactElement } from "react";
 
@@ -42,13 +44,25 @@ export const Handle = ({
 }: HandleProps): ReactElement => {
   const adjusted = adjust(top, left, orientation, preventAutoAdjust);
   const mergedStyle = { left: `${adjusted.left}%`, top: `${adjusted.top}%`, ...style };
+  const node = useNodeId();
+  const occupied = useEdgesStore(({ edges }) =>
+    edges.some(
+      (e) =>
+        (e.source === node && e.sourceHandle === rest.id) ||
+        (e.target === node && e.targetHandle === rest.id),
+    ),
+  );
   return (
     <RFHandle
       position={swap(smart(location, orientation), !swapPos)}
       {...rest}
       type="source"
       onClick={stopPropagation}
-      className={CSS.cls(CSS.B("handle"), CSS.BE("handle", rest.id))}
+      className={CSS.cls(
+        CSS.B("handle"),
+        CSS.BE("handle", rest.id),
+        occupied && CSS.BM("handle", "occupied"),
+      )}
       style={mergedStyle}
     />
   );

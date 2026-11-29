@@ -270,7 +270,7 @@ describe("schematic clipboard", () => {
       return result;
     };
 
-    it("removes both unselected connected edges when cutting a middle node", async () => {
+    it("closes up the line through a cut middle node", async () => {
       const result = await setupChain(["n2"]);
 
       const data = createDataTransfer();
@@ -286,7 +286,9 @@ describe("schematic clipboard", () => {
       await waitFor(() =>
         expect(result.current.nodes.map((n) => n.key).sort()).toEqual(["n1", "n3"]),
       );
-      expect(result.current.edges).toHaveLength(0);
+      expect(result.current.edges).toMatchObject([
+        { key: "e1", source: { node: "n1", param: "out" }, target: { node: "n3" } },
+      ]);
     });
 
     it("keeps edges not connected to the cut node", async () => {

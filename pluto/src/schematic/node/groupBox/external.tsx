@@ -26,4 +26,5 @@ export const spec: Spec<typeof VARIANT, Config> = {
   Node: Symbol,
   Preview,
   zIndex: -1,
+  routing: "through",
 };

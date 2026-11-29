@@ -30,6 +30,7 @@ import {
   type EdgeChangeset,
   type EdgeProps as RFEdgeProps,
   type IsValidConnection,
+  type Node as RFNode,
   type NodeChange as RFNodeChange,
   type NodeChangeset,
   type NodeProps as RFNodeProps,
@@ -38,6 +39,7 @@ import {
   type ReactFlowProps,
   ReactFlowProvider,
   SelectionMode,
+  useConnection,
   type Viewport as RFViewport,
 } from "@xyflow/react";
 import {
@@ -61,6 +63,7 @@ import { CSS } from "@/css";
 import { Viewport as BaseViewport } from "@/viewport";
 import { Canvas } from "@/vis/canvas";
 import { diagram } from "@/vis/diagram/aether";
+import type { SelectionKeys } from "@/vis/diagram/clipboard";
 import { Context } from "@/vis/diagram/Context";
 import {
   calculateCursorPosition,
@@ -68,6 +71,53 @@ import {
   partitionNodeChanges,
 } from "@/vis/diagram/util";
 import { View } from "@/vis/diagram/view";
+
+const sameNode = (a: RFNode, b: RFNode): boolean =>
+  a.id === b.id &&
+  a.type === b.type &&
+  a.zIndex === b.zIndex &&
+  a.position.x === b.position.x &&
+  a.position.y === b.position.y &&
+  a.selected === b.selected &&
+  a.draggable === b.draggable &&
+  a.data === b.data &&
+  a.dragHandle === b.dragHandle &&
+  a.measured?.width === b.measured?.width &&
+  a.measured?.height === b.measured?.height;
+
+const sameEdge = (a: RFEdge, b: RFEdge): boolean =>
+  a.id === b.id &&
+  a.source === b.source &&
+  a.target === b.target &&
+  a.sourceHandle === b.sourceHandle &&
+  a.targetHandle === b.targetHandle &&
+  a.selected === b.selected &&
+  a.markerEnd === b.markerEnd;
+
+/** Kept holds the React Flow node and edge objects of the last render, by key. */
+interface Kept {
+  nodes: Map<string, RFNode>;
+  edges: Map<string, RFEdge>;
+}
+
+const createKept = (): Kept => ({ nodes: new Map(), edges: new Map() });
+
+/** keep returns next with each item that equals the kept one of its key swapped for the
+ * kept one, then keeps the result. React Flow draws an item again only when its object
+ * changes, so a drag draws only what moved. */
+const keep = <T extends { id: string }>(
+  kept: Map<string, T>,
+  next: T[],
+  same: (a: T, b: T) => boolean,
+): T[] => {
+  const out = next.map((item) => {
+    const prev = kept.get(item.id);
+    return prev != null && same(prev, item) ? prev : item;
+  });
+  kept.clear();
+  for (const item of out) kept.set(item.id, item);
+  return out;
+};
 
 export interface NodeProps {
   nodeKey: string;
@@ -157,6 +207,7 @@ export interface DiagramProps
       | "onNodeMouseLeave"
       | "onNodeDragStart"
       | "edgesReconnectable"
+      | "isValidConnection"
     > {
   edges: diagram.Edge[];
   nodes: diagram.Node[];
@@ -192,6 +243,12 @@ export interface DiagramProps
    * the most recent mousemove over the diagram. Ignored when not editable.
    */
   onPaste?: ClipboardHandler;
+  /**
+   * Called when a person deletes the selection, in place of a remove change for each
+   * item. It lists the removed nodes and the selected edges, but not the edges joined
+   * to a removed node, which go with that node. One delete is then one change.
+   */
+  onDelete?: (keys: SelectionKeys) => void;
 }
 
 const DELETE_KEY_CODES: Triggers.Trigger = ["Backspace", "Delete"];
@@ -248,18 +305,19 @@ export const create = ({
 
   const edgeTypes = edgeRenderer != null ? { default: EdgeWrapper } : undefined;
 
-  const ConnectionLine =
-    connectionLineRenderer != null
-      ? (rf: RFConnectionLineProps): ReactElement =>
-          connectionLineRenderer({
-            source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
-            target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
-            sourceBox: internalNodeBox(rf.fromNode),
-            targetBox: internalNodeBox(rf.toNode),
-            status: rf.connectionStatus,
-            style: rf.connectionLineStyle ?? {},
-          })
-      : undefined;
+  const ConnectionLine = (rf: RFConnectionLineProps): ReactElement =>
+    connectionLineRenderer!({
+      source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
+      target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
+      sourceNode: rf.fromNode.id,
+      sourceParam: rf.fromHandle.id ?? "",
+      targetNode: rf.toNode?.id ?? null,
+      targetParam: rf.toHandle?.id ?? null,
+      sourceBox: internalNodeBox(rf.fromNode),
+      targetBox: internalNodeBox(rf.toNode),
+      status: rf.connectionStatus,
+      style: rf.connectionLineStyle ?? {},
+    });
 
   const defaultEdgeOptions = {
     type: edgeRenderer != null ? "default" : "smoothstep",
@@ -293,6 +351,7 @@ export const create = ({
     onCopy,
     onCut,
     onPaste,
+    onDelete,
     onMouseMove,
     onContextMenu,
     ...rest
@@ -355,17 +414,26 @@ export const create = ({
     };
     View.useOnChange(handleViewportChange);
 
+    // A class on the diagram, unlike a :has() rule, restyles only the elements that
+    // depend on it when a connection starts or ends.
+    const connecting = useConnection((c) => c.inProgress);
     const selectedSet = new Set(selected);
     const selectedRef = useSyncedRef(selectedSet);
 
-    const rfEdges = diagram.translateEdgesForward(edges, selectedSet);
+    const [kept] = useState(createKept);
+    const rfEdges = keep(
+      kept.edges,
+      diagram.translateEdgesForward(edges, selectedSet),
+      sameEdge,
+    );
     const [measured, setMeasured] = useState<Record<string, dimensions.Dimensions>>({});
-    const rfNodes = diagram
-      .translateNodesForward(nodes, selectedSet, dragHandleSelector)
-      .map((node) => ({
-        ...node,
-        measured: measured[node.id],
-      }));
+    const rfNodes = keep(
+      kept.nodes,
+      diagram
+        .translateNodesForward(nodes, selectedSet, dragHandleSelector)
+        .map((node) => ({ ...node, measured: measured[node.id] })),
+      sameNode,
+    );
 
     const processChanges = <
       RFChange extends RFEdgeChange | RFNodeChange,
@@ -414,6 +482,22 @@ export const create = ({
 
     const handleEdgesChange = (changes: EdgeChangeset) =>
       processChanges(changes, diagram.translateEdgeChangeForward, onEdgesChange);
+
+    const handleBeforeDelete = async (removed: {
+      nodes: RFNode[];
+      edges: RFEdge[];
+    }): Promise<boolean> => {
+      if (onDelete == null) return true;
+      onDelete({
+        nodes: removed.nodes.map((n) => n.id),
+        edges: removed.edges.filter((e) => e.selected === true).map((e) => e.id),
+      });
+      const gone = new Set([...removed.nodes, ...removed.edges].map((el) => el.id));
+      const next = new Set([...selectedRef.current].filter((k) => !gone.has(k)));
+      selectedRef.current = next;
+      onSelectionChange?.([...next]);
+      return false;
+    };
 
     const handleConnect = (conn: RFConnection) =>
       onEdgesChange([{ type: "add", edge: diagram.createEdgeFromConnection(conn) }]);
@@ -523,6 +607,7 @@ export const create = ({
                   className,
                   CSS.B("diagram"),
                   CSS.editable(editable),
+                  connecting && CSS.BM("diagram", "connecting"),
                   CSS.BE("symbol", "container"),
                 )}
                 nodes={rfNodes}
@@ -532,9 +617,12 @@ export const create = ({
                 ref={triggerRef}
                 onNodesChange={handleNodesChange}
                 onEdgesChange={handleEdgesChange}
+                onBeforeDelete={handleBeforeDelete}
                 onConnect={handleConnect}
                 onReconnect={handleReconnect}
-                connectionLineComponent={ConnectionLine}
+                connectionLineComponent={
+                  connectionLineRenderer != null ? ConnectionLine : undefined
+                }
                 defaultViewport={defautlViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}

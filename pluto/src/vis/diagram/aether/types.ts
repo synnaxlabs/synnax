@@ -178,6 +178,14 @@ export interface EdgeProps {
 export interface ConnectionLineProps {
   source: EdgeEndpoint;
   target: EdgeEndpoint;
+  /** sourceNode is the key of the node the connection starts from. */
+  sourceNode: string;
+  /** sourceParam is the key of the handle the connection starts from. */
+  sourceParam: string;
+  /** targetNode is the key of the node under the cursor, if any. */
+  targetNode: string | null;
+  /** targetParam is the key of the handle under the cursor, if any. */
+  targetParam: string | null;
   sourceBox: box.Box;
   targetBox: box.Box;
   status: "valid" | "invalid" | null;

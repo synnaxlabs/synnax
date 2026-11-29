@@ -21,6 +21,25 @@ export interface EdgeProps extends Diagram.EdgeProps {
 
 export type Edge = FC<EdgeProps>;
 
+/** Glyph is the symbol a signal line repeats along its length. */
+export type Glyph = "slash" | "foot" | "circle" | "cross";
+
+/** Stroke draws a thin signal line, plain, dashed, or with a repeated glyph. */
+export interface Stroke {
+  dashed?: boolean;
+  glyph?: Glyph;
+}
+
+/**
+ * Draw is how the line layer draws an edge: as a tube that merges with every tube it
+ * meets, as such a tube inside a jacket or as a hose, or as a thin signal stroke.
+ */
+export type Draw = "tube" | "jacketed" | "hose" | Stroke;
+
+/** tubular returns true when draw is a tube, with or without a jacket. */
+export const tubular = (draw: Draw): draw is "tube" | "jacketed" | "hose" =>
+  typeof draw === "string";
+
 export interface Spec<
   Variant extends string = string,
   P extends { variant: Variant } = { variant: Variant },
@@ -29,7 +48,9 @@ export interface Spec<
   name: string;
   configZ: z.ZodType<P>;
   Form: FC<Node.FormProps>;
+  /** Edge handles selection and dragging. The line layer draws the line itself. */
   Edge: Edge;
+  draw: Draw;
   defaultConfig: () => P;
   /** Returns the full width the edge draws at a stroke width, extra lines included. */
   renderedWidth: (strokeWidth: number) => number;

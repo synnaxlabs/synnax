@@ -7,6 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export {
+  Context,
+  useLine,
+  useMeet,
+  useStore,
+} from "@/schematic/edge/common/lines/context";
 export { type Bridge } from "@/schematic/edge/common/lines/crossings";
 export {
   alongOf,
@@ -14,6 +20,12 @@ export {
   type Label,
   spanOf,
 } from "@/schematic/edge/common/lines/labels";
+export {
+  Drawing,
+  type DrawingProps,
+  Layer,
+  type LayerProps,
+} from "@/schematic/edge/common/lines/Layer";
 export {
   type Body,
   cornerRadius,
@@ -25,3 +37,10 @@ export {
   type Pipe,
   tubeWidth,
 } from "@/schematic/edge/common/lines/layout";
+export {
+  type Connection,
+  createStore,
+  DRAFT,
+  type Draft,
+  type Store,
+} from "@/schematic/edge/common/lines/store";

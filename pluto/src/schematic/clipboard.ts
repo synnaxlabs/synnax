@@ -15,7 +15,7 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { type record, uuid } from "@synnaxlabs/x";
+import { type record, uuid, xy } from "@synnaxlabs/x";
 import type { RefObject } from "react";
 
 import { useSingleDispatch } from "@/schematic/queries";
@@ -83,7 +83,7 @@ export const useClipboard = ({
       const { nodes, edges } = cached;
       return { nodes, edges, configs: {} };
     },
-    apply: ({ nodes, edges, remap }) =>
+    apply: ({ nodes, edges, remap, offset }) =>
       handleError(async () => {
         if (client == null)
           throw new DisconnectedError("Cannot paste: no Core connected.");
@@ -107,7 +107,11 @@ export const useClipboard = ({
           );
         }
         for (const { edge } of edges) {
-          const config = schematic.edgeConfigZ.parse(drop(edge.config));
+          const parsed = schematic.edgeConfigZ.parse(drop(edge.config));
+          const config = {
+            ...parsed,
+            bends: parsed.bends.map((b) => xy.translate(b, offset)),
+          };
           actions.push(
             schematic.addEdge({ edge: { ...edge, config, key: uuid.create() } }),
           );

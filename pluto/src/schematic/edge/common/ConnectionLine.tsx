@@ -7,25 +7,35 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { useViewportStore } from "@xyflow/react";
-import type { ReactElement } from "react";
+import { type ReactElement, useEffect } from "react";
 
-import { Base } from "@/schematic/edge/common/base";
-import { Path } from "@/schematic/edge/common/path";
-import { Segmented } from "@/schematic/edge/common/segmented";
-import { Diagram } from "@/vis/diagram";
+import { Lines } from "@/schematic/edge/common/lines";
+import type { Diagram } from "@/vis/diagram";
 
+/**
+ * ConnectionLine hands the line a person drags out of a handle to the line store, where
+ * the pen previews it as the pipe it will become. It draws nothing itself.
+ */
 export const ConnectionLine = ({
   source,
   target,
-  sourceBox,
-  targetBox,
-  status,
+  sourceNode,
+  sourceParam,
+  targetNode,
+  targetParam,
 }: Diagram.ConnectionLineProps): ReactElement => {
-  const zoom = useViewportStore(Diagram.selectZoom);
-  const conn = Segmented.createConnector({ source, target, sourceBox, targetBox });
-  const points = Segmented.segmentsToPoints(source.position, conn, zoom, false);
-  const colorVar =
-    status == "invalid" ? "var(--pluto-error-z)" : "var(--pluto-gray-l11)";
-  return <Base.Base path={Path.rounded(points)} color={colorVar} />;
+  const lines = Lines.useStore("Edge.ConnectionLine");
+  useEffect(() => {
+    lines.setConnection({
+      source: { node: sourceNode, handle: source },
+      param: sourceParam,
+      cursor: target.position,
+      target:
+        targetNode == null || targetParam == null
+          ? null
+          : { node: targetNode, handle: target, param: targetParam },
+    });
+  });
+  useEffect(() => () => lines.setConnection(null), [lines]);
+  return <g />;
 };

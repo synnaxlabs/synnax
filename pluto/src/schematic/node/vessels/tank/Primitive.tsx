@@ -28,6 +28,33 @@ interface RenderProps extends Partial<
   strokeWidth?: number;
 }
 
+/** NOZZLE is how far across the width a corner nozzle sits from its wall, in %. */
+const NOZZLE = 25;
+
+/**
+ * depth returns how far the outline sits from the top or bottom edge at the corner
+ * nozzles, in percent of the height, so a nozzle sits on the head of the vessel.
+ */
+const depth = ({ x, y }: { x: number; y: number }): number => {
+  if (x <= NOZZLE) return 0;
+  const u = (x - NOZZLE) / x;
+  return y * (1 - Math.sqrt(1 - u * u));
+};
+
+/** clampRadius scales every radius down when two on one side overlap, as CSS does. */
+const clampRadius = (r: border.Radius): border.Radius => {
+  const { topLeft: tl, topRight: tr, bottomLeft: bl, bottomRight: br } = r;
+  const scale = Math.min(
+    1,
+    100 / (tl.x + tr.x),
+    100 / (bl.x + br.x),
+    100 / (tl.y + bl.y),
+    100 / (tr.y + br.y),
+  );
+  const s = (c: { x: number; y: number }) => ({ x: c.x * scale, y: c.y * scale });
+  return { topLeft: s(tl), topRight: s(tr), bottomLeft: s(bl), bottomRight: s(br) };
+};
+
 export const Tank = ({
   className,
   dimensions = Border.DEFAULT_DIMENSIONS,
@@ -47,6 +74,7 @@ export const Tank = ({
   const topOffset = Border.pixelToPercent(1, height);
   const bottomOffset = 100 - topOffset;
   const cssBorderRadius = boxBorderRadius ?? radiusCSS;
+  const drawn = clampRadius(detailedRadius);
   const fillCSS = color.cssString(fillColor);
   const style: CSSProperties = {
     width,
@@ -74,15 +102,15 @@ export const Tank = ({
             <Handle.Handle
               location="top"
               orientation="left"
-              left={leftOffset}
-              top={detailedRadius.topLeft.y}
+              left={NOZZLE}
+              top={Math.max(depth(drawn.topLeft), topOffset)}
               id="2"
             />
             <Handle.Handle
               location="top"
               orientation="left"
-              left={rightOffset}
-              top={detailedRadius.topRight.y}
+              left={100 - NOZZLE}
+              top={Math.max(depth(drawn.topRight), topOffset)}
               id="3"
             />
           </>
@@ -99,15 +127,15 @@ export const Tank = ({
             <Handle.Handle
               location="bottom"
               orientation="left"
-              left={leftOffset}
-              top={100 - detailedRadius.bottomLeft.y}
+              left={NOZZLE}
+              top={Math.min(100 - depth(drawn.bottomLeft), bottomOffset)}
               id="5"
             />
             <Handle.Handle
               location="bottom"
               orientation="left"
-              left={rightOffset}
-              top={100 - detailedRadius.bottomRight.y}
+              left={100 - NOZZLE}
+              top={Math.min(100 - depth(drawn.bottomRight), bottomOffset)}
               id="6"
             />
           </>

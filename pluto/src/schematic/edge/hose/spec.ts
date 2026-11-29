@@ -9,20 +9,14 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { Base } from "@/schematic/edge/common/base";
-import { Path } from "@/schematic/edge/common/path";
+import { Lines } from "@/schematic/edge/common/lines";
 import { Segmented } from "@/schematic/edge/common/segmented";
 import type { Spec } from "@/schematic/edge/spec";
 
-export const spec: Spec<"capillary", schematic.CapillaryEdgeConfig> =
-  Segmented.createSpec(
-    "capillary",
-    "Capillary",
-    ({ points, crossings, color, strokeWidth }) => (
-      <Base.Base
-        path={Path.rounded(points, crossings)}
-        color={color}
-        strokeWidth={strokeWidth}
-      />
-    ),
-  );
+/** spec draws a hose, a flexible tube that carries fluid and joins pipes. */
+export const spec: Spec<"hose", schematic.HoseEdgeConfig> = Segmented.createSpec(
+  "hose",
+  "Hose",
+  "hose",
+  Lines.tubeWidth,
+);

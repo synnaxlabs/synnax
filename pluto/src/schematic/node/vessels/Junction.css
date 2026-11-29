@@ -9,6 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-schematic-edge-electric {
-    stroke-dasharray: 12, 4;
+/* Lines join at a junction's center, so the junction draws nothing. */
+.react-flow__node .pluto-junction svg {
+    opacity: 0;
 }

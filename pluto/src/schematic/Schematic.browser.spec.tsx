@@ -56,6 +56,7 @@ const PUMP: schematic.New["nodes"] = [
 interface RenderOptions {
   editable?: boolean;
   registry?: aether.ComponentRegistry;
+  edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
 }
@@ -65,6 +66,7 @@ const renderSchematic = async (
   {
     editable = true,
     registry = {},
+    edges,
     selected = [],
     onSelectionChange = () => {},
   }: RenderOptions = {},
@@ -77,6 +79,7 @@ const renderSchematic = async (
     project: project.key,
     name: "schematic",
     nodes,
+    edges,
   });
   const wrapper = await createAsyncSynnaxWrapper({
     client,
@@ -275,6 +278,51 @@ describe("Schematic", () => {
       const box = utils.container.querySelector<HTMLElement>(".pluto-group-box");
       expect(box?.style.width).toBe("140px");
       expect(box?.style.height).toBe("120px");
+    });
+  });
+
+  it("should give a tee a grip that moves it", async () => {
+    const { utils } = await renderSchematic([
+      {
+        key: "j",
+        position: { x: 0, y: 0 },
+        config: {
+          variant: "symbol",
+          spec: { type: "builtin", name: "cross_junction" },
+        },
+      },
+    ]);
+    await waitFor(() => {
+      const node = utils.container.querySelector('.react-flow__node[data-id="j"]');
+      expect(node?.querySelector(".pluto-tee.pluto-drag-handle")).not.toBeNull();
+    });
+  });
+
+  it("should mark only the ports that hold a pipe as occupied", async () => {
+    const { utils } = await renderSchematic(
+      [
+        { key: "a", position: { x: 0, y: 0 }, config: { variant: "tank" } },
+        { key: "b", position: { x: 300, y: 0 }, config: { variant: "tank" } },
+      ],
+      {
+        edges: [
+          {
+            key: "e",
+            source: { node: "a", param: "1" },
+            target: { node: "b", param: "1" },
+            config: { variant: "pipe" },
+          },
+        ],
+      },
+    );
+    const port = (node: string, param: string): Element | null =>
+      utils.container.querySelector(
+        `.react-flow__node[data-id="${node}"] .react-flow__handle[data-handleid="${param}"]`,
+      );
+    await waitFor(() => {
+      expect(port("a", "1")?.classList.contains("pluto-handle--occupied")).toBe(true);
+      expect(port("b", "1")?.classList.contains("pluto-handle--occupied")).toBe(true);
+      expect(port("a", "2")?.classList.contains("pluto-handle--occupied")).toBe(false);
     });
   });
 
