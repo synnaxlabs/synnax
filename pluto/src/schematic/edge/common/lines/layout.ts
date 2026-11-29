@@ -114,10 +114,8 @@ export interface LayoutParams {
 }
 
 /** faces reports whether the run from a toward b leaves a handle straight out. */
-const faces = (a: xy.XY, b: xy.XY, handle: diagram.EdgeEndpoint): boolean => {
-  const out = Route.OUTWARD[handle.orientation];
-  return (b.x - a.x) * out.x + (b.y - a.y) * out.y > 0.5;
-};
+const faces = (a: xy.XY, b: xy.XY, handle: diagram.EdgeEndpoint): boolean =>
+  xy.dot(xy.sub(b, a), Route.OUTWARD[handle.orientation]) > 0.5;
 
 /** tuck runs an end of a line under its symbol, the way the router ends a line. */
 const tuck = (end: xy.XY, next: xy.XY): xy.XY => {
@@ -127,8 +125,8 @@ const tuck = (end: xy.XY, next: xy.XY): xy.XY => {
 };
 
 /**
- * stitch draws a dragged path between its handles. It returns null when the path
- * enters a handle from behind, which happens when a symbol turns or moves past it.
+ * stitch draws a dragged path between its handles. It returns null when the path enters
+ * a handle from behind, which happens when a symbol turns or moves past it.
  */
 const stitch = (pipe: Pipe, source: Body, target: Body): xy.XY[] | null => {
   const points = Route.simplify(
@@ -181,8 +179,8 @@ const settle = (pipe: Pipe, source: Body, target: Body): xy.XY[] => {
     [pipe.source, source, endOf(pipe.target, target)],
     [pipe.target, target, endOf(pipe.source, source)],
   ] as const;
-  // Each pass settles one end, then reverses the corners so the next pass starts at
-  // the other end. Follow never fails for one corner, so a corner always stays.
+  // Each pass settles one end, then reverses the corners so the next pass starts at the
+  // other end. Follow never fails for one corner, so a corner always stays.
   for (const [end, body, rest] of ends) {
     const from = endOf(end, body);
     const out = Route.OUTWARD[end.handle.orientation];
@@ -194,8 +192,7 @@ const settle = (pipe: Pipe, source: Body, target: Body): xy.XY[] => {
   // The second pass can pull the one corner left behind the first handle.
   const leaves = (end: End, body: Body, corner: xy.XY): boolean => {
     const out = Route.OUTWARD[end.handle.orientation];
-    const d = xy.sub(corner, endOf(end, body));
-    return d.x * out.x + d.y * out.y > SAME;
+    return xy.dot(xy.sub(corner, endOf(end, body)), out) > SAME;
   };
   const fits =
     leaves(pipe.source, source, bends[0]) &&
@@ -371,7 +368,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       return {
         ...ln,
         ends: [source.node, target.node],
-        label: text === "" ? undefined : { ...label!, text },
+        label: label == null || text === "" ? undefined : { ...label, text },
       };
     }),
     blocks,

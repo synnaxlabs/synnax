@@ -40,8 +40,6 @@ export const heading = (a: xy.XY, b: xy.XY): xy.XY => ({
   y: Math.abs(b.y - a.y) < EPS ? 0 : Math.sign(b.y - a.y),
 });
 
-const dot = (a: xy.XY, b: xy.XY): number => a.x * b.x + a.y * b.y;
-
 const cross = (a: xy.XY, b: xy.XY): number => a.x * b.y - a.y * b.x;
 
 const along = (o: xy.XY, d: xy.XY, t: number): xy.XY => ({
@@ -51,7 +49,7 @@ const along = (o: xy.XY, d: xy.XY, t: number): xy.XY => ({
 
 /** project returns where p lands on the line from o along the step d. */
 const project = (o: xy.XY, d: xy.XY, p: xy.XY): xy.XY =>
-  along(o, d, dot(xy.sub(p, o), d) / dot(d, d));
+  along(o, d, xy.dot(xy.sub(p, o), d) / xy.dot(d, d));
 
 /** aim returns the direction that v points along, when v sits within pull of it. */
 const aim = (v: xy.XY, pull: number): xy.XY | null => {
@@ -62,7 +60,7 @@ const aim = (v: xy.XY, pull: number): xy.XY | null => {
   let off = Infinity;
   for (const d of DIRECTIONS) {
     const n = Math.hypot(d.x, d.y);
-    if (dot(v, d) <= 0) continue;
+    if (xy.dot(v, d) <= 0) continue;
     const o = Math.abs(cross(v, d)) / n;
     if (o < off) [best, off] = [d, o];
   }
@@ -72,8 +70,8 @@ const aim = (v: xy.XY, pull: number): xy.XY | null => {
 export interface TailParams {
   /** from is the last point placed. */
   from: xy.XY;
-  /** heading is the direction of the part that ends at from. When from is a handle,
-   * it is the handle's outward direction. */
+  /** heading is the direction of the part that ends at from. When from is a handle, it
+   * is the handle's outward direction. */
   heading: xy.XY;
   /** leaving is true when from is a handle, so the first part runs straight out. */
   leaving: boolean;
@@ -103,7 +101,7 @@ const bend = ({ from, heading: h, to, posture, pull }: TailParams): xy.XY[] => {
   const d = aim(v, pull);
   if (d != null) return [project(from, d, to)];
   const back = (first: Posture): boolean =>
-    dot(heading(from, elbow(from, to, first)), h) < 0;
+    xy.dot(heading(from, elbow(from, to, first)), h) < 0;
   const first = back(posture) && !back(flip(posture)) ? flip(posture) : posture;
   return [elbow(from, to, first), to];
 };
@@ -111,14 +109,14 @@ const bend = ({ from, heading: h, to, posture, pull }: TailParams): xy.XY[] => {
 const leave = ({ from, heading: h, to, pull, stub }: TailParams): xy.XY[] => {
   const v = xy.sub(to, from);
   const n = { x: -h.y, y: h.x };
-  const out = Math.max(dot(v, h), stub);
-  const off = dot(v, n);
+  const out = Math.max(xy.dot(v, h), stub);
+  const off = xy.dot(v, n);
   const d = aim(v, pull);
   if (Math.abs(off) < EPS || (d != null && d.x === h.x && d.y === h.y))
     return [along(from, h, out)];
   const s = along(from, h, stub);
   const diagonal = aim(xy.sub(to, s), pull);
-  if (diagonal != null && dot(diagonal, h) > 0 && cross(diagonal, h) !== 0)
+  if (diagonal != null && xy.dot(diagonal, h) > 0 && cross(diagonal, h) !== 0)
     return [s, project(s, diagonal, to)];
   const c = along(from, h, out);
   return [c, along(c, n, off)];
@@ -186,8 +184,8 @@ export interface Carried {
 
 /**
  * carry moves the corners of each drawn path whose two symbols move by the same delta,
- * so the path moves with them. A path with one end moved keeps its corners, and the
- * leg into the moved symbol re-routes.
+ * so the path moves with them. A path with one end moved keeps its corners, and the leg
+ * into the moved symbol re-routes.
  */
 export const carry = (
   edges: Carried[],
@@ -213,8 +211,8 @@ const meet = (p: xy.XY, u: xy.XY, q: xy.XY, w: xy.XY): xy.XY | null => {
 /**
  * follow moves the first corners of a drawn path after its handle moves. The first
  * corner slides onto the line out of the handle, at least a stub out, and the part
- * after it keeps its angle to meet the next one. It returns null when a part would
- * turn back. `rest` is the point after the corners, where the other leg starts.
+ * after it keeps its angle to meet the next one. It returns null when a part would turn
+ * back. `rest` is the point after the corners, where the other leg starts.
  */
 export const follow = (
   handle: xy.XY,
@@ -224,23 +222,19 @@ export const follow = (
   stub: number,
 ): xy.XY[] | null => {
   const [b0, b1] = bends;
-  const c = along(handle, out, Math.max(dot(xy.sub(b0, handle), out), stub));
+  const c = along(handle, out, Math.max(xy.dot(xy.sub(b0, handle), out), stub));
   if (xy.distance(c, b0) < EPS) return bends;
   if (b1 == null) return [c];
   const b2 = bends[2] ?? rest;
   const u = xy.sub(b1, b0);
   const m = meet(c, u, b2, xy.sub(b1, b2));
-  if (m == null || dot(xy.sub(m, c), u) <= EPS) return null;
-  if (dot(xy.sub(b2, m), xy.sub(b2, b1)) <= EPS) return null;
+  if (m == null || xy.dot(xy.sub(m, c), u) <= EPS) return null;
+  if (xy.dot(xy.sub(b2, m), xy.sub(b2, b1)) <= EPS) return null;
   return [c, m, ...bends.slice(2)];
 };
 
 /** normal returns the unit vector a quarter turn counterclockwise from a to b. */
-export const normal = (a: xy.XY, b: xy.XY): xy.XY => {
-  const d = xy.sub(b, a);
-  const len = Math.hypot(d.x, d.y);
-  return len === 0 ? { x: 0, y: 0 } : { x: -d.y / len, y: d.x / len };
-};
+export const normal = (a: xy.XY, b: xy.XY): xy.XY => xy.normal(xy.sub(b, a));
 
 /**
  * slide moves part i of a path, from points[i] to points[i + 1], sideways by `by` along
@@ -257,26 +251,24 @@ export const slide = (
   const b = points[i + 1];
   const n = normal(a, b);
   const u = xy.sub(b, a);
-  const shifted = xy.translate(a, xy.scale(n, by));
+  const shifted = along(a, n, by);
   const ends = (end: xy.XY, inward: xy.XY): xy.XY[] => {
     const len = Math.hypot(inward.x, inward.y);
     const s = along(end, { x: inward.x / len, y: inward.y / len }, stub);
-    return [s, xy.translate(s, xy.scale(n, by))];
+    return [s, along(s, n, by)];
   };
   const before =
     i === 0
       ? [a, ...ends(a, u)]
       : [
           ...points.slice(0, i),
-          meet(points[i - 1], xy.sub(a, points[i - 1]), shifted, u) ??
-            xy.translate(a, xy.scale(n, by)),
+          meet(points[i - 1], xy.sub(a, points[i - 1]), shifted, u) ?? shifted,
         ];
   const after =
     i + 2 >= points.length
       ? [...ends(b, xy.scale(u, -1)).reverse(), b]
       : [
-          meet(points[i + 2], xy.sub(b, points[i + 2]), shifted, u) ??
-            xy.translate(b, xy.scale(n, by)),
+          meet(points[i + 2], xy.sub(b, points[i + 2]), shifted, u) ?? along(b, n, by),
           ...points.slice(i + 2),
         ];
   return [...before, ...after];
@@ -285,17 +277,16 @@ export const slide = (
 /**
  * close snaps a slide of part i, `by` along its normal, onto the slide that closes a
  * part beside it, when the two are within pull. The slid part then runs through the
- * corner past the closed part, and clean merges the two parts there when they run
- * along one line. Parts at the ends never close: the line would leave its handle
- * sideways.
+ * corner past the closed part, and clean merges the two parts there when they run along
+ * one line. Parts at the ends never close: the line would leave its handle sideways.
  * @returns the slide to use.
  */
 export const close = (points: xy.XY[], i: number, by: number, pull: number): number => {
   const n = normal(points[i], points[i + 1]);
   const closes: number[] = [];
-  if (i >= 2) closes.push(dot(xy.sub(points[i - 1], points[i]), n));
+  if (i >= 2) closes.push(xy.dot(xy.sub(points[i - 1], points[i]), n));
   if (i + 2 <= points.length - 2)
-    closes.push(dot(xy.sub(points[i + 2], points[i + 1]), n));
+    closes.push(xy.dot(xy.sub(points[i + 2], points[i + 1]), n));
   let best = by;
   let reach = pull;
   for (const c of closes) {
@@ -308,9 +299,9 @@ export const close = (points: xy.XY[], i: number, by: number, pull: number): num
 };
 
 /**
- * corner moves corner i of a path, points[i], by delta. The parts on each side slide
- * to follow it and keep their directions, so the corner lands on points[i] + delta
- * unless the two parts run parallel.
+ * corner moves corner i of a path, points[i], by delta. The parts on each side slide to
+ * follow it and keep their directions, so the corner lands on points[i] + delta unless
+ * the two parts run parallel.
  */
 export const corner = (
   points: xy.XY[],
@@ -319,7 +310,7 @@ export const corner = (
   stub: number,
 ): xy.XY[] => {
   const step = (p: xy.XY[], part: number): xy.XY[] => {
-    const by = dot(delta, normal(p[part], p[part + 1]));
+    const by = xy.dot(delta, normal(p[part], p[part + 1]));
     return Math.abs(by) < EPS ? p : slide(p, part, by, stub);
   };
   return step(step(points, i), i - 1);
@@ -339,9 +330,9 @@ const cut = (points: xy.XY[], i: number, stub: number): xy.XY[] | null => {
   const [a, p, b] = [points[i - 1], points[i], points[i + 1]];
   const u = unit(a, p);
   const w = unit(p, b);
-  if (u == null || w == null || Math.abs(dot(u, w)) > EPS) return null;
-  // An end keeps a stub out of its handle. A part between two corners keeps half of
-  // its length for a cut at the other one.
+  if (u == null || w == null || Math.abs(xy.dot(u, w)) > EPS) return null;
+  // An end keeps a stub out of its handle. A part between two corners keeps half of its
+  // length for a cut at the other one.
   const room = (from: xy.XY, to: xy.XY, end: boolean): number =>
     end ? xy.distance(from, to) - stub : xy.distance(from, to) / 2;
   const reach = Math.min(CUT, room(a, p, i === 1), room(p, b, i === points.length - 2));
@@ -362,17 +353,17 @@ const square = (points: xy.XY[], i: number): xy.XY[] | null => {
     const m = unit(a, b);
     const w = unit(b, after);
     if (u == null || m == null || w == null) continue;
-    if (Math.abs(Math.abs(dot(u, m)) - Math.SQRT1_2) > EPS) continue;
-    if (Math.abs(dot(u, w)) < EPS) {
+    if (Math.abs(Math.abs(xy.dot(u, m)) - Math.SQRT1_2) > EPS) continue;
+    if (Math.abs(xy.dot(u, w)) < EPS) {
       const c = meet(a, u, b, w);
-      if (c == null || dot(xy.sub(c, a), u) <= EPS || dot(xy.sub(b, c), w) <= EPS)
+      if (c == null || xy.dot(xy.sub(c, a), u) <= EPS || xy.dot(xy.sub(b, c), w) <= EPS)
         continue;
       return clean([...points.slice(0, j), c, ...points.slice(j + 2)]);
     }
-    if (dot(u, w) < 1 - EPS) continue;
+    if (xy.dot(u, w) < 1 - EPS) continue;
     // A 45° step between parallel parts squares into a step across at corner i.
     const d = xy.sub(b, a);
-    const forward = xy.scale(u, dot(d, u));
+    const forward = xy.scale(u, xy.dot(d, u));
     const c = xy.translate(a, j === i ? xy.sub(d, forward) : forward);
     return clean([...points.slice(0, j + 1), c, ...points.slice(j + 1)]);
   }
