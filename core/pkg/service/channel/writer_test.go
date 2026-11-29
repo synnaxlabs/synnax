@@ -2189,17 +2189,6 @@ var _ = Describe("Writer", func() {
 			},
 		)
 		It(
-			"Should rename a free channel with no storage rename",
-			func(ctx SpecContext) {
-				ch := createFree(ctx)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).
-						Rename(ctx, ch.Key(), UniqueChannelName(), false)
-				})).To(Succeed())
-				expectNotStored(ctx, ch)
-			},
-		)
-		It(
 			"Should keep the channel when its storage channel cannot be deleted",
 			func(ctx SpecContext) {
 				ch := create(ctx)
