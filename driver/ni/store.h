@@ -20,6 +20,7 @@
 #include "client/cpp/ni/device/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/patch/types.gen.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/sync.h"
@@ -45,6 +46,21 @@ inline synnax::ni::device::Identity identity(const synnax::ni::device::Device &d
         .chassis = d.chassis,
         .hardware = d.hardware,
     };
+}
+
+/// @brief returns a set of each identity field that differs between stored and merged.
+/// A field that merged lacks gets a null value.
+template<typename D>
+std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
+    const auto from = identity(stored).to_json();
+    const auto to = identity(merged).to_json();
+    std::vector<x::patch::Set> sets;
+    for (const auto &field: to.items())
+        if (!from.contains(field.key()) || from.at(field.key()) != field.value())
+            sets.push_back({.path = {field.key()}, .value = field.value()});
+    for (const auto &field: from.items())
+        if (!to.contains(field.key())) sets.push_back({.path = {field.key()}});
+    return sets;
 }
 
 /// @brief returns stored with the identity group of found.
@@ -85,8 +101,8 @@ struct Resource<synnax::ni::chassis::Chassis> {
     using Where = synnax::ni::chassis::Where;
     /// @brief the options of a retrieve.
     using RetrieveOptions = synnax::ni::chassis::RetrieveOptions;
-    /// @brief the write of the identity group.
-    using IdentityUpdate = synnax::ni::chassis::IdentityUpdate;
+    /// @brief an edit of the resource.
+    using Action = synnax::ni::chassis::Action;
     /// @brief the status of the resource.
     using Status = synnax::ni::chassis::Status;
     /// @brief the member of synnax::ni::Client that holds the client of the resource.
@@ -106,8 +122,8 @@ struct Resource<synnax::ni::device::Device> {
     using Where = synnax::ni::device::Where;
     /// @brief the options of a retrieve.
     using RetrieveOptions = synnax::ni::device::RetrieveOptions;
-    /// @brief the write of the identity group.
-    using IdentityUpdate = synnax::ni::device::IdentityUpdate;
+    /// @brief an edit of the resource.
+    using Action = synnax::ni::device::Action;
     /// @brief the status of the resource.
     using Status = synnax::ni::device::Status;
     /// @brief the member of synnax::ni::Client that holds the client of the resource.
@@ -180,10 +196,11 @@ public:
         return this->resources().create(created);
     }
 
-    x::errors::Error update_identity(const D &resource) override {
-        typename R::IdentityUpdate update;
-        static_cast<decltype(identity(resource)) &>(update) = identity(resource);
-        return this->resources().update(resource.key, update).second;
+    x::errors::Error update_identity(const D &stored, const D &merged) override {
+        const auto sets = identity_sets(stored, merged);
+        if (sets.empty()) return x::errors::NIL;
+        const std::vector<typename R::Action> actions(sets.begin(), sets.end());
+        return this->resources().dispatch(merged.key, actions);
     }
 
     x::errors::Error set_statuses(const std::vector<D> &present) override {
