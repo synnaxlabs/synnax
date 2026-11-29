@@ -19,6 +19,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	http "github.com/synnaxlabs/x/http/versions/v0"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -35,7 +36,7 @@ var _ = Describe("Server", func() {
 			Rack:                  1,
 			Name:                  "Weather API",
 			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{}},
-			Host:                  "api.example.com",
+			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
 			Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
@@ -71,7 +72,7 @@ var _ = Describe("Server", func() {
 			"key": "22222222-2222-4222-8222-222222222222",
 			"rack": 1,
 			"name": "Weather API",
-			"host": "api.example.com"
+			"address": {"host": "api.example.com"}
 		}`), &s)).To(Succeed())
 		Expect(s).To(Equal(server()))
 		Expect(s.Validate()).To(Succeed())
@@ -132,23 +133,23 @@ var _ = Describe("Server", func() {
 			))
 		},
 		Entry("no name", func(s *v0.Server) { s.Name = "" }, "name"),
-		Entry("no host", func(s *v0.Server) { s.Host = "" }, "host"),
+		Entry("no host", func(s *v0.Server) { s.Address.Host = "" }, "host"),
 		Entry("a host with a scheme", func(s *v0.Server) {
-			s.Host = "https://api.example.com"
+			s.Address.Host = "https://api.example.com"
 		}, "host"),
 		Entry("a host with a port", func(s *v0.Server) {
-			s.Host = "api.example.com:8080"
+			s.Address.Host = "api.example.com:8080"
 		}, "host"),
 		Entry("an IPv4 host with a port", func(s *v0.Server) {
-			s.Host = "192.168.1.10:8080"
+			s.Address.Host = "192.168.1.10:8080"
 		}, "host"),
 		Entry("a hex host with a port", func(s *v0.Server) {
-			s.Host = "cafe.beef:8080"
+			s.Address.Host = "cafe.beef:8080"
 		}, "host"),
 		Entry("a host with a path", func(s *v0.Server) {
-			s.Host = "api.example.com/v1"
+			s.Address.Host = "api.example.com/v1"
 		}, "host"),
-		Entry("port 0", func(s *v0.Server) { s.Port = new(uint16(0)) }, "port"),
+		Entry("port 0", func(s *v0.Server) { s.Address.Port = new(uint16(0)) }, "port"),
 		Entry("a base path with no leading slash", func(s *v0.Server) {
 			s.BasePath = "api"
 		}, "base_path"),
@@ -248,24 +249,28 @@ var _ = Describe("Server", func() {
 		}, "writes"),
 	)
 
-	DescribeTable("Should accept a valid address and pointer",
+	DescribeTable(
+		"Should accept a valid address and pointer",
 		func(change func(*v0.Server)) {
 			s := server()
 			change(&s)
 			Expect(s.Validate()).To(Succeed())
 		},
-		Entry("an IPv4 host", func(s *v0.Server) { s.Host = "192.168.1.10" }),
-		Entry("an IPv6 host", func(s *v0.Server) { s.Host = "fe80::1" }),
-		Entry("the IPv6 loopback", func(s *v0.Server) { s.Host = "::1" }),
+		Entry("an IPv4 host", func(s *v0.Server) { s.Address.Host = "192.168.1.10" }),
+		Entry("an IPv6 host", func(s *v0.Server) { s.Address.Host = "fe80::1" }),
+		Entry("the IPv6 loopback", func(s *v0.Server) { s.Address.Host = "::1" }),
 		Entry("a full IPv6 host", func(s *v0.Server) {
-			s.Host = "2001:db8:0:0:0:0:0:1"
+			s.Address.Host = "2001:db8:0:0:0:0:0:1"
 		}),
 		Entry("an IPv4-mapped IPv6 host", func(s *v0.Server) {
-			s.Host = "0:0:0:0:0:ffff:192.168.1.10"
+			s.Address.Host = "0:0:0:0:0:ffff:192.168.1.10"
 		}),
-		Entry("a single label host", func(s *v0.Server) { s.Host = "localhost" }),
+		Entry(
+			"a single label host",
+			func(s *v0.Server) { s.Address.Host = "localhost" },
+		),
 		Entry("a port and base path", func(s *v0.Server) {
-			s.Port = new(uint16(8080))
+			s.Address.Port = new(uint16(8080))
 			s.BasePath = "/api/v1"
 		}),
 		Entry("plain HTTP", func(s *v0.Server) {

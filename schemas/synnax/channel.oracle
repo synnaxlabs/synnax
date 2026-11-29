@@ -308,6 +308,24 @@ APIChannel struct {
     @ts name       "Payload"
 }
 
+New struct extends APIChannel {
+    -status
+    -uses
+    data_type? {
+        @doc value """
+            is the data type of samples stored in this channel. A calculated channel
+            leaves it out, and the Core derives it from the expression.
+        """
+    }
+
+    @cpp omit
+    @doc value "contains parameters for creating a new channel."
+    @go omit
+    @pb omit
+    @py name   "New"
+    @ts hand
+}
+
 Direction enum {
     read  = "read" {
         @doc value "is a record that reads the channel."
