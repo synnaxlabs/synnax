@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("TLS", func() {
@@ -57,6 +58,36 @@ var _ = Describe("Transport", func() {
 		Expect(t).To(Equal(v0.Transport{Variant: v0.TLSTransport{TLS: v0.TLS{
 			ServerTrust: v0.ServerTrust{Variant: v0.SystemRootsServerTrust{}},
 		}}}))
+	})
+
+	It("Should decode null as no variant", func() {
+		var t v0.Transport
+		Expect(json.Unmarshal([]byte(`null`), &t)).To(Succeed())
+		Expect(t.Variant).To(BeNil())
+	})
+
+	It("Should refuse an unknown transport type", func() {
+		var t v0.Transport
+		Expect(json.Unmarshal([]byte(`{"type":"quic"}`), &t)).To(HaveOccurred())
+	})
+
+	DescribeTable("Should reject an invalid transport",
+		func(t v0.Transport, path string) {
+			Expect(t.Validate()).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(path)),
+			))
+		},
+		Entry("no variant", v0.Transport{}, "type"),
+		Entry("a TLS variant with no server trust", v0.Transport{
+			Variant: v0.TLSTransport{},
+		}, "server_trust"),
+	)
+
+	It("Should accept a plain text transport", func() {
+		Expect(v0.Transport{Variant: v0.PlaintextTransport{}}.Validate()).To(Succeed())
+		Expect(v0.Transport{Variant: v0.PlaintextTransport{}}.Type()).
+			To(Equal(v0.PlaintextTransportType))
 	})
 
 	DescribeTable("Should round trip a transport through JSON",
