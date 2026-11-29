@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -26,6 +27,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 // StartOffset is where a consumer group with no committed offset starts reading a
 // topic. none fails the start instead of guessing.
@@ -120,7 +123,7 @@ type ReadField struct {
 	// Channel is the Synnax channel the extracted value is written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Pointer is the JSON Pointer to the value within the record value.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// DataType is the data type of the extracted value.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
@@ -161,6 +164,7 @@ func (r ReadField) Validate() error {
 	if r.TimeFormat != nil {
 		v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", *r.TimeFormat)
 	}
+	v.Ternary("pointer", !validatePattern0.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
 
@@ -296,13 +300,13 @@ func (w WriteChannel) Validate() error {
 // Record is the shape of every record a write task produces.
 type Record struct {
 	// ValuePointer is the JSON Pointer where the sample value is placed.
-	ValuePointer string `json:"value_pointer" msgpack:"value_pointer"`
+	ValuePointer payload.Pointer `json:"value_pointer" msgpack:"value_pointer"`
 	// ChannelPointer is the JSON Pointer where the channel name is placed. Absent omits
 	// the name.
-	ChannelPointer *string `json:"channel_pointer,omitzero" msgpack:"channel_pointer,omitempty"`
+	ChannelPointer *payload.Pointer `json:"channel_pointer,omitzero" msgpack:"channel_pointer,omitempty"`
 	// TimestampPointer is the JSON Pointer where the sample timestamp is placed. Absent
 	// omits the timestamp.
-	TimestampPointer *string `json:"timestamp_pointer,omitzero" msgpack:"timestamp_pointer,omitempty"`
+	TimestampPointer *payload.Pointer `json:"timestamp_pointer,omitzero" msgpack:"timestamp_pointer,omitempty"`
 	// TimeFormat is the encoding of the sample timestamp.
 	TimeFormat payload.TimeFormat `json:"time_format" msgpack:"time_format"`
 	// Fields contains additional static or generated record fields.
@@ -339,6 +343,13 @@ func (r *Record) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (r Record) Validate() error {
 	v := validate.New("Record")
 	v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", r.TimeFormat)
+	v.Ternary("value_pointer", !validatePattern0.MatchString(string(r.ValuePointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	if r.ChannelPointer != nil {
+		v.Ternary("channel_pointer", !validatePattern0.MatchString(string(*r.ChannelPointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	}
+	if r.TimestampPointer != nil {
+		v.Ternary("timestamp_pointer", !validatePattern0.MatchString(string(*r.TimestampPointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	}
 	for i := range r.Fields {
 		v.Exec(func() error { return validate.PathedError(r.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
 	}

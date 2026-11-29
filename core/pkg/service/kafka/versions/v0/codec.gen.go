@@ -272,7 +272,7 @@ func (rv *Record) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv string
+			var hv payload.Pointer
 			if hv, err = r.String(); err != nil {
 				return err
 			}
@@ -285,7 +285,7 @@ func (rv *Record) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv string
+			var hv payload.Pointer
 			if hv, err = r.String(); err != nil {
 				return err
 			}

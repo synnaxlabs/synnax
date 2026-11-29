@@ -31,6 +31,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
+#include "x/cpp/payload/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -60,7 +61,7 @@ using Key = x::uuid::UUID;
 /// @brief BaseResponse carries the fields that every expected response shares.
 struct BaseResponse {
     /// @brief pointer is the JSON Pointer to the value in the response body.
-    std::string pointer;
+    ::x::payload::Pointer pointer;
 
     static BaseResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -406,7 +407,7 @@ struct Read {
     /// @brief request is the request whose responses hold the value.
     ReadRequest request;
     /// @brief pointer is the JSON Pointer to the value in the response body.
-    std::string pointer = "";
+    ::x::payload::Pointer pointer = "";
     /// @brief index is the index channel of the channel.
     ::synnax::channel::Key index = 0;
     /// @brief channel is the channel that holds the samples of the value.

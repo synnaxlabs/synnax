@@ -25,7 +25,7 @@ from synnax import (
     tls,
 )
 from synnax.resource import ID
-from x import filter, net, telem, validate
+from x import filter, net, payload, telem, validate
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -110,7 +110,7 @@ class PlainRead(BaseModel):
     type: Literal["plain"] = "plain"
     topic: str = Field(min_length=1)
     message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
-    pointer: str = ""
+    pointer: payload.Pointer = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
