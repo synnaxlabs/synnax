@@ -70,10 +70,11 @@ type Config struct {
 
 func (c Config) distribution() framer.IteratorConfig {
 	return framer.IteratorConfig{
-		Keys:      c.Keys,
-		Bounds:    c.Bounds,
-		ChunkSize: c.ChunkSize,
-		Reduction: c.Reduction,
+		Keys:        c.Keys,
+		Bounds:      c.Bounds,
+		ChunkSize:   c.ChunkSize,
+		Reduction:   c.Reduction,
+		UntimedKeys: c.UntimedKeys,
 	}
 }
 
@@ -182,17 +183,11 @@ func (s *Service) NewStream(
 		}
 	}
 	distCfg := cfg.distribution()
-	var st *stamper
-	if calcTransform == nil {
-		if clocks := clocksOf(cfg, channels); len(clocks) > 0 {
-			if st, err = newStamper(ctx, s.cfg.Framer, cfg, clocks); err != nil {
-				return nil, err
-			}
-			// A requested clock comes back only as the time of the keys it times.
-			distCfg.Keys = lo.Without(distCfg.Keys, clocks...)
-		}
-	} else {
+	if calcTransform != nil {
+		// A calculation reads its inputs' indexes beside them and keeps the time its
+		// outputs need, so storage sends no time of its own.
 		distCfg.Keys = lo.Uniq(append(distCfg.Keys, indexes...))
+		distCfg.UntimedKeys = distCfg.Keys
 		// A calculation must see every sample its expression was written over. Fed a
 		// strided or aggregated input, a stateful expression returns a different signal
 		// rather than a reduced one, so the reduction stays above the calculation.
@@ -200,18 +195,10 @@ func (s *Service) NewStream(
 	}
 	dist, err := s.cfg.Framer.NewStreamIterator(ctx, distCfg)
 	if err != nil {
-		if st != nil {
-			err = errors.Combine(err, st.reader.Close())
-		}
 		return nil, err
 	}
 	p.SetSegment("distribution", dist)
 	var routeInletsTo, routeOutletFrom address.Address = "distribution", "distribution"
-	if st != nil {
-		p.SetSegment("time", st)
-		p.MustConnect[Response](routeOutletFrom, "time", 25)
-		routeOutletFrom = "time"
-	}
 	if calcTransform != nil {
 		routeInletsTo, routeOutletFrom = addCalculationSegments(
 			p,
@@ -241,20 +228,6 @@ func timeIndexes(cfg Config, channels []channel.Channel) channel.Keys {
 		indexes = append(indexes, index)
 	}
 	return lo.Uniq(indexes)
-}
-
-// clocksOf returns the clock of each timed stored data channel in channels.
-func clocksOf(cfg Config, channels []channel.Channel) channel.Keys {
-	var clocks channel.Keys
-	for _, ch := range channels {
-		index := ch.Index()
-		if index == 0 || index == ch.Key() || ch.Virtual ||
-			cfg.UntimedKeys.Contains(ch.Key()) {
-			continue
-		}
-		clocks = append(clocks, index)
-	}
-	return lo.Uniq(clocks)
 }
 
 // addCalculationSegments adds the calculation transform to p after the distribution

@@ -12,8 +12,8 @@ package iterator
 import (
 	"context"
 
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -29,21 +29,16 @@ import (
 type stamper struct {
 	confluence.AbstractLinear[Response, Response]
 	// reader reads the stamps of the clocks of the timed keys.
-	reader    *framer.Iterator
+	reader    *cesium.Iterator
 	untimed   set.Set[channel.Key]
 	clocks    set.Set[channel.Key]
 	reduction telem.Reduction
 }
 
-func newStamper(
-	ctx context.Context,
-	dist *framer.Service,
-	cfg Config,
-	clocks channel.Keys,
-) (*stamper, error) {
-	it, err := dist.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   clocks,
-		Bounds: cfg.Bounds,
+func newStamper(ts *cesium.DB, cfg Config, clocks channel.Keys) (*stamper, error) {
+	it, err := ts.OpenIterator(cesium.IteratorConfig{
+		Bounds:   cfg.Bounds,
+		Channels: clocks.Uint32(),
 	})
 	if err != nil {
 		return nil, err
@@ -112,7 +107,8 @@ func (st *stamper) stampsOf(
 	st.reader.SetBounds(s.TimeRange)
 	if st.reader.SeekFirst() && st.reader.Next(s.TimeRange.Span()) {
 		bounds := s.AlignmentBounds()
-		for _, stamps := range st.reader.Value().Get(clock).Series {
+		held := frame.NewFromStorage(st.reader.Value()).Get(clock)
+		for _, stamps := range held.Series {
 			stamps = st.reduce(stamps, s.Multiple())
 			if !covers(stamps, s) {
 				continue
