@@ -13,6 +13,8 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"math"
+	"strconv"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -26,8 +28,9 @@ import (
 const quarantineKVPrefix = "sy_device_quarantine/"
 
 // Quarantine stages the JSON encoding of d under the KV key
-// sy_device_quarantine/<key> and logs a warning with reason. It leaves d in place. It
-// stages d without its properties when JSON cannot encode them.
+// sy_device_quarantine/<key> and logs a warning with reason. It leaves d in place. A
+// NaN or infinite float in the properties is staged as the string "NaN", "+Inf", or
+// "-Inf".
 func Quarantine(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -35,18 +38,10 @@ func Quarantine(
 	d Device,
 	reason string,
 ) error {
+	d.Properties = finite(map[string]any(d.Properties)).(map[string]any)
 	b, err := json.Marshal(d, json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
-		// JSON cannot encode a NaN or an infinite float in the properties.
-		ins.L.Warn(
-			"staged device without properties that JSON cannot encode",
-			zap.String("key", d.Key),
-			zap.Error(err),
-		)
-		d.Properties = nil
-		if b, err = json.Marshal(d, json.Deterministic(true)); err != nil {
-			return err
-		}
+		return err
 	}
 	if err = tx.Set(ctx, []byte(quarantineKVPrefix+d.Key), b); err != nil {
 		return err
@@ -59,6 +54,32 @@ func Quarantine(
 		zap.String("reason", reason),
 	)
 	return nil
+}
+
+// finite returns v with each NaN or infinite float replaced by its string form, which
+// JSON can encode.
+func finite(v any) any {
+	switch t := v.(type) {
+	case float64:
+		if math.IsNaN(t) || math.IsInf(t, 0) {
+			return strconv.FormatFloat(t, 'g', -1, 64)
+		}
+	case float32:
+		return finite(float64(t))
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, e := range t {
+			out[k] = finite(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, e := range t {
+			out[i] = finite(e)
+		}
+		return out
+	}
+	return v
 }
 
 // CarryStatus copies the variant, message, description, and time of the status of the
