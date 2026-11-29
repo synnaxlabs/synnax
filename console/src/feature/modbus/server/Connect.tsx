@@ -9,7 +9,7 @@
 
 import "@/feature/modbus/device/Connect.css";
 
-import { TimeSpan } from "@synnaxlabs/client";
+import { modbus, TimeSpan } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -307,12 +307,14 @@ const Stat = ({ name, value }: StatProps): ReactElement => (
   </Description.Item>
 );
 
+// The form store clones its values, which drops the TimeSpan prototype of the stats.
 const Diagnostics = (): ReactElement => {
-  const stats = Form.useFieldValue(path.status, { optional: true })?.details.stats;
-  if (stats == null)
+  const stored = Form.useFieldValue(path.status, { optional: true })?.details.stats;
+  if (stored == null)
     return (
       <Status.Summary variant="info" level="small" message="No requests counted yet" />
     );
+  const stats = modbus.server.statsZ.parse(stored);
   return (
     <Description.List level="small" justify="between">
       <Stat name="Requests" value={stats.requests.toString()} />
