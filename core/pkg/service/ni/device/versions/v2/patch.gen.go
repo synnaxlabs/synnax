@@ -100,21 +100,21 @@ func (hv *Hardware) Patch(c patch.Cursor) error {
 	case "terminals":
 		return patch.Value(&hv.Terminals, c.Next())
 	case "ai_min_rate":
-		return patch.Value(&hv.AiMinRate, c.Next())
+		return patch.Value(&hv.AIMinRate, c.Next())
 	case "ai_max_single_channel_rate":
-		return patch.OptionalValue(&hv.AiMaxSingleChannelRate, c.Next())
+		return patch.OptionalValue(&hv.AIMaxSingleChannelRate, c.Next())
 	case "ai_max_multi_channel_rate":
-		return patch.OptionalValue(&hv.AiMaxMultiChannelRate, c.Next())
+		return patch.OptionalValue(&hv.AIMaxMultiChannelRate, c.Next())
 	case "ao_max_rate":
-		return patch.OptionalValue(&hv.AoMaxRate, c.Next())
+		return patch.OptionalValue(&hv.AOMaxRate, c.Next())
 	case "ai_voltage_ranges":
-		return patch.Value(&hv.AiVoltageRanges, c.Next())
+		return patch.Value(&hv.AIVoltageRanges, c.Next())
 	case "ai_current_ranges":
-		return patch.Value(&hv.AiCurrentRanges, c.Next())
+		return patch.Value(&hv.AICurrentRanges, c.Next())
 	case "ao_voltage_ranges":
-		return patch.Value(&hv.AoVoltageRanges, c.Next())
+		return patch.Value(&hv.AOVoltageRanges, c.Next())
 	case "ao_current_ranges":
-		return patch.Value(&hv.AoCurrentRanges, c.Next())
+		return patch.Value(&hv.AOCurrentRanges, c.Next())
 	default:
 		return c.UnknownField()
 	}
