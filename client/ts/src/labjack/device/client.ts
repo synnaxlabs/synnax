@@ -261,10 +261,11 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  /** Subscribes to every device set delivered to the cache. Statuses excluded. */
+  /** Subscribes to each device set that a write delivers to the cache. Skips the sets
+   * that a fetch delivers. Statuses excluded. */
   onSet(handler: (device: Stored) => void): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set" && query.isChange(event)) handler(event.value);
     });
   }
 

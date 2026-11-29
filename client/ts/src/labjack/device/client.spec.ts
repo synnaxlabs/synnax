@@ -306,6 +306,17 @@ describe("LabJack device", async () => {
       stop();
     });
 
+    it("should skip a device that a fetch finds", async () => {
+      const d = await create();
+      // A client made after the create has no stream event to receive for it.
+      const fresh = createTestClient();
+      const seen: string[] = [];
+      const stop = fresh.labjack.devices.onSet((device) => seen.push(device.key));
+      await fresh.labjack.devices.retrieve({ key: d.key });
+      expect(seen).toEqual([]);
+      stop();
+    });
+
     it("should drop a device another client deletes", async () => {
       const d = await create();
       await other.labjack.devices.retrieve({ key: d.key });
