@@ -948,7 +948,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const { preprocess } = opts;
     const commitStack = this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
-      actions: this.encode(
+      actions: this.encodeOn(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
@@ -966,8 +966,17 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return new NotCachedError(`Document ${key} is not cached`);
   }
 
+  /**
+   * Encodes actions from the camelCase form of the cached doc into the form that the
+   * Core stores, as dispatch does.
+   * @throws {NotCachedError} if the doc isn't cached.
+   */
+  encode(key: Key, actions: Action[]): Action[] {
+    return this.encodeOn(this.cached(key), actions);
+  }
+
   /** Encodes each action against the doc that the actions before it produce. */
-  private encode(state: State, actions: Action[]): Action[] {
+  private encodeOn(state: State, actions: Action[]): Action[] {
     const { encode, reduce } = this.params;
     if (encode == null) return actions;
     let doc = state;
@@ -1148,7 +1157,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           abort();
           throw this.notCached(key);
         }
-        const arr = this.encode(current, array.toArray(actions));
+        const arr = this.encodeOn(current, array.toArray(actions));
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
         this.track(key, current, entry, next);

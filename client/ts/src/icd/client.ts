@@ -181,16 +181,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
         };
       },
       applyResponse: (res) => {
-        this.store.set(zod.parse(createResZ, res, { label: "create response" }).icds);
         req.applyResponse(res);
+        this.store.set(zod.parse(createResZ, res, { label: "create response" }).icds);
       },
     };
   }
 
   /**
-   * Builds a request that applies actions to the ICD, as dispatch does, for
+   * Builds a request that applies actions to the cached ICD, as dispatch does, for
    * `client.batch.send`. Paths and values take the camelCase form of the cached ICD. No
    * undo entry records the actions.
+   * @throws {NotCachedError} if the ICD is not cached.
    */
   dispatchRequest(
     key: Key,
@@ -199,7 +200,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
     return this.dispatcher.request(
       "/icd/dispatch",
       key,
-      array.toArray(acts),
+      this.dispatcher.encode(key, array.toArray(acts)),
       dispatchResZ,
     );
   }

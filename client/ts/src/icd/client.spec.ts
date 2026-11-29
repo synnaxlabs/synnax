@@ -703,19 +703,27 @@ describe("icd", () => {
     });
 
     it("should create and change no ICD when a later dispatch fails", async () => {
-      const held = await client.icds.create(createNew("Held"));
+      const [held, refused] = await client.icds.create([
+        createNew("Held"),
+        createNew("Refused"),
+      ]);
       const create = client.icds.createRequest(createNew("Discarded"));
       const [{ key }] = create.payload.icds;
-      const missing = uuid.create();
       await expect(
         client.batch.send([
           create,
           client.icds.dispatchRequest(held.key, rename("Renamed")),
-          client.icds.dispatchRequest(missing, rename("Missing")),
+          client.icds.dispatchRequest(
+            refused.key,
+            icd.set({ path: ["key"], value: uuid.create() }),
+          ),
         ]),
       ).rejects.toThrow(
-        new NotFoundError(
-          `requests.2: ICDS with keys [${missing}] not found: not found: query`,
+        new PathError(
+          ["requests", "2"],
+          new ValidationError(
+            'decoding document: json: cannot unmarshal JSON string into Go icd.document: unknown object member name "key"',
+          ),
         ),
       );
       for (const c of [client, createTestClient()]) {
@@ -723,7 +731,27 @@ describe("icd", () => {
           new NotFoundError(`icd with key ${key} not found`),
         );
         expect((await c.icds.retrieve(held.key)).name).toEqual("Held");
+        expect((await c.icds.retrieve(refused.key)).key).toEqual(refused.key);
       }
+    });
+
+    it("should apply a dispatch at a camelCase path inside a message", async () => {
+      const ic = await client.icds.create(createNew());
+      const [msg] = ic.messages;
+      const [field] = msg.payload.fields;
+      const path = ["messages", msg.key, "payload", "fields", field.key, "bitLength"];
+      await client.batch.send([
+        client.icds.dispatchRequest(ic.key, icd.set({ path, value: 12 })),
+      ]);
+      const stored = await createTestClient().icds.retrieve(ic.key);
+      expect(stored.messages[0].payload.fields[0]).toMatchObject({ bitLength: 12 });
+    });
+
+    it("should throw when the ICD of a dispatch is not cached", async () => {
+      const ic = await client.icds.create(createNew());
+      expect(() =>
+        createTestClient().icds.dispatchRequest(ic.key, rename("Renamed")),
+      ).toThrow(new NotCachedError(`Document ${ic.key} is not cached`));
     });
   });
 
