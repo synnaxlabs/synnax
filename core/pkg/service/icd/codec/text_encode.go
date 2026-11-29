@@ -72,13 +72,14 @@ type textEncodeField struct {
 const maxPosition = 65535
 
 // NewTextEncoder returns an encoder of the lines of m. Each binding names a field that
-// takes a sample, in sample order, and every other field takes its default. It returns
-// an error wrapping validate.ErrValidation when the delimiter is empty, a binding names
-// no field, a field has two bindings, a tag is empty, contains the delimiter, or starts
-// with whitespace, two fields have the same position, a position is past 65535, the
-// prefix fills the position of a field, a default is not finite, a bound field has a
-// zero scale, a field's channel does not hold numbers, a scaled field's channel does
-// not hold floats, or a field has no binding and no default.
+// takes a sample, in sample order, and every other field takes its default. Each
+// binding must name a field of m, with at most one binding per field. It returns an
+// error wrapping validate.ErrValidation when the delimiter is empty, a tag is empty,
+// contains the delimiter, or starts with whitespace, two fields have the same position,
+// a position is past 65535, the prefix fills the position of a field, a default is not
+// finite, a bound field has a zero scale, a field's channel does not hold numbers, a
+// scaled field's channel does not hold floats, or a field has no binding and no
+// default.
 func NewTextEncoder(m TextMessage) (*TextEncoder, error) {
 	e, err := newTextEncoder(m)
 	if err != nil {
@@ -92,10 +93,8 @@ func newTextEncoder(m TextMessage) (*TextEncoder, error) {
 	if delimiter == "" {
 		return nil, errors.Wrap(validate.ErrValidation, "the delimiter is empty")
 	}
-	bound, err := bindingIndexes(m.Payload.Fields, textBase, m.Bindings)
-	if err != nil {
-		return nil, err
-	}
+	bound := bindingIndexes(m.Bindings)
+	var err error
 	e := &TextEncoder{
 		name:      m.Name,
 		delimiter: []byte(delimiter),
@@ -149,8 +148,6 @@ func newTextEncoder(m TextMessage) (*TextEncoder, error) {
 	}
 	return e, nil
 }
-
-func textBase(f icd.TextField) icd.BaseField { return f.Base().BaseField }
 
 // place puts field i, a delimited field, at position. fixed is the number of items that
 // the prefix fills.

@@ -122,13 +122,13 @@ func atLimit(b icd.BaseField, narrow bool, v float64) float64 {
 // of a nil sample. The fields at or inside the pointer of a present rule give it its
 // value. A scaled field writes its sample before the scale and offset, and an integer
 // field rounds it to the nearest integer. A number channel writes to any number or
-// boolean field, and a boolean field takes only 0 and 1 from one. NewJSONEncoder
-// returns an error wrapping validate.ErrValidation when:
+// boolean field, and a boolean field takes only 0 and 1 from one. Each binding must
+// name a field of m, with at most one binding per field. NewJSONEncoder returns an
+// error wrapping validate.ErrValidation when:
 //   - a bound field's scale is zero
 //   - a field has no binding and no default
 //   - a field has no binding and a default that JSON cannot hold, such as NaN
 //   - a field's default is not valid or is outside its min and max, bound or not
-//   - a binding names no field of m, or a field has two bindings
 //   - a binding's data type does not write to its field's kind
 //   - a scaled field's channel is not a float
 //   - two pointers are equal, or one holds the other
@@ -143,10 +143,8 @@ func NewJSONEncoder(m JSONMessage) (*JSONEncoder, error) {
 }
 
 func newJSONEncoder(m JSONMessage) (*JSONEncoder, error) {
-	bound, err := bindingIndexes(m.Payload.Fields, jsonBase, m.Bindings)
-	if err != nil {
-		return nil, err
-	}
+	bound := bindingIndexes(m.Bindings)
+	var err error
 	e := &JSONEncoder{
 		name:  m.Name,
 		slots: encodeSlots{fields: make([]encodeField, len(m.Bindings))},
@@ -188,33 +186,14 @@ func newJSONEncoder(m JSONMessage) (*JSONEncoder, error) {
 	return e, nil
 }
 
-// bindingIndexes returns the index of the binding of each bound field of fields. base
-// returns the base of a field. It fails when a binding names no field of fields, or a
-// field has two bindings.
-func bindingIndexes[F any](
-	fields []F,
-	base func(F) icd.BaseField,
-	bindings []Binding,
-) (map[icd.FieldKey]int, error) {
-	key := func(f F) icd.FieldKey { return base(f).Key }
-	bound, err := boundFields(fields, key, bindings)
-	if err != nil {
-		return nil, err
+// bindingIndexes returns the index of the binding of each bound field.
+func bindingIndexes(bindings []Binding) map[icd.FieldKey]int {
+	indexes := make(map[icd.FieldKey]int, len(bindings))
+	for i, b := range bindings {
+		indexes[b.Field] = i
 	}
-	indexes := make(map[icd.FieldKey]int, len(bound))
-	for i, f := range bound {
-		b := base(f)
-		if _, ok := indexes[b.Key]; ok {
-			return nil, errors.Wrapf(
-				validate.ErrValidation, "field %s has more than one binding", b.Name,
-			)
-		}
-		indexes[b.Key] = i
-	}
-	return indexes, nil
+	return indexes
 }
-
-func jsonBase(f icd.JSONField) icd.BaseField { return f.Base().BaseField }
 
 // templateField returns the template field of f and its binding in m, or -1 when f
 // takes its default. It returns the generator of a default that takes a new value at
