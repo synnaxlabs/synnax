@@ -60,7 +60,7 @@ var _ = Describe("Actions", func() {
 			base,
 			set([]string{"connection", "timeout"}, 5*telem.Second),
 		))
-		tcp, ok := res.Connection.Variant.(server.TcpConnection)
+		tcp, ok := res.Connection.Variant.(server.TCPConnection)
 		Expect(ok).To(BeTrue())
 		Expect(tcp.Timeout).To(Equal(5 * telem.Second))
 		Expect(tcp.Host).To(Equal("boiler"))

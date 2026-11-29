@@ -20,7 +20,7 @@ namespace synnax::modbus::server {
 TEST(Actions, CreateRoundTrip) {
     Server s;
     s.name = "PLC";
-    TcpConnection tcp;
+    TCPConnection tcp;
     tcp.host = "plc.local";
     s.connection = tcp;
     const x::json::Parser parser(to_json(create({.server = s})));
