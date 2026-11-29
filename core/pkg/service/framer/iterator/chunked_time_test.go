@@ -230,11 +230,9 @@ var _ = Describe("Chunked time", func() {
 			values := fr.Get(d1.Key()).Series
 			Expect(values).To(HaveLen(1))
 			stamps := fr.Get(idx.Key()).Series
-			bounds := make([]telem.AlignmentBounds, 0, len(stamps))
-			for _, s := range stamps {
-				bounds = append(bounds, s.AlignmentBounds())
-			}
-			Expect(bounds).To(ContainElement(values[0].AlignmentBounds()))
+			Expect(stamps).To(HaveLen(1))
+			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
+			Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2, 3)))
 		},
 	)
 
@@ -288,6 +286,91 @@ var _ = Describe("Chunked time", func() {
 				}
 				Expect(bounds).To(ContainElement(values[0].AlignmentBounds()))
 			}
+		},
+	)
+
+	It("Should read the time of each series of a channel beside a long write",
+		func(ctx SpecContext) {
+			d3 := &channel.Channel{
+				Name:       "long_neighbor",
+				DataType:   telem.Float32T,
+				LocalIndex: idx.LocalKey,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, d3)
+			})).To(Succeed())
+			// d3's 100,001 samples end the index's first auto chunk before d1's third
+			// write, which d1's first auto chunk holds.
+			const n = 100_001
+			stamps := make([]telem.TimeStamp, n)
+			for i := range stamps {
+				stamps[i] = 100*telem.SecondTS + telem.TimeStamp(i)
+			}
+			write := func(
+				data channel.Key,
+				start telem.TimeStamp,
+				ts, values telem.Series,
+			) {
+				keys := channel.Keys{idx.Key(), data}
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start: start,
+					Keys:  keys,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{ts, values}))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			write(
+				d3.Key(),
+				stamps[0],
+				telem.NewSeries(stamps),
+				telem.NewSeries(make([]float32, n)),
+			)
+			write(
+				d1.Key(),
+				200*telem.SecondTS,
+				telem.NewSeriesSecondsTSV(200, 201, 202),
+				telem.NewSeriesV[float32](4, 5, 6),
+			)
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:   channel.Keys{d1.Key()},
+				Bounds: telem.TimeRangeMax,
+			}))
+			var times []telem.TimeStamp
+			ok := iter.SeekFirst() && iter.Next(iterator.AutoSpan)
+			for ; ok; ok = iter.Next(iterator.AutoSpan) {
+				fr := iter.Value()
+				for _, v := range fr.Get(d1.Key()).Series {
+					var held []telem.AlignmentBounds
+					for _, s := range fr.Get(idx.Key()).Series {
+						held = append(held, s.AlignmentBounds())
+						if s.AlignmentBounds() == v.AlignmentBounds() {
+							times = append(times, s.Unmarshal[telem.TimeStamp]()...)
+						}
+					}
+					Expect(held).To(ContainElement(v.AlignmentBounds()))
+				}
+			}
+			Expect(iter.Close()).To(Succeed())
+			Expect(times).To(Equal([]telem.TimeStamp{
+				telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+				200 * telem.SecondTS, 201 * telem.SecondTS, 202 * telem.SecondTS,
+			}))
+		},
+	)
+
+	It("Should find no samples of a channel where only its index holds samples",
+		func(ctx SpecContext) {
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys: channel.Keys{d1.Key()},
+				Bounds: telem.TimeRange{
+					Start: 5 * telem.SecondTS,
+					End:   telem.TimeStampMax,
+				},
+			}))
+			Expect(iter.SeekFirst()).To(BeFalse())
+			Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+			Expect(iter.Close()).To(Succeed())
 		},
 	)
 })
