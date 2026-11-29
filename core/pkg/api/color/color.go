@@ -60,15 +60,15 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // CreateRequest holds the named colors to create.
 type CreateRequest struct {
 	// Colors are the named colors to create.
-	Colors []color.Named `json:"colors" msgpack:"colors"`
+	Colors []color.Named `json:"colors"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 // CreateResponse holds the created named colors.
 type CreateResponse struct {
 	// Colors are the created named colors, each with its key.
-	Colors []color.Named `json:"colors" msgpack:"colors"`
+	Colors []color.Named `json:"colors"`
 }
 
 // Create creates the named colors. It returns a validation error when a color is not
@@ -117,7 +117,7 @@ func (s *Service) Retrieve(
 // RetrieveBuiltinsResponse holds the built-in named colors.
 type RetrieveBuiltinsResponse struct {
 	// Colors are the built-in named colors with their shipped values.
-	Colors []color.Named `json:"colors" msgpack:"colors"`
+	Colors []color.Named `json:"colors"`
 }
 
 // RetrieveBuiltins returns the named colors that the Core ships, with their shipped
@@ -148,7 +148,7 @@ func (s *Service) Dispatch(
 // DeleteRequest selects the named colors to delete.
 type DeleteRequest struct {
 	// Keys are the keys of the named colors to delete.
-	Keys []color.Key `json:"keys" msgpack:"keys"`
+	Keys []color.Key `json:"keys"`
 }
 
 // Delete deletes the named colors. A key that matches no named color is ignored.

@@ -11,7 +11,7 @@
 its review as a check run, inline threads, and a summary in the pull request body."""
 
 from review.carry import carry
-from review.dismiss import dismiss, dismiss_by_title
+from review.dismiss import Refusal, dismiss, dismiss_by_title, refuse
 from review.findings import SEVERITIES, Dismissal, Finding, Fix, Review, parse
 from review.judge import Judgment, judge, rule
 from review.post import (
@@ -61,6 +61,7 @@ __all__ = [
     "Outcome",
     "Pass",
     "PullRequest",
+    "Refusal",
     "Review",
     "Target",
     "Thread",
@@ -80,6 +81,7 @@ __all__ = [
     "outside_findings",
     "parse",
     "post",
+    "refuse",
     "replies",
     "restore",
     "reviewed",
