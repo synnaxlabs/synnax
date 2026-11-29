@@ -69,7 +69,7 @@ func (s *Service) newStorage(
 	}
 	iter, err := s.cfg.TS.NewStreamIterator(cesium.IteratorConfig{
 		Bounds:        cfg.Bounds,
-		Channels:      channel.Keys(lo.Without(cfg.Keys, clocks...)).Uint32(),
+		Channels:      lo.Without(cfg.Keys, clocks...).Uint32(),
 		AutoChunkSize: cfg.ChunkSize,
 		Reduction:     cfg.Reduction,
 	})
