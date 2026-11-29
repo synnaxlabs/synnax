@@ -26,9 +26,11 @@ import (
 // ServiceConfig is the configuration for the MQTT broker API service.
 type ServiceConfig struct {
 	// Broker stores and retrieves brokers.
+	//
 	// [REQUIRED]
 	Broker *broker.Service
 	// Status retrieves broker statuses.
+	//
 	// [REQUIRED]
 	Status *status.Service
 }
