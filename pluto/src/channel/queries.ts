@@ -211,8 +211,8 @@ const describeTakenName = async (
 };
 
 /**
- * Refuses a name that another channel or folder holds, in a sentence. Its cause is the
- * Core's refusal, which stays out of the status because its text holds a field path.
+ * Refuses a name that another channel or folder holds. Its message ends with the Core's
+ * refusal, so the status gives that text once and not again as the cause.
  */
 class TakenNameError extends ValidationError {
   toStatus(): { description: string } {
@@ -237,11 +237,17 @@ const updateForm = async ({
       set(formPath.key, ch.key);
     } catch (exc) {
       if (!UniqueViolationError.matches(exc)) throw errors.fromUnknown(exc);
+      const refusal = errors.fromUnknown(exc).message;
       // A failed lookup of the holder leaves a sentence that names no place.
-      const description = await describeTakenName(client, values).catch(
-        () => `The name "${values.name}" is taken. Pick another name.`,
+      const sentence = await describeTakenName(client, values).catch(
+        (lookupErr: unknown) => {
+          console.error(`failed to find what holds the name ${values.name}`, lookupErr);
+          return `The name "${values.name}" is taken. Pick another name.`;
+        },
       );
-      throw new TakenNameError(description, { cause: exc });
+      throw new TakenNameError(`${sentence} The Core refused it: ${refusal}.`, {
+        cause: exc,
+      });
     }
     return;
   }

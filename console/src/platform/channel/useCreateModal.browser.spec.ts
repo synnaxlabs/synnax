@@ -13,7 +13,7 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { Analytics } from "@/platform/analytics";
@@ -331,7 +331,7 @@ describe("useCreateModal", () => {
             variant: "error",
             name: taken.name,
             message: "Failed to create channel",
-            description: `A channel named "${taken.name}" already exists in folder "${folder.name}". Pick another name.`,
+            description: `A channel named "${taken.name}" already exists in folder "${folder.name}". Pick another name. The Core refused it: 0.name: channel with name '${taken.name}' already exists.`,
           }),
         ),
       );
@@ -360,13 +360,13 @@ describe("useCreateModal", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: `A channel named "${taken.name}" already exists at the top. Pick another name.`,
+            description: `A channel named "${taken.name}" already exists at the top. Pick another name. The Core refused it: 0.name: channel with name '${taken.name}' already exists.`,
           }),
         ),
       );
     });
 
-    it("should say the name is taken when the lookup of the holder fails", async () => {
+    it("should say the name is taken and log the error when the lookup of the holder fails", async () => {
       const folder = await createFolder();
       const taken = await client.channels.create({
         name: uniqueName("taken"),
@@ -393,14 +393,20 @@ describe("useCreateModal", () => {
       });
       createVirtual(taken.name);
       lookupsFail = true;
+      const printError = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => printError.mockRestore());
       await clickCreate();
       await waitFor(() =>
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: `The name "${taken.name}" is taken. Pick another name.`,
+            description: `The name "${taken.name}" is taken. Pick another name. The Core refused it: 0.name: channel with name '${taken.name}' already exists.`,
           }),
         ),
+      );
+      expect(printError).toHaveBeenCalledWith(
+        `failed to find what holds the name ${taken.name}`,
+        expect.objectContaining({ message: "lookup failed" }),
       );
     });
 
@@ -421,7 +427,7 @@ describe("useCreateModal", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: `A folder named "${sibling.name}" already exists in folder "${folder.name}". Pick another name.`,
+            description: `A folder named "${sibling.name}" already exists in folder "${folder.name}". Pick another name. The Core refused it: 0.name: a group named '${sibling.name}' already exists in the same group.`,
           }),
         ),
       );
