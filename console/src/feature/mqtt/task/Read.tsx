@@ -328,11 +328,7 @@ const addTopics = async ({
   const actions = new Map<icd.Key, icd.Action[]>();
   const inserterOf = (key: icd.Key): ICD.Inserter => {
     if (key === format.key) return format.form;
-    const pending = map.getOrInsert(actions, key, () => []);
-    return {
-      insert: (path, value, after) =>
-        pending.push(icd.insert({ path: String(path).split("."), value, after })),
-    };
+    return ICD.actionInserter(map.getOrInsert(actions, key, () => []));
   };
   const result: AddTopicsResult = { added: [], held: [] };
   const reads: [topic: string, Read][] = [];
@@ -703,7 +699,7 @@ const Entries: FC<EntriesProps> = ({
           const message = ICD.messageOf(messages, e, r);
           const match =
             message?.payload.format === "json" ? message.payload.match : undefined;
-          return { match, fields: ICD.jsonFields(message) };
+          return { name: message?.name ?? "", match, fields: ICD.jsonFields(message) };
         }),
       };
     });
@@ -904,7 +900,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
     source.messages.flatMap((read, r) => {
       const message = ICD.messageOf(messages, source, r);
       if (message == null) return [];
-      const fields = ICD.readFields(ICD.jsonFields(message), read);
+      const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
       return [{ source, read: r, message, fields }];
     }),
   );

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/arc/types"
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/tree"
 	"github.com/vmihailenco/msgpack/v5"
 )
@@ -70,7 +71,7 @@ func (f *Function) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(f)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(f)); err != nil {
 		return err
 	}
 	if len(f.Key) == 0 {
@@ -81,7 +82,7 @@ func (f *Function) DecodeMsgpack(dec *msgpack.Decoder) error {
 			Outputs  types.Params
 			Channels types.Channels
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		f.Key = legacy.Key

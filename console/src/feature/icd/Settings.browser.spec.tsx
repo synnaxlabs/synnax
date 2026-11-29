@@ -9,7 +9,6 @@
 
 import {
   icd,
-  mqtt,
   NotFoundError,
   panel,
   project,
@@ -17,15 +16,19 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { failRequests, holdRequests } from "@synnaxlabs/client/testutil";
+import { holdRequests } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
-import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ICD } from "@/feature/icd";
-import { client, createICD } from "@/feature/icd/testutil";
+import {
+  client,
+  createICD,
+  createUsedICD,
+  failTaskLookup,
+} from "@/feature/icd/testutil";
 import { Task } from "@/feature/task";
 import { createdIn } from "@/platform/icd/testutil";
 import { Modals } from "@/platform/modals";
@@ -82,28 +85,6 @@ const renderSettings = async (
     { wrapper },
   );
   return { store, subject };
-};
-
-// Creates an ICD with one message, and a write task that sends it.
-const createUsedICD = async (): Promise<{ ic: icd.ICD; used: task.Task }> => {
-  const message = icd.messageZ.parse({
-    key: uuid.create(),
-    name: "Command",
-    payload: { format: "json", fields: [] },
-  });
-  const ic = await createICD([message]);
-  const target = mqtt.plainWriteTargetZ.parse({
-    type: "plain",
-    topic: "plant/valve/set",
-    icd: ic.key,
-    message: { message: message.key, bindings: [] },
-  });
-  const used = await client.tasks.create({
-    name: uniqueName("task"),
-    type: "mqtt_write",
-    config: mqtt.writeConfigZ.parse({ targets: [target] }),
-  });
-  return { ic, used };
 };
 
 const openDelete = async (name: string): Promise<void> => {
@@ -225,7 +206,7 @@ describe("ICD.Settings", () => {
       const ic = await createICD();
       const { subject } = await renderSettings(ic);
       await screen.findByText(ic.name);
-      failRequests(subject, "/task/retrieve", new Error("task lookup failed"));
+      failTaskLookup(subject);
       await openDelete(ic.name);
       expect(
         await screen.findByText("Failed to retrieve tasks: task lookup failed"),
