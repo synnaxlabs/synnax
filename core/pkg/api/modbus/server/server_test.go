@@ -371,6 +371,23 @@ var _ = Describe("Service", func() {
 			Expect(got.Connection).To(Equal(s.Connection))
 		})
 
+		It("Should set the writes and keep the name", func(ctx SpecContext) {
+			ch := createChannels(ctx, 1)
+			s := createServer(ctx)
+			grantWrites(ctx, s.Rack)
+			grant(ctx, u, []access.Action{access.ActionRetrieve}, channelType)
+			writes := []server.Write{{
+				Location: server.WriteLocation{
+					Variant: server.CoilWriteLocation{Address: 1},
+				},
+				Channel: ch[0],
+			}}
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "writes", writes)))
+			got := retrieveServer(ctx, s.Key)
+			Expect(got.Writes).To(Equal(writes))
+			Expect(got.Name).To(Equal(s.Name))
+		})
+
 		It("Should move a server only with update access on the new rack", func(
 			ctx SpecContext,
 		) {
