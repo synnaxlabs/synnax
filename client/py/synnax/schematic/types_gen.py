@@ -238,8 +238,8 @@ class EdgeLabelPosition(BaseModel):
     Attributes:
         along: Is where the copy sits along the edge, from 0 at the source to 1 at the
             target.
-        below: Is true when the copy sits on the other side of the edge: below it, or
-            right of it.
+        below: Is true when the copy sits below the edge as its text reads, which is the
+            right side of a vertical edge.
     """
 
     along: float = Field(ge=0, le=1, allow_inf_nan=False)
@@ -446,12 +446,13 @@ class SegmentedEdgeConfig(BaseModel):
 
     Attributes:
         stroke_color: Is the stroke color of the edge, a named color or a fixed color.
-        segments: Is the ordered list of orthogonal runs that trace the connector path
-            from the source handle to the target handle.
+        segments: Is a path dragged before bends existed, as orthogonal runs from the
+            source handle to the target handle. It draws only when bends is empty.
         stroke_width: Is the stroke width of the edge in pixels.
         bends: Are the corners of a path a person drew, in order, in schematic space.
             The legs from each handle to its nearest corner are routed. Empty means the
-            router draws the whole edge.
+            edge follows segments, or the router draws the whole edge when segments is
+            empty too.
         label: Is the text written along the edge.
     """
 
