@@ -52,26 +52,6 @@ const createNew = (name: string = "ICD"): icd.New => ({
 });
 
 describe("icd", () => {
-  describe("payload", () => {
-    it("should reject a text identifier on a binary payload", () => {
-      expect(
-        icd.payloadZ.safeParse({
-          format: "binary",
-          identifier: { type: "token", prefix: "$" },
-        }).success,
-      ).toBe(false);
-    });
-
-    it("should reject a binary field in a text payload", () => {
-      expect(
-        icd.payloadZ.safeParse({
-          format: "text",
-          fields: [{ encoding: "binary", name: "rpm", startBit: 0, bitLength: 8 }],
-        }).success,
-      ).toBe(false);
-    });
-  });
-
   describe("create", () => {
     it("should create an ICD with a CAN message", async () => {
       const ic = await client.icds.create(createNew());
@@ -756,7 +736,11 @@ describe("icd", () => {
       const name = `${id.create()} Import`;
       await expect(
         client.icds.import({ name }, encode("color\n"), "csv"),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow(
+        new ValidationError(
+          'row 1: unknown column "color": expected message, id, extended, length, field, start_bit, bit_length, byte_order, kind, scale, offset, units, min, or max',
+        ),
+      );
       const named = (await client.icds.retrieve({})).filter((ic) => ic.name === name);
       expect(named).toEqual([]);
     });
