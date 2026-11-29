@@ -57,7 +57,7 @@ var _ = Describe("Service", func() {
 			Key:    uuid.New(),
 			Rack:   rackSvc.EmbeddedKey,
 			Name:   name,
-			Scheme: server.Scheme{Variant: server.HttpsScheme{}},
+			Scheme: server.Scheme{Variant: server.HTTPSScheme{}},
 			Host:   "plc.example.com",
 			Auth:   server.Auth{Variant: server.NoneAuth{}},
 		}
@@ -107,7 +107,7 @@ var _ = Describe("Service", func() {
 			Key:    uuid.New(),
 			Rack:   other.Key,
 			Name:   "Gateway",
-			Scheme: server.Scheme{Variant: server.HttpsScheme{}},
+			Scheme: server.Scheme{Variant: server.HTTPSScheme{}},
 			Host:   "gateway.example.com",
 			Auth:   server.Auth{Variant: server.NoneAuth{}},
 		}

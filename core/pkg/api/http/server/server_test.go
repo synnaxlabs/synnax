@@ -41,7 +41,7 @@ var _ = Describe("Service", func() {
 			Key:    uuid.New(),
 			Rack:   svc.Rack.EmbeddedKey,
 			Name:   "API-" + uuid.New().String(),
-			Scheme: server.Scheme{Variant: server.HttpsScheme{}},
+			Scheme: server.Scheme{Variant: server.HTTPSScheme{}},
 			Host:   "plc.example.com",
 			Auth:   server.Auth{Variant: server.NoneAuth{}},
 		}

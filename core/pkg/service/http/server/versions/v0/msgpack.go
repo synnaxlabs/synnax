@@ -27,15 +27,15 @@ func (u Scheme) EncodeMsgpack(enc *msgpack.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.EncodeNil()
-	case HttpsScheme:
+	case HTTPSScheme:
 		return enc.Encode(struct {
 			Type SchemeType `msgpack:"type"`
-			HttpsScheme
-		}{Type: HttpsSchemeType, HttpsScheme: v})
-	case HttpScheme:
+			HTTPSScheme
+		}{Type: HTTPSSchemeType, HTTPSScheme: v})
+	case HTTPScheme:
 		return enc.Encode(struct {
 			Type SchemeType `msgpack:"type"`
-		}{Type: HttpSchemeType})
+		}{Type: HTTPSchemeType})
 	default:
 		return errors.Newf("Scheme: unknown variant %T", v)
 	}
@@ -60,14 +60,14 @@ func (u *Scheme) DecodeMsgpack(dec *msgpack.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case HttpsSchemeType:
-		var v HttpsScheme
+	case HTTPSSchemeType:
+		var v HTTPSScheme
 		if err = msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
-	case HttpSchemeType:
-		u.Variant = HttpScheme{}
+	case HTTPSchemeType:
+		u.Variant = HTTPScheme{}
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,

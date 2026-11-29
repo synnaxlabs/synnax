@@ -121,7 +121,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Key:    uuid.New(),
 			Rack:   rackSvc.EmbeddedKey,
 			Name:   "Boiler PLC",
-			Scheme: server.Scheme{Variant: server.HttpsScheme{}},
+			Scheme: server.Scheme{Variant: server.HTTPSScheme{}},
 			Host:   "boiler.example.com",
 			Auth:   server.Auth{Variant: server.NoneAuth{}},
 		}

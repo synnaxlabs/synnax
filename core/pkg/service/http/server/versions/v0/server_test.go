@@ -288,10 +288,10 @@ var _ = Describe("msgpack", func() {
 				To(Succeed())
 			Expect(decoded).To(Equal(sc))
 		},
-		Entry("HTTPS", v0.Scheme{Variant: v0.HttpsScheme{
+		Entry("HTTPS", v0.Scheme{Variant: v0.HTTPSScheme{
 			CertificateValidationDisabled: true,
 		}}),
-		Entry("HTTP", v0.Scheme{Variant: v0.HttpScheme{}}),
+		Entry("HTTP", v0.Scheme{Variant: v0.HTTPScheme{}}),
 		Entry("no variant", v0.Scheme{}),
 	)
 
