@@ -707,7 +707,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		LabJackDeviceDispatch: unary[labjackdevice.DispatchRequest, struct{}](
 			router,
-			"/api/v1/labjack/device/dispatch",
+			"/api/v1"+api.PathLabJackDeviceDispatch,
 		),
 		LabJackDeviceDelete: unary[labjackdevice.DeleteRequest, struct{}](
 			router,

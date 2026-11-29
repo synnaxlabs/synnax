@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -250,6 +251,32 @@ var _ = Describe("Layer", func() {
 		Expect(stored).To(HaveLen(2))
 		Expect(stored[0].Name).To(Equal(names[0]))
 		Expect(stored[1].Name).To(Equal(names[1]))
+	})
+
+	It("Should rename a LabJack device in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeLabjackDevice, resource.TypeStatus)
+		d := labjackdevice.Device{
+			Rack:       svc.Rack.EmbeddedKey,
+			Name:       "T7-0001",
+			Serial:     470019999,
+			Connection: labjackdevice.ConnectionUSB,
+			Model:      labjackdevice.ModelT7,
+			Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/labjack/device/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, d.Key)))
+		var stored labjackdevice.Device
+		Expect(svc.LabJack.Devices.NewRetrieve().
+			Where(labjackdevice.MatchKeys(d.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
 	})
 
 	Describe("Dispatch entries", func() {
