@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercatMaster } from "@/ethercat/master";
+import { etherCATMaster } from "@/ethercat/master";
 
 /** Client groups the clients of the EtherCAT resources. */
 export class Client {
-  readonly masters: ethercatMaster.Client;
+  readonly masters: etherCATMaster.Client;
 
-  constructor(cfg: ethercatMaster.ClientConfig) {
-    this.masters = new ethercatMaster.Client(cfg);
+  constructor(cfg: etherCATMaster.ClientConfig) {
+    this.masters = new etherCATMaster.Client(cfg);
   }
 }
