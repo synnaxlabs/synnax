@@ -79,7 +79,7 @@ var _ = Describe("Cluster", func() {
 			Host: "10.0.0.2",
 			Port: new(uint16(9093)),
 		})
-		c.Transport = v0.Transport{Variant: v0.TlsTransport{
+		c.Transport = v0.Transport{Variant: v0.TLSTransport{
 			CaCertificate:     new(uuid.New()),
 			ClientCertificate: new(uuid.New()),
 		}}
@@ -199,10 +199,10 @@ var _ = Describe("Cluster", func() {
 			c.Brokers = []v0.Broker{{Host: "fe80::1"}}
 		}),
 		Entry("TLS with no CA", func(c *v0.Cluster) {
-			c.Transport = v0.Transport{Variant: v0.TlsTransport{}}
+			c.Transport = v0.Transport{Variant: v0.TLSTransport{}}
 		}),
 		Entry("TLS with only a client certificate", func(c *v0.Cluster) {
-			c.Transport = v0.Transport{Variant: v0.TlsTransport{
+			c.Transport = v0.Transport{Variant: v0.TLSTransport{
 				ClientCertificate: new(uuid.New()),
 			}}
 		}),
