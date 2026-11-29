@@ -74,43 +74,74 @@ func (r Resolver) ICDs(
 		ByKey(ctx, snap)
 }
 
-// DetachEntries detaches the messages of each of entries from its ICD, read through
-// snap, as Detach does. An entry that loses its last message goes too. DetachEntries
-// skips an entry whose ICD does not exist, and reports whether it changed entries.
+// DetachEach detaches the reads of each of items from its ICD, read through snap, as
+// Detach does. of returns the ICD and the reads of an item, and false for an item that
+// reads no ICD. with returns an item with the given reads. An item that loses its last
+// read goes too. DetachEach skips an item whose ICD does not exist, and reports whether
+// it changed items.
+func DetachEach[T any](
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Resolver,
+	items *[]T,
+	of func(T) (icd.Key, []icd.ReadMessage, bool),
+	with func(T, []icd.ReadMessage) T,
+) (bool, error) {
+	var keys []icd.Key
+	for _, item := range *items {
+		if key, _, ok := of(item); ok {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return false, nil
+	}
+	icds, err := r.ICDs(ctx, snap, keys)
+	if err != nil {
+		return false, err
+	}
+	changed := false
+	kept := make([]T, 0, len(*items))
+	for _, item := range *items {
+		key, msgs, ok := of(item)
+		ic, found := icds[key]
+		if !ok || !found {
+			kept = append(kept, item)
+			continue
+		}
+		detached, did := Detach(ic, msgs)
+		if !did {
+			kept = append(kept, item)
+			continue
+		}
+		changed = true
+		if len(detached) > 0 {
+			kept = append(kept, with(item, detached))
+		}
+	}
+	if changed {
+		*items = kept
+	}
+	return changed, nil
+}
+
+// DetachEntries detaches the reads of each of entries as DetachEach does.
 func (r Resolver) DetachEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	entries *[]icd.ReadEntry,
 ) (bool, error) {
-	icds, err := r.ICDs(
+	return DetachEach(
 		ctx,
 		snap,
-		lo.Map(*entries, func(e icd.ReadEntry, _ int) icd.Key { return e.ICD }),
-	)
-	if err != nil {
-		return false, err
-	}
-	changed := false
-	kept := make([]icd.ReadEntry, 0, len(*entries))
-	for _, e := range *entries {
-		ic, ok := icds[e.ICD]
-		if !ok {
-			kept = append(kept, e)
-			continue
-		}
-		msgs, detached := Detach(ic, e.Messages)
-		if !detached {
-			kept = append(kept, e)
-			continue
-		}
-		changed = true
-		if len(msgs) > 0 {
+		r,
+		entries,
+		func(e icd.ReadEntry) (icd.Key, []icd.ReadMessage, bool) {
+			return e.ICD, e.Messages, true
+		},
+		func(e icd.ReadEntry, msgs []icd.ReadMessage) icd.ReadEntry {
 			e.Messages = msgs
-			kept = append(kept, e)
-		}
-	}
-	if changed {
-		*entries = kept
-	}
-	return changed, nil
+			return e
+		},
+	)
 }

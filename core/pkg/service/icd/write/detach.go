@@ -55,39 +55,74 @@ func (r Resolver) ICDs(
 		ByKey(ctx, snap)
 }
 
-// DetachTargets detaches the message of each of targets from its ICD, read through
-// snap, as Detach does, and removes each target that Detach does not keep.
-// DetachTargets skips a target whose ICD does not exist, and reports whether it changed
-// targets.
+// DetachEach detaches the message of each of items from its ICD, read through snap, as
+// Detach does, and removes each item whose message Detach does not keep. of returns the
+// ICD and the message of an item, and false for an item that sends no ICD message. with
+// returns an item with the given message. DetachEach skips an item whose ICD does not
+// exist, and reports whether it changed items.
+func DetachEach[T any](
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Resolver,
+	items *[]T,
+	of func(T) (icd.Key, icd.WriteMessage, bool),
+	with func(T, icd.WriteMessage) T,
+) (bool, error) {
+	var keys []icd.Key
+	for _, item := range *items {
+		if key, _, ok := of(item); ok {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return false, nil
+	}
+	icds, err := r.ICDs(ctx, snap, keys)
+	if err != nil {
+		return false, err
+	}
+	changed := false
+	kept := make([]T, 0, len(*items))
+	for _, item := range *items {
+		key, wm, ok := of(item)
+		ic, found := icds[key]
+		if !ok || !found {
+			kept = append(kept, item)
+			continue
+		}
+		keep, detached := Detach(ic, &wm)
+		if !detached {
+			kept = append(kept, item)
+			continue
+		}
+		changed = true
+		if keep {
+			kept = append(kept, with(item, wm))
+		}
+	}
+	if changed {
+		*items = kept
+	}
+	return changed, nil
+}
+
+// DetachTargets detaches the message of each of targets as DetachEach does.
 func (r Resolver) DetachTargets(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	targets *[]icd.WriteTarget,
 ) (bool, error) {
-	icds, err := r.ICDs(
+	return DetachEach(
 		ctx,
 		snap,
-		lo.Map(*targets, func(t icd.WriteTarget, _ int) icd.Key { return t.ICD }),
+		r,
+		targets,
+		func(t icd.WriteTarget) (icd.Key, icd.WriteMessage, bool) {
+			return t.ICD, t.Message, true
+		},
+		func(t icd.WriteTarget, wm icd.WriteMessage) icd.WriteTarget {
+			t.Message = wm
+			return t
+		},
 	)
-	if err != nil {
-		return false, err
-	}
-	changed := false
-	kept := make([]icd.WriteTarget, 0, len(*targets))
-	for _, t := range *targets {
-		ic, ok := icds[t.ICD]
-		if !ok {
-			kept = append(kept, t)
-			continue
-		}
-		keep, detached := Detach(ic, &t.Message)
-		changed = changed || detached
-		if keep {
-			kept = append(kept, t)
-		}
-	}
-	if changed {
-		*targets = kept
-	}
-	return changed, nil
 }
