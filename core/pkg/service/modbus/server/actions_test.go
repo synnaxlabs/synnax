@@ -33,6 +33,11 @@ var _ = Describe("Actions", func() {
 			RequestPolicy: requestPolicy(),
 		}
 	})
+	address := func(s server.Server) net.Address {
+		tcp, ok := s.Connection.Variant.(server.TCPConnection)
+		Expect(ok).To(BeTrue())
+		return tcp.Address
+	}
 	set := func(path []string, value any) server.Action {
 		return server.NewSetAction(server.SetPayload{Path: path, Value: value})
 	}
@@ -72,8 +77,7 @@ var _ = Describe("Actions", func() {
 			base,
 			set([]string{"connection", "address", "host"}, "mixer"),
 		))
-		tcp := res.Connection.Variant.(server.TCPConnection)
-		Expect(tcp.Address).To(Equal(net.Address{Host: "mixer"}))
+		Expect(address(res)).To(Equal(net.Address{Host: "mixer"}))
 	})
 
 	It("Should set and then remove the port", func() {
@@ -81,13 +85,11 @@ var _ = Describe("Actions", func() {
 			base,
 			set([]string{"connection", "address", "port"}, 1502),
 		))
-		Expect(res.Connection.Variant.(server.TCPConnection).Address.Port).
-			To(HaveValue(BeEquivalentTo(1502)))
+		Expect(address(res).Port).To(HaveValue(BeEquivalentTo(1502)))
 		res = MustSucceed(server.Reduce(res, server.NewRemoveAction(
 			server.RemovePayload{Path: []string{"connection", "address"}, Key: "port"},
 		)))
-		Expect(res.Connection.Variant.(server.TCPConnection).Address).
-			To(Equal(net.Address{Host: "boiler"}))
+		Expect(address(res)).To(Equal(net.Address{Host: "boiler"}))
 	})
 
 	It("Should change the transport by its type", func() {
