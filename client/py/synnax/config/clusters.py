@@ -86,8 +86,9 @@ class Clusters:
         except Exception as e:
             if not _unavailable(e):
                 raise
+            address = host_port(opts["host"], opts["port"])
             raise ConfigurationError(
-                f"Cannot read the login saved for {host_port(opts['host'], opts['port'])}. "
+                f"Cannot read the login saved for {address}. "
                 + KEYCHAIN_UNAVAILABLE_MSG
             ) from e
 

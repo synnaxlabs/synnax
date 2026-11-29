@@ -11,7 +11,6 @@ from urllib.parse import urlsplit
 from urllib.request import getproxies, proxy_bypass
 
 from freighter.url import URL
-from x.net import host_port
 
 
 def resolve(url: URL, *, secure: bool) -> str | None:
@@ -22,7 +21,8 @@ def resolve(url: URL, *, secure: bool) -> str | None:
     :returns: the proxy URL, with http:// added when it has no scheme, or None.
     :raises ValueError: if the proxy scheme is not http or https.
     """
-    if proxy_bypass(host_port(url.host, url.port)):
+    # urllib keeps the brackets of [::1]:9090 in the host it matches against NO_PROXY.
+    if proxy_bypass(f"{url.host}:{url.port}"):
         return None
     key = "https" if secure else "http"
     proxy = getproxies().get(key)
