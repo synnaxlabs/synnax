@@ -212,7 +212,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     if (request.includeUses !== true) return await this.cfg.retrieve(request);
     const changes = this.changes.count;
     const records = await this.retrieve(request);
-    this.store.set(records.map(({ key, uses }) => ({ key, uses })));
+    this.store.relay(
+      records.map(({ key, uses }) => ({ key, uses })),
+      "fetch",
+    );
     // A refetch that a change started can miss these keys or land first.
     if (this.changes.count !== changes) this.refetch();
     return records.map((r) => {

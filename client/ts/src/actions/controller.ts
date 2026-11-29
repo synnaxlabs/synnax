@@ -602,15 +602,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return deep.reuse(this.docs.get(key), next);
   }
 
-  private write(key: Key, r: Rebase<State, Action>): void {
-    this.set(key, this.rebuild(key, r));
+  private write(
+    key: Key,
+    r: Rebase<State, Action>,
+    origin: query.SetOrigin = "local",
+  ): void {
+    this.set(key, this.rebuild(key, r), origin);
   }
 
-  private set(key: Key, doc: State): void {
+  private set(key: Key, doc: State, origin: query.SetOrigin = "local"): void {
     this.markFetch(key);
     this.writing = true;
     try {
-      this.docs.set(key, doc);
+      if (origin === "stream") this.docs.mirrorSet(key, doc);
+      else this.docs.set(key, doc);
     } finally {
       this.writing = false;
     }
@@ -648,6 +653,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     r: Rebase<State, Action>,
     dispatchKey: string,
     actions: Action[],
+    // Applies to a foreign frame. The echo of an entry of this client is local.
+    origin: query.SetOrigin = "local",
   ): { own: boolean; targets: readonly string[] } {
     const i = r.pending.findIndex((p) => p.dispatchKey === dispatchKey);
     let applied: ReturnType<Reducer<State, Action>> | null = null;
@@ -670,7 +677,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       this.docs.stampWrite(key);
       // A list that the Core answered before it applied the entry places the key again.
       this.docs.renotify(key);
-    } else this.write(key, r);
+    } else this.write(key, r, i === -1 ? origin : "local");
     if (r.pending.length === 0) this.release(key);
     return { own: i !== -1, targets: applied?.targets ?? [] };
   }
@@ -1202,7 +1209,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       // Anything but a create predates our knowledge of the doc, so it drops.
       const created = actions.length > 0 ? this.params.createOf(actions[0]) : undefined;
       if (created != null) {
-        this.docs.set(key, this.params.reduce(created, actions.slice(1)).next);
+        this.docs.mirrorSet(key, this.params.reduce(created, actions.slice(1)).next);
         return;
       }
       if (actions.some((action) => this.params.listed(action))) void this.fetch(key);
@@ -1211,11 +1218,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const r = this.rebases.get(key);
     if (r == null) {
       const { next, targets } = this.params.reduce(doc, actions);
-      this.docs.set(key, next);
+      this.docs.mirrorSet(key, next);
       this.markRemoteTouched(key, targets);
       return;
     }
-    const { own, targets } = this.settle(key, r, dispatchKey, actions);
+    const { own, targets } = this.settle(key, r, dispatchKey, actions, "stream");
     if (!own) this.markRemoteTouched(key, targets);
   }
 

@@ -308,12 +308,48 @@ describe("NI device", async () => {
   });
 
   describe("cache", () => {
-    it("should receive a device another client creates", async () => {
+    it("should receive a device another client creates from the stream", async () => {
       await waitForStreamLive(other.connection);
-      const seen: string[] = [];
-      const stop = other.ni.devices.onSet((device) => seen.push(device.key));
+      const seen: Array<[string, query.SetOrigin, boolean]> = [];
+      const stop = other.ni.devices.onSet((device, origin, added) =>
+        seen.push([device.key, origin, added]),
+      );
       const d = await create();
-      await expect.poll(() => seen).toContain(d.key);
+      await expect.poll(() => seen).toContainEqual([d.key, "stream", true]);
+      stop();
+    });
+
+    it("should not mark a stream set of a cached device as added", async () => {
+      const d = await create();
+      await other.ni.devices.retrieve({ key: d.key });
+      await waitForStreamLive(other.connection);
+      const seen: Array<[query.SetOrigin, boolean]> = [];
+      const stop = other.ni.devices.onSet((_, origin, added) =>
+        seen.push([origin, added]),
+      );
+      await client.ni.devices.update(d.key, configuration("Added"));
+      await expect.poll(() => seen).toContainEqual(["stream", false]);
+      expect(seen.some(([, added]) => added)).toBe(false);
+      stop();
+    });
+
+    it("should report a device that a fetch reads with the fetch origin", async () => {
+      const d = await create();
+      const fresh = createTestClient();
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = fresh.ni.devices.onSet((device, origin) =>
+        seen.push([device.key, origin]),
+      );
+      await fresh.ni.devices.retrieve({ key: d.key });
+      expect(seen).toEqual([[d.key, "fetch"]]);
+      stop();
+    });
+
+    it("should report a device this client creates with the local origin", async () => {
+      const seen: query.SetOrigin[] = [];
+      const stop = client.ni.devices.onSet((_, origin) => seen.push(origin));
+      await create();
+      expect(seen[0]).toBe("local");
       stop();
     });
 
