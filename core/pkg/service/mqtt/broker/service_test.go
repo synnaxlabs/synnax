@@ -167,7 +167,7 @@ var _ = Describe("Service", func() {
 		return c.Base().Key
 	}
 	tls := func(ca, client *certificate.Key) broker.Transport {
-		return broker.Transport{Variant: broker.TlsTransport{
+		return broker.Transport{Variant: broker.TLSTransport{
 			CaCertificate:     ca,
 			ClientCertificate: client,
 		}}

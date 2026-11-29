@@ -29,7 +29,7 @@ var _ = Describe("Update", func() {
 			Name: "Plant Broker",
 			Host: "mqtt.example.com",
 			Port: new(uint16(8883)),
-			Transport: broker.Transport{Variant: broker.TlsTransport{
+			Transport: broker.Transport{Variant: broker.TLSTransport{
 				CaCertificate: new(
 					uuid.MustParse("44444444-4444-4444-8444-444444444444"),
 				),

@@ -53,7 +53,7 @@ func (w Writer) checkRack(ctx context.Context, b Broker) error {
 
 // checkClientCertificate refuses a client certificate that holds no private key.
 func (w Writer) checkClientCertificate(ctx context.Context, b Broker) error {
-	t, ok := b.Transport.Variant.(TlsTransport)
+	t, ok := b.Transport.Variant.(TLSTransport)
 	if !ok || t.ClientCertificate == nil {
 		return nil
 	}

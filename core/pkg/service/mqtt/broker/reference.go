@@ -36,7 +36,7 @@ func certificateReference(certs *certificate.Service) gorp.Reference[Key, Broker
 	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, Broker]{
 		Name: "transport.certificates",
 		Targets: func(b *Broker) []certificate.Key {
-			t, ok := b.Transport.Variant.(TlsTransport)
+			t, ok := b.Transport.Variant.(TLSTransport)
 			if !ok {
 				return nil
 			}
