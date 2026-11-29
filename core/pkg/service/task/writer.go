@@ -378,14 +378,7 @@ func (w Writer) reportFit(ctx context.Context, t Task, store config.Store) error
 	case unfit != nil:
 		next.Variant = status.VariantError
 		next.Message = unfitMessage
-		next.Description = fmt.Sprintf(
-			"The config no longer fits: %s. Change the config, then deploy the task.",
-			errors.MessageWithout(unfit, validate.ErrValidation),
-		)
-		if prev.Details.Running {
-			next.Description = "The task still runs its last deployed config. " +
-				next.Description
-		}
+		next.Description = unfitDescription(unfit, prev.Details.Running)
 		if prev.Variant == next.Variant && prev.Message == next.Message &&
 			prev.Description == next.Description {
 			return nil
@@ -411,6 +404,19 @@ func (w Writer) reportFit(ctx context.Context, t Task, store config.Store) error
 		}
 	}
 	return w.status.Set(ctx, &next)
+}
+
+// unfitDescription returns the description of the error status of a task whose config
+// does not fit, for the reason unfit. running says whether the task still runs.
+func unfitDescription(unfit error, running bool) string {
+	d := fmt.Sprintf(
+		"The config no longer fits: %s. Change the config, then deploy the task.",
+		errors.MessageWithout(unfit, validate.ErrValidation),
+	)
+	if running {
+		return "The task still runs its last deployed config. " + d
+	}
+	return d
 }
 
 // syncHash stores the hash of the config of the task with the given key, and attaches a
