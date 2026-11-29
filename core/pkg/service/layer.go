@@ -1425,8 +1425,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own
-// channel
-// links. A heal keeps each of them on the deleted key.
+// channel links. A heal keeps each of them on the deleted key.
 var typedDevices = []resource.Type{
 	resource.TypeNIDevice,
 	resource.TypeOPCUAServer,
@@ -1435,9 +1434,9 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// displays move onto the channel that takes the path, while task configs, typed
-// devices, the index, statuses, and path histories keep the deleted key. A line plot
-// keeps its links, since a delete detaches them before any heal.
+// schematics and tables move onto the channel that takes the path, while task configs,
+// typed devices, the index, statuses, and path histories keep the deleted key. Line
+// plots and logs keep their links, since a delete detaches them before any heal.
 func channelPolicies() tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1450,7 +1449,7 @@ func channelPolicies() tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
 			{Table: "lineplot", Name: "channels"}:                            keep,
-			{Table: "log", Name: "channels.channel"}:                         retarget,
+			{Table: "log", Name: "channels.channel"}:                         keep,
 			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "channel", Name: "rewires.from"}:                         keep,
 			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,
