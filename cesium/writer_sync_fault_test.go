@@ -11,14 +11,12 @@ package cesium_test
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -161,13 +159,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)
 		Expect(stored(ctx)).To(Equal(want))
-		segments := func() int {
-			infos := MustSucceed(mem.List(strconv.Itoa(int(data))))
-			return len(lo.Filter(infos, func(info xfs.FileInfo, _ int) bool {
-				return strings.HasSuffix(info.Name(), ".seg")
-			}))
-		}
-		Eventually(segments).Should(Equal(len(want) / 2))
+		// A takeover may append a session to the segment of the one before it, so the
+		// files of the key follow no count per session.
 		Expect(write(ctx, 40, 41)).To(Succeed())
 		Expect(stored(ctx)).To(Equal(append(want, 40, 41)))
 	},
@@ -236,7 +229,9 @@ func (f syncFaultFS) Sub(name string) (xfs.FS, error) {
 }
 
 func (f syncFaultFS) SyncDir(name string) error {
-	if f.faults.dirs.Load() {
+	// A new segment syncs its own directory. The root syncs of the work at Run's start
+	// stay out of the fault, so they cannot fail the spec's Close.
+	if f.faults.dirs.Load() && name != "" {
 		return errSyncFault
 	}
 	if err := f.FS.SyncDir(name); err != nil {

@@ -241,10 +241,9 @@ func prepareLog(fs xfs.FS, next uint64, size int64) error {
 // clean removes from the root fs what the switch to generation live no longer needs:
 // every head and log older than the newest older head that passes its checks and whose
 // logs all exist from its generation to live, and each part that neither of the two
-// heads names. liveParts holds the identities of the parts that the head of live names,
-// or is nil to read them from the head when the root holds a part. It tries every
-// removal, then syncs the root, and returns the errors of the removals that failed,
-// which the next switch tries again.
+// heads names. liveParts holds the identities of the parts that the head of live names.
+// It tries every removal, then syncs the root, and returns the errors of the removals
+// that failed, which the next switch tries again.
 func clean(fs xfs.FS, live uint64, liveParts set.Set[uint64]) error {
 	entries, err := fs.List("")
 	if err != nil {
@@ -271,11 +270,6 @@ func clean(fs xfs.FS, live uint64, liveParts set.Set[uint64]) error {
 		}
 	}
 	var errs []error
-	if len(parts) > 0 && liveParts == nil {
-		if liveParts, err = readParts(fs, live); err != nil {
-			return err
-		}
-	}
 	named.Add(liveParts.Slice()...)
 	for _, id := range slices.Sorted(maps.Keys(parts)) {
 		if !named.Contains(id) {

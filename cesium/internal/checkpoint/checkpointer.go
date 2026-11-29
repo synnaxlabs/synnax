@@ -113,6 +113,10 @@ func New(cfg Config) (*Checkpointer, error) {
 		c.cfg.Cache = NewCache(cfg.FS, cfg.DB, defaultCacheSize)
 	}
 	c.step = c.run
+	if c.cfg.Live != 0 {
+		// The first step cleans the root against the head of recovery, at open.
+		c.signal()
+	}
 	return c, nil
 }
 
