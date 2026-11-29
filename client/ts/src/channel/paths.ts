@@ -67,6 +67,10 @@ export class Paths {
    * The Core leaves it absent when the caller cannot retrieve a folder on it.
    */
   private readonly hidden = new Map<Key, group.Key>();
+  /** Counts the changes to {@link hidden}. */
+  private hides = 0;
+  /** Receives the channels of each change to {@link hidden}. */
+  private readonly hideHandlers = new Set<(keys: Set<Key>) => void>();
   /**
    * The folders whose ancestors a read is fetching, each with the number of its read. A
    * write to a folder on the chain of one removes it, since the read can answer old.
@@ -121,6 +125,7 @@ export class Paths {
           timer = undefined;
           const changed: Key[] = [];
           const lacking: Channel[] = [];
+          let refetch = false;
           for (const key of members()) {
             const ch = channels.get(key);
             if (ch == null) continue;
@@ -128,10 +133,17 @@ export class Paths {
             // write marks it changed.
             const passes = this.passes(ch.group, folders);
             if (passes) changed.push(key);
-            if ((passes || moved.has(key)) && this.get(ch) == null) lacking.push(ch);
+            // Only the Core knows whether the caller can now retrieve each folder on a
+            // path that it left absent.
+            if (passes && this.hidden.get(key) === ch.group) {
+              this.hidden.delete(key);
+              refetch = true;
+            } else if ((passes || moved.has(key)) && this.get(ch) == null)
+              lacking.push(ch);
           }
           folders = new Set();
           moved = new Set();
+          if (refetch) return onEvent("refetch");
           if (changed.length > 0) onEvent(changed);
           if (lacking.length > 0) this.complete(lacking, onEvent);
         };
@@ -150,13 +162,35 @@ export class Paths {
           moved.add(event.key);
           schedule();
         });
+        // A trim drops a folder with no event, which would drop the path from the
+        // answer.
+        // A fetch for another answer can find that the Core now leaves a path absent,
+        // or sends it again.
+        const onHide = (keys: Set<Key>): void => {
+          const hid = Array.from(members()).filter((key) => keys.has(key));
+          if (hid.length > 0) onEvent(hid);
+        };
+        this.hideHandlers.add(onHide);
+        const offHold = groups.store.hold({
+          held: () => {
+            const held = new Set<group.Key>();
+            for (const key of members()) {
+              const g = channels.get(key)?.group;
+              if (g == null) continue;
+              for (const f of groups.getCachedChain(g).groups) held.add(f.key);
+            }
+            return held;
+          },
+        });
         return () => {
           clearTimeout(timer);
           offGroups();
           offChannels();
+          offHold();
+          this.hideHandlers.delete(onHide);
         };
       },
-      version: () => this.moves,
+      version: () => this.moves + this.hides,
       contentOnly: true,
     };
     const filtered: query.Trigger<RetrieveRequest, Key> = {
@@ -185,19 +219,33 @@ export class Paths {
   }
 
   /**
+   * @returns whether the client knows the path of the channel: its folders are cached,
+   * or the Core left it absent.
+   */
+  known(ch: Pick<Payload, "key" | "name" | "group">): boolean {
+    return this.hidden.get(ch.key) === ch.group || this.build(ch) != null;
+  }
+
+  /**
    * Reads the folders that the client lacks or holds old on each path that the Core
    * sent, and keeps each path that the Core left absent absent.
    */
   async fill(payloads: Payload[]): Promise<void> {
     const off = new Set<group.Key>();
+    const hid = new Set<Key>();
     for (const p of payloads) {
       if (p.group == null) continue;
       if (p.path == null) {
+        if (this.hidden.get(p.key) !== p.group) hid.add(p.key);
         this.hidden.set(p.key, p.group);
         continue;
       }
-      this.hidden.delete(p.key);
+      if (this.hidden.delete(p.key)) hid.add(p.key);
       if (this.build(p) !== p.path) off.add(p.group);
+    }
+    if (hid.size > 0) {
+      this.hides++;
+      this.hideHandlers.forEach((handle) => handle(hid));
     }
     if (off.size === 0) return;
     const { store } = this.cfg.groups;
