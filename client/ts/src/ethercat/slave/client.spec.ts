@@ -186,7 +186,12 @@ describe("EtherCAT slave", async () => {
 
   describe("dispatch", () => {
     it("should clear an optional field through a null set", async () => {
-      const s = await create();
+      const s = await client.ethercat.slaves.create({
+        ...base,
+        serial: 1,
+        readIndex: 7,
+      });
+      expect(s.readIndex).toBe(7);
       await client.ethercat.slaves.dispatch(
         s.key,
         ethercat.slave.set({ path: ["read_index"], value: null }),
