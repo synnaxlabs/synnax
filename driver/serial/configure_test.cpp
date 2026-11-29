@@ -117,6 +117,64 @@ protected:
         };
     }
 
+    /// @returns the task of a commanded configure of a write task with targets, or
+    /// nullptr when the configure fails.
+    std::unique_ptr<task::Task>
+    configure_write_task(const std::vector<synnax::icd::WriteTarget> &targets) {
+        synnax::serial::WriteConfig cfg;
+        cfg.device = this->dev.key;
+        cfg.targets = targets;
+        this->cancel.start();
+        auto [tsk, handled] = this->factory.configure_task(
+            this->ctx,
+            synnax::task::Task{
+                .key = x::uuid::create(),
+                .name = "serial write",
+                .type = WRITE_TASK_TYPE,
+                .config = cfg.to_json(),
+            },
+            "start-cmd",
+            this->cancel
+        );
+        this->cancel.stop();
+        EXPECT_TRUE(handled);
+        return std::move(tsk);
+    }
+
+    /// @returns the description of the status of a commanded configure of a write task
+    /// with target that fails.
+    std::string configure_write_error(const synnax::icd::WriteTarget &target) {
+        EXPECT_EQ(this->configure_write_task({target}), nullptr);
+        const auto statuses = this->ctx->snapshot();
+        EXPECT_FALSE(statuses.empty());
+        if (statuses.empty()) return "";
+        EXPECT_EQ(statuses.back().message, "Failed to configure task");
+        return statuses.back().description;
+    }
+
+    /// @returns a target that sends lines such as "SET,12.5" of the channel with key,
+    /// on an ICD that it creates.
+    synnax::icd::WriteTarget setpoints(const synnax::channel::Key key) {
+        synnax::icd::DelimitedTextField v;
+        v.key = x::uuid::create();
+        v.name = "setpoint";
+        v.position = 1;
+        synnax::icd::Message m;
+        m.key = x::uuid::create();
+        m.name = "setpoint";
+        m.payload = synnax::icd::TextPayload{.prefix = "SET", .fields = {v}};
+        synnax::icd::ICD ic;
+        ic.key = x::uuid::create();
+        ic.name = "controller";
+        ic.framing = synnax::icd::DelimitedFraming{};
+        ic.messages = {m};
+        EXPECT_NIL(this->client->icds.create(ic));
+        synnax::icd::ChannelWriteBinding b;
+        b.field = v.key;
+        b.channel = key;
+        return {.icd = ic.key, .message = {.message = m.key, .bindings = {b}}};
+    }
+
     /// @returns a virtual float64 channel that it creates.
     synnax::channel::Channel channel() {
         synnax::channel::Channel ch{
@@ -172,5 +230,33 @@ TEST_F(SerialConfigure, RefusesSecondReadTaskOnDevice) {
     );
     first.reset();
     EXPECT_NE(this->configure_task(entry), nullptr);
+}
+
+/// @brief it should configure a write task that sends a channel to the device.
+TEST_F(SerialConfigure, ConfiguresWriteTask) {
+    EXPECT_NE(
+        this->configure_write_task({this->setpoints(this->channel().key)}),
+        nullptr
+    );
+}
+
+/// @brief it should fail to configure a write target whose ICD does not exist, and
+/// name the target.
+TEST_F(SerialConfigure, NamesWriteTargetOfMissingICD) {
+    auto target = this->setpoints(this->channel().key);
+    target.icd = x::uuid::create();
+    EXPECT_EQ(
+        this->configure_write_error(target),
+        "target 0: ICD " + target.icd.to_string() + " does not exist"
+    );
+}
+
+/// @brief it should fail to configure a write target that binds no channel to a field,
+/// and name the target and its message.
+TEST_F(SerialConfigure, NamesWriteTargetThatBindsChannelZero) {
+    EXPECT_EQ(
+        this->configure_write_error(this->setpoints(0)),
+        "target 0: message setpoint: channel 0 does not exist"
+    );
 }
 }
