@@ -11,6 +11,7 @@ import "@/feature/auth/Login.css";
 
 import {
   type auth,
+  AuthError,
   type connection,
   ExpiredTokenError,
   InvalidCredentialsError,
@@ -82,13 +83,20 @@ const errorMessage = (status: connection.Status): string | undefined => {
   return error.message;
 };
 
+const fromCore = (error: unknown): boolean =>
+  AuthError.matches(error) || ValidationError.matches(error);
+
+// A redeem refused by the Core carries the Core's error, as itself or as its cause.
+const refused = (error: unknown): boolean =>
+  fromCore(error) || (error instanceof Error && fromCore(error.cause));
+
 const refusalMessage = (error: unknown): string => {
   if (RepeatedUsernameError.matches(error))
     return "This username is taken. Choose another one.";
-  // a redeem's form fields are never empty, so the user already has a password
-  if (ValidationError.matches(error))
+  const message = errors.fromUnknown(error).message;
+  if (ValidationError.matches(error) && message.includes("already has a password"))
     return "This user already has a password. Log in with it instead.";
-  return errors.fromUnknown(error).message;
+  return message;
 };
 
 const FAILURE_MESSAGES: Record<Core.Purpose, string> = {
@@ -347,6 +355,8 @@ export const Login = (): ReactElement => {
       } catch (e) {
         if (!mounted.current) return;
         setRedeeming(false);
+        // a keychain save that fails after the redeem is no refusal of it
+        if (!refused(e)) throw errors.fromUnknown(e);
         if (attempt === attempts.current) setRedeemRefusal(refusalMessage(e));
         return;
       }

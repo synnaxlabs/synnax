@@ -227,7 +227,11 @@ const renderLogin = async (
 // The desktop shell of a dev build: its main window, keychain, loopback listener, and
 // the browser a login hands the provider page to. The browser returns at once with the
 // state the Console waits for, after the given redirect query.
-const fakeDesktop = (onWait?: () => void, query = "code=abc") => {
+const fakeDesktop = (
+  onWait?: () => void,
+  query = "code=abc",
+  keychainFails = false,
+) => {
   const ipc = { listens: 0, saved: new Map<string, string>() };
   mockWindows("main");
   mockIPC((cmd, args) => {
@@ -236,6 +240,7 @@ const fakeDesktop = (onWait?: () => void, query = "code=abc") => {
       case "plugin:app|version":
         return "0.0.0";
       case "keychain_set":
+        if (keychainFails) throw new Error("no secret service");
         ipc.saved.set(account, secret);
         return undefined;
       case "oidc_listen":
@@ -600,6 +605,24 @@ describe("Auth login", () => {
         ),
       );
       expect(store.getState().core.selected).toBeUndefined();
+    });
+
+    it("should show the Core's text for a refusal that names no password", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+        passwordsOff: true,
+      });
+      const { container } = await renderLogin(core, undefined, BETA, {
+        core: core.key,
+        code: INVITE_CODE,
+      });
+      await redeemWithPassword();
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).textContent).toContain(
+          "the password method is off",
+        ),
+      );
     });
 
     it("should drop a refusal once the person cancels the invite", async () => {
@@ -1181,6 +1204,26 @@ describe("Auth login", () => {
       expect(Object.fromEntries(ipc.saved)).toEqual({
         [`http://@127.0.0.1:${core.port}#${core.key}`]: "sys_invited",
       });
+    });
+
+    it("should report a keychain failure after a redeem as no refusal", async () => {
+      const { core } = await serveInvites({ methods: ["password", "oidc"] });
+      fakeDesktop(undefined, undefined, true);
+      const { container, statuses } = await renderLogin(core, createConsoleWrapper);
+      await typeInviteCode();
+      fireEvent.change(await screen.findByLabelText(USERNAME_LABEL), {
+        target: { value: "ada" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "secret" },
+      });
+      fireEvent.click(screen.getByText("Redeem invite"));
+      await vi.waitFor(() =>
+        expect(statuses().map((s) => s.message)).toContain(
+          "Failed to redeem invite code",
+        ),
+      );
+      expect(getBySelector(container, ERROR).classList).toContain(GHOST);
     });
 
     it("should explain a refused invite code and open no session", async () => {
