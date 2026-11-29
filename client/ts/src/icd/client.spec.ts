@@ -709,23 +709,23 @@ describe("icd", () => {
       ]);
       const create = client.icds.createRequest(createNew("Discarded"));
       const [{ key }] = create.payload.icds;
-      await expect(
-        client.batch.send([
+      const err = await client.batch
+        .send([
           create,
           client.icds.dispatchRequest(held.key, rename("Renamed")),
           client.icds.dispatchRequest(
             refused.key,
             icd.set({ path: ["key"], value: uuid.create() }),
           ),
-        ]),
-      ).rejects.toThrow(
-        new PathError(
-          ["requests", "2"],
-          new ValidationError(
-            'decoding document: json: cannot unmarshal JSON string into Go icd.document: unknown object member name "key"',
-          ),
-        ),
-      );
+        ])
+        .catch((e: unknown) => e);
+      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
+      expect(err).toBeInstanceOf(PathError);
+      expect(err).toMatchObject({
+        path: ["requests", "2"],
+        error: expect.any(ValidationError),
+        message: expect.stringMatching(/^requests\.2: decoding document: /),
+      });
       for (const c of [client, createTestClient()]) {
         await expect(c.icds.retrieve(key)).rejects.toThrow(
           new NotFoundError(`icd with key ${key} not found`),
