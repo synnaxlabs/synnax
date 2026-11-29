@@ -27,11 +27,9 @@ var _ = Describe("Unresolved", func() {
 		e = openEnv(ctx, db)
 		tx = DeferClose(db.OpenTx())
 	})
-	read := func(node string) server.Unresolved {
-		return server.Unresolved{Variant: server.ReadUnresolved{
-			Read: server.Read{Node: node, Index: 1, Channel: 2},
-		}}
-	}
+	read := server.Unresolved{Variant: server.ReadUnresolved{
+		Read: server.Read{Node: "ns=2;s=Temp", Index: 1, Channel: 2},
+	}}
 	write := func(node string) server.Unresolved {
 		return server.Unresolved{Variant: server.WriteUnresolved{
 			Write: server.Write{Node: node, Channel: 3},
@@ -49,7 +47,7 @@ var _ = Describe("Unresolved", func() {
 	It("Should store the bindings whose namespace is an index", func(
 		ctx SpecContext,
 	) {
-		s := newServer(read("ns=2;s=Temp"), write("NS=3;i=7"))
+		s := newServer(read, write("NS=3;i=7"))
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		var got server.Server
 		Expect(e.svc.NewRetrieve().
@@ -62,7 +60,7 @@ var _ = Describe("Unresolved", func() {
 	It("Should keep the unresolved bindings on a configuration update", func(
 		ctx SpecContext,
 	) {
-		s := newServer(read("ns=2;s=Temp"), write("ns=3;s=Valve"))
+		s := newServer(read, write("ns=3;s=Valve"))
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
 			Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
@@ -81,7 +79,7 @@ var _ = Describe("Unresolved", func() {
 
 	DescribeTable("Should refuse a node ID that does not name its namespace by index",
 		func(ctx SpecContext, node string) {
-			s := newServer(read("ns=2;s=Temp"), write(node))
+			s := newServer(read, write(node))
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).
 				To(And(
 					MatchError(validate.ErrValidation),
@@ -179,7 +177,7 @@ var _ = Describe("Unresolved", func() {
 	It("Should move a resolved binding onto the server in one dispatch", func(
 		ctx SpecContext,
 	) {
-		s := newServer(read("ns=2;s=Temp"), write("ns=3;s=Valve"))
+		s := newServer(read, write("ns=3;s=Valve"))
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		set := func(path string, value any) server.Action {
 			return server.NewSetAction(
