@@ -126,12 +126,11 @@ func (tcpc *TCPConnection) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tcpc.BaseConnection.Retries, c.Next(), func(def *TCPConnection) {
 			tcpc.BaseConnection.Retries = def.BaseConnection.Retries
 		})
-	case "host":
-		return patch.Value(&tcpc.Host, c.Next())
-	case "port":
-		return patch.Defaulted(&tcpc.Port, c.Next(), func(def *TCPConnection) {
-			tcpc.Port = def.Port
-		})
+	case "address":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&tcpc.Address, c)
+		}
+		return tcpc.Address.Patch(c)
 	case "unit_id":
 		return patch.Defaulted(&tcpc.UnitID, c.Next(), func(def *TCPConnection) {
 			tcpc.UnitID = def.UnitID
