@@ -83,6 +83,7 @@ var _ = Describe("Signals", Ordered, func() {
 		}))
 		MustOpen(master.OpenService(ctx, master.ServiceConfig{
 			DB:      node.DB,
+			Status:  stat,
 			Signals: sigs,
 		}))
 		MustOpen(sigs.Start(ctx))
