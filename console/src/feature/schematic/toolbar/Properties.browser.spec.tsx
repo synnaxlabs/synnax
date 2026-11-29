@@ -92,6 +92,9 @@ const renderProperties = async ({
 const createBoxConfig = (): Record<string, unknown> =>
   PSchematic.Node.createConfig({ variant: "box" });
 
+const createLineNodeConfig = (): Record<string, unknown> =>
+  PSchematic.Node.createConfig({ variant: "line" });
+
 const RED = "#ff0000";
 const GREEN = "#00ff00";
 const BLUE = "#0000ff";
@@ -343,11 +346,12 @@ describe("Schematic toolbar Properties", () => {
     it("hides the label section when every labeled symbol is locked", async () => {
       await renderProperties({
         nodeKeys,
-        createConfig: createLockedConfig,
+        createConfig: (key) =>
+          key === "n3" ? createLineNodeConfig() : createLockedConfig(key),
         parents,
-        sessionState: { selected: ["g1", "n1", "n2"] },
+        sessionState: { selected: nodeKeys },
       });
-      await screen.findByText("Arrange");
+      await screen.findByText("Colors");
       expect(screen.queryByText("Wrap width")).toBeNull();
     });
 
@@ -796,6 +800,44 @@ describe("Schematic toolbar Properties", () => {
       ]);
       return [e1[field], e2[field]];
     };
+
+    it("shows no Arrange section for a line and a symbol that cannot turn", async () => {
+      await renderSchematic(TabToolbar, {
+        schematic: {
+          nodes: [
+            {
+              key: "n1",
+              position: { x: 0, y: 0 },
+              config: schematic.nodeConfigZ.parse(createLineNodeConfig()),
+            },
+            {
+              key: "n2",
+              position: { x: 200, y: 0 },
+              config: schematic.nodeConfigZ.parse(createValveConfig()),
+            },
+          ],
+          edges: [
+            {
+              key: "e1",
+              source: { node: "n1", param: "out" },
+              target: { node: "n2", param: "in" },
+              config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
+            },
+          ],
+        },
+        sessionState: {
+          editable: true,
+          selected: ["n1", "e1"],
+          toolbar: {
+            selectedTab: "properties",
+            selectedSymbolGroup: "general",
+            changing: false,
+          },
+        },
+      });
+      await screen.findByText("Line labels");
+      expect(screen.queryByText("Arrange")).toBeNull();
+    });
 
     it("shows the line sections and no arrange controls for lines alone", async () => {
       await renderLines({ selected: ["e1", "e2"] });

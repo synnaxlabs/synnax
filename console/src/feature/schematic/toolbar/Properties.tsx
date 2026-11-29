@@ -346,7 +346,7 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
 
   return (
     <Form.Sections x>
-      {(movable.length > 0 || rotatable) && (
+      {(movable.length >= 2 || rotatable) && (
         <Form.Section title="Arrange">
           {movable.length >= 2 && (
             <Input.Item label="Align">
