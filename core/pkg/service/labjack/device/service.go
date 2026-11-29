@@ -122,8 +122,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// DropDangling removes from d each channel that does not exist in tx. It reports
-// whether it removed one.
+// DropDangling removes from d each input channel and output state channel that does not
+// exist in tx. It leaves the indexes and output commands in place. It reports whether
+// it removed one.
 func (s *Service) DropDangling(
 	ctx context.Context,
 	tx gorp.Tx,
