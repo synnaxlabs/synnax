@@ -92,6 +92,9 @@ const addClockSkewStatus = (
 const reasonOf = (status: connection.Status): connection.Reason | undefined =>
   status.variant === "error" ? status.details.reason : undefined;
 
+const isUsable = ({ variant }: connection.Status): boolean =>
+  variant === "success" || variant === "warning";
+
 interface TestProviderProps extends PropsWithChildren {
   client: Synnax | null;
   status?: connection.Status;
@@ -155,13 +158,15 @@ export const Provider = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
-  const handleChange = (connStatus: connection.Status) => {
+  const handleChange = (connStatus: connection.Status, connectedBefore: boolean) => {
     const prev = ref.current.status;
-    if (
+    const changed =
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
-      reasonOf(prev) !== reasonOf(connStatus)
-    )
+      reasonOf(prev) !== reasonOf(connStatus);
+    // A success is news only when it brings back a connection the client had lost.
+    const recovered = connectedBefore && !isUsable(prev);
+    if (changed && (connStatus.variant !== "success" || recovered))
       addStatus(connStatus);
     addClockSkewStatus(addStatus, prev, connStatus);
     if (connStatus.details.epoch !== prev.details.epoch) setResetKey((key) => key + 1);
@@ -186,9 +191,11 @@ export const Provider = ({
     });
     setState({ client, status: client.connection.status });
     setResetKey((key) => key + 1);
-    const detach = client.connection.onChange((connStatus) =>
-      handleChangeRef.current(connStatus),
-    );
+    let connected = false;
+    const detach = client.connection.onChange((connStatus) => {
+      handleChangeRef.current(connStatus, connected);
+      if (isUsable(connStatus)) connected = true;
+    });
     return () => {
       detach();
       // Effect cleanup cannot await. The failure is logged rather than pushed
