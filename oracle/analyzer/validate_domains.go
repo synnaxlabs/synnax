@@ -852,25 +852,32 @@ func portablePatternProblems(
 			fmt.Sprintf("%s has a pattern rule that is not valid: %v", name, err),
 		}
 	}
-	for _, syntax := range nonPortableRegexSyntax {
-		if strings.Contains(pattern, syntax) {
-			return []string{fmt.Sprintf(
-				"%s has a pattern rule with %s, which Go, JavaScript, Rust, and C++ "+
-					"do not all read the same way",
-				name, syntax,
-			)}
-		}
+	syntax, found := lo.Find(nonPortableRegexSyntax, func(s string) bool {
+		return strings.Contains(pattern, s)
+	})
+	if !found {
+		syntax = nonPortableGroup.FindString(pattern)
 	}
-	return nil
+	if syntax == "" {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"%s has a pattern rule with %s, which Go, JavaScript, Rust, and C++ do "+
+			"not all read the same way",
+		name, syntax,
+	)}
 }
 
 // nonPortableRegexSyntax is the regex syntax that one of RE2, JavaScript, the Rust
-// regex
-// crate, and C++ ECMAScript refuses or reads differently.
+// regex crate, and C++ ECMAScript refuses or reads differently.
 var nonPortableRegexSyntax = []string{
-	`(?`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`, `\w`,
+	`\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`, `\w`,
 	`\W`, `\s`, `\S`, `\b`, `\B`, `[[:`, `[^]`, `[]`,
 }
+
+// nonPortableGroup matches a group with flags, a name, or lookaround. A non-capturing
+// group reads the same in every engine.
+var nonPortableGroup = regexp.MustCompile(`\(\?[^:]`)
 
 // validateByteRules errors on a max_bytes rule on a field or a type that is not a
 // string.

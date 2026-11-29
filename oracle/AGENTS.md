@@ -276,13 +276,14 @@ breaks the rule. The analyzer rejects it on a type, in a struct with a type para
 that has no default, and on fields it cannot compare.
 
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
-optional field only when present. Go, Zod, and Pydantic check it, so write a regex that
-RE2, JavaScript, and Rust read the same way: no lookaround, no backreferences, no POSIX
-classes, and no `\d`, `\w`, `\s`, or `\b`, which Rust reads as Unicode. Write `[0-9]`,
-`[A-Za-z0-9_]`, and explicit whitespace sets. Use it for a format that every client must
-refuse, such as a host. `@go validate pattern` is the same rule for Go only, so clients
-still read a stored value that breaks it. The analyzer rejects a field with both, and a
-regex Go cannot compile.
+optional field only when present. Go, Zod, and Pydantic check it, so the analyzer
+refuses syntax that RE2, JavaScript, and Rust read differently: a `(?` group other than
+`(?:`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`, `\w`, `\W`, `\s`,
+`\S`, `\b`, `\B`, `[[:`, `[]`, and `[^]`. Go does not compile lookaround or
+backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, and explicit whitespace sets. Use it for
+a format that every client must refuse, such as a host. `@go validate pattern` is the
+same rule for Go only, so clients still read a stored value that breaks it. The analyzer
+rejects a field with both, and a regex Go cannot compile.
 
 ## Contextual validation
 

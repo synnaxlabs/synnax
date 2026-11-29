@@ -1335,6 +1335,15 @@ Node union on variant {
 			`, "its key channels is not a required scalar field"),
 		)
 
+		It("Should accept a portable pattern with a non-capturing group", func() {
+			_, diag := Analyze(`
+				Device struct {
+					host string { @validate pattern "^(?:[a-z0-9-]+[.])*[a-z]+$" }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
 		It("Should accept a unique rule on a scalar field of the items", func() {
 			_, diag := Analyze(`
 				Mode enum { a = "a" }
@@ -1488,7 +1497,12 @@ Node union on variant {
 				Device struct {
 					name string { @validate pattern "(?i)^a$" }
 				}
-			`, "test.Device.name has a pattern rule with (?, which Go, JavaScript"),
+			`, "test.Device.name has a pattern rule with (?i, which Go, JavaScript"),
+			Entry("with a portable pattern with a named group", `
+				Device struct {
+					name string { @validate pattern "^(?P<n>a)$" }
+				}
+			`, "test.Device.name has a pattern rule with (?P, which Go, JavaScript"),
 			Entry("with a portable pattern with a Unicode class", `
 				Device struct {
 					name string { @validate pattern "^\\d+$" }
