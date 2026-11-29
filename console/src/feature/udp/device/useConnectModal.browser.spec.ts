@@ -10,7 +10,7 @@
 import type { device } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
@@ -34,6 +34,12 @@ const createUDPDevice = async (rack?: device.Device["rack"]) =>
       remote: { host: "10.0.0.7", port: 5031 },
     },
   });
+
+const expectFieldError = async (input: HTMLElement, message: string) => {
+  const item = input.closest<HTMLElement>(".lyra-input__item");
+  if (item == null) throw new Error("the input is in no field");
+  expect(await within(item).findByText(message)).toBeTruthy();
+};
 
 const saveAndRetrieve = async (
   result: () => Promise<device.Key | null> | undefined,
@@ -146,7 +152,7 @@ describe("UDP.Device.useConnectModal", () => {
     expect(mark(screen.getByDisplayValue("5031"))).toBeFalsy();
   });
 
-  it("should keep the dialog open when the Core refuses a local address", async () => {
+  it("should show a Core refusal of the local address on its field", async () => {
     const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
     await renderModalOpener(UDP.Device.useConnectModal, [{ rack: rack.key }], {
       client,
@@ -159,13 +165,14 @@ describe("UDP.Device.useConnectModal", () => {
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
     pressSaveTrigger();
-    expect(
-      await screen.findByText(/local_address: must be an IP address/),
-    ).toBeTruthy();
-    expect(screen.getByPlaceholderText("All interfaces")).toBeTruthy();
+    await expectFieldError(
+      screen.getByPlaceholderText("All interfaces"),
+      "Local address must be an IP address",
+    );
+    expect(screen.queryByText(/local_address/)).toBeNull();
   });
 
-  it("should keep the dialog open when the Core refuses port 0 with no remote", async () => {
+  it("should show a Core refusal of port 0 with no remote on the port field", async () => {
     const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
     await renderModalOpener(UDP.Device.useConnectModal, [{ rack: rack.key }], {
       client,
@@ -174,9 +181,10 @@ describe("UDP.Device.useConnectModal", () => {
       target: { value: uniqueName("udp") },
     });
     pressSaveTrigger();
-    expect(
-      await screen.findByText(/local_port: is required when the device has no remote/),
-    ).toBeTruthy();
-    expect(screen.getByPlaceholderText("All interfaces")).toBeTruthy();
+    await expectFieldError(
+      screen.getByDisplayValue("0"),
+      "Local port is required when the device has no remote",
+    );
+    expect(screen.queryByText(/local_port/)).toBeNull();
   });
 });
