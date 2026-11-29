@@ -55,7 +55,7 @@ const openModal = async (params: CreateWrapperParams = {}): Promise<void> => {
 
 const clickUpdate = async (version: string = "1.5.1"): Promise<void> => {
   await waitFor(() =>
-    expect(screen.getByText(`Version ${version} available`)).toBeTruthy(),
+    expect(screen.getByText(`Version v${version} available`)).toBeTruthy(),
   );
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Update and restart" }));
@@ -179,7 +179,7 @@ describe("version useInfoModal", () => {
     const ipc = mockUpdater({ served: "1.5.1" });
     await openModal();
     await waitFor(() =>
-      expect(screen.getByText("Version 1.5.1 available")).toBeTruthy(),
+      expect(screen.getByText("Version v1.5.1 available")).toBeTruthy(),
     );
     expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(0);
     expect(restarted(ipc)).toBe(false);
@@ -250,7 +250,7 @@ describe("version useInfoModal", () => {
   });
 
   describe("older release that the Core serves", () => {
-    const DOWNGRADE = "Downgrade Console 1.5.0 to 1.4.2";
+    const DOWNGRADE = "Downgrade Console v1.5.0 to v1.4.2";
 
     const openDowngrade = async (): Promise<IPC> => {
       const ipc = mockUpdater({ served: "1.4.2" });
@@ -283,7 +283,7 @@ describe("version useInfoModal", () => {
       ).toBeTruthy();
       expect(
         screen.getByText(
-          "Core 1.4.2 is older than Console 1.5.0. Install Console 1.4.2 by hand, or connect to the Core over TLS to downgrade.",
+          "Core v1.4.2 is older than Console v1.5.0. Install Console v1.4.2 by hand, or connect to the Core over TLS to downgrade.",
         ),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Update and restart" })).toBeNull();
@@ -299,7 +299,7 @@ describe("version useInfoModal", () => {
       await openModal({ client: granted });
       await clickUpdate("1.6.0");
       expect(
-        await screen.findByText("Console 1.6.0 cannot work with Core 1.5.0"),
+        await screen.findByText("Console v1.6.0 cannot work with Core v1.5.0"),
       ).toBeTruthy();
       return ipc;
     };
@@ -316,7 +316,7 @@ describe("version useInfoModal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       await waitFor(() =>
         expect(
-          screen.queryByText("Console 1.6.0 cannot work with Core 1.5.0"),
+          screen.queryByText("Console v1.6.0 cannot work with Core v1.5.0"),
         ).toBeNull(),
       );
       await act(async () => {});
@@ -330,7 +330,7 @@ describe("version useInfoModal", () => {
       const ipc = mockUpdater({ served: "1.5.0", latest: "1.6.0" });
       const setStatus = await renderBadge(granted);
       await clickUpdate("1.6.0");
-      await screen.findByText("Console 1.6.0 cannot work with Core 1.5.0");
+      await screen.findByText("Console v1.6.0 cannot work with Core v1.5.0");
       setStatus(createStatus("1.5.1"));
       await waitFor(() => expect(callsOf(ipc, "plugin:updater|check")).toHaveLength(2));
       await act(async () => {

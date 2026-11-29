@@ -20,6 +20,7 @@ import type { ReactElement } from "react";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import type { Available } from "@/platform/version/check";
+import { format } from "@/platform/version/format";
 import { useCheck, useDownload } from "@/platform/version/Updater";
 
 export interface UpdateProps {
@@ -43,7 +44,7 @@ export const Update = ({ level = "h4" }: UpdateProps): ReactElement => {
       case "downgrade":
         return (
           (await confirm({
-            message: `Downgrade Console ${found.update.currentVersion} to ${found.update.version}`,
+            message: `Downgrade Console ${format(found.update.currentVersion)} to ${format(found.update.version)}`,
             description: "Downgrade only to match a Core that runs an older version.",
             confirm: { label: "Downgrade", variant: "warning" },
             title: "Downgrade Console",
@@ -52,7 +53,7 @@ export const Update = ({ level = "h4" }: UpdateProps): ReactElement => {
       case "breaking":
         return (
           (await confirm({
-            message: `Console ${found.update.version} cannot work with Core ${found.coreVersion}`,
+            message: `Console ${format(found.update.version)} cannot work with Core ${format(found.coreVersion)}`,
             description:
               "The Console cannot open the workspace of this Core until you update the Core to the same minor version.",
             confirm: { label: "Update", variant: "warning" },
@@ -119,7 +120,7 @@ export const Update = ({ level = "h4" }: UpdateProps): ReactElement => {
       updateContent = (
         <>
           <Status.Summary level={level} variant="success">
-            Version {available.update.version} available
+            Version {format(available.update.version)} available
           </Status.Summary>
           {updateButton}
         </>
