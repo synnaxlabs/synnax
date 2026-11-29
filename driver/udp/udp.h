@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "client/cpp/udp/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -51,7 +52,7 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
 open(const synnax::udp::Properties &props);
 
 /// @brief creates the factory of the tasks that read and send ICD messages on UDP
-/// sockets. The tasks on one device share its socket. A write task on a device with no
-/// remote fails to configure.
+/// sockets. The tasks on one device share its socket. A write task, or a read task with
+/// a polled entry, fails to configure on a device with no remote.
 std::unique_ptr<task::Factory> create_factory();
 }

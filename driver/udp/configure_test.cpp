@@ -182,6 +182,19 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnDeviceWithNoRemote) {
     );
 }
 
+/// @brief it should refuse a read task that polls on a device with no remote, and name
+/// the device.
+TEST_F(UDPConfigure, RefusesPolledReadTaskOnDeviceWithNoRemote) {
+    auto entry = this->lines(this->channel().key);
+    entry.poll = synnax::icd::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
+    const auto status = this->configure(entry);
+    EXPECT_EQ(status.message, "Failed to configure task");
+    EXPECT_EQ(
+        status.description,
+        "The device 'udp device' has no remote to send to. Set a remote on the device."
+    );
+}
+
 /// @brief it should refuse a second read task on a device and name the first, and
 /// configure the second once the first is gone.
 TEST_F(UDPConfigure, RefusesSecondReadTaskOnDevice) {

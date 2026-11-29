@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -51,9 +52,10 @@ struct FactoryConfig {
     /// @brief datagram is true when each read and write on a connection is one
     /// datagram.
     bool datagram = false;
-    /// @brief check_write returns the error that keeps a write task from sending to a
-    /// device, when set.
-    std::function<x::errors::Error(const Device<Properties> &dev)> check_write;
+    /// @brief check_send returns the error that keeps a task from sending to a device.
+    /// A write task sends, and a read task sends when an entry polls.
+    std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
+        [](const Device<Properties> &) { return x::errors::NIL; };
 };
 
 /// @brief Factory configures the read tasks whose config is a ReadConfig and the write
@@ -79,6 +81,11 @@ class Factory final : public task::Factory {
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
         auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
         if (err) return {common::ConfigureResult{}, err};
+        if (std::ranges::any_of(cfg.entries, [](const auto &e) {
+                return e.poll.has_value();
+            }))
+            if (const auto check_err = this->cfg.check_send(dev))
+                return {common::ConfigureResult{}, check_err};
         return configure_entries(
             ctx,
             task,
@@ -103,9 +110,8 @@ class Factory final : public task::Factory {
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
         auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
         if (err) return {common::ConfigureResult{}, err};
-        if (this->cfg.check_write)
-            if (const auto check_err = this->cfg.check_write(dev))
-                return {common::ConfigureResult{}, check_err};
+        if (const auto check_err = this->cfg.check_send(dev))
+            return {common::ConfigureResult{}, check_err};
         return configure_targets(
             ctx,
             task,
@@ -123,8 +129,8 @@ public:
     std::string name() override { return this->cfg.name; }
 
     /// @brief configures a read or a write task of the integration. A config that names
-    /// no device, or no entry or target, fails with VALIDATION. A write task also fails
-    /// with the error of check_write.
+    /// no device, or no entry or target, fails with VALIDATION. A task that sends also
+    /// fails with the error of check_send.
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,

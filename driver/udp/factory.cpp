@@ -44,7 +44,7 @@ std::unique_ptr<task::Factory> create_factory() {
         .kind = "UDP",
         .connect = [devices](const Device &dev) { return devices->acquire(dev); },
         .datagram = true,
-        .check_write =
+        .check_send =
             [](const Device &dev) {
                 if (dev.props.remote.has_value()) return x::errors::NIL;
                 return x::errors::Error(
