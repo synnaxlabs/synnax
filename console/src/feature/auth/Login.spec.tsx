@@ -548,10 +548,10 @@ describe("Auth login", () => {
     const alpha = { ...ALPHA, token: "sys_invited" };
     const { store } = await renderLogin(alpha);
     fireEvent.click(await screen.findByText(ALPHA.name));
-    fireEvent.change(await screen.findByPlaceholderText(USERNAME_PLACEHOLDER), {
+    fireEvent.change(await screen.findByLabelText(USERNAME_LABEL), {
       target: { value: "ada" },
     });
-    fireEvent.change(screen.getByPlaceholderText("seldon"), {
+    fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "secret" },
     });
     fireEvent.click(screen.getByText("Log in"));
