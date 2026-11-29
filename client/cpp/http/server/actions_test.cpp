@@ -20,6 +20,7 @@ namespace synnax::http::server {
 TEST(Actions, CreateRoundTrip) {
     Server s;
     s.name = "PLC";
+    s.host = "api.example.com";
     const x::json::Parser parser(to_json(create({.server = s})));
     const auto action = parse_action(parser);
     ASSERT_NIL(parser.error());
