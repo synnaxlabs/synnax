@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
@@ -63,7 +64,7 @@ func (c *Channels) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(c)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(c)); err != nil {
 		return err
 	}
 	if c.Read == nil && c.Write == nil {
@@ -71,7 +72,7 @@ func (c *Channels) DecodeMsgpack(dec *msgpack.Decoder) error {
 			Read  map[uint32]string
 			Write map[uint32]string
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		c.Read = legacy.Read
