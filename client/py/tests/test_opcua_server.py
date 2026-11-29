@@ -128,7 +128,9 @@ class TestServerClient:
         """Should apply each action of a dispatch to the server."""
         created = client.opcua.servers.create(new_server(rack))
         ch = new_command_channel(client)
-        unresolved = opcua.server.WriteUnresolved(node="ns=2;s=Valve", channel=ch.key)
+        unresolved = opcua.server.WriteUnresolved(
+            key=str(ch.key), node="ns=2;s=Valve", channel=ch.key
+        )
         client.opcua.servers.dispatch(
             created.key,
             [
@@ -149,7 +151,12 @@ class TestServerClient:
         created = client.opcua.servers.create(new_server(rack))
         ch = new_command_channel(client)
         value: JsonValue = [
-            {"kind": "write", "node": "nsu=urn:a;s=Valve", "channel": ch.key}
+            {
+                "kind": "write",
+                "key": str(ch.key),
+                "node": "nsu=urn:a;s=Valve",
+                "channel": ch.key,
+            }
         ]
         with pytest.raises(sy.ValidationError):
             client.opcua.servers.dispatch(
