@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Detach", func() {
@@ -86,22 +87,48 @@ var _ = Describe("Detach", func() {
 		Expect(msgs).To(HaveExactElements(HaveField("Index", BeNil())))
 	})
 
-	It("Should drop a read whose message the ICD lacks, and keep the others", func() {
+	It("Should leave a read whose message the ICD lacks", func() {
 		gone := icd.ReadMessage{
 			Message:  uuid.New(),
 			Bindings: []icd.ReadBinding{{Field: temp, Channel: 1}},
 		}
 		msgs, changed := read.Detach(ic, []icd.ReadMessage{gone, reading(temp)})
-		Expect(changed).To(BeTrue())
-		Expect(msgs).To(HaveExactElements(HaveField("Message", status.Key)))
+		Expect(changed).To(BeFalse())
+		Expect(
+			msgs,
+		).To(HaveExactElements(Equal(gone), HaveField("Message", status.Key)))
 	})
 
-	It("Should drop a read that loses its last binding", func() {
+	It("Should keep a read that loses its last binding", func() {
 		ic.Messages[0].Payload = icd.Payload{Variant: icd.JSONPayload{
 			Fields: []icd.JSONField{floatField(ts)},
 		}}
 		msgs, changed := read.Detach(ic, []icd.ReadMessage{reading(temp)})
 		Expect(changed).To(BeTrue())
-		Expect(msgs).To(BeEmpty())
+		Expect(msgs).To(HaveExactElements(HaveField("Bindings", BeEmpty())))
+	})
+})
+
+var _ = Describe("CheckBound", func() {
+	It("Should pass reads whose messages each bind a field", func() {
+		Expect(read.CheckBound([]read.Read{{
+			Path: []string{"entries", "0"},
+			Messages: []icd.ReadMessage{{
+				Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: 1}},
+			}},
+		}})).To(Succeed())
+	})
+
+	It("Should return an error at the path of a message that binds no fields", func() {
+		Expect(read.CheckBound([]read.Read{{
+			Path: []string{"entries", "0"},
+			Messages: []icd.ReadMessage{
+				{Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: 1}}},
+				{},
+			},
+		}})).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("entries.0.messages.1: binds no fields")),
+		))
 	})
 })

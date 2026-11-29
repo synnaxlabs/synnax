@@ -12,54 +12,50 @@ package read
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
-// Detach returns msgs, which read messages of ic, without each read of a message that
-// ic lacks, and without each binding or index of a field that its message lacks. A read
-// that loses its last binding goes too, since it reads nothing. Detach reports whether
-// it changed msgs.
+// Detach returns msgs, which read messages of ic, without each binding or index of a
+// field that its message lacks. It leaves a read of a message that ic lacks as it is,
+// for the check to report. Detach reports whether it changed msgs.
 func Detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 	changed := false
-	kept := make([]icd.ReadMessage, 0, len(msgs))
-	for _, rm := range msgs {
+	out := slices.Clone(msgs)
+	for j, rm := range out {
 		i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
 			return m.Key == rm.Message
 		})
 		if i < 0 {
-			changed = true
 			continue
 		}
-		fields := lo.SliceToMap(
+		fields := set.New(lo.Map(
 			ic.Messages[i].Payload.FieldBases(),
-			func(b icd.BaseField) (icd.FieldKey, struct{}) { return b.Key, struct{}{} },
-		)
+			func(b icd.BaseField, _ int) icd.FieldKey { return b.Key },
+		)...)
 		bound := lo.Filter(rm.Bindings, func(b icd.ReadBinding, _ int) bool {
-			_, ok := fields[b.Field]
-			return ok
+			return fields.Contains(b.Field)
 		})
 		if len(bound) < len(rm.Bindings) {
 			changed = true
-			if len(bound) == 0 {
-				continue
-			}
-			rm.Bindings = bound
+			out[j].Bindings = bound
 		}
 		if rm.Index != nil {
-			if _, ok := fields[*rm.Index]; !ok {
+			if !fields.Contains(*rm.Index) {
 				changed = true
-				rm.Index = nil
+				out[j].Index = nil
 			}
 		}
-		kept = append(kept, rm)
 	}
 	if !changed {
 		return msgs, false
 	}
-	return kept, true
+	return out, true
 }
 
 // ICDs returns each ICD of keys that exists, read through snap.
@@ -76,19 +72,18 @@ func (r Resolver) ICDs(
 
 // DetachEach detaches the reads of each of items from its ICD, read through snap, as
 // Detach does. of returns the ICD and the reads of an item, and false for an item that
-// reads no ICD. with returns an item with the given reads. An item that loses its last
-// read goes too. DetachEach skips an item whose ICD does not exist, and reports whether
-// it changed items.
+// reads no ICD. with returns an item with the given reads. DetachEach skips an item
+// whose ICD does not exist, and reports whether it changed items.
 func DetachEach[T any](
 	ctx context.Context,
 	snap gorp.Snapshot,
 	r Resolver,
-	items *[]T,
+	items []T,
 	of func(T) (icd.Key, []icd.ReadMessage, bool),
 	with func(T, []icd.ReadMessage) T,
 ) (bool, error) {
 	var keys []icd.Key
-	for _, item := range *items {
+	for _, item := range items {
 		if key, _, ok := of(item); ok {
 			keys = append(keys, key)
 		}
@@ -101,26 +96,16 @@ func DetachEach[T any](
 		return false, err
 	}
 	changed := false
-	kept := make([]T, 0, len(*items))
-	for _, item := range *items {
+	for i, item := range items {
 		key, msgs, ok := of(item)
 		ic, found := icds[key]
 		if !ok || !found {
-			kept = append(kept, item)
 			continue
 		}
-		detached, did := Detach(ic, msgs)
-		if !did {
-			kept = append(kept, item)
-			continue
+		if detached, did := Detach(ic, msgs); did {
+			changed = true
+			items[i] = with(item, detached)
 		}
-		changed = true
-		if len(detached) > 0 {
-			kept = append(kept, with(item, detached))
-		}
-	}
-	if changed {
-		*items = kept
 	}
 	return changed, nil
 }
@@ -129,7 +114,7 @@ func DetachEach[T any](
 func (r Resolver) DetachEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	entries *[]icd.ReadEntry,
+	entries []icd.ReadEntry,
 ) (bool, error) {
 	return DetachEach(
 		ctx,
@@ -144,4 +129,20 @@ func (r Resolver) DetachEntries(
 			return e
 		},
 	)
+}
+
+// CheckBound returns a validation error at the path of the first message of reads that
+// binds no fields, since a task cannot start with one.
+func CheckBound(reads []Read) error {
+	for _, rd := range reads {
+		for j, rm := range rd.Messages {
+			if len(rm.Bindings) == 0 {
+				return validate.PathedError(
+					validate.Errorf("binds no fields"),
+					slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})...,
+				)
+			}
+		}
+	}
+	return nil
 }

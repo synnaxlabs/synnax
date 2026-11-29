@@ -111,7 +111,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:       (*ReadConfig).Patch,
 			HashEntry:        (*ReadConfig).HashContent,
 			HashReferences:   s.hashRead,
-			CheckReferences:  s.checkRead,
+			CheckReferences:  s.checkReadStart,
 			DetachReferences: s.detachRead,
 			HashedTables:     []string{"icd"},
 			ResolveEntry:     s.resolveRead,
@@ -161,7 +161,7 @@ func (s *Service) detachRead(
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) (bool, error) {
-	return s.reads.DetachEntries(ctx, snap, &cfg.Entries)
+	return s.reads.DetachEntries(ctx, snap, cfg.Entries)
 }
 
 // checkRead checks each entry of cfg against its ICD and its channels, read through
@@ -172,6 +172,19 @@ func (s *Service) checkRead(
 	cfg *ReadConfig,
 ) error {
 	return s.reads.Check(ctx, snap, read.Entries(cfg.Entries), nil)
+}
+
+// checkReadStart checks cfg as checkRead does, and that each message of an entry binds
+// a field, which the task needs to start.
+func (s *Service) checkReadStart(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	if err := s.checkRead(ctx, snap, cfg); err != nil {
+		return err
+	}
+	return read.CheckBound(read.Entries(cfg.Entries))
 }
 
 // hashRead writes to h the framing and the payload of each ICD message that an entry
@@ -203,7 +216,7 @@ func (s *Service) detachWrite(
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 ) (bool, error) {
-	return s.writes.DetachTargets(ctx, snap, &cfg.Targets)
+	return s.writes.DetachTargets(ctx, snap, cfg.Targets)
 }
 
 // checkWrite checks each target of cfg against its ICD and its channels, read through

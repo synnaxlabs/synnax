@@ -56,32 +56,21 @@ var _ = Describe("Detach", func() {
 	})
 
 	It("Should leave a message that fits its ICD", func() {
-		kept, changed := write.Detach(ic, &wm)
-		Expect(kept).To(BeTrue())
-		Expect(changed).To(BeFalse())
+		Expect(write.Detach(ic, &wm)).To(BeFalse())
 		Expect(wm.Bindings).To(HaveLen(2))
 	})
 
 	It("Should drop the binding of a field that the message lacks", func() {
 		withFields(value)
-		kept, changed := write.Detach(ic, &wm)
-		Expect(kept).To(BeTrue())
-		Expect(changed).To(BeTrue())
+		Expect(write.Detach(ic, &wm)).To(BeTrue())
 		Expect(wm.Bindings).To(HaveExactElements(
 			HaveField("Variant", HaveField("Field", value)),
 		))
 	})
 
-	It("Should not keep a message that loses its last channel binding", func() {
-		withFields(unit)
-		kept, changed := write.Detach(ic, &wm)
-		Expect(kept).To(BeFalse())
-		Expect(changed).To(BeTrue())
-	})
-
-	It("Should not keep a message that the ICD lacks", func() {
+	It("Should leave a message that the ICD lacks", func() {
 		wm.Message = uuid.New()
-		kept, _ := write.Detach(ic, &wm)
-		Expect(kept).To(BeFalse())
+		Expect(write.Detach(ic, &wm)).To(BeFalse())
+		Expect(wm.Bindings).To(HaveLen(2))
 	})
 })
