@@ -11,7 +11,6 @@ import { icd, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
-  failRequests,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -24,7 +23,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { ICD } from "@/feature/icd";
-import { client, createICD, createUsedICD, ENGINE_CSV } from "@/feature/icd/testutil";
+import {
+  client,
+  createICD,
+  createUsedICD,
+  ENGINE_CSV,
+  failTaskLookup,
+} from "@/feature/icd/testutil";
 import { Task } from "@/feature/task";
 import { createdIn, focusedIn } from "@/platform/icd/testutil";
 import { Modals } from "@/platform/modals";
@@ -735,7 +740,7 @@ describe("ICD editor", () => {
       const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
       await renderEditor(ic, subject);
       await screen.findByRole("button", { name: "Import" });
-      failRequests(subject, "/task/retrieve", new Error("task lookup failed"));
+      failTaskLookup(subject);
       fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
       await screen.findByText("Failed to retrieve tasks: task lookup failed");
       fireEvent.click(screen.getByRole("button", { name: "Change format" }));
