@@ -413,7 +413,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		// ICD
 		ICDCreate: unary[icd.CreateRequest, icd.CreateResponse](
 			router,
-			"/api/v1/icd/create",
+			"/api/v1"+api.PathICDCreate,
 		),
 		ICDRetrieve: unary[icd.RetrieveRequest, icd.RetrieveResponse](
 			router,
@@ -425,7 +425,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		ICDDispatch: unary[icd.DispatchRequest, struct{}](
 			router,
-			"/api/v1/icd/dispatch",
+			"/api/v1"+api.PathICDDispatch,
 		),
 		ICDImport: unary[icd.ImportRequest, icd.ImportResponse](
 			router,
