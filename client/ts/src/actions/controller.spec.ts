@@ -1325,6 +1325,18 @@ describe("actions.Controller", () => {
       );
     });
 
+    it("gives an echo with derived fields the local origin", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      controller.applyRemote("k", 1, send.mock.calls[0][2], [set("a", 1), set("b", 9)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "local" }),
+      );
+    });
+
     it("gives a local dispatch the local origin", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });

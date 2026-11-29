@@ -281,12 +281,34 @@ describe("NI device", async () => {
   });
 
   describe("cache", () => {
-    it("should receive a device another client creates", async () => {
+    it("should receive a device another client creates from the stream", async () => {
       await waitForStreamLive(other.connection);
-      const seen: string[] = [];
-      const stop = other.ni.devices.onSet((device) => seen.push(device.key));
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = other.ni.devices.onSet((device, origin) =>
+        seen.push([device.key, origin]),
+      );
       const d = await create();
-      await expect.poll(() => seen).toContain(d.key);
+      await expect.poll(() => seen).toContainEqual([d.key, "stream"]);
+      stop();
+    });
+
+    it("should report a device that a fetch reads with the fetch origin", async () => {
+      const d = await create();
+      const fresh = createTestClient();
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = fresh.ni.devices.onSet((device, origin) =>
+        seen.push([device.key, origin]),
+      );
+      await fresh.ni.devices.retrieve({ key: d.key });
+      expect(seen).toEqual([[d.key, "fetch"]]);
+      stop();
+    });
+
+    it("should report a device this client creates with the local origin", async () => {
+      const seen: query.SetOrigin[] = [];
+      const stop = client.ni.devices.onSet((_, origin) => seen.push(origin));
+      await create();
+      expect(seen[0]).toBe("local");
       stop();
     });
 

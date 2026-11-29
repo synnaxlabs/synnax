@@ -28,6 +28,49 @@ const client = createTestClient();
 
 describe("Device", async () => {
   const testRack = await client.racks.create({ name: "test" });
+  describe("onSet", () => {
+    const create = async () =>
+      await client.devices.create({
+        rack: testRack.key,
+        location: "Dev1",
+        key: id.create(),
+        name: "on-set",
+        make: "ni",
+        model: "dog",
+        properties: {},
+      });
+
+    it("should give a device from another client the stream origin", async () => {
+      const fresh = createTestClient();
+      await fresh.connect();
+      await waitForStreamLive(fresh.connection);
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = fresh.devices.onSet((d, origin) => seen.push([d.key, origin]));
+      const d = await create();
+      await expect.poll(() => seen).toContainEqual([d.key, "stream"]);
+      stop();
+    });
+
+    it("should report a device that a fetch reads with the fetch origin", async () => {
+      const d = await create();
+      const fresh = createTestClient();
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = fresh.devices.onSet((dev, origin) => seen.push([dev.key, origin]));
+      await fresh.devices.retrieve({ key: d.key });
+      expect(seen).toEqual([[d.key, "fetch"]]);
+      stop();
+    });
+
+    it("should report a rename by this client with the local origin", async () => {
+      const d = await create();
+      const seen: query.SetOrigin[] = [];
+      const stop = client.devices.onSet((_, origin) => seen.push(origin));
+      await client.devices.rename(d.key, "renamed");
+      expect(seen[0]).toBe("local");
+      stop();
+    });
+  });
+
   describe("create", () => {
     it("should create a device on a rack", async () => {
       const key = id.create();

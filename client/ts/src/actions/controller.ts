@@ -653,6 +653,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     r: Rebase<State, Action>,
     dispatchKey: string,
     actions: Action[],
+    // Applies to a foreign frame. The echo of an entry of this client is local.
     origin: query.SetOrigin = "local",
   ): { own: boolean; targets: readonly string[] } {
     const i = r.pending.findIndex((p) => p.dispatchKey === dispatchKey);
@@ -676,7 +677,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       this.docs.stampWrite(key);
       // A list that the Core answered before it applied the entry places the key again.
       this.docs.renotify(key);
-    } else this.write(key, r, origin);
+    } else this.write(key, r, i === -1 ? origin : "local");
     if (r.pending.length === 0) this.release(key);
     return { own: i !== -1, targets: applied?.targets ?? [] };
   }

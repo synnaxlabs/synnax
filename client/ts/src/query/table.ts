@@ -544,9 +544,22 @@ export class Table<
   ): destructor.Destructor {
     if (typeof keyOrValues !== "object")
       return this.setKey(keyOrValues as Key, value, "local");
-    const values = array.toArray(keyOrValues);
-    const rollback = this.setMany(values, "local");
-    values.forEach(({ key }) => this.stampWrite(key));
+    return this.relay(keyOrValues, "local");
+  }
+
+  /**
+   * Sets every given keyed value as {@link set} does, with the given origin.
+   * Cache-internal surface: called by writers that relay records from elsewhere, such
+   * as derived tables.
+   * @returns A rollback that undoes the inserted values in reverse order.
+   */
+  relay(
+    values: Keyed<Key, Value> | Array<Keyed<Key, Value>>,
+    origin: SetOrigin,
+  ): destructor.Destructor {
+    const arr = array.toArray(values);
+    const rollback = this.setMany(arr, origin);
+    arr.forEach(({ key }) => this.stampWrite(key));
     return rollback;
   }
 
