@@ -1299,57 +1299,19 @@ var _ = Describe("Iterator Behavior", func() {
 					"Should keep reading a channel after a chunk that holds none of "+
 						"its samples",
 					func(ctx SpecContext, seek func(*cesium.Iterator) bool, prev bool) {
-						pdb := open(ctx, cesium.WithChunkSize(4))
-						idxA, dataA := GenerateChannelKey(), GenerateChannelKey()
-						idxB, dataB := GenerateChannelKey(), GenerateChannelKey()
-						Expect(pdb.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idxA,
-								Name:     "Shackleton",
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      dataA,
-								Name:     "Worsley",
-								Index:    idxA,
-								DataType: telem.Int64T,
-							},
-							cesium.Channel{
-								Key:      idxB,
-								Name:     "Crean",
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      dataB,
-								Name:     "Wild",
-								Index:    idxB,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
-						Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
-							[]cesium.ChannelKey{idxA, dataA},
-							[]telem.Series{
-								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
-								telem.NewSeriesV[int64](10, 20, 30, 40, 50, 60),
-							},
-						))).To(Succeed())
-						Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
-							[]cesium.ChannelKey{idxB, dataB},
-							[]telem.Series{
-								telem.NewSeriesSecondsTSV(1, 6),
-								telem.NewSeriesV[int64](100, 200),
-							},
-						))).To(Succeed())
+						pdb := openAB(ctx, cesium.WithChunkSize(4))
 						cfg := cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,
 							Channels: []cesium.ChannelKey{idxA, dataA, idxB, dataB},
 						}
-						read := chunks(pdb, cfg, seek, prev, 10*telem.Second, dataB)
-						Expect(len(read)).To(BeNumerically(">", 2))
-						Expect(slices.Concat(read...)).To(Equal([]int64{100, 200}))
+						read := func(data cesium.ChannelKey) []int64 {
+							GinkgoHelper()
+							return slices.Concat(
+								chunks(pdb, cfg, seek, prev, 10*telem.Second, data)...,
+							)
+						}
+						Expect(read(dataA)).To(Equal([]int64{10, 20, 30, 40, 50, 60}))
+						Expect(read(dataB)).To(Equal([]int64{100, 200, 300}))
 					},
 					Entry(
 						"Next",
