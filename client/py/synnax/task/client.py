@@ -501,11 +501,12 @@ class Client:
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
-        :raises NotFoundError: If the task needs an embedded rack and none runs its
-            integration.
-        :raises ValidationError: If the config names a device that does not exist, if
-            the devices are on different racks, or if the task exists and the config
-            has a field that its type does not declare.
+        :raises NotFoundError: If a task that updates device properties names a device
+            that does not exist, or if the task needs an embedded rack and none runs
+            its integration.
+        :raises ValidationError: If any other config names a device that does not
+            exist, if the devices are on different racks, or if the task exists and
+            the config has a field that its type does not declare.
         """
         task.update_device_properties(self._device_client)
         pld = task.to_payload()
