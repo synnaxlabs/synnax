@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device__, task
+from synnax import channel as channel_, task
 from synnax.ni import device as device_
 from synnax.ni.range import MinMaxVal
 from x import spatial, telem
@@ -572,7 +572,7 @@ class BaseAIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
-    device: device__.Key = ""
+    device: device_.Key
 
     @_override
     def __hash__(self) -> int:
@@ -612,7 +612,7 @@ class BaseCIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
-    device: device__.Key = ""
+    device: device_.Key
 
     @_override
     def __hash__(self) -> int:
@@ -689,13 +689,15 @@ class DOChannel(BaseModel):
         return hash(self.key)
 
 
-class WriteConfig(task.WriteConfig):
+class WriteConfig(task.PersistConfig):
     """Carries the configuration fields shared by NI write tasks.
 
     Attributes:
+        device: Is the key of the device the task writes to.
         state_rate: Is the rate at which output state is reported to Synnax, in Hertz.
     """
 
+    device: device_.Key
     state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
 
     @_override
@@ -818,7 +820,7 @@ class DigitalReadConfig(task.ReadConfig):
         channels: Are the digital input channels the task acquires.
     """
 
-    device: device__.Key = ""
+    device: device_.Key
     channels: list[DIChannel] = Field(default_factory=list)
 
     @_override
@@ -978,7 +980,7 @@ class AITempBuiltinChannel(BaseModel):
     name: str = ""
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    device: device__.Key = ""
+    device: device_.Key
     units: TemperatureUnits = "DegC"
 
 

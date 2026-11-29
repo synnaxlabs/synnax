@@ -16,6 +16,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
@@ -62,7 +63,7 @@ protected:
         );
         const auto rack = ASSERT_NIL_P(client->racks.create("ni_factory"));
         auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_factory_device"),
+            .key = x::uuid::create().to_string(),
             .rack = rack.key,
             .location = "dev1",
             .make = "ni",

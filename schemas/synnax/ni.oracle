@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
 import "schemas/synnax/ni_device"
 import "schemas/synnax/task"
 import "schemas/x/spatial"
@@ -660,7 +659,7 @@ BaseAIChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
-    device   device.Key = "" {
+    device   ni_device.Key {
         @doc value     "is the key of the device the channel belongs to."
         @ref kind      use
         @ref on_delete restrict
@@ -1183,7 +1182,7 @@ BaseCIChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
-    device   device.Key = "" {
+    device   ni_device.Key {
         @doc value     "is the key of the device the counter belongs to."
         @ref kind      use
         @ref on_delete restrict
@@ -1585,7 +1584,12 @@ CounterReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
+WriteConfig struct extends task.PersistConfig {
+    device     ni_device.Key {
+        @doc value     "is the key of the device the task writes to."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     state_rate telem.Rate = 10Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
         @ts type   "number"
@@ -1610,12 +1614,12 @@ AnalogWriteConfig struct extends WriteConfig {
 }
 
 DigitalReadConfig struct extends task.ReadConfig {
-    device   device.Key = "" {
+    device   ni_device.Key {
         @doc value     "is the key of the device the task acquires from."
         @ref kind      use
         @ref on_delete restrict
     }
-    channels DIChannel[] {
+    channels DIChannel[]   {
         @doc value "are the digital input channels the task acquires."
     }
 

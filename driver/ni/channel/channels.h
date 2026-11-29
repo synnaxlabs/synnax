@@ -2053,7 +2053,7 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
         [&](const auto &v) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
-            if constexpr (requires { v.device; }) out->dev_key = v.device;
+            if constexpr (requires { v.device; }) out->dev_key = v.device.to_string();
         },
         out->channel
     );
