@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter } from "@synnaxlabs/x";
+import { array, filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { createOf, reduceAll } from "@/access/role/actions";
@@ -128,7 +128,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
   async create(roles: New | New[]): Promise<Role | Role[]> {
     const isMany = Array.isArray(roles);
     // Parsed once so the create holds the keys it generated.
-    const req = createParamsZ.parse(roles);
+    const req = zod.parse(createParamsZ, roles, { label: "role" });
     const res = await this.dispatcher.create(
       req.roles.map(({ key }) => key),
       async (dispatchKey) =>

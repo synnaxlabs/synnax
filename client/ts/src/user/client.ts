@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, type observe } from "@synnaxlabs/x";
+import { array, filter, type observe, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import type { role } from "@/access/role";
@@ -174,7 +174,7 @@ export class Client extends query.Retriever<
   async create(users: New | New[]): Promise<User | User[]> {
     const isMany = Array.isArray(users);
     // Parsed once so a retried request keeps the keys it generated.
-    const parsed = userZ.array().parse(array.toArray(users));
+    const parsed = zod.parse(userZ.array(), array.toArray(users), { label: "user" });
     const res = await this.dispatcher.create(
       parsed.map(({ key }) => key),
       async (dispatchKey) =>
