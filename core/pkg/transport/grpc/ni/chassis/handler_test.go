@@ -149,7 +149,19 @@ var _ = Describe("Handler", func() {
 		Expect(received.Actions[0].Set.Path).To(Equal([]string{"name"}))
 	})
 
+	// The server refuses a route with no handler before it decodes the request.
+	bindUnreachableDispatch := func() {
+		transport.NIChassisDispatch.BindHandler(func(
+			context.Context,
+			chassis.DispatchRequest,
+		) (struct{}, error) {
+			Fail("the handler received a request that should not decode")
+			return struct{}{}, nil
+		})
+	}
+
 	It("Should reject a dispatch whose key is not a UUID", func(ctx SpecContext) {
+		bindUnreachableDispatch()
 		Expect(grpcchassis.NewNIChassisDispatchServiceClient(conn).Exec(
 			ctx,
 			&grpcchassis.DispatchRequest{Key: "not-a-key"},
@@ -159,6 +171,7 @@ var _ = Describe("Handler", func() {
 	It("Should reject a dispatch with an action that does not decode", func(
 		ctx SpecContext,
 	) {
+		bindUnreachableDispatch()
 		Expect(grpcchassis.NewNIChassisDispatchServiceClient(conn).Exec(
 			ctx,
 			&grpcchassis.DispatchRequest{

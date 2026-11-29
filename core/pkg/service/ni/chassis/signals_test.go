@@ -206,14 +206,18 @@ var _ = Describe("Signals", Ordered, func() {
 				},
 			})
 		})).To(Succeed())
-		var res framer.StreamerResponse
-		Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+		// The create action of the chassis can arrive after the streamer opens.
 		var scoped actions.Scoped[chassis.Key, chassis.Action]
-		for sample := range res.Frame.SeriesAt(0).Samples() {
-			Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
-		}
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(acts.Outlet()).To(Receive(&res))
+			for sample := range res.Frame.SeriesAt(0).Samples() {
+				g.Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			g.Expect(scoped.Actions).To(HaveLen(1))
+			g.Expect(scoped.Actions[0].Set).ToNot(BeNil())
+		}, 5*time.Second).Should(Succeed())
 		Expect(scoped.Key).To(Equal(c.Key))
-		Expect(scoped.Actions).To(HaveLen(1))
 		Expect(scoped.Actions[0].Set.Path).To(Equal([]string{"name"}))
 	})
 })
