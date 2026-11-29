@@ -29,7 +29,7 @@ TEST(Server, AppliesTCPDefaults) {
     x::json::Parser parser(valid_server());
     const auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
-    const auto &tcp = std::get<TcpConnection>(server.connection);
+    const auto &tcp = std::get<TCPConnection>(server.connection);
     ASSERT_EQ(tcp.host, "plc");
     ASSERT_EQ(tcp.port, 502);
     ASSERT_EQ(tcp.unit_id, 255);
@@ -76,7 +76,7 @@ TEST(Server, RoundTrips) {
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());
-    ASSERT_EQ(std::get<TcpConnection>(parsed.connection).host, "plc");
+    ASSERT_EQ(std::get<TCPConnection>(parsed.connection).host, "plc");
     const auto &read = std::get<HoldingRegisterLocation>(parsed.reads.at(0).location);
     ASSERT_EQ(read.address, 5);
     const auto &whole = std::get<WholeValue>(read.value);

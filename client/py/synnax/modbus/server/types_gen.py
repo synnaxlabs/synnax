@@ -159,7 +159,7 @@ class Stats(BaseModel):
     )
 
 
-class TcpConnection(BaseConnection):
+class TCPConnection(BaseConnection):
     """Connects to a server over Modbus TCP."""
 
     transport: Literal["tcp"] = "tcp"
@@ -181,7 +181,7 @@ class RtuConnection(BaseConnection):
 
 # Holds the settings that the Driver connects to a server with.
 Connection = Annotated[
-    TcpConnection | RtuConnection,
+    TCPConnection | RtuConnection,
     Field(discriminator="transport"),
 ]
 

@@ -85,14 +85,14 @@ type ConnectionVariant = v0.ConnectionVariant
 type ConnectionType = v0.ConnectionType
 
 const (
-	// TcpConnectionType connects to a server over Modbus TCP.
-	TcpConnectionType ConnectionType = v0.TcpConnectionType
+	// TCPConnectionType connects to a server over Modbus TCP.
+	TCPConnectionType ConnectionType = v0.TCPConnectionType
 	// RtuConnectionType connects to a unit on a serial line over Modbus RTU.
 	RtuConnectionType ConnectionType = v0.RtuConnectionType
 )
 
-// TcpConnection connects to a server over Modbus TCP.
-type TcpConnection = v0.TcpConnection
+// TCPConnection connects to a server over Modbus TCP.
+type TCPConnection = v0.TCPConnection
 
 // RtuConnection connects to a unit on a serial line over Modbus RTU.
 type RtuConnection = v0.RtuConnection

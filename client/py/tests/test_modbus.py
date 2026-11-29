@@ -1093,7 +1093,7 @@ class TestModbusServerResource:
     def test_applies_the_tcp_defaults(self) -> None:
         """Should parse a TCP server and fill in its defaults."""
         server = sy.modbus.server.Server.model_validate(self.SERVER)
-        assert isinstance(server.connection, sy.modbus.server.TcpConnection)
+        assert isinstance(server.connection, sy.modbus.server.TCPConnection)
         assert server.connection.port == 502
         assert server.connection.unit_id == 255
         assert server.connection.timeout == sy.TimeSpan.SECOND
