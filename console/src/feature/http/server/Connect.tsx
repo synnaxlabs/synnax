@@ -51,7 +51,7 @@ const ZERO_AUTHS: Record<AuthKind, http.server.Auth> = {
 };
 
 /** The connect form of a typed HTTP server. Closes with the key of the server. */
-const Connect = ({
+export const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,

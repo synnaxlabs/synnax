@@ -89,3 +89,15 @@ export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 export const FIND_HARDWARE: Hardware[] = FLAGS.typedNIDevices
   ? HARDWARE.map((h) => (h === NI_HARDWARE ? withNIMenus(NI.Device.TYPED_HARDWARE) : h))
   : HARDWARE;
+
+/**
+ * The integrations that the connect picker connects by address. With
+ * `typedHTTPServers` on, a new HTTP server goes to the typed server table.
+ */
+export const CONNECT_NETWORK: Network[] = FLAGS.typedHTTPServers
+  ? NETWORK.map((n) =>
+      n.key === HTTP.Device.INTEGRATION_KEY
+        ? { ...n, Connect: HTTP.Server.Connect }
+        : n,
+    )
+  : NETWORK;
