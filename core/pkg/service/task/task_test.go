@@ -116,8 +116,9 @@ const detachMessage = "detach"
 
 // openWatched opens the config store of watchedType on db. Its hash covers the message
 // of the status, read through stat, that the device field of a config names. A config
-// does not fit a status whose message is brokenMessage, and loses its targets to one
-// whose message is detachMessage.
+// does not fit a status whose message is brokenMessage or no status at all, and loses
+// its
+// targets to one whose message is detachMessage.
 func openWatched(
 	ctx context.Context,
 	db *gorp.DB,
@@ -136,10 +137,23 @@ func openWatched(
 				gorp.KeyReferenceConfig[uuid.UUID, kafka.WriteConfig, string]{
 					Name:     "device",
 					Table:    "status",
-					OnDelete: gorp.Restrict,
+					OnDelete: gorp.Detach,
 					Kind:     gorp.Use,
 					Targets: func(c *kafka.WriteConfig) []string {
+						if c.Device == "" {
+							return nil
+						}
 						return []string{c.Device}
+					},
+					Locate: func(c *kafka.WriteConfig, t string) []string {
+						if c.Device != t {
+							return nil
+						}
+						return []string{"device"}
+					},
+					Detach: func(c *kafka.WriteConfig, _ string) { c.Device = "" },
+					Retarget: func(c *kafka.WriteConfig, _, to string) {
+						c.Device = to
 					},
 				},
 			),
@@ -151,6 +165,9 @@ func openWatched(
 			c *kafka.WriteConfig,
 			h *content.Hash,
 		) error {
+			if c.Device == "" {
+				return nil
+			}
 			var st status.Status[any]
 			if err := stat.NewRetrieve[any]().
 				Where(status.MatchKeys[any](c.Device)).
@@ -166,6 +183,12 @@ func openWatched(
 			snap gorp.Snapshot,
 			c *kafka.WriteConfig,
 		) error {
+			if c.Device == "" {
+				return validate.PathedError(
+					validate.Errorf("names no status"),
+					"device",
+				)
+			}
 			var st status.Status[any]
 			if err := stat.NewRetrieve[any]().
 				Where(status.MatchKeys[any](c.Device)).
@@ -186,6 +209,9 @@ func openWatched(
 			snap gorp.Snapshot,
 			c *kafka.WriteConfig,
 		) (bool, error) {
+			if c.Device == "" {
+				return false, nil
+			}
 			var st status.Status[any]
 			if err := stat.NewRetrieve[any]().
 				Where(status.MatchKeys[any](c.Device)).
@@ -1375,27 +1401,78 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(st.Message).To(Equal("Task not deployed"))
 			})
 
-			It("Should say a deployed task can start once its config fits again",
-				func(ctx SpecContext) {
+			DescribeTable("Should name the state of a deployed task once its config "+
+				"fits again",
+				func(
+					ctx SpecContext,
+					running bool,
+					message string,
+					variant status.Variant,
+					expected, description string,
+				) {
 					setTaskStatus(ctx, task.Status{
 						Variant: status.VariantSuccess,
 						Message: "Task running",
 						Details: task.StatusDetails{
-							Running:    true,
+							Running:    running,
 							ConfigHash: watched.ConfigHash,
 						},
 					})
 					setStatus(ctx, db, stat, "st-watch", brokenMessage)
-					setStatus(ctx, db, stat, "st-watch", "c")
+					setStatus(ctx, db, stat, "st-watch", message)
 					st := taskStatus(ctx)
-					Expect(st.Variant).To(Equal(status.VariantInfo))
-					Expect(st.Message).To(Equal("Task can start"))
-					Expect(st.Description).To(Equal(
-						"The config fits again. Deploy the task to run it.",
-					))
-					Expect(st.Details.Running).To(BeTrue())
+					Expect(st.Variant).To(Equal(variant))
+					Expect(st.Message).To(Equal(expected))
+					Expect(st.Description).To(Equal(description))
+					Expect(st.Details.Running).To(Equal(running))
 				},
+				Entry("running its current config", true, "a",
+					status.VariantSuccess, "Task running", ""),
+				Entry("running an older config", true, "c",
+					status.VariantSuccess, "Task running",
+					"The config fits again. The task still runs its last deployed "+
+						"config. Deploy the task to run the new one."),
+				Entry("stopped", false, "c", status.VariantInfo, "Task can start",
+					"The config fits again. Deploy the task to run it."),
 			)
+
+			It("Should report a record delete that the config no longer fits, in "+
+				"place of an earlier error", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Delete(ctx, "st-watch")
+				})).To(Succeed())
+				Expect(MustSucceed(store.Read(ctx, db, watched.Key))["device"]).
+					To(BeEmpty())
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(Equal("The config no longer fits: device: " +
+					"names no status. Change the config, then deploy the task."))
+			})
+
+			It("Should report a copied config that no longer fits on the status of "+
+				"the copy", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				var cp task.Task
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					var err error
+					cp, err = svc.NewWriter(tx).Copy(ctx, watched.Key, "Copy")
+					return err
+				})).To(Succeed())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Delete(ctx, cp.Key, true)
+					})).To(Succeed())
+				})
+				var st task.Status
+				Expect(stat.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](cp.ResourceID())).
+					Entry(&st).
+					Exec(ctx, db)).To(Succeed())
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+			})
 
 			It("Should replace the error when a config edit makes the config fit",
 				func(ctx SpecContext) {

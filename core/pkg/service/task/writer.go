@@ -268,7 +268,8 @@ func configError(err error) error {
 }
 
 // syncConfig stores the hash of the config stored for the task with the given key, and
-// attaches a set of the stored config, then a set of the hash.
+// attaches a set of the stored config, then a set of the hash. It then reports on the
+// status of the task whether the config still fits.
 func (w Writer) syncConfig(ctx context.Context, key Key) error {
 	var t Task
 	if err := w.table.NewRetrieve().
@@ -297,7 +298,7 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 		NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
 		NewSetAction(SetPayload{Path: []string{"config_hash"}, Value: t.ConfigHash}),
 	)
-	return nil
+	return w.reportFit(ctx, t, store)
 }
 
 // targetSet runs when a record that the config of the task with the given key
@@ -394,6 +395,13 @@ func (w Writer) reportFit(ctx context.Context, t Task, store config.Store) error
 	case !deployed:
 		next.Variant = status.VariantDisabled
 		next.Message = notDeployedMessage
+	case prev.Details.Running:
+		next.Variant = status.VariantSuccess
+		next.Message = "Task running"
+		if prev.Details.ConfigHash != t.ConfigHash {
+			next.Description = "The config fits again. The task still runs its last " +
+				"deployed config. Deploy the task to run the new one."
+		}
 	default:
 		next.Variant = status.VariantInfo
 		next.Message = "Task can start"
@@ -483,8 +491,10 @@ func (w Writer) DeleteRacks(ctx context.Context, keys ...rack.Key) error {
 }
 
 // Copy stores a copy of the task with the given key under a new key and name, with its
-// config. After the transaction commits, Copy broadcasts a create action that carries
-// the copy. It returns query.ErrNotFound if no task with the key exists.
+// config. The copy gets the "Task cannot start" error status when its config no longer
+// fits a record that it references. After the transaction commits, Copy broadcasts a
+// create action that carries the copy. It returns query.ErrNotFound if no task with the
+// key exists.
 func (w Writer) Copy(ctx context.Context, key Key, name string) (Task, error) {
 	newKey := uuid.New()
 	var res Task
@@ -505,6 +515,9 @@ func (w Writer) Copy(ctx context.Context, key Key, name string) (Task, error) {
 	if store, ok := w.configs.Store(res.Type); ok {
 		if err := store.Copy(ctx, w.tx, key, newKey); err == nil {
 			if res.Config, err = store.Read(ctx, w.tx, newKey); err != nil {
+				return Task{}, err
+			}
+			if err = w.reportFit(ctx, res, store); err != nil {
 				return Task{}, err
 			}
 		} else if !errors.Is(err, query.ErrNotFound) {
