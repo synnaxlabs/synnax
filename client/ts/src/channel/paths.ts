@@ -121,6 +121,7 @@ export class Paths {
           timer = undefined;
           const changed: Key[] = [];
           const lacking: Channel[] = [];
+          let refetch = false;
           for (const key of members()) {
             const ch = channels.get(key);
             if (ch == null) continue;
@@ -128,10 +129,15 @@ export class Paths {
             // write marks it changed.
             const passes = this.passes(ch.group, folders);
             if (passes) changed.push(key);
-            if ((passes || moved.has(key)) && this.get(ch) == null) lacking.push(ch);
+            // Only the Core knows whether the caller can now retrieve each folder on a
+            // path that it left absent.
+            if (passes && this.hidden.get(key) === ch.group) refetch = true;
+            else if ((passes || moved.has(key)) && this.get(ch) == null)
+              lacking.push(ch);
           }
           folders = new Set();
           moved = new Set();
+          if (refetch) return onEvent("refetch");
           if (changed.length > 0) onEvent(changed);
           if (lacking.length > 0) this.complete(lacking, onEvent);
         };

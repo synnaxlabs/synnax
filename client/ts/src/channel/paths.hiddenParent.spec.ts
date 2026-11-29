@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
+import { framer } from "@/framer";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
 import {
@@ -73,4 +74,53 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
       expect(after.path).toBeUndefined();
     },
   );
+
+  it("should show the path on a watching client after another client moves the folder under a folder the caller can read", async () => {
+    const [unread, read] = await Promise.all([
+      root.groups.create({ name: id.create(), scope: "channel" }),
+      root.groups.create({ name: id.create(), scope: "channel" }),
+    ]);
+    const folder = await root.groups.create({
+      name: id.create(),
+      parent: group.resourceID(unread.key),
+    });
+    const ch = await root.channels.create({
+      name: `path_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: folder.key,
+    });
+    const role = await createEmptyRole(root);
+    await root.access.policies.create([
+      {
+        // Opens the change stream.
+        name: "stream",
+        role: role.key,
+        objects: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
+        actions: ["retrieve"],
+      },
+      {
+        name: "folders",
+        role: role.key,
+        objects: [group.resourceID(folder.key), group.resourceID(read.key)],
+        actions: ["retrieve"],
+      },
+    ]);
+    const { username, password } = await createTestUser(root, { role: role.key });
+    const restricted = createTestClientAs(username, password);
+    onTestFinished(async () => await restricted.close());
+    await restricted.connect();
+    const live = restricted.channels.watch({
+      where: { key: { in: [ch.key] } },
+      includePath: true,
+    });
+    let latest: channel.Channel[] = [];
+    onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
+    const { records } = await live.retrieve();
+    expect(records[0].path).toBeUndefined();
+    await root.groups.setParent(folder.key, group.resourceID(read.key));
+    await expect
+      .poll(() => latest.find(({ key }) => key === ch.key)?.path)
+      .toEqual(`${read.name}.${folder.name}.${ch.name}`);
+  });
 });
