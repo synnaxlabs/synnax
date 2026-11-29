@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -223,6 +224,57 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(got.Time).To(Equal(telem.TimeStamp(42)))
 		Expect(got.Message).To(Equal("Connected"))
+	})
+
+	It("Should shorten a client timeout that reaches the session timeout", func(
+		ctx SpecContext,
+	) {
+		_, s := move(ctx, map[string]any{
+			"endpoint":           "opc.tcp://localhost:4840",
+			"client_timeout_ms":  60000,
+			"session_timeout_ms": 30000,
+		})
+		Expect(s.Connection.SessionTimeout).To(Equal(30 * telem.Second))
+		Expect(s.Connection.ClientTimeout).
+			To(Equal(30*telem.Second - telem.Millisecond))
+	})
+
+	It("Should match the make without regard to case and skip other makes", func(
+		ctx SpecContext,
+	) {
+		opc := e.create(ctx, "OPC", map[string]any{
+			"endpoint": "opc.tcp://localhost:4840",
+		})
+		other := e.create(ctx, "NI", map[string]any{})
+		svc := open(ctx)
+		Expect(svc.Servers.NewRetrieve().
+			Where(server.MatchKeys(device.TypedKey(opc.Key))).
+			Exists(ctx, e.db)).To(BeTrue())
+		Expect(e.devices.NewRetrieve().
+			Where(device.MatchKeys(other.Key)).
+			Exists(ctx, e.db)).To(BeTrue())
+	})
+
+	It("Should quarantine a device whose properties do not decode", func(
+		ctx SpecContext,
+	) {
+		dev := device.Device{
+			Key:        "bad",
+			Location:   "opc.tcp://localhost:4840",
+			Rack:       e.racks.EmbeddedKey,
+			Make:       opcMake,
+			Model:      "OPC UA",
+			Name:       "Pump PLC",
+			Properties: msgpack.EncodedJSON{"connection": 5},
+		}
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.devices.NewWriter(tx).Create(ctx, &dev)
+		})).To(Succeed())
+		svc := open(ctx)
+		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/bad")))
+		DeferClose(closer)
+		Expect(string(b)).To(ContainSubstring("bad"))
+		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	})
 
 	It("Should quarantine a device whose endpoint is not OPC UA", func(

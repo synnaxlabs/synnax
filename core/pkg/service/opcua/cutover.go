@@ -102,27 +102,25 @@ type move struct {
 func (m move) run(ctx context.Context, d device.Device) error {
 	var p legacyProperties
 	b, err := json.Marshal(d.Properties)
-	if err != nil {
-		return err
+	if err == nil {
+		err = json.Unmarshal(b, &p)
 	}
-	if err = json.Unmarshal(b, &p); err != nil {
+	if err != nil {
 		reason := errors.Wrap(err, "properties do not decode").Error()
 		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
 	}
 	next := m.server(d, p.Connection)
-	// The credentials are stored only after the server validates, so a quarantined
-	// device leaves none behind. Until then, each credential key is a placeholder.
-	if err = next.Validate(); err != nil {
-		return device.Quarantine(ctx, m.tx, m.ins, d, err.Error())
-	}
 	if err = m.credentials(ctx, d, p.Connection, &next); err != nil {
 		return err
 	}
 	if err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next); err != nil {
-		if errors.Is(err, validate.ErrValidation) {
-			return device.Quarantine(ctx, m.tx, m.ins, d, err.Error())
+		if !errors.Is(err, validate.ErrValidation) {
+			return err
 		}
-		return err
+		if discardErr := m.discard(ctx, next); discardErr != nil {
+			return discardErr
+		}
+		return device.Quarantine(ctx, m.tx, m.ins, d, err.Error())
 	}
 	if d.Group != nil {
 		m.ins.L.Warn(
@@ -136,8 +134,28 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	)
 }
 
+// discard deletes the password and certificates that the move stored for next.
+func (m move) discard(ctx context.Context, next server.Server) error {
+	if auth, ok := next.Connection.Auth.Variant.(server.UsernameAuth); ok &&
+		auth.Password != nil {
+		if err := m.cfg.Secret.NewWriter(m.tx).Delete(ctx, *auth.Password); err != nil {
+			return err
+		}
+	}
+	return withChannel(&next.Connection.Security, func(c *server.SecuredChannel) error {
+		var keys []uuid.UUID
+		if pinned, ok := c.ServerTrust.Variant.(server.PinnedServerTrust); ok {
+			keys = append(keys, pinned.Certificate)
+		}
+		if c.ClientCertificate != nil {
+			keys = append(keys, *c.ClientCertificate)
+		}
+		return m.cfg.Certificate.NewWriter(m.tx).Delete(ctx, keys...)
+	})
+}
+
 // server converts the legacy device d with connection c into a server with a
-// placeholder key in place of each credential.
+// placeholder key in place of each credential that credentials stores.
 func (m move) server(d device.Device, c legacyConnection) server.Server {
 	next := server.Server{
 		Key:  device.TypedKey(d.Key),
@@ -165,6 +183,15 @@ func (m move) server(d device.Device, c legacyConnection) server.Server {
 		conn.SessionTimeout,
 		minSessionTimeout,
 	)
+	if conn.ClientTimeout >= conn.SessionTimeout {
+		conn.ClientTimeout = conn.SessionTimeout - telem.Millisecond
+		m.ins.L.Warn(
+			"shortened the client timeout of an OPC UA device to below its session "+
+				"timeout",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+		)
+	}
 	switch {
 	case strings.TrimSpace(c.Username) != "":
 		auth := server.UsernameAuth{Username: c.Username}
