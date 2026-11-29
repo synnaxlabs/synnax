@@ -21,7 +21,7 @@ import { retrieveMessages } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
 /** @returns the channels that enabled entries bind. The Core skips disabled ones. */
-const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
+export const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
   const written = new Set(
     entries
       .filter(({ disabled }) => !disabled)
@@ -38,7 +38,7 @@ const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
  * with the channels that earlier ones keep added to written, so no two messages write
  * one channel.
  */
-const planEntries = (
+export const planEntries = (
   planner: Task.Planner,
   prefix: string,
   bound: BoundMessage<icd.ReadEntry>[],
