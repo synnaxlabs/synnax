@@ -145,4 +145,38 @@ describe("UDP.Device.useConnectModal", () => {
     expect(mark(await screen.findByDisplayValue("10.0.0.7"))).toBeTruthy();
     expect(mark(screen.getByDisplayValue("5031"))).toBeFalsy();
   });
+
+  it("should keep the dialog open when the Core refuses a local address", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    await renderModalOpener(UDP.Device.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
+      target: { value: uniqueName("udp") },
+    });
+    fireEvent.change(screen.getByPlaceholderText("All interfaces"), {
+      target: { value: "localhost" },
+    });
+    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    pressSaveTrigger();
+    expect(
+      await screen.findByText(/local_address: must be an IP address/),
+    ).toBeTruthy();
+    expect(screen.getByPlaceholderText("All interfaces")).toBeTruthy();
+  });
+
+  it("should keep the dialog open when the Core refuses port 0 with no remote", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    await renderModalOpener(UDP.Device.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
+      target: { value: uniqueName("udp") },
+    });
+    pressSaveTrigger();
+    expect(
+      await screen.findByText(/local_port: required when the device has no remote/),
+    ).toBeTruthy();
+    expect(screen.getByPlaceholderText("All interfaces")).toBeTruthy();
+  });
 });
