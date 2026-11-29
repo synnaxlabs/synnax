@@ -33,8 +33,7 @@ import {
   heldMessage,
   useFormats,
 } from "@/platform/icd/Formats";
-import { createMatch } from "@/platform/icd/Match";
-import { createPayload } from "@/platform/icd/payload";
+import { createPayload, createSiblingPayload } from "@/platform/icd/payload";
 import { usePlan } from "@/platform/icd/Plans";
 import {
   type Field,
@@ -424,27 +423,13 @@ export const use = <
     const source = ctx.get(path).value;
     const form = formatOf(formats, source.icd);
     const held = form.value().messages;
-    const payloads = source.messages.map(
-      ({ message }) => held.find(({ key }) => key === message)?.payload,
-    );
-    const sibling = payloads.find((p) => p != null);
-    const format = sibling?.format ?? fallbackFormat();
-    const rule = payloads.find((p) => p?.format === "json" && p.match != null);
-    const match = rule?.format === "json" ? rule.match : undefined;
-    const pointer = match?.type === "present" ? "" : (match?.pointer ?? "");
+    const siblings = source.messages
+      .map(({ message }) => held.find(({ key }) => key === message)?.payload)
+      .filter((p) => p != null);
     const message: icd.Message = {
       key: uuid.create(),
       name: messageName(sourceKey, held),
-      payload:
-        sibling?.format === "text"
-          ? { format: "text", delimiter: sibling.delimiter, prefix: "", fields: [] }
-          : format === "json"
-            ? {
-                format: "json",
-                match: createMatch(match?.type ?? "string", pointer),
-                fields: [],
-              }
-            : createPayload(format),
+      payload: createSiblingPayload(siblings, fallbackFormat()),
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
