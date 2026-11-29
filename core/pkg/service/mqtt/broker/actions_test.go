@@ -29,7 +29,7 @@ var _ = Describe("Actions", func() {
 			Rack:      1,
 			Name:      "Plant Broker",
 			Host:      "mqtt.example.com",
-			Transport: broker.Transport{Variant: broker.TcpTransport{}},
+			Transport: broker.Transport{Variant: broker.TCPTransport{}},
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			KeepAlive: 30 * telem.Second,
 			Writes: []broker.Write{{Variant: broker.PlainWrite{
@@ -84,7 +84,7 @@ var _ = Describe("Actions", func() {
 			[]string{"transport"},
 			map[string]any{"type": "tls", "certificate_validation_disabled": true},
 		)))
-		Expect(res.Transport.Variant).To(Equal(broker.TlsTransport{
+		Expect(res.Transport.Variant).To(Equal(broker.TLSTransport{
 			CertificateValidationDisabled: true,
 		}))
 	})
