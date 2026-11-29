@@ -26,12 +26,12 @@ class SerialWrite(BusCase, WriteTaskCase[serial.WriteTask]):
     sim_classes = [SerialSim]
     task_name = "Serial Write"
     command_values: list[list[float]] | None = [[12.5], [37.25]]
-    # The lines of command_values, as the Driver writes the shortest decimal text.
-    LINES = ["SET,12.5", "SET,37.25"]
 
     def __init__(self, **kwargs: Unpack[Config]) -> None:
         super().__init__(**kwargs)
         self._checked = 0
+        # The lines of command_values, as the Driver writes the shortest decimal text.
+        self._lines = ["SET,12.5", "SET,37.25"]
 
     def setup(self) -> None:
         if sys.platform == "win32":
@@ -91,15 +91,21 @@ class SerialWrite(BusCase, WriteTaskCase[serial.WriteTask]):
         ]
 
     def assert_written(self) -> None:
-        """Check that the lines since the last check end with LINES. A retried round
-        sends its lines again before them."""
+        """Check that the lines since the last check end with the lines of this round.
+        Lines of a retried attempt can come before them or after the check."""
 
         def written() -> list[str] | None:
             lines = SerialSim.received()[self._checked :]
-            return lines if lines[-len(self.LINES) :] == self.LINES else None
+            return lines if lines[-len(self._lines) :] == self._lines else None
 
         lines = sy.poll(written, timeout=self.COMMAND_TIMEOUT, interval=0.1)
         if lines is None:
             new = SerialSim.received()[self._checked :]
-            self.fail(f"the simulator got {new}, not {self.LINES} at the end")
+            self.fail(f"the simulator got {new}, not {self._lines} at the end")
         self._checked += len(lines)
+
+    def test_reconfigure_name(self) -> None:
+        # New values, so a line of the first round that comes late cannot pass.
+        self.command_values = [[62.5], [87.75]]
+        self._lines = ["SET,62.5", "SET,87.75"]
+        super().test_reconfigure_name()
