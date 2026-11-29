@@ -67,6 +67,12 @@ export class Paths {
    * The Core leaves it absent when the caller cannot retrieve a folder on it.
    */
   private readonly hidden = new Map<Key, group.Key>();
+  /**
+   * The channels whose path the Core sent, each with the folder it sat in then. The
+   * caller can lose access to a cached folder, so only these paths are known from the
+   * cache.
+   */
+  private readonly sent = new Map<Key, group.Key>();
   /** Counts the changes to {@link hidden}. */
   private hides = 0;
   /** Receives the channels of each change to {@link hidden}. */
@@ -110,7 +116,9 @@ export class Paths {
       this.pathMatches++;
     });
     channels.subscribe((event) => {
-      if (event.variant === "delete") this.hidden.delete(event.key);
+      if (event.variant !== "delete") return;
+      this.hidden.delete(event.key);
+      this.sent.delete(event.key);
     });
     const composed: query.Trigger<RetrieveRequest, Key> = {
       attach: (params, onEvent, members) => {
@@ -219,11 +227,12 @@ export class Paths {
   }
 
   /**
-   * @returns whether the client knows the path of the channel: its folders are cached,
-   * or the Core left it absent.
+   * @returns whether the client knows the path of the channel: the Core left it absent,
+   * or sent it for the channel's folder and the folders on it are cached.
    */
   known(ch: Pick<Payload, "key" | "name" | "group">): boolean {
-    return this.hidden.get(ch.key) === ch.group || this.build(ch) != null;
+    if (ch.group == null || this.hidden.get(ch.key) === ch.group) return true;
+    return this.sent.get(ch.key) === ch.group && this.build(ch) != null;
   }
 
   /**
@@ -238,8 +247,10 @@ export class Paths {
       if (p.path == null) {
         if (this.hidden.get(p.key) !== p.group) hid.add(p.key);
         this.hidden.set(p.key, p.group);
+        this.sent.delete(p.key);
         continue;
       }
+      this.sent.set(p.key, p.group);
       if (this.hidden.delete(p.key)) hid.add(p.key);
       if (this.build(p) !== p.path) off.add(p.group);
     }
