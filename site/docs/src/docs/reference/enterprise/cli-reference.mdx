@@ -228,6 +228,15 @@ You rarely need to change it.
 
 </Field.Item>
 
+<Field.Item name="--stream-part-size" type="int" default="1048576" env="SYNNAX_STREAM_PART_SIZE">
+
+The largest message, in bytes, that the Core sends on a stream to a client that asks for
+keep-alives. The Core sends a larger message in parts, so that a keep-alive waits behind
+at most one part. On a slow link, a smaller size detects a lost connection sooner. You
+rarely need to change it.
+
+</Field.Item>
+
 <Field.Item name="--no-driver" env="SYNNAX_NO_DRIVER">
 
 Disables the Driver embedded in the Core. Use it to run Synnax without device

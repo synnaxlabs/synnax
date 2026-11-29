@@ -9,7 +9,10 @@
 
 package v0
 
-import "github.com/vmihailenco/msgpack/v5"
+import (
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/vmihailenco/msgpack/v5"
+)
 
 // String returns the string representation of the handle as "node.param".
 func (h Handle) String() string { return h.Node + "." + h.Param }
@@ -22,7 +25,7 @@ func (h *Handle) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(h)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(h)); err != nil {
 		return err
 	}
 	if len(h.Node) == 0 {
@@ -30,7 +33,7 @@ func (h *Handle) DecodeMsgpack(dec *msgpack.Decoder) error {
 			Node  string
 			Param string
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		h.Node = legacy.Node

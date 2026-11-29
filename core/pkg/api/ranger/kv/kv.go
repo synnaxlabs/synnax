@@ -64,11 +64,11 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	GetRequest struct {
-		Keys  []string   `json:"keys"  msgpack:"keys"`
-		Range ranger.Key `json:"range" msgpack:"range"`
+		Keys  []string   `json:"keys"`
+		Range ranger.Key `json:"range"`
 	}
 	GetResponse struct {
-		Pairs []kv.Pair `json:"pairs" msgpack:"pairs"`
+		Pairs []kv.Pair `json:"pairs"`
 	}
 )
 
@@ -103,7 +103,7 @@ func (s *Service) Get(
 }
 
 type SetRequest struct {
-	Pairs []kv.Pair `json:"pairs" msgpack:"pairs"`
+	Pairs []kv.Pair `json:"pairs"`
 }
 
 // Set creates or updates the key-value pairs. Each pair names its own range.
@@ -131,8 +131,8 @@ func (s *Service) Dispatch(
 }
 
 type DeleteRequest struct {
-	Keys  []string   `json:"keys"  msgpack:"keys"`
-	Range ranger.Key `json:"range" msgpack:"range"`
+	Keys  []string   `json:"keys"`
+	Range ranger.Key `json:"range"`
 }
 
 // Delete deletes the pairs with the given keys from the range. A key that matches no

@@ -177,13 +177,13 @@ public:
 
     x::telem::DataType data_type() {
         const auto code = this->u8();
-        auto dt = x::telem::data_type_of(code);
-        if (dt == x::telem::UNKNOWN_T)
+        const auto dt = x::telem::data_type_of(code);
+        if (!dt)
             throw Invalid{
                 "remote sent data type code " + std::to_string(code) +
                 ", which this codec does not know"
             };
-        return dt;
+        return *dt;
     }
 };
 }
@@ -199,8 +199,8 @@ Codec::State::State(
     for (std::size_t i = 0; i < this->keys.size(); i++)
         this->index[this->keys[i]] = i;
     const auto n = this->keys.size();
-    this->enc.data_types.assign(n, x::telem::UNKNOWN_T);
-    this->dec.data_types.assign(n, x::telem::UNKNOWN_T);
+    this->enc.data_types.assign(n, x::telem::DataType());
+    this->dec.data_types.assign(n, x::telem::DataType());
     this->enc.clocks.assign(n, 0);
     this->dec.clocks.assign(n, 0);
     this->enc.all = this->keys;

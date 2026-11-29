@@ -25,37 +25,53 @@
         }
     }
 
+    /* Rows share the column tracks, so a control starts at one x in every row. */
     .console-log__toolbar-channels {
+        display: grid;
+        grid-template-columns: 1fr auto 20rem auto;
+        align-content: start;
         padding: 2rem 1rem;
         overflow: auto;
         container-type: inline-size;
 
-        .console-log__channel-row {
+        .console-log__channel-row,
+        .console-log__add-channel-row {
+            grid-column: 1 / -1;
             padding: 0.25rem 3rem 0.25rem 1rem;
             min-height: unset;
+        }
 
-            /* A share of the toolbar, so every selector has the same width. */
-            .console-log__channel-select {
-                flex: 0 0 clamp(150px, 40cqi, 400px);
-                overflow: hidden;
-            }
+        .console-log__channel-row {
+            display: grid;
+            grid-template-columns: subgrid;
 
-            .console-log__channel-alias {
-                flex: 1;
-                min-width: 0;
-                max-width: 200px;
-                overflow: hidden;
+            /* The color swatch. A row without numeric or timestamp fields leaves
+             * their cells empty. */
+            > :last-child {
+                grid-column: 4;
             }
+        }
 
-            .console-log__channel-precision {
-                min-width: 70px;
-                max-width: 90px;
-            }
+        /* A share of the toolbar, so every selector has the same width. */
+        .console-log__channel-select {
+            flex: 0 0 clamp(150px, 40cqi, 400px);
+            overflow: hidden;
+        }
 
-            .console-log__channel-tz .lyra-btn {
-                /* Force alignment with Float channel "Precision" selector */
-                padding-inline: round(2.2rem, 1px);
-            }
+        .console-log__channel-alias {
+            flex: 1;
+            min-width: 0;
+            max-width: 200px;
+            overflow: hidden;
+        }
+
+        .console-log__channel-precision {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .console-log__channel-tz {
+            justify-self: start;
         }
     }
 }
