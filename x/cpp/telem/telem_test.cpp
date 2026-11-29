@@ -346,6 +346,7 @@ TEST(TimeSpanTests, testFromStringInvalid) {
              "9223372036854775.808us",
              "9223372036854ms775us808ns",
              "-9223372036854775809ns",
+             "9223372036854775808ns9223372036854775808ns",
          }) {
         SCOPED_TRACE(str);
         ASSERT_OCCURRED_AS_P(

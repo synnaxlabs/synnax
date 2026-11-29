@@ -869,8 +869,8 @@ TimeSpan::from_string(std::string_view str) {
             );
             if (value > limit) return invalid();
         }
+        if (value > limit - total) return invalid();
         total += value;
-        if (total > limit) return invalid();
     }
     if (!negative && total > limit - 1) return invalid();
     if (!negative) return {TimeSpan(static_cast<std::int64_t>(total)), x::errors::NIL};
