@@ -637,7 +637,7 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			update := identity(b)
 			update.Rack = createRack(ctx, broker.Integration)
-			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, broker.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
 				Variant: broker.IdentityUpdate{Identity: update},
 			})).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
