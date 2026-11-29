@@ -146,6 +146,21 @@ class TestServerClient:
         """Should do nothing and not check the key for an empty dispatch."""
         client.opcua.servers.dispatch(uuid4(), [])
 
+    def test_dispatch_pin_unsecured(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should refuse a pin on a server whose connection is not secured."""
+        created = client.opcua.servers.create(new_server(rack))
+        with pytest.raises(sy.ValidationError):
+            client.opcua.servers.dispatch(
+                created.key,
+                opcua.server.pin(
+                    opcua.server.PinPayload(
+                        endpoint=created.connection.endpoint,
+                        policy="Basic256Sha256",
+                        certificate=uuid4(),
+                    )
+                ),
+            )
+
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.opcua.servers.create(new_server(rack))
         client.opcua.servers.delete(created.key)

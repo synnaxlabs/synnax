@@ -13,7 +13,8 @@ import type { Draft } from "immer";
 import { z } from "zod";
 
 import { actions } from "@/actions";
-import { keyZ, type Server, serverZ } from "@/opcua/server/types.gen";
+import { certificate } from "@/certificate";
+import { keyZ, securityPolicyZ, type Server, serverZ } from "@/opcua/server/types.gen";
 
 /**
  * Create replaces the server with the given created state. Emitted by the Core when a
@@ -24,6 +25,19 @@ export const createPayloadZ = z.object({
 });
 
 export type CreatePayload = z.infer<typeof createPayloadZ>;
+
+/**
+ * Pin trusts only the given server certificate on a connection that trusts the first
+ * certificate it receives. The Driver dispatches it with the endpoint and policy that
+ * it connected with, and it fails when either differs.
+ */
+export const pinPayloadZ = z.object({
+  endpoint: z.string(),
+  policy: securityPolicyZ,
+  certificate: certificate.keyZ,
+});
+
+export type PinPayload = z.infer<typeof pinPayloadZ>;
 
 /**
  * Set replaces the value at a path. It creates the absent objects on the path, and does
@@ -53,6 +67,7 @@ export type MovePayload = patch.Move;
 
 export type Action =
   | { type: "create"; create: CreatePayload }
+  | { type: "pin"; pin: PinPayload }
   | { type: "set"; set: SetPayload }
   | { type: "remove"; remove: RemovePayload }
   | { type: "insert"; insert: InsertPayload }
@@ -60,6 +75,7 @@ export type Action =
 
 export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create"), create: createPayloadZ }),
+  z.object({ type: z.literal("pin"), pin: pinPayloadZ }),
   z.object({ type: z.literal("set"), set: setPayloadZ }),
   z.object({ type: z.literal("remove"), remove: removePayloadZ }),
   z.object({ type: z.literal("insert"), insert: insertPayloadZ }),
@@ -70,6 +86,13 @@ export const create = (payload: z.input<typeof createPayloadZ>): Action => ({
   type: "create",
   create: zod.parse(createPayloadZ, payload, {
     label: "server create action payload",
+  }),
+});
+
+export const pin = (payload: z.input<typeof pinPayloadZ>): Action => ({
+  type: "pin",
+  pin: zod.parse(pinPayloadZ, payload, {
+    label: "server pin action payload",
   }),
 });
 
@@ -107,6 +130,7 @@ export type ReduceAllResult = actions.ReduceAllResult<Server, Action>;
 
 export interface Handlers {
   create: (state: Draft<Server>, payload: CreatePayload) => HandlerResult;
+  pin: (state: Draft<Server>, payload: PinPayload) => HandlerResult;
   set: (state: Draft<Server>, payload: SetPayload) => HandlerResult;
   remove: (state: Draft<Server>, payload: RemovePayload) => HandlerResult;
   insert: (state: Draft<Server>, payload: InsertPayload) => HandlerResult;
@@ -118,6 +142,8 @@ export const createReduceAll = (handlers: Handlers) =>
     switch (action.type) {
       case "create":
         return handlers.create(state, action.create);
+      case "pin":
+        return handlers.pin(state, action.pin);
       case "set":
         return handlers.set(state, action.set);
       case "remove":

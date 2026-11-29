@@ -15,6 +15,8 @@
 #include <type_traits>
 #include <variant>
 
+#include "client/cpp/certificate/json.gen.h"
+#include "client/cpp/certificate/types.gen.h"
 #include "client/cpp/opcua/server/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/patch/json.gen.h"
@@ -28,6 +30,18 @@ struct CreatePayload {
     Server server;
 
     static CreatePayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief PinPayload trusts only the given server certificate on a connection that
+/// trusts the first certificate it receives. The Driver dispatches it with the endpoint
+/// and policy that it connected with, and it fails when either differs.
+struct PinPayload {
+    std::string endpoint;
+    std::string policy;
+    ::synnax::certificate::Key certificate;
+
+    static PinPayload parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -48,8 +62,13 @@ using MovePayload = ::x::patch::Move;
 
 /// @brief Action is a discriminated union for all Server mutations. Its JSON form is
 /// {"type": t, t: payload}, where t is the type of the action.
-using Action = std::
-    variant<CreatePayload, SetPayload, RemovePayload, InsertPayload, MovePayload>;
+using Action = std::variant<
+    CreatePayload,
+    PinPayload,
+    SetPayload,
+    RemovePayload,
+    InsertPayload,
+    MovePayload>;
 
 /// @brief parses an Action from its JSON form.
 Action parse_action(x::json::Parser parser);
@@ -58,6 +77,11 @@ Action parse_action(x::json::Parser parser);
 
 /// @brief returns an Action that carries the given payload.
 inline Action create(CreatePayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action pin(PinPayload payload) {
     return payload;
 }
 
@@ -93,9 +117,26 @@ inline x::json::json CreatePayload::to_json() const {
     return j;
 }
 
+inline PinPayload PinPayload::parse(x::json::Parser parser) {
+    return PinPayload{
+        .endpoint = parser.field<std::string>("endpoint"),
+        .policy = parser.field<std::string>("policy"),
+        .certificate = parser.field<::synnax::certificate::Key>("certificate"),
+    };
+}
+
+inline x::json::json PinPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["endpoint"] = this->endpoint;
+    j["policy"] = this->policy;
+    j["certificate"] = this->certificate.to_json();
+    return j;
+}
+
 inline Action parse_action(x::json::Parser parser) {
     const auto type = parser.field<std::string>("type");
     if (type == "create") return CreatePayload::parse(parser.child("create"));
+    if (type == "pin") return PinPayload::parse(parser.child("pin"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -111,6 +152,8 @@ inline x::json::json to_json(const Action &value) {
             std::string type;
             if constexpr (std::is_same_v<Payload, CreatePayload>)
                 type = "create";
+            else if constexpr (std::is_same_v<Payload, PinPayload>)
+                type = "pin";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)

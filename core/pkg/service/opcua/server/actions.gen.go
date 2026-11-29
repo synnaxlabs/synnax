@@ -12,6 +12,7 @@
 package server
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/union"
 )
@@ -19,6 +20,8 @@ import (
 const (
 	// ActionTypeCreate is the Type of an Action that carries CreatePayload.
 	ActionTypeCreate = "create"
+	// ActionTypePin is the Type of an Action that carries PinPayload.
+	ActionTypePin = "pin"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -33,6 +36,15 @@ const (
 // when a server is created; clients never dispatch it.
 type CreatePayload struct {
 	Server Server `json:"server" msgpack:"server"`
+}
+
+// PinPayload trusts only the given server certificate on a connection that trusts the
+// first certificate it receives. The Driver dispatches it with the endpoint and policy
+// that it connected with, and it fails when either differs.
+type PinPayload struct {
+	Endpoint    string          `json:"endpoint" msgpack:"endpoint"`
+	Policy      SecurityPolicy  `json:"policy" msgpack:"policy"`
+	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -54,6 +66,7 @@ type MovePayload patch.Move
 type Action struct {
 	Type   string         `json:"type" msgpack:"type"`
 	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
+	Pin    *PinPayload    `json:"pin,omitzero" msgpack:"pin,omitempty"`
 	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
 	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
 	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
@@ -73,6 +86,11 @@ func Reduce(state Server, actions ...Action) (Server, error) {
 				return Server{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Create.Handle(state)
+		case ActionTypePin:
+			if a.Pin == nil {
+				return Server{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.Pin.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Server{}, union.MissingPayload(a.Type)
@@ -106,6 +124,11 @@ func Reduce(state Server, actions ...Action) (Server, error) {
 // NewCreateAction wraps a CreatePayload in an Action envelope.
 func NewCreateAction(p CreatePayload) Action {
 	return Action{Type: ActionTypeCreate, Create: &p}
+}
+
+// NewPinAction wraps a PinPayload in an Action envelope.
+func NewPinAction(p PinPayload) Action {
+	return Action{Type: ActionTypePin, Pin: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

@@ -15,7 +15,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax.opcua.server.types_gen import Server
+from synnax import certificate as certificate_
+from synnax.opcua.server.types_gen import SecurityPolicy, Server
 from x import patch
 
 
@@ -25,6 +26,17 @@ class CreatePayload(BaseModel):
     """
 
     server: Server
+
+
+class PinPayload(BaseModel):
+    """Trusts only the given server certificate on a connection that trusts the first
+    certificate it receives. The Driver dispatches it with the endpoint and policy that
+    it connected with, and it fails when either differs.
+    """
+
+    endpoint: str
+    policy: SecurityPolicy
+    certificate: certificate_.Key
 
 
 # Replaces the value at a path. It creates the absent objects on the path, and
@@ -49,6 +61,11 @@ class CreateAction(BaseModel):
     create: CreatePayload
 
 
+class PinAction(BaseModel):
+    type: Literal["pin"] = "pin"
+    pin: PinPayload
+
+
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -71,13 +88,17 @@ class MoveAction(BaseModel):
 
 # Action is a discriminated union for all Server mutations.
 Action = Annotated[
-    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
+    CreateAction | PinAction | SetAction | RemoveAction | InsertAction | MoveAction,
     Field(discriminator="type"),
 ]
 
 
 def create(payload: CreatePayload) -> CreateAction:
     return CreateAction(create=payload)
+
+
+def pin(payload: PinPayload) -> PinAction:
+    return PinAction(pin=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

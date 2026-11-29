@@ -469,6 +469,117 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Pin", func() {
+		firstUse := server.ServerTrust{Variant: server.FirstUseServerTrust{}}
+		// createSecured creates a server whose connection has the given security.
+		createSecured := func(ctx context.Context, sec server.Security) server.Server {
+			GinkgoHelper()
+			s := newServer()
+			s.Connection.Security = sec
+			s.Reads = []server.Read{
+				{Key: "5", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 5},
+			}
+			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			return s
+		}
+		pinOf := func(s server.Server, cert certificate.Key) server.PinPayload {
+			return server.PinPayload{
+				Endpoint:    s.Connection.Endpoint,
+				Policy:      server.SecurityPolicyBasic256Sha256,
+				Certificate: cert,
+			}
+		}
+		pin := func(ctx context.Context, key server.Key, p server.PinPayload) error {
+			_, err := e.svc.NewWriter(tx).Apply(ctx, key, server.NewPinAction(p))
+			return err
+		}
+
+		DescribeTable("Should pin the certificate and keep every other field",
+			func(ctx SpecContext, secure func(server.ServerTrust) server.Security) {
+				s := createSecured(ctx, secure(firstUse))
+				cert := createCertificate(ctx, false)
+				Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
+				want := s
+				want.Connection.Security = secure(pinned(cert))
+				Expect(retrieve(ctx, s.Key)).To(Equal(want))
+			},
+			Entry("signed", signed),
+			Entry("signed and encrypted", encrypted),
+		)
+
+		It("Should succeed again for the certificate it already pins", func(
+			ctx SpecContext,
+		) {
+			s := createSecured(ctx, encrypted(firstUse))
+			cert := createCertificate(ctx, false)
+			Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
+			Expect(pin(ctx, s.Key, pinOf(s, cert))).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Connection.Security).
+				To(Equal(encrypted(pinned(cert))))
+		})
+
+		DescribeTable("Should refuse a pin that does not match the stored server",
+			func(
+				ctx SpecContext,
+				trust func(certificate.Key) server.ServerTrust,
+				change func(*server.PinPayload),
+				msg string,
+			) {
+				s := createSecured(ctx, encrypted(trust(createCertificate(ctx, false))))
+				p := pinOf(s, createCertificate(ctx, false))
+				change(&p)
+				Expect(pin(ctx, s.Key, p)).To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(msg)),
+				))
+				Expect(retrieve(ctx, s.Key)).To(Equal(s))
+			},
+			Entry("another pinned certificate", pinned, func(*server.PinPayload) {},
+				"pins another certificate"),
+			Entry(
+				"validation disabled",
+				func(certificate.Key) server.ServerTrust {
+					return server.ServerTrust{
+						Variant: server.ValidationDisabledServerTrust{},
+					}
+				},
+				func(*server.PinPayload) {},
+				"does not trust the first certificate",
+			),
+			Entry(
+				"another endpoint",
+				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(p *server.PinPayload) { p.Endpoint = "opc.tcp://other:4840" },
+				"differs from the endpoint",
+			),
+			Entry(
+				"another policy",
+				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(p *server.PinPayload) {
+					p.Policy = server.SecurityPolicyAes256Sha256RsaPss
+				},
+				"differs from the policy",
+			),
+		)
+
+		It("Should refuse a connection without security", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).
+				To(MatchError(ContainSubstring("is not secured")))
+		})
+
+		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
+			s := createSecured(ctx, signed(firstUse))
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).
+				To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return not found for a missing server", func(ctx SpecContext) {
+			Expect(pin(ctx, uuid.New(), server.PinPayload{})).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the server and its status", func(ctx SpecContext) {
 			s := create(ctx)

@@ -11,13 +11,67 @@ package server
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates a
 // server.
 func (CreatePayload) Handle(Server) (Server, error) {
 	return Server{}, actions.CoreOnlyError("an OPC UA server create")
+}
+
+// Handle trusts only the certificate of p on the server and changes no other field.
+// Pinning the certificate that the server already pins changes nothing. It returns a
+// validation error when the connection is not secured, its endpoint or policy differs
+// from p, or it pins another certificate or disables validation.
+func (p PinPayload) Handle(s Server) (Server, error) {
+	channel, ok := securedChannel(s.Connection)
+	if !ok {
+		return Server{}, pinError("connection.security", "is not secured")
+	}
+	if s.Connection.Endpoint != p.Endpoint {
+		return Server{}, pinError(
+			"connection.endpoint",
+			"differs from the endpoint that the Driver connected to",
+		)
+	}
+	if channel.Policy != p.Policy {
+		return Server{}, pinError(
+			"connection.security.policy",
+			"differs from the policy that the Driver connected with",
+		)
+	}
+	switch v := channel.ServerTrust.Variant.(type) {
+	case FirstUseServerTrust:
+	case PinnedServerTrust:
+		if v.Certificate == p.Certificate {
+			return s, nil
+		}
+		return Server{}, pinError(
+			"connection.security.server_trust",
+			"pins another certificate",
+		)
+	default:
+		return Server{}, pinError(
+			"connection.security.server_trust",
+			"does not trust the first certificate",
+		)
+	}
+	channel.ServerTrust = ServerTrust{
+		Variant: PinnedServerTrust{Certificate: p.Certificate},
+	}
+	if _, ok := s.Connection.Security.Variant.(SignSecurity); ok {
+		s.Connection.Security.Variant = SignSecurity{SecuredChannel: channel}
+	} else {
+		s.Connection.Security.Variant = SignAndEncryptSecurity{SecuredChannel: channel}
+	}
+	return s, nil
+}
+
+func pinError(path, msg string) error {
+	return validate.PathedError(errors.Wrap(validate.ErrValidation, msg), path)
 }
 
 // Handle applies the set to the server.

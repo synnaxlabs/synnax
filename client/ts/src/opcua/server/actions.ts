@@ -42,6 +42,14 @@ const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
 
 const handlers: Handlers = {
   create: (state, { server }) => actions.replace(state, server),
+  // The Core refuses a pin that does not match the stored server, so only an echo of a
+  // pin it applied reaches the cache.
+  pin: (state, { certificate }) => {
+    const { security } = state.connection;
+    if (security.mode === "none") return actions.NO_OP_RESULT;
+    security.serverTrust = { type: "pinned", certificate };
+    return { inverse: [], targets: ["connection"] };
+  },
   ...actions.createPathHandlers(applyPath),
 };
 
