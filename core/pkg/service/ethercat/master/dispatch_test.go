@@ -130,24 +130,32 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx).Slaves).To(Equal(m.Slaves))
 	})
 
-	It("Should refuse an insert, a move, or a remove into the bus order", func(
+	DescribeTable("Should refuse an edit of the bus order other than a set", func(
 		ctx SpecContext,
+		action func() master.Action,
 	) {
-		first := m.Slaves[0].String()
-		Expect(dispatch(ctx, m.Key, master.NewInsertAction(master.InsertPayload{
-			Path:  []string{"slaves"},
-			Value: uuid.New().String(),
-		}))).To(MatchError(validate.ErrValidation))
-		Expect(dispatch(ctx, m.Key, master.NewMoveAction(master.MovePayload{
-			Path: []string{"slaves"},
-			Key:  first,
-		}))).To(MatchError(validate.ErrValidation))
-		Expect(dispatch(ctx, m.Key, master.NewRemoveAction(master.RemovePayload{
-			Path: []string{"slaves"},
-			Key:  first,
-		}))).To(MatchError(validate.ErrValidation))
+		Expect(dispatch(ctx, m.Key, action())).To(MatchError(validate.ErrValidation))
 		Expect(retrieve(ctx).Slaves).To(Equal(m.Slaves))
-	})
+	},
+		Entry("insert", func() master.Action {
+			return master.NewInsertAction(master.InsertPayload{
+				Path:  []string{"slaves"},
+				Value: uuid.New().String(),
+			})
+		}),
+		Entry("move", func() master.Action {
+			return master.NewMoveAction(master.MovePayload{
+				Path: []string{"slaves"},
+				Key:  m.Slaves[0].String(),
+			})
+		}),
+		Entry("remove", func() master.Action {
+			return master.NewRemoveAction(master.RemovePayload{
+				Path: []string{"slaves"},
+				Key:  m.Slaves[0].String(),
+			})
+		}),
+	)
 
 	It("Should refuse a remove of a required field", func(ctx SpecContext) {
 		Expect(dispatch(ctx, m.Key, master.NewRemoveAction(master.RemovePayload{
@@ -166,25 +174,22 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx).NetworkName).To(BeEmpty())
 	})
 
-	It("Should refuse an interface that is not a network interface", func(
+	DescribeTable("Should refuse an action that the master cannot hold", func(
 		ctx SpecContext,
+		action func() master.Action,
 	) {
-		Expect(dispatch(ctx, m.Key, set([]string{"interface"}, "not an interface"))).
-			To(MatchError(validate.ErrValidation))
-	})
-
-	It("Should refuse a path that is not editable", func(ctx SpecContext) {
-		Expect(dispatch(ctx, m.Key, set([]string{"key"}, uuid.New().String()))).
-			To(MatchError(validate.ErrValidation))
-	})
-
-	It("Should refuse a create action", func(ctx SpecContext) {
-		Expect(dispatch(
-			ctx,
-			m.Key,
-			master.NewCreateAction(master.CreatePayload{Master: m}),
-		)).To(MatchError(validate.ErrValidation))
-	})
+		Expect(dispatch(ctx, m.Key, action())).To(MatchError(validate.ErrValidation))
+	},
+		Entry("an interface that is not a network interface", func() master.Action {
+			return set([]string{"interface"}, "not an interface")
+		}),
+		Entry("a path that is not editable", func() master.Action {
+			return set([]string{"key"}, uuid.New().String())
+		}),
+		Entry("a create action", func() master.Action {
+			return master.NewCreateAction(master.CreatePayload{Master: m})
+		}),
+	)
 
 	It("Should refuse a master that does not exist", func(ctx SpecContext) {
 		Expect(dispatch(ctx, uuid.New(), set([]string{"name"}, "Renamed"))).
