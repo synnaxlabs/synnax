@@ -9,7 +9,7 @@
 
 import math
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -348,47 +348,36 @@ class TestNITask:
         }
         sy.ni.AnalogReadConfig.model_validate(data)
 
-    def test_parse_analog_read_task_default_device_none_provided(self) -> None:
-        with pytest.raises(sy.ValidationError):
-            sy.ni.AnalogReadTask(
-                sample_rate=10,
-                stream_rate=5,
-                channels=[
-                    sy.ni.AIVoltageChannel(
-                        type="ai_voltage",
-                        key="k09AWoiyLxN",
-                        terminal_config="Cfg_Default",
-                        channel=1048582,
-                        port=0,
-                        range=spatial.ClosedBounds(lower=0, upper=1),
-                        custom_scale=sy.ni.NoneScale(type="none"),
-                    )
-                ],
+    def test_analog_read_channel_requires_device(self) -> None:
+        """Should refuse an analog input channel with no NI device."""
+        with pytest.raises(ValidationError):
+            sy.ni.AIVoltageChannel.model_validate(
+                {
+                    "type": "ai_voltage",
+                    "key": "k09AWoiyLxN",
+                    "channel": 1048582,
+                    "port": 0,
+                }
             )
 
-    def test_parse_analog_read_task_default_device_provided(self) -> None:
-        sy.ni.AnalogReadTask(
-            device="474503CF-49FD-11EF-80E5-91C59E7C9645",
-            sample_rate=10,
-            stream_rate=5,
-            channels=[
-                sy.ni.AIVoltageChannel(
-                    type="ai_voltage",
-                    key="k09AWoiyLxN",
-                    terminal_config="Cfg_Default",
-                    channel=1048582,
-                    port=0,
-                    range=spatial.ClosedBounds(lower=0, upper=1),
-                    custom_scale=sy.ni.NoneScale(type="none"),
-                )
-            ],
-        )
+    @pytest.mark.parametrize("task_type", [sy.ni.AnalogReadTask, sy.ni.CounterReadTask])
+    def test_read_task_refuses_task_device(
+        self, task_type: type[sy.ni.AnalogReadTask] | type[sy.ni.CounterReadTask]
+    ) -> None:
+        """Should tell the caller to set the device on each channel."""
+        with pytest.raises(sy.ValidationError, match="Set device on each channel"):
+            task_type(name="test", device=uuid4(), channels=[])
+
+    def test_digital_read_task_requires_device(self) -> None:
+        """Should refuse to create a digital read task with no NI device."""
+        with pytest.raises(sy.ValidationError):
+            sy.ni.DigitalReadTask(name="test", channels=[])
 
     def test_analog_read_task_accepts_channel_tuple(self) -> None:
         """Should accept channels as a tuple and store them as a list."""
         ch = sy.ni.AIVoltageChannel(
             type="ai_voltage",
-            device="474503CF-49FD-11EF-80E5-91C59E7C9645",
+            device=UUID("474503CF-49FD-11EF-80E5-91C59E7C9645"),
             terminal_config="Cfg_Default",
             channel=1048582,
             port=0,
@@ -627,7 +616,7 @@ class TestNITask:
                 sy.ni.AIVoltageChannel(
                     type="ai_voltage",
                     key="test",
-                    device="test-device",
+                    device=UUID("4c7d3a61-2e0b-4b8f-9a35-6d1e0f2b7c48"),
                     terminal_config="Cfg_Default",
                     channel=1234,
                     port=0,
@@ -650,7 +639,7 @@ class TestNITask:
                 sy.ni.CIFrequencyChannel(
                     type="ci_frequency",
                     key="test",
-                    device="test-device",
+                    device=UUID("4c7d3a61-2e0b-4b8f-9a35-6d1e0f2b7c48"),
                     channel=1234,
                     port=0,
                     range=spatial.ClosedBounds(lower=0, upper=1000),
@@ -671,7 +660,7 @@ class TestNITask:
     def test_digital_read_config_parses_channels(self) -> None:
         """Test that DigitalReadConfig accepts digital input channel models."""
         config = sy.ni.DigitalReadConfig(
-            device="test-device",
+            device=UUID("4c7d3a61-2e0b-4b8f-9a35-6d1e0f2b7c48"),
             sample_rate=sy.Rate(1000),
             stream_rate=sy.Rate(500),
             channels=[
@@ -693,7 +682,7 @@ class TestNITask:
                 sy.ni.AIVoltageChannel(
                     type="ai_voltage",
                     key="test1",
-                    device="device-a",
+                    device=UUID("9b2e4f10-7c3d-4a61-8e5f-1a0b2c3d4e5f"),
                     terminal_config="Cfg_Default",
                     channel=1,
                     port=0,
@@ -703,7 +692,7 @@ class TestNITask:
                 sy.ni.AIVoltageChannel(
                     type="ai_voltage",
                     key="test2",
-                    device="device-b",
+                    device=UUID("0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f"),
                     terminal_config="Cfg_Default",
                     channel=2,
                     port=0,
