@@ -55,7 +55,7 @@ const createReqZ = <
   Model extends z.ZodType<string> = z.ZodString,
 >(
   schemas?: DeviceSchemas<Properties, Make, Model>,
-) => z.object({ devices: zod.toArray(deviceZ(schemas)) });
+) => z.object({ devices: zod.toArray(deviceZ(schemas)), dispatchKey: z.string() });
 
 const createResZ = <
   Properties extends z.ZodType<record.Unknown> = z.ZodType<record.Unknown>,
@@ -347,11 +347,15 @@ export class Client extends query.Retriever<
         rollbacks: apply(),
         onOptimistic: opts.onOptimistic,
         commit: async () =>
-          await this.cfg.unary.send(
-            "/device/create",
-            { devices: normalized },
-            createReqZ(schemas),
-            createResZ(schemas),
+          await this.dispatcher.create(
+            normalized.map(({ key }) => key),
+            async (dispatchKey) =>
+              await this.cfg.unary.send(
+                "/device/create",
+                { devices: normalized, dispatchKey },
+                createReqZ(schemas),
+                createResZ(schemas),
+              ),
           ),
       });
       res.devices.forEach(({ status: st }) => {

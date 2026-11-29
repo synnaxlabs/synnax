@@ -53,7 +53,7 @@ const retrieveMultiParamsZ = z.union([
   ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-const createReqZ = z.object({ projects: projectZ.array() });
+const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
 
@@ -140,11 +140,15 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
       rollbacks: [this.store.set(optimistic)],
       onOptimistic: () => opts.onOptimistic?.(optimistic),
       commit: async () =>
-        await this.cfg.unary.send(
-          "/project/create",
-          { projects: optimistic },
-          createReqZ,
-          createResZ,
+        await this.dispatcher.create(
+          optimistic.map(({ key }) => key),
+          async (dispatchKey) =>
+            await this.cfg.unary.send(
+              "/project/create",
+              { projects: optimistic, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
         ),
     });
     this.store.set(res.projects);
