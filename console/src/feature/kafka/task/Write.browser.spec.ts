@@ -36,7 +36,11 @@ import {
 } from "@/feature/kafka/testutil";
 import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
-import { pickMessageFormat, setField } from "@/platform/icd/testutil";
+import {
+  createICDReaderClient,
+  pickMessageFormat,
+  setField,
+} from "@/platform/icd/testutil";
 import {
   answerCommand,
   answerCommandsUntil,
@@ -950,6 +954,39 @@ describe("Kafka Write form", () => {
           default: { type: "now" },
         });
       });
+    });
+
+    it("should put a held timestamp field on a channel when the user cannot update its ICD", async () => {
+      const speed = createField("speed", "float");
+      const time = icd.jsonFieldZ.parse({
+        name: "time",
+        pointer: "/time",
+        type: "timestamp",
+        timeFormat: "unix_ms",
+      });
+      const { ic, target } = await createTarget([speed, time]);
+      const { dev, draft } = await renderWrite([target], {
+        as: await createICDReaderClient(client),
+      });
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      const shape = createShape(["pump-1"], 2, "/speed");
+      const dialog = await openSampledTargets(dev, [
+        {
+          ...shape,
+          fields: [
+            ...shape.fields,
+            createInferredField("/time", "timestamp", "number", "unix_ms"),
+          ],
+        },
+      ]);
+      expect(dialog.queryByText("Sends the write time")).toBeNull();
+      const [, added] = await pickAndAdd(dialog, draft.key, 2);
+      expect(added.message.bindings).toEqual([
+        { type: "channel", field: speed.key, channel: 0 },
+        { type: "channel", field: time.key, channel: 0 },
+      ]);
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(ICD.jsonFields(saved.messages[0])[1].default).toBeUndefined();
     });
 
     it("should make a new message for a topic when the user picks New message", async () => {

@@ -9,7 +9,7 @@
 
 import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Access, ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 
 import { bindingDataType, encodes } from "@/platform/icd/dataType";
@@ -174,20 +174,36 @@ export interface AddMessagesResult {
   messages: icd.Message[];
 }
 
-/** @returns whether field is a timestamp with no default, to send the write time. */
-export const takesWriteTime = (field: icd.JSONField): field is icd.TimestampJSONField =>
+const takesWriteTime = (field: icd.JSONField): field is icd.TimestampJSONField =>
   field.type === "timestamp" && field.default == null;
 
 /** @returns field, sending the write time when it is a timestamp with no default. */
 const sendWriteTime = (field: icd.JSONField): icd.JSONField =>
   takesWriteTime(field) ? { ...field, default: ZERO_DEFAULTS.timestamp } : field;
 
-export interface SendParams {
-  client: Synnax;
+export interface EditParams {
+  client: Synnax | null;
   /** The open forms of the ICDs that the targets send messages of. */
   formats: Formats;
-  /** The ICD of message. */
   icd: icd.Key;
+}
+
+/** @returns whether the user can edit the ICD, through its open form or on the Core. */
+const editable = ({ client, formats, icd: key }: EditParams): boolean => {
+  const form = formats.get(key);
+  if (form != null) return form.mode === "normal";
+  return Access.updateGranted({ client, id: icd.resourceID(key) });
+};
+
+/**
+ * @returns whether send gives field of the ICD the "now" default: it is a timestamp
+ * with no default, and the user can edit the ICD.
+ */
+export const sendsWriteTime = (field: icd.JSONField, params: EditParams): boolean =>
+  takesWriteTime(field) && editable(params);
+
+export interface SendParams extends EditParams {
+  client: Synnax;
   message: icd.Message;
   /** The keys of the fields that take a channel even with a default. */
   bound?: icd.FieldKey[];
@@ -197,8 +213,8 @@ export interface SendParams {
  * @returns the write of message for a new target, as create gives it. Each timestamp
  * field with no default that the write leaves unbound gains the "now" default in the
  * ICD, through its open form or else on the Core, so it sends the time of each write. A
- * target that binds the field keeps its channel. When the user cannot edit the open
- * form, the field takes a channel instead.
+ * target that binds the field keeps its channel. When the user cannot edit the ICD, the
+ * field takes a channel instead.
  */
 export const send = async ({
   client,
@@ -207,8 +223,7 @@ export const send = async ({
   message,
   bound = [],
 }: SendParams): Promise<icd.WriteMessage> => {
-  const form = formats.get(key);
-  if (message.payload.format !== "json" || form?.mode === "preview")
+  if (message.payload.format !== "json" || !editable({ client, formats, icd: key }))
     return create(message, bound);
   const { fields } = message.payload;
   const write = create(
@@ -220,6 +235,7 @@ export const send = async ({
     .map(sendWriteTime);
   if (edits.length === 0) return write;
   const path = fieldsPath(message.key);
+  const form = formats.get(key);
   if (form != null) form.batch(() => edits.forEach((f) => form.set(path[f.key], f)));
   else
     await client.icds.dispatch(

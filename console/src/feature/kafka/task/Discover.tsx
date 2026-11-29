@@ -17,6 +17,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Synnax as PSynnax } from "@synnaxlabs/pluto";
 import {
   compare,
   id,
@@ -909,6 +910,7 @@ interface WholeValuesProps {
   /** The message that the user chose, null for a new message, or absent for none. */
   choice?: icd.MessageKey | null;
   onChoiceChange: (choice: icd.MessageKey | null) => void;
+  formats: ICD.Formats;
 }
 
 /** The fields that a pick of a whole topic sends. */
@@ -922,9 +924,12 @@ const WholeValues = ({
   fits,
   choice,
   onChoiceChange,
+  formats,
 }: WholeValuesProps) => {
+  const client = PSynnax.use();
   const newest = newestFirst(sample, shape);
-  const chosen = chosenOf(fits, choice)?.fit;
+  const option = chosenOf(fits, choice);
+  const chosen = option?.fit;
   const title = titleOf(shape, label);
   const held = ICD.jsonFields(chosen?.message);
   const values = shape.fields.map((f): ICD.Picker.Value => {
@@ -932,9 +937,11 @@ const WholeValues = ({
     if (chosen?.missing.includes(f.pointer) === true)
       return { ...value, note: `Adds to ${chosen.message.name}` };
     const field = held.find(({ pointer }) => pointer === f.pointer);
-    return field != null && ICD.Write.takesWriteTime(field)
-      ? { ...value, note: "Sends the write time" }
-      : value;
+    const timed =
+      field != null &&
+      option != null &&
+      ICD.Write.sendsWriteTime(field, { client, formats, icd: option.icd });
+    return timed ? { ...value, note: "Sends the write time" } : value;
   });
   const group: ICD.Picker.ValueGroup = {
     title,
@@ -1337,6 +1344,7 @@ const Content = ({
           shape={shape}
           label={label}
           fits={findWhole(data, shape, icds, home)}
+          formats={formats}
           choice={wholeChoices.get(topic)}
           onChoiceChange={(choice) =>
             setWholeChoices((prev) => new Map(prev).set(topic, choice))
