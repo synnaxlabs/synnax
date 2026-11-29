@@ -133,4 +133,44 @@ TEST(URLTest, PortWithSignOrSpace) {
     EXPECT_EQ(URL("localhost:+80").port, 0);
     EXPECT_EQ(URL("localhost: 80").port, 0);
 }
+
+/// @brief it should parse a bracketed IPv6 host with a port and a path.
+TEST(URLTest, BracketedIPv6) {
+    const URL url("[2001:db8::7]:9090/api/v1");
+    EXPECT_EQ(url.ip, "2001:db8::7");
+    EXPECT_EQ(url.port, 9090);
+    EXPECT_EQ(url.path, "/api/v1/");
+    EXPECT_EQ(url.host_address(), "[2001:db8::7]:9090");
+    EXPECT_EQ(url.to_string(), "[2001:db8::7]:9090/api/v1/");
+}
+
+/// @brief it should parse a bracketed IPv6 host with no port.
+TEST(URLTest, BracketedIPv6WithoutPort) {
+    const URL url("[::1]");
+    EXPECT_EQ(url.ip, "::1");
+    EXPECT_EQ(url.port, 0);
+    EXPECT_TRUE(url.path.empty());
+}
+
+/// @brief it should read a bare IPv6 host as a host with no port.
+TEST(URLTest, BareIPv6) {
+    const URL url("fe80::1");
+    EXPECT_EQ(url.ip, "fe80::1");
+    EXPECT_EQ(url.port, 0);
+    EXPECT_EQ(url.host_address(), "[fe80::1]:0");
+}
+
+/// @brief it should bracket an IPv6 host given to the explicit constructor.
+TEST(URLTest, ExplicitIPv6) {
+    const URL url("::1", 8080, "api");
+    EXPECT_EQ(url.to_string(), "[::1]:8080/api/");
+}
+
+/// @brief it should not mistake a colon in the path for an IPv6 host.
+TEST(URLTest, ColonInPath) {
+    const URL url("localhost:8080/a:b");
+    EXPECT_EQ(url.ip, "localhost");
+    EXPECT_EQ(url.port, 8080);
+    EXPECT_EQ(url.path, "/a:b/");
+}
 }

@@ -15,7 +15,7 @@
 namespace x::url {
 /// @brief A simple URL builder.
 struct URL {
-    /// @brief The IP address of the target.
+    /// @brief The host of the target. An IPv6 host has no brackets.
     std::string ip;
     /// @brief The port of the target.
     std::uint16_t port = 0;
@@ -27,8 +27,9 @@ struct URL {
     /// @brief Creates a URL with the given IP, port, and path.
     URL(std::string ip, std::uint16_t port, const std::string &path);
 
-    /// @brief Parses the given address into a URL.
-    /// @throws std::invalid_argument if the address is not a valid URL.
+    /// @brief Parses the given host:port/path address into a URL. An IPv6 host
+    /// takes brackets when a port follows it, as in [::1]:9090/api. A bare IPv6
+    /// host has no port.
     explicit URL(const std::string &address);
 
     /// @brief Creates a child URL by appending the given path to the current path.
@@ -40,7 +41,8 @@ struct URL {
     /// @returns the URL as a string.
     [[nodiscard]] std::string to_string() const;
 
-    /// @returns returns the host:port portion of the address
+    /// @returns the host:port portion of the address, with brackets around an IPv6
+    /// host.
     /// @example localhost:9090/api/v1 would return localhost:9090
     [[nodiscard]] std::string host_address() const;
 };

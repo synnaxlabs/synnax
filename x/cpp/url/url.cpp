@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <charconv>
+#include <string_view>
 #include <utility>
 
 #include "x/cpp/url/url.h"
@@ -43,27 +44,35 @@ URL::URL(std::string ip, const std::uint16_t port, const std::string &path):
     ip(std::move(ip)), port(port), path(join_paths("", path)) {}
 
 URL::URL(const std::string &address) {
-    if (address.empty()) {
-        ip = "";
-        port = 0;
-        path = "";
-        return;
+    std::string_view rest;
+    if (address.starts_with('[')) {
+        const auto close = address.find(']');
+        if (close == std::string::npos) {
+            ip = address;
+            return;
+        }
+        ip = address.substr(1, close - 1);
+        rest = std::string_view(address).substr(close + 1);
+    } else {
+        const auto colon = address.find(':');
+        const auto slash = address.find('/');
+        const auto bare_ipv6 = colon != std::string::npos &&
+                               address.find(':', colon + 1) < slash;
+        if (colon == std::string::npos || bare_ipv6) {
+            ip = address;
+            return;
+        }
+        ip = address.substr(0, colon);
+        rest = std::string_view(address).substr(colon);
     }
-
-    const auto colon = address.find(':');
-    if (colon == std::string::npos) {
-        ip = address;
-        port = 0;
-        path = "";
-        return;
+    if (rest.starts_with(':')) {
+        rest.remove_prefix(1);
+        const auto slash = rest.find('/');
+        const auto port_str = rest.substr(0, slash);
+        std::from_chars(port_str.data(), port_str.data() + port_str.size(), port);
+        rest = slash == std::string_view::npos ? "" : rest.substr(slash);
     }
-
-    ip = address.substr(0, colon);
-    const auto path_start = address.find('/', colon + 1);
-    const auto port_str = address.substr(colon + 1, path_start - colon - 1);
-    std::from_chars(port_str.data(), port_str.data() + port_str.size(), port);
-    path = path_start != std::string::npos ? join_paths("", address.substr(path_start))
-                                           : "";
+    if (rest.starts_with('/')) path = join_paths("", std::string(rest));
 }
 
 URL URL::child(const std::string &child_path) const {
@@ -73,10 +82,11 @@ URL URL::child(const std::string &child_path) const {
 }
 
 std::string URL::to_string() const {
-    return ip + ":" + std::to_string(port) + path;
+    return host_address() + path;
 }
 
 std::string URL::host_address() const {
-    return ip + ":" + std::to_string(port);
+    const auto host = ip.find(':') == std::string::npos ? ip : "[" + ip + "]";
+    return host + ":" + std::to_string(port);
 }
 }
