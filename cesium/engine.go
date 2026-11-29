@@ -152,12 +152,11 @@ func openEngine(o *options) (*engine, error) {
 		partSize:     o.partSize,
 		readsChecked: o.readsChecked,
 	}
-	e.cover.covered = 1
 	if o.readsChecked {
 		e.blocks = segment.NewCache(blockCacheSize)
 	}
 	e.readers.New = func() any { return segment.NewReader(e.blocks, true) }
-	e.cover.advanced = make(chan struct{})
+	e.cover.covered, e.cover.advanced = 1, make(chan struct{})
 	e.cover.unlinking = map[ChannelKey]int{}
 	e.cover.held = map[string]int{}
 	e.cover.unlinked = make(chan struct{})
