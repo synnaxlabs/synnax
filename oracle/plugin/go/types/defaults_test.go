@@ -1490,6 +1490,29 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should check the pattern that the type of a variant field sets", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pointer = string {
+					@go validate pattern "^/" "starts with /"
+				}
+
+				Field union on kind {
+					json {
+						pointer Pointer
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var validatePattern0 = regexp.MustCompile(\"^/\")",
+				"v.Ternary(\"pointer\", "+
+					"!validatePattern0.MatchString(string(j.Pointer)), "+
+					"\"starts with /\")",
+			)
+		})
+
 		It("Should check the pattern of an optional string only when present", func() {
 			source := `
 				@go output "core/pkg/service/x"

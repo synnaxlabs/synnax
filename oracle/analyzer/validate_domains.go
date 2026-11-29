@@ -635,6 +635,13 @@ func structComparisonProblems(
 			}
 			continue
 		}
+		if lang == "go" && declared && len(form.TypeParams) > 0 &&
+			validation.FieldMatches(f, table, lang) != nil {
+			problems = append(problems, fmt.Sprintf(
+				"%s has a pattern rule from its type, but %s is generic",
+				name, t.QualifiedName,
+			))
+		}
 		lt := validation.LessThan(f.Domains, lang)
 		if lt == nil {
 			if _, set := f.Domains[lang].Expressions.Find("validate"); set && declared {

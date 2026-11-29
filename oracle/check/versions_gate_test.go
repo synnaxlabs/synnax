@@ -1378,6 +1378,7 @@ Channel struct {
 			},
 			Entry("on a validate rule", "@validate required", "@validate"),
 			Entry("on a default", `@default group "naming"`, "@default"),
+			Entry("on a Go pattern", `@go validate pattern "^a"`, "@go validate"),
 		)
 
 		// channel v1 aliases v0's Entry, which pins label v0, which pins tone v0.
