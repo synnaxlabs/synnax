@@ -23,12 +23,16 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
+
+#include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
+#include "core/pkg/service/ethercat/slave/pb/ethercat_slave.pb.h"
 
 namespace synnax::ethercat::slave {
 
@@ -82,6 +86,12 @@ struct OpMode {
 
     static OpMode parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::OpMode;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::OpMode, x::errors::Error>
+    to_proto() const;
+    static std::pair<OpMode, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::OpMode &pb);
 };
 
 /// @brief OpModeChoice is the synchronization mode that the user chose for a slave.
@@ -98,6 +108,13 @@ struct OpModeChoice {
 
     static OpModeChoice parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::OpModeChoice;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::OpModeChoice, x::errors::Error>
+        to_proto() const;
+    static std::pair<OpModeChoice, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::OpModeChoice &pb);
 };
 
 /// @brief PDOEntry holds the fields of a PDO entry that a scan found on a slave.
@@ -117,6 +134,12 @@ struct PDOEntry {
 
     static PDOEntry parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::PDOEntry;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::PDOEntry, x::errors::Error>
+    to_proto() const;
+    static std::pair<PDOEntry, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::PDOEntry &pb);
 };
 
 /// @brief StartupParameterBase carries the fields that every startup parameter shares.
@@ -130,6 +153,13 @@ struct StartupParameterBase {
 
     static StartupParameterBase parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterBase;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::StartupParameterBase, x::errors::Error>
+        to_proto() const;
+    static std::pair<StartupParameterBase, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterBase &pb);
 };
 
 /// @brief WriteBinding is the pair of channels that a slave maps for one output entry.
@@ -145,6 +175,13 @@ struct WriteBinding {
 
     static WriteBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::WriteBinding;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::WriteBinding, x::errors::Error>
+        to_proto() const;
+    static std::pair<WriteBinding, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::WriteBinding &pb);
 };
 
 /// @brief StatusDetails identifies the slave and rack that a status pertains to.
@@ -156,6 +193,13 @@ struct StatusDetails {
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StatusDetails;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::StatusDetails, x::errors::Error>
+        to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StatusDetails &pb);
 };
 
 /// @brief Where is a filter that selects EtherCAT slaves.
@@ -208,6 +252,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Where;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Where &pb);
 };
 
 /// @brief Cursor is a position in an order of slaves: the sort value and the key of a
@@ -221,6 +271,12 @@ struct Cursor {
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ethercat_slave::pb::Cursor;
+    [[nodiscard]] std::pair<::api::ethercat_slave::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::ethercat_slave::pb::Cursor &pb);
 };
 
 /// @brief InputEntry is an entry that the slave sends.
@@ -231,6 +287,12 @@ struct InputEntry : public PDOEntry {
 
     static InputEntry parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::InputEntry;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::InputEntry, x::errors::Error>
+    to_proto() const;
+    static std::pair<InputEntry, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::InputEntry &pb);
 };
 
 /// @brief OutputEntry is an entry that the slave receives.
@@ -241,6 +303,13 @@ struct OutputEntry : public PDOEntry {
 
     static OutputEntry parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::OutputEntry;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::OutputEntry, x::errors::Error>
+        to_proto() const;
+    static std::pair<OutputEntry, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::OutputEntry &pb);
 };
 
 /// @brief Int8StartupParameter writes a int8 value.
@@ -251,6 +320,14 @@ struct Int8StartupParameter : public StartupParameterBase {
 
     static Int8StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterInt8Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterInt8Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Int8StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterInt8Payload &pb);
 };
 
 /// @brief Int16StartupParameter writes a int16 value.
@@ -261,6 +338,14 @@ struct Int16StartupParameter : public StartupParameterBase {
 
     static Int16StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterInt16Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterInt16Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Int16StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterInt16Payload &pb);
 };
 
 /// @brief Int32StartupParameter writes a int32 value.
@@ -271,6 +356,14 @@ struct Int32StartupParameter : public StartupParameterBase {
 
     static Int32StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterInt32Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterInt32Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Int32StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterInt32Payload &pb);
 };
 
 /// @brief Int64StartupParameter writes a int64 value.
@@ -281,6 +374,14 @@ struct Int64StartupParameter : public StartupParameterBase {
 
     static Int64StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterInt64Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterInt64Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Int64StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterInt64Payload &pb);
 };
 
 /// @brief Uint8StartupParameter writes a uint8 value.
@@ -291,6 +392,14 @@ struct Uint8StartupParameter : public StartupParameterBase {
 
     static Uint8StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterUint8Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterUint8Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Uint8StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterUint8Payload &pb);
 };
 
 /// @brief Uint16StartupParameter writes a uint16 value.
@@ -301,6 +410,14 @@ struct Uint16StartupParameter : public StartupParameterBase {
 
     static Uint16StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterUint16Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterUint16Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Uint16StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterUint16Payload &pb);
 };
 
 /// @brief Uint32StartupParameter writes a uint32 value.
@@ -311,6 +428,14 @@ struct Uint32StartupParameter : public StartupParameterBase {
 
     static Uint32StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterUint32Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterUint32Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Uint32StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterUint32Payload &pb);
 };
 
 /// @brief Uint64StartupParameter writes a uint64 value.
@@ -321,6 +446,14 @@ struct Uint64StartupParameter : public StartupParameterBase {
 
     static Uint64StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterUint64Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterUint64Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Uint64StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterUint64Payload &pb);
 };
 
 /// @brief Float32StartupParameter writes a float32 value.
@@ -331,6 +464,14 @@ struct Float32StartupParameter : public StartupParameterBase {
 
     static Float32StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterFloat32Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterFloat32Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Float32StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterFloat32Payload &pb);
 };
 
 /// @brief Float64StartupParameter writes a float64 value.
@@ -341,6 +482,14 @@ struct Float64StartupParameter : public StartupParameterBase {
 
     static Float64StartupParameter parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::StartupParameterFloat64Payload;
+    [[nodiscard]] std::pair<
+        ::service::ethercat_slave::pb::StartupParameterFloat64Payload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<Float64StartupParameter, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::StartupParameterFloat64Payload &pb);
 };
 
 /// @brief StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP,
@@ -360,6 +509,11 @@ using StartupParameter = std::variant<
 
 StartupParameter parse_startup_parameter(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const StartupParameter &value);
+[[nodiscard]] std::
+    pair<::service::ethercat_slave::pb::StartupParameter, x::errors::Error>
+    to_proto(const StartupParameter &value);
+std::pair<StartupParameter, x::errors::Error>
+startup_parameter_from_proto(const ::service::ethercat_slave::pb::StartupParameter &pb);
 
 /// @brief returns the fields every variant of the union shares.
 [[nodiscard]] inline const StartupParameterBase &base(const StartupParameter &value) {
@@ -382,6 +536,13 @@ struct ReadBinding {
 
     static ReadBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::ReadBinding;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::ReadBinding, x::errors::Error>
+        to_proto() const;
+    static std::pair<ReadBinding, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::ReadBinding &pb);
 };
 
 /// @brief Order is a sort of slaves.
@@ -393,6 +554,13 @@ struct Order {
 
     static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ethercat_slave::pb::RetrieveRequest;
+    [[nodiscard]] std::
+        pair<::api::ethercat_slave::pb::RetrieveRequest, x::errors::Error>
+        to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::ethercat_slave::pb::RetrieveRequest &pb);
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
@@ -406,6 +574,12 @@ struct PDOs {
 
     static PDOs parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::PDOs;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::PDOs, x::errors::Error>
+    to_proto() const;
+    static std::pair<PDOs, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::PDOs &pb);
 };
 
 /// @brief Configuration holds the slave fields that the user owns.
@@ -436,6 +610,13 @@ struct Configuration {
 
     static Configuration parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Configuration;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::Configuration, x::errors::Error>
+        to_proto() const;
+    static std::pair<Configuration, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Configuration &pb);
 };
 
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
@@ -535,6 +716,12 @@ struct Slave {
 
     static Slave parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Slave;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Slave, x::errors::Error>
+    to_proto() const;
+    static std::pair<Slave, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Slave &pb);
 };
 
 /// @brief Identity holds the slave fields that the scanner owns.
@@ -561,6 +748,12 @@ struct Identity {
 
     static Identity parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Identity;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Identity, x::errors::Error>
+    to_proto() const;
+    static std::pair<Identity, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Identity &pb);
 };
 
 /// @brief RetrieveResponse holds the slaves a RetrieveRequest selects.
@@ -570,6 +763,13 @@ struct RetrieveResponse {
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ethercat_slave::pb::RetrieveResponse;
+    [[nodiscard]] std::
+        pair<::api::ethercat_slave::pb::RetrieveResponse, x::errors::Error>
+        to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::ethercat_slave::pb::RetrieveResponse &pb);
 };
 
 /// @brief IdentityUpdate writes the fields that the scanner owns.
@@ -578,6 +778,12 @@ struct IdentityUpdate : public Identity {
 
     static IdentityUpdate parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Identity;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Identity, x::errors::Error>
+    to_proto() const;
+    static std::pair<IdentityUpdate, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Identity &pb);
 };
 
 /// @brief ConfigurationUpdate replaces the fields that the user owns. A client sends
@@ -587,6 +793,13 @@ struct ConfigurationUpdate : public Configuration {
 
     static ConfigurationUpdate parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Configuration;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::Configuration, x::errors::Error>
+        to_proto() const;
+    static std::pair<ConfigurationUpdate, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Configuration &pb);
 };
 
 /// @brief Update is a write to one field group of a slave.
@@ -594,6 +807,10 @@ using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
 
 Update parse_update(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Update &value);
+[[nodiscard]] std::pair<::service::ethercat_slave::pb::Update, x::errors::Error>
+to_proto(const Update &value);
+std::pair<Update, x::errors::Error>
+update_from_proto(const ::service::ethercat_slave::pb::Update &pb);
 
 const synnax::resource::ID TYPE_RESOURCE_ID("ethercat_slave", "");
 
