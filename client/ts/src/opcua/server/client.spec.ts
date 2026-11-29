@@ -291,7 +291,7 @@ describe("OPC UA server", async () => {
           s.key,
           opcua.server.set({ path: ["name"], value: "" }),
         ),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toSatisfy(ValidationError.matches);
     });
 
     it("should restore the cached server when a dispatch fails", async () => {
@@ -301,7 +301,7 @@ describe("OPC UA server", async () => {
           s.key,
           opcua.server.set({ path: ["name"], value: "" }),
         ),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toSatisfy(ValidationError.matches);
       expect(expectLive(client.opcua.servers.watch(s.key).getCached()).name).toBe(
         s.name,
       );
