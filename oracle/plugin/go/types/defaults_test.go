@@ -1214,6 +1214,25 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should check the @validate pattern of a field's type", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Host = string { @validate pattern "^[a-z]+$" }
+
+				Device struct {
+					host Host
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var validatePattern0 = regexp.MustCompile(\"^[a-z]+$\")",
+				"v.Ternary(\"host\", "+
+					"!validatePattern0.MatchString(string(d.Host)), "+
+					"\"must match ^[a-z]+$\")",
+			)
+		})
+
 		It("Should check the pattern of an optional string only when present", func() {
 			source := `
 				@go output "core/pkg/service/x"

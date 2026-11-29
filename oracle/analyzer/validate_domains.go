@@ -682,49 +682,48 @@ func typeName(ref resolution.TypeRef, table *resolution.Table) string {
 	return ref.Name
 }
 
-// validatePatternRules errors on a @validate pattern that Go cannot compile, and on a
-// field or a type that sets a pattern rule when its type chain already sets one, since
-// one value cannot carry both patterns. A field cannot set both @validate pattern and
-//
-//	@go	validate pattern.
+// validatePatternRules errors on a @validate pattern that is malformed or not on a
+// string, on a field whose @go validate pattern would hide a @validate pattern of the
+// field or its type, and on a field or a type that sets a pattern rule when its type
+// chain already sets one.
 func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
+		report := func(p string) {
+			diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
+		}
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
-			if p := regexProblem(t.QualifiedName, t.Domains); p != "" {
-				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
+			ref := resolution.TypeRef{Name: t.QualifiedName}
+			for _, p := range portablePatternProblems(t.QualifiedName, t.Domains, ref, table) {
+				report(p)
 			}
-			chain := validation.TypeChain(
-				resolution.TypeRef{Name: t.QualifiedName},
-				table,
-			)
+			chain := validation.TypeChain(ref, table)
 			if hasPattern(t.Domains) && len(chain) > 0 &&
 				validation.TypeRules(chain[1:]).Pattern != nil {
-				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-					"%s has a pattern rule, but its type already sets one",
-					t.QualifiedName,
-				))
+				report(
+					t.QualifiedName + " has a pattern rule, but its type already sets one",
+				)
 			}
 		case resolution.StructForm:
 			for _, f := range ownedFields(t, form, table) {
+				name := t.QualifiedName + "." + f.Name
+				typePattern := validation.TypeRules(
+					validation.TypeChain(f.Type, table),
+				).Pattern != nil
+				if validation.Matches(f.Domains, "go") != nil &&
+					(hasPattern(f.Domains) || typePattern) {
+					report(
+						name + " has both a @validate and a @go validate pattern rule",
+					)
+				}
 				if !hasPattern(f.Domains) {
 					continue
 				}
-				name := t.QualifiedName + "." + f.Name
-				if p := regexProblem(name, f.Domains); p != "" {
-					diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
+				for _, p := range portablePatternProblems(name, f.Domains, f.Type, table) {
+					report(p)
 				}
-				if validation.Matches(f.Domains, "go") != nil {
-					diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-						"%s has both a @validate and a @go validate pattern rule", name,
-					))
-				}
-				chain := validation.TypeChain(f.Type, table)
-				if validation.TypeRules(chain).Pattern != nil {
-					diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-						"%s.%s has a pattern rule, but its type already sets one",
-						t.QualifiedName, f.Name,
-					))
+				if typePattern {
+					report(name + " has a pattern rule, but its type already sets one")
 				}
 			}
 		}
@@ -825,17 +824,52 @@ func hasPattern(domains map[string]resolution.Domain) bool {
 	return validation.Parse(domains["validate"]).Pattern != nil
 }
 
-// regexProblem returns the problem of the @validate pattern in domains that Go cannot
-// compile, or an empty string.
-func regexProblem(name string, domains map[string]resolution.Domain) string {
-	pattern := validation.Parse(domains["validate"]).Pattern
-	if pattern == nil {
-		return ""
+// portablePatternProblems returns the problems of the @validate pattern in domains on
+// the field or type named name, whose type is ref.
+func portablePatternProblems(
+	name string,
+	domains map[string]resolution.Domain,
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) []string {
+	expr, ok := domains["validate"].Expressions.Find("pattern")
+	if !ok {
+		return nil
 	}
-	if _, err := regexp.Compile(*pattern); err != nil {
-		return fmt.Sprintf("%s has a pattern rule that is not valid: %v", name, err)
+	if resolution.PrimitiveBase(ref, table) != "string" {
+		return []string{name + " has a pattern rule, but only a string can"}
 	}
-	return ""
+	if len(expr.Values) == 0 || len(expr.Values) > 2 ||
+		expr.Values[0].StringValue == "" ||
+		lo.SomeBy(expr.Values, func(v resolution.ExpressionValue) bool {
+			return v.Kind != resolution.ValueKindString
+		}) {
+		return []string{name + patternArgsProblem}
+	}
+	pattern := expr.Values[0].StringValue
+	if _, err := regexp.Compile(pattern); err != nil {
+		return []string{
+			fmt.Sprintf("%s has a pattern rule that is not valid: %v", name, err),
+		}
+	}
+	for _, syntax := range nonPortableRegexSyntax {
+		if strings.Contains(pattern, syntax) {
+			return []string{fmt.Sprintf(
+				"%s has a pattern rule with %s, which Go, JavaScript, Rust, and C++ "+
+					"do not all read the same way",
+				name, syntax,
+			)}
+		}
+	}
+	return nil
+}
+
+// nonPortableRegexSyntax is the regex syntax that one of RE2, JavaScript, the Rust
+// regex
+// crate, and C++ ECMAScript refuses or reads differently.
+var nonPortableRegexSyntax = []string{
+	`(?`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`, `\w`,
+	`\W`, `\s`, `\S`, `\b`, `\B`, `[[:`, `[^]`, `[]`,
 }
 
 // validateByteRules errors on a max_bytes rule on a field or a type that is not a
