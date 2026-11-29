@@ -63,9 +63,9 @@ describe("Identity", () => {
     );
   });
 
-  it("should default the serial of simulated hardware to empty", () => {
+  it("should leave the serial of simulated hardware absent", () => {
     const { serial: _, ...simulated } = identity;
-    expect(ni.device.identityZ.parse(simulated).serial).toEqual("");
+    expect(ni.device.identityZ.parse(simulated).serial).toBeUndefined();
   });
 });
 
@@ -79,7 +79,7 @@ describe("Device", () => {
   };
 
   it("should parse a device without a serial", () => {
-    expect(ni.device.deviceZ.parse(device).serial).toEqual("");
+    expect(ni.device.deviceZ.parse(device).serial).toBeUndefined();
   });
 
   it.each(["resourceName", "model"])("should reject an empty %s", (field) => {

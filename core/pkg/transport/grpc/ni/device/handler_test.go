@@ -117,7 +117,7 @@ var _ = Describe("Handler", func() {
 		update := svcdevice.Update{Variant: svcdevice.IdentityUpdate{
 			Identity: svcdevice.Identity{
 				Rack:         rack.NewKey(1, 2),
-				Serial:       "01A",
+				Serial:       new("01A"),
 				ResourceName: "{GUID}",
 				Model:        "NI 9205",
 			},

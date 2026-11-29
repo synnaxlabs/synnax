@@ -401,7 +401,7 @@ Device::to_proto() const {
     pb.set_key(this->key.to_string());
     pb.set_rack(this->rack);
     pb.set_name(this->name);
-    pb.set_serial(this->serial);
+    if (this->serial.has_value()) pb.set_serial(*this->serial);
     pb.set_resource_name(this->resource_name);
     pb.set_alias(this->alias);
     pb.set_model(this->model);
@@ -455,7 +455,7 @@ Device::from_proto(const ::service::ni_device::pb::Device &pb) {
     }
     cpp.rack = pb.rack();
     cpp.name = pb.name();
-    cpp.serial = pb.serial();
+    if (pb.has_serial()) cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
     cpp.alias = pb.alias();
     cpp.model = pb.model();
@@ -783,7 +783,7 @@ inline std::pair<::service::ni_device::pb::Identity, x::errors::Error>
 Identity::to_proto() const {
     ::service::ni_device::pb::Identity pb;
     pb.set_rack(this->rack);
-    pb.set_serial(this->serial);
+    if (this->serial.has_value()) pb.set_serial(*this->serial);
     pb.set_resource_name(this->resource_name);
     pb.set_alias(this->alias);
     pb.set_model(this->model);
@@ -800,7 +800,7 @@ inline std::pair<Identity, x::errors::Error>
 Identity::from_proto(const ::service::ni_device::pb::Identity &pb) {
     Identity cpp;
     cpp.rack = pb.rack();
-    cpp.serial = pb.serial();
+    if (pb.has_serial()) cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
     cpp.alias = pb.alias();
     cpp.model = pb.model();
@@ -1266,7 +1266,7 @@ inline std::pair<::service::ni_device::pb::Identity, x::errors::Error>
 IdentityUpdate::to_proto() const {
     ::service::ni_device::pb::Identity pb;
     pb.set_rack(this->rack);
-    pb.set_serial(this->serial);
+    if (this->serial.has_value()) pb.set_serial(*this->serial);
     pb.set_resource_name(this->resource_name);
     pb.set_alias(this->alias);
     pb.set_model(this->model);
@@ -1283,7 +1283,7 @@ inline std::pair<IdentityUpdate, x::errors::Error>
 IdentityUpdate::from_proto(const ::service::ni_device::pb::Identity &pb) {
     IdentityUpdate cpp;
     cpp.rack = pb.rack();
-    cpp.serial = pb.serial();
+    if (pb.has_serial()) cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
     cpp.alias = pb.alias();
     cpp.model = pb.model();

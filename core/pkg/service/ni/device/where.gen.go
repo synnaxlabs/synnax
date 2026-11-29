@@ -113,7 +113,7 @@ func MatchWhere(w Where) (Filter, error) {
 				_ Retrieve,
 				e *Device,
 			) (bool, error) {
-				return match(e.Serial), nil
+				return e.Serial != nil && match(*e.Serial), nil
 			}))
 		}
 	}

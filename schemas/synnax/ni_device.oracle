@@ -41,11 +41,14 @@ Device struct {
         @search
         @validate required
     }
-    serial         string = "" {
-        @doc value    "is the serial number of the device. Empty on simulated hardware."
+    serial         string?                            {
+        @doc value           """
+            is the serial number of the device. Absent on simulated hardware.
+        """
         @filter
-        @index lookup
+        @index unique
         @patch
+        @validate min_length 1
     }
     resource_name  string                             {
         @doc value         """
@@ -292,8 +295,11 @@ Identity struct {
         @doc value         "is the key of the rack the device is connected to."
         @validate required
     }
-    serial        string = "" {
-        @doc value "is the serial number of the device. Empty on simulated hardware."
+    serial        string?         {
+        @doc value           """
+            is the serial number of the device. Absent on simulated hardware.
+        """
+        @validate min_length 1
     }
     resource_name string          {
         @doc value         """

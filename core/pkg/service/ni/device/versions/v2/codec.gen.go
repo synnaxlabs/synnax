@@ -540,7 +540,12 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.Write(d.Key[:])
 	w.Uint32(uint32(d.Rack))
 	w.String(d.Name)
-	w.String(d.Serial)
+	if d.Serial != nil {
+		w.Bool(true)
+		w.String(*d.Serial)
+	} else {
+		w.Bool(false)
+	}
 	w.String(d.ResourceName)
 	w.String(d.Alias)
 	w.String(d.Model)
@@ -626,8 +631,18 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 	if d.Name, err = r.String(); err != nil {
 		return err
 	}
-	if d.Serial, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			d.Serial = &hv
+		}
 	}
 	if d.ResourceName, err = r.String(); err != nil {
 		return err

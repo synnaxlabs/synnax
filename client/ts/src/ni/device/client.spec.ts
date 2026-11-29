@@ -254,16 +254,17 @@ describe("NI device", async () => {
 
     it("should write the identity group and keep the configuration", async () => {
       const d = await create();
+      const serial = id.create();
       const stored = await client.ni.devices.update(d.key, {
         group: "identity",
         rack: rack.key,
-        serial: "01ABCDEF",
+        serial,
         resourceName: d.resourceName,
         model: "PXIe-4302",
         alias: "PXI1Slot2",
       });
       const retrieved = await client.ni.devices.retrieve({ key: d.key });
-      expect(retrieved.serial).toBe("01ABCDEF");
+      expect(retrieved.serial).toBe(serial);
       expect(retrieved.alias).toBe("PXI1Slot2");
       expect(retrieved.model).toBe("PXIe-4302");
       expect(retrieved.name).toBe(d.name);

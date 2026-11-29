@@ -23,7 +23,7 @@ var _ = Describe("Update", func() {
 	identity := device.Update{Variant: device.IdentityUpdate{
 		Identity: device.Identity{
 			Rack:         1,
-			Serial:       "01A",
+			Serial:       new("01A"),
 			ResourceName: "Mod1",
 			Model:        "PXI-6255",
 			Hardware: &device.Hardware{

@@ -40,13 +40,16 @@ func (u Update) actions() ([]Action, error) {
 			return nil, err
 		}
 		// A typed nil pointer would set the zero value, so an absent value sets null.
-		var chassis any
+		var serial, chassis any
+		if v.Serial != nil {
+			serial = *v.Serial
+		}
 		if v.Chassis != nil {
 			chassis = *v.Chassis
 		}
 		acts := []Action{
 			set("rack", v.Rack),
-			set("serial", v.Serial),
+			set("serial", serial),
 			set("resource_name", v.ResourceName),
 			set("alias", v.Alias),
 			set("model", v.Model),

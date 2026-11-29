@@ -60,7 +60,7 @@ found_devices(const std::vector<Device> &scanned, const ChassisKey &chassis_key)
             synnax::ni::device::Device{
                 .rack = dev.rack,
                 .name = dev.name,
-                .serial = serial(dev).value_or(""),
+                .serial = serial(dev),
                 .resource_name = dev.resource_name,
                 .alias = dev.location,
                 .model = dev.model,

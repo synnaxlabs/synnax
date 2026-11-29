@@ -32,7 +32,10 @@ export const matches = (record: Device, where?: Where): boolean => {
   if (where.key != null && !filter.matchesSet(where.key, record.key)) return false;
   if (where.name != null && !filter.matchesString(where.name, record.name))
     return false;
-  if (where.serial != null && !filter.matchesString(where.serial, record.serial))
+  if (
+    where.serial != null &&
+    (record.serial == null || !filter.matchesString(where.serial, record.serial))
+  )
     return false;
   if (
     where.resourceName != null &&

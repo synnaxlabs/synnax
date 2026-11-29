@@ -62,11 +62,12 @@ TEST(Client, UpdatesIdentityAndKeepsName) {
     const auto [dev, r] = create_device(client, x::uuid::create().to_string());
     IdentityUpdate identity;
     identity.rack = r.key;
-    identity.serial = "01A";
+    const auto serial = x::uuid::create().to_string();
+    identity.serial = serial;
     identity.resource_name = dev.resource_name;
     identity.model = "9205";
     const auto got = ASSERT_NIL_P(client.ni.devices.update(dev.key, Update(identity)));
-    ASSERT_EQ(got.serial, "01A");
+    ASSERT_EQ(got.serial, serial);
     ASSERT_EQ(got.name, "NI 9205");
 }
 

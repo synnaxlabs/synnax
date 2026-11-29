@@ -348,13 +348,13 @@ func (c cutover) moveDevice(
 // sameHardware matches typed devices with the serial of d. Simulated hardware has no
 // serial, so it matches by resource name on the rack of d.
 func sameHardware(d device.Device) device.Filter {
-	if d.Serial != "" {
-		return device.MatchSerials(d.Serial)
+	if d.Serial != nil {
+		return device.MatchSerials(*d.Serial)
 	}
 	return device.And(
 		device.MatchResourceNames(d.ResourceName),
 		device.MatchRacks(d.Rack),
-		device.MatchSerials(""),
+		device.MatchHasSerial(false),
 	)
 }
 
@@ -421,7 +421,6 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 	next := device.Device{
 		Rack:          d.Rack,
 		Name:          d.Name,
-		Serial:        serialOf(d, p),
 		ResourceName:  p.ResourceName,
 		Model:         d.Model,
 		AnalogInput:   device.AnalogInputPorts{Index: optional(p.AnalogInput.Index)},
@@ -429,6 +428,9 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		CounterInput:  make(map[uint16]device.CounterInputChannels),
 		DigitalInput:  make(map[uint16]device.DigitalInputChannels),
 		DigitalOutput: make(map[uint16]device.DigitalOutputChannels),
+	}
+	if !p.IsSimulated {
+		next.Serial = new(d.Key)
 	}
 	if legacyIdentifier.MatchString(p.Identifier) {
 		next.Identifier = new(p.Identifier)

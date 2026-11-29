@@ -72,7 +72,7 @@ var _ = Describe("Translator", func() {
 			Key:          key,
 			Rack:         rack.NewKey(1, 2),
 			Name:         "Module",
-			Serial:       "01A",
+			Serial:       new("01A"),
 			ResourceName: "{GUID}",
 			Model:        "NI 9205",
 			Chassis:      &chassisKey,
@@ -150,7 +150,7 @@ var _ = Describe("Translator", func() {
 		Entry("of the identity group", device.Update{Variant: device.IdentityUpdate{
 			Identity: device.Identity{
 				Rack:         rack.NewKey(1, 2),
-				Serial:       "01A",
+				Serial:       new("01A"),
 				ResourceName: "{GUID}",
 				Model:        "NI 9205",
 				Hardware:     newHardware(),

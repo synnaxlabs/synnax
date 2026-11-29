@@ -60,7 +60,7 @@ var _ = Describe("Retrieve", func() {
 				Rack:         racks.EmbeddedKey,
 				Name:         name,
 				Alias:        name + "Mod1",
-				Serial:       uuid.New().String(),
+				Serial:       new(uuid.New().String()),
 				ResourceName: uuid.New().String(),
 				Model:        "PXI-6255",
 			}
