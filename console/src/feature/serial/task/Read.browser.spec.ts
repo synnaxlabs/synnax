@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import { icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createSerialDevice } from "@/feature/serial/testutil";
+import { createEntry } from "@/platform/icd/testutil";
 import {
   awaitEditableForm,
+  deployAndAwaitTask,
   findListButton,
   preloadForms,
   renderTaskFormTab,
@@ -26,6 +28,13 @@ preloadForms(Serial.Task.FORMS);
 const client = createTestClient();
 
 const { READ_SCHEMAS, READ_TYPE } = Serial.Task;
+
+const TEXT = icd.textPayloadZ.parse({
+  format: "text",
+  fields: [
+    icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
+  ],
+});
 
 /** Renders the form of a draft task that reads entries from a new serial device. */
 const renderRead = async (entries: icd.ReadEntry[] = []) => {
@@ -57,5 +66,16 @@ describe("Serial.Task.Read", () => {
       return tsk;
     });
     expect((await client.icds.retrieve(config.entries[0].icd)).name).toBe(dev.name);
+  });
+
+  it("should deploy to the rack of the device with channels named after it", async () => {
+    const { container, dev, key } = await renderRead([await createEntry(client, TEXT)]);
+    await screen.findByRole("treeitem", { name: /^temperature/ });
+    const deployed = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
+    expect(deployed.rack).toBe(dev.rack);
+    const [binding] = deployed.config.entries[0].messages[0].bindings;
+    expect((await client.channels.retrieve(binding.channel)).name).toBe(
+      `${dev.name}_temperature`,
+    );
   });
 });

@@ -30,6 +30,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     key: config.device,
     schemas: Device.SCHEMAS,
   });
+  await ICD.configureEntries(client, config.entries, dev);
   return [config, dev.rack];
 };
 

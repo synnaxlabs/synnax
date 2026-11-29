@@ -1,0 +1,74 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { icd } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { describe, expect, it } from "vitest";
+
+import { ICD } from "@/platform/icd";
+import { createEntry } from "@/platform/icd/testutil";
+
+const client = createTestClient();
+
+// The Core reads the enabled entries of a task as one stream, so they share a format.
+const text = (...names: string[]): icd.TextPayload =>
+  icd.textPayloadZ.parse({
+    format: "text",
+    fields: names.map((name) =>
+      icd.delimitedTextFieldZ.parse({ name, encoding: "delimited" }),
+    ),
+  });
+
+const channelOf = ({ messages }: icd.ReadEntry) => messages[0].bindings[0].channel;
+
+describe("ICD.configureEntries", () => {
+  it("should create and bind a channel named after the device for each field", async () => {
+    const name = uniqueName("port");
+    const entries = [
+      await createEntry(client, text("temperature")),
+      await createEntry(client, text("pressure")),
+    ];
+    await ICD.configureEntries(client, entries, { name });
+    const channels = await client.channels.retrieve(entries.map(channelOf));
+    expect(channels.map((ch) => ch.name)).toEqual([
+      `${name}_temperature`,
+      `${name}_pressure`,
+    ]);
+  });
+
+  it("should keep the channel of a field when it configures again", async () => {
+    const dev = { name: uniqueName("port") };
+    const entries = [await createEntry(client, text("temperature"))];
+    await ICD.configureEntries(client, entries, dev);
+    const first = channelOf(entries[0]);
+    await ICD.configureEntries(client, entries, dev);
+    expect(channelOf(entries[0])).toBe(first);
+  });
+
+  it("should skip a disabled entry", async () => {
+    const entries = [
+      await createEntry(client, text("temperature")),
+      await createEntry(client, text("pressure"), { disabled: true }),
+    ];
+    await ICD.configureEntries(client, entries, { name: uniqueName("port") });
+    expect(channelOf(entries[0])).not.toBe(0);
+    expect(channelOf(entries[1])).toBe(0);
+  });
+
+  it("should refuse an entry that reads no fields, named by its position", async () => {
+    const entries = [
+      await createEntry(client, text("temperature"), { disabled: true }),
+      await createEntry(client, text()),
+    ];
+    await expect(
+      ICD.configureEntries(client, entries, { name: uniqueName("port") }),
+    ).rejects.toThrow("The task reads no fields of entry 2");
+  });
+});
