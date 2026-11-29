@@ -327,12 +327,11 @@ var _ = Describe("Service", func() {
 				s *server.Server,
 				key secret.Key,
 			) {
-				s.Auth = server.Auth{Variant: server.APIKeyAuth{
+				s.Auth = server.Auth{Variant: server.APIKeyHeaderAuth{
 					Key:    key,
-					SendAs: server.SendAsHeader,
-					Name:   "X Key",
+					Header: "X Key",
 				}}
-			}, "auth.name"),
+			}, "header"),
 			Entry("a health check header name with a colon", func(
 				s *server.Server,
 				_ secret.Key,
@@ -382,10 +381,9 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := newServer()
-			s.Auth = server.Auth{Variant: server.APIKeyAuth{
-				Key:    createSecret(ctx),
-				SendAs: server.SendAsQueryParam,
-				Name:   "api[key]",
+			s.Auth = server.Auth{Variant: server.APIKeyQueryParamAuth{
+				Key:       createSecret(ctx),
+				Parameter: "api[key]",
 			}}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		})
@@ -609,8 +607,11 @@ var _ = Describe("Service", func() {
 		Entry("basic", func(k secret.Key) server.AuthVariant {
 			return server.BasicAuth{Username: "admin", Password: k}
 		}),
-		Entry("API key", func(k secret.Key) server.AuthVariant {
-			return server.APIKeyAuth{Key: k, SendAs: server.SendAsHeader, Name: "X-Key"}
+		Entry("API key header", func(k secret.Key) server.AuthVariant {
+			return server.APIKeyHeaderAuth{Key: k, Header: "X-Key"}
+		}),
+		Entry("API key query parameter", func(k secret.Key) server.AuthVariant {
+			return server.APIKeyQueryParamAuth{Key: k, Parameter: "key"}
 		}),
 	)
 

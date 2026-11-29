@@ -24,7 +24,9 @@ func authReference(secrets *secret.Service) gorp.Reference[Key, Server] {
 				return []secret.Key{a.Token}
 			case BasicAuth:
 				return []secret.Key{a.Password}
-			case APIKeyAuth:
+			case APIKeyHeaderAuth:
+				return []secret.Key{a.Key}
+			case APIKeyQueryParamAuth:
 				return []secret.Key{a.Key}
 			default:
 				return nil

@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"fmt"
 	"net/url"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -56,25 +55,11 @@ func normalize(s *Server) {
 	}
 }
 
-// tokenPattern matches an HTTP field name, which RFC 9110 defines as a token.
-var tokenPattern = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
-
-// checkFields refuses an API key header name that is not a token.
-func checkFields(s Server, v *validate.Validator) {
-	if a, ok := s.Auth.Variant.(APIKeyAuth); ok && a.SendAs == SendAsHeader {
-		v.Ternary(
-			"auth.name",
-			!tokenPattern.MatchString(a.Name),
-			"must be a header name",
-		)
-	}
-}
-
 type requestKey struct {
 	method, path, query string
 }
 
-// prepare validates s, then normalizes it and runs checkFields. It refuses a read of
+// prepare validates s, then normalizes it. It refuses a read of
 // the same request, pointer, and index as another read, and a write of the same request
 // as another write.
 func prepare(s *Server) error {
@@ -88,7 +73,6 @@ func prepare(s *Server) error {
 		index   channel.Key
 	}
 	v := validate.New("Server")
-	checkFields(*s, v)
 	reads := make(set.Set[readKey], len(s.Reads))
 	for i, r := range s.Reads {
 		query := make(url.Values, len(r.Request.Query))
