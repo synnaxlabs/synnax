@@ -195,14 +195,14 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, er
 			)
 		}
 	}
-	cfg, w, err := db.openWriters(ctx, WriterConfig{
+	_, opened, err := db.openWriters(ctx, WriterConfig{
 		EnableAutoCommit:         new(true),
 		AutoIndexPersistInterval: commitsNeverPersist,
 	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	return db.assembleWriter(cfg, w), nil
+	return db.assembleWriter(opened), nil
 }
 
 func (db *DB) newStreamWriter(
@@ -299,9 +299,8 @@ func (db *DB) openWriters(
 }
 
 // assembleWriter returns a Writer over the opened writers.
-func (db *DB) assembleWriter(cfg WriterConfig, opened openedWriters) *Writer {
+func (db *DB) assembleWriter(opened openedWriters) *Writer {
 	w := &Writer{
-		WriterConfig:       cfg,
 		internal:           make([]*idxWriter, 0, len(opened.domain)),
 		virtual:            &virtualWriter{internal: opened.virtual},
 		keyToIdx:           opened.keyToIdx,
@@ -314,29 +313,21 @@ func (db *DB) assembleWriter(cfg WriterConfig, opened openedWriters) *Writer {
 	return w
 }
 
-// assembleStreamWriter returns a streamWriter over the opened writers.
+// assembleStreamWriter returns a streamWriter of cfg over the opened writers.
 func (db *DB) assembleStreamWriter(
 	cfg WriterConfig,
 	opened openedWriters,
 ) *streamWriter {
-	w := &streamWriter{
-		WriterConfig: cfg,
-		internal:     make([]*idxWriter, 0, len(opened.domain)),
+	return &streamWriter{
+		w:            db.assembleWriter(opened),
+		cfg:          cfg,
 		relay:        db.relay.inlet,
 		relayStopped: db.relay.delta.Stopped(),
 		validateCommand: validate.NewInclusiveBoundsChecker(
 			WriterCommandWrite,
 			writerCommandEndDomain,
 		),
-		virtual:            &virtualWriter{internal: opened.virtual},
-		keyToIdx:           opened.keyToIdx,
-		authorizeEndDomain: db.authorizeEndDomain,
-		updateDBControl:    db.notifyControlUpdate,
 	}
-	for _, idx := range opened.domain {
-		w.internal = append(w.internal, idx)
-	}
-	return w
 }
 
 func (db *DB) notifyControlUpdate(update ControlUpdate) {
