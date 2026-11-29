@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -75,6 +76,11 @@ var _ = Describe("Cutover", func() {
 		}))
 	})
 
+	inTx := func(ctx context.Context, f func(tx gorp.Tx) error) {
+		GinkgoHelper()
+		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
+	}
+
 	createChannels := func(ctx context.Context, count int) channel.Keys {
 		GinkgoHelper()
 		chs := make([]channel.Channel, count)
@@ -85,7 +91,9 @@ var _ = Describe("Cutover", func() {
 				Virtual:  true,
 			}
 		}
-		Expect(channels.NewWriter(node.DB).CreateMany(ctx, &chs)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).CreateMany(ctx, &chs)
+		})
 		return channel.KeysFromChannels(chs)
 	}
 
@@ -96,7 +104,9 @@ var _ = Describe("Cutover", func() {
 		if d.Model == "" {
 			d.Model = "NI 9205"
 		}
-		Expect(devices.NewWriter(node.DB).Create(ctx, &d)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &d)
+		})
 		return d
 	}
 
@@ -239,7 +249,9 @@ var _ = Describe("Cutover", func() {
 			Variant: status.VariantSuccess,
 			Message: "Device present",
 		}
-		Expect(stat.NewWriter(node.DB).Set(ctx, &s)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return stat.NewWriter(tx).Set(ctx, &s)
+		})
 		svc := openNI(ctx)
 		typed := retrieveDevice(ctx, svc, d.Key)
 		var got device.Status
@@ -261,9 +273,12 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 		})
 		g := group.Group{Name: "Pumps", Parent: new(rackKey.ResourceID())}
-		Expect(groups.NewWriter(node.DB).Create(ctx, &g)).To(Succeed())
-		Expect(devices.NewWriter(node.DB).SetGroup(ctx, &g.Key, d.Key)).
-			To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).Create(ctx, &g)
+		})
+		inTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
+		})
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),
@@ -339,7 +354,9 @@ var _ = Describe("Cutover", func() {
 			ResourceName: "Dev1",
 			Model:        "NI 9205",
 		}
-		Expect(pre.Devices.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
+		})
 		Expect(pre.Close()).To(Succeed())
 		createLegacy(ctx, legacy.Device{
 			Key:  "01BB4F2A",
@@ -454,7 +471,9 @@ var _ = Describe("Cutover", func() {
 			Variant: status.VariantSuccess,
 			Message: "Device present",
 		}
-		Expect(stat.NewWriter(node.DB).Set(ctx, &s)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return stat.NewWriter(tx).Set(ctx, &s)
+		})
 		openNI(ctx)
 		var got chassis.Status
 		Expect(stat.NewRetrieve[chassis.StatusDetails]().
@@ -481,7 +500,9 @@ var _ = Describe("Cutover", func() {
 			ResourceName: "cDAQ1",
 			Model:        "cDAQ-9178",
 		}
-		Expect(pre.Chassis.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return pre.Chassis.NewWriter(tx).Create(ctx, &existing)
+		})
 		Expect(pre.Close()).To(Succeed())
 		createLegacy(ctx, legacy.Device{
 			Key:   "01C0FFEE",
@@ -516,7 +537,9 @@ var _ = Describe("Cutover", func() {
 			ResourceName: "cDAQ1",
 			Model:        "cDAQ-9178",
 		}
-		Expect(pre.Chassis.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return pre.Chassis.NewWriter(tx).Create(ctx, &existing)
+		})
 		moved := device.Device{
 			Rack:         rackKey,
 			Chassis:      &existing.Key,
@@ -534,9 +557,13 @@ var _ = Describe("Cutover", func() {
 			ResourceName: "cDAQ1Mod2",
 			Model:        "NI 9263",
 		}
-		dw := pre.Devices.NewWriter(node.DB)
-		Expect(dw.Create(ctx, &moved)).To(Succeed())
-		Expect(dw.Create(ctx, &unmoved)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			dw := pre.Devices.NewWriter(tx)
+			if err := dw.Create(ctx, &moved); err != nil {
+				return err
+			}
+			return dw.Create(ctx, &unmoved)
+		})
 		Expect(pre.Close()).To(Succeed())
 		createLegacy(ctx, legacy.Device{
 			Key:   "01C0FFEE",
@@ -571,7 +598,9 @@ var _ = Describe("Cutover", func() {
 
 	It("Should not match simulated hardware on another rack", func(ctx SpecContext) {
 		other := rack.Rack{Name: "Other"}
-		Expect(rackSvc.NewWriter(node.DB).Create(ctx, &other)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return rackSvc.NewWriter(tx).Create(ctx, &other)
+		})
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
@@ -582,7 +611,9 @@ var _ = Describe("Cutover", func() {
 			ResourceName: "Dev1",
 			Model:        "NI 9205",
 		}
-		Expect(pre.Devices.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		inTx(ctx, func(tx gorp.Tx) error {
+			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
+		})
 		Expect(pre.Close()).To(Succeed())
 		createLegacy(ctx, legacy.Device{
 			Key:  "Dev1",
