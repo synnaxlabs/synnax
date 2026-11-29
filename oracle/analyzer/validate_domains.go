@@ -524,7 +524,7 @@ func validateFiniteRules(table *resolution.Table, diag *diagnostics.Files) {
 				report(t, t.QualifiedName, resolution.TypeRef{Name: t.QualifiedName})
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				if validation.Parse(f.Domains["validate"]).Finite {
 					report(t, t.QualifiedName+"."+f.Name, f.Type)
 				}
@@ -705,7 +705,7 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 				)
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				name := t.QualifiedName + "." + f.Name
 				typePattern := validation.TypeRules(
 					validation.TypeChain(f.Type, table),
@@ -728,33 +728,6 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
-}
-
-// ownedFields returns the unified fields of t that t checks: the fields it declares,
-// and the inherited fields its parents type with a type parameter that t substitutes.
-// A parent checks the rest.
-func ownedFields(
-	t resolution.Type,
-	form resolution.StructForm,
-	table *resolution.Table,
-) []resolution.Field {
-	generic := set.New[string]()
-	for _, ext := range form.Extends {
-		if parent, _, ok := resolution.Dealias(ext, table); ok {
-			for _, f := range resolution.UnifiedFields(parent, table) {
-				if f.Type.IsTypeParam() {
-					generic.Add(f.Name)
-				}
-			}
-		}
-	}
-	return lo.Filter(
-		resolution.UnifiedFields(t, table),
-		func(f resolution.Field, _ int) bool {
-			_, declared := form.Field(f.Name)
-			return declared || generic.Contains(f.Name)
-		},
-	)
 }
 
 // validateRuleRanges errors on a field or a type whose merged rules no value can
@@ -786,7 +759,7 @@ func validateRuleRanges(table *resolution.Table, diag *diagnostics.Files) {
 				))
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				own := validation.Parse(f.Domains["validate"])
 				inherited := validation.TypeRules(validation.TypeChain(f.Type, table))
 				if emptiesRange(own, inherited) {
@@ -916,7 +889,7 @@ func validateByteRules(table *resolution.Table, diag *diagnostics.Files) {
 				report(t, t.QualifiedName, resolution.TypeRef{Name: t.QualifiedName})
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				if validation.Parse(f.Domains["validate"]).MaxBytes != nil {
 					report(t, t.QualifiedName+"."+f.Name, f.Type)
 				}
@@ -938,7 +911,7 @@ func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
 				))
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				for _, key := range validation.Parse(f.Domains["validate"]).Unique {
 					if problem := uniqueProblem(f, key, table); problem != "" {
 						diag.Report(t.Namespace+".oracle", diagnostics.Errorf(
@@ -1031,7 +1004,7 @@ func validateMultipleOfRules(table *resolution.Table, diag *diagnostics.Files) {
 				report(t, t.QualifiedName, ref, chain, step)
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				step := validation.Parse(f.Domains["validate"]).MultipleOf
 				if step != nil {
 					chain := validation.TypeChain(f.Type, table)
@@ -1111,7 +1084,7 @@ func validateDurationRules(table *resolution.Table, diag *diagnostics.Files) {
 				t.Domains["validate"],
 			)
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				report(t, t.QualifiedName+"."+f.Name, f.Type, f.Domains["validate"])
 			}
 		}

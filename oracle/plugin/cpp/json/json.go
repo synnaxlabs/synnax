@@ -332,10 +332,12 @@ func (p *Plugin) processStruct(
 	if len(typeParams) > 0 {
 		data.AddSystem("type_traits")
 	}
+	checked := fields
 	if resolver.CanUseInheritance(form, "cpp", data.table) {
 		serializer.HasExtends = true
 		serializer.ParentTypes = p.parentTypes(form, data)
 		fields = form.Fields
+		checked = resolution.OwnedFields(s, form, data.table)
 	}
 	serializer.Fields = make([]fieldData, 0, len(fields))
 	for _, field := range fields {
@@ -343,7 +345,7 @@ func (p *Plugin) processStruct(
 	}
 	serializer.Checks = append(
 		lessThans(s, data.table),
-		patternChecks(fields, data)...,
+		patternChecks(checked, data)...,
 	)
 	return serializer, nil
 }
@@ -386,10 +388,11 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 			continue
 		}
 		data.AddSystem("regex")
+		key := casing.FieldSnake(f.Name)
 		member := "result." + memberName(f)
 		patternVar := memberName(f) + "_pattern"
 		value := member
-		guard := fmt.Sprintf(`!parser.field_has_err("%s") && `, f.Name)
+		guard := fmt.Sprintf(`!parser.field_has_err("%s") && `, key)
 		if f.Optional {
 			value = "*" + member
 			guard = member + ".has_value() && " + guard
@@ -403,7 +406,7 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 		checks = append(checks, checkData{
 			Invalid:    invalid,
-			Key:        f.Name,
+			Key:        key,
 			Message:    strconv.Quote(message),
 			Pattern:    `R"re(` + *rules.Pattern + `)re"`,
 			PatternVar: patternVar,

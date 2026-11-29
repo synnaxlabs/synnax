@@ -163,6 +163,66 @@ var _ = Describe("C++ JSON Plugin", func() {
 			).To(ContainSubstring(`parser.field_err("scale", "must match ^s");`))
 		})
 
+		It("Should check a pattern under its JSON key", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Node struct {
+					nodeKey string { @validate pattern "^n" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`!parser.field_has_err("node_key")`,
+				`parser.field_err("node_key", "must match ^n");`,
+			)
+		})
+
+		It("Should check a pattern on a field of an inline union variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Conn union on type {
+					tcp {
+						host string { @validate pattern "^h" }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`static const std::regex host_pattern(R"re(^h)re");`,
+				`parser.field_err("host", "must match ^h");`,
+			)
+		})
+
+		It("Should check an inherited generic field in the child", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Host = string { @validate pattern "^h" }
+
+				Tagged struct<T> {
+					value T
+				}
+
+				Device struct extends Tagged<Host> {
+					name string
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			device := content[strings.Index(content, "Device::parse"):]
+			Expect(device).To(ContainSubstring(
+				"!std::regex_search(result.value, value_pattern)",
+			))
+			Expect(strings.Count(content, "regex_search")).To(Equal(1))
+		})
+
 		It("Should check a pattern in a generic struct", func() {
 			source := `
 				@cpp output "x/cpp/thing"
