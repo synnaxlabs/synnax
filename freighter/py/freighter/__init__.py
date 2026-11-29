@@ -23,6 +23,7 @@ from freighter.exceptions import (
 )
 from freighter.file import FileTransport
 from freighter.http import HTTPClient
+from freighter.keep_alive import KeepAlive
 from freighter.stream import AsyncStream, AsyncStreamClient, Stream, StreamClient
 from freighter.transport import (
     AsyncFinalizer,
@@ -62,6 +63,7 @@ __all__ = [
     "FileTransport",
     "Finalizer",
     "HTTPClient",
+    "KeepAlive",
     "Middleware",
     "MiddlewareCollector",
     "Next",
