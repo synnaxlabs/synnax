@@ -12,6 +12,7 @@ package opcua_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -209,7 +210,9 @@ var _ = Describe("Cutover", func() {
 			Variant: status.VariantSuccess,
 			Message: "Connected",
 		}
-		Expect(e.statuses.NewWriter(e.db).Set(ctx, &prev)).To(Succeed())
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.statuses.NewWriter(tx).Set(ctx, &prev)
+		})).To(Succeed())
 		open(ctx)
 		var got server.Status
 		Expect(e.statuses.NewRetrieve[server.StatusDetails]().
