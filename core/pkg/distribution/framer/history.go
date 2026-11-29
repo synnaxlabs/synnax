@@ -22,9 +22,9 @@ import (
 // before the channel's newest data changed.
 type HistoryChange struct {
 	// Key is the channel whose stored data changed.
-	Key channel.Key `json:"key" msgpack:"key"`
+	Key channel.Key `json:"key"`
 	// TimeRange holds every sample that the change added or removed.
-	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange telem.TimeRange `json:"time_range"`
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

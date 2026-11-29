@@ -54,6 +54,20 @@ describe("ICD.Stored", () => {
       expect(written).toEqual(new Set([1, 2]));
     });
 
+    it("should bind a text field to the channel stored at its key", () => {
+      const field = icd.textFieldZ.parse({
+        key: c,
+        name: "level",
+        encoding: "delimited",
+        position: 1,
+      });
+      expect(
+        ICD.Stored.bindingsOf({ [c]: 1 }, [field], new Set(), dataTypes).map(
+          ({ field, channel }) => [field, channel],
+        ),
+      ).toEqual([[c, 1]]);
+    });
+
     it("should bind no channel for a pointer with no stored channel", () => {
       expect(channelsOf([{ key: c, pointer: "/c", type: "float" }])).toEqual([[c, 0]]);
     });

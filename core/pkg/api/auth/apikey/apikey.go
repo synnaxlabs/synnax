@@ -76,17 +76,17 @@ func apiKey(k apikey.APIKey) APIKey {
 // CreateRequest creates an API key.
 type CreateRequest struct {
 	// Subject is the user or rack the key logs in as. Empty means the caller.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Name is a label that tells the subject's keys apart.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // CreateResponse is a new API key.
 type CreateResponse struct {
 	// Token is the API key to log in with. It is the only copy of its secret.
-	Token string `json:"token" msgpack:"token"`
+	Token string `json:"token"`
 	// Key is the stored key.
-	Key APIKey `json:"key" msgpack:"key"`
+	Key APIKey `json:"key"`
 }
 
 // Create creates an API key for the caller, or for another user or rack. It returns a
@@ -111,13 +111,13 @@ func (s *Service) Create(
 // RetrieveRequest selects API keys to list.
 type RetrieveRequest struct {
 	// Subjects limits the result to these subjects' keys. Empty means the caller.
-	Subjects []resource.ID `json:"subjects" msgpack:"subjects"`
+	Subjects []resource.ID `json:"subjects"`
 }
 
 // RetrieveResponse lists API keys without their hashes.
 type RetrieveResponse struct {
 	// Keys are the keys that matched.
-	Keys []APIKey `json:"keys" msgpack:"keys"`
+	Keys []APIKey `json:"keys"`
 }
 
 // Holders implements bind.Held.
@@ -151,7 +151,7 @@ func (s *Service) Retrieve(
 // DeleteRequest names API keys to delete.
 type DeleteRequest struct {
 	// Keys are the API keys to delete.
-	Keys []apikey.Key `json:"keys" msgpack:"keys"`
+	Keys []apikey.Key `json:"keys"`
 }
 
 // Delete deletes the given API keys and ends the sessions they opened. Unknown keys are
