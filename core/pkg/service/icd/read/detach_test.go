@@ -185,25 +185,76 @@ var _ = Describe("Detach", func() {
 })
 
 var _ = Describe("CheckBound", func() {
-	It("Should pass reads whose messages each bind a field", func() {
-		Expect(read.CheckBound([]read.Read{{
-			Path: []string{"entries", "0"},
-			Messages: []icd.ReadMessage{{
-				Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: 1}},
-			}},
-		}})).To(Succeed())
+	var (
+		ic       icd.ICD
+		resolver read.Resolver
+	)
+	// message returns a JSON message with one float field for each of names.
+	message := func(name string, names ...string) icd.Message {
+		fields := make([]icd.JSONField, len(names))
+		for i, n := range names {
+			fields[i] = icd.JSONField{Variant: icd.FloatJSONField{
+				JSONBaseField: icd.JSONBaseField{Key: uuid.New(), Name: n, Scale: 1},
+			}}
+		}
+		return icd.Message{
+			Key:     uuid.New(),
+			Name:    name,
+			Payload: icd.Payload{Variant: icd.JSONPayload{Fields: fields}},
+		}
+	}
+	BeforeEach(func(ctx SpecContext) {
+		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{
+			message("Status", "temp"),
+			message("Empty"),
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		})).To(Succeed())
+		resolver = read.NewResolver(icdSvc, nil)
 	})
+	// reads returns one read of ic at entries.0 that reads msgs.
+	reads := func(msgs ...icd.ReadMessage) []read.Read {
+		return []read.Read{
+			{Path: []string{"entries", "0"}, ICD: ic.Key, Messages: msgs},
+		}
+	}
+	bound := func(m icd.Message) icd.ReadMessage {
+		return icd.ReadMessage{
+			Message:  m.Key,
+			Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: 1}},
+		}
+	}
 
-	It("Should return an error at the path of a message that binds no fields", func() {
-		Expect(read.CheckBound([]read.Read{{
-			Path: []string{"entries", "0"},
-			Messages: []icd.ReadMessage{
-				{Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: 1}}},
-				{},
-			},
-		}})).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("entries.0.messages.1: binds no fields")),
-		))
-	})
+	DescribeTable("Should pass reads that a task can start with",
+		func(ctx SpecContext, rs func() []read.Read) {
+			Expect(resolver.CheckBound(ctx, db, rs())).To(Succeed())
+		},
+		Entry("each message binds a field", func() []read.Read {
+			return reads(bound(ic.Messages[0]))
+		}),
+		Entry("a JSON message with no fields binds none", func() []read.Read {
+			return reads(icd.ReadMessage{Message: ic.Messages[1].Key})
+		}),
+		Entry("a message that the ICD lacks binds none", func() []read.Read {
+			return reads(icd.ReadMessage{Message: uuid.New()})
+		}),
+		Entry("an ICD that does not exist", func() []read.Read {
+			rs := reads(icd.ReadMessage{Message: ic.Messages[0].Key})
+			rs[0].ICD = uuid.New()
+			return rs
+		}),
+	)
+
+	It("Should return an error at the path of a message with fields that binds none",
+		func(ctx SpecContext) {
+			Expect(resolver.CheckBound(ctx, db, reads(
+				bound(ic.Messages[0]),
+				icd.ReadMessage{Message: ic.Messages[0].Key},
+			))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("entries.0.messages.1: binds no fields")),
+			))
+		},
+	)
 })

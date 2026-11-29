@@ -123,17 +123,54 @@ func (r Resolver) DetachEntries(
 }
 
 // CheckBound returns a validation error at the path of the first message of reads that
-// binds no fields, since a task cannot start with one.
-func CheckBound(reads []Read) error {
+// binds no fields, since a task cannot start with one. It reads each ICD through snap,
+// and skips a read of a JSON message with no fields, which only a deploy refuses, and a
+// read of an ICD or a message that does not exist, which the check of the read reports.
+func (r Resolver) CheckBound(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	reads []Read,
+) error {
+	keys := lo.FilterMap(reads, func(rd Read, _ int) (icd.Key, bool) {
+		return rd.ICD, slices.ContainsFunc(rd.Messages, func(rm icd.ReadMessage) bool {
+			return len(rm.Bindings) == 0
+		})
+	})
+	if len(keys) == 0 {
+		return nil
+	}
+	icds, err := r.icds.NewRetrieve().
+		Where(icd.MatchKeys(lo.Uniq(keys)...)).
+		SkipMissingKeys().
+		ByKey(ctx, snap)
+	if err != nil {
+		return err
+	}
 	for _, rd := range reads {
+		ic, ok := icds[rd.ICD]
+		if !ok {
+			continue
+		}
 		for j, rm := range rd.Messages {
-			if len(rm.Bindings) == 0 {
-				return validate.PathedError(
-					validate.Errorf("binds no fields"),
-					slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})...,
-				)
+			if len(rm.Bindings) > 0 || !fielded(ic, rm.Message) {
+				continue
 			}
+			return validate.PathedError(
+				validate.Errorf("binds no fields"),
+				slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})...,
+			)
 		}
 	}
 	return nil
+}
+
+// fielded reports whether ic holds the message with key m, and that message is not a
+// JSON message with no fields.
+func fielded(ic icd.ICD, m icd.MessageKey) bool {
+	msg, ok := lo.Find(ic.Messages, func(msg icd.Message) bool { return msg.Key == m })
+	if !ok {
+		return false
+	}
+	jp, isJSON := msg.Payload.Variant.(icd.JSONPayload)
+	return !isJSON || len(jp.Fields) > 0
 }
