@@ -87,4 +87,44 @@ TEST(Store, AssignBusKeysSkipsSerial) {
     assign_bus_keys(found, MasterResource{}, {});
     ASSERT_TRUE(found[0].key.is_nil());
 }
+
+/// @brief it should not give a slave with no serial number the key of a stored slave
+/// with a serial number at its bus position.
+TEST(Store, AssignBusKeysSkipsStoredSerial) {
+    auto stored_slave = zero_serial(1);
+    stored_slave.key = x::uuid::create();
+    stored_slave.serial = 5;
+    const MasterResource stored{.slaves = {stored_slave.key}};
+    std::vector found{zero_serial(1)};
+    assign_bus_keys(found, stored, {stored_slave});
+    ASSERT_NE(found[0].key, stored_slave.key);
+}
+
+/// @brief it should give each slave that the bus order does not cover the key of a
+/// stored slave that no position claimed.
+TEST(Store, AssignBusKeysFallsBackToUnclaimed) {
+    auto first = zero_serial(1);
+    first.key = x::uuid::create();
+    auto second = zero_serial(1);
+    second.key = x::uuid::create();
+    std::vector found{zero_serial(1), zero_serial(1), zero_serial(1)};
+    assign_bus_keys(found, MasterResource{}, {first, second});
+    ASSERT_EQ(found[0].key, first.key);
+    ASSERT_EQ(found[1].key, second.key);
+    ASSERT_NE(found[2].key, first.key);
+    ASSERT_NE(found[2].key, second.key);
+    ASSERT_FALSE(found[2].key.is_nil());
+}
+
+/// @brief it should leave the stored slave at a bus position to the found slave at that
+/// position, even when an earlier found slave could take it.
+TEST(Store, AssignBusKeysPrefersBusPosition) {
+    auto first = zero_serial(1);
+    first.key = x::uuid::create();
+    const MasterResource stored{.slaves = {x::uuid::create(), first.key}};
+    std::vector found{zero_serial(1), zero_serial(1)};
+    assign_bus_keys(found, stored, {first});
+    ASSERT_EQ(found[1].key, first.key);
+    ASSERT_NE(found[0].key, first.key);
+}
 }

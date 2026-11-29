@@ -198,4 +198,74 @@ TEST(Sync, MarksMissingSlave) {
     ));
     ASSERT_EQ(got.status.value().message, "Device disconnected");
 }
+
+/// @brief it should keep the bus order when a rescan writes the identity of a master.
+TEST(Sync, KeepsBusOrderOnMasterRescan) {
+    auto env = create_env();
+    common::Sync<MasterResource> sync(
+        std::make_unique<MasterStore>(env.client),
+        env.rack.key,
+        ""
+    );
+    const MasterStore store(env.client);
+    const auto stored = sync_master(env, sync);
+    const std::vector order{x::uuid::create(), x::uuid::create()};
+    ASSERT_NIL(store.write_bus_order(stored.key, order));
+    auto found = found_master(env.rack.key);
+    found.network_name = "Ethernet 3";
+    ASSERT_NIL(sync.sync({found}));
+    const auto got = ASSERT_NIL_P(env.client->ethercat.masters.retrieve(stored.key));
+    ASSERT_EQ(got.network_name, "Ethernet 3");
+    ASSERT_EQ(got.slaves, order);
+}
+
+/// @brief it should move a slave that another rack stopped reporting to the rack of the
+/// scan, matched by serial number.
+TEST(Sync, MovesSlaveFromOtherRack) {
+    auto env = create_env();
+    synnax::rack::Rack other{.name = "ethercat_store_other_rack"};
+    ASSERT_NIL(env.client->racks.create(other));
+    common::Sync<MasterResource> masters(
+        std::make_unique<MasterStore>(env.client),
+        env.rack.key,
+        ""
+    );
+    common::Sync<SlaveResource> slaves(
+        std::make_unique<SlaveStore>(env.client),
+        env.rack.key,
+        "",
+        x::telem::TimeSpan(0)
+    );
+    const auto m = sync_master(env, masters);
+    auto elsewhere = found_slave(m, env.serial);
+    elsewhere.rack = other.key;
+    ASSERT_NIL(env.client->ethercat.slaves.create(elsewhere));
+    // The first scan only notes the status that the other rack reported.
+    ASSERT_NIL(slaves.sync({found_slave(m, env.serial)}));
+    ASSERT_NIL(slaves.sync({found_slave(m, env.serial)}));
+    const auto got = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(elsewhere.key));
+    ASSERT_EQ(got.rack, env.rack.key);
+}
+
+/// @brief it should prefer the row on the rack of the scan when two rows hold the same
+/// slave.
+TEST(Sync, PrefersSlaveRowOnScanRack) {
+    auto env = create_env();
+    synnax::rack::Rack other{.name = "ethercat_store_other_rack"};
+    ASSERT_NIL(env.client->racks.create(other));
+    common::Sync<MasterResource> masters(
+        std::make_unique<MasterStore>(env.client),
+        env.rack.key,
+        ""
+    );
+    const auto m = sync_master(env, masters);
+    auto here = found_slave(m, env.serial);
+    auto elsewhere = found_slave(m, env.serial);
+    elsewhere.rack = other.key;
+    ASSERT_NIL(env.client->ethercat.slaves.create(here));
+    ASSERT_NIL(env.client->ethercat.slaves.create(elsewhere));
+    SlaveStore store(env.client);
+    const auto got = ASSERT_NIL_P(store.find(found_slave(m, env.serial)));
+    ASSERT_EQ(got.value().key, here.key);
+}
 }

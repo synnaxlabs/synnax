@@ -69,25 +69,48 @@ std::vector<Action> identity_actions(
     return acts;
 }
 
-/// @brief gives each found slave with no serial number the key of the stored slave
-/// at its bus position, when that slave has the same vendor ID and product code, and a
-/// new key otherwise. found holds the slaves of one master in bus order.
+/// @brief gives each found slave with no serial number the key of a stored slave with
+/// no serial number and the same vendor ID and product code: first the one at its bus
+/// position, then one that no position claimed, and a new key when none is left. found
+/// holds the slaves of one master in bus order, and stored_slaves the stored slaves of
+/// that master.
 inline void assign_bus_keys(
     std::vector<SlaveResource> &found,
     const MasterResource &stored,
     const std::vector<SlaveResource> &stored_slaves
 ) {
+    std::vector<synnax::ethercat::slave::Key> claimed;
+    const auto available = [&](const SlaveResource &st, const SlaveResource &s) {
+        return st.serial == 0 && st.vendor_id == s.vendor_id &&
+               st.product_code == s.product_code &&
+               std::ranges::find(claimed, st.key) == claimed.end();
+    };
+    std::vector<SlaveResource *> unmatched;
     for (std::size_t pos = 0; pos < found.size(); pos++) {
         auto &s = found[pos];
         if (s.serial != 0) continue;
-        s.key = x::uuid::create();
-        if (pos >= stored.slaves.size()) continue;
+        auto it = stored_slaves.end();
+        if (pos < stored.slaves.size())
+            it = std::ranges::find_if(stored_slaves, [&](const auto &st) {
+                return st.key == stored.slaves[pos] && available(st, s);
+            });
+        if (it == stored_slaves.end()) {
+            unmatched.push_back(&s);
+            continue;
+        }
+        s.key = it->key;
+        claimed.push_back(it->key);
+    }
+    for (auto *s: unmatched) {
         const auto it = std::ranges::find_if(stored_slaves, [&](const auto &st) {
-            return st.key == stored.slaves[pos];
+            return available(st, *s);
         });
-        if (it != stored_slaves.end() && it->vendor_id == s.vendor_id &&
-            it->product_code == s.product_code)
-            s.key = it->key;
+        if (it == stored_slaves.end()) {
+            s->key = x::uuid::create();
+            continue;
+        }
+        s->key = it->key;
+        claimed.push_back(it->key);
     }
 }
 
