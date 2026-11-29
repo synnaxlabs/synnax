@@ -152,7 +152,7 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should name masters by their key and resource type", func() {
 		key := uuid.New()
 		Expect(master.ResourceID(key)).To(Equal(resource.ID{
-			Type: resource.TypeEthercatMaster,
+			Type: resource.TypeEtherCATMaster,
 			Key:  key.String(),
 		}))
 	})

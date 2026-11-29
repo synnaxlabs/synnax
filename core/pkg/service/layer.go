@@ -1187,7 +1187,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeDevice:          l.Device.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
-			resource.TypeEthercatMaster:  l.EtherCAT.Masters.Resources(),
+			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),

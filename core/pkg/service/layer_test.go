@@ -1413,7 +1413,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Color", resource.TypeColor),
 		Entry("Device", resource.TypeDevice),
 		Entry("Enumeration", resource.TypeEnumeration),
-		Entry("EthercatMaster", resource.TypeEthercatMaster),
+		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("Group", resource.TypeGroup),
 		Entry("HTTPServer", resource.TypeHTTPServer),
 		Entry("Label", resource.TypeLabel),
