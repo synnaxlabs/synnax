@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import { device, type query } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Device } from "@synnaxlabs/pluto";
 import { useRef } from "react";
@@ -17,11 +17,13 @@ import { HARDWARE } from "@/feature/device/integrations";
 const modelName = ({ make, model }: device.Device): string =>
   HARDWARE.find((h) => h.make === make)?.modelNames?.[model] ?? model;
 
+/** Notifies once for each unconfigured device that the Driver writes. */
 export const useListenForChanges = () => {
   const addStatus = Status.useAdder();
   const alreadyNotified = useRef<Set<device.Key>>(new Set());
-  const handleSet = (dev: device.Device) => {
-    if (dev.configured || alreadyNotified.current.has(dev.key)) return;
+  const handleSet = (dev: device.Device, origin: query.SetOrigin) => {
+    if (origin !== "stream" || dev.configured || alreadyNotified.current.has(dev.key))
+      return;
     alreadyNotified.current.add(dev.key);
     addStatus<ReturnType<typeof device.deviceZ>>({
       variant: "info",

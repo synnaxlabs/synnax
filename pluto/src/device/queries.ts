@@ -36,7 +36,7 @@ const RESOURCE_NAME = "device";
 const PLURAL_RESOURCE_NAME = "devices";
 
 export const useSetSynchronizer = (
-  onSet: (device: Omit<device.Device, "status">) => void,
+  onSet: (device: Omit<device.Device, "status">, origin: query.SetOrigin) => void,
 ): void => {
   const client = Synnax.use();
   useEffect(() => client?.devices.onSet(onSet), [client]);

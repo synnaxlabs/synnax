@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { ni, type Synnax } from "@synnaxlabs/client";
+import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -19,16 +19,21 @@ import { NI } from "@/feature/ni";
 import { CaptureStatuses, createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
+// Writes devices as the Driver does, so the client under test receives them from the
+// change stream.
+const driver = createTestClient();
 
 const Listener = (): null => {
   NI.Device.useListenForChanges();
   return null;
 };
 
-const renderListener = async (): Promise<{
+const renderListener = async (
+  listening: Synnax = client,
+): Promise<{
   statuses: () => Status.NotificationSpec[];
 }> => {
-  const { wrapper } = await createConsoleWrapper({ client });
+  const { wrapper } = await createConsoleWrapper({ client: listening });
   let latest: Status.NotificationSpec[] = [];
   render(
     <>
@@ -37,13 +42,14 @@ const renderListener = async (): Promise<{
     </>,
     { wrapper },
   );
+  await waitForStreamLive(listening.connection);
   return { statuses: () => latest };
 };
 
 describe("NI.Device.useListenForChanges", async () => {
-  const rack = await client.racks.create({ name: uniqueName("ni_rack") });
-  const create = async (model: string, identifier: string) =>
-    await client.ni.devices.create({
+  const rack = await driver.racks.create({ name: uniqueName("ni_rack") });
+  const create = async (model: string, identifier: string, writer = driver) =>
+    await writer.ni.devices.create({
       rack: rack.key,
       name: uniqueName("ni_dev"),
       resourceName: id.create(),
@@ -58,7 +64,7 @@ describe("NI.Device.useListenForChanges", async () => {
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${model} connected`)).toBeDefined(),
     );
-    await client.ni.devices.update(dev.key, {
+    await driver.ni.devices.update(dev.key, {
       ...ni.device.configurationZ.parse(dev),
       name: uniqueName("renamed"),
       group: "configuration",
@@ -71,6 +77,32 @@ describe("NI.Device.useListenForChanges", async () => {
     const first = statuses().find((s) => s.message === `${model} connected`);
     expect(first?.count).toBe(1);
     expect(first?.name).toBe(dev.name);
+  });
+
+  it("should not notify for a device that a fetch reads into the cache", async () => {
+    const model = uniqueName("model");
+    const dev = await create(model, "");
+    const fresh = createTestClient();
+    const { statuses } = await renderListener(fresh);
+    await fresh.ni.devices.retrieve({ key: dev.key });
+    const other = uniqueName("model");
+    await create(other, "");
+    await waitFor(() =>
+      expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
+    );
+    expect(statuses().find((s) => s.message === `${model} connected`)).toBeUndefined();
+  });
+
+  it("should not notify for a device that this client writes", async () => {
+    const { statuses } = await renderListener();
+    const model = uniqueName("model");
+    await create(model, "", client);
+    const other = uniqueName("model");
+    await create(other, "");
+    await waitFor(() =>
+      expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
+    );
+    expect(statuses().find((s) => s.message === `${model} connected`)).toBeUndefined();
   });
 
   it("should not notify for a device that has an identifier", async () => {
