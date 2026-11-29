@@ -284,10 +284,16 @@ type Transport struct {
 	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
 
 	// HTTP SERVER
+	HTTPServerCreate freighter.UnaryServer[
+		httpserver.CreateRequest,
+		httpserver.CreateResponse,
+	]
 	HTTPServerRetrieve freighter.UnaryServer[
 		httpserver.RetrieveRequest,
 		httpserver.RetrieveResponse,
 	]
+	HTTPServerUpdate freighter.UnaryServer[httpserver.UpdateRequest, struct{}]
+	HTTPServerDelete freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
 
 	// LABJACK DEVICE
 	LabJackDeviceCreate   freighter.UnaryServer[labjackdevice.CreateRequest, labjackdevice.CreateResponse]
@@ -633,7 +639,10 @@ func (l *Layer) BindTo(t Transport) {
 		t.OPCUAServerDelete,
 
 		// HTTP SERVER
+		t.HTTPServerCreate,
 		t.HTTPServerRetrieve,
+		t.HTTPServerUpdate,
+		t.HTTPServerDelete,
 
 		// LABJACK DEVICE
 		t.LabJackDeviceCreate,
@@ -946,7 +955,10 @@ func (l *Layer) BindTo(t Transport) {
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 
 	// HTTP SERVER
+	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
 	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
+	t.HTTPServerUpdate.BindHandler(bind.Write(l.binder, l.HTTPServer.Update))
+	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
 
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate.BindHandler(bind.Write(l.binder, l.LabJackDevice.Create))
