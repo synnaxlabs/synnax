@@ -181,7 +181,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		httpserver.RetrieveRequest,
 		httpserver.RetrieveResponse,
 	]{}
-	t.HTTPServerUpdate = noop.UnaryServer[httpserver.UpdateRequest, struct{}]{}
+	t.HTTPServerDispatch = noop.UnaryServer[httpserver.DispatchRequest, struct{}]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
 
 	// LABJACK DEVICE

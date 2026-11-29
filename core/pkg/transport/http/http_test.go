@@ -245,9 +245,9 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/labjack/device/delete",
 			),
 			Entry(
-				"unary HTTP server update",
+				"unary HTTP server dispatch",
 				http.MethodPost,
-				"/api/v1/http/server/update",
+				"/api/v1/http/server/dispatch",
 			),
 			Entry(
 				"unary HTTP server delete",
