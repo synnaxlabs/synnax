@@ -48,7 +48,7 @@ func Quarantine(
 	d Device,
 	reason string,
 ) error {
-	d.Properties = finite(map[string]any(d.Properties)).(map[string]any)
+	d.Properties = finiteMap(d.Properties)
 	b, err := json.Marshal(d, json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		return err
@@ -77,11 +77,7 @@ func finite(v any) any {
 	case float32:
 		return finite(float64(t))
 	case map[string]any:
-		out := make(map[string]any, len(t))
-		for k, e := range t {
-			out[k] = finite(e)
-		}
-		return out
+		return finiteMap(t)
 	case []any:
 		out := make([]any, len(t))
 		for i, e := range t {
@@ -90,6 +86,14 @@ func finite(v any) any {
 		return out
 	}
 	return v
+}
+
+func finiteMap(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, e := range m {
+		out[k] = finite(e)
+	}
+	return out
 }
 
 // CarryStatus copies the variant, message, description, and time of the status of the
