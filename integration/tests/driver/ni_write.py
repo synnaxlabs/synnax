@@ -22,7 +22,7 @@ from x.telem import to_float
 
 
 def _do_channels(
-    client: sy.Synnax, devices: dict[str, sy.Device]
+    client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
 ) -> list[sy.ni.DOChannel]:
     """Create two digital output channels on port 0, lines 0 and 1."""
     cmd_idx = create_index(client, "ni_do_cmd_time")
@@ -57,7 +57,7 @@ class NIDigitalWrite(NIDigitalWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         return _do_channels(client, devices)
 
@@ -121,7 +121,7 @@ class NIDigitalWriteInvalidData(NIDigitalWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         return _do_channels(client, devices)
 
@@ -140,7 +140,7 @@ class NIDigitalWriteInvalidData(NIDigitalWriteTaskCase):
 
 
 def _ao_voltage_channels(
-    client: sy.Synnax, devices: dict[str, sy.Device]
+    client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
 ) -> list[sy.ni.AOVoltageChannel]:
     """Create three voltage output channels on E102Mod4 (NI 9263).
 
@@ -218,7 +218,7 @@ def _ao_voltage_channels(
 
 
 def _ao_current_channels(
-    client: sy.Synnax, devices: dict[str, sy.Device]
+    client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
 ) -> list[sy.ni.AOCurrentChannel]:
     """Create three current output channels on E102Mod5 (NI 9265).
 
@@ -302,7 +302,7 @@ class _NIAnalogWriteVoltageBase(NIAnalogWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AOVoltageChannel]:
         return _ao_voltage_channels(client, devices)
 
@@ -314,7 +314,7 @@ class _NIAnalogWriteCurrentBase(NIAnalogWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AOCurrentChannel]:
         return _ao_current_channels(client, devices)
 
