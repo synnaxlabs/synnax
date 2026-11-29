@@ -167,32 +167,46 @@ var _ = Describe("Read time", func() {
 		Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 3)))
 	})
 
-	It("Should read the time of a limited read that sends a chunk size", func(
-		ctx SpecContext,
-	) {
-		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-			Keys:      channel.Keys{d1.Key()},
-			Bounds:    telem.TimeRangeMax,
-			ChunkSize: 3,
-			Reduction: telem.Reduction{Variant: telem.LimitReduction{
-				Aggregation: telem.AggregationMinMax,
-				PointLimit:  4,
-			}},
-		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-		fr := iter.Value()
-		Expect(iter.Close()).To(Succeed())
-		values := fr.Get(d1.Key()).Series
-		Expect(values).ToNot(BeEmpty())
-		bounds := make([]telem.AlignmentBounds, 0, len(values))
-		for _, s := range fr.Get(idx.Key()).Series {
-			bounds = append(bounds, s.AlignmentBounds())
-		}
-		for _, v := range values {
-			Expect(bounds).To(ContainElement(v.AlignmentBounds()))
-		}
-	})
+	DescribeTable("Should read the time of a limited read that sends a chunk size",
+		func(ctx SpecContext, agg telem.Aggregation, expected telem.Series) {
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:      channel.Keys{d1.Key()},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 3,
+				Reduction: telem.Reduction{Variant: telem.LimitReduction{
+					Aggregation: agg,
+					PointLimit:  4,
+				}},
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+			fr := iter.Value()
+			Expect(iter.Close()).To(Succeed())
+			values := fr.Get(d1.Key()).Series
+			Expect(values).To(HaveLen(1))
+			Expect(values[0].AlignmentMultiple).To(BeEquivalentTo(2))
+			stamps := fr.Get(idx.Key()).Series
+			Expect(stamps).To(HaveLen(1))
+			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
+			Expect(stamps[0].AlignmentMultiple).To(BeEquivalentTo(2))
+			Expect(stamps[0]).To(MatchSeriesData(expected))
+		},
+		// The index's six samples set the group size, so d1's three samples reduce to
+		// one group of four for min/max and to groups of two for an average.
+		Entry(
+			"min/max",
+			telem.AggregationMinMax,
+			telem.NewSeriesSecondsTSV(1, 3),
+		),
+		Entry(
+			"average",
+			telem.AggregationAverage,
+			telem.NewSeries([]telem.TimeStamp{
+				1500 * telem.MillisecondTS,
+				3 * telem.SecondTS,
+			}),
+		),
+	)
 
 	It("Should read the time of the earliest samples of a data channel", func(
 		ctx SpecContext,
