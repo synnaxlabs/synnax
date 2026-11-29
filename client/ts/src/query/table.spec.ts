@@ -2316,6 +2316,21 @@ describe("mirror", () => {
     });
   });
 
+  it("should give a streamed set the stream origin after a refresh", async () => {
+    const table = newTable();
+    await table.retrieve(["k1"], { refresh: true });
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+    });
+  });
+
   it("should skip a streamed set for a locally deleted key", () => {
     const table = newDeleted();
     const subscriber = vi.fn();

@@ -36,9 +36,10 @@ import type { Listener } from "@/query/streamer";
 export type EntryStatus = "present" | "tombstoned" | "unknown";
 
 /**
- * Where a set came from: "stream" for a write that the change stream delivered, from
- * any writer, "fetch" for a record that a fetch read, and "local" for a write that this
- * client made, such as an optimistic write or its rollback.
+ * Where a set came from: "stream" for a record that the change stream delivered, from
+ * any writer, "fetch" for a record that a fetch read, and "local" for a value that this
+ * client wrote or computed, such as an optimistic write, its rollback, or a value
+ * composed from other tables.
  */
 export type SetOrigin = "stream" | "fetch" | "local";
 
@@ -220,6 +221,8 @@ interface Meta {
   touch: number;
   /** Set while the last write was a fetch that found a record new to the table. */
   discovered: boolean;
+  /** The origin of the last write. */
+  origin: SetOrigin;
 }
 
 /**
@@ -346,13 +349,20 @@ export class Table<
           });
   }
 
-  private applySet(key: Key, value: Value, discovered: boolean): void {
+  private applySet(
+    key: Key,
+    value: Value,
+    origin: SetOrigin,
+    discovered: boolean,
+  ): void {
     this.entries.set(key, value);
     const meta = this.meta.get(key);
-    if (meta == null) this.meta.set(key, { touch: ++this.touchSeq, discovered });
+    if (meta == null)
+      this.meta.set(key, { touch: ++this.touchSeq, discovered, origin });
     else {
       meta.touch = ++this.touchSeq;
       meta.discovered = discovered;
+      meta.origin = origin;
     }
     for (const index of this.indexes) index.set(key, value);
   }
@@ -489,7 +499,7 @@ export class Table<
     const next = this.interceptor == null ? value : this.interceptor.apply(key, value);
     const shown = this.entries.get(key);
     if (shown != null && !forced && this.equal(next, shown, key)) return;
-    this.applySet(key, next, discovered);
+    this.applySet(key, next, origin, discovered);
     this.notify(
       discovered
         ? { variant: "set", key, value: next, origin, discovered }
@@ -510,7 +520,11 @@ export class Table<
     const discovered = fetched && this.status(key) === "unknown";
     // Lists skip a discovery, so the first change after one shows even when equal: it
     // can be the stream set of a record that the Core just created.
-    const forced = !fetched && this.meta.get(key)?.discovered === true;
+    // A stream set equal to what a fetch read first still reports the stream write.
+    const meta = this.meta.get(key);
+    const forced =
+      (!fetched && meta?.discovered === true) ||
+      (origin === "stream" && meta?.origin === "fetch");
     if (prev != null && !forced && this.equal(next, prev, key)) return undefined;
     const prevTombstone = this.tombstones.get(key);
     const prevStamp = this.writeStamps.get(key);
