@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -791,7 +792,11 @@ var _ = Describe("Framer", func() {
 
 		DescribeTable(
 			"Should name a channel in a write error only when the subject can read it",
-			func(ctx SpecContext, retrievable bool) {
+			func(
+				ctx SpecContext,
+				actions []access.Action,
+				expected func(index, data channel.Channel) types.GomegaMatcher,
+			) {
 				index := createIndex(ctx)
 				data := channel.Channel{
 					Name:       UniqueChannelName(),
@@ -808,16 +813,12 @@ var _ = Describe("Framer", func() {
 				))
 				MustSucceed(rbactestutil.Grant(
 					ctx, db, rbacSvc, userSvc, u.Key,
-					[]access.Action{access.ActionCreate},
-					svcframer.ResourceIDs(keys)...,
-				))
-				if retrievable {
-					MustSucceed(rbactestutil.Grant(
-						ctx, db, rbacSvc, userSvc, u.Key,
-						[]access.Action{access.ActionRetrieve},
+					actions,
+					append(
+						svcframer.ResourceIDs(keys),
 						channel.ResourceIDsFromKeys(keys)...,
-					))
-				}
+					)...,
+				))
 				client, server := newStreams(ctx)
 				done := make(chan error, 1)
 				subject := subjectCtx(ctx, u.ResourceID())
@@ -840,24 +841,31 @@ var _ = Describe("Framer", func() {
 					}),
 				})).To(Succeed())
 				res := MustSucceed(client.Receive())
-				key := fmt.Sprintf("channel <%d>", data.Key())
-				if retrievable {
-					Expect(res.Err.Data).To(SatisfyAll(
-						ContainSubstring(fmt.Sprintf("channel %q", data.Name)),
-						Not(ContainSubstring(key)),
-					))
-				} else {
-					Expect(res.Err.Data).To(SatisfyAll(
-						ContainSubstring(key),
-						Not(ContainSubstring(data.Name)),
-						Not(ContainSubstring(index.Name)),
-					))
-				}
+				Expect(res.Err.Data).To(expected(index, data))
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 			},
-			Entry("hidden from a subject that may only write", false),
-			Entry("named to a subject that may also retrieve", true),
+			Entry(
+				"hidden from a subject that may only write",
+				[]access.Action{access.ActionCreate},
+				func(index, data channel.Channel) types.GomegaMatcher {
+					return SatisfyAll(
+						ContainSubstring("channel <%d>", data.Key()),
+						Not(ContainSubstring(data.Name)),
+						Not(ContainSubstring(index.Name)),
+					)
+				},
+			),
+			Entry(
+				"named to a subject that may also retrieve",
+				[]access.Action{access.ActionCreate, access.ActionRetrieve},
+				func(_, data channel.Channel) types.GomegaMatcher {
+					return SatisfyAll(
+						ContainSubstring("channel %q", data.Name),
+						Not(ContainSubstring("channel <%d>", data.Key())),
+					)
+				},
+			),
 		)
 	})
 
