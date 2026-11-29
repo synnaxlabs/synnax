@@ -677,10 +677,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			httpserver.RetrieveRequest,
 			httpserver.RetrieveResponse,
 		](router, "/api/v1/http/server/retrieve"),
-		HTTPServerDispatch: unary[httpserver.DispatchRequest, struct{}](
-			router,
-			"/api/v1/http/server/dispatch",
-		),
+		HTTPServerDispatch: unary[
+			httpserver.DispatchRequest,
+			httpserver.DispatchResponse,
+		](router, "/api/v1/http/server/dispatch"),
 		HTTPServerDelete: unary[httpserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/http/server/delete",

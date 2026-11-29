@@ -476,7 +476,7 @@ var _ = Describe("Service", func() {
 			s.Reads = []server.Read{read("/weather", "/temp")}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set("Renamed", "name"))).
-				To(Succeed())
+				To(BeEmpty())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Reads).To(Equal(s.Reads))
@@ -489,9 +489,9 @@ var _ = Describe("Service", func() {
 			s := create(ctx)
 			w := svc.NewWriter(tx)
 			Expect(w.Apply(ctx, s.Key, set("other.example.com", "address", "host"))).
-				To(Succeed())
+				To(BeEmpty())
 			writes := []server.Write{write("/valve", key(3))}
-			Expect(w.Apply(ctx, s.Key, set(writes, "writes"))).To(Succeed())
+			Expect(w.Apply(ctx, s.Key, set(writes, "writes"))).To(BeEmpty())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Address.Host).To(Equal("other.example.com"))
 			Expect(got.Writes).To(Equal(writes))
@@ -499,14 +499,24 @@ var _ = Describe("Service", func() {
 			Expect(got.Auth).To(Equal(s.Auth))
 		})
 
-		It("Should normalize the paths of dispatched bindings", func(
+		It("Should return a set of each binding request that it normalizes", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
-			writes := []server.Write{write("valve", key(3))}
-			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set(writes, "writes"))).
-				To(Succeed())
-			Expect(retrieve(ctx, s.Key).Writes[0].Request.Path).To(Equal("/valve"))
+			writes := []server.Write{
+				write("valve", key(3), http.QueryParam{Parameter: "b"}, http.QueryParam{
+					Parameter: "a",
+				}),
+				write("/pump", key(4)),
+			}
+			added := MustSucceed(
+				svc.NewWriter(tx).Apply(ctx, s.Key, set(writes, "writes")),
+			)
+			stored := retrieve(ctx, s.Key).Writes[0].Request
+			Expect(stored.Path).To(Equal("/valve"))
+			Expect(added).To(Equal([]server.Action{
+				set(stored, "writes", writes[0].Key, "request"),
+			}))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
@@ -514,7 +524,7 @@ var _ = Describe("Service", func() {
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set(other.Key, "rack"))).
-				To(Succeed())
+				To(BeEmpty())
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
 		})
 
@@ -525,21 +535,21 @@ var _ = Describe("Service", func() {
 			Expect(stat.NewWriter(tx).Delete(ctx, retrieveStatus(ctx, s.Key).Key)).
 				To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set("Renamed", "name"))).
-				To(Succeed())
+				To(BeEmpty())
 			st := retrieveStatus(ctx, s.Key)
 			Expect(st.Message).To(Equal("Status unknown"))
 			Expect(st.Name).To(Equal("Renamed"))
 		})
 
 		It("Should do nothing for an empty action list", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(BeEmpty())
 		})
 
 		DescribeTable(
 			"Should apply none of the actions when the result is invalid",
 			func(ctx SpecContext, acts func() []server.Action) {
 				s := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, s.Key, acts()...)).
+				Expect(svc.NewWriter(tx).Apply(ctx, s.Key, acts()...)).Error().
 					To(MatchError(validate.ErrValidation))
 				Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			},
@@ -562,7 +572,7 @@ var _ = Describe("Service", func() {
 
 		It("Should return not found for a missing server", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("Mixer", "name"))).
-				To(MatchError(query.ErrNotFound))
+				Error().To(MatchError(query.ErrNotFound))
 		})
 	})
 

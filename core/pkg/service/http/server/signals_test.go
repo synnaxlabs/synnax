@@ -194,7 +194,8 @@ var _ = Describe("Signals", Ordered, func() {
 			Value: "Forecast API",
 		})
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, s.Key, rename)
+			_, err := svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, s.Key, rename)
+			return err
 		})).To(Succeed())
 		dispatched := next()
 		Expect(dispatched.Key).To(Equal(s.Key))

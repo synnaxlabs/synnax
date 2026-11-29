@@ -296,8 +296,11 @@ type Transport struct {
 		httpserver.RetrieveRequest,
 		httpserver.RetrieveResponse,
 	]
-	HTTPServerDispatch freighter.UnaryServer[httpserver.DispatchRequest, struct{}]
-	HTTPServerDelete   freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
+	HTTPServerDispatch freighter.UnaryServer[
+		httpserver.DispatchRequest,
+		httpserver.DispatchResponse,
+	]
+	HTTPServerDelete freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
 
 	// LABJACK DEVICE
 	LabJackDeviceCreate   freighter.UnaryServer[labjackdevice.CreateRequest, labjackdevice.CreateResponse]

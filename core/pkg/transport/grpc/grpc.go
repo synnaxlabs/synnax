@@ -202,7 +202,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		httpserver.RetrieveRequest,
 		httpserver.RetrieveResponse,
 	]{}
-	t.HTTPServerDispatch = noop.UnaryServer[httpserver.DispatchRequest, struct{}]{}
+	t.HTTPServerDispatch = noop.UnaryServer[
+		httpserver.DispatchRequest,
+		httpserver.DispatchResponse,
+	]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
 	// KAFKA CLUSTER
 	t.KafkaClusterCreate = noop.UnaryServer[
