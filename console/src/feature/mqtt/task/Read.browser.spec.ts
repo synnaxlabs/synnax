@@ -3715,6 +3715,40 @@ describe("MQTT read form", () => {
       );
       await screen.findByPlaceholderText(`${dev.name}_plant_line1_flow_2`);
     });
+
+    it("should preview a numbered name for a new channel of a text field whose name is taken", async () => {
+      const level = createField("level", "float");
+      const entry = await createEntry({ fields: [level] });
+      const { icd: key, message } = messageOf(entry);
+      await client.icds.dispatch(
+        key,
+        icd.set({
+          path: ["messages", message, "payload"],
+          value: icd.textPayloadZ.parse({
+            format: "text",
+            fields: [
+              icd.textFieldZ.parse({
+                key: level.key,
+                name: "level",
+                encoding: "delimited",
+                position: 1,
+              }),
+            ],
+          }),
+        }),
+      );
+      const { dev } = await renderRead({
+        entries: [entry],
+        beforeRender: async ({ name }) =>
+          await client.channels.create({
+            name: `${name}_plant_oven_level`,
+            dataType: DataType.FLOAT64,
+            virtual: true,
+          }),
+      });
+      await selectField("level");
+      await screen.findByDisplayValue(`${dev.name}_plant_oven_level_2`);
+    });
   });
 
   it("should say the numbered name that a typed tag channel name saves as", async () => {
@@ -4368,7 +4402,7 @@ describe("MQTT read form", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to start task",
-            description: `The message format of ${TOPIC} is missing or not JSON`,
+            description: `The message of ${TOPIC} is missing`,
           }),
         ),
       );

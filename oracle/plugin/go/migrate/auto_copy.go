@@ -66,9 +66,6 @@ func generateAutoCopy(
 	}
 	c := newCollector(nil)
 	data := c.collect(types)
-	if err := errors.Join(c.errs...); err != nil {
-		return nil, err
-	}
 	if len(data.Funcs) == 0 {
 		return nil, nil
 	}
@@ -301,8 +298,6 @@ type collector struct {
 	usesLo bool
 	// aliases forces the alias of each import path it holds.
 	aliases map[string]string
-	// errs collects the fields no generated or hand-written step can carry.
-	errs []error
 	// valueSteps holds the hand-written steps that return a value and no error.
 	valueSteps set.Set[string]
 }
@@ -537,7 +532,7 @@ func (c *collector) structFuncFromForms(
 				c.addMovedField(&fn, oldField.Type, newField.Type, recv+"."+name, name,
 					oldField.Optional)
 			} else {
-				c.addHandField(&fn, goName, *newField, recv+"."+name, name)
+				c.addHandField(&fn, goName, recv+"."+name, name)
 			}
 			continue
 		}
@@ -607,13 +602,13 @@ func (c *collector) unionFunc(
 		if !ok || nv.Inline != ov.Inline {
 			continue
 		}
+		variantName := casing.VariantTypeName(goName, ov.Name)
 		vf := c.structFuncFromForms(
-			"", "", "", "variant",
+			variantName, "", "", "variant",
 			variantForm(oldUF, ov, c.oldTable),
 			variantForm(newUF, nv, c.newTable),
 		)
 		fn.UsesCtx = fn.UsesCtx || vf.UsesCtx
-		variantName := casing.VariantTypeName(goName, ov.Name)
 		fn.Cases = append(fn.Cases, unionCase{
 			OldType:   oldPrefix + variantName,
 			NewType:   newPrefix + variantName,
@@ -884,22 +879,13 @@ func (fn *funcData) varName(goName string) string {
 
 // addHandField reads a field whose type moved to another resource with a new shape
 // through a hand-written step, migrate<Type><Field>, that the build requires. The step
-// returns (T, error), or only T when the package declares it that way. A field of an
-// anonymous variant has no name to give the step, so it fails generation.
+// returns (T, error), or only T when the package declares it that way. The type of an
+// inline variant's field is the variant's Go type, such as AITempBuiltinChannel.
 func (c *collector) addHandField(
 	fn *funcData,
 	owner string,
-	newField resolution.Field,
 	accessor, goName string,
 ) {
-	if owner == "" {
-		c.errs = append(c.errs, errors.Newf(
-			"variant field %s moves to another resource with a new shape, which "+
-				"no migration step can carry",
-			newField.Name,
-		))
-		return
-	}
 	varName := fn.varName(goName)
 	fn.UsesCtx = true
 	name := "migrate" + owner + goName

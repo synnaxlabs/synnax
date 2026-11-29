@@ -63,7 +63,7 @@ const allowInternal = false
 type (
 	// CreateRequest holds the policies to create.
 	CreateRequest struct {
-		Policies []rbacpolicy.Policy `json:"policies" msgpack:"policies"`
+		Policies []rbacpolicy.Policy `json:"policies"`
 	}
 	// CreateResponse holds the created policies.
 	CreateResponse = CreateRequest
@@ -130,7 +130,7 @@ func (s *Service) Retrieve(
 
 // DeleteRequest holds the keys of the policies to delete.
 type DeleteRequest struct {
-	Keys []rbacpolicy.Key `json:"keys" msgpack:"keys"`
+	Keys []rbacpolicy.Key `json:"keys"`
 }
 
 // Delete deletes the policies with the keys in the request.
