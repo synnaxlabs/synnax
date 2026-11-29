@@ -93,6 +93,13 @@ describe("route", () => {
     expect(route(["/kind", "/temp"], messages)).toEqual({ split: "/kind" });
   });
 
+  it("should give the message with no rule when a container is at the pointer of a value rule", () => {
+    const rest = { pointers: [] };
+    expect(route(["/t"], [kind("status", "/kind", "/t"), rest], ["/kind"])).toEqual({
+      message: rest,
+    });
+  });
+
   it("should give the message of a present rule above a container", () => {
     const status = { match: { type: "present", pointer: "/status" } as const };
     const rest = { pointers: ["/t"] };

@@ -95,7 +95,15 @@
           "bindings": []
         }
       ],
-      "cases": [{ "document": { "temp": 1 }, "fields": ["/temp"], "message": "rest" }]
+      "cases": [
+        { "document": { "temp": 1 }, "fields": ["/temp"], "message": "rest" },
+        {
+          "document": { "temp": 1, "kind": ["status"] },
+          "fields": ["/temp"],
+          "containers": ["/kind"],
+          "message": "rest"
+        }
+      ]
     },
     {
       "description": "Rules on every message",

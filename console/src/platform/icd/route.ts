@@ -47,11 +47,12 @@ export const route = <M extends { match?: icd.JSONMatch }>(
   pointersOf: (message: M) => Iterable<string>,
 ): Route<M> => {
   const { fields, containers } = shape;
-  const held = [...fields.map(({ pointer }) => pointer), ...containers];
-  const holds = (at: string): boolean =>
+  const pointers = fields.map(({ pointer }) => pointer);
+  const present = [...pointers, ...containers];
+  const holds = (held: string[], at: string): boolean =>
     held.some((pointer) => pointer === at || pointer.startsWith(`${at}/`));
   const met = messages.filter(
-    ({ match }) => match?.type === "present" && holds(match.pointer),
+    ({ match }) => match?.type === "present" && holds(present, match.pointer),
   );
   if (met.length > 1) return { matches: met };
   // The Core refuses a document that also meets a value rule.
@@ -61,7 +62,7 @@ export const route = <M extends { match?: icd.JSONMatch }>(
     ({ match }) => match != null && match.type !== "present",
   );
   const at = valued[0]?.match?.pointer;
-  if (at == null || !holds(at)) return { message: other };
+  if (at == null || !holds(pointers, at)) return { message: other };
   // A value that no rule meets goes to the other message.
   const candidates = other == null ? valued : [...valued, other];
   const own = new Set(fields.map(({ pointer }) => pointer));
