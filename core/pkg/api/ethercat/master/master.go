@@ -70,7 +70,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the masters to create or replace.
+	// CreateRequest carries the masters to create.
 	CreateRequest struct {
 		// Masters are the masters to store. A nil key mints a new one.
 		Masters []master.Master `json:"masters" msgpack:"masters"`

@@ -11,7 +11,7 @@ import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
@@ -45,11 +45,16 @@ describe("EtherCAT master", async () => {
       expect(masters.map(({ name }) => name)).toEqual(["A", "B"]);
     });
 
-    it("should replace a master whose key exists", async () => {
+    it("should refuse a master whose key exists", async () => {
       const m = await create();
-      await client.ethercat.masters.create({ ...m, name: "Replaced" });
+      await expect(
+        client.ethercat.masters.create({ ...m, name: "Replaced" }),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(expectLive(client.ethercat.masters.watch(m.key).getCached()).name).toBe(
+        m.name,
+      );
       expect((await client.ethercat.masters.retrieve({ key: m.key })).name).toBe(
-        "Replaced",
+        m.name,
       );
     });
 
@@ -96,7 +101,7 @@ describe("EtherCAT master", async () => {
       expect(client.ethercat.masters.watch(m.key ?? "").getCached()).toBeUndefined();
     });
 
-    it("should restore the previous master when a replace fails", async () => {
+    it("should restore the previous master when a create over its key fails", async () => {
       const m = await create();
       await expect(
         client.ethercat.masters.create(
