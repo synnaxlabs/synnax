@@ -119,6 +119,7 @@ export const Discover = <E,>({
   const summary = parts.length === 0 ? null : `${parts.join(" and ")} selected`;
   // A topic with no picked format sends a new message.
   const topicDisabledReason = format == null ? addDisabledReason : undefined;
+  const picksDisabledReason = topicPicks.size > 0 ? topicDisabledReason : undefined;
 
   return (
     <ICD.Picker.Root value={mode} className={CSS.B("mqtt-discover")}>
@@ -165,6 +166,7 @@ export const Discover = <E,>({
             entries={entries}
             value={tagPicks}
             onChange={setTagPicks}
+            addByNameDisabledReason={picksDisabledReason}
             onAddByName={() => add(() => [createTag()])}
           />
         </ICD.Picker.Frame>
@@ -175,7 +177,7 @@ export const Discover = <E,>({
           [tagNoun, tagPicks.size],
         ]}
         idle={mode === "sparkplug" ? tagNoun : noun}
-        disabledReason={topicPicks.size > 0 ? topicDisabledReason : undefined}
+        disabledReason={picksDisabledReason}
         onAdd={() => add(() => [])}
         onCancel={() => close()}
       >

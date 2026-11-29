@@ -1412,6 +1412,28 @@ describe("MQTT Write form", () => {
       expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
     });
 
+    it("should refuse to add a tag by name with a picked topic of no format when the user cannot update the ICD of the targets", async () => {
+      const { ic, message, target } = await createFormatTarget([
+        createField("value", "float"),
+      ]);
+      const { dialog, draft } = await openOnPickedTopic(
+        [target],
+        { ...TOPIC, topic: "plant/pump/set" },
+        { as: await createICDReaderClient(client) },
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      const add = await dialog.findByRole("button", { name: "Add a tag by name" });
+      expect(add.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.pointerOver(add, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      fireEvent.click(add);
+      expect(await retrieveTargets(draft.key)).toHaveLength(1);
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
+    });
+
     it("should add a whole picked topic with a format from its messages, in an ICD named after the device", async () => {
       const { dialog, draft, dev } = await openOnPickedTopic();
       dialog.getByText("1 topic selected");
