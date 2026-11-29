@@ -97,6 +97,8 @@ export interface ServeOIDCParams {
   usernameTaken?: boolean;
   /** Refuses every password redeem, as for an invited user that has a password. */
   passwordSet?: boolean;
+  /** Refuses every password redeem, as a Core with password login off does. */
+  passwordsOff?: boolean;
   /** Refuses to renew a session until an invite opens one, as for an expired cookie. */
   cookieExpired?: boolean;
   /** Requests to answer only after their release. */
@@ -137,6 +139,7 @@ export const serveOIDC = async ({
   inviteRefused = false,
   usernameTaken = false,
   passwordSet = false,
+  passwordsOff = false,
   cookieExpired = false,
   hold,
   userActions = [],
@@ -213,6 +216,11 @@ export const serveOIDC = async ({
             type: "sy.auth.repeated-username",
             data: "username ada already exists",
           },
+        };
+      if (passwordsOff && path.endsWith("/redeem-password"))
+        return {
+          status: 400,
+          body: { type: "sy.validation", data: "the password method is off" },
         };
       if (passwordSet && path.endsWith("/redeem-password"))
         return {
