@@ -9,9 +9,8 @@
 
 import type { channel, icd, Synnax } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { DataType, type deep, type payload, unique } from "@synnaxlabs/x";
+import { DataType, type deep, unique } from "@synnaxlabs/x";
 
-import { FLAGS } from "@/flags";
 import { converts } from "@/platform/icd/dataType";
 
 /** A source of a read task, such as a topic or a record, that reads ICD messages. */
@@ -51,16 +50,6 @@ export const fieldsPath = (key: icd.MessageKey): deep.Path<Field[]> =>
 export const jsonFields = (message?: icd.Message | null): icd.JSONField[] =>
   message?.payload.format === "json" ? message.payload.fields : [];
 
-/** @returns whether a task takes messages of the format. Text and binary wait. */
-export const isTaskFormat = (format: payload.Format): boolean =>
-  FLAGS.textMessages || format === "json";
-
-/** @returns the fields of a message, or null when a task does not take its format. */
-export const taskFields = (message?: icd.Message | null): Field[] | null =>
-  message != null && isTaskFormat(message.payload.format)
-    ? message.payload.fields
-    : null;
-
 export const retrieveMessages = async (
   client: Synnax,
   keys: icd.Key[],
@@ -68,6 +57,13 @@ export const retrieveMessages = async (
   const icds = await client.icds.retrieve(unique.unique(keys));
   return new Map(icds.map(({ key, messages }) => [key, messages]));
 };
+
+/**
+ * @returns the key where a device stores the channel of field. A text or binary field
+ * has no pointer, so it stores at its key, which no pointer can equal.
+ */
+export const storedKey = (field: Field): string =>
+  "pointer" in field ? field.pointer : field.key;
 
 /** @returns the fields that a read gives channels: the bound ones and the index. */
 export const readFields = <F extends Field>(

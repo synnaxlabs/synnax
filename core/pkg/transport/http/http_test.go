@@ -170,6 +170,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ni/device/update",
 			),
 			Entry(
+				"unary NI device dispatch",
+				http.MethodPost,
+				"/api/v1/ni/device/dispatch",
+			),
+			Entry(
 				"unary NI device delete",
 				http.MethodPost,
 				"/api/v1/ni/device/delete",
@@ -188,6 +193,11 @@ var _ = Describe("HTTP", func() {
 				"unary NI chassis update",
 				http.MethodPost,
 				"/api/v1/ni/chassis/update",
+			),
+			Entry(
+				"unary NI chassis dispatch",
+				http.MethodPost,
+				"/api/v1/ni/chassis/dispatch",
 			),
 			Entry(
 				"unary NI chassis delete",
@@ -210,9 +220,24 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/opcua/server/update",
 			),
 			Entry(
+				"unary OPC UA server dispatch",
+				http.MethodPost,
+				"/api/v1/opcua/server/dispatch",
+			),
+			Entry(
 				"unary OPC UA server delete",
 				http.MethodPost,
 				"/api/v1/opcua/server/delete",
+			),
+			Entry(
+				"unary HTTP server create",
+				http.MethodPost,
+				"/api/v1/http/server/create",
+			),
+			Entry(
+				"unary HTTP server retrieve",
+				http.MethodPost,
+				"/api/v1/http/server/retrieve",
 			),
 			Entry(
 				"unary LabJack device create",
@@ -233,6 +258,56 @@ var _ = Describe("HTTP", func() {
 				"unary LabJack device delete",
 				http.MethodPost,
 				"/api/v1/labjack/device/delete",
+			),
+			Entry(
+				"unary HTTP server update",
+				http.MethodPost,
+				"/api/v1/http/server/update",
+			),
+			Entry(
+				"unary HTTP server delete",
+				http.MethodPost,
+				"/api/v1/http/server/delete",
+			),
+			Entry(
+				"unary EtherCAT master create",
+				http.MethodPost,
+				"/api/v1/ethercat/master/create",
+			),
+			Entry(
+				"unary EtherCAT master retrieve",
+				http.MethodPost,
+				"/api/v1/ethercat/master/retrieve",
+			),
+			Entry(
+				"unary EtherCAT master update",
+				http.MethodPost,
+				"/api/v1/ethercat/master/update",
+			),
+			Entry(
+				"unary EtherCAT master delete",
+				http.MethodPost,
+				"/api/v1/ethercat/master/delete",
+			),
+			Entry(
+				"unary EtherCAT slave create",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/create",
+			),
+			Entry(
+				"unary EtherCAT slave retrieve",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/retrieve",
+			),
+			Entry(
+				"unary EtherCAT slave update",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/update",
+			),
+			Entry(
+				"unary EtherCAT slave delete",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/delete",
 			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),

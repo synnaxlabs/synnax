@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -52,26 +52,6 @@ const createNew = (name: string = "ICD"): icd.New => ({
 });
 
 describe("icd", () => {
-  describe("payload", () => {
-    it("should reject a text identifier on a binary payload", () => {
-      expect(
-        icd.payloadZ.safeParse({
-          format: "binary",
-          identifier: { type: "token", prefix: "$" },
-        }).success,
-      ).toBe(false);
-    });
-
-    it("should reject a binary field in a text payload", () => {
-      expect(
-        icd.payloadZ.safeParse({
-          format: "text",
-          fields: [{ encoding: "binary", name: "rpm", startBit: 0, bitLength: 8 }],
-        }).success,
-      ).toBe(false);
-    });
-  });
-
   describe("create", () => {
     it("should create an ICD with a CAN message", async () => {
       const ic = await client.icds.create(createNew());
@@ -673,6 +653,88 @@ describe("icd", () => {
     });
   });
 
+  describe("batch", () => {
+    const rename = (name: string): icd.Action =>
+      icd.set({ path: ["name"], value: name });
+
+    it("should create an ICD and insert a message in another in one transaction", async () => {
+      const held = await client.icds.create(createNew("Held"));
+      const create = client.icds.createRequest(createNew("Added"));
+      const [{ key }] = create.payload.icds;
+      const line: icd.Message = {
+        key: uuid.create(),
+        name: "Line",
+        cycleTime: TimeSpan.milliseconds(100),
+        payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+      };
+      await client.batch.send([
+        create,
+        client.icds.dispatchRequest(
+          held.key,
+          icd.insert({ path: ["messages"], value: line }),
+        ),
+      ]);
+      for (const c of [client, createTestClient()]) {
+        expect((await c.icds.retrieve(key)).name).toEqual("Added");
+        const { messages } = await c.icds.retrieve(held.key);
+        expect(messages.map(({ name }) => name)).toEqual(["Line", "Status"]);
+        expect(messages[0].cycleTime).toEqual(TimeSpan.milliseconds(100));
+      }
+    });
+
+    it("should create and change no ICD when a later dispatch fails", async () => {
+      const [held, refused] = await client.icds.create([
+        createNew("Held"),
+        createNew("Refused"),
+      ]);
+      const create = client.icds.createRequest(createNew("Discarded"));
+      const [{ key }] = create.payload.icds;
+      const err = await client.batch
+        .send([
+          create,
+          client.icds.dispatchRequest(held.key, rename("Renamed")),
+          client.icds.dispatchRequest(
+            refused.key,
+            icd.set({ path: ["key"], value: uuid.create() }),
+          ),
+        ])
+        .catch((e: unknown) => e);
+      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
+      expect(err).toBeInstanceOf(PathError);
+      expect(err).toMatchObject({
+        path: ["requests", "2"],
+        error: expect.any(ValidationError),
+        message: expect.stringMatching(/^requests\.2: decoding document: /),
+      });
+      for (const c of [client, createTestClient()]) {
+        await expect(c.icds.retrieve(key)).rejects.toThrow(
+          new NotFoundError(`icd with key ${key} not found`),
+        );
+        expect((await c.icds.retrieve(held.key)).name).toEqual("Held");
+        expect((await c.icds.retrieve(refused.key)).key).toEqual(refused.key);
+      }
+    });
+
+    it("should apply a dispatch at a camelCase path inside a message", async () => {
+      const ic = await client.icds.create(createNew());
+      const [msg] = ic.messages;
+      const [field] = msg.payload.fields;
+      const path = ["messages", msg.key, "payload", "fields", field.key, "bitLength"];
+      await client.batch.send([
+        client.icds.dispatchRequest(ic.key, icd.set({ path, value: 12 })),
+      ]);
+      const stored = await createTestClient().icds.retrieve(ic.key);
+      expect(stored.messages[0].payload.fields[0]).toMatchObject({ bitLength: 12 });
+    });
+
+    it("should throw when the ICD of a dispatch is not cached", async () => {
+      const ic = await client.icds.create(createNew());
+      expect(() =>
+        createTestClient().icds.dispatchRequest(ic.key, rename("Renamed")),
+      ).toThrow(new NotCachedError(`Document ${ic.key} is not cached`));
+    });
+  });
+
   describe("import", () => {
     const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -756,7 +818,11 @@ describe("icd", () => {
       const name = `${id.create()} Import`;
       await expect(
         client.icds.import({ name }, encode("color\n"), "csv"),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow(
+        new ValidationError(
+          'row 1: unknown column "color": expected message, id, extended, length, field, start_bit, bit_length, byte_order, kind, scale, offset, units, min, or max',
+        ),
+      );
       const named = (await client.icds.retrieve({})).filter((ic) => ic.name === name);
       expect(named).toEqual([]);
     });

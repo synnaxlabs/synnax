@@ -49,8 +49,8 @@ const replyLimit = 1 << 20
 
 // Fit returns the items of lists that fit in an answer of 1 MiB of JSON beside rest,
 // the part of the answer that holds no items. It takes one item of each list in turn,
-// so that each list keeps a fair share. It keeps the order of each list, and reports
-// whether it left out any item.
+// so that each list keeps a fair share. Each list keeps its items up to the first that
+// does not fit. It reports whether it left out any item.
 func Fit[T any](rest any, lists [][]T) ([][]T, bool, error) {
 	encoded, err := json.Marshal(rest)
 	if err != nil {
@@ -58,6 +58,7 @@ func Fit[T any](rest any, lists [][]T) ([][]T, bool, error) {
 	}
 	var (
 		kept      = make([][]T, len(lists))
+		stopped   = make([]bool, len(lists))
 		size      = len(encoded)
 		truncated bool
 	)
@@ -67,7 +68,7 @@ func Fit[T any](rest any, lists [][]T) ([][]T, bool, error) {
 	for round := 0; ; round++ {
 		more := false
 		for i, list := range lists {
-			if round >= len(list) {
+			if round >= len(list) || stopped[i] {
 				continue
 			}
 			more = true
@@ -77,7 +78,7 @@ func Fit[T any](rest any, lists [][]T) ([][]T, bool, error) {
 			}
 			// The comma that separates items takes one byte.
 			if size+len(encoded)+1 > replyLimit {
-				truncated = true
+				truncated, stopped[i] = true, true
 				continue
 			}
 			size += len(encoded) + 1

@@ -249,8 +249,9 @@ func (s *Service) Hold(
 }
 
 // CheckHolds ends every held session that storage no longer has, and ends and deletes
-// every one whose credential changed since login. The change feed normally ends a held
-// session as it is deleted, but it can drop notifications under load.
+// every one whose credential changed since login or no longer logs in. The change feed
+// normally ends a held session as it is deleted, but it can drop notifications under
+// load.
 func (s *Service) CheckHolds(ctx context.Context) error {
 	held := s.held()
 	if len(held) == 0 {
@@ -297,8 +298,9 @@ func (s *Service) CheckHolds(ctx context.Context) error {
 	return nil
 }
 
-// version returns the current version of the credential, or an error wrapping
-// query.ErrNotFound when no authenticator holds it.
+// version returns the current version of the credential, an error wrapping
+// query.ErrNotFound when no authenticator holds it, or one wrapping
+// [ErrInvalidCredentials] when it no longer logs in.
 func (s *Service) version(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -314,15 +316,15 @@ func (s *Service) version(
 }
 
 // current returns true when the session holds the current version of its credential in
-// snap. A session's version never changes after login. A session whose method is off is
-// never current: no authenticator in the config holds its credential.
+// snap. A session's version never changes after login. A session whose method is off,
+// or whose credential no longer logs in, is never current.
 func (s *Service) current(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	session Session,
 ) (bool, error) {
 	v, err := s.version(ctx, snap, session.Credential)
-	if errors.Is(err, query.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) || errors.Is(err, ErrInvalidCredentials) {
 		return false, nil
 	}
 	return err == nil && session.CredentialVersion == v, err
@@ -423,10 +425,10 @@ func (s *Service) Login(
 
 // Authenticate returns the session a token belongs to and counts the request as
 // activity. It returns [ErrInvalidToken] when no session matches the token, the
-// session's credential changed since login, or its method is off, and [ErrExpiredToken]
-// when the session has been idle for the idle timeout. Both of the latter delete the
-// session. It reads two records under the shared read lock, so it waits for a write
-// that is in progress.
+// session's credential changed since login or no longer logs in, or its method is off,
+// and [ErrExpiredToken] when the session has been idle for the idle timeout. Both of
+// the latter delete the session. It reads two records under the shared read lock, so
+// it waits for a write that is in progress.
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
 	key, hash, err := ParseToken(tokenPrefix, token)
 	if err != nil {
@@ -617,7 +619,8 @@ func (w Writer) RevokeCredential(ctx context.Context, credentials ...uuid.UUID) 
 
 // Open opens a session for the subject on the credential at its version in tx, and
 // returns the session and its token, which is shown once. It returns an error wrapping
-// query.ErrNotFound when no authenticator holds the credential.
+// query.ErrNotFound when no authenticator holds the credential, and one wrapping
+// [ErrInvalidCredentials] when the credential no longer logs in.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,

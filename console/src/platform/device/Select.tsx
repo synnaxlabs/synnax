@@ -14,7 +14,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Device } from "@synnaxlabs/pluto";
+import { Access, Device, type Location } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { type ComponentType, type ReactElement, useState } from "react";
 
@@ -85,7 +85,7 @@ export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
   path?: deep.Target<device.Key>;
   icon: Icon.ReactElement;
   /** How the location of each listed device reads. */
-  locationFormat?: Device.LocationFormat;
+  locationFormat?: Location.Format;
   /** Adds an action below the list that connects a device and selects it. */
   connect?: SelectConnect;
   /** Runs after the task form handles a change of device. */

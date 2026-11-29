@@ -62,33 +62,33 @@ func formatOf(value []byte) payload.Format {
 // browsedTopic is one topic of a cluster, as a browse sees it.
 type browsedTopic struct {
 	// Name is the name of the topic.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Partitions is the number of partitions of the topic.
-	Partitions int `json:"partitions" msgpack:"partitions"`
+	Partitions int `json:"partitions"`
 	// Records is the number of offsets between the start and the end of each partition.
 	// A compacted topic holds fewer records.
-	Records int64 `json:"records" msgpack:"records"`
+	Records int64 `json:"records"`
 	// Compacted is true when the cleanup policy of the topic compacts it.
-	Compacted bool `json:"compacted" msgpack:"compacted"`
+	Compacted bool `json:"compacted"`
 	// Rate is the number of records per second written in the last minute.
-	Rate float64 `json:"rate" msgpack:"rate"`
+	Rate float64 `json:"rate"`
 	// Newest is the time of the newest record. Zero when the topic holds none.
-	Newest telem.TimeStamp `json:"newest" msgpack:"newest"`
+	Newest telem.TimeStamp `json:"newest"`
 	// Format is the format of the newest record. Empty when the topic holds none.
-	Format payload.Format `json:"format,omitempty" msgpack:"format,omitempty"`
+	Format payload.Format `json:"format,omitempty"`
 	// Readable is false when the cluster does not let the client read the topic.
-	Readable bool `json:"readable" msgpack:"readable"`
+	Readable bool `json:"readable"`
 	// Error says why the browse could not read the offsets or the newest record of a
 	// partition of the topic. Empty when it read each partition.
-	Error string `json:"error" msgpack:"error"`
+	Error string `json:"error"`
 }
 
 // browseResult is the data that answers a browse.
 type browseResult struct {
 	// Topics are the topics of the cluster, other than internal topics, sorted by name.
-	Topics []browsedTopic `json:"topics" msgpack:"topics"`
+	Topics []browsedTopic `json:"topics"`
 	// Truncated is true when the topics do not all fit in the answer.
-	Truncated bool `json:"truncated" msgpack:"truncated"`
+	Truncated bool `json:"truncated"`
 }
 
 // browseTopics returns the topics of the cluster of props, other than internal topics,
@@ -366,69 +366,69 @@ func partitionRanges(
 // sampleArgs select the records that a sample reads.
 type sampleArgs struct {
 	// Device is the key of the cluster device to read.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Topics are the topics to read.
-	Topics []string `json:"topics" msgpack:"topics"`
+	Topics []string `json:"topics"`
 	// Count is the most records to read from each topic. Zero selects 100, and the most
 	// is 1,000.
-	Count int `json:"count" msgpack:"count"`
+	Count int `json:"count"`
 	// Newest is true to read only the newest records of each partition, and to list
 	// the records of each topic newest first.
-	Newest bool `json:"newest" msgpack:"newest"`
+	Newest bool `json:"newest"`
 }
 
 // header is one header of a record.
 type header struct {
 	// Key is the key of the header.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Value is the value of the header, with invalid UTF-8 replaced.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 // sampledRecord is one record that a sample read.
 type sampledRecord struct {
 	// Partition is the partition of the record.
-	Partition int32 `json:"partition" msgpack:"partition"`
+	Partition int32 `json:"partition"`
 	// Offset is the offset of the record in its partition.
-	Offset int64 `json:"offset" msgpack:"offset"`
+	Offset int64 `json:"offset"`
 	// Key is the record key, with invalid UTF-8 replaced.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Time is the time of the record.
-	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	Time telem.TimeStamp `json:"time"`
 	// Headers are the headers of the record.
-	Headers []header `json:"headers" msgpack:"headers"`
+	Headers []header `json:"headers"`
 	// Format is the format of the whole record value.
-	Format payload.Format `json:"format" msgpack:"format"`
+	Format payload.Format `json:"format"`
 	// Payload is the start of the record value, from at most 16 KiB: text when Format
 	// is json or text, and hex digits otherwise.
-	Payload string `json:"payload" msgpack:"payload"`
+	Payload string `json:"payload"`
 }
 
 // sampledTopic is the sample of one topic.
 type sampledTopic struct {
 	// Topic is the name of the topic.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Records are the records read, sorted by partition and offset, or newest first
 	// when the sample reads the newest records.
-	Records []sampledRecord `json:"records" msgpack:"records"`
+	Records []sampledRecord `json:"records"`
 	// Shapes are the shapes of the JSON values of the records. The source of a shape is
 	// a record key.
-	Shapes []xjson.Shape `json:"shapes" msgpack:"shapes"`
+	Shapes []xjson.Shape `json:"shapes"`
 	// Error says why the sample could not read the topic, or all of the records that it
 	// asked for. Empty when it read them.
-	Error string `json:"error" msgpack:"error"`
+	Error string `json:"error"`
 	// Missing is true when the topic does not exist.
-	Missing bool `json:"missing" msgpack:"missing"`
+	Missing bool `json:"missing"`
 }
 
 // sampleResult is the data that answers a sample.
 type sampleResult struct {
 	// Topics are the samples, in the order of the topics of the request.
-	Topics []sampledTopic `json:"topics" msgpack:"topics"`
+	Topics []sampledTopic `json:"topics"`
 	// Truncated is true when the answer leaves out records to fit in 1 MiB of JSON, or
 	// when the sample left out records past 16 MiB of record keys, values, and headers.
 	// The shapes come from every record that the sample holds.
-	Truncated bool `json:"truncated" msgpack:"truncated"`
+	Truncated bool `json:"truncated"`
 }
 
 // sampleTopics reads up to args.Count records of each topic of args, in windows spread
@@ -436,8 +436,7 @@ type sampleResult struct {
 // of the newest records of each partition, and infers the shapes of their values. A
 // topic that cannot be read carries the reason and does not stop the others. It holds
 // at most sampleByteLimit bytes of records. The answer keeps the records that
-// driver.Fit keeps, cut at the first one it leaves out when args.Newest is true, and
-// the shapes come from every record held.
+// driver.Fit keeps, and the shapes come from every record held.
 func sampleTopics(
 	ctx context.Context,
 	props Properties,
@@ -506,9 +505,6 @@ func sampleTopics(
 		return sampleResult{}, err
 	}
 	for i := range res.Topics {
-		if args.Newest {
-			kept[i] = newestRun(kept[i], sampled[i])
-		}
 		res.Topics[i].Records = kept[i]
 	}
 	res.Truncated = truncated || full
@@ -556,17 +552,12 @@ func newSampleResult(
 	return res, readable
 }
 
-// partitionKey names one partition of a topic.
-type partitionKey struct {
-	topic     string
-	partition int32
-}
-
 // fetchSamples reads the records of each batch of ranges in turn, holding at most
 // sampleByteLimit bytes of records. At the limit it stops, or, when newest is true, it
-// drops the oldest records of the partition that holds the most bytes, so that each
-// partition keeps its newest records. It sets the first error of each topic in errs
-// and reports whether it left out records.
+// drops the oldest record of the topic that holds the most bytes. A record over the
+// limit is dropped too. When newest is true, a topic drops each record older than one
+// it dropped, so it holds its newest records. It sets the first error of each topic in
+// errs and reports whether it left out records.
 func fetchSamples(
 	ctx context.Context,
 	props Properties,
@@ -575,31 +566,55 @@ func fetchSamples(
 	errs map[string]error,
 ) (map[string][]*kgo.Record, bool, error) {
 	var (
-		held  = make(map[partitionKey][]*kgo.Record)
-		sizes = make(map[partitionKey]int)
+		held  = make(map[string][]*kgo.Record)
+		sizes = make(map[string]int)
+		// cuts holds the newest record that each topic dropped.
+		cuts  = make(map[string]*kgo.Record)
 		total int
 		full  bool
 	)
+	// drop leaves out r and each held record of its topic that is not newer than r.
+	drop := func(r *kgo.Record) {
+		full = true
+		if cut := cuts[r.Topic]; cut != nil && newestFirst(r, cut) > 0 {
+			return
+		}
+		cuts[r.Topic] = r
+		rs := held[r.Topic]
+		kept := rs[:0]
+		for _, h := range rs {
+			if newestFirst(h, r) < 0 {
+				kept = append(kept, h)
+				continue
+			}
+			n := recordSize(h)
+			sizes[r.Topic] -= n
+			total -= n
+		}
+		clear(rs[len(kept):])
+		held[r.Topic] = kept
+	}
 	hold := func(r *kgo.Record) {
 		size := recordSize(r)
-		if size > sampleByteLimit ||
-			!newest && (full || total+size > sampleByteLimit) {
+		if !newest && (full || total+size > sampleByteLimit) {
 			full = true
 			return
 		}
-		for total+size > sampleByteLimit {
-			full = true
-			k := largestPartition(sizes)
-			n := recordSize(held[k][0])
-			held[k][0] = nil
-			held[k] = held[k][1:]
-			sizes[k] -= n
-			total -= n
+		if newest && size > sampleByteLimit {
+			drop(r)
+			return
 		}
-		k := partitionKey{topic: r.Topic, partition: r.Partition}
-		held[k] = append(held[k], r)
-		sizes[k] += size
+		if cut := cuts[r.Topic]; cut != nil && newestFirst(r, cut) > 0 {
+			full = true
+			return
+		}
+		held[r.Topic] = append(held[r.Topic], r)
+		sizes[r.Topic] += size
 		total += size
+		for total > sampleByteLimit {
+			rs := held[largestTopic(sizes)]
+			drop(rs[oldestOf(rs)])
+		}
 	}
 	for _, ranges := range batches {
 		failed, err := fetch(ctx, props, ranges, hold)
@@ -615,42 +630,33 @@ func fetchSamples(
 			break
 		}
 	}
-	records := make(map[string][]*kgo.Record)
-	for k, rs := range held {
-		records[k.topic] = append(records[k.topic], rs...)
-	}
-	return records, full, nil
+	return held, full, nil
 }
 
-// largestPartition returns the partition of sizes that holds the most bytes. A tie
-// goes to the first partition by topic, then by number.
-func largestPartition(sizes map[partitionKey]int) partitionKey {
+// largestTopic returns the topic of sizes that holds the most bytes. A tie goes to the
+// first topic by name.
+func largestTopic(sizes map[string]int) string {
 	var (
-		largest partitionKey
+		largest string
 		most    = -1
 	)
-	for k, n := range sizes {
-		if c := cmp.Or(
-			cmp.Compare(n, most),
-			cmp.Compare(largest.topic, k.topic),
-			cmp.Compare(largest.partition, k.partition),
-		); c > 0 {
-			largest, most = k, n
+	for topic, n := range sizes {
+		if n > most || n == most && topic < largest {
+			largest, most = topic, n
 		}
 	}
 	return largest
 }
 
-// newestRun returns the records of kept up to the first record of sampled that
-// driver.Fit left out, so that a newest sample leaves out no record newer than one it
-// keeps.
-func newestRun(kept, sampled []sampledRecord) []sampledRecord {
-	for i, r := range kept {
-		if r.Partition != sampled[i].Partition || r.Offset != sampled[i].Offset {
-			return kept[:i]
+// oldestOf returns the index of the record of rs that newestFirst orders last.
+func oldestOf(rs []*kgo.Record) int {
+	oldest := 0
+	for i, r := range rs {
+		if newestFirst(r, rs[oldest]) > 0 {
+			oldest = i
 		}
 	}
-	return kept
+	return oldest
 }
 
 // byOffset orders records by partition, then by offset.

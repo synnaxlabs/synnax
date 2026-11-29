@@ -407,7 +407,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding != null && ICD.isTaskFormat(encoding) && (
+                {encoding != null && (
                   <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
                 )}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
@@ -728,7 +728,7 @@ const MessagePlans = ({ device, children }: MessagePlansProps): ReactElement => 
       source.messages.flatMap((read, r): BoundMessage[] => {
         const message = ICD.messageOf(messages, source, r);
         if (message == null) return [];
-        const fields = ICD.readFields(ICD.jsonFields(message), read);
+        const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
         return [{ source, read: r, message, fields }];
       }),
     );
