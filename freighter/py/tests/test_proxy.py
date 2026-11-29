@@ -269,10 +269,11 @@ class TestProxy:
             )
 
 
-def test_no_proxy_ipv6(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Should bypass the proxy for an IPv6 host that NO_PROXY names."""
-    for name in _PROXY_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:3128")
-    monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
-    assert resolve(URL(host="::1", port=9090), secure=False) is None
+class TestResolve:
+    def test_no_proxy_ipv6(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should bypass the proxy for an IPv6 host that NO_PROXY names."""
+        for name in _PROXY_VARIABLES:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:3128")
+        monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+        assert resolve(URL(host="::1", port=9090), secure=False) is None
