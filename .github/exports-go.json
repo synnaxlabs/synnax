@@ -721,24 +721,6 @@
       "receiver": "Writer",
       "name": "TakeBack",
       "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
-      "name": "Quarantine",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
-      "name": "CarryStatus",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
-      "name": "TypedKey",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
     }
   ]
 }
