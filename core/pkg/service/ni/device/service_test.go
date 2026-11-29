@@ -789,6 +789,25 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("DropDangling", func() {
+		It("Should drop channels that do not exist and keep the rest", func(
+			ctx SpecContext,
+		) {
+			kept := createChannels(ctx, 1)[0]
+			d := newDevice()
+			d.AnalogInput.Channels = map[uint16]channel.Key{0: kept, 1: 999999}
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
+			Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{0: kept}))
+		})
+
+		It("Should report false when every channel exists", func(ctx SpecContext) {
+			kept := createChannels(ctx, 1)[0]
+			d := newDevice()
+			d.AnalogInput.Channels = map[uint16]channel.Key{0: kept}
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeFalse())
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the device and its status", func(ctx SpecContext) {
 			d := create(ctx)
