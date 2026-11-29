@@ -19,6 +19,7 @@ namespace synnax::opcua::server {
 /// @brief it should parse a create action from the JSON that it writes.
 TEST(Actions, CreateRoundTrip) {
     Server s;
+    s.rack = 1;
     s.name = "PLC";
     s.connection.endpoint = "opc.tcp://plc:4840";
     const x::json::Parser parser(to_json(create({.server = s})));
