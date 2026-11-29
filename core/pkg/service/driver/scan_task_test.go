@@ -180,11 +180,11 @@ var _ = Describe("ScanTask", func() {
 
 	open := func(interval time.Duration) *driver.ScanTask {
 		GinkgoHelper()
-		st := MustSucceed(driver.NewScanTask(driver.ScanTaskConfig{
-			Scanner: scanner,
-			DB:      db, Status: statusSvc,
-			Device:             deviceSvc,
-			Make:               deviceMake,
+		st := MustSucceed(driver.NewScanTask(driver.DeviceScanTaskConfig{
+			Scanner:            scanner,
+			DB:                 db,
+			Status:             statusSvc,
+			Resources:          driver.DeviceResources(deviceSvc, deviceMake, rackKey),
 			ReachableMessage:   "Broker connected",
 			UnreachableMessage: "Failed to reach broker",
 			Task:               t,
@@ -229,15 +229,15 @@ var _ = Describe("ScanTask", func() {
 	}
 
 	Describe("NewScanTask", func() {
-		It("Should reject a configuration with no make", func() {
-			Expect(driver.NewScanTask(driver.ScanTaskConfig{
-				Scanner: scanner,
-				DB:      db, Status: statusSvc,
-				Device:             deviceSvc,
+		It("Should reject a configuration with no resources", func() {
+			Expect(driver.NewScanTask(driver.DeviceScanTaskConfig{
+				Scanner:            scanner,
+				DB:                 db,
+				Status:             statusSvc,
 				ReachableMessage:   "Broker connected",
 				UnreachableMessage: "Failed to reach broker",
 				Task:               t,
-			})).Error().To(MatchError(ContainSubstring("make")))
+			})).Error().To(MatchError(ContainSubstring("resources.retrieve")))
 		})
 	})
 
