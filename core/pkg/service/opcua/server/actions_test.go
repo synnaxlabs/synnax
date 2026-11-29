@@ -69,7 +69,7 @@ var _ = Describe("Actions", func() {
 	It("Should replace the writes and keep the reads", func() {
 		res := MustSucceed(server.Reduce(base, set(
 			[]string{"writes"},
-			[]map[string]any{{"node": "nsu=urn:plc;s=Valve", "channel": 4}},
+			[]map[string]any{{"key": "4", "node": "nsu=urn:plc;s=Valve", "channel": 4}},
 		)))
 		Expect(res.Writes).To(Equal([]server.Write{
 			{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4},
@@ -116,20 +116,23 @@ var _ = Describe("Actions", func() {
 		Expect(res).To(Equal(base))
 	})
 
-	DescribeTable("Should reject a list edit of the bindings",
-		func(act server.Action) {
-			Expect(server.Reduce(base, act)).Error().
-				To(MatchError(validate.ErrValidation))
-		},
-		Entry("an insert into the reads", server.NewInsertAction(server.InsertPayload{
-			Path:  []string{"reads"},
-			Value: map[string]any{"node": "i=85", "index": 1, "channel": 3},
-		})),
-		Entry("a move in the writes", server.NewMoveAction(server.MovePayload{
-			Path: []string{"writes"},
-			Key:  "0",
-		})),
-	)
+	It("Should insert and remove the bindings by key", func() {
+		res := MustSucceed(server.Reduce(
+			base,
+			server.NewInsertAction(server.InsertPayload{
+				Path: []string{"reads"},
+				Value: map[string]any{
+					"key": "3", "node": "i=85", "field": "", "index": 1, "channel": 3,
+				},
+			}),
+			server.NewRemoveAction(
+				server.RemovePayload{Path: []string{"reads"}, Key: "2"},
+			),
+		))
+		Expect(res.Reads).To(Equal([]server.Read{
+			{Key: "3", Node: "i=85", Index: 1, Channel: 3},
+		}))
+	})
 
 	It("Should reject a path past the rack", func() {
 		Expect(server.Reduce(base, set([]string{"rack", "key"}, 2))).Error().

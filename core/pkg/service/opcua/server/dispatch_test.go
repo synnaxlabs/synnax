@@ -116,7 +116,7 @@ var _ = Describe("Dispatch", func() {
 		stored := []server.Write{{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4}}
 		added := MustSucceed(apply(ctx, s.Key, set(
 			[]string{"writes"},
-			[]map[string]any{{"node": "NSU=urn:plc;s=Valve", "channel": 4}},
+			[]map[string]any{{"key": "4", "node": "NSU=urn:plc;s=Valve", "channel": 4}},
 		)))
 		Expect(retrieve(ctx).Writes).To(Equal(stored))
 		Expect(added).To(Equal([]server.Action{

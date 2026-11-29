@@ -202,23 +202,19 @@ var _ = Describe("Unresolved", func() {
 	) {
 		s := newServer(read, write("ns=3;s=Valve"))
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		insert := func(r server.Read) server.Action {
-			return server.NewInsertAction(
-				server.InsertPayload{Path: []string{"reads"}, Value: r},
-			)
+		insert := func(key, node string, ch int) server.Action {
+			return server.NewInsertAction(server.InsertPayload{
+				Path: []string{"reads"},
+				Value: map[string]any{
+					"key": key, "node": node, "field": "", "index": 1, "channel": ch,
+				},
+			})
 		}
-		user := server.Read{Key: "5", Node: "i=2258", Index: 1, Channel: 5}
-		MustSucceed(e.svc.NewWriter(tx).Apply(ctx, s.Key, insert(user)))
-		resolved := server.Read{
-			Key:     "2",
-			Node:    "nsu=urn:plc;s=Temp",
-			Index:   1,
-			Channel: 2,
-		}
+		MustSucceed(e.svc.NewWriter(tx).Apply(ctx, s.Key, insert("5", "i=2258", 5)))
 		MustSucceed(e.svc.NewWriter(tx).Apply(
 			ctx,
 			s.Key,
-			insert(resolved),
+			insert("2", "nsu=urn:plc;s=Temp", 2),
 			server.NewRemoveAction(
 				server.RemovePayload{Path: []string{"unresolved"}, Key: "2"},
 			),
@@ -228,7 +224,10 @@ var _ = Describe("Unresolved", func() {
 			Where(server.MatchKeys(s.Key)).
 			Entry(&got).
 			Exec(ctx, tx)).To(Succeed())
-		Expect(got.Reads).To(ConsistOf(user, resolved))
+		Expect(got.Reads).To(ConsistOf(
+			server.Read{Key: "5", Node: "i=2258", Index: 1, Channel: 5},
+			server.Read{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+		))
 		Expect(got.Unresolved).To(Equal([]server.Unresolved{write("ns=3;s=Valve")}))
 	})
 })
