@@ -1393,6 +1393,42 @@ var _ = Describe("Device", func() {
 			))
 		})
 	})
+	Describe("RackOf", func() {
+		It("Should return the rack of a device", func(ctx SpecContext) {
+			d := device.Device{
+				Key:      "racked",
+				Rack:     rackSvc.EmbeddedKey,
+				Location: "dev1",
+				Name:     "Racked",
+				Make:     "Test Make",
+				Model:    "Test Model",
+			}
+			Expect(w.Create(ctx, &d)).To(Succeed())
+			k, ok := MustSucceed2(svc.RackOf(ctx, tx, gorp.Target{
+				Table: "device",
+				Key:   d.Key,
+			}))
+			Expect(ok).To(BeTrue())
+			Expect(k).To(Equal(rackSvc.EmbeddedKey))
+		})
+		It("Should return a not found error for a missing device",
+			func(ctx SpecContext) {
+				missing := gorp.Target{Table: "device", Key: "missing"}
+				Expect(svc.RackOf(ctx, tx, missing)).Error().
+					To(MatchError(query.ErrNotFound))
+			},
+		)
+		It("Should read the place link of a record that is not a device",
+			func(ctx SpecContext) {
+				k, ok := MustSucceed2(svc.RackOf(ctx, tx, gorp.Target{
+					Table: "rack",
+					Key:   gorp.FormatKey(rackSvc.EmbeddedKey),
+				}))
+				Expect(ok).To(BeFalse())
+				Expect(k).To(BeZero())
+			},
+		)
+	})
 })
 
 // createChassis creates a device on rackKey and returns its key.

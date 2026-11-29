@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Placement", func() {
@@ -55,13 +57,16 @@ var _ = Describe("Placement", func() {
 			DB:     db,
 			Status: stat,
 		}))
+		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
-			DB:      db,
-			Rack:    racks,
-			Status:  stat,
-			ImEx:    imex.NewService(),
-			Configs: MustSucceed(config.NewRegistry(lj.Stores()...)),
-			RackOf:  devices.RackOf,
+			DB:     db,
+			Rack:   racks,
+			Status: stat,
+			ImEx:   imex.NewService(),
+			Configs: MustSucceed(
+				config.NewRegistry(append(lj.Stores(), niSvc.Stores()...)...),
+			),
+			RackOf: devices.RackOf,
 		}))
 	})
 	createRack := func(ctx SpecContext, name string) rack.Key {
@@ -98,11 +103,61 @@ var _ = Describe("Placement", func() {
 		})
 	}
 
+	channels := func(devs ...string) []any {
+		chs := make([]any, len(devs))
+		for i, d := range devs {
+			chs[i] = map[string]any{"type": "ai_voltage", "device": d, "port": i}
+		}
+		return chs
+	}
+	createAnalogRead := func(
+		ctx SpecContext,
+		r rack.Key,
+		devs ...string,
+	) (task.Task, error) {
+		t := task.Task{
+			Type: "ni_analog_read",
+			Rack: r,
+			Name: "NI Analog Read",
+			Config: msgpack.EncodedJSON{
+				"sample_rate": 10,
+				"channels":    channels(devs...),
+			},
+		}
+		return t, db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &t)
+		})
+	}
+	apply := func(ctx SpecContext, key task.Key, path []string, value any) (
+		added []task.Action,
+		err error,
+	) {
+		err = db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			added, err = svc.NewWriter(tx).Apply(
+				ctx,
+				key,
+				task.NewSetAction(task.SetPayload{Path: path, Value: value}),
+			)
+			return err
+		})
+		return added, err
+	}
+	retrieve := func(ctx SpecContext, key task.Key) task.Task {
+		GinkgoHelper()
+		var t task.Task
+		Expect(svc.NewRetrieve().
+			Where(task.MatchKeys(key)).
+			Entry(&t).
+			Exec(ctx, db)).To(Succeed())
+		return t
+	}
+
 	It("Should put a created task on the rack of its device", func(ctx SpecContext) {
 		devRack := createRack(ctx, "Device Rack")
 		createDevice(ctx, "470010001", devRack)
 		t := MustSucceed(createTask(ctx, createRack(ctx, "Other Rack"), "470010001"))
 		Expect(t.Rack).To(Equal(devRack))
+		Expect(retrieve(ctx, t.Key).Rack).To(Equal(devRack))
 	})
 
 	It("Should move a task to the rack of the device that an edit names",
@@ -111,28 +166,63 @@ var _ = Describe("Placement", func() {
 			createDevice(ctx, "470010001", first)
 			createDevice(ctx, "470010002", second)
 			t := MustSucceed(createTask(ctx, first, "470010001"))
-			var added []task.Action
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				added, err = svc.NewWriter(tx).Apply(
-					ctx,
-					t.Key,
-					task.NewSetAction(task.SetPayload{
-						Path:  []string{"config", "device"},
-						Value: "470010002",
-					}),
-				)
-				return err
-			})).To(Succeed())
-			var got task.Task
-			Expect(svc.NewRetrieve().
-				Where(task.MatchKeys(t.Key)).
-				Entry(&got).
-				Exec(ctx, db)).To(Succeed())
-			Expect(got.Rack).To(Equal(second))
+			added := MustSucceed(
+				apply(ctx, t.Key, []string{"config", "device"}, "470010002"),
+			)
+			Expect(retrieve(ctx, t.Key).Rack).To(Equal(second))
 			Expect(added).To(ContainElement(task.NewSetAction(task.SetPayload{
 				Path:  []string{"rack"},
 				Value: second,
 			})))
+		},
+	)
+
+	It("Should add no rack set when an edit keeps the task on its rack",
+		func(ctx SpecContext) {
+			r := createRack(ctx, "Rack")
+			createDevice(ctx, "470010001", r)
+			createDevice(ctx, "470010002", r)
+			t := MustSucceed(createTask(ctx, r, "470010001"))
+			added := MustSucceed(
+				apply(ctx, t.Key, []string{"config", "device"}, "470010002"),
+			)
+			Expect(added).ToNot(ContainElement(task.NewSetAction(task.SetPayload{
+				Path:  []string{"rack"},
+				Value: r,
+			})))
+			Expect(retrieve(ctx, t.Key).Rack).To(Equal(r))
+		},
+	)
+
+	It("Should refuse to create a task whose devices are on different racks",
+		func(ctx SpecContext) {
+			createDevice(ctx, "470010001", createRack(ctx, "First"))
+			createDevice(ctx, "470010002", createRack(ctx, "Second"))
+			other := createRack(ctx, "Other")
+			Expect(createAnalogRead(ctx, other, "470010001", "470010002")).Error().
+				To(MatchError(And(
+					MatchError(validate.ErrValidation),
+					ContainSubstring("must be on one rack"),
+				)))
+		},
+	)
+
+	It("Should refuse an edit that puts the devices on different racks",
+		func(ctx SpecContext) {
+			first := createRack(ctx, "First")
+			createDevice(ctx, "470010001", first)
+			createDevice(ctx, "470010002", createRack(ctx, "Second"))
+			t := MustSucceed(createAnalogRead(ctx, first, "470010001"))
+			Expect(apply(
+				ctx,
+				t.Key,
+				[]string{"config", "channels"},
+				channels("470010001", "470010002"),
+			)).Error().To(MatchError(And(
+				MatchError(validate.ErrValidation),
+				ContainSubstring("must be on one rack"),
+			)))
+			Expect(retrieve(ctx, t.Key).Rack).To(Equal(first))
 		},
 	)
 

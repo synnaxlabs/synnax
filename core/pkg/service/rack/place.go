@@ -29,7 +29,10 @@ func Of(ctx context.Context, tx gorp.Tx, target gorp.Target) (Key, bool, error) 
 			continue
 		}
 		k, err := strconv.ParseUint(l.Target.Key, 10, 32)
-		return Key(k), true, err
+		if err != nil {
+			return 0, false, err
+		}
+		return Key(k), true, nil
 	}
 	return 0, false, nil
 }

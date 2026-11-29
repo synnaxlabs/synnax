@@ -73,11 +73,12 @@ func resolveStatus(t *Task, provided *Status) *Status {
 
 // Create creates a task. The task's config is stored as a record keyed by the task's
 // key in its type's config store; the task row itself carries only the config hash.
-// Create returns an error wrapping validate.ErrValidation when a task with the key
-// exists. A provided status is persisted as given. Without one, the task gets a "not
-// deployed" placeholder. A config that cannot start replaces either with an error
-// status. After the transaction commits, Create broadcasts a create action that carries
-// the stored task.
+// Create puts the task on the rack of the devices that its config uses. It returns an
+// error wrapping validate.ErrValidation when a task with the key exists or when those
+// devices sit on more than one rack. A provided status is persisted as given. Without
+// one, the task gets a "not deployed" placeholder. A config that cannot start replaces
+// either with an error status. After the transaction commits, Create broadcasts a
+// create action that carries the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -108,13 +109,20 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if err = record.Write(ctx, w.tx); err != nil {
 		return configError(err)
 	}
+	placed := t.Rack
 	if err = w.place(ctx, t); err != nil {
 		return err
 	}
 	// The hash also covers the records that the config references, which the write of
 	// the record can create.
-	if _, err = w.storeHash(ctx, store, t); err != nil {
+	rewritten, err := w.storeHash(ctx, store, t)
+	if err != nil {
 		return err
+	}
+	if !rewritten && t.Rack != placed {
+		if err = w.writeRow(ctx, *t); err != nil {
+			return err
+		}
 	}
 	t.Status = resolveStatus(t, providedStatus)
 	if err = w.status.Set(ctx, t.Status); err != nil {
@@ -157,9 +165,11 @@ func (w Writer) renameStatus(ctx context.Context, key Key, name string) error {
 // Apply applies the actions to the task with the given key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w, then a
 // set of the stored config when storing changed it, such as by filling a default, then
-// a set of the new config hash. Apply returns the sets it added. Apply returns an error
-// wrapping validate.ErrValidation when an action is a create or the result fails to
-// decode or validate, and an error wrapping query.ErrNotFound when no task has the key.
+// a set of the new config hash, then a set of the rack when the edited config moves the
+// task to the rack of its devices. Apply returns the sets it added. Apply returns an
+// error wrapping validate.ErrValidation when an action is a create, the result fails
+// to decode or validate, or the devices of the config sit on more than one rack, and
+// an error wrapping query.ErrNotFound when no task has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	added, err := w.apply(ctx, key, acts)
 	if err != nil {
@@ -172,7 +182,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // apply applies the actions to the task with the given key and stores the result. It
 // returns the actions that only the Core computes for an edit of the config: a set of
 // the stored config when storing changed it, such as by filling a default, then a set
-// of the new config hash.
+// of the new config hash, then a set of the rack when the task moves.
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, error) {
 	var prev Task
 	if err := w.table.NewRetrieve().
@@ -515,9 +525,12 @@ func (w Writer) storeHash(
 		return false, err
 	}
 	t.ConfigHash = hash
-	row := *t
+	return true, w.writeRow(ctx, *t)
+}
+
+func (w Writer) writeRow(ctx context.Context, row Task) error {
 	row.Config, row.Status = nil, nil
-	return true, w.table.NewCreate().Entry(&row).Exec(ctx, w.tx)
+	return w.table.NewCreate().Entry(&row).Exec(ctx, w.tx)
 }
 
 // place moves t onto the rack of the records that its stored config uses. It returns
