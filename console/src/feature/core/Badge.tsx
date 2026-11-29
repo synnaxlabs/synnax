@@ -27,6 +27,7 @@ import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
 import { User } from "@/platform/user";
+import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
 interface SummaryProps {
@@ -132,7 +133,7 @@ const Content = (): ReactElement => {
         {degraded && <Connection.RetrySchedule details={details} />}
         {details.nodeVersion != null && (
           <Text.Text level="small" color={9}>
-            {`Core v${details.nodeVersion}`}
+            {`Core ${Version.format(details.nodeVersion)}`}
           </Text.Text>
         )}
         {details.nodeVersion != null && <License.Summary />}

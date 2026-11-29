@@ -25,6 +25,7 @@ import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
 import { Page } from "@/platform/page";
 import { Portal } from "@/platform/portal";
+import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
 interface Standing {
@@ -170,7 +171,9 @@ export const Info = (): ReactElement => {
   const coreLine =
     details.nodeVersion == null
       ? null
-      : `Core ${details.nodeVersion}${address == null ? "" : ` at ${address}`}`;
+      : `Core ${Version.format(details.nodeVersion)}${address == null ? "" : ` at ${address}`}`;
+  const consoleLine =
+    consoleVersion == null ? null : `Console ${Version.format(consoleVersion)}`;
   return (
     <>
       {result.variant === "error" ? (
@@ -221,9 +224,7 @@ export const Info = (): ReactElement => {
             color={9}
             className={CSS.BE("license-info", "detail")}
           >
-            {coreLine == null
-              ? `Console ${consoleVersion}`
-              : `${coreLine}, Console ${consoleVersion}`}
+            {[coreLine, consoleLine].filter((line) => line != null).join(", ")}
           </Text.Text>
         </Flex.Box>
         <Flex.Box x gap="small" className={CSS.BE("license-info", "copy")}>
