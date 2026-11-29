@@ -86,11 +86,8 @@ func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) err
 	}
 	// A write refused for no control still writes the channels the writer controls,
 	// so they commit.
-	if _, err = w.Write(
-		ctx,
-		frame,
-	); err == nil ||
-		errors.Is(err, xcontrol.ErrUnauthorized) {
+	_, err = w.Write(ctx, frame)
+	if err == nil || errors.Is(err, xcontrol.ErrUnauthorized) {
 		_, commitErr := w.Commit(ctx)
 		err = errors.Combine(err, commitErr)
 	}
