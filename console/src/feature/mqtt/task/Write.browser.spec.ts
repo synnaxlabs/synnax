@@ -1356,8 +1356,9 @@ describe("MQTT Write form", () => {
     const openOnPickedTopic = async (
       targets: MQTT.Task.WriteTarget[] = [],
       topic: typeof TOPIC = TOPIC,
+      options: RenderWriteOptions = {},
     ) => {
-      const { dev, draft } = await renderWrite(targets);
+      const { dev, draft } = await renderWrite(targets, options);
       const scanner = await openScanner(client, dev.rack);
       const dialog = await openAddTargets();
       await scanner.answer({ data: { topics: [topic], truncated: false } });
@@ -1613,6 +1614,25 @@ describe("MQTT Write form", () => {
       });
       expect(target.message.bindings.map(({ field }) => field)).toEqual(
         fields.slice(0, -1).map(({ key }) => key),
+      );
+    });
+
+    it("should turn off the add of a picked topic with no format when the user cannot update the ICD of the targets, and on once a format is picked", async () => {
+      const { ic, message, target } = await createFormatTarget([
+        createField("value", "float"),
+      ]);
+      const { dialog, draft } = await openOnPickedTopic(
+        [target],
+        { ...TOPIC, topic: "plant/pump/set" },
+        { as: await createICDReaderClient(client) },
+      );
+      const add = () => dialog.getByRole("button", { name: "Add 1 target" });
+      expect(add().getAttribute("aria-disabled")).toBe("true");
+      await pickMessageFormat("Select message format", message.name, ic.name);
+      await waitFor(() => expect(add().getAttribute("aria-disabled")).toBeNull());
+      fireEvent.click(add());
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toHaveLength(2),
       );
     });
 

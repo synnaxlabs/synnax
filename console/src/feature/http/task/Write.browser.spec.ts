@@ -207,6 +207,9 @@ describe("Write", () => {
       undefined,
       await createICDReaderClient(client),
     );
+    // The tree selects the endpoint, so the empty pane and its link do not show.
+    await screen.findByText("Request");
+    expect(screen.queryByText("No endpoint selected")).toBeNull();
     const add = await findListButton("Add endpoint");
     expect(add.getAttribute("aria-disabled")).toBe("true");
     fireEvent.pointerOver(add, { pointerType: "mouse" });
