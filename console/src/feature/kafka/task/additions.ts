@@ -137,7 +137,7 @@ const messageReads = (record: ReadRecord, held: icd.Message[]): MessageRead[] =>
 
 /** @returns the message of messages that the Core gives the documents of shape. */
 const routeOf = (shape: json.Shape, messages: MessageRead[]) =>
-  ICD.route(shape.fields, messages, ({ fields }) => fields.keys());
+  ICD.route(shape, messages, ({ fields }) => fields.keys());
 
 /** @returns the messages that the records of a Kafka key read. */
 const messagesOfKey = ({ messages }: Reads, key: string): MessageRead[] =>

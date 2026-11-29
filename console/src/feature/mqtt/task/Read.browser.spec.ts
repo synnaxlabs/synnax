@@ -1085,8 +1085,10 @@ describe("MQTT read form", () => {
       };
 
       // Holds a message of each value at /kind: status with /code and reading with
-      // /temperature. found sets the sample or the enum labels of /kind in the shape.
+      // /temperature. The shape holds count messages, and found sets the sample or the
+      // enum labels of /kind in it.
       const renderKinds = async (
+        count: number,
         found: { sample?: string; enumLabels?: string[] },
         ...pointers: string[]
       ) => {
@@ -1122,7 +1124,7 @@ describe("MQTT read form", () => {
             })),
           ],
           index: "/time",
-          count: 5,
+          count,
         });
         return { dialog, entry, reading };
       };
@@ -1130,6 +1132,7 @@ describe("MQTT read form", () => {
       it("should give a shape to the message of the value that its sample meets", async () => {
         // The status message reads more of the fields: /time, /kind, and /code.
         const { dialog, entry, reading } = await renderKinds(
+          1,
           { sample: '"reading"' },
           "/code",
           "/rpm",
@@ -1152,10 +1155,24 @@ describe("MQTT read form", () => {
 
       it("should lock a shape whose enum labels meet the values of two messages", async () => {
         const { dialog } = await renderKinds(
+          5,
           { enumLabels: ["reading", "status"] },
           "/temperature",
           "/flow",
         );
+        await dialog.findByText(
+          "Split by the value at /kind. Add fields in the ICD editor.",
+        );
+        const flow = dialog.getByRole<HTMLInputElement>("checkbox", {
+          name: "Record flow",
+        });
+        expect(flow.disabled).toBe(true);
+        expect(flow.checked).toBe(false);
+      });
+
+      it("should lock a shape of many messages that two messages of a value read as much of", async () => {
+        // The last sample is one of many values, so it does not choose the message.
+        const { dialog } = await renderKinds(5, { sample: '"reading"' }, "/flow");
         await dialog.findByText(
           "Split by the value at /kind. Add fields in the ICD editor.",
         );
@@ -1230,7 +1247,7 @@ describe("MQTT read form", () => {
       expect(fault.checked).toBe(false);
     });
 
-    it("should lock a shape that meets a present rule and whose sample meets a value rule", async () => {
+    it("should lock a shape of one message that meets a present rule and a value rule", async () => {
       const time = createTimeField();
       const entry = await createEntry({
         fields: [time, createField("temperature", "float")],
@@ -1239,7 +1256,7 @@ describe("MQTT read form", () => {
       });
       await addMessage(entry, `${TOPIC} status`, [createTimeField()], KIND_MATCH);
       const { dev } = await renderRead({ entries: [entry] });
-      const shape = createShape("/temperature", "float", 5);
+      const shape = createShape("/temperature", "float", 1);
       const kind = {
         pointer: "/kind",
         type: "string",

@@ -74,8 +74,11 @@ describe("route", () => {
     match: { type: "present", pointer: "/rpm" },
     pointers: ["/rpm"],
   };
-  const route = (fields: ReturnType<typeof sampled>[], messages: Message[]) =>
-    ICD.route(fields, messages, (m) => m.pointers ?? []);
+  const route = (
+    fields: ReturnType<typeof sampled>[],
+    messages: Message[],
+    count = 1,
+  ) => ICD.route({ fields, count }, messages, (m) => m.pointers ?? []);
 
   describe("with a sample cut short", () => {
     // A sample holds at most 64 bytes, so a longer string is no JSON.
@@ -147,16 +150,47 @@ describe("route", () => {
     expect(route(fields, [kind("status", "/kind"), rpm])).toEqual({ message: rpm });
   });
 
-  it("should split when the enum labels meet the rules of two messages", () => {
-    const fields = [sampled("/kind", "fault", ["fault", "status"])];
-    const messages = [kind("status", "/kind"), kind("fault", "/kind")];
-    expect(route(fields, messages)).toEqual({ split: "/kind" });
-  });
+  describe("with a shape of many documents", () => {
+    // The sample is the last of many values, so it does not tell the values.
+    const many = (fields: ReturnType<typeof sampled>[], messages: Message[]) =>
+      route(fields, messages, 3);
 
-  it("should give the message with no rule when no enum label meets a value rule", () => {
-    const rest = { pointers: ["/kind"] };
-    const fields = [sampled("/kind", "open", ["closed", "open"])];
-    expect(route(fields, [kind("status", "/kind"), rest])).toEqual({ message: rest });
+    it("should give the message that reads the most of the fields over the value rule that the sample meets", () => {
+      const status = kind("status", "/kind", "/code");
+      const reading = kind("reading", "/kind", "/temp", "/rpm");
+      const fields = [
+        sampled("/kind", "status"),
+        sampled("/temp", 1),
+        sampled("/rpm", 2),
+      ];
+      expect(many(fields, [status, reading])).toEqual({ message: reading });
+    });
+
+    it("should split when two messages of a value read the most of the fields", () => {
+      const code = (value: string): Message => ({
+        match: { type: "integer", pointer: "/code", value },
+        pointers: ["/code", "/temp"],
+      });
+      const fields = [sampled("/code", 2), sampled("/temp", 1)];
+      expect(many(fields, [code("1"), code("2")])).toEqual({ split: "/code" });
+    });
+
+    it("should give the message of a met present rule over the value rule that the sample meets", () => {
+      const fields = [sampled("/kind", "status"), sampled("/rpm", 3000)];
+      expect(many(fields, [kind("status", "/kind"), rpm])).toEqual({ message: rpm });
+    });
+
+    it("should split when the enum labels meet the rules of two messages", () => {
+      const fields = [sampled("/kind", "fault", ["fault", "status"])];
+      const messages = [kind("status", "/kind"), kind("fault", "/kind")];
+      expect(many(fields, messages)).toEqual({ split: "/kind" });
+    });
+
+    it("should give the message with no rule when no enum label meets a value rule", () => {
+      const rest = { pointers: ["/kind"] };
+      const fields = [sampled("/kind", "open", ["closed", "open"])];
+      expect(many(fields, [kind("status", "/kind"), rest])).toEqual({ message: rest });
+    });
   });
 
   it("should give the message of an integer rule that a sampled number meets", () => {
@@ -186,9 +220,12 @@ describe.each(table.groups)("route: $description", ({ messages, cases }) => {
       let expected = {};
       if (matches != null) expected = { matches: matches.map(named) };
       else if (message != null) expected = { message: named(message) };
+      const sampledFields = fields.map((pointer) =>
+        sampled(pointer, valueAt(document, pointer)),
+      );
       expect(
         ICD.route(
-          fields.map((pointer) => sampled(pointer, valueAt(document, pointer))),
+          { fields: sampledFields, count: 1 },
           routed,
           ({ pointers }) => pointers,
         ),
