@@ -94,7 +94,9 @@ class Poll(BaseModel):
     """
 
     query: Bytes = Field(min_length=1)
-    rate: telem.Rate = Field(default=telem.Rate(1), gt=0, allow_inf_nan=False)
+    rate: telem.Rate = Field(
+        default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
+    )
 
 
 class ConstantTimestampDefault(BaseModel):
