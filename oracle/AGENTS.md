@@ -275,12 +275,13 @@ and C++ in `parse`. Tag a language only when its clients may refuse a stored val
 breaks the rule. The analyzer rejects it on a type, in a struct with a type parameter
 that has no default, and on fields it cannot compare.
 
-`@validate pattern "<regex>" ["message"]` on a string field requires it to match, and
-an optional field only when present. Go, Zod, and Pydantic check it, so write a regex
-that RE2, JavaScript, and Rust read the same way: no lookaround, no backreferences, no
-POSIX classes. Use it for a format that every client must refuse, such as a host.
-`@go validate pattern` is the same rule for Go only, so clients still read a stored value
-that breaks it. The analyzer rejects a field with both, and a regex Go cannot compile.
+`@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
+optional field only when present. Go, Zod, and Pydantic check it, so write a regex that
+RE2, JavaScript, and Rust read the same way: no lookaround, no backreferences, no POSIX
+classes. Use it for a format that every client must refuse, such as a host.
+`@go validate pattern` is the same rule for Go only, so clients still read a stored
+value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
+compile.
 
 ## Contextual validation
 
