@@ -46,6 +46,7 @@ import { labjack } from "@/labjack";
 import { license } from "@/license";
 import { lineplot } from "@/lineplot";
 import { log } from "@/log";
+import { modbus } from "@/modbus";
 import { ni } from "@/ni";
 import { opcua } from "@/opcua";
 import { panel } from "@/panel";
@@ -240,7 +241,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   lineplot: changes(lineplot.SET_CHANNEL_NAME, lineplot.DELETE_CHANNEL_NAME),
   log: changes(log.SET_CHANNEL_NAME, log.DELETE_CHANNEL_NAME),
-  modbus_server: null,
+  modbus_server: changes(
+    modbus.server.SET_CHANNEL_NAME,
+    modbus.server.DELETE_CHANNEL_NAME,
+  ),
   ni_chassis: changes(ni.chassis.SET_CHANNEL_NAME, ni.chassis.DELETE_CHANNEL_NAME),
   ni_device: changes(ni.device.SET_CHANNEL_NAME, ni.device.DELETE_CHANNEL_NAME),
   node: null,
@@ -302,6 +306,7 @@ export default class Synnax extends framer.Client {
   readonly devices: device.Client;
   readonly labjack: labjack.Client;
   readonly ni: ni.Client;
+  readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
@@ -540,6 +545,7 @@ export default class Synnax extends framer.Client {
     });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
       unary,
