@@ -64,11 +64,11 @@ type (
 )
 
 type CreateRequest struct {
-	Views []View `json:"views" msgpack:"views"`
+	Views []View `json:"views"`
 }
 
 type CreateResponse struct {
-	Views []View `json:"views" msgpack:"views"`
+	Views []View `json:"views"`
 }
 
 // Create creates the views. It returns an error wrapping validate.ErrValidation when a
@@ -130,7 +130,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []view.Key `json:"keys" msgpack:"keys"`
+	Keys []view.Key `json:"keys"`
 }
 
 // Delete deletes the views with the given keys. A key that matches no view is ignored.

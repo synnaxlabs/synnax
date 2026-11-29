@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
@@ -273,19 +274,34 @@ type Transport struct {
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
 	NIDeviceUpdate   freighter.UnaryServer[nidevice.UpdateRequest, nidevice.UpdateResponse]
+	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, struct{}]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
 	NIChassisRetrieve freighter.UnaryServer[nichassis.RetrieveRequest, nichassis.RetrieveResponse]
 	NIChassisUpdate   freighter.UnaryServer[nichassis.UpdateRequest, nichassis.UpdateResponse]
+	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, struct{}]
 	NIChassisDelete   freighter.UnaryServer[nichassis.DeleteRequest, struct{}]
 
 	// OPC UA SERVER
 	OPCUAServerCreate   freighter.UnaryServer[server.CreateRequest, server.CreateResponse]
 	OPCUAServerRetrieve freighter.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]
 	OPCUAServerUpdate   freighter.UnaryServer[server.UpdateRequest, server.UpdateResponse]
+	OPCUAServerDispatch freighter.UnaryServer[server.DispatchRequest, server.DispatchResponse]
 	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
+
+	// HTTP SERVER
+	HTTPServerCreate freighter.UnaryServer[
+		httpserver.CreateRequest,
+		httpserver.CreateResponse,
+	]
+	HTTPServerRetrieve freighter.UnaryServer[
+		httpserver.RetrieveRequest,
+		httpserver.RetrieveResponse,
+	]
+	HTTPServerUpdate freighter.UnaryServer[httpserver.UpdateRequest, struct{}]
+	HTTPServerDelete freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
 
 	// LABJACK DEVICE
 	LabJackDeviceCreate   freighter.UnaryServer[labjackdevice.CreateRequest, labjackdevice.CreateResponse]
@@ -393,6 +409,7 @@ type Layer struct {
 	NIDevice      *nidevice.Service
 	NIChassis     *nichassis.Service
 	OPCUAServer   *server.Service
+	HTTPServer    *httpserver.Service
 	LabJackDevice *labjackdevice.Service
 	Policy        *policy.Service
 	Role          *role.Service
@@ -618,19 +635,28 @@ func (l *Layer) BindTo(t Transport) {
 		t.NIDeviceCreate,
 		t.NIDeviceRetrieve,
 		t.NIDeviceUpdate,
+		t.NIDeviceDispatch,
 		t.NIDeviceDelete,
 
 		// NI CHASSIS
 		t.NIChassisCreate,
 		t.NIChassisRetrieve,
 		t.NIChassisUpdate,
+		t.NIChassisDispatch,
 		t.NIChassisDelete,
 
 		// OPC UA SERVER
 		t.OPCUAServerCreate,
 		t.OPCUAServerRetrieve,
 		t.OPCUAServerUpdate,
+		t.OPCUAServerDispatch,
 		t.OPCUAServerDelete,
+
+		// HTTP SERVER
+		t.HTTPServerCreate,
+		t.HTTPServerRetrieve,
+		t.HTTPServerUpdate,
+		t.HTTPServerDelete,
 
 		// LABJACK DEVICE
 		t.LabJackDeviceCreate,
@@ -930,19 +956,28 @@ func (l *Layer) BindTo(t Transport) {
 	t.NIDeviceCreate.BindHandler(bind.Write(l.binder, l.NIDevice.Create))
 	t.NIDeviceRetrieve.BindHandler(bind.Read(l.binder, l.NIDevice.Retrieve))
 	t.NIDeviceUpdate.BindHandler(bind.Write(l.binder, l.NIDevice.Update))
+	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
 
 	// NI CHASSIS
 	t.NIChassisCreate.BindHandler(bind.Write(l.binder, l.NIChassis.Create))
 	t.NIChassisRetrieve.BindHandler(bind.Read(l.binder, l.NIChassis.Retrieve))
 	t.NIChassisUpdate.BindHandler(bind.Write(l.binder, l.NIChassis.Update))
+	t.NIChassisDispatch.BindHandler(bind.Write(l.binder, l.NIChassis.Dispatch))
 	t.NIChassisDelete.BindHandler(bind.Write(l.binder, l.NIChassis.Delete))
 
 	// OPC UA SERVER
 	t.OPCUAServerCreate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Create))
 	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
 	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
+	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
+
+	// HTTP SERVER
+	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
+	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
+	t.HTTPServerUpdate.BindHandler(bind.Write(l.binder, l.HTTPServer.Update))
+	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
 
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate.BindHandler(bind.Write(l.binder, l.LabJackDevice.Create))
@@ -1243,6 +1278,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.OPCUAServer, err = server.NewService(server.ServiceConfig{
 		Server: cfg.Service.OPCUA.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
+		Server: cfg.Service.HTTP.Servers,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err

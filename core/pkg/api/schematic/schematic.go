@@ -59,13 +59,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Schematics []schematic.Schematic `json:"schematics" msgpack:"schematics"`
+		Schematics []schematic.Schematic `json:"schematics"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Schematics []schematic.Schematic `json:"schematics" msgpack:"schematics"`
+		Schematics []schematic.Schematic `json:"schematics"`
 	}
 )
 
@@ -139,7 +139,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []schematic.Key `json:"keys" msgpack:"keys"`
+	Keys []schematic.Key `json:"keys"`
 }
 
 // Delete deletes the schematics with the given keys. A key that matches no schematic
@@ -154,11 +154,11 @@ func (s *Service) Delete(
 
 type (
 	CopyRequest struct {
-		Name string        `json:"name" msgpack:"name"`
-		Key  schematic.Key `json:"key"  msgpack:"key"`
+		Name string        `json:"name"`
+		Key  schematic.Key `json:"key"`
 	}
 	CopyResponse struct {
-		Schematic schematic.Schematic `json:"schematic" msgpack:"schematic"`
+		Schematic schematic.Schematic `json:"schematic"`
 	}
 )
 
