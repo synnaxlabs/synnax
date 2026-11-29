@@ -523,6 +523,9 @@ func (r *registry) planned(
 		p.cascade(e.Holder)
 	}
 	for _, e := range effects.Weak {
+		if deletedIn(tx, e.Holder) {
+			continue
+		}
 		p.holdWeakly(e.Target, e.Dependent)
 	}
 	for _, e := range effects.Detaches {

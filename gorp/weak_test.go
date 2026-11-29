@@ -220,6 +220,50 @@ var _ = Describe("Weak reference", func() {
 			createChannel(ctx, 1)
 			Expect(deleteHeld(ctx, false, nil, 1)).To(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should leave out a holder that the transaction changes after the plan",
+			func(ctx SpecContext, change func(SpecContext, gorp.Tx) error) {
+				createChannel(ctx, 1)
+				Expect(symbols.NewCreate().
+					Entry(&weakSymbol{Key: "s", Channels: []uint32{1}}).
+					Exec(ctx, db)).To(Succeed())
+				var calls []call
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					effects := MustSucceed(channels.PlanDelete(ctx, tx, []uint32{1}))
+					if err := change(ctx, tx); err != nil {
+						return err
+					}
+					return channels.NewDelete().
+						Where(gorp.MatchKeys[uint32, weakChannel](1)).
+						Planned(effects).
+						Held(func(
+							_ context.Context,
+							_ gorp.Tx,
+							e weakChannel,
+							held []gorp.Dependent,
+						) error {
+							calls = append(calls, call{entry: e, held: held})
+							return nil
+						}).
+						Exec(ctx, tx)
+				})).To(Succeed())
+				Expect(calls).To(BeEmpty())
+			},
+			Entry("a delete of the holder", func(ctx SpecContext, tx gorp.Tx) error {
+				return symbols.NewDelete().
+					Where(gorp.MatchKeys[string, weakSymbol]("s")).
+					Exec(ctx, tx)
+			}),
+			Entry(
+				"a write that drops the link",
+				func(ctx SpecContext, tx gorp.Tx) error {
+					return symbols.NewCreate().
+						Entry(&weakSymbol{Key: "s"}).
+						Exec(ctx, tx)
+				},
+			),
+		)
 	})
 
 	Describe("Dependents through an ended transaction", func() {
