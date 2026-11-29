@@ -234,4 +234,56 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(await screen.findByPlaceholderText("user@example.com")).toBeTruthy();
     expect(screen.getByText("Password")).toBeTruthy();
   });
+
+  it("should show the health check of an existing server", async () => {
+    const server = await createServer({
+      healthCheck: {
+        method: "POST",
+        path: "/ping",
+        response: {
+          pointer: "/status",
+          expectedValueType: "string",
+          expectedValue: "ok",
+        },
+      },
+    });
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    await screen.findByDisplayValue(server.name);
+    expect(screen.getByDisplayValue("/ping")).toBeTruthy();
+    expect(screen.getByDisplayValue("/status")).toBeTruthy();
+    expect(screen.getByDisplayValue("ok")).toBeTruthy();
+  });
+
+  it("should save an expected health check value", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByDisplayValue(server.name);
+    fireEvent.click(screen.getByText("Expected value"));
+    fireEvent.change(await screen.findByPlaceholderText("/status"), {
+      target: { value: "/state" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("ok"), { target: { value: "up" } });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.healthCheck.response).toEqual({
+      pointer: "/state",
+      expectedValueType: "string",
+      expectedValue: "up",
+    });
+  });
+
+  it("should accept any successful response again", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Expected value"));
+    expect(await screen.findByPlaceholderText("/status")).toBeTruthy();
+    fireEvent.click(screen.getByText("Any success"));
+    await waitFor(() => expect(screen.queryByPlaceholderText("/status")).toBeNull());
+  });
 });
