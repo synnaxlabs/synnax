@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { auth } from "@synnaxlabs/client";
-import { errors } from "@synnaxlabs/x";
+import { binary, errors } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 
@@ -21,14 +21,10 @@ const SCOPES = "openid profile";
 
 const PENDING_KEY = "synnax-oidc-login";
 
-const base64url = (bytes: Uint8Array): string =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-
 const randomString = (): string =>
-  base64url(crypto.getRandomValues(new Uint8Array(32)));
+  binary.encodeBase64(crypto.getRandomValues(new Uint8Array(32)), {
+    alphabet: "base64url",
+  });
 
 // the verifier stays here, and the challenge goes to the provider
 interface PKCE {
@@ -42,7 +38,10 @@ const createPKCE = async (): Promise<PKCE> => {
     "SHA-256",
     new TextEncoder().encode(verifier),
   );
-  return { verifier, challenge: base64url(new Uint8Array(digest)) };
+  return {
+    verifier,
+    challenge: binary.encodeBase64(new Uint8Array(digest), { alphabet: "base64url" }),
+  };
 };
 
 interface AuthorizeURLArgs {
