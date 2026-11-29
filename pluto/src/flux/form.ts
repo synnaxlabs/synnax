@@ -250,7 +250,7 @@ interface PersistParams<
 /**
  * Puts a Core refusal of one value on the field that shows it, as a sentence about the
  * field such as "Local address must be an IP address", and focuses that field.
- * @param written the values that the refused save sent.
+ * @param written - the values that the refused save sent.
  * @returns false when the error names no value that a part of the form shows at its
  * own path, or when the value changed after the save sent it.
  */

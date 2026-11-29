@@ -529,7 +529,7 @@ describe("useForm", () => {
           saving = result.current.saveAsync();
         });
         return {
-          entered: async () => act(async () => await entered.promise),
+          entered: async () => await act(async () => await entered.promise),
           settled: async () => {
             let saved!: boolean;
             await act(async () => {
@@ -549,7 +549,7 @@ describe("useForm", () => {
       result: { current: { notifications: unknown[] } },
       description: string,
     ) =>
-      waitFor(() =>
+      await waitFor(() =>
         expect(result.current.notifications).toMatchObject([
           { message: "Failed to update test", description },
         ]),
