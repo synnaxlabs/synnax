@@ -13,6 +13,8 @@ import { Input } from "@synnaxlabs/lyra/input";
 import type { deep, net } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+const PORT_BOUNDS = { lower: 1, upper: 65535 };
+
 export interface FieldProps {
   /** The path to the address in the form values. */
   path: deep.Path<net.Address>;
@@ -30,25 +32,30 @@ export const Field = ({
   defaultPort,
   hostPlaceholder,
   autoFocus = false,
-}: FieldProps): ReactElement => (
-  <Flex.Box x>
-    <Form.TextField
-      path={path.host}
-      label="Host"
-      padHelpText={false}
-      grow
-      inputProps={{ placeholder: hostPlaceholder, autoFocus }}
-    />
-    <Form.Field<number | undefined> path={path.port} label="Port" padHelpText={false}>
-      {({ value, onChange }) => (
-        <Input.Numeric
-          value={value}
-          onChange={onChange}
-          onClear={() => onChange(undefined)}
-          placeholder={String(defaultPort)}
-          showDragHandle={false}
-        />
-      )}
-    </Form.Field>
-  </Flex.Box>
-);
+}: FieldProps): ReactElement => {
+  const { remove } = Form.useContext();
+  return (
+    <Flex.Box x>
+      <Form.TextField
+        path={path.host}
+        label="Host"
+        padHelpText={false}
+        grow
+        inputProps={{ placeholder: hostPlaceholder, autoFocus }}
+      />
+      <Form.Field<number | undefined> path={path.port} label="Port" padHelpText={false}>
+        {({ value, onChange }) => (
+          <Input.Numeric
+            value={value}
+            onChange={onChange}
+            onClear={() => remove(path.port)}
+            placeholder={String(defaultPort)}
+            showDragHandle={false}
+            bounds={PORT_BOUNDS}
+            integer
+          />
+        )}
+      </Form.Field>
+    </Flex.Box>
+  );
+};

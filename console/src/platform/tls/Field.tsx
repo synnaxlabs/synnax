@@ -82,7 +82,7 @@ export const Field = ({ path, rack, name }: FieldProps): ReactElement => {
         />
       )}
       <Input.Item label="Client certificate" padHelpText={false}>
-        <Input.Switch
+        <Input.Checkbox
           value={clientCertificate != null}
           onChange={handleClientCertificate}
         />

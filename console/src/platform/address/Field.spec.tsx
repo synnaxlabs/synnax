@@ -67,12 +67,22 @@ describe("Address.Field", () => {
     );
   });
 
+  it("should hold a typed port to the TCP port range", async () => {
+    const onChange = await renderField({ host: "broker" });
+    commit(screen.getByPlaceholderText("8883"), "70000");
+    await waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith({
+        address: { host: "broker", port: 65535 },
+      }),
+    );
+  });
+
   it("should leave the port out when it is emptied", async () => {
     const onChange = await renderField({ host: "broker", port: 1884 });
     commit(screen.getByDisplayValue("1884"), "");
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     const [[values]] = onChange.mock.calls.slice(-1);
-    expect(values.address.port).toBeUndefined();
+    expect(values.address).not.toHaveProperty("port");
     expect(schema.safeParse(values).success).toBe(true);
   });
 });
