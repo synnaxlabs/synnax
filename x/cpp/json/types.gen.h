@@ -57,11 +57,15 @@ struct Shape {
     std::vector<std::string> sources;
     /// @brief fields are the fields of the documents, in the order first seen.
     std::vector<InferredField> fields;
+    /// @brief containers are the pointers of the arrays and empty objects of the
+    /// documents, in the order first seen. Inference reads no field inside a container.
+    std::vector<std::string> containers;
     /// @brief index is the pointer of the timestamp field that indexes the documents.
     /// Absent when no field can.
     std::optional<std::string> index;
-    /// @brief present is the pointer of the field that only the documents of the shape
-    /// hold, among the shapes of their sources. Absent when the shape has none.
+    /// @brief present is the pointer of the field, or else of the container, that only
+    /// the documents of the shape hold, among the shapes of their sources. Absent when
+    /// the shape has none.
     std::optional<std::string> present;
     /// @brief count is the number of documents of the shape.
     std::uint32_t count = 0;

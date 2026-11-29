@@ -48,28 +48,35 @@ InferredField struct {
 }
 
 Shape struct {
-    sources string[]        {
+    sources    string[]        {
         @doc value """
             are the sources of the documents, such as record keys, in the order first
             seen.
         """
     }
-    fields  InferredField[] {
+    fields     InferredField[] {
         @doc value "are the fields of the documents, in the order first seen."
     }
-    index   string?         {
+    containers string[]        {
+        @doc value """
+            are the pointers of the arrays and empty objects of the documents, in the
+            order first seen. Inference reads no field inside a container.
+        """
+    }
+    index      string?         {
         @doc value """
             is the pointer of the timestamp field that indexes the documents. Absent
             when no field can.
         """
     }
-    present string?         {
+    present    string?         {
         @doc value """
-            is the pointer of the field that only the documents of the shape hold, among
-            the shapes of their sources. Absent when the shape has none.
+            is the pointer of the field, or else of the container, that only the
+            documents of the shape hold, among the shapes of their sources. Absent when
+            the shape has none.
         """
     }
-    count   uint32          {
+    count      uint32          {
         @doc value "is the number of documents of the shape."
     }
 

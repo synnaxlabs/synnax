@@ -9,6 +9,13 @@
 
 import type { icd } from "@synnaxlabs/client";
 
+/** A shape of documents. */
+interface Shape {
+  fields: { pointer: string }[];
+  /** The pointers of the arrays and empty objects of the documents. */
+  containers: string[];
+}
+
 /** The message that the Core gives the documents of a shape. */
 export interface Route<M> {
   /** Absent when no message gets the documents, or when split or matches is set. */
@@ -26,20 +33,23 @@ export interface Route<M> {
 }
 
 /**
- * @returns the message of messages that the Core gives a document with fields. A
+ * @returns the message of messages that the Core gives the documents of shape. A
  * document that meets one present rule gets its message, and one that meets more gets
- * none. Else, when a field is at the pointer of a value rule, the value picks, and a
- * shape holds none: the message that reads the most of the fields wins, and a tie is a
- * split. Else the message with no rule wins.
+ * none. A field or container at or inside the pointer of a present rule meets it. Else,
+ * when a field is at the pointer of a value rule, the value picks, and a shape holds
+ * none: the message that reads the most of the fields wins, and a tie is a split. Else
+ * the message with no rule wins.
  * @param pointersOf - The pointers of the fields that a message reads.
  */
 export const route = <M extends { match?: icd.JSONMatch }>(
-  fields: { pointer: string }[],
+  shape: Shape,
   messages: M[],
   pointersOf: (message: M) => Iterable<string>,
 ): Route<M> => {
+  const { fields, containers } = shape;
+  const held = [...fields.map(({ pointer }) => pointer), ...containers];
   const holds = (at: string): boolean =>
-    fields.some(({ pointer }) => pointer === at || pointer.startsWith(`${at}/`));
+    held.some((pointer) => pointer === at || pointer.startsWith(`${at}/`));
   const met = messages.filter(
     ({ match }) => match?.type === "present" && holds(match.pointer),
   );

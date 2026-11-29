@@ -30,6 +30,10 @@ const tableZ = z.object({
       cases: z
         .object({
           fields: z.string().array(),
+          containers: z
+            .string()
+            .array()
+            .default(() => []),
           message: z.string().optional(),
           matches: z.string().array().optional(),
         })
@@ -53,8 +57,12 @@ describe("route", () => {
     pointers,
   });
   const fields = (...pointers: string[]) => pointers.map((pointer) => ({ pointer }));
-  const route = (pointers: string[], messages: Message[]) =>
-    ICD.route(fields(...pointers), messages, (m) => m.pointers ?? []);
+  const route = (pointers: string[], messages: Message[], containers: string[] = []) =>
+    ICD.route(
+      { fields: fields(...pointers), containers },
+      messages,
+      (m) => m.pointers ?? [],
+    );
 
   it("should give the message of a value rule that reads the most of the fields", () => {
     const status = kind("status", "/kind", "/code");
@@ -84,6 +92,14 @@ describe("route", () => {
     const messages = [kind("status", "/kind", "/code"), kind("fault", "/kind", "/rpm")];
     expect(route(["/kind", "/temp"], messages)).toEqual({ split: "/kind" });
   });
+
+  it("should give the message of a present rule above a container", () => {
+    const status = { match: { type: "present", pointer: "/status" } as const };
+    const rest = { pointers: ["/t"] };
+    expect(route(["/t"], [status, rest], ["/status/faults"])).toEqual({
+      message: status,
+    });
+  });
 });
 
 describe.each(table.groups)("route: $description", ({ messages, cases }) => {
@@ -95,13 +111,13 @@ describe.each(table.groups)("route: $description", ({ messages, cases }) => {
   const named = (name: string) => routed.find((m) => m.name === name);
   it.each(cases)(
     "should give a shape with fields $fields the message of the Core",
-    ({ fields, message, matches }) => {
+    ({ fields, containers, message, matches }) => {
       let expected = {};
       if (matches != null) expected = { matches: matches.map(named) };
       else if (message != null) expected = { message: named(message) };
       expect(
         ICD.route(
-          fields.map((pointer) => ({ pointer })),
+          { fields: fields.map((pointer) => ({ pointer })), containers },
           routed,
           ({ pointers }) => pointers,
         ),

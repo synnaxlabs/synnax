@@ -1221,6 +1221,28 @@ describe("MQTT read form", () => {
       expect(fault.disabled).toBe(true);
       expect(fault.checked).toBe(false);
     });
+
+    it("should lock a shape whose array meets one present rule and whose field meets another", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      await addMessage(entry, `${TOPIC} fault`, [createTimeField()], {
+        type: "present",
+        pointer: "/fault",
+      });
+      const { dev } = await renderRead({ entries: [entry] });
+      const dialog = await openKinds(dev.rack, {
+        ...createShape("/temperature", "float", 5),
+        containers: ["/fault"],
+      });
+      await dialog.findByText(
+        `Matches messages ${TOPIC} and ${TOPIC} fault. The Core refuses these documents. Change a match rule in the ICD editor.`,
+      );
+      expect(dialog.getAllByText("Matches 2 messages")).toHaveLength(2);
+    });
   });
 
   it("should show the reply of a broker that the Core cannot reach", async () => {
