@@ -162,6 +162,19 @@ func (u *UniqueIndex[K, E, V]) Holder(
 	return Target{}, false, nil
 }
 
+// Key returns the key of the entry of the table of u that holds v in tx, with the
+// changes that tx staged, and false when none does. A transaction holds the DB's write
+// lock, so no commit is in flight and the index alone answers, as the check of a write
+// does. A miss allocates nothing. Key waits for u to populate, and fails when it failed
+// to.
+func (u *UniqueIndex[K, E, V]) Key(ctx context.Context, tx Tx, v V) (K, bool, error) {
+	if err := u.store.Wait(ctx); err != nil {
+		var none K
+		return none, false, err
+	}
+	return u.store.Holder(tx.txIdentity(), v, nil)
+}
+
 // Filter returns a Filter that matches the entries of the table of u whose value is one
 // of values. A match is what storage holds, as with FilterFunc.
 func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {

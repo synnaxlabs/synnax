@@ -40,12 +40,15 @@ type path struct {
 	name  string
 }
 
-func tombstonePath(t *Tombstone) (path, bool) {
-	p := path{name: t.Name}
-	if t.Group != nil {
-		p.group = *t.Group
+func tombstonePath(t *Tombstone) (path, bool) { return pathOf(t.Name, t.Group), true }
+
+// pathOf returns the path of the channel named name in the folder g.
+func pathOf(name string, g *group.Key) path {
+	p := path{name: name}
+	if g != nil {
+		p.group = *g
 	}
-	return p, true
+	return p
 }
 
 type tombstones struct {
@@ -113,10 +116,8 @@ func (w Writer) hasTombstone(
 	name string,
 	g *group.Key,
 ) (bool, error) {
-	p, _ := tombstonePath(&Tombstone{Name: name, Group: g})
-	return w.svc.tombstones.table.NewRetrieve().
-		Where(w.svc.tombstones.paths.Filter(p)).
-		Exists(ctx, w.tx)
+	_, found, err := w.svc.tombstones.paths.Key(ctx, w.tx, pathOf(name, g))
+	return found, err
 }
 
 // DeleteTombstones deletes the tombstones of the channels deleted from groups.
@@ -247,34 +248,29 @@ func (w Writer) heal(ctx context.Context, channels []Channel) error {
 }
 
 // takenTombstones maps the deleted channel of each tombstone at the path of one of
-// channels to the channel that holds the path.
+// channels to the channel that holds the path. A channel at a path that no tombstone
+// holds allocates nothing.
 func (w Writer) takenTombstones(
 	ctx context.Context,
 	channels []Channel,
 ) (map[Key]Key, error) {
-	if len(channels) == 0 {
-		return nil, nil
-	}
-	at := make(map[path]Key, len(channels))
-	paths := make([]path, len(channels))
-	for i, c := range channels {
-		paths[i], _ = tombstonePath(&Tombstone{Name: c.Name, Group: c.Group})
-		at[paths[i]] = c.Key()
-	}
-	var taken []Tombstone
-	if err := w.svc.tombstones.table.NewRetrieve().
-		Where(w.svc.tombstones.paths.Filter(paths...)).
-		Entries(&taken).
-		Exec(ctx, w.tx); err != nil {
-		return nil, err
-	}
-	if len(taken) == 0 {
-		return nil, nil
-	}
-	moves := make(map[Key]Key, len(taken))
-	for _, t := range taken {
-		p, _ := tombstonePath(&t)
-		moves[t.Key] = at[p]
+	var moves map[Key]Key
+	for _, c := range channels {
+		dead, found, err := w.svc.tombstones.paths.Key(
+			ctx,
+			w.tx,
+			pathOf(c.Name, c.Group),
+		)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			continue
+		}
+		if moves == nil {
+			moves = make(map[Key]Key, 1)
+		}
+		moves[dead] = c.Key()
 	}
 	return moves, nil
 }
