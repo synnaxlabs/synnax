@@ -135,6 +135,17 @@ var _ = Describe("Device", func() {
 		Entry("no model", func(d *v0.Device) { d.Model = "" }, "model"),
 		Entry("no ports", func(d *v0.Device) { d.Ports = v0.Ports{} }, "ports"),
 		Entry(
+			"a commandless analog output",
+			func(d *v0.Device) {
+				d.Ports = v0.Ports{Variant: v0.T7Ports{
+					AnalogOutput: map[v0.AnalogOutputPort]channel.CommandStatePair{
+						"DAC0": {State: new(channel.Key(2))},
+					},
+				}}
+			},
+			"analog_output.dac_0.command",
+		),
+		Entry(
 			"an unknown connection",
 			func(d *v0.Device) { d.Connection = "LJM_ctTCP" },
 			"invalid connection",
