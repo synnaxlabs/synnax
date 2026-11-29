@@ -713,12 +713,6 @@
       "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
       "name": "Analyzer",
       "caller": "golangci-lint custom build (.custom-gcl.yaml)"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/successor",
-      "name": "Retrieve",
-      "caller": "sy-5127-ni-task-device-keys"
     }
   ]
 }
