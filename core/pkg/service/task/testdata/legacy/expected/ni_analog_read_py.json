@@ -6,7 +6,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-py-dev",
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
       "disabled": false,
       "key": "ch-py-ai-charge",
       "name": "",
@@ -24,7 +24,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-py-dev",
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
       "disabled": false,
       "hysteresis": 0.125,
       "key": "ch-py-ai-freq-voltage",
@@ -44,7 +44,7 @@
       "channel": 3030,
       "current_excit_source": "Internal",
       "current_excit_val": 0.00015,
-      "device": "fixture-ni-py-dev",
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
       "disabled": true,
       "key": "ch-py-ai-thermistor-iex",
       "name": "",
@@ -62,7 +62,7 @@
       "b": 0.000239243,
       "c": 1.561926e-7,
       "channel": 3040,
-      "device": "fixture-ni-py-dev",
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
       "disabled": false,
       "key": "ch-py-ai-thermistor-vex",
       "name": "",
@@ -87,7 +87,7 @@
         "type": "linear",
         "y_intercept": -0.25
       },
-      "device": "fixture-ni-py-dev",
+      "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
       "disabled": false,
       "key": "ch-py-ai-voltage-rms",
       "name": "",

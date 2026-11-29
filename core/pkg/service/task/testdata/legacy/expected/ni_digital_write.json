@@ -23,6 +23,6 @@
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-ni-digital-write-device",
+  "device": "3f4cdbb5-889b-5232-a456-817002c588ec",
   "state_rate": 76.5
 }

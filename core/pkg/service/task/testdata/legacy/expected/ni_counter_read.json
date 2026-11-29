@@ -10,7 +10,7 @@
         "type": "linear",
         "y_intercept": -1.5
       },
-      "device": "fixture-ni-counter-dev-1",
+      "device": "70a9420c-1219-5531-96c3-2908e41420ef",
       "disabled": false,
       "divisor": 7,
       "edge": "Falling",
@@ -31,7 +31,7 @@
       "active_edge": "Falling",
       "channel": 5020,
       "count_direction": "CountDown",
-      "device": "fixture-ni-counter-dev-1",
+      "device": "70a9420c-1219-5531-96c3-2908e41420ef",
       "disabled": false,
       "initial_count": 1234,
       "key": "ch-ci-edge-count",
@@ -51,7 +51,7 @@
         "scaled_units": "ms-custom",
         "type": "map"
       },
-      "device": "fixture-ni-counter-dev-2",
+      "device": "761d92d6-10bc-5bca-b58b-d43b9aad17fa",
       "disabled": true,
       "divisor": 9,
       "key": "ch-ci-period",
@@ -73,7 +73,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-counter-dev-2",
+      "device": "761d92d6-10bc-5bca-b58b-d43b9aad17fa",
       "disabled": false,
       "key": "ch-ci-pulse-width",
       "name": "fixture_ci_pulse_width",
@@ -92,7 +92,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-counter-dev-3",
+      "device": "ad4f80b5-6eaf-5de4-9600-e955b120c53b",
       "disabled": false,
       "key": "ch-ci-semi-period",
       "name": "fixture_ci_semi_period",
@@ -114,7 +114,7 @@
         "type": "linear",
         "y_intercept": 0.125
       },
-      "device": "fixture-ni-counter-dev-3",
+      "device": "ad4f80b5-6eaf-5de4-9600-e955b120c53b",
       "disabled": false,
       "first_edge": "Falling",
       "first_terminal": "",
@@ -136,7 +136,7 @@
         "type": "none"
       },
       "decoding_type": "X2",
-      "device": "fixture-ni-counter-dev-4",
+      "device": "a4472057-f8d6-5b4c-8aca-aed0e2076b1e",
       "disabled": false,
       "dist_per_pulse": 0.0125,
       "key": "ch-ci-velocity-linear",
@@ -157,7 +157,7 @@
         "type": "none"
       },
       "decoding_type": "X1",
-      "device": "fixture-ni-counter-dev-4",
+      "device": "a4472057-f8d6-5b4c-8aca-aed0e2076b1e",
       "disabled": true,
       "key": "ch-ci-velocity-angular",
       "name": "fixture_ci_velocity_angular",
@@ -178,7 +178,7 @@
         "type": "none"
       },
       "decoding_type": "TwoPulse",
-      "device": "fixture-ni-counter-dev-5",
+      "device": "82ab1dd3-f61c-5ab1-b919-cff97b42c016",
       "disabled": false,
       "dist_per_pulse": 0.00025,
       "initial_pos": 1.125,
@@ -200,7 +200,7 @@
         "type": "none"
       },
       "decoding_type": "X2",
-      "device": "fixture-ni-counter-dev-5",
+      "device": "82ab1dd3-f61c-5ab1-b919-cff97b42c016",
       "disabled": false,
       "initial_angle": 0.7853,
       "key": "ch-ci-position-angular",
@@ -222,7 +222,7 @@
       "custom_scale": {
         "type": "none"
       },
-      "device": "fixture-ni-counter-dev-6",
+      "device": "249239ff-9efa-5325-9cdc-c48d608f3a2b",
       "disabled": false,
       "key": "ch-ci-duty-cycle",
       "name": "fixture_ci_duty_cycle",
