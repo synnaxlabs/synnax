@@ -1,0 +1,232 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package socket_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/testutil"
+	apisocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var (
+	socketType = resource.ID{Type: resource.TypeUDPSocket}
+	statusType = resource.ID{Type: resource.TypeStatus}
+	allWrites  = []access.Action{
+		access.ActionCreate,
+		access.ActionUpdate,
+		access.ActionDelete,
+	}
+)
+
+var _ = Describe("Service", func() {
+	var u user.User
+	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+
+	newSocket := func(overrides ...func(*socket.Socket)) socket.Socket {
+		s := socket.Socket{
+			Rack:      svc.Rack.EmbeddedKey,
+			Name:      "Telemetry",
+			LocalPort: new(uint16(5020)),
+			Remote:    &net.Address{Host: "10.0.0.5", Port: new(uint16(6000))},
+		}
+		for _, override := range overrides {
+			override(&s)
+		}
+		return s
+	}
+	// invalidLocal gives s a local address that the writer refuses.
+	invalidLocal := func(s *socket.Socket) { s.LocalAddress = new("localhost") }
+	// grantWrites lets u write any UDP socket, its status, and the rack it sits on.
+	grantWrites := func(ctx SpecContext, r rack.Key) {
+		GinkgoHelper()
+		grant(ctx, u, allWrites, socketType, statusType)
+		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+	}
+	grantRetrieve := func(ctx SpecContext) {
+		GinkgoHelper()
+		grant(ctx, u, []access.Action{access.ActionRetrieve}, socketType)
+	}
+	deleteSocket := func(ctx SpecContext, key socket.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.UDP.Sockets.NewWriter(tx).Delete(ctx, key)
+		})).To(Succeed())
+	}
+	createSocket := func(ctx SpecContext) socket.Socket {
+		GinkgoHelper()
+		s := newSocket()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.UDP.Sockets.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) { deleteSocket(ctx, s.Key) })
+		return s
+	}
+	retrieveSocket := func(ctx SpecContext, key socket.Key) socket.Socket {
+		GinkgoHelper()
+		var s socket.Socket
+		Expect(svc.UDP.Sockets.NewRetrieve().
+			Where(socket.MatchKeys(key)).
+			Entry(&s).
+			Exec(ctx, db)).To(Succeed())
+		return s
+	}
+
+	Describe("Create", func() {
+		It("Should mint a key when writes are granted", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.CreateRequest{Sockets: []socket.Socket{newSocket()}},
+			))
+			Expect(res.Sockets[0].Key).ToNot(Equal(uuid.Nil()))
+			deleteSocket(ctx, res.Sockets[0].Key)
+		})
+
+		It("Should not echo a status the client sent", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			s := newSocket(func(s *socket.Socket) {
+				s.Status = &socket.Status{Message: "Connected"}
+			})
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.CreateRequest{Sockets: []socket.Socket{s}},
+			))
+			Expect(res.Sockets[0].Status).To(BeNil())
+			deleteSocket(ctx, res.Sockets[0].Key)
+		})
+
+		It("Should reject an invalid local address", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			s := newSocket(invalidLocal)
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.CreateRequest{Sockets: []socket.Socket{s}},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should reject the request when create is not granted", func(
+			ctx SpecContext,
+		) {
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.CreateRequest{Sockets: []socket.Socket{newSocket()}},
+			)).Error().To(MatchError(access.ErrDenied))
+		})
+	})
+
+	Describe("Retrieve", func() {
+		It("Should attach the status", func(ctx SpecContext) {
+			s := createSocket(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.RetrieveRequest{
+					Where:         &socket.Where{Key: &filter.Set[socket.Key]{Eq: &s.Key}},
+					IncludeStatus: true,
+				},
+			))
+			Expect(res.Sockets).To(HaveLen(1))
+			Expect(res.Sockets[0].Status.Message).To(Equal("Status unknown"))
+		})
+
+		It("Should leave out the sockets the subject cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			s := createSocket(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.RetrieveRequest{
+					Where: &socket.Where{Name: &filter.String{Eq: &s.Name}},
+				},
+			))
+			Expect(res.Sockets).To(BeEmpty())
+		})
+	})
+
+	Describe("Dispatch", func() {
+		set := func(key socket.Key, path string, value any) apisocket.DispatchRequest {
+			return apisocket.DispatchRequest{
+				Key: key,
+				Actions: []socket.Action{socket.NewSetAction(socket.SetPayload{
+					Path:  []string{path},
+					Value: value,
+				})},
+			}
+		}
+
+		It("Should apply the actions", func(ctx SpecContext) {
+			s := createSocket(ctx)
+			grantWrites(ctx, s.Rack)
+			Expect(update(
+				testutil.AuthedCtx(ctx, u),
+				set(s.Key, "name", "Renamed"),
+			)).Error().ToNot(HaveOccurred())
+			Expect(retrieveSocket(ctx, s.Key).Name).To(Equal("Renamed"))
+		})
+
+		It("Should return not found for a missing socket", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			Expect(update(
+				testutil.AuthedCtx(ctx, u),
+				set(uuid.New(), "name", "Missing"),
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			s := createSocket(ctx)
+			Expect(update(
+				testutil.AuthedCtx(ctx, u),
+				set(s.Key, "name", "Renamed"),
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveSocket(ctx, s.Key).Name).To(Equal(s.Name))
+		})
+	})
+
+	Describe("Delete", func() {
+		It("Should remove the socket when delete is granted", func(ctx SpecContext) {
+			s := createSocket(ctx)
+			grantWrites(ctx, s.Rack)
+			Expect(del(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.DeleteRequest{Keys: []socket.Key{s.Key}},
+			)).Error().ToNot(HaveOccurred())
+			Expect(svc.UDP.Sockets.NewRetrieve().
+				Where(socket.MatchKeys(s.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		})
+
+		It("Should reject the request when delete is not granted", func(
+			ctx SpecContext,
+		) {
+			s := createSocket(ctx)
+			Expect(del(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.DeleteRequest{Keys: []socket.Key{s.Key}},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveSocket(ctx, s.Key).Key).To(Equal(s.Key))
+		})
+	})
+})

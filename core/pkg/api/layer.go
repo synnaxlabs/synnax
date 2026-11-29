@@ -73,6 +73,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -381,6 +382,18 @@ type Transport struct {
 	]
 	TCPServerDispatch freighter.UnaryServer[tcpserver.DispatchRequest, struct{}]
 	TCPServerDelete   freighter.UnaryServer[tcpserver.DeleteRequest, struct{}]
+
+	// UDP SOCKET
+	UDPSocketCreate freighter.UnaryServer[
+		udpsocket.CreateRequest,
+		udpsocket.CreateResponse,
+	]
+	UDPSocketRetrieve freighter.UnaryServer[
+		udpsocket.RetrieveRequest,
+		udpsocket.RetrieveResponse,
+	]
+	UDPSocketDispatch freighter.UnaryServer[udpsocket.DispatchRequest, struct{}]
+	UDPSocketDelete   freighter.UnaryServer[udpsocket.DeleteRequest, struct{}]
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -498,6 +511,7 @@ type Layer struct {
 
 	SiftEnvironment *environment.Service
 	TCPServer       *tcpserver.Service
+	UDPSocket       *udpsocket.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -777,6 +791,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.TCPServerRetrieve,
 		t.TCPServerDispatch,
 		t.TCPServerDelete,
+
+		// UDP SOCKET
+		t.UDPSocketCreate,
+		t.UDPSocketRetrieve,
+		t.UDPSocketDispatch,
+		t.UDPSocketDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -1135,6 +1155,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.TCPServerDispatch.BindHandler(bind.Write(l.binder, l.TCPServer.Dispatch))
 	t.TCPServerDelete.BindHandler(bind.Write(l.binder, l.TCPServer.Delete))
 
+	// UDP SOCKET
+	t.UDPSocketCreate.BindHandler(bind.Write(l.binder, l.UDPSocket.Create))
+	t.UDPSocketRetrieve.BindHandler(bind.Read(l.binder, l.UDPSocket.Retrieve))
+	t.UDPSocketDispatch.BindHandler(bind.Write(l.binder, l.UDPSocket.Dispatch))
+	t.UDPSocketDelete.BindHandler(bind.Write(l.binder, l.UDPSocket.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1440,6 +1466,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.TCPServer, err = tcpserver.NewService(tcpserver.ServiceConfig{
 		Server: cfg.Service.TCP.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.UDPSocket, err = udpsocket.NewService(udpsocket.ServiceConfig{
+		Socket: cfg.Service.UDP.Sockets,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err

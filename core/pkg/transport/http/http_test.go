@@ -290,6 +290,26 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/tcp/server/delete",
 			),
 			Entry(
+				"unary UDP socket create",
+				http.MethodPost,
+				"/api/v1/udp/socket/create",
+			),
+			Entry(
+				"unary UDP socket retrieve",
+				http.MethodPost,
+				"/api/v1/udp/socket/retrieve",
+			),
+			Entry(
+				"unary UDP socket dispatch",
+				http.MethodPost,
+				"/api/v1/udp/socket/dispatch",
+			),
+			Entry(
+				"unary UDP socket delete",
+				http.MethodPost,
+				"/api/v1/udp/socket/delete",
+			),
+			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/dispatch",

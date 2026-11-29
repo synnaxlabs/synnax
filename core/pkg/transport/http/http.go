@@ -64,6 +64,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -821,6 +822,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		TCPServerDelete: unary[tcpserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/tcp/server/delete",
+		),
+
+		// UDP SOCKET
+		UDPSocketCreate: unary[udpsocket.CreateRequest, udpsocket.CreateResponse](
+			router,
+			"/api/v1/udp/socket/create",
+		),
+		UDPSocketRetrieve: unary[
+			udpsocket.RetrieveRequest,
+			udpsocket.RetrieveResponse,
+		](router, "/api/v1/udp/socket/retrieve"),
+		UDPSocketDispatch: unary[udpsocket.DispatchRequest, struct{}](
+			router,
+			"/api/v1/udp/socket/dispatch",
+		),
+		UDPSocketDelete: unary[udpsocket.DeleteRequest, struct{}](
+			router,
+			"/api/v1/udp/socket/delete",
 		),
 
 		// ACCESS

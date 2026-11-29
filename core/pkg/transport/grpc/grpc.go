@@ -53,6 +53,7 @@ import (
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -253,6 +254,18 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.TCPServerDispatch = noop.UnaryServer[apitcpserver.DispatchRequest, struct{}]{}
 	t.TCPServerDelete = noop.UnaryServer[apitcpserver.DeleteRequest, struct{}]{}
+
+	// UDP SOCKET
+	t.UDPSocketCreate = noop.UnaryServer[
+		apiudpsocket.CreateRequest,
+		apiudpsocket.CreateResponse,
+	]{}
+	t.UDPSocketRetrieve = noop.UnaryServer[
+		apiudpsocket.RetrieveRequest,
+		apiudpsocket.RetrieveResponse,
+	]{}
+	t.UDPSocketDispatch = noop.UnaryServer[apiudpsocket.DispatchRequest, struct{}]{}
+	t.UDPSocketDelete = noop.UnaryServer[apiudpsocket.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[
