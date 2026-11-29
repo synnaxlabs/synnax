@@ -13,7 +13,7 @@ import { uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { ethercatMaster } from "@/ethercat/master";
+import { etherCATMaster } from "@/ethercat/master";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -276,7 +276,7 @@ export const slaveZ = z.object({
   /** revision is the revision number of the slave. */
   revision: z.uint32(),
   /** master is the master on whose bus the slave sits. */
-  master: ethercatMaster.keyZ,
+  master: etherCATMaster.keyZ,
   /** pdos are the PDO entries that the scan found on the slave. */
   pdos: pdOsZ.prefault({}),
   /**

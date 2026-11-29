@@ -9,5 +9,5 @@
 
 export * from "@/ethercat/entry";
 export { etherCATMaster as master } from "@/ethercat/master";
-export { ethercatSlave as slave } from "@/ethercat/slave";
+export { etherCATSlave as slave } from "@/ethercat/slave";
 export * from "@/ethercat/types.gen";

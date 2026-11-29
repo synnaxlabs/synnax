@@ -21,5 +21,5 @@ func (s Slave) GorpKey() Key { return s.Key }
 
 // ResourceID returns the resource identifier of the Slave.
 func (s Slave) ResourceID() resource.ID {
-	return resource.ID{Type: resource.TypeEthercatSlave, Key: s.Key.String()}
+	return resource.ID{Type: resource.TypeEtherCATSlave, Key: s.Key.String()}
 }

@@ -41,7 +41,7 @@ var _ = Describe("Slave", func() {
 		m := slave()
 		Expect(m.GorpKey()).To(Equal(m.Key))
 		Expect(m.ResourceID()).To(Equal(resource.ID{
-			Type: resource.TypeEthercatSlave,
+			Type: resource.TypeEtherCATSlave,
 			Key:  m.Key.String(),
 		}))
 	})
@@ -73,16 +73,16 @@ var _ = Describe("Slave", func() {
 		Entry(
 			"an entry without bits",
 			func(m *v0.Slave) {
-				m.Pdos.Inputs = []v0.InputEntry{{PdoIndex: 0x1A00}}
+				m.PDOs.Inputs = []v0.InputEntry{{PDOIndex: 0x1A00}}
 			},
 			"bit_length",
 		),
 		Entry(
 			"an input in an RxPDO",
 			func(m *v0.Slave) {
-				m.Pdos.Inputs = []v0.InputEntry{{
+				m.PDOs.Inputs = []v0.InputEntry{{
 					BitLength: 16,
-					PdoIndex:  0x1600,
+					PDOIndex:  0x1600,
 				}}
 			},
 			"pdos.inputs.0.pdo_index",
@@ -90,9 +90,9 @@ var _ = Describe("Slave", func() {
 		Entry(
 			"an output in a TxPDO",
 			func(m *v0.Slave) {
-				m.Pdos.Outputs = []v0.OutputEntry{{
+				m.PDOs.Outputs = []v0.OutputEntry{{
 					BitLength: 1,
-					PdoIndex:  0x1A00,
+					PDOIndex:  0x1A00,
 				}}
 			},
 			"pdos.outputs.0.pdo_index",

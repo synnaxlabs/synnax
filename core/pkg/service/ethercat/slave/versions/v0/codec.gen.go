@@ -22,9 +22,9 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (ie InputEntry) EncodeOrc(w *orc.Writer) error {
 	w.String(ie.Name)
-	if ie.PdoName != nil {
+	if ie.PDOName != nil {
 		w.Bool(true)
-		w.String(*ie.PdoName)
+		w.String(*ie.PDOName)
 	} else {
 		w.Bool(false)
 	}
@@ -32,7 +32,7 @@ func (ie InputEntry) EncodeOrc(w *orc.Writer) error {
 	w.Uint8(uint8(ie.SubIndex))
 	w.Uint8(uint8(ie.BitLength))
 	w.String(string(ie.DataType))
-	w.Uint16(uint16(ie.PdoIndex))
+	w.Uint16(uint16(ie.PDOIndex))
 	return nil
 }
 
@@ -52,7 +52,7 @@ func (ie *InputEntry) DecodeOrc(r *orc.Reader) error {
 			if hv, err = r.String(); err != nil {
 				return err
 			}
-			ie.PdoName = &hv
+			ie.PDOName = &hv
 		}
 	}
 	if ie.Index, err = r.Uint16(); err != nil {
@@ -71,7 +71,7 @@ func (ie *InputEntry) DecodeOrc(r *orc.Reader) error {
 		}
 		ie.DataType = telem.DataType(rawV)
 	}
-	if ie.PdoIndex, err = r.Uint16(); err != nil {
+	if ie.PDOIndex, err = r.Uint16(); err != nil {
 		return err
 	}
 	return nil
@@ -80,9 +80,9 @@ func (ie *InputEntry) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (oe OutputEntry) EncodeOrc(w *orc.Writer) error {
 	w.String(oe.Name)
-	if oe.PdoName != nil {
+	if oe.PDOName != nil {
 		w.Bool(true)
-		w.String(*oe.PdoName)
+		w.String(*oe.PDOName)
 	} else {
 		w.Bool(false)
 	}
@@ -90,7 +90,7 @@ func (oe OutputEntry) EncodeOrc(w *orc.Writer) error {
 	w.Uint8(uint8(oe.SubIndex))
 	w.Uint8(uint8(oe.BitLength))
 	w.String(string(oe.DataType))
-	w.Uint16(uint16(oe.PdoIndex))
+	w.Uint16(uint16(oe.PDOIndex))
 	return nil
 }
 
@@ -110,7 +110,7 @@ func (oe *OutputEntry) DecodeOrc(r *orc.Reader) error {
 			if hv, err = r.String(); err != nil {
 				return err
 			}
-			oe.PdoName = &hv
+			oe.PDOName = &hv
 		}
 	}
 	if oe.Index, err = r.Uint16(); err != nil {
@@ -129,7 +129,7 @@ func (oe *OutputEntry) DecodeOrc(r *orc.Reader) error {
 		}
 		oe.DataType = telem.DataType(rawV)
 	}
-	if oe.PdoIndex, err = r.Uint16(); err != nil {
+	if oe.PDOIndex, err = r.Uint16(); err != nil {
 		return err
 	}
 	return nil
@@ -138,9 +138,9 @@ func (oe *OutputEntry) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (pdoe PDOEntry) EncodeOrc(w *orc.Writer) error {
 	w.String(pdoe.Name)
-	if pdoe.PdoName != nil {
+	if pdoe.PDOName != nil {
 		w.Bool(true)
-		w.String(*pdoe.PdoName)
+		w.String(*pdoe.PDOName)
 	} else {
 		w.Bool(false)
 	}
@@ -167,7 +167,7 @@ func (pdoe *PDOEntry) DecodeOrc(r *orc.Reader) error {
 			if hv, err = r.String(); err != nil {
 				return err
 			}
-			pdoe.PdoName = &hv
+			pdoe.PDOName = &hv
 		}
 	}
 	if pdoe.Index, err = r.Uint16(); err != nil {
@@ -298,7 +298,7 @@ func (s Slave) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(s.ProductCode))
 	w.Uint32(uint32(s.Revision))
 	w.Write(s.Master[:])
-	if err := s.Pdos.EncodeOrc(w); err != nil {
+	if err := s.PDOs.EncodeOrc(w); err != nil {
 		return err
 	}
 	w.String(s.Identifier)
@@ -376,7 +376,7 @@ func (s *Slave) DecodeOrc(r *orc.Reader) error {
 	if _, err := r.Read(s.Master[:]); err != nil {
 		return err
 	}
-	if err = s.Pdos.DecodeOrc(r); err != nil {
+	if err = s.PDOs.DecodeOrc(r); err != nil {
 		return err
 	}
 	if s.Identifier, err = r.String(); err != nil {

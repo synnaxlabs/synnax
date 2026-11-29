@@ -49,8 +49,8 @@ type Status = status.Status[StatusDetails]
 type PDOEntry struct {
 	// Name is the name of the entry, such as Input.
 	Name string `json:"name" msgpack:"name"`
-	// PdoName is the name of the PDO that holds the entry, such as Channel 1.
-	PdoName *string `json:"pdo_name,omitzero" msgpack:"pdo_name,omitempty"`
+	// PDOName is the name of the PDO that holds the entry, such as Channel 1.
+	PDOName *string `json:"pdo_name,omitzero" msgpack:"pdo_name,omitempty"`
 	// Index is the CoE object dictionary index of the entry.
 	Index uint16 `json:"index" msgpack:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the entry.
@@ -72,16 +72,16 @@ func (p PDOEntry) Validate() error {
 // InputEntry is an entry that the slave sends.
 type InputEntry struct {
 	PDOEntry
-	// PdoIndex is the index of the TxPDO that holds the entry, 0x1A00 to 0x1BFF.
-	PdoIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
+	// PDOIndex is the index of the TxPDO that holds the entry, 0x1A00 to 0x1BFF.
+	PDOIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputEntry) Validate() error {
 	v := validate.New("InputEntry")
-	v.GreaterThanEq("pdo_index", i.PdoIndex, 6656)
-	v.LessThanEq("pdo_index", i.PdoIndex, 7167)
+	v.GreaterThanEq("pdo_index", i.PDOIndex, 6656)
+	v.LessThanEq("pdo_index", i.PDOIndex, 7167)
 	v.Exec(i.PDOEntry.Validate)
 	return v.Error()
 }
@@ -89,16 +89,16 @@ func (i InputEntry) Validate() error {
 // OutputEntry is an entry that the slave receives.
 type OutputEntry struct {
 	PDOEntry
-	// PdoIndex is the index of the RxPDO that holds the entry, 0x1600 to 0x17FF.
-	PdoIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
+	// PDOIndex is the index of the RxPDO that holds the entry, 0x1600 to 0x17FF.
+	PDOIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OutputEntry) Validate() error {
 	v := validate.New("OutputEntry")
-	v.GreaterThanEq("pdo_index", o.PdoIndex, 5632)
-	v.LessThanEq("pdo_index", o.PdoIndex, 6143)
+	v.GreaterThanEq("pdo_index", o.PDOIndex, 5632)
+	v.LessThanEq("pdo_index", o.PDOIndex, 6143)
 	v.Exec(o.PDOEntry.Validate)
 	return v.Error()
 }
@@ -652,8 +652,8 @@ type Slave struct {
 	Revision uint32 `json:"revision" msgpack:"revision"`
 	// Master is the master on whose bus the slave sits.
 	Master master.Key `json:"master" msgpack:"master"`
-	// Pdos are the PDO entries that the scan found on the slave.
-	Pdos PDOs `json:"pdos" msgpack:"pdos"`
+	// PDOs are the PDO entries that the scan found on the slave.
+	PDOs PDOs `json:"pdos" msgpack:"pdos"`
 	// Identifier is the prefix of the slave's channel names. The slave is unconfigured
 	// while it is empty.
 	Identifier string `json:"identifier" msgpack:"identifier"`
@@ -680,7 +680,7 @@ func (s Slave) Validate() error {
 	v := validate.New("Slave")
 	v.NotEmptyString("name", s.Name)
 	v.Ternary("identifier", !validatePattern0.MatchString(string(s.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
-	v.Exec(func() error { return validate.PathedError(s.Pdos.Validate(), "pdos") })
+	v.Exec(func() error { return validate.PathedError(s.PDOs.Validate(), "pdos") })
 	for i := range s.StartupParameters {
 		v.Exec(func() error {
 			return validate.PathedError(s.StartupParameters[i].Validate(), "startup_parameters", strconv.Itoa(i))
