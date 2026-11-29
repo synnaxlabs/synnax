@@ -156,7 +156,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 			Expect(
 				strings.Count(content, "std::regex_search(result.scale,"),
 			).To(Equal(1))
-			unit := content[strings.Index(content, "Unit::parse"):]
+			_, unit, found := strings.Cut(content, "Unit::parse")
+			Expect(found).To(BeTrue())
 			Expect(unit).To(ContainSubstring("Base::parse(parser);"))
 			Expect(
 				unit,
@@ -216,7 +217,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 					content = string(f.Content)
 				}
 			}
-			device := content[strings.Index(content, "Device::parse"):]
+			_, device, found := strings.Cut(content, "Device::parse")
+			Expect(found).To(BeTrue())
 			Expect(device).To(ContainSubstring(
 				"!std::regex_search(result.value, value_pattern)",
 			))

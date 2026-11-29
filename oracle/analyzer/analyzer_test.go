@@ -1564,6 +1564,21 @@ Node union on variant {
 					name string { @validate pattern "(?i)^a$" }
 				}
 			`, "test.Device.name has a pattern rule with (?i, which Go, JavaScript"),
+			Entry("with a portable pattern with a dot", `
+				Device struct {
+					name string { @validate pattern "^a.b$" }
+				}
+			`, "test.Device.name has a pattern rule with ., which Go, JavaScript"),
+			Entry("with a portable pattern with a negated class", `
+				Device struct {
+					name string { @validate pattern "^[^/]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [^, which Go, JavaScript"),
+			Entry("with a portable pattern with non-ASCII text", `
+				Device struct {
+					name string { @validate pattern "^é+$" }
+				}
+			`, "test.Device.name has a pattern rule with é, which Go, JavaScript"),
 			Entry("with a portable pattern with a POSIX class", `
 				Device struct {
 					name string { @validate pattern "^[[:alpha:]]+$" }

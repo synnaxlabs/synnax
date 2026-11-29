@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/key"
@@ -841,12 +842,17 @@ func portablePatternProblems(
 const nonPortableEscapes = "AzZQEpPCdDwWsSbB"
 
 // nonPortableSyntax returns the first syntax in pattern that one of the engines refuses
-// or reads differently, or "" if there is none. Escaped characters are skipped.
+// or reads differently, or "" if there is none. Escaped characters are skipped. It
+// refuses `.`, a negated class, and non-ASCII text, since C++ matches bytes, Go runes,
+// and JavaScript UTF-16 units.
 func nonPortableSyntax(pattern string) string {
 	inClass := false
 	for i := 0; i < len(pattern); i++ {
 		rest := pattern[i:]
 		switch {
+		case rest[0] >= utf8.RuneSelf:
+			_, size := utf8.DecodeRuneInString(rest)
+			return rest[:size]
 		case rest[0] == '\\':
 			if len(rest) > 1 && strings.IndexByte(nonPortableEscapes, rest[1]) >= 0 {
 				return rest[:2]
@@ -858,13 +864,15 @@ func nonPortableSyntax(pattern string) string {
 			}
 			inClass = rest[0] != ']'
 		case rest[0] == '[':
-			if strings.HasPrefix(rest, "[]") || strings.HasPrefix(rest, "[^]") {
-				return rest[:strings.IndexByte(rest, ']')+1]
+			if strings.HasPrefix(rest, "[]") {
+				return "[]"
+			}
+			if strings.HasPrefix(rest, "[^") {
+				return "[^"
 			}
 			inClass = true
-			if strings.HasPrefix(rest, "[^") {
-				i++
-			}
+		case rest[0] == '.':
+			return "."
 		case strings.HasPrefix(rest, "(?") && !strings.HasPrefix(rest, "(?:"):
 			return rest[:min(3, len(rest))]
 		}
