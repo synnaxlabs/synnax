@@ -158,19 +158,17 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key).Key).To(Equal(s.Key))
 		})
 
-		It("Should give an existing status the name and rack of a replaced server",
-			func(ctx SpecContext) {
-				s := create(ctx)
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				s.Name = "Pump PLC"
-				s.Rack = other.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				st := retrieveStatus(ctx, s.Key)
-				Expect(st.Name).To(Equal("Pump PLC"))
-				Expect(st.Details.Rack).To(Equal(other.Key))
-			},
-		)
+		It("Should refuse a key that another server holds", func(ctx SpecContext) {
+			s := create(ctx)
+			again := newServer()
+			again.Key = s.Key
+			again.Name = "Other"
+			Expect(svc.NewWriter(tx).Create(ctx, &again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).To(Equal(s.Name))
+		})
 
 		DescribeTable("Should reject an invalid server",
 			func(ctx SpecContext, change func(*server.Server)) {
