@@ -136,21 +136,24 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     const optimistic = array
       .toArray(projects)
       .map((p) => zod.parse(projectZ, p, { label: "project" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
+    const rollbacks = [this.store.set(optimistic)];
+    // The create holds the dispatch queues before its first await, so a dispatch sent
+    // right after it waits for it.
+    const res = await this.dispatcher.create(
+      optimistic.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: () => opts.onOptimistic?.(optimistic),
+          commit: async () =>
             await this.cfg.unary.send(
               "/project/create",
               { projects: optimistic, dispatchKey },
               createReqZ,
               createResZ,
             ),
-        ),
-    });
+        }),
+    );
     this.store.set(res.projects);
     return isMany ? res.projects : res.projects[0];
   }
