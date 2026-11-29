@@ -219,9 +219,12 @@ func (c Checker) checkStream(reads []Read) error {
 				rd.Path,
 				[]string{"messages", strconv.Itoa(j), "message"},
 			)
-			msg := ic.Messages[slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-				return m.Key == rm.Message
-			})]
+			msg, ok := ic.Message(rm.Message)
+			if !ok {
+				panic(errors.Newf(
+					"read: message %s is not in ICD %s", rm.Message, ic.Name,
+				))
+			}
 			name := msg.Name
 			if several {
 				name += " of ICD " + ic.Name
@@ -410,15 +413,12 @@ func (c Checker) message(
 	at := func(err error, segment string) error {
 		return validate.PathedError(err, slices.Concat(path, []string{segment})...)
 	}
-	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-		return m.Key == rm.Message
-	})
-	if i < 0 {
+	msg, ok := ic.Message(rm.Message)
+	if !ok {
 		return icd.Message{}, at(validate.Errorf(
 			"message %s does not exist in ICD %s", rm.Message, ic.Name,
 		), "message")
 	}
-	msg := ic.Messages[i]
 	fields := fieldsOf(msg.Payload)
 	if rm.Index != nil {
 		if err := checkIndex(rm, fields, msg.Name); err != nil {
@@ -569,8 +569,8 @@ func (c Checker) checkBinding(
 			"bytes field %s requires a JSON pointer", name,
 		), "field")
 	}
-	if b.DataType != "" {
-		if err := f.check(b.DataType, "data type "+string(b.DataType)); err != nil {
+	if b.DataType != nil {
+		if err := f.check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
 			return at(err, "data_type")
 		}
 	}

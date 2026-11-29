@@ -88,7 +88,7 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 		switch v := m.Payload.Identifier.Variant.(type) {
 		case icd.FieldIdentifier:
 			id = &v
-		case icd.CanIdentifier:
+		case icd.CANIdentifier:
 			// A CAN task writes the identifier in the frame, not the payload.
 		default:
 			panic(errors.Newf("codec: unknown identifier %T", v))
@@ -247,7 +247,7 @@ func newBinaryEncodeField(
 	if err = icd.CheckScale(b.Scale); err != nil {
 		return binaryEncodeField{}, errors.Wrap(validate.ErrValidation, err.Error())
 	}
-	if err = CheckWrite(e.kind(), field.scaled, dt); err != nil {
+	if err = checkWrite(e.kind(), field.scaled, dt); err != nil {
 		return binaryEncodeField{}, err
 	}
 	field.kind, _ = payload.KindOf(dt)
