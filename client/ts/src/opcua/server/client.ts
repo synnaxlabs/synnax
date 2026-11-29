@@ -247,13 +247,14 @@ export class Client extends query.Retriever<
 
   /**
    * Subscribes to every server set delivered to the cache, with where the set came
-   * from. Statuses excluded.
+   * from and whether the server is new to the cache. Statuses excluded.
    */
   onSet(
-    handler: (server: Stored, origin: query.SetOrigin) => void,
+    handler: (server: Stored, origin: query.SetOrigin, added: boolean) => void,
   ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value, event.origin);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 

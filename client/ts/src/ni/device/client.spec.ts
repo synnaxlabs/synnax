@@ -283,12 +283,26 @@ describe("NI device", async () => {
   describe("cache", () => {
     it("should receive a device another client creates from the stream", async () => {
       await waitForStreamLive(other.connection);
-      const seen: Array<[string, query.SetOrigin]> = [];
-      const stop = other.ni.devices.onSet((device, origin) =>
-        seen.push([device.key, origin]),
+      const seen: Array<[string, query.SetOrigin, boolean]> = [];
+      const stop = other.ni.devices.onSet((device, origin, added) =>
+        seen.push([device.key, origin, added]),
       );
       const d = await create();
-      await expect.poll(() => seen).toContainEqual([d.key, "stream"]);
+      await expect.poll(() => seen).toContainEqual([d.key, "stream", true]);
+      stop();
+    });
+
+    it("should not mark a stream set of a cached device as added", async () => {
+      const d = await create();
+      await other.ni.devices.retrieve({ key: d.key });
+      await waitForStreamLive(other.connection);
+      const seen: Array<[query.SetOrigin, boolean]> = [];
+      const stop = other.ni.devices.onSet((_, origin, added) =>
+        seen.push([origin, added]),
+      );
+      await client.ni.devices.update(d.key, configuration("Added"));
+      await expect.poll(() => seen).toContainEqual(["stream", false]);
+      expect(seen.some(([, added]) => added)).toBe(false);
       stop();
     });
 

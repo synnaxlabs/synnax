@@ -44,10 +44,27 @@ describe("Device", async () => {
       const fresh = createTestClient();
       await fresh.connect();
       await waitForStreamLive(fresh.connection);
-      const seen: Array<[string, query.SetOrigin]> = [];
-      const stop = fresh.devices.onSet((d, origin) => seen.push([d.key, origin]));
+      const seen: Array<[string, query.SetOrigin, boolean]> = [];
+      const stop = fresh.devices.onSet((d, origin, added) =>
+        seen.push([d.key, origin, added]),
+      );
       const d = await create();
-      await expect.poll(() => seen).toContainEqual([d.key, "stream"]);
+      await expect.poll(() => seen).toContainEqual([d.key, "stream", true]);
+      stop();
+    });
+
+    it("should not mark a stream set of a cached device as added", async () => {
+      const d = await create();
+      const fresh = createTestClient();
+      await fresh.devices.retrieve({ key: d.key });
+      await waitForStreamLive(fresh.connection);
+      const seen: Array<[query.SetOrigin, boolean]> = [];
+      const stop = fresh.devices.onSet((_, origin, added) =>
+        seen.push([origin, added]),
+      );
+      await client.devices.rename(d.key, "renamed");
+      await expect.poll(() => seen).toContainEqual(["stream", false]);
+      expect(seen.some(([, added]) => added)).toBe(false);
       stop();
     });
 

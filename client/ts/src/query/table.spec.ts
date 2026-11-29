@@ -196,6 +196,7 @@ describe("Table", () => {
           key: "key1",
           value: { key: "key1", value: "value1" },
           origin: "fetch",
+          added: true,
         });
       });
 
@@ -274,6 +275,7 @@ describe("Table", () => {
           value: { key: "key2", value: "value2" },
           origin: "fetch",
           discovered: true,
+          added: true,
         });
       });
 
@@ -511,6 +513,7 @@ describe("Table", () => {
             key: "key1",
             value: "value1",
             origin: "local",
+            added: true,
           });
         });
       });
@@ -905,6 +908,7 @@ describe("Table", () => {
           key: "key1",
           value: "value1",
           origin: "local",
+          added: true,
         });
       });
 
@@ -922,6 +926,7 @@ describe("Table", () => {
           key: "key1",
           value: "value1",
           origin: "local",
+          added: true,
         });
         expect(listener2).not.toHaveBeenCalled();
 
@@ -931,6 +936,7 @@ describe("Table", () => {
           key: "key2",
           value: "value2",
           origin: "local",
+          added: true,
         });
         expect(listener1).toHaveBeenCalledTimes(1);
       });
@@ -958,7 +964,13 @@ describe("Table", () => {
 
         table.set("key1", "value1");
 
-        const event = { variant: "set", key: "key1", value: "value1", origin: "local" };
+        const event = {
+          variant: "set",
+          key: "key1",
+          value: "value1",
+          origin: "local",
+          added: true,
+        };
         expect(listener1).toHaveBeenCalledWith(event);
         expect(listener2).toHaveBeenCalledWith(event);
       });
@@ -979,6 +991,7 @@ describe("Table", () => {
           key: "key1",
           value: { key: "key1" },
           origin: "local",
+          added: true,
         });
       });
 
@@ -1014,7 +1027,13 @@ describe("Table", () => {
 
         table.set("key1", "value1");
 
-        const event = { variant: "set", key: "key1", value: "value1", origin: "local" };
+        const event = {
+          variant: "set",
+          key: "key1",
+          value: "value1",
+          origin: "local",
+          added: true,
+        };
         expect(listener1).toHaveBeenCalledWith(event);
         expect(listener2).toHaveBeenCalledWith(event);
         expect(listener3).toHaveBeenCalledWith(event);
@@ -1043,6 +1062,7 @@ describe("Table", () => {
           key: "key1",
           value: "value1",
           origin: "local",
+          added: true,
         });
         expect(onError).toHaveBeenCalledTimes(2);
       });
@@ -1314,6 +1334,7 @@ describe("Table", () => {
           key: "key2",
           value: { key: "key2", value: "b" },
           origin: "local",
+          added: true,
         });
       });
     });
@@ -1419,6 +1440,7 @@ describe("Table", () => {
         value: item("a", "new"),
         origin: "fetch",
         discovered: true,
+        added: true,
       });
     });
 
@@ -1433,6 +1455,7 @@ describe("Table", () => {
         key: "a",
         value: item("a", "new"),
         origin: "fetch",
+        added: true,
       });
     });
 
@@ -1791,12 +1814,12 @@ describe("intercept", () => {
     [
       "set",
       (t: query.Table<string, Counter>) => t.set("a", counter(1)),
-      { origin: "local" },
+      { origin: "local", added: true },
     ],
     [
       "ingest",
       (t: query.Table<string, Counter>) => t.ingest(counter(1)),
-      { origin: "fetch", discovered: true },
+      { origin: "fetch", discovered: true, added: true },
     ],
   ])(
     "should store and notify the value the interceptor shows on %s",
@@ -2299,6 +2322,7 @@ describe("mirror", () => {
       key: "k1",
       value: { key: "k1", name: "a" },
       origin: "stream",
+      added: true,
     });
   });
 

@@ -58,6 +58,8 @@ export type TableEvent<
        * to the table, not changed on the Core.
        */
       discovered?: boolean;
+      /** Set when the table did not hold the key before the set. */
+      added?: boolean;
     }
   | { variant: "delete"; key: Key };
 
@@ -500,11 +502,14 @@ export class Table<
     const shown = this.entries.get(key);
     if (shown != null && !forced && this.equal(next, shown, key)) return;
     this.applySet(key, next, origin, discovered);
-    this.notify(
-      discovered
-        ? { variant: "set", key, value: next, origin, discovered }
-        : { variant: "set", key, value: next, origin },
-    );
+    this.notify({
+      variant: "set",
+      key,
+      value: next,
+      origin,
+      ...(discovered && { discovered }),
+      ...(shown == null && { added: true }),
+    });
   }
 
   private setOne(
