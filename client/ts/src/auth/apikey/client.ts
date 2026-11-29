@@ -83,6 +83,20 @@ export const longestExpiry = (
   return now.add(lifetime.skew).add(lifetime.max).sub(lifetime.uncertainty);
 };
 
+/** How long before its expiry a key is renewed, unless half its lifetime is shorter. */
+export const RENEW_BEFORE = TimeSpan.days(7);
+
+/**
+ * @returns when to renew the key: once the time left is at most the shorter of
+ * {@link RENEW_BEFORE} and half the key's lifetime, so a short-lived key does not renew
+ * in a loop. A key that never expires is never renewed, so it returns TimeStamp.MAX.
+ */
+export const renewAt = (key: APIKey): TimeStamp => {
+  if (key.expires.equals(TimeStamp.MAX)) return TimeStamp.MAX;
+  const half = key.created.span(key.expires).div(2);
+  return key.expires.sub(half.lessThan(RENEW_BEFORE) ? half : RENEW_BEFORE);
+};
+
 export interface New {
   /** The user or rack the key logs in as. Defaults to the caller. */
   subject?: resource.ID;

@@ -261,7 +261,7 @@ describe("Embedded.Guard API key for scripts", () => {
     await deleteKeysCreatedByTest(client);
     const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
     onTestFinished(() => limit.mockRestore());
-    // The renewal comes 8 s in, so the first key still works for 2 s after it.
+    // The renewal comes halfway, 5 s in, so the first key still works after it.
     limit.mockResolvedValue({
       max: TimeSpan.seconds(10),
       skew: TimeSpan.ZERO,
