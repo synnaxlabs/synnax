@@ -114,7 +114,7 @@ var _ = Describe("Seek", func() {
 						committed(stream).SeekFrom(r, buf, starts[11], 130),
 					).
 						To(Equal(starts[141]))
-					Expect(r.reads).To(BeNumerically("<=", 12))
+					Expect(r.reads.Load()).To(BeNumerically("<=", 12))
 				},
 			)
 

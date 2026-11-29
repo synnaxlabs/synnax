@@ -163,17 +163,17 @@ var _ = Describe("Reader", func() {
 					Expect(rd.Read(r, com, p, off)).To(Succeed())
 					Expect(p).To(Equal(stream[off : off+8]))
 				}
-				Expect(r.reads).To(Equal(1))
+				Expect(r.reads.Load()).To(Equal(int64(1)))
 				Expect(rd.Read(r, com, p, segment.BlockSize+8)).To(Succeed())
-				Expect(r.reads).To(Equal(2))
+				Expect(r.reads.Load()).To(Equal(int64(2)))
 				rd.Reset()
 				Expect(rd.Read(r, com, p, segment.BlockSize+8)).To(Succeed())
-				Expect(r.reads).To(Equal(3), "a reset drops the block")
+				Expect(r.reads.Load()).To(Equal(int64(3)), "a reset drops the block")
 				other := com
 				other.ID++
 				Expect(rd.Read(r, other, p, segment.BlockSize+8)).
 					To(MatchError(place.ErrCorrupt), "another segment checks with its seed")
-				Expect(r.reads).To(Equal(5))
+				Expect(r.reads.Load()).To(Equal(int64(5)))
 			})
 
 			It("Should hold no block after a read that fails its check", func() {
@@ -188,7 +188,7 @@ var _ = Describe("Reader", func() {
 				r := &countingReader{ReaderAt: h}
 				Expect(rd.Read(r, com, p, 100)).To(Succeed())
 				Expect(p).To(Equal(stream[100:108]))
-				Expect(r.reads).To(Equal(1))
+				Expect(r.reads.Load()).To(Equal(int64(1)))
 			})
 
 			DescribeTable(
@@ -252,7 +252,7 @@ var _ = Describe("Reader", func() {
 				r := &countingReader{ReaderAt: h}
 				p := make([]byte, 4*segment.BlockSize+10)
 				Expect(rd.Read(r, com, p, 0)).To(Succeed())
-				Expect(r.reads).To(Equal(5))
+				Expect(r.reads.Load()).To(Equal(int64(5)))
 			})
 
 			It("Should read a whole block into the caller's bytes, and a part through "+
