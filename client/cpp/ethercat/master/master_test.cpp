@@ -108,8 +108,9 @@ TEST(Master, RoundTripsThroughProto) {
     ASSERT_EQ(parsed.key, m.key);
     ASSERT_EQ(parsed.slaves, m.slaves);
     ASSERT_TRUE(parsed.status.has_value());
-    ASSERT_EQ(parsed.status->message, "Status unknown");
-    ASSERT_EQ(parsed.status->details.master, m.key);
+    const auto status = parsed.status.value_or(Status{});
+    ASSERT_EQ(status.message, "Status unknown");
+    ASSERT_EQ(status.details.master, m.key);
 }
 
 /// @brief it should round trip a where tree with and, or, and not children through
