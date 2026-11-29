@@ -514,6 +514,7 @@ var _ = Describe("Task", Ordered, func() {
 					DB:      db,
 					Channel: channelSvc,
 					Framer:  framerSvc,
+					Control: controlSvc,
 					Status:  statusSvc,
 					Ranger:  rangerSvc,
 					GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
@@ -549,6 +550,7 @@ var _ = Describe("Task", Ordered, func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
+				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -570,6 +572,7 @@ var _ = Describe("Task", Ordered, func() {
 				DB:         db,
 				Channel:    channelSvc,
 				Framer:     framerSvc,
+				Control:    controlSvc,
 				Status:     statusSvc,
 				GetProgram: moduleNotFoundGetter,
 				Ranger:     rangerSvc,
@@ -610,6 +613,7 @@ var _ = Describe("Task", Ordered, func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
+				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -640,6 +644,7 @@ var _ = Describe("Task", Ordered, func() {
 				DB:         db,
 				Channel:    channelSvc,
 				Framer:     framerSvc,
+				Control:    controlSvc,
 				Status:     statusSvc,
 				GetProgram: moduleNotFoundGetter,
 				Ranger:     rangerSvc,
@@ -901,6 +906,7 @@ var _ = Describe("Task", Ordered, func() {
 					DB:      db,
 					Channel: channelSvc,
 					Framer:  framerSvc,
+					Control: controlSvc,
 					Status:  statusSvc,
 					GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 						return svcarc.AutomationArc{}, nil
@@ -933,6 +939,7 @@ var _ = Describe("Task", Ordered, func() {
 					DB:         db,
 					Channel:    channelSvc,
 					Framer:     framerSvc,
+					Control:    controlSvc,
 					Status:     statusSvc,
 					GetProgram: moduleNotFoundGetter,
 					Ranger:     rangerSvc,
@@ -963,6 +970,7 @@ var _ = Describe("Task", Ordered, func() {
 					DB:         db,
 					Channel:    channelSvc,
 					Framer:     framerSvc,
+					Control:    controlSvc,
 					Status:     statusSvc,
 					GetProgram: moduleNotFoundGetter,
 					Ranger:     rangerSvc,
@@ -2315,33 +2323,51 @@ var _ = Describe("Task", Ordered, func() {
 			},
 		)
 
-		It("Should name a holder with no name as another writer", func(ctx SpecContext) {
-			ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
-			holder := openHolder(ctx, ch, control.Subject{Key: uuid.New().String()}, 100)
-			defer func() { Expect(holder.Close()).To(Succeed()) }()
-			key := startTask(ctx, ch, 100)
-			Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-				"Another writer controls %s. The task cannot write to these "+
-					"channels until it gets control.",
-				ch.Name,
-			))).Should(Succeed())
-		})
+		It(
+			"Should name a holder with no name as another writer",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				holder := openHolder(
+					ctx,
+					ch,
+					control.Subject{Key: uuid.New().String()},
+					100,
+				)
+				defer func() { Expect(holder.Close()).To(Succeed()) }()
+				key := startTask(ctx, ch, 100)
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Another writer controls %s. The task cannot write to these "+
+						"channels until it gets control.",
+					ch.Name,
+				))).Should(Succeed())
+			},
+		)
 
-		It("Should not warn when the task opens above the holder", func(ctx SpecContext) {
-			ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
-			responses, closeStreamer := openTestStreamer(ctx, channel.Keys{ch.Key()}, 2)
-			defer closeStreamer()
-			holder := openHolder(
-				ctx,
-				ch,
-				control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
-				100,
-			)
-			defer func() { Expect(holder.Close()).To(Succeed()) }()
-			key := startTask(ctx, ch, 200)
-			Eventually(responses).Should(Receive())
-			Consistently(matchClear(ctx, key), 200*time.Millisecond).Should(Succeed())
-		})
+		It(
+			"Should not warn when the task opens above the holder",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				responses, closeStreamer := openTestStreamer(
+					ctx,
+					channel.Keys{ch.Key()},
+					2,
+				)
+				defer closeStreamer()
+				holder := openHolder(
+					ctx,
+					ch,
+					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					100,
+				)
+				defer func() { Expect(holder.Close()).To(Succeed()) }()
+				key := startTask(ctx, ch, 200)
+				Eventually(responses).Should(Receive())
+				Consistently(
+					matchClear(ctx, key),
+					200*time.Millisecond,
+				).Should(Succeed())
+			},
+		)
 	})
 
 	Describe("Entry node one-shot", func() {

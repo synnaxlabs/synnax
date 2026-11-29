@@ -908,20 +908,24 @@ func (t *impl) setScopes(ctx context.Context, paths [][]string) {
 }
 
 // writeBlocked shows a warning while writes are blocked, at each change of the blocked
-// channels, until ctx ends.
+// channels, until ctx ends. It writes a failed warning again after StatusWindow.
 func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
+	var retry <-chan stdtime.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-b.changed:
+		case <-retry:
 		}
+		retry = nil
 		// A stop waits for the write in progress instead of canceling it.
-		wCtx := context.WithoutCancel(ctx)
-		if description := b.description(); description != "" {
-			t.warn(wCtx, blockedMessage, description)
-		} else if err := t.status.Resolve(wCtx, blockedMessage); err != nil {
-			t.factoryCfg.L.Error("failed to clear warning status", zap.Error(err))
+		if err := t.status.SetBackground(
+			context.WithoutCancel(ctx),
+			b.warning(),
+		); err != nil {
+			t.factoryCfg.L.Error("failed to set blocked writes warning", zap.Error(err))
+			retry = stdtime.After(t.factoryCfg.StatusWindow.Duration())
 		}
 	}
 }
