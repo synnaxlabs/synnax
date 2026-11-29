@@ -719,17 +719,19 @@ func (b *encoderBuilder) variantCase(
 			"\t\tif err := v.%s.DecodeOrc(r); err != nil { return err }", embed,
 		))
 	}
+	usesValue := len(embeds) > 0
 	if len(inlineFields) > 0 {
 		fieldEnc, fieldDec, err := b.inlineVariantLines(inlineFields)
 		if err != nil {
 			return nil, nil, false, errors.Wrapf(err,
 				"union %s variant %q: inline field codec", entry.Name, v.Name)
 		}
+		usesValue = usesValue || len(fieldEnc) > 0
 		enc = append(enc, fieldEnc...)
 		dec = append(dec, fieldDec...)
 	}
 	dec = append(dec, fmt.Sprintf("\t\t%s.Variant = v", recv))
-	return enc, dec, len(embeds) > 0 || len(inlineFields) > 0, nil
+	return enc, dec, usesValue, nil
 }
 
 // variantEmbeds returns the Go names of the types that the variant v of a union embeds,
