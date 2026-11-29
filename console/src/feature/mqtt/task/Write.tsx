@@ -187,7 +187,7 @@ const PlainTargetPane = ({
           path={path.topic}
           label="Topic"
           padHelpText={false}
-          inputProps={target.topic === "" ? EMPTY_TOPIC_INPUT_PROPS : TOPIC_INPUT_PROPS}
+          inputProps={TOPIC_INPUT_PROPS}
           onChange={handleTopicChange}
         />
         <QoSField path={path.qos} />
@@ -219,8 +219,6 @@ const PlainTargetPane = ({
 };
 
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/valve/set" } as const;
-// A topic added by name has no topic yet, so its details open on the topic.
-const EMPTY_TOPIC_INPUT_PROPS = { ...TOPIC_INPUT_PROPS, autoFocus: true } as const;
 
 interface TargetPaneProps
   extends
