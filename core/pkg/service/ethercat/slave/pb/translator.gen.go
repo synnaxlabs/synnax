@@ -25,6 +25,7 @@ import (
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
@@ -80,11 +81,11 @@ func StatusDetailsListFromPB(pbs []*StatusDetails) ([]slave.StatusDetails, error
 // OpModeToPB converts OpMode to OpMode.
 func OpModeToPB(r slave.OpMode) (*OpMode, error) {
 	pb := &OpMode{
+		Sync0Shift:     int64(r.Sync0Shift),
+		Sync1Shift:     int64(r.Sync1Shift),
 		AssignActivate: uint32(r.AssignActivate),
 		Sync0Factor:    int32(r.Sync0Factor),
-		Sync0Shift:     int64(r.Sync0Shift),
 		Sync1Factor:    int32(r.Sync1Factor),
-		Sync1Shift:     int64(r.Sync1Shift),
 	}
 	if r.Name != nil {
 		pb.Name = r.Name
@@ -106,10 +107,20 @@ func OpModeFromPB(pb *OpMode) (slave.OpMode, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	r.AssignActivate = uint16(pb.AssignActivate)
-	r.Sync0Factor = int16(pb.Sync0Factor)
+	var err error
+	r.AssignActivate, err = xpb.Narrow[uint16](pb.AssignActivate)
+	if err != nil {
+		return slave.OpMode{}, err
+	}
+	r.Sync0Factor, err = xpb.Narrow[int16](pb.Sync0Factor)
+	if err != nil {
+		return slave.OpMode{}, err
+	}
+	r.Sync1Factor, err = xpb.Narrow[int16](pb.Sync1Factor)
+	if err != nil {
+		return slave.OpMode{}, err
+	}
 	r.Sync0Shift = telem.TimeSpan(pb.Sync0Shift)
-	r.Sync1Factor = int16(pb.Sync1Factor)
 	r.Sync1Shift = telem.TimeSpan(pb.Sync1Shift)
 	if pb.Name != nil {
 		r.Name = pb.Name
@@ -171,8 +182,15 @@ func OpModeChoiceFromPB(pb *OpModeChoice) (slave.OpModeChoice, error) {
 	if pb == nil {
 		return r, nil
 	}
-	r.Index = uint16(pb.Index)
-	r.AssignActivate = uint16(pb.AssignActivate)
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.OpModeChoice{}, err
+	}
+	r.AssignActivate, err = xpb.Narrow[uint16](pb.AssignActivate)
+	if err != nil {
+		return slave.OpModeChoice{}, err
+	}
 	if pb.Sync0Cycle != nil {
 		v := telem.TimeSpan(*pb.Sync0Cycle)
 		r.Sync0Cycle = &v
@@ -214,13 +232,13 @@ func OpModeChoicesFromPB(pbs []*OpModeChoice) ([]slave.OpModeChoice, error) {
 func PDOEntryToPB(r slave.PDOEntry) (*PDOEntry, error) {
 	pb := &PDOEntry{
 		Name:      r.Name,
+		DataType:  string(r.DataType),
 		Index:     uint32(r.Index),
 		SubIndex:  uint32(r.SubIndex),
 		BitLength: uint32(r.BitLength),
-		DataType:  string(r.DataType),
 	}
-	if r.PdoName != nil {
-		pb.PdoName = r.PdoName
+	if r.PDOName != nil {
+		pb.PdoName = r.PDOName
 	}
 	return pb, nil
 }
@@ -231,13 +249,23 @@ func PDOEntryFromPB(pb *PDOEntry) (slave.PDOEntry, error) {
 	if pb == nil {
 		return r, nil
 	}
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.PDOEntry{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.PDOEntry{}, err
+	}
+	r.BitLength, err = xpb.Narrow[uint8](pb.BitLength)
+	if err != nil {
+		return slave.PDOEntry{}, err
+	}
 	r.Name = pb.Name
-	r.Index = uint16(pb.Index)
-	r.SubIndex = uint8(pb.SubIndex)
-	r.BitLength = uint8(pb.BitLength)
 	r.DataType = telem.DataType(pb.DataType)
 	if pb.PdoName != nil {
-		r.PdoName = pb.PdoName
+		r.PDOName = pb.PdoName
 	}
 	return r, nil
 }
@@ -272,14 +300,14 @@ func PDOEntriesFromPB(pbs []*PDOEntry) ([]slave.PDOEntry, error) {
 func InputEntryToPB(r slave.InputEntry) (*InputEntry, error) {
 	pb := &InputEntry{
 		Name:      r.Name,
+		DataType:  string(r.DataType),
 		Index:     uint32(r.Index),
 		SubIndex:  uint32(r.SubIndex),
 		BitLength: uint32(r.BitLength),
-		DataType:  string(r.DataType),
-		PdoIndex:  uint32(r.PdoIndex),
+		PdoIndex:  uint32(r.PDOIndex),
 	}
-	if r.PdoName != nil {
-		pb.PdoName = r.PdoName
+	if r.PDOName != nil {
+		pb.PdoName = r.PDOName
 	}
 	return pb, nil
 }
@@ -290,14 +318,27 @@ func InputEntryFromPB(pb *InputEntry) (slave.InputEntry, error) {
 	if pb == nil {
 		return r, nil
 	}
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.InputEntry{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.InputEntry{}, err
+	}
+	r.BitLength, err = xpb.Narrow[uint8](pb.BitLength)
+	if err != nil {
+		return slave.InputEntry{}, err
+	}
+	r.PDOIndex, err = xpb.Narrow[uint16](pb.PdoIndex)
+	if err != nil {
+		return slave.InputEntry{}, err
+	}
 	r.Name = pb.Name
-	r.Index = uint16(pb.Index)
-	r.SubIndex = uint8(pb.SubIndex)
-	r.BitLength = uint8(pb.BitLength)
 	r.DataType = telem.DataType(pb.DataType)
-	r.PdoIndex = uint16(pb.PdoIndex)
 	if pb.PdoName != nil {
-		r.PdoName = pb.PdoName
+		r.PDOName = pb.PdoName
 	}
 	return r, nil
 }
@@ -332,14 +373,14 @@ func InputEntriesFromPB(pbs []*InputEntry) ([]slave.InputEntry, error) {
 func OutputEntryToPB(r slave.OutputEntry) (*OutputEntry, error) {
 	pb := &OutputEntry{
 		Name:      r.Name,
+		DataType:  string(r.DataType),
 		Index:     uint32(r.Index),
 		SubIndex:  uint32(r.SubIndex),
 		BitLength: uint32(r.BitLength),
-		DataType:  string(r.DataType),
-		PdoIndex:  uint32(r.PdoIndex),
+		PdoIndex:  uint32(r.PDOIndex),
 	}
-	if r.PdoName != nil {
-		pb.PdoName = r.PdoName
+	if r.PDOName != nil {
+		pb.PdoName = r.PDOName
 	}
 	return pb, nil
 }
@@ -350,14 +391,27 @@ func OutputEntryFromPB(pb *OutputEntry) (slave.OutputEntry, error) {
 	if pb == nil {
 		return r, nil
 	}
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.OutputEntry{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.OutputEntry{}, err
+	}
+	r.BitLength, err = xpb.Narrow[uint8](pb.BitLength)
+	if err != nil {
+		return slave.OutputEntry{}, err
+	}
+	r.PDOIndex, err = xpb.Narrow[uint16](pb.PdoIndex)
+	if err != nil {
+		return slave.OutputEntry{}, err
+	}
 	r.Name = pb.Name
-	r.Index = uint16(pb.Index)
-	r.SubIndex = uint8(pb.SubIndex)
-	r.BitLength = uint8(pb.BitLength)
 	r.DataType = telem.DataType(pb.DataType)
-	r.PdoIndex = uint16(pb.PdoIndex)
 	if pb.PdoName != nil {
-		r.PdoName = pb.PdoName
+		r.PDOName = pb.PdoName
 	}
 	return r, nil
 }
@@ -461,9 +515,9 @@ func ReadBindingToPB(r slave.ReadBinding) (*ReadBinding, error) {
 		return nil, err
 	}
 	pb := &ReadBinding{
+		Channel:  uint32(r.Channel),
 		Index:    uint32(r.Index),
 		SubIndex: uint32(r.SubIndex),
-		Channel:  uint32(r.Channel),
 		Samples:  samplesVal,
 	}
 	return pb, nil
@@ -480,12 +534,18 @@ func ReadBindingFromPB(pb *ReadBinding) (slave.ReadBinding, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.ReadBinding{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.ReadBinding{}, err
+	}
 	r.Samples, err = SamplesFromPB(pb.Samples)
 	if err != nil {
 		return slave.ReadBinding{}, err
 	}
-	r.Index = uint16(pb.Index)
-	r.SubIndex = uint8(pb.SubIndex)
 	r.Channel = channel.Key(pb.Channel)
 	defaults.FillGroups(&r)
 	return r, nil
@@ -520,9 +580,9 @@ func ReadBindingsFromPB(pbs []*ReadBinding) ([]slave.ReadBinding, error) {
 // StartupParameterBaseToPB converts StartupParameterBase to StartupParameterBase.
 func StartupParameterBaseToPB(r slave.StartupParameterBase) (*StartupParameterBase, error) {
 	pb := &StartupParameterBase{
+		Name:     r.Name,
 		Index:    uint32(r.Index),
 		SubIndex: uint32(r.SubIndex),
-		Name:     r.Name,
 	}
 	return pb, nil
 }
@@ -537,8 +597,15 @@ func StartupParameterBaseFromPB(pb *StartupParameterBase) (slave.StartupParamete
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	r.Index = uint16(pb.Index)
-	r.SubIndex = uint8(pb.SubIndex)
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.StartupParameterBase{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.StartupParameterBase{}, err
+	}
 	r.Name = pb.Name
 	defaults.FillGroups(&r)
 	return r, nil
@@ -573,9 +640,9 @@ func StartupParameterBasesFromPB(pbs []*StartupParameterBase) ([]slave.StartupPa
 // WriteBindingToPB converts WriteBinding to WriteBinding.
 func WriteBindingToPB(r slave.WriteBinding) (*WriteBinding, error) {
 	pb := &WriteBinding{
+		Command:  uint32(r.Command),
 		Index:    uint32(r.Index),
 		SubIndex: uint32(r.SubIndex),
-		Command:  uint32(r.Command),
 	}
 	if r.State != nil {
 		v := uint32(*r.State)
@@ -590,8 +657,15 @@ func WriteBindingFromPB(pb *WriteBinding) (slave.WriteBinding, error) {
 	if pb == nil {
 		return r, nil
 	}
-	r.Index = uint16(pb.Index)
-	r.SubIndex = uint8(pb.SubIndex)
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.WriteBinding{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.WriteBinding{}, err
+	}
 	r.Command = channel.Key(pb.Command)
 	if pb.State != nil {
 		v := channel.Key(*pb.State)
@@ -628,7 +702,7 @@ func WriteBindingsFromPB(pbs []*WriteBinding) ([]slave.WriteBinding, error) {
 
 // SlaveToPB converts Slave to Slave.
 func SlaveToPB(r slave.Slave) (*Slave, error) {
-	pdosVal, err := PDOsToPB(r.Pdos)
+	pDOsVal, err := PDOsToPB(r.PDOs)
 	if err != nil {
 		return nil, err
 	}
@@ -659,7 +733,7 @@ func SlaveToPB(r slave.Slave) (*Slave, error) {
 		Disabled:          r.Disabled,
 		Key:               r.Key.String(),
 		Master:            r.Master.String(),
-		Pdos:              pdosVal,
+		Pdos:              pDOsVal,
 		OpModes:           opModesVal,
 		StartupParameters: startupParametersVal,
 		ReadBindings:      readBindingsVal,
@@ -714,7 +788,7 @@ func SlaveFromPB(pb *Slave) (slave.Slave, error) {
 		return slave.Slave{}, err
 	}
 	if pb.Pdos != nil {
-		r.Pdos, err = PDOsFromPB(pb.Pdos)
+		r.PDOs, err = PDOsFromPB(pb.Pdos)
 		if err != nil {
 			return slave.Slave{}, err
 		}
@@ -1186,7 +1260,7 @@ func WheresFromPB(pbs []*Where) ([]slave.Where, error) {
 
 // IdentityToPB converts Identity to Identity.
 func IdentityToPB(r slave.Identity) (*Identity, error) {
-	pdosVal, err := PDOsToPB(r.Pdos)
+	pDOsVal, err := PDOsToPB(r.PDOs)
 	if err != nil {
 		return nil, err
 	}
@@ -1201,7 +1275,7 @@ func IdentityToPB(r slave.Identity) (*Identity, error) {
 		ProductCode: r.ProductCode,
 		Revision:    r.Revision,
 		Master:      r.Master.String(),
-		Pdos:        pdosVal,
+		Pdos:        pDOsVal,
 		OpModes:     opModesVal,
 	}
 	if r.SwitchedAt != nil {
@@ -1227,7 +1301,7 @@ func IdentityFromPB(pb *Identity) (slave.Identity, error) {
 		return slave.Identity{}, err
 	}
 	if pb.Pdos != nil {
-		r.Pdos, err = PDOsFromPB(pb.Pdos)
+		r.PDOs, err = PDOsFromPB(pb.Pdos)
 		if err != nil {
 			return slave.Identity{}, err
 		}
@@ -1400,7 +1474,11 @@ func Int8StartupParameterFromPB(pb *StartupParameterInt8Payload) (slave.Int8Star
 	if pb == nil {
 		return r, nil
 	}
-	r.Value = int8(pb.Value)
+	var err error
+	r.Value, err = xpb.Narrow[int8](pb.Value)
+	if err != nil {
+		return slave.Int8StartupParameter{}, err
+	}
 	return r, nil
 }
 
@@ -1444,7 +1522,11 @@ func Int16StartupParameterFromPB(pb *StartupParameterInt16Payload) (slave.Int16S
 	if pb == nil {
 		return r, nil
 	}
-	r.Value = int16(pb.Value)
+	var err error
+	r.Value, err = xpb.Narrow[int16](pb.Value)
+	if err != nil {
+		return slave.Int16StartupParameter{}, err
+	}
 	return r, nil
 }
 
@@ -1576,7 +1658,11 @@ func Uint8StartupParameterFromPB(pb *StartupParameterUint8Payload) (slave.Uint8S
 	if pb == nil {
 		return r, nil
 	}
-	r.Value = uint8(pb.Value)
+	var err error
+	r.Value, err = xpb.Narrow[uint8](pb.Value)
+	if err != nil {
+		return slave.Uint8StartupParameter{}, err
+	}
 	return r, nil
 }
 
@@ -1620,7 +1706,11 @@ func Uint16StartupParameterFromPB(pb *StartupParameterUint16Payload) (slave.Uint
 	if pb == nil {
 		return r, nil
 	}
-	r.Value = uint16(pb.Value)
+	var err error
+	r.Value, err = xpb.Narrow[uint16](pb.Value)
+	if err != nil {
+		return slave.Uint16StartupParameter{}, err
+	}
 	return r, nil
 }
 
@@ -2076,6 +2166,8 @@ func StartupParameterFromPB(pb *StartupParameter) (slave.StartupParameter, error
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "StartupParameter: no variant set")
 	}
 	return r, nil
 }
@@ -2150,6 +2242,8 @@ func UpdateFromPB(pb *Update) (slave.Update, error) {
 			return r, err
 		}
 		r.Variant = slave.ConfigurationUpdate{Configuration: inner}
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Update: no variant set")
 	}
 	return r, nil
 }
