@@ -154,6 +154,25 @@ describe("ICD.Entries", () => {
     ).toBe("binary");
   });
 
+  it("should add an entry that reads a JSON message with the match rule of the other entries", async () => {
+    const json = icd.jsonPayloadZ.parse({
+      format: "json",
+      match: { type: "integer", pointer: "/id", value: "3" },
+    });
+    const { key } = await renderEntries({ entries: [await createEntry(client, json)] });
+    fireEvent.click(await findListButton("Add entry"));
+    const [, entry] = await awaitEntries(key, 2);
+    await waitFor(async () => {
+      const { messages } = await client.icds.retrieve(entry.icd);
+      const added = messages.find(({ key }) => key === entry.messages[0].message);
+      expect(added?.payload).toEqual({
+        format: "json",
+        match: { type: "integer", pointer: "/id", value: "0" },
+        fields: [],
+      });
+    });
+  });
+
   it("should add a message in the format of the other entries to an entry that reads no message its ICD holds", async () => {
     const reading = await createEntry(
       client,
