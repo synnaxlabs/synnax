@@ -94,7 +94,9 @@ class Poll(BaseModel):
     """
 
     query: Bytes = Field(min_length=1)
-    rate: telem.Rate = Field(default=telem.Rate(1), gt=0, allow_inf_nan=False)
+    rate: telem.Rate = Field(
+        default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
+    )
 
 
 class ConstantTimestampDefault(BaseModel):
@@ -186,7 +188,7 @@ class JSONWriteValue(BaseModel):
     value: str
 
 
-class UuidWriteValue(BaseModel):
+class UUIDWriteValue(BaseModel):
     """Is a fixed UUID."""
 
     type: Literal["uuid"] = "uuid"
@@ -210,7 +212,7 @@ WriteValue = Annotated[
     | BooleanWriteValue
     | TimestampWriteValue
     | JSONWriteValue
-    | UuidWriteValue
+    | UUIDWriteValue
     | BytesWriteValue,
     Field(discriminator="type"),
 ]
@@ -289,13 +291,13 @@ class ReadBinding(BaseModel):
         field: Is the key of the message field to read.
         channel: Is the channel the value of the field is written to.
         data_type: Is the data type of the channel that a client creates for the field.
-            Empty takes the default of the field's kind. The Core ignores it once the
+            Absent takes the default of the field's kind. The Core ignores it once the
             channel exists.
     """
 
     field: FieldKey
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    data_type: telem.DataType = telem.DataType("")
+    data_type: telem.DataType | None = None
 
 
 class WriteBaseBinding(BaseModel):
@@ -308,7 +310,7 @@ class WriteBaseBinding(BaseModel):
     field: FieldKey
 
 
-class CanIdentifier(BaseModel):
+class CANIdentifier(BaseModel):
     """Matches a CAN frame by arbitration identifier."""
 
     type: Literal["can"] = "can"
@@ -329,7 +331,7 @@ class FieldIdentifier(BaseModel):
 
 # Selects which frames on a bus belong to a binary message.
 Identifier = Annotated[
-    CanIdentifier | FieldIdentifier,
+    CANIdentifier | FieldIdentifier,
     Field(discriminator="type"),
 ]
 
@@ -621,7 +623,7 @@ class JSONJSONField(JSONBaseField):
     default: str | None = None
 
 
-class UuidJSONField(JSONBaseField):
+class UUIDJSONField(JSONBaseField):
     """Is a UUID held in a JSON string."""
 
     type: Literal["uuid"] = "uuid"
@@ -645,7 +647,7 @@ JSONField = Annotated[
     | BooleanJSONField
     | TimestampJSONField
     | JSONJSONField
-    | UuidJSONField
+    | UUIDJSONField
     | BytesJSONField,
     Field(discriminator="type"),
 ]

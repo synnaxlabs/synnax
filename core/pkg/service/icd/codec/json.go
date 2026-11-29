@@ -290,19 +290,16 @@ func (f *jsonField) readVariant(jf icd.JSONField) (jsonVariant, error) {
 		out.floatDefault = v.Default
 		return out, nil
 	case icd.IntegerJSONField:
-		out.sample.Range = telem.Int64T
+		out.sample.Range = new(telem.Int64T)
 	case icd.UnsignedJSONField:
-		out.sample.Range = telem.Uint64T
+		out.sample.Range = new(telem.Uint64T)
 	case icd.TimestampJSONField:
-		format := string(v.TimeFormat)
-		if out.sample.TimeFormat, err = xjson.ParseTimeFormat(format); err != nil {
-			return jsonVariant{}, err
-		}
+		out.sample.TimeFormat = v.TimeFormat
 		if err = f.readTimestampDefault(v.Default); err != nil {
 			return jsonVariant{}, err
 		}
 		return out, nil
-	case icd.UuidJSONField:
+	case icd.UUIDJSONField:
 		if err = f.readUUIDDefault(v.Default); err != nil {
 			return jsonVariant{}, err
 		}
@@ -389,7 +386,7 @@ func (f *jsonField) compile(v jsonVariant) error {
 			return err
 		}
 		// A scaled value need not be an integer.
-		v.sample.Range = ""
+		v.sample.Range = nil
 	}
 	if f.sample, err = xjson.NewDecoder(v.sample); err != nil {
 		return err
@@ -497,6 +494,23 @@ func (j *JSON) extract(doc []byte) error {
 	return j.extractor.Extract(j.quoted, j.values)
 }
 
+// absent reports whether raw, the value at the pointer of a field, is no value for a
+// channel of data type dt: missing, null except on a JSON channel, or an empty string
+// on a channel that cannot hold one. A string, bytes, or JSON channel holds one.
+func absent(raw jsontext.Value, dt telem.DataType) bool {
+	switch {
+	case raw == nil:
+		return true
+	case dt == telem.JSONT:
+		return false
+	case raw.Kind() == 'n':
+		return true
+	case dt == telem.StringT, dt == telem.BytesT:
+		return false
+	}
+	return string(raw) == `""`
+}
+
 // decode appends the sample of each field to samples, and each failed field to
 // failures.
 func (m *jsonMessage) decode(samples [][]byte, failures []Failure) []Failure {
@@ -506,7 +520,7 @@ func (m *jsonMessage) decode(samples [][]byte, failures []Failure) []Failure {
 			err     error
 			missing bool
 		)
-		if payload.Absent(m.values[i], f.dataType) {
+		if absent(m.values[i], f.dataType) {
 			switch {
 			case f.generate != nil:
 				samples[i] = f.generate(samples[i])

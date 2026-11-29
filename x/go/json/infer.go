@@ -54,36 +54,36 @@ type Document struct {
 // InferredField is a scalar field that inference found in a set of documents.
 type InferredField struct {
 	// Pointer locates the field in a document.
-	Pointer Pointer `json:"pointer" msgpack:"pointer"`
+	Pointer Pointer `json:"pointer"`
 	// Kind is the kind of a payload field that holds the values of the field.
-	Kind payload.Kind `json:"kind" msgpack:"kind"`
+	Kind payload.Kind `json:"kind"`
 	// Type is the JSON type of most values of the field.
-	Type Type `json:"type" msgpack:"type"`
+	Type Type `json:"type"`
 	// TimeFormat is the format of the values of a timestamp field. Nil for any other
 	// field.
-	TimeFormat *TimeFormat `json:"time_format,omitempty" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitempty"`
 	// Enum holds the distinct values, sorted, of a field of only strings that repeats
 	// a few.
-	Enum []string `json:"enum" msgpack:"enum"`
+	Enum []string `json:"enum"`
 	// Optional is true when some documents of the shape lack the field or hold null at
 	// it.
-	Optional bool `json:"optional" msgpack:"optional"`
+	Optional bool `json:"optional"`
 }
 
 // Shape is the layout of one cluster of documents, from one or more sources.
 type Shape struct {
 	// Sources are the sources of the documents, in the order first seen.
-	Sources []string `json:"sources" msgpack:"sources"`
+	Sources []string `json:"sources"`
 	// Fields are the scalar fields of the documents, in the order first seen.
-	Fields []InferredField `json:"fields" msgpack:"fields"`
+	Fields []InferredField `json:"fields"`
 	// Index is the position in Fields of the timestamp that indexes the documents, or
 	// -1 when no field can.
-	Index int `json:"index" msgpack:"index"`
+	Index int `json:"index"`
 	// Count is the number of documents of the shape.
-	Count int `json:"count" msgpack:"count"`
+	Count int `json:"count"`
 	// Present is the position in Fields of the field that tells the documents of the
 	// shape apart from the other shapes of its sources, or -1 when it has none.
-	Present int `json:"present" msgpack:"present"`
+	Present int `json:"present"`
 }
 
 // SampledShape is a Shape with the last value of each of its fields.
@@ -735,7 +735,7 @@ type fieldStats struct {
 type timeStats struct {
 	// candidate is true while every value fits format near its document time.
 	candidate bool
-	format    TimeFormat
+	format    timeFormat
 	// formatted is true once a value sets format.
 	formatted bool
 	// rising is true while no value is older than the value before it in its source.
@@ -886,7 +886,7 @@ func (s *fieldStats) field(n int) InferredField {
 	}
 	if s.timestamp() {
 		f.Kind = payload.KindTimestamp
-		f.TimeFormat = new(s.time.format)
+		f.TimeFormat = new(payloadTimeFormats[s.time.format])
 		return f
 	}
 	if s.numbers == 0 && s.booleans == 0 && !s.longLabel && len(s.labels) >= 2 &&
@@ -928,7 +928,7 @@ func timeName(name string) bool {
 }
 
 // unixFormats are the numeric time formats, in rising order of resolution.
-var unixFormats = [...]TimeFormat{
+var unixFormats = [...]timeFormat{
 	unixSecond,
 	unixMillisecond,
 	unixMicrosecond,
@@ -938,7 +938,7 @@ var unixFormats = [...]TimeFormat{
 // timeOf parses l as a timestamp. A string holds ISO 8601 or a Unix number, and a
 // number is Unix in the unit that puts it nearest ref. It reports false when the value
 // is not a timestamp within a factor of two of ref.
-func timeOf(l leaf, ref telem.TimeStamp) (telem.TimeStamp, TimeFormat, bool) {
+func timeOf(l leaf, ref telem.TimeStamp) (telem.TimeStamp, timeFormat, bool) {
 	text := l.raw
 	switch l.kind {
 	case '"':
