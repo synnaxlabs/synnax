@@ -39,6 +39,7 @@ var _ = Describe("Placement", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -66,7 +67,7 @@ var _ = Describe("Placement", func() {
 			Configs: MustSucceed(
 				config.NewRegistry(append(lj.Stores(), niSvc.Stores()...)...),
 			),
-			RackOf: devices.RackOf,
+			RackOf: rack.Of,
 		}))
 	})
 	createRack := func(ctx SpecContext, name string) rack.Key {
