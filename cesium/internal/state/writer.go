@@ -348,13 +348,13 @@ func (s *State) reserveAhead() {
 		s.blocks.segments++
 		next.Segments = max(l.Segments, s.nextID) + block(s.blocks.segments)
 	}
-	zero := uint64(telem.LeadingDomain)
-	if l.Alignments < zero &&
+	leading := uint64(telem.LeadingDomain)
+	if l.Alignments < leading &&
 		room(s.nextAlign, l.Alignments) <= block(s.blocks.alignments)/2 {
 		s.blocks.alignments++
 		next.Alignments = min(
 			max(l.Alignments, s.nextAlign)+block(s.blocks.alignments),
-			zero,
+			leading,
 		)
 	}
 	if next == l {
