@@ -28,6 +28,8 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
+const legacyKey = "01A2B3C4"
+
 func funcGen(frequency float64) v3.AOChannel {
 	return v3.AOChannel{Variant: v3.AOFuncGenChannel{
 		BaseAOChannel: v3.BaseAOChannel{Key: "gen"},
@@ -80,7 +82,6 @@ var _ = Describe("AnalogWriteMigration", func() {
 			))
 			Expect(gorp.NewCreate[uuid.UUID, v3.AnalogWriteConfig]().
 				Entry(&stored).Exec(ctx, db)).To(Succeed())
-			createSuccessor(ctx, db)
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
@@ -347,7 +348,6 @@ func runStored[I, O gorp.Entry[uuid.UUID]](
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, I]{DB: db}))
 	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(&old).Exec(ctx, db)).To(Succeed())
-	createSuccessor(ctx, db)
 	core, logs := observer.New(zapcore.WarnLevel)
 	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 		ZapLogger: zap.New(core),
