@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -102,8 +103,7 @@ func tcp(host string) server.Connection {
 	return server.Connection{Variant: server.TCPConnection{
 		Timeout: telem.Second,
 		Retries: 1,
-		Host:    host,
-		Port:    502,
+		Address: net.Address{Host: host},
 		UnitID:  255,
 	}}
 }

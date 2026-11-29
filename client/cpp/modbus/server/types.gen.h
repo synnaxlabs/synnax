@@ -26,6 +26,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/net/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/telem/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
@@ -300,10 +301,8 @@ struct RequestPolicy {
 /// @brief TCPConnection connects to a server over Modbus TCP.
 struct TCPConnection : public BaseConnection {
     std::string transport = "tcp";
-    /// @brief host is the hostname, IPv4, or IPv6 address of the server.
-    std::string host;
-    /// @brief port is the TCP port of the server.
-    std::uint16_t port = 502;
+    /// @brief address is the address of the server. Absent port takes 502.
+    ::x::net::Address address;
     /// @brief unit_id is the unit that requests address.
     std::uint8_t unit_id = 255;
 

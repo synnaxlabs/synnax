@@ -1087,14 +1087,14 @@ class TestModbusServerResource:
     SERVER: ClassVar[dict[str, Any]] = {
         "rack": 1,
         "name": "PLC",
-        "connection": {"transport": "tcp", "host": "plc"},
+        "connection": {"transport": "tcp", "address": {"host": "plc"}},
     }
 
     def test_applies_the_tcp_defaults(self) -> None:
         """Should parse a TCP server and fill in its defaults."""
         server = sy.modbus.server.Server.model_validate(self.SERVER)
         assert isinstance(server.connection, sy.modbus.server.TCPConnection)
-        assert server.connection.port == 502
+        assert server.connection.address.port is None
         assert server.connection.unit_id == 255
         assert server.connection.timeout == sy.TimeSpan.SECOND
         assert server.request_policy.max_read_registers == 125
@@ -1159,13 +1159,13 @@ class TestModbusServerResource:
     @pytest.mark.parametrize(
         "connection",
         [
-            {"host": "plc", "port": 502},
-            {"transport": "tcp", "host": "plc", "port": 502, "timeout": 1},
+            {"address": {"host": "plc", "port": 502}},
+            {"transport": "tcp", "address": {"host": "plc"}, "timeout": 1},
             {"transport": "rtu", "serial_port": "COM3", "parity": "mark"},
             {"transport": "rtu", "serial_port": "COM3", "baud_rate": 14400},
             {"transport": "rtu", "serial_port": "COM3", "unit_id": 248},
             {"transport": "rtu", "serial_port": "COM3", "stop_bits": 3},
-            {"transport": "tcp", "host": "plc", "port": 0},
+            {"transport": "tcp", "address": {"host": "plc", "port": 0}},
         ],
     )
     def test_rejects_an_invalid_connection(self, connection: dict[str, Any]) -> None:
@@ -1203,7 +1203,10 @@ class TestModbusServerResource:
                 "group": "identity",
                 "rack": 1,
                 "name": "PLC",
-                "connection": {"transport": "tcp", "host": "plc", "port": 502},
+                "connection": {
+                    "transport": "tcp",
+                    "address": {"host": "plc", "port": 502},
+                },
             }
         )
         assert isinstance(identity, sy.modbus.server.IdentityUpdate)

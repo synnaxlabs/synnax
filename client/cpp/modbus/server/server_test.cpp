@@ -19,7 +19,7 @@ x::json::json valid_server() {
         {"key", "22222222-2222-4222-8222-222222222222"},
         {"rack", 1},
         {"name", "PLC"},
-        {"connection", {{"transport", "tcp"}, {"host", "plc"}}},
+        {"connection", {{"transport", "tcp"}, {"address", {{"host", "plc"}}}}},
     };
 }
 }
@@ -30,8 +30,8 @@ TEST(Server, AppliesTCPDefaults) {
     const auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
     const auto &tcp = std::get<TCPConnection>(server.connection);
-    ASSERT_EQ(tcp.host, "plc");
-    ASSERT_EQ(tcp.port, 502);
+    ASSERT_EQ(tcp.address.host, "plc");
+    ASSERT_FALSE(tcp.address.port.has_value());
     ASSERT_EQ(tcp.unit_id, 255);
     ASSERT_EQ(tcp.timeout, x::telem::SECOND);
     ASSERT_EQ(server.request_policy.write_function, WRITE_FUNCTION_MULTIPLE);
@@ -76,7 +76,7 @@ TEST(Server, RoundTrips) {
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());
-    ASSERT_EQ(std::get<TCPConnection>(parsed.connection).host, "plc");
+    ASSERT_EQ(std::get<TCPConnection>(parsed.connection).address.host, "plc");
     const auto &read = std::get<HoldingRegisterLocation>(parsed.reads.at(0).location);
     ASSERT_EQ(read.address, 5);
     const auto &whole = std::get<WholeValue>(read.value);
@@ -98,8 +98,7 @@ TEST(Update, RoundTripsGroup) {
     identity.rack = 1;
     identity.name = "PLC";
     TCPConnection tcp;
-    tcp.host = "plc";
-    tcp.port = 502;
+    tcp.address = {.host = "plc", .port = 502};
     identity.connection = tcp;
     const auto j = to_json(Update(identity));
     ASSERT_EQ(j["group"], "identity");
@@ -108,7 +107,7 @@ TEST(Update, RoundTripsGroup) {
     ASSERT_NIL(parser.error());
     const auto &got = std::get<IdentityUpdate>(parsed);
     ASSERT_EQ(got.name, "PLC");
-    ASSERT_EQ(std::get<TCPConnection>(got.connection).port, 502);
+    ASSERT_EQ(std::get<TCPConnection>(got.connection).address.port, 502);
     ASSERT_EQ(got.request_policy.max_read_registers, 125);
 }
 
