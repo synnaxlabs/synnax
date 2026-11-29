@@ -62,6 +62,7 @@ from synnax import (
     table,
     task,
     tcp as tcp_,
+    udp as udp_,
     user,
     view,
 )
@@ -437,6 +438,11 @@ class Synnax(framer.Client):
     def tcp(self) -> tcp_.Client:
         """The clients of the TCP resources in the Core."""
         return tcp_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def udp(self) -> udp_.Client:
+        """The clients of the UDP resources in the Core."""
+        return udp_.Client(client=self._transport.unary)
 
     @_Lazy
     def icds(self) -> icd.Client:
