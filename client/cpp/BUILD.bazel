@@ -33,6 +33,7 @@ cc_library(
         "//client/cpp/enumeration",
         "//client/cpp/ethercat:client",
         "//client/cpp/ethercat/master",
+        "//client/cpp/ethercat/slave",
         "//client/cpp/framer",
         "//client/cpp/icd",
         "//client/cpp/labjack:client",

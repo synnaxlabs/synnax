@@ -30,5 +30,8 @@ cc_library(
     name = "client",
     hdrs = ["client.h"],
     visibility = ["//visibility:public"],
-    deps = ["//client/cpp/ethercat/master"],
+    deps = [
+        "//client/cpp/ethercat/master",
+        "//client/cpp/ethercat/slave",
+    ],
 )
