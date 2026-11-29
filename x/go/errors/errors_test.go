@@ -36,6 +36,20 @@ func (e *parenError) Error() string { return "outer (" + e.cause.Error() + ")" }
 
 func (e *parenError) Unwrap() error { return e.cause }
 
+// rewriteError wraps cause under a message of its own, and removes a reference from
+// that message itself.
+type rewriteError struct {
+	cause   error
+	msg     string
+	without string
+}
+
+func (e *rewriteError) Error() string { return e.msg }
+
+func (e *rewriteError) Unwrap() error { return e.cause }
+
+func (e *rewriteError) MessageWithout(error) string { return e.without }
+
 type causeError struct{ cause error }
 
 func (e *causeError) Error() string { return "cause: " + e.cause.Error() }
@@ -449,6 +463,30 @@ var _ = Describe("Is", func() {
 
 		It("Should return an empty message for a nil error", func() {
 			Expect(errors.MessageWithout(nil, ref)).To(BeEmpty())
+		})
+
+		Describe("An error that removes the reference itself", func() {
+			rewrite := func() error {
+				return &rewriteError{
+					cause:   errors.Wrap(ref, "inner"),
+					msg:     "rewritten: ref",
+					without: "rewritten",
+				}
+			}
+
+			It("Should return the message that the error gives", func() {
+				Expect(errors.MessageWithout(rewrite(), ref)).To(Equal("rewritten"))
+			})
+
+			It("Should keep the wrapper above the error", func() {
+				err := errors.Wrap(rewrite(), "outer")
+				Expect(errors.MessageWithout(err, ref)).To(Equal("outer: rewritten"))
+			})
+
+			It("Should use the message that a member of a join gives", func() {
+				err := errors.Join(rewrite(), errors.Wrap(ref, "second"))
+				Expect(errors.MessageWithout(err, ref)).To(Equal("rewritten\nsecond"))
+			})
 		})
 
 		It("Should recover a panic in a member of a join that holds the reference",
