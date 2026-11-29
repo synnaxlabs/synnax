@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/http/v0"
 import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
@@ -150,7 +151,7 @@ ReadEndpoint struct {
     method       Method = get {
         @doc value "is the HTTP method used to poll the endpoint."
     }
-    path         string = "" {
+    path         http.Path = "" {
         @doc value "is the URL path appended to the device's base URL."
     }
     headers      Header[]     {
@@ -313,7 +314,7 @@ WriteEndpoint struct {
     method       Method = post {
         @doc value "is the HTTP method used to send the request."
     }
-    path         string = "" {
+    path         http.Path = "" {
         @doc value "is the URL path appended to the device's base URL."
     }
     headers      Header[]     {
