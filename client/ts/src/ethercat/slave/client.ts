@@ -165,10 +165,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the slaves, or replaces the slaves whose keys exist. The Core gives each
-   * new slave an unknown status.
-   * @throws {ValidationError} if a slave is invalid or its rack or master does not
-   * exist.
+   * Creates the slaves. The Core gives each new slave an unknown status.
+   * @throws {ValidationError} if a slave is invalid, its rack or master does not
+   * exist, or a slave with its key exists.
    */
   async create(slave: New, opts?: query.WriteOptions): Promise<Slave>;
   async create(slaves: New[], opts?: query.WriteOptions): Promise<Slave[]>;

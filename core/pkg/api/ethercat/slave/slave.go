@@ -70,7 +70,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the slaves to create or replace.
+	// CreateRequest carries the slaves to create.
 	CreateRequest struct {
 		// Slaves are the slaves to store. A nil key mints a new one.
 		Slaves []slave.Slave `json:"slaves" msgpack:"slaves"`
