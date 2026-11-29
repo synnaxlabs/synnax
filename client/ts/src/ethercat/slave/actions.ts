@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { actions } from "@/actions";
 import { channel } from "@/channel";
-import { ethercatMaster } from "@/ethercat/master";
+import { etherCATMaster } from "@/ethercat/master";
 import {
   type Action,
   createReduceAll,
@@ -39,7 +39,7 @@ const documentZ = z.object({
   vendorId: z.number(),
   productCode: z.number(),
   revision: z.number(),
-  master: ethercatMaster.keyZ,
+  master: etherCATMaster.keyZ,
   pdos: pdOsZ,
   opModes: opModeZ.array(),
   switchedAt: zod.nullToUndefined(TimeStamp.z),
