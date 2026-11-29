@@ -229,8 +229,8 @@
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
-      "name": "SetSuccessor",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/successor",
+      "name": "Set",
       "caller": "sy-5127-device-migration-ni"
     },
     {
@@ -247,8 +247,8 @@
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
-      "name": "RetrieveSuccessor",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/successor",
+      "name": "Retrieve",
       "caller": "sy-5127-ni-task-device-keys"
     }
   ]

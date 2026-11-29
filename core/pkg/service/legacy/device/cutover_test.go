@@ -65,23 +65,6 @@ var _ = Describe("Cutover", func() {
 		Expect(svc.NewWriter(tx).Create(ctx, &dev)).To(Succeed())
 	})
 
-	Describe("SetSuccessor", func() {
-		It("Should record the typed resource that replaces a device", func(
-			ctx SpecContext,
-		) {
-			id := resource.ID{Type: resource.TypeNIDevice, Key: "f4b1"}
-			Expect(device.SetSuccessor(ctx, tx, dev.Key, id)).To(Succeed())
-			Expect(device.RetrieveSuccessor(tx, dev.Key)).To(Equal(id))
-		})
-	})
-
-	Describe("RetrieveSuccessor", func() {
-		It("Should return not found for a device with no successor", func() {
-			Expect(device.RetrieveSuccessor(tx, dev.Key)).Error().
-				To(MatchError(query.ErrNotFound))
-		})
-	})
-
 	Describe("Quarantine", func() {
 		It("Should stage the device as JSON and leave it in place", func(
 			ctx SpecContext,
