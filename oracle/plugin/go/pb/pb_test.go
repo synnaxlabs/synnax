@@ -2054,6 +2054,24 @@ var _ = Describe("Go PB Plugin", func() {
 						ToContain("test.Key(pb.Rack)")
 				},
 			)
+
+			It("Should narrow a narrow numeric key field with an error", func() {
+				resp := MustGenerate(`
+					@go output "core/test"
+					@pb
+
+					Test struct {
+						key uint16 { @key }
+						name string
+					}
+				`, "test", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"Key: uint32(r.Key),",
+						"r.Key, err = xpb.Narrow[test.Key](pb.Key)",
+					)
+			})
 		})
 
 		Context("int8 conversion", func() {
