@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax.ni.chassis.actions_gen import Action
 from synnax.ni.chassis.types_gen import (
     Chassis,
     Cursor,
@@ -44,6 +45,12 @@ class _UpdateRequest(BaseModel):
 
 class _UpdateResponse(BaseModel):
     chassis: Chassis
+
+
+class _DispatchRequest(BaseModel):
+    key: Key
+    dispatch_key: str = ""
+    actions: list[Action]
 
 
 class _DeleteRequest(BaseModel):
@@ -174,6 +181,19 @@ class Client:
         """
         req = _UpdateRequest(key=key, update=update)
         return self._client.send("/ni/chassis/update", req, _UpdateResponse).chassis
+
+    def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
+        """Applies actions to an NI chassis, in order, in one transaction. Each action
+        edits only its path, so fields that no action names keep their stored values.
+
+        :param key: The key of the chassis.
+        :param actions: The actions to apply, such as ``ni.chassis.set``. Paths take
+            the snake_case form that the Core stores.
+        :raises NotFoundError: If no chassis has the key.
+        :raises ValidationError: If an action fails, or the result is invalid.
+        """
+        req = _DispatchRequest(key=key, actions=normalize(actions))
+        self._client.send("/ni/chassis/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes NI chassis.

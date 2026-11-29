@@ -211,6 +211,44 @@ class TestNIChassisClient:
         assert got.name == "Chassis A"
         assert got.resource_name == chassis.resource_name
 
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply the actions and keep the other fields."""
+        rack = client.racks.create(name="ni_chassis_rack")
+        chassis = _create_chassis(client, rack)
+        client.ni.chassis.dispatch(
+            chassis.key,
+            [
+                ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="R")),
+                ni.chassis.set(ni.chassis.SetPayload(path=["model"], value="Rev B")),
+            ],
+        )
+        got = client.ni.chassis.retrieve(chassis.key)
+        assert got.name == "R"
+        assert got.model == "Rev B"
+        assert got.resource_name == chassis.resource_name
+
+    def test_dispatch_none_on_failure(self, client: sy.Synnax) -> None:
+        """Should apply none of the actions when one fails."""
+        rack = client.racks.create(name="ni_chassis_rack")
+        chassis = _create_chassis(client, rack)
+        with pytest.raises(sy.ValidationError):
+            client.ni.chassis.dispatch(
+                chassis.key,
+                [
+                    ni.chassis.set(ni.chassis.SetPayload(path=["model"], value="B")),
+                    ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="")),
+                ],
+            )
+        assert client.ni.chassis.retrieve(chassis.key).model == "cDAQ-9189"
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise a NotFoundError for a key no chassis has."""
+        with pytest.raises(sy.NotFoundError):
+            client.ni.chassis.dispatch(
+                uuid4(),
+                ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="R")),
+            )
+
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a chassis."""
         rack = client.racks.create(name="ni_chassis_rack")
