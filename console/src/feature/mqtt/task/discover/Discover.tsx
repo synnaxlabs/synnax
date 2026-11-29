@@ -106,13 +106,15 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
       const topic =
         term !== ""
           ? term
-          : await promptTopic({
-              title: "Add topic",
-              label: "Topic",
-              action: "Add",
-              icon: <Icon.Logo.MQTT />,
-            });
-      if (topic != null) add(() => [create(topic, picks)]);
+          : (
+              await promptTopic({
+                title: "Add topic",
+                label: "Topic",
+                action: "Add",
+                icon: <Icon.Logo.MQTT />,
+              })
+            )?.trim();
+      if (topic != null && topic !== "") add(() => [create(topic, picks)]);
     }, "Failed to add topic");
 
   const entryCount =

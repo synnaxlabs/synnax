@@ -483,6 +483,28 @@ describe("MQTT Write form", () => {
       expect(await retrieveTargets(draft.key)).toHaveLength(1);
     });
 
+    it("should trim the topic that the prompt adds", async () => {
+      const { draft } = await renderWrite();
+      await addTopic("  plant/kiln/set  ");
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          { topic: "plant/kiln/set" },
+        ]),
+      );
+    });
+
+    it("should add nothing when the prompt holds only spaces", async () => {
+      const { ic, target } = await createFormatTarget([
+        createField("setpoint", "float"),
+      ]);
+      const { draft } = await renderWrite([target]);
+      fireEvent.change(await promptTopic(), { target: { value: "   " } });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(() => expect(screen.queryByPlaceholderText("Topic")).toBeNull());
+      expect((await client.icds.retrieve({ key: ic.key })).messages).toHaveLength(1);
+      expect(await retrieveTargets(draft.key)).toHaveLength(1);
+    });
+
     it("should name the message of a target added by name", async () => {
       const { draft } = await renderWrite();
       await addTopic("plant/kiln/set");
