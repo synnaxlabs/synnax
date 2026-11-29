@@ -417,7 +417,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - `secure: false` becomes `http`; otherwise `https` with
      `certificate_validation_disabled = !verify_ssl`, a missing `verify_ssl` being
      `true`.
-   - `location` parses into `host`, `port`, and `base_path`, or the row is quarantined.
+   - `location` parses into `address` (`host`, `port`) and `base_path`, or the row is
+     quarantined.
    - `timeout_ms` clamps to between 10 ms and 1 h; concurrency caps at 64.
    - `max_response_size` is dropped; the Driver default caps each response.
    - Task read fields and write endpoints become bindings, falling back to the map; a
