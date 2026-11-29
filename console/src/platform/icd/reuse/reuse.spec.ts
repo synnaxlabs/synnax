@@ -138,6 +138,14 @@ describe("Reuse", () => {
       expect(fitOf(shape([rpm], "/motor/rpm"), m)?.message).toBe(m);
     });
 
+    it("should fit a present rule at the container that sets a shape apart", () => {
+      const m = message([field("/temp", "float")], {
+        type: "present",
+        pointer: "/faults",
+      });
+      expect(fitOf(shape([temp], "/faults"), m)?.message).toBe(m);
+    });
+
     it("should not fit a present rule at a field that some documents lack", () => {
       const m = message([field("/temp", "float")], {
         type: "present",

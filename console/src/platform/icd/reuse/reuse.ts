@@ -22,7 +22,10 @@ export interface Field extends Pick<
 /** The documents of a source that hold the same fields, as a sample shows them. */
 export interface Shape {
   fields: Field[];
-  /** The pointer of the field that only this shape holds. Absent for an only shape. */
+  /**
+   * The pointer of the field or container that only this shape holds, which every one
+   * of its documents holds. Absent for an only shape.
+   */
   present?: string;
 }
 
@@ -88,9 +91,10 @@ const takes = (shape: Shape, rule?: icd.JSONMatch): boolean => {
   if (rule == null) return shape.present == null;
   const held = shape.fields.filter(({ optional }) => optional !== true);
   if (rule.type === "present")
-    return held.some(
-      ({ pointer }) =>
-        pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`),
+    return [...held.map(({ pointer }) => pointer), shape.present].some(
+      (pointer) =>
+        pointer != null &&
+        (pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`)),
     );
   const value = held.find(({ pointer }) => pointer === rule.pointer)?.value;
   return value != null && value === JSON.stringify(rule.value);
