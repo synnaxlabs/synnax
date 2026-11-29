@@ -286,6 +286,11 @@ interface BaseArgs<S extends Source> {
   /** @returns a name for a new message of a source that no message in held has. */
   messageName: (source: string, held: icd.Message[]) => string;
   /**
+   * @returns the format of a new message of a source that reads no message its ICD
+   * holds. Defaults to JSON.
+   */
+  fallbackFormat?: () => payload.Format;
+  /**
    * The key of each message that the task made. The hook adds each message it makes.
    * Keep it outside of {@link WithFormats}, as a new ICD mounts the hook again.
    */
@@ -356,6 +361,7 @@ export const use = <
   bindDisabled = false,
   tareable = false,
   messageName,
+  fallbackFormat = () => "json",
   made,
   selected,
   onSelect,
@@ -422,6 +428,7 @@ export const use = <
       ({ message }) => held.find(({ key }) => key === message)?.payload,
     );
     const sibling = payloads.find((p) => p != null);
+    const format = sibling?.format ?? fallbackFormat();
     const rule = payloads.find((p) => p?.format === "json" && p.match != null);
     const match = rule?.format === "json" ? rule.match : undefined;
     const pointer = match?.type === "present" ? "" : (match?.pointer ?? "");
@@ -429,15 +436,15 @@ export const use = <
       key: uuid.create(),
       name: messageName(sourceKey, held),
       payload:
-        sibling == null || sibling.format === "json"
-          ? {
-              format: "json",
-              match: createMatch(match?.type ?? "string", pointer),
-              fields: [],
-            }
-          : sibling.format === "text"
-            ? { format: "text", delimiter: sibling.delimiter, prefix: "", fields: [] }
-            : createPayload(sibling.format),
+        sibling?.format === "text"
+          ? { format: "text", delimiter: sibling.delimiter, prefix: "", fields: [] }
+          : format === "json"
+            ? {
+                format: "json",
+                match: createMatch(match?.type ?? "string", pointer),
+                fields: [],
+              }
+            : createPayload(format),
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
