@@ -432,47 +432,11 @@ func (rv *Response) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (s Scheme) EncodeOrc(w *orc.Writer) error {
-	switch v := s.Variant.(type) {
-	case HTTPSScheme:
-		w.String("https")
-		w.Bool(v.CertificateValidationDisabled)
-	case HTTPScheme:
-		w.String("http")
-	default:
-		return errors.Newf("Scheme: nil or unknown variant %T", s.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (s *Scheme) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "https":
-		var v HTTPSScheme
-		if v.CertificateValidationDisabled, err = r.Bool(); err != nil {
-			return err
-		}
-		s.Variant = v
-	case "http":
-		var v HTTPScheme
-		s.Variant = v
-	default:
-		return errors.Newf("Scheme: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (s Server) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
 	w.Uint32(uint32(s.Rack))
 	w.String(s.Name)
-	if err := s.Scheme.EncodeOrc(w); err != nil {
+	if err := s.Transport.EncodeOrc(w); err != nil {
 		return err
 	}
 	if err := s.Address.EncodeOrc(w); err != nil {
@@ -524,7 +488,7 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 	if s.Name, err = r.String(); err != nil {
 		return err
 	}
-	if err = s.Scheme.DecodeOrc(r); err != nil {
+	if err = s.Transport.DecodeOrc(r); err != nil {
 		return err
 	}
 	if err = s.Address.DecodeOrc(r); err != nil {

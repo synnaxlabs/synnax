@@ -9,9 +9,10 @@
 
 import "schemas/synnax/certificate"
 
-@go output "core/pkg/service/tls"
-@py output "client/py/synnax/tls"
-@ts output "client/ts/src/tls"
+@cpp output "client/cpp/tls"
+@go output  "core/pkg/service/tls"
+@py output  "client/py/synnax/tls"
+@ts output  "client/ts/src/tls"
 
 ServerTrust union on type {
     system_roots {

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
@@ -27,9 +28,9 @@ import (
 var _ = Describe("Update", func() {
 	identity := server.Update{Variant: server.IdentityUpdate{
 		Identity: server.Identity{
-			Rack:   1,
-			Name:   "Weather API",
-			Scheme: server.Scheme{Variant: server.HTTPScheme{}},
+			Rack:      1,
+			Name:      "Weather API",
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Address: net.Address{
 				Host: "weather.example.com",
 				Port: new(uint16(8080)),

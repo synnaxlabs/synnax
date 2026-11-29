@@ -90,7 +90,7 @@ func (w Writer) Apply(ctx context.Context, key Key, update Update) error {
 		return w.update(ctx, key, func(s Server) (Server, error) {
 			s.Rack = v.Rack
 			s.Name = v.Name
-			s.Scheme = v.Scheme
+			s.Transport = v.Transport
 			s.Address = v.Address
 			s.BasePath = v.BasePath
 			s.Timeout = v.Timeout

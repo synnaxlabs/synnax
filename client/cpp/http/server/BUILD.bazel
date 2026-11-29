@@ -24,6 +24,7 @@ cc_library(
         "//client/cpp/resource",
         "//client/cpp/secret",
         "//client/cpp/status",
+        "//client/cpp/tls",
         "//x/cpp/filter",
         "//x/cpp/http",
         "//x/cpp/json",

@@ -242,9 +242,10 @@ Field groups per make:
   and `stop_bits` are enums.
 - **HTTP server**: identity is the connect form's fields; configuration is `reads` and
   `writes`. `address` (a shared `net.Address`) and `base_path` replace `location`.
-  `scheme` is a union of `https` (with `certificate_validation_disabled`) and `http`,
-  replacing `secure` and `verify_ssl`. Credentials are `secret.Key` references. A write
-  is keyed by its method, path, and query; a read also by its pointer.
+  `transport` is the shared `tls.Transport` (`plaintext`, or `tls` with a `server_trust`
+  and an optional client certificate), replacing `secure` and `verify_ssl`. Credentials
+  are `secret.Key` references. A write is keyed by its method, path, and query; a read
+  also by its pointer.
 - **MQTT broker**: `host`, `port?`, `transport` (`tcp`, or `tls` with an optional CA,
   client certificate, and `certificate_validation_disabled`), `auth`, `client_id?`,
   `keep_alive` (whole seconds), `mode` (`passive`, or `primary` with `host_id`),
@@ -502,8 +503,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
 
    - Credentials become stored secrets; an API key's `send_as` picks `api_key_header` or
      `api_key_query_param`.
-   - `secure: false` becomes `http`; otherwise `https` with
-     `certificate_validation_disabled = !verify_ssl`, a missing `verify_ssl` being
+   - `secure: false` becomes `plaintext`; otherwise `tls` that trusts the system roots,
+     or disables validation when `verify_ssl` is `false`. A missing `verify_ssl` is
      `true`.
    - `location` parses into `address` (`host`, `port`) and `base_path`, or the row is
      quarantined.
