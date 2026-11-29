@@ -25,7 +25,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var errSync = errors.New("sync failed")
+var (
+	errSync = errors.New("sync failed")
+	errRead = errors.New("read failed")
+)
 
 var _ = Describe("Files", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
@@ -297,6 +300,19 @@ var _ = Describe("Files", func() {
 						Expect(left()).To(ConsistOf(head(1), head(2), head(3), lg(1),
 							lg(2), lg(3)))
 					})
+
+				It(
+					"Should return a read error of an older head and remove nothing",
+					func() {
+						complete(1, 2, 3)
+						create(lg(2), lg(3), lg(4))
+						fs.failRead = head(2)
+						Expect(checkpoint.Clean(fs, 3)).To(MatchError(errRead))
+						Expect(
+							left(),
+						).To(ConsistOf(head(1), head(2), head(3), lg(2), lg(3), lg(4)))
+					},
+				)
 
 				It("Should keep no older head whose logs are not all there", func() {
 					complete(1, 2, 4)

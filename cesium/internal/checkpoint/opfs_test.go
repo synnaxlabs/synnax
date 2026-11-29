@@ -17,11 +17,13 @@ import (
 )
 
 // opFS records the writes, syncs, truncates, and removes of a file system, fails a
-// chosen sync or directory sync, and flips a bit of chosen reads.
+// chosen sync, directory sync, or file read, and flips a bit of chosen reads.
 type opFS struct {
 	xfs.FS
 	mu  sync.Mutex
 	ops []string
+	// failRead names a file whose every read fails with errRead.
+	failRead string
 	// failSync fails the sync with this number, from 1, and no other.
 	failSync int
 	syncs    int
@@ -120,6 +122,12 @@ func (f *opFile) Sync() error {
 }
 
 func (f *opFile) ReadAt(p []byte, off int64) (int, error) {
+	f.fs.mu.Lock()
+	fail := f.name == f.fs.failRead
+	f.fs.mu.Unlock()
+	if fail {
+		return 0, errRead
+	}
 	n, err := f.File.ReadAt(p, off)
 	f.fs.mu.Lock()
 	defer f.fs.mu.Unlock()
