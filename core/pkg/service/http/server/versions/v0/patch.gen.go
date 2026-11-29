@@ -330,7 +330,7 @@ func (nr *NullResponse) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (s *Scheme) Patch(c patch.Cursor) error {
 	switch v := s.Variant.(type) {
-	case HttpsScheme:
+	case HTTPSScheme:
 		c, ok := c.Guard("type", "https")
 		if !ok {
 			return nil
@@ -343,7 +343,7 @@ func (s *Scheme) Patch(c patch.Cursor) error {
 		}
 		s.Variant = v
 		return nil
-	case HttpScheme:
+	case HTTPScheme:
 		c, ok := c.Guard("type", "http")
 		if !ok {
 			return nil
@@ -362,17 +362,17 @@ func (s *Scheme) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (hs *HttpsScheme) Patch(c patch.Cursor) error {
+func (httpss *HTTPSScheme) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "certificate_validation_disabled":
-		return patch.Value(&hs.CertificateValidationDisabled, c.Next())
+		return patch.Value(&httpss.CertificateValidationDisabled, c.Next())
 	default:
 		return c.UnknownField()
 	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (hs *HttpScheme) Patch(c patch.Cursor) error {
+func (https *HTTPScheme) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	default:
 		return c.UnknownField()
