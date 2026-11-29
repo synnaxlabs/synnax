@@ -113,7 +113,7 @@ def _wait_for_device_status(
     message: str,
     timeout: sy.TimeSpan = _STATUS_TIMEOUT,
     *,
-    device_key: str = "",
+    device_key: sy.ni.device.Key | None = None,
     device_name: str = "",
 ) -> list[sy.status.Status]:
     """Wait until a device emits a status with the given message.
@@ -140,9 +140,9 @@ def _wait_for_device_status(
         for raw in frame["sy_status_set"]:
             s = sy.status.Status.model_validate(raw)
             diag.owners.append(str(s.owner))
-            if s.owner is None or s.owner.type != "device":
+            if s.owner is None or s.owner.type != "ni_device":
                 continue
-            if device_key and s.owner != sy.device.resource_id(device_key):
+            if device_key and s.owner != sy.ni.device.resource_id(device_key):
                 continue
             if device_name and s.name != device_name:
                 continue
@@ -150,7 +150,7 @@ def _wait_for_device_status(
             if s.message == message:
                 return matched
 
-    label = device_key or device_name
+    label = str(device_key) if device_key else device_name
     lines = [f"  {s.variant}: {s.message}" for s in matched]
     detail = "\n".join(lines) if lines else "  (no matching statuses)"
     raise AssertionError(
@@ -176,7 +176,7 @@ def _remove_device_and_wait(
     client: sy.Synnax,
     log: Callable[[str], None],
     device_name: str,
-    device_key: str,
+    device_key: sy.ni.device.Key,
 ) -> None:
     """Delete a device from NI MAX and wait for the driver to report it gone."""
     with client.open_streamer(["sy_status_set"]) as streamer:
@@ -211,16 +211,18 @@ def _restore_device_and_wait(
         log(f"Warning: restore failed: {e}")
 
 
-def _delete_replaced_device(client: sy.Synnax, location: str, key: str) -> None:
+def _delete_replaced_device(
+    client: sy.Synnax, alias: str, key: sy.ni.device.Key
+) -> None:
     """Delete the device that a re-import of the NI MAX config replaced.
 
-    NI MAX gives a re-imported simulated device a new resource name, and the Driver
-    keys a simulated device by that name. The Driver then creates a second device at
-    the same location, and a retrieve by that location finds two.
+    NI MAX gives a re-imported simulated device a new resource name, so the Driver
+    creates a second device with the same alias, and a retrieve by that alias finds
+    two.
     """
-    devices = client.devices.retrieve(location=location)
+    devices = client.ni.devices.retrieve(alias=alias)
     if any(d.key != key for d in devices):
-        client.devices.delete([key])
+        client.ni.devices.delete([key])
 
 
 class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
@@ -234,7 +236,7 @@ class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
     """
 
     disconnect_device: str
-    _original: sy.Device | None = None
+    _original: sy.ni.device.Device | None = None
 
     def teardown(self) -> None:
         # The Core refuses to delete a device that a task uses, so this runs after the
@@ -338,7 +340,7 @@ class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
     """
 
     disconnect_device: str
-    _original: sy.Device | None = None
+    _original: sy.ni.device.Device | None = None
 
     def teardown(self) -> None:
         # The Core refuses to delete a device that a task uses, so this runs after the
