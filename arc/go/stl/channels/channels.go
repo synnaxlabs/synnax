@@ -149,13 +149,18 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 				len(cfg.Node.Outputs),
 			)
 		}
+		out := cfg.Node.Outputs[0].Type
+		dataType, ok := out.ToTelem()
+		if !ok {
+			panic("arc: on node output type " + out.String() + " has no data type")
+		}
 		return &source{
 			State:      cfg.State,
 			key:        inputs.Channel,
 			currKey:    inputs.Channel,
 			channelIdx: channelIdx,
 			state:      h.state,
-			dataType:   cfg.Node.Outputs[0].Type.ToTelem(),
+			dataType:   dataType,
 		}, nil
 	}
 	inputIdx, err := cfg.State.ResolveInput(ir.DefaultInputParam)
