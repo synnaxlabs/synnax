@@ -111,6 +111,18 @@ describe("Group", () => {
         { type: "set_parent", setParent: { parent: undefined } },
       ]);
     });
+    it("should build a rename dispatch entry", () => {
+      expect(client.groups.renameRequest(KEY, "Pumps")).toEqual({
+        endpoint: "/group/dispatch",
+        payload: {
+          key: KEY,
+          dispatchKey: expect.any(String),
+          actions: [group.set({ path: ["name"], value: "Pumps" })],
+        },
+        apply: expect.any(Function),
+        applyResponse: expect.any(Function),
+      });
+    });
   });
   describe("create", () => {
     it("should create a top-level group in a scope", async () => {
