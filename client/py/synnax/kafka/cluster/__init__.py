@@ -22,7 +22,7 @@ from synnax.kafka.cluster.types_gen import (
     ScramSha512Auth,
     Status,
     StatusDetails,
-    TlsTransport,
+    TLSTransport,
     Transport,
     resource_id,
 )
@@ -42,7 +42,7 @@ __all__ = [
     "ScramSha512Auth",
     "Status",
     "StatusDetails",
-    "TlsTransport",
+    "TLSTransport",
     "Transport",
     "resource_id",
 ]

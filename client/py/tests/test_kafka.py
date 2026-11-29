@@ -282,7 +282,7 @@ class TestKafkaClusterResource:
                 ],
             }
         )
-        assert isinstance(cluster.transport, sy.kafka.cluster.TlsTransport)
+        assert isinstance(cluster.transport, sy.kafka.cluster.TLSTransport)
         assert cluster.transport.ca_certificate is None
         assert cluster.transport.client_certificate is None
         assert isinstance(cluster.auth, sy.kafka.cluster.ScramSha512Auth)
