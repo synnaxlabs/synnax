@@ -107,9 +107,7 @@ describe("Serial.Device.useConnectModal", () => {
       target: { value: "   " },
     });
     pressSaveTrigger();
-    expect(
-      await screen.findByText(/expected string to have >=1 characters/),
-    ).toBeTruthy();
+    expect(await screen.findByText("Port is required")).toBeTruthy();
   });
 
   it("should put the port with the baud rate and the line settings in pairs", async () => {
