@@ -23,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Chunked time", func() {
+var _ = Describe("Read time", func() {
 	var (
 		node        testutil.Node
 		iteratorSvc *iterator.Service
