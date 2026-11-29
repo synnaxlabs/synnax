@@ -8,10 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
+from x import http
 from x.strings import random_name
 
 
@@ -549,7 +551,7 @@ class TestHTTPHealthCheck:
             host="localhost:8080",
             health_check=sy.http.HealthCheck(
                 path="/api/status",
-                headers=[sy.http.Header(name="Accept", value="application/json")],
+                headers=[http.Header(name="Accept", value="application/json")],
             ),
         )
         hc = obj(dev.properties, "health_check")
@@ -698,3 +700,40 @@ class TestHTTPDevicePropertyUpdates:
 
         props = client.devices.retrieve(key=device.key).properties
         assert obj(props, "write") == {key: stored.key}
+
+
+class TestHTTPRequestRows:
+    """Tests for the header and query parameter rows of a request."""
+
+    def test_rejects_a_header_with_no_name(self) -> None:
+        """Should reject a header row with no name."""
+        with pytest.raises(ValidationError):
+            http.Header(name="", value="json")
+
+    def test_rejects_a_query_parameter_with_no_name(self) -> None:
+        """Should reject a query parameter row with no name."""
+        with pytest.raises(ValidationError):
+            http.QueryParam(parameter="", value="1")
+
+    def test_keeps_absent_health_check_rows(self) -> None:
+        """Should keep health check rows that a stored device omits."""
+        check = sy.http.HealthCheck.model_validate(
+            {"headers": None, "query_params": None}
+        )
+        assert check.headers is None
+        assert check.query_params is None
+
+    def test_drops_stored_health_check_rows_with_no_name(self) -> None:
+        """Should drop the stored health check rows that have no name."""
+        check = sy.http.HealthCheck.model_validate(
+            {
+                "headers": [
+                    {"name": "", "value": "x"},
+                    {"name": "Accept", "value": "json"},
+                ],
+                "query_params": [{"parameter": "", "value": "1"}],
+            }
+        )
+        assert check.headers is not None
+        assert [h.name for h in check.headers] == ["Accept"]
+        assert check.query_params == []

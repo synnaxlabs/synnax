@@ -11,7 +11,7 @@ import asyncio
 import threading
 import time
 from collections.abc import Iterator
-from typing import override
+from typing import Literal, override
 from uuid import uuid4
 
 import pytest
@@ -244,6 +244,101 @@ class TestWithCodec:
         ).with_codec(JSONCodec())
         with pytest.raises(ConnectionClosedError):
             client.stream("/", Empty, Empty)
+
+
+_PART_SIZE = 64
+_LONG = "x" * 1000
+
+
+@pytest.fixture
+def parts_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
+    """Serves a stream that sends a message in parts, then a whole message. The
+    server sends the first part marker, then waits for the event before the rest."""
+    codec = JSONCodec()
+    resume = threading.Event()
+
+    def encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
+        msg = Message(id=id_, message=message)
+        return codec.encode(WebsocketMessage[Message](type=type_, payload=msg))
+
+    def handler(ws: ServerConnection) -> None:
+        ws.send(encode("open", 0, ""))
+        encoded = encode("data", 1, _LONG)
+        for start in range(0, len(encoded), _PART_SIZE):
+            end = start + _PART_SIZE
+            if end < len(encoded):
+                ws.send('{"type":"part"}')
+            resume.wait(5)
+            ws.send(encoded[start:end])
+        ws.send(encode("data", 2, "done"))
+        for _ in ws:
+            pass
+
+    with serve(handler, host, 0) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        yield URL(host=host, port=server.socket.getsockname()[1]), resume
+        resume.set()
+        server.shutdown()
+        thread.join()
+
+
+class TestParts:
+    @pytest.mark.asyncio
+    async def test_async(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
+        """Should join the parts of a message."""
+        url, resume = parts_endpoint
+        resume.set()
+        client = AsyncWebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=url
+        )
+        stream = await client.stream("/", Message, Message)
+        assert await stream.receive() == Message(id=1, message=_LONG)
+        assert await stream.receive() == Message(id=2, message="done")
+        await stream.close()
+
+    @pytest.mark.asyncio
+    async def test_async_canceled(
+        self, parts_endpoint: tuple[URL, threading.Event]
+    ) -> None:
+        """Should keep the parts of a message across a canceled receive."""
+        url, resume = parts_endpoint
+        client = AsyncWebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=url
+        )
+        stream = await client.stream("/", Message, Message)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(stream.receive(), 0.1)
+        resume.set()
+        assert await stream.receive() == Message(id=1, message=_LONG)
+        assert await stream.receive() == Message(id=2, message="done")
+        await stream.close()
+
+    def test_sync(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
+        """Should join the parts of a message."""
+        url, resume = parts_endpoint
+        resume.set()
+        client = WebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=url
+        )
+        stream = client.stream("/", Message, Message)
+        assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
+        assert stream.receive() == Message(id=2, message="done")
+        stream.close()
+
+    def test_sync_timeout(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
+        """Should keep the parts of a message across a receive that times out."""
+        url, resume = parts_endpoint
+        client = WebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=url
+        )
+        stream = client.stream("/", Message, Message)
+        with pytest.raises(TimeoutError):
+            stream.receive(timeout=0.1)
+        resume.set()
+        assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
+        assert stream.receive() == Message(id=2, message="done")
+        stream.close()
 
 
 @pytest.mark.ws

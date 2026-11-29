@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
@@ -670,6 +671,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		OPCUAServerDelete: unary[server.DeleteRequest, struct{}](
 			router,
 			"/api/v1/opcua/server/delete",
+		),
+
+		// LABJACK DEVICE
+		LabJackDeviceCreate: unary[labjackdevice.CreateRequest, labjackdevice.CreateResponse](
+			router,
+			"/api/v1/labjack/device/create",
+		),
+		LabJackDeviceRetrieve: unary[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse](
+			router,
+			"/api/v1/labjack/device/retrieve",
+		),
+		LabJackDeviceDispatch: unary[labjackdevice.DispatchRequest, struct{}](
+			router,
+			"/api/v1/labjack/device/dispatch",
+		),
+		LabJackDeviceDelete: unary[labjackdevice.DeleteRequest, struct{}](
+			router,
+			"/api/v1/labjack/device/delete",
 		),
 
 		// ACCESS
