@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <algorithm>
-#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
@@ -82,9 +80,12 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     const auto cfg = synnax::serial::ReadConfig::parse(parser);
     if (cfg.device.empty()) parser.field_err("device", "this field is required");
     std::vector<synnax::icd::ReadEntry> entries;
-    std::ranges::copy_if(cfg.entries, std::back_inserter(entries), [](const auto &e) {
-        return !e.disabled;
-    });
+    std::vector<std::size_t> positions;
+    for (std::size_t i = 0; i < cfg.entries.size(); i++) {
+        if (cfg.entries[i].disabled) continue;
+        entries.push_back(cfg.entries[i]);
+        positions.push_back(i);
+    }
     if (entries.empty())
         parser.field_err("entries", "at least one entry must be enabled");
     if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
@@ -102,6 +103,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     if (retrieve_err) return {common::ConfigureResult{}, retrieve_err};
     auto [receiver, receiver_err] = icd::Receiver::create(
         entries,
+        positions,
         resources.icds,
         resources.channels,
         false

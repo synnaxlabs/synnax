@@ -197,4 +197,19 @@ TEST_F(SerialConfigure, SkipsDisabledEntry) {
     };
     EXPECT_NE(this->configure_task({off, this->lines(this->channel().key)}), nullptr);
 }
+
+/// @brief it should name a failing entry by its position in the task when a disabled
+/// entry comes before it.
+TEST_F(SerialConfigure, NamesEntryAfterDisabledEntryByItsPosition) {
+    auto off = this->lines(this->channel().key);
+    off.disabled = true;
+    auto polled = this->lines(this->channel().key);
+    polled.poll = synnax::icd::Poll{.query = {'a', '\n'}, .rate = x::telem::Rate(1)};
+    const auto status = this->configure({off, polled});
+    EXPECT_EQ(status.message, "Failed to configure task");
+    EXPECT_EQ(
+        status.description,
+        "entry 1: the framing cannot hold the poll query: the frame holds the delimiter"
+    );
+}
 }
