@@ -133,7 +133,7 @@ func writeValue(s *channels.ProgramState, key uint32, value telem.Series) {
 			fn, arg = "write_f32", stltest.F32(value.ValueAt[float32](i))
 		case telem.Float64T:
 			fn, arg = "write_f64", stltest.F64(value.ValueAt[float64](i))
-		case telem.UnknownT, telem.Uint8T, telem.Uint16T, telem.Uint32T,
+		case telem.Uint8T, telem.Uint16T, telem.Uint32T,
 			telem.Uint64T, telem.Int8T, telem.Int16T, telem.Int64T, telem.TimestampT,
 			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
 			Fail("unsupported data type " + string(value.DataType))
@@ -378,6 +378,16 @@ var _ = Describe("ProgramState", func() {
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(3).Series).To(HaveLen(1))
 			Expect(fr.Get(0).Series).To(BeEmpty())
+		})
+
+		It("Should label a write after a flush with its own data type", func() {
+			writeValue(s, 3, telem.NewSeriesV[int32](1))
+			s.Flush(telem.Frame[uint32]{}, flushNow)
+			writeValue(s, 3, telem.NewSeriesV[float32](2.5))
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(3).Series[0]).To(
+				MatchSeries(telem.NewSeriesV[float32](2.5)),
+			)
 		})
 
 		It("Should accumulate multiple writes in same cycle", func() {

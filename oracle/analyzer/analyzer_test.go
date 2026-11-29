@@ -1256,6 +1256,103 @@ Node union on variant {
 		)
 
 		DescribeTable(
+			"Should reject a max_bytes rule on a type that is not a string",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("an integer field", `
+				Entry struct {
+					value int32 { @validate max_bytes 4 }
+				}
+			`, "test.Entry.value has a max_bytes rule, but its type is not a string"),
+			Entry("a list of strings", `
+				Entry struct {
+					values string[] { @validate max_bytes 4 }
+				}
+			`, "test.Entry.values has a max_bytes rule, but its type is not a string"),
+			Entry("a distinct integer", `
+				Count int32 { @validate max_bytes 4 }
+			`, "test.Count has a max_bytes rule, but its type is not a string"),
+		)
+
+		It("Should accept a max_bytes rule on a string", func() {
+			_, diag := Analyze(`
+				Name string { @validate max_bytes 8 }
+				Entry struct {
+					node string { @validate max_bytes 4096 }
+					name Name
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable(
+			"Should reject a unique rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a type", `
+				Names string[] { @validate unique name }
+			`, "test.Names has a unique rule, but only a T[] field can have one"),
+			Entry("on a field that is not a list", `
+				Item struct { channel uint32 }
+				Entry struct {
+					item Item { @validate unique channel }
+				}
+			`, "test.Entry.item has a unique rule, but only a T[] field can have one"),
+			Entry("on a list of strings", `
+				Entry struct {
+					names string[] { @validate unique name }
+				}
+			`, "test.Entry.names has a unique rule, but its items are not structs"),
+			Entry("with an unknown key", `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] { @validate unique index }
+				}
+			`, "test.Entry.items has a unique rule, but test.Item has no field index"),
+			Entry("with a key path", `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] { @validate unique item.channel }
+				}
+			`, "test.Entry.items has a unique rule, but its key must name one field"),
+			Entry("with an optional key", `
+				Item struct { channel uint32? }
+				Entry struct {
+					items Item[] { @validate unique channel }
+				}
+			`, "its key channel is not a required scalar field"),
+			Entry("with a list key", `
+				Item struct { channels uint32[] }
+				Entry struct {
+					items Item[] { @validate unique channels }
+				}
+			`, "its key channels is not a required scalar field"),
+		)
+
+		It("Should accept a unique rule on a scalar field of the items", func() {
+			_, diag := Analyze(`
+				Mode enum { a = "a" }
+				Item struct {
+					channel uint32
+					node string
+					mode Mode
+				}
+				Entry struct {
+					by_channel Item[] { @validate unique channel }
+					by_node Item[]? { @validate unique node }
+					by_mode Item[] { @validate unique mode }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable(
 			"Should reject an lt rule",
 			func(source, want string) {
 				_, diag := Analyze(source, "test", loader)
@@ -1273,6 +1370,16 @@ Node union on variant {
 					@go validate lt max
 				}
 			`, "test.Range has a @go validate rule, but only a struct field can have one"),
+			Entry("with a pattern outside Go", `
+				Device struct {
+					name string { @ts validate pattern "^a$" }
+				}
+			`, "name has a @ts validate rule, but only lt <field> is supported"),
+			Entry("for C++ naming a field the struct does not have", `
+				Range struct {
+					min float64 { @cpp validate lt max }
+				}
+			`, "test.Range.min is less than max, but test.Range has no field max"),
 			Entry("naming a field the struct does not have", `
 				Range struct {
 					min float64 { @go validate lt max }
@@ -1362,12 +1469,7 @@ Node union on variant {
 				Range struct {
 					min float64 { @go validate pattern "^a$" }
 				}
-			`, "test.Range.min has a pattern rule, but only a required string can"),
-			Entry("with a pattern on an optional string", `
-				Device struct {
-					name string? { @go validate pattern "^a$" }
-				}
-			`, "test.Device.name has a pattern rule, but only a required string can"),
+			`, "test.Range.min has a pattern rule, but only a string can"),
 			Entry("with a pattern that is not a regex", `
 				Device struct {
 					name string { @go validate pattern "^(a$" }
@@ -1432,6 +1534,16 @@ Node union on variant {
 				Range struct<T extends numeric = float64> {
 					lower T { @go validate lt upper }
 					upper T
+				}
+			`),
+			Entry("for each language", `
+				Range struct {
+					min float64 {
+						@ts validate lt max
+						@py validate lt max
+						@cpp validate lt max
+					}
+					max float64
 				}
 			`),
 		)

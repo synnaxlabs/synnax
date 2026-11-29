@@ -113,10 +113,10 @@ const renderUnreachable = async (): Promise<void> => {
 };
 
 const submitCredentials = (username: string, password: string): void => {
-  fireEvent.change(screen.getByPlaceholderText("synnax"), {
+  fireEvent.change(screen.getByLabelText("Username"), {
     target: { value: username },
   });
-  fireEvent.change(screen.getByPlaceholderText("seldon"), {
+  fireEvent.change(screen.getByLabelText("Password"), {
     target: { value: password },
   });
   fireEvent.click(findButton("Log in"));

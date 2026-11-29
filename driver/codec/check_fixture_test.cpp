@@ -43,7 +43,7 @@ x::telem::DataType data_type_of(const std::string &kind) {
     if (kind == "uuid") return x::telem::UUID_T;
     if (kind == "bytes") return x::telem::BYTES_T;
     ADD_FAILURE() << "unknown field kind " << kind;
-    return x::telem::UNKNOWN_T;
+    return x::telem::DataType();
 }
 
 /// @brief returns m with each field bound as the Go check test binds it: to the data
