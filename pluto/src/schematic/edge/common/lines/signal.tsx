@@ -168,10 +168,9 @@ export interface SignalProps {
 }
 
 /**
- * Signal draws a thin signal line. Dashes fit each straight part, with ink around
- * every corner, over a faint line that shows through their gaps. Glyphs spread evenly
- * through the clear spans of each part, away from its ends, corners, crossings, and
- * labels.
+ * Signal draws a thin signal line. Dashes fit each straight part, with ink around every
+ * corner, over a faint line that shows through their gaps. Glyphs spread evenly through
+ * the clear spans of each part, away from its ends, corners, crossings, and labels.
  */
 export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElement => {
   const scale = Math.sqrt(line.strokeWidth / BASE);

@@ -147,8 +147,9 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     return config == null ? [] : [{ ...e, config }];
   });
   const fullRef = useSyncedRef(full);
+  const nodeConfigsRef = useSyncedRef(nodeConfigs);
   usePen(lines, fullRef);
-  useSplice(lines, fullRef, useSyncedRef(nodeConfigs));
+  useSplice(lines, fullRef, nodeConfigsRef);
 
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();
@@ -176,12 +177,12 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
     const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
-    for (const edge of edges) {
+    for (const edge of full) {
       if (edge.key === draft?.replaces) continue;
-      const config = configs.get(edge.key) as Edge.Config | undefined;
+      const { config } = edge;
       const sourceNode = nodeLookup.get(edge.source.node);
       const targetNode = nodeLookup.get(edge.target.node);
-      if (config == null || sourceNode == null || targetNode == null) continue;
+      if (sourceNode == null || targetNode == null) continue;
       const source = Base.resolveEndpoint(sourceNode.internals, edge.source.param);
       const target = Base.resolveEndpoint(targetNode.internals, edge.target.param);
       if (source == null || target == null) continue;

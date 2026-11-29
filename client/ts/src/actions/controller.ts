@@ -103,8 +103,9 @@ export interface Reversal<Action> {
 }
 
 export interface CommitOptions {
-  /** follows joins the commit's undo entry to the entry before it, so that one undo
-   * takes back both. */
+  /**
+   * Joins the commit's undo entry to the entry before it, so one undo takes back both.
+   */
   follows?: boolean;
 }
 
@@ -1111,7 +1112,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
       },
-      commit: async (opts = {}) => {
+      commit: async ({ follows = false } = {}) => {
         if (done) return false;
         done = true;
         if (entry.actions.length === 0) return false;
@@ -1120,7 +1121,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // Inverse must be computed against the pre-transaction snapshot so
         // undo restores to where the user started, not the last-add post-state.
         const { inverse, targets } = this.params.reduce(initial, actions);
-        const commitStack = this.stackRecorder(key, kind, opts.follows === true);
+        const commitStack = this.stackRecorder(key, kind, follows);
         const edit: Queued<State, Action> = {
           actions,
           rollback: commitStack({ processed: actions, inverse, targets }),

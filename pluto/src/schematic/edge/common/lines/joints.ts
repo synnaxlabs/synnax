@@ -67,8 +67,8 @@ export const GAP = 3;
 
 /**
  * bridge returns the outline of the patch where `over` passes over another line. The
- * patch cuts the other line, `GAP` clear of each side of `over`, and holds only
- * `over` inside it. Its sides run along both lines, so it fits a crossing at any angle.
+ * patch cuts the other line, `GAP` clear of each side of `over`, and holds only `over`
+ * inside it. Its sides run along both lines, so it fits a crossing at any angle.
  */
 export const bridge = (over: Tube, { at, under, direction }: Bridge): string => {
   const { u } = nearest(over.points, at);

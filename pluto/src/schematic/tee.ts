@@ -272,8 +272,8 @@ const legOf = (pipe: schematic.Edge, node: string): Leg =>
     : { end: pipe.target, bends: pipe.config.bends.toReversed() };
 
 // Joins two pipes through a symbol. A drawn join turns at through when it is not null,
-// and runs straight from the last corner of one pipe to the first of the other when
-// it is. The join keeps the label of the first pipe, with the copies of both pipes when
+// and runs straight from the last corner of one pipe to the first of the other when it
+// is. The join keeps the label of the first pipe, with the copies of both pipes when
 // their labels match. lengthOf estimates how long each pipe draws.
 const join = (
   node: string,
@@ -440,9 +440,9 @@ export const axisOf = ({ ports }: Inline): "x" | "y" | null => {
 /**
  * splice cuts a pipe at a tap and runs it through an inline symbol that has no pipes
  * yet. The symbol moves square onto the part, and onto the tap too when centered is
- * true. It returns null when the symbol runs across the part or does not fit inside
- * it. The first half keeps the key of the pipe. Both halves keep the label, and each
- * keeps the copies that sit on it.
+ * true. It returns null when the symbol runs across the part or does not fit inside it.
+ * The first half keeps the key of the pipe. Both halves keep the label, and each keeps
+ * the copies that sit on it.
  */
 export const splice = (
   { pipe, points, part, at }: Tap,

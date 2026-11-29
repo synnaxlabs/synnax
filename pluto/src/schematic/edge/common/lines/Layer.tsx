@@ -343,9 +343,7 @@ export const Drawing = ({
   const bridges: ReactElement[] = [];
   const labels: ReactElement[] = [];
   const tubes: Tube[] = [];
-  const byKey = new Map<string, Drawn>();
   for (const dr of all) {
-    byKey.set(dr.line.key, dr);
     main.jackets.push(...dr.passes.jackets);
     main.linings.push(...dr.passes.linings);
     main.walls.push(...dr.passes.walls);
@@ -363,7 +361,7 @@ export const Drawing = ({
       tubes.push({ key: ln.key, points: ln.points, width: ln.width });
   }
   hubs(tubes).forEach(({ at, tube }) => {
-    const { line: ln, look, draw } = byKey.get(tube.key)!;
+    const { line: ln, look, draw } = kept.get(tube.key)!;
     const { fill, stroke } = look;
     const key = `hub:${at.x},${at.y}`;
     let r = tube.width / 2;

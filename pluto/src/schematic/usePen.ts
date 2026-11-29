@@ -212,12 +212,12 @@ export const usePen = (
           ...(handleBounds?.target ?? []),
         ]) {
           const param = h.id ?? "";
-          const at = { node: node.id, param };
-          if (!free(edges.current, s.source.node, at, s.edit?.pipe.key)) continue;
           const handle = Base.resolveEndpoint(node.internals, param);
           if (handle == null) continue;
           const d = xy.distance(handle.position, s.cursor);
           if (d >= reach) continue;
+          const at = { node: node.id, param };
+          if (!free(edges.current, s.source.node, at, s.edit?.pipe.key)) continue;
           reach = d;
           best = { node: node.id, handle, param };
         }
@@ -330,18 +330,17 @@ export const usePen = (
         routed || line == null ? [] : Edge.Pen.clean(line.points).slice(1, -1);
       if (s.edit != null && edited != null) {
         const { reversed } = s.edit;
-        const pipe = edited;
         const ends = reversed
-          ? { source: target, target: pipe.target }
-          : { source: pipe.source, target };
+          ? { source: target, target: edited.target }
+          : { source: edited.source, target };
         actions.push(
-          schematic.removeEdge({ key: pipe.key }),
+          schematic.removeEdge({ key: edited.key }),
           schematic.addEdge({
             edge: {
-              ...pipe,
+              ...edited,
               ...ends,
               config: {
-                ...pipe.config,
+                ...edited.config,
                 bends: reversed ? bends.toReversed() : bends,
                 segments: [],
               },

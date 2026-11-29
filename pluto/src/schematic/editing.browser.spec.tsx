@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { type location, uuid, xy } from "@synnaxlabs/x";
+import { type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -328,7 +328,7 @@ describe("Schematic editing", () => {
       await press("Escape");
       expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).toBeNull();
       await click(port("b", "1"));
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await sleep.sleep(TimeSpan.milliseconds(300));
       expect((await s.stored()).edges).toEqual([]);
     });
 
@@ -434,7 +434,7 @@ describe("Schematic editing", () => {
       const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
       await drag(port("c", "1"), port("b", "1"));
       await press("Escape");
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await sleep.sleep(TimeSpan.milliseconds(300));
       expect(ends((await s.stored()).edges)).toEqual(["a:2>b:1"]);
     });
   });
