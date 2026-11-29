@@ -39,6 +39,7 @@ import { formatDefault } from "@/platform/icd/Options";
 import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { ValueField } from "@/platform/icd/ValueField";
+import { unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** What fills a field: a command channel, a fixed value, or the field's default. */
@@ -114,6 +115,9 @@ const FIELD_SECTIONS: Record<
 };
 
 const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel.";
+
+const UNSENT_HELP =
+  "A fixed multiplexor does not select this field, so the task does not send it.";
 
 export interface FieldDetailsProps {
   /** The bindings of the message that the target sends. */
@@ -195,7 +199,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
         pointer,
       );
   };
-  const messageFormat = PForm.useFieldValue(payloadPath.format, { ctx: format });
+  const payload = PForm.useFieldValue(payloadPath, { ctx: format });
+  const unsent = payload.format === "binary" && unselected(payload, bindings).has(key);
   const modes = (
     <Select.Buttons<Mode>
       value={bound ? binding.type : "default"}
@@ -218,7 +223,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
         <PForm.Form<typeof PICD.formSchema> {...format}>
-          {FIELD_SECTIONS[messageFormat]({
+          {FIELD_SECTIONS[payload.format]({
             payload: payloadPath,
             field: key,
             commanded: binding?.type === "channel",
@@ -230,7 +235,13 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
             ),
           })}
         </PForm.Form>
-        <PForm.Section title="Source" actions={modes} role="group" aria-label="Source">
+        <PForm.Section
+          title="Source"
+          actions={unsent ? undefined : modes}
+          role="group"
+          aria-label="Source"
+        >
+          {unsent && <Text.Text color={9}>{UNSENT_HELP}</Text.Text>}
           {only && (
             <Text.Text level="small" color={9}>
               {ONLY_CHANNEL_HELP}
@@ -251,13 +262,13 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               />
             </>
           )}
-          {bound && binding.type === "value" && (
+          {!unsent && bound && binding.type === "value" && (
             <ValueField
               type={valueKind(field)}
               path={deep.variant(path[i], "type", "value").value.value}
             />
           )}
-          {!bound && (
+          {!unsent && !bound && (
             <Text.Text color={9}>
               Sends its default,{" "}
               {"pointer" in field ? formatDefault(field) : String(field.default)}.

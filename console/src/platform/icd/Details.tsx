@@ -39,8 +39,8 @@ import {
   type ReadSource,
   reindex,
   type TreeField,
+  writeFields,
 } from "@/platform/icd/read";
-import { bindable } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 export interface AddFieldProps {
@@ -361,7 +361,7 @@ const problemOf = ({
   const { format } = message.payload;
   if (!isTaskFormat(format)) return NOT_JSON;
   if (message.payload.fields.length === 0) return NO_FIELDS;
-  return written && bindable(message)?.length === 0 ? ONLY_IDENTIFIER : null;
+  return written && writeFields(message)?.length === 0 ? ONLY_IDENTIFIER : null;
 };
 
 const warningOf = (props: MessageWarningProps): ReactElement | null => {

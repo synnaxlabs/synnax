@@ -25,10 +25,10 @@ import {
 import { copyName, copyPointer } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
 import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
-import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
+import { type Field, fieldsPath, jsonFields, writeFields } from "@/platform/icd/read";
 import { Tree as ICDTree } from "@/platform/icd/tree";
 import { FieldDetails } from "@/platform/icd/write/Details";
-import { bindable, type ChannelNaming } from "@/platform/icd/write/write";
+import type { ChannelNaming } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** A target of a write task, in the task's form. */
@@ -226,7 +226,7 @@ export const useTree = <T extends Target>({
           ? null
           : [
               sent.message,
-              (bindable(heldMessage(formats, sent.icd, sent.message)) ?? []).map(
+              (writeFields(heldMessage(formats, sent.icd, sent.message)) ?? []).map(
                 treeFieldOf,
               ),
             ],
@@ -309,7 +309,7 @@ export const useTree = <T extends Target>({
   const takesFields = (target: string): boolean => {
     const sent = sentBy(target);
     return (
-      sent != null && bindable(heldMessage(formats, sent.icd, sent.message)) != null
+      sent != null && writeFields(heldMessage(formats, sent.icd, sent.message)) != null
     );
   };
 

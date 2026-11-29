@@ -9,9 +9,23 @@
 
 import { icd } from "@synnaxlabs/client";
 import { DataType, uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ICD } from "@/platform/icd";
+
+const flags = vi.hoisted((): { textMessages: boolean } => ({ textMessages: true }));
+
+vi.mock("@/flags", async (importOriginal) => {
+  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
+  return {
+    FLAGS: {
+      ...FLAGS,
+      get textMessages() {
+        return flags.textMessages;
+      },
+    },
+  };
+});
 
 const jsonFieldOf = (fields: Record<string, unknown>) =>
   icd.jsonFieldZ.parse({ key: uuid.create(), name: "j", pointer: "/j", ...fields });
@@ -42,6 +56,52 @@ const level = icd.jsonFieldZ.parse({
 });
 
 describe("ICD", () => {
+  describe("writeFields", () => {
+    const messageOf = (payload: icd.Message["payload"]): icd.Message => ({
+      key: uuid.create(),
+      name: "command",
+      payload,
+    });
+
+    it("should give each field of a text message", () => {
+      expect(
+        ICD.writeFields(
+          messageOf(icd.textPayloadZ.parse({ format: "text", fields: [textField] })),
+        ),
+      ).toEqual([textField]);
+    });
+
+    it("should leave out the identifier field of a binary message", () => {
+      const id = icd.binaryFieldZ.parse({
+        key: uuid.create(),
+        name: "id",
+        kind: "unsigned",
+        bitLength: 8,
+      });
+      expect(
+        ICD.writeFields(
+          messageOf({
+            format: "binary",
+            identifier: { type: "field", field: id.key, value: 4 },
+            fields: [id, binaryField],
+          }),
+        ),
+      ).toEqual([binaryField]);
+    });
+
+    it("should give no fields of a text message while tasks take only JSON", () => {
+      flags.textMessages = false;
+      onTestFinished(() => {
+        flags.textMessages = true;
+      });
+      expect(
+        ICD.writeFields(
+          messageOf(icd.textPayloadZ.parse({ format: "text", fields: [textField] })),
+        ),
+      ).toBeNull();
+    });
+  });
+
   describe("reindex", () => {
     it("should bind the new index field to the index channel with no data type", () => {
       const message = uuid.create();

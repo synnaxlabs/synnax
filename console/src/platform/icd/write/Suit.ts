@@ -14,8 +14,9 @@ import type { FC } from "react";
 
 import { encodes, unbind } from "@/platform/icd/dataType";
 import { useMessage } from "@/platform/icd/Formats";
+import { writeFields } from "@/platform/icd/read";
 import { useSuit } from "@/platform/icd/useSuit";
-import { bindable, suit } from "@/platform/icd/write/write";
+import { suit } from "@/platform/icd/write/write";
 
 export interface SuitProps {
   /** The ICD of the message, which an enclosing WithFormats opens. */
@@ -32,7 +33,7 @@ export const Suit: FC<SuitProps> = ({ icdKey, path }) => {
   useSuit({
     path: path.bindings,
     message,
-    fieldsOf: bindable,
+    fieldsOf: writeFields,
     suit: (bindings, _, held) => suit(bindings, held),
     bound: (bindings) =>
       bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : [])),

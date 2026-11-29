@@ -782,6 +782,81 @@ describe("MQTT Write form", () => {
       within(item).getByRole("img", { name: warning });
     });
 
+    describe("a multiplexed binary message", () => {
+      /**
+       * @returns mode, a field that each value of mode selects, and count, which the
+       * message always sends.
+       */
+      const createMultiplexed = (mode: Partial<icd.BinaryField> = {}) => {
+        const modeField = icd.binaryFieldZ.parse({
+          key: uuid.create(),
+          name: "mode",
+          kind: "unsigned",
+          startBit: 0,
+          bitLength: 8,
+          ...mode,
+        });
+        const [low, high] = [1, 2].map((value) =>
+          icd.binaryFieldZ.parse({
+            key: uuid.create(),
+            name: value === 1 ? "low" : "high",
+            kind: "unsigned",
+            startBit: 8,
+            bitLength: 8,
+            multiplexor: modeField.key,
+            multiplexValues: [value],
+          }),
+        );
+        const count = icd.binaryFieldZ.parse({
+          key: uuid.create(),
+          name: "count",
+          kind: "unsigned",
+          startBit: 16,
+          bitLength: 8,
+        });
+        return { mode: modeField, low, high, fields: [modeField, low, high, count] };
+      };
+
+      it("should say that the task does not send a field that a fixed multiplexor never selects", async () => {
+        const { high, fields } = createMultiplexed({ default: "1" });
+        await renderPayload({ format: "binary", fields });
+        const group = await fieldGroup(high.name);
+        await group.findByText(
+          "A fixed multiplexor does not select this field, so the task does not send it.",
+        );
+        expect(group.queryByText(/Sends its default/)).toBeNull();
+        expect(group.queryByRole("button", { name: "Channel" })).toBeNull();
+      });
+
+      it("should move the channel to the field that each fixed value selects", async () => {
+        const { mode, low, high, fields } = createMultiplexed();
+        const count = fields[3];
+        const { draft } = await renderPayload({ format: "binary", fields });
+        const group = await fieldGroup(mode.name);
+        fireEvent.click(group.getByRole("button", { name: "Value" }));
+        const fix = async (value: string, selected: icd.BinaryField) => {
+          const input = await group.findByLabelText("Value");
+          fireEvent.change(input, { target: { value } });
+          fireEvent.blur(input);
+          await waitFor(async () => {
+            const [target] = await retrieveTargets(draft.key);
+            const bindings = target.type === "plain" ? target.message.bindings : [];
+            expect(bindings.find((b) => b.field === mode.key)).toMatchObject({
+              type: "value",
+              value: { value },
+            });
+            const channels = bindings.filter((b) => b.type === "channel");
+            expect(new Set(channels.map((b) => b.field))).toEqual(
+              new Set([count.key, selected.key]),
+            );
+          });
+        };
+        await fix("2", high);
+        await fix("1", low);
+        await fix("2", high);
+      });
+    });
+
     it("should say how the task writes a text field", async () => {
       const level = icd.textFieldZ.parse({
         key: uuid.create(),
@@ -814,7 +889,7 @@ describe("MQTT Write form", () => {
         fields: [level],
       });
       fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /^level/ }));
-      expect(await screen.findByText("Remove")).toBeTruthy();
+      expect(await screen.findByText("Delete from ICD")).toBeTruthy();
       expect(screen.queryByText("Duplicate")).toBeNull();
     });
 

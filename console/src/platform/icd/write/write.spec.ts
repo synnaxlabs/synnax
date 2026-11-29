@@ -244,44 +244,6 @@ describe("ICD.Write.suit of a multiplexed binary message", () => {
   });
 });
 
-describe("ICD.Write.bindable", () => {
-  it("should give each field of a text message", () => {
-    const fields = [createTextField("level", 1), createTextField("flow", 2)];
-    expect(
-      ICD.Write.bindable(
-        createMessage({ format: "text", delimiter: ",", prefix: "", fields }),
-      ),
-    ).toEqual(fields);
-  });
-
-  it("should leave out the identifier field of a binary message", () => {
-    const id = createBinaryField("id", "unsigned", 0);
-    const valve = createBinaryField("valve", "unsigned", 8);
-    expect(
-      ICD.Write.bindable(
-        createMessage({
-          format: "binary",
-          identifier: { type: "field", field: id.key, value: 4 },
-          fields: [id, valve],
-        }),
-      ),
-    ).toEqual([valve]);
-  });
-
-  it("should give no fields of a text message while tasks take only JSON", () => {
-    flags.textMessages = false;
-    onTestFinished(() => {
-      flags.textMessages = true;
-    });
-    const fields = [createTextField("level", 1)];
-    expect(
-      ICD.Write.bindable(
-        createMessage({ format: "text", delimiter: ",", prefix: "", fields }),
-      ),
-    ).toBeNull();
-  });
-});
-
 describe("ICD.Write.commandName", () => {
   it("should name the command channel of a field after the prefix and the field", () => {
     const field = icd.jsonFieldZ.parse({

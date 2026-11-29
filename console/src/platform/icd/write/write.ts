@@ -16,9 +16,9 @@ import { formatOf, type Formats, useMessages } from "@/platform/icd/Formats";
 import { createMessage } from "@/platform/icd/inferred";
 import {
   type Field,
-  isTaskFormat,
   mostRead,
   retrieveMessages,
+  writeFields,
 } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
@@ -48,24 +48,11 @@ export const unbind = (message: icd.WriteMessage): icd.WriteMessage => ({
 });
 
 /**
- * @returns the fields of message that a write binds, or null when a task does not take
- * its format. The identifier field of a binary message takes no binding.
- */
-export const bindable = (message?: icd.Message | null): Field[] | null => {
-  if (message == null || !isTaskFormat(message.payload.format)) return null;
-  const { payload } = message;
-  if (payload.format !== "binary" || payload.identifier?.type !== "field")
-    return payload.fields;
-  const { field } = payload.identifier;
-  return payload.fields.filter(({ key }) => key !== field);
-};
-
-/**
  * @returns the keys of the fields of payload that a fixed multiplexor never selects. A
  * multiplexor is fixed when no channel fills it, so it sends the identifier value, a
  * fixed value, or its default.
  */
-const unselected = (
+export const unselected = (
   { fields, identifier }: icd.BinaryPayload,
   bindings: icd.WriteBinding[],
 ): Set<icd.FieldKey> => {
@@ -104,7 +91,7 @@ export const suit = (
   bindings: icd.WriteBinding[],
   message: icd.Message,
 ): icd.WriteBinding[] => {
-  const fields = bindable(message) ?? [];
+  const fields = writeFields(message) ?? [];
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const kept = bindings.flatMap((b): icd.WriteBinding[] => {
     const field = byKey.get(b.field);
@@ -258,7 +245,7 @@ export const useCommandChannels = (): ((
   const messages = useMessages();
   return ({ icd: key, message }, naming) =>
     commandChannels(
-      bindable(messages.get(key)?.find((m) => m.key === message.message)) ?? [],
+      writeFields(messages.get(key)?.find((m) => m.key === message.message)) ?? [],
       message,
       naming,
     ).map(([, spec]) => spec);
@@ -278,7 +265,7 @@ export const configureChannels = async (
   if (!write.message.bindings.some(({ type }) => type === "channel")) return;
   const messages = await retrieveMessages(client, [write.icd]);
   const fields =
-    bindable(
+    writeFields(
       messages.get(write.icd)?.find(({ key }) => key === write.message.message),
     ) ?? [];
   for (const [binding, spec] of commandChannels(fields, write.message, naming))

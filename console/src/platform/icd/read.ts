@@ -61,6 +61,19 @@ export const taskFields = (message?: icd.Message | null): Field[] | null =>
     ? message.payload.fields
     : null;
 
+/**
+ * @returns the fields of message that a write binds, or null when a task does not take
+ * its format. The identifier field of a binary message takes no binding.
+ */
+export const writeFields = (message?: icd.Message | null): Field[] | null => {
+  const fields = taskFields(message);
+  if (fields == null || message?.payload.format !== "binary") return fields;
+  const { identifier } = message.payload;
+  return identifier?.type === "field"
+    ? fields.filter(({ key }) => key !== identifier.field)
+    : fields;
+};
+
 export const retrieveMessages = async (
   client: Synnax,
   keys: icd.Key[],

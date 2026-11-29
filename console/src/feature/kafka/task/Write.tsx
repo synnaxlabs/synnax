@@ -181,7 +181,7 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
           actions={
             <ICD.AddField
               onClick={onAddField}
-              disabled={ICD.Write.bindable(message) == null}
+              disabled={ICD.writeFields(message) == null}
             />
           }
         >

@@ -198,7 +198,7 @@ const PlainTargetPane = ({
         actions={
           <ICD.AddField
             onClick={onAddField}
-            disabled={ICD.Write.bindable(message) == null}
+            disabled={ICD.writeFields(message) == null}
           />
         }
       >
