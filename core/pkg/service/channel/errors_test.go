@@ -21,20 +21,30 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("NameErrors", func() {
-	var ch channel.Channel
+	var idx, data channel.Channel
 	BeforeEach(func(ctx SpecContext) {
-		ch = channel.Channel{
+		idx = channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    telem.TimestampT,
 			IsIndex:     true,
 			Leaseholder: 1,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
+			return svc.NewWriter(tx).Create(ctx, &idx)
+		})).To(Succeed())
+		data = channel.Channel{
+			Name:        UniqueChannelName(),
+			DataType:    telem.Float32T,
+			LocalIndex:  idx.LocalKey,
+			Leaseholder: 1,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &data)
 		})).To(Succeed())
 	})
 	channelErr := func(key channel.Key) error {
@@ -44,83 +54,95 @@ var _ = Describe("NameErrors", func() {
 		}
 	}
 
-	It(
-		"Should name a channel by its record and keep the sentinels of the error",
-		func(ctx SpecContext) {
-			err := errors.Wrap(channelErr(ch.Key()), "write failed")
-			named := svc.NameErrors(ctx, err, nil)
-			Expect(named.Error()).To(Equal(fmt.Sprintf(
-				"write failed: channel %q: bad write: validation error",
-				ch.Name,
-			)))
-			Expect(named).To(MatchError(validate.ErrValidation))
-			var ce cesium.ChannelError
-			Expect(errors.As(named, &ce)).To(BeTrue())
-			Expect(ce.Key).To(Equal(uint32(ch.Key())))
-			Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
-				fmt.Sprintf("write failed: channel %q: bad write", ch.Name),
-			))
-		},
-	)
+	It("Should name a channel by its record and wrap the error", func(
+		ctx SpecContext,
+	) {
+		err := errors.Wrap(channelErr(idx.Key()), "write failed")
+		named := svc.NameErrors(ctx, err, nil)
+		Expect(named).To(MatchError(fmt.Sprintf(
+			"write failed: channel %q: bad write: validation error",
+			idx.Name,
+		)))
+		Expect(named).To(MatchError(validate.ErrValidation))
+		Expect(named).To(MatchError(err))
+		Expect(MustBeOk(errors.AsType[cesium.ChannelError](named)).Key).
+			To(Equal(uint32(idx.Key())))
+	})
 
 	It("Should name a channel that has no record as deleted", func(ctx SpecContext) {
 		key := distchannel.NewKey(1, 64_000)
-		Expect(svc.NameErrors(ctx, channelErr(key), nil).Error()).To(Equal(
+		Expect(svc.NameErrors(ctx, channelErr(key), nil)).To(MatchError(
 			fmt.Sprintf("deleted channel <%d>: bad write: validation error", key),
 		))
 	})
 
-	It("Should keep the key of a channel that the caller cannot see", func(
+	It("Should return the error of a channel that the caller cannot see", func(
 		ctx SpecContext,
 	) {
-		err := channelErr(ch.Key())
+		err := channelErr(idx.Key())
 		hidden := func(channel.Key) bool { return false }
-		Expect(svc.NameErrors(ctx, err, hidden).Error()).To(Equal(err.Error()))
+		Expect(svc.NameErrors(ctx, err, hidden)).To(BeIdenticalTo(err))
+	})
+
+	It("Should name only the channels that the caller can see", func(
+		ctx SpecContext,
+	) {
+		err := cesium.ChannelError{Key: uint32(idx.Key()), Err: channelErr(data.Key())}
+		visible := func(k channel.Key) bool { return k == data.Key() }
+		Expect(svc.NameErrors(ctx, err, visible)).To(MatchError(fmt.Sprintf(
+			"channel <%d>: channel %q: bad write: validation error",
+			idx.Key(),
+			data.Name,
+		)))
 	})
 
 	It("Should name the channels of every member of a join", func(ctx SpecContext) {
 		missing := distchannel.NewKey(1, 64_001)
-		err := errors.Join(channelErr(ch.Key()), channelErr(missing))
+		err := errors.Join(channelErr(idx.Key()), channelErr(missing))
 		named := svc.NameErrors(ctx, err, nil)
-		Expect(named.Error()).To(ContainSubstring("channel %q: bad write", ch.Name))
-		Expect(named.Error()).To(ContainSubstring("deleted channel <%d>", missing))
+		Expect(named).To(MatchError(fmt.Sprintf(
+			"channel %q: bad write: validation error\n"+
+				"deleted channel <%d>: bad write: validation error",
+			idx.Name,
+			missing,
+		)))
 		Expect(named).To(MatchError(validate.ErrValidation))
+		Expect(MustBeOk(errors.AsType[cesium.ChannelError](named)).Key).
+			To(Equal(uint32(idx.Key())))
 	})
 
-	It("Should name every key that Cesium prints in a message", func(ctx SpecContext) {
-		err := errors.Wrapf(
-			validate.ErrValidation,
-			"index <%d> is missing a series for channel <%d>",
-			ch.Key(),
-			ch.Key(),
-		)
-		named := svc.NameErrors(ctx, err, nil)
-		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
-			fmt.Sprintf(
-				"index %q is missing a series for channel %q",
-				ch.Name,
-				ch.Name,
-			),
-		))
-		Expect(named).To(MatchError(validate.ErrValidation))
-	})
-
-	It("Should name a channel that the Core printed with a bracketed name", func(
+	It("Should name each channel of a channel error inside another", func(
 		ctx SpecContext,
 	) {
-		err := errors.Wrapf(
-			validate.ErrValidation,
-			"channel [old]<%d>: expected data type float32",
-			ch.Key(),
-		)
-		Expect(svc.NameErrors(ctx, err, nil).Error()).To(Equal(fmt.Sprintf(
-			"channel %q: expected data type float32: validation error",
-			ch.Name,
+		err := cesium.ChannelError{
+			Key: uint32(idx.Key()),
+			Err: errors.Wrap(channelErr(data.Key()), "cannot delete the index"),
+		}
+		Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
+			"channel %q: cannot delete the index: channel %q: bad write: "+
+				"validation error",
+			idx.Name,
+			data.Name,
+		)))
+	})
+
+	It("Should keep a key that the error prints only in its text", func(
+		ctx SpecContext,
+	) {
+		err := errors.Wrapf(channelErr(data.Key()), "index <%d>", idx.Key())
+		Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
+			"index <%d>: channel %q: bad write: validation error",
+			idx.Key(),
+			data.Name,
 		)))
 	})
 
 	It("Should return an error with no channel error unchanged", func(ctx SpecContext) {
 		err := errors.New("no channel here")
 		Expect(svc.NameErrors(ctx, err, nil)).To(BeIdenticalTo(err))
+	})
+
+	It("Should return nil for a nil error", func(ctx SpecContext) {
+		Expect(svc.NameErrors(ctx, nil, nil)).To(Succeed())
 	})
 })
