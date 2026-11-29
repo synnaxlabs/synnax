@@ -216,7 +216,7 @@ class TestReader:
         assert list(df.index) == list(pd.to_datetime(stamps, unit="ns", utc=True))
 
     def test_read_partial_channel_to_df(self, client: sy.Synnax) -> None:
-        """Should leave a cell blank where a channel has no sample at an index time."""
+        """Should leave a cell blank where a channel has no sample at another's time."""
         idx_ch = _create_index(client)
         full, partial = client.channels.create(
             [
@@ -237,8 +237,8 @@ class TestReader:
         with client.open_writer(start=stamps[15], channels=[partial.key]) as w:
             w.write({partial.key: np.arange(5, dtype=np.float64)})
             w.commit()
-        df = client.read(sy.TimeRange.MAX, [partial.key]).to_df()
-        assert list(df.columns) == [partial.name]
+        df = client.read(sy.TimeRange.MAX, [full.key, partial.key]).to_df()
+        assert list(df.columns) == [full.name, partial.name]
         assert len(df) == 20
         assert df[partial.name].isna().sum() == 15
         assert df[partial.name].dropna().tolist() == [0.0, 1.0, 2.0, 3.0, 4.0]
