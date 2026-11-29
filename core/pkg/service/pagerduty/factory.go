@@ -38,7 +38,7 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Secret *secret.Service
-	// Channel names the channels in the error of a failed run.
+	// Channel names the channels in the errors that the statuses of the task show.
 	//
 	// [REQUIRED]
 	Channel *channel.Service

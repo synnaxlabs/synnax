@@ -37,7 +37,7 @@ type RunnerConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel names the channels in the error of a failed run.
+	// Channel names the channels in the errors that the statuses of the task show.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -172,8 +172,7 @@ func (r *Runner) end(active *activeRun, err error) bool {
 	active.cancel()
 	message, description := "Task stopped", ""
 	if err != nil {
-		err = r.cfg.Channel.NameErrors(context.TODO(), err, nil)
-		message, description = "Failed to run task", err.Error()
+		message, description = "Failed to run task", r.describe(context.TODO(), err)
 	}
 	if sErr := r.status.Send(
 		context.TODO(), NoCommand, status.VariantError, false, message, description,
@@ -215,7 +214,7 @@ func (r *Runner) start(ctx context.Context, cmdKey string) (err, answerErr error
 			status.VariantError,
 			false,
 			"Failed to start task",
-			err.Error(),
+			r.describe(ctx, err),
 		)
 	}
 	active := &activeRun{}
@@ -302,7 +301,12 @@ func (r *Runner) stop(
 	}
 	if err != nil {
 		return err, r.status.Send(
-			ctx, cmdKey, status.VariantError, false, "Failed to stop task", err.Error(),
+			ctx,
+			cmdKey,
+			status.VariantError,
+			false,
+			"Failed to stop task",
+			r.describe(ctx, err),
 		)
 	}
 	return nil, r.status.Send(
@@ -324,11 +328,19 @@ func (r *Runner) Report(ctx context.Context, message string, err error) {
 	case errors.As(err, &w):
 		sErr = r.status.Warn(ctx, w.warning)
 	default:
-		sErr = r.status.Warn(ctx, Warning{Message: message, Description: err.Error()})
+		sErr = r.status.Warn(
+			ctx,
+			Warning{Message: message, Description: r.describe(ctx, err)},
+		)
 	}
 	if sErr != nil {
 		r.cfg.L.Error("failed to write task health status", zap.Error(sErr))
 	}
+}
+
+// describe returns the text of err for a status, with the channels of err named.
+func (r *Runner) describe(ctx context.Context, err error) string {
+	return r.cfg.Channel.NameErrors(ctx, err, nil).Error()
 }
 
 // ReportError writes an error status for a run that keeps running. The status stays

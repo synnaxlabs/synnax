@@ -11,17 +11,23 @@ package driver_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 )
@@ -434,6 +440,82 @@ var _ = Describe("Runner", func() {
 			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
 			r.Report(ctx, "Failed to read data", nil)
 			Expect(retrieve(ctx).Details.Cmd).To(Equal("cmd-1"))
+		})
+	})
+
+	Describe("Channel errors", func() {
+		var (
+			ch    channel.Channel
+			chErr error
+		)
+		BeforeEach(func(ctx SpecContext) {
+			ch = channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			chErr = cesium.ChannelError{
+				Key: uint32(ch.Key()),
+				Err: errors.New("disk full"),
+			}
+		})
+		named := func() string { return fmt.Sprintf("channel %q: disk full", ch.Name) }
+
+		It("Should name the channel of an error that fails a start",
+			func(ctx SpecContext) {
+				r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+					Channel: channelSvc,
+					DB:      db,
+					Status:  statusSvc,
+					Task:    t,
+					Open: func(context.Context) (func(context.Context) error, error) {
+						return nil, chErr
+					},
+				}))
+				Expect(r.Start(ctx, "cmd-1")).To(MatchError(chErr))
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(Equal(named()))
+			},
+		)
+
+		It("Should name the channel of an error that ends a run",
+			func(ctx SpecContext) {
+				r := open(func(context.Context) error { return chErr })
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				Eventually(func(g Gomega) {
+					stat := retrieve(ctx)
+					g.Expect(stat.Message).To(Equal("Failed to run task"))
+					g.Expect(stat.Description).To(Equal(named()))
+				}).Should(Succeed())
+			},
+		)
+
+		It("Should name the channel of an error that a stopped run returns",
+			func(ctx SpecContext) {
+				r := open(func(ctx context.Context) error {
+					<-ctx.Done()
+					return chErr
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				Expect(r.Exec(ctx, task.Command{Type: "stop", Key: "cmd-2"})).
+					To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Failed to stop task"))
+				Expect(stat.Description).To(Equal(named()))
+			},
+		)
+
+		It("Should name the channel of an error in a warning", func(ctx SpecContext) {
+			r := open(waitRun)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			r.Report(ctx, "Failed to read data", chErr)
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantWarning))
+			Expect(stat.Description).To(Equal(named()))
 		})
 	})
 

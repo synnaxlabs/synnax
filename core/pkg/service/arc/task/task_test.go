@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -104,11 +105,15 @@ var _ = Describe("Task", Ordered, func() {
 		framerSvc  *framer.Service
 		rangerSvc  *ranger.Service
 		taskSvc    *task.Service
+		// storageTS stores the samples of the channels, so a spec can drop a channel
+		// from storage alone.
+		storageTS *cesium.DB
 	)
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
+		storageTS = st.TS
 		hookedKV := hookkv.Wrap(st.KV)
 		hookedDB := gorp.Wrap(hookedKV)
 		StartRun(hookedDB.Run)
@@ -1132,6 +1137,41 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("Start Error Paths", func() {
+		It(
+			"Should name the channel of a storage error that fails a start",
+			func(ctx SpecContext) {
+				_, out := createIndexed(ctx, "lost_out")
+				src := createVirtualCh(ctx, "lost_src", telem.Uint8T)
+				Expect(storageTS.DeleteChannels([]cesium.ChannelKey{
+					uint32(out.Key()),
+				})).To(Succeed())
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-start-storage-fail",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
+				t := MustSucceed(newTextFactory(ctx, prog).
+					ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+					To(Succeed())
+				var stat task.Status
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](
+						svcTask.ResourceID(),
+					)).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(Equal(fmt.Sprintf(
+					"channel %q: %v",
+					out.Name,
+					cesium.ErrChannelNotFound,
+				)))
+			},
+		)
+
 		It(
 			"Should report a failed start with the cause in the description",
 			func(ctx SpecContext) {
