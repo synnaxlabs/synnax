@@ -27,6 +27,7 @@ import (
 
 var _ = Describe("Leaf", func() {
 	selfSigned := func() []byte {
+		GinkgoHelper()
 		key := MustSucceed(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 		tmpl := &x509.Certificate{
 			SerialNumber: big.NewInt(1),
