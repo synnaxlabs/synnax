@@ -15,7 +15,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { Device } from "@/device";
+import { Location } from "@/location";
 
 const DELAY = TimeSpan.milliseconds(10);
 
@@ -32,7 +32,7 @@ describe("Device location", () => {
   it("should draw each part of the location in the text font", async () => {
     const c = await renderThemed(
       <Wrapper>
-        <Device.Location value="Dev1" />
+        <Location.Location value="Dev1" />
       </Wrapper>,
     );
     expect(treatment(c.getByText("Dev1").element())).toBe("prose");
@@ -44,7 +44,7 @@ describe("Device location tooltip", () => {
     const value = "\\Device\\NPF_{6A1B}.Slot 3";
     const c = await renderThemed(
       <Wrapper>
-        <Device.Location value={value} format={{ shape: "slot" }} />
+        <Location.Location value={value} format={{ shape: "slot" }} />
       </Wrapper>,
     );
     await userEvent.hover(c.getByText("Slot 3"));
@@ -54,7 +54,7 @@ describe("Device location tooltip", () => {
   it("should not show when the whole location shows", async () => {
     const c = await renderThemed(
       <Wrapper>
-        <Device.Location value="cDAQ1Mod1" />
+        <Location.Location value="cDAQ1Mod1" />
       </Wrapper>,
     );
     await userEvent.hover(c.getByText("cDAQ1Mod1"));

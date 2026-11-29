@@ -9,7 +9,7 @@
 
 import type { device, rack, status } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
-import type { Device } from "@synnaxlabs/pluto";
+import type { Location } from "@synnaxlabs/pluto";
 import type { ComponentType, ReactElement } from "react";
 
 import type {
@@ -32,7 +32,7 @@ export interface Integration {
   /** The type of the scan task each Driver runs for this integration. */
   scanType: string;
   /** How the locations of its devices read. */
-  location: Device.LocationFormat;
+  location: Location.Format;
 }
 
 /** An integration the user connects to by address. */

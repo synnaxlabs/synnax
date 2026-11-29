@@ -10,17 +10,20 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/device";
+import { Location } from "@/location";
 
 describe("Device location", () => {
   it("should show the whole value without a format", () => {
-    const c = render(<Device.Location value="cDAQ1Mod1" />);
+    const c = render(<Location.Location value="cDAQ1Mod1" />);
     expect(c.getByText("cDAQ1Mod1")).toBeTruthy();
   });
 
   it("should show only the last part of a slot", () => {
     const c = render(
-      <Device.Location value="\Device\NPF_{6A1B}.Slot 3" format={{ shape: "slot" }} />,
+      <Location.Location
+        value="\Device\NPF_{6A1B}.Slot 3"
+        format={{ shape: "slot" }}
+      />,
     );
     expect(c.getByText("Slot 3")).toBeTruthy();
     expect(c.queryByText(/NPF/)).toBeNull();
@@ -28,7 +31,7 @@ describe("Device location", () => {
 
   it("should hide each scheme that the format hides", () => {
     const c = render(
-      <Device.Location
+      <Location.Location
         value="opc.tcp://10.0.0.5:4840"
         format={{ shape: "address", hiddenSchemes: ["opc.tcp://"] }}
       />,
@@ -40,8 +43,8 @@ describe("Device location", () => {
 
   it("should keep the whole of a location without a host in view", () => {
     const value = "/dev/ttyUSB0";
-    const c = render(<Device.Location value={value} format={{ shape: "address" }} />);
-    const location = c.getByText(value).closest<HTMLElement>(".pluto-device-location");
+    const c = render(<Location.Location value={value} format={{ shape: "address" }} />);
+    const location = c.getByText(value).closest<HTMLElement>(".pluto-location");
     expect(location?.style.getPropertyValue("--pluto-location-keep")).toBe(
       `${value.length}`,
     );
@@ -49,7 +52,7 @@ describe("Device location", () => {
 
   it("should keep a scheme that the format does not hide", () => {
     const c = render(
-      <Device.Location
+      <Location.Location
         value="https://api.example.com/v1"
         format={{ shape: "address" }}
       />,
@@ -61,7 +64,7 @@ describe("Device location", () => {
 
   it("should keep the brackets of an IPv6 host", () => {
     const c = render(
-      <Device.Location value="http://[fe80::1]:8080" format={{ shape: "address" }} />,
+      <Location.Location value="http://[fe80::1]:8080" format={{ shape: "address" }} />,
     );
     expect(c.getByText("[fe80::1]")).toBeTruthy();
     expect(c.getByText(":8080")).toBeTruthy();
@@ -69,7 +72,7 @@ describe("Device location", () => {
 
   it("should keep an IPv6 host without brackets whole", () => {
     const c = render(
-      <Device.Location value="mqtt://fd00::5/topic" format={{ shape: "address" }} />,
+      <Location.Location value="mqtt://fd00::5/topic" format={{ shape: "address" }} />,
     );
     expect(c.getByText("fd00::5")).toBeTruthy();
     expect(c.getByText("/topic")).toBeTruthy();
@@ -77,7 +80,7 @@ describe("Device location", () => {
 
   it("should show the first address of a list and a count of the rest", () => {
     const c = render(
-      <Device.Location
+      <Location.Location
         value="b1.local:9092, b2.local:9092, b3.local:9092"
         format={{ shape: "list" }}
       />,
