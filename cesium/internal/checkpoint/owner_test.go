@@ -174,8 +174,9 @@ var _ = Describe("Owner", func() {
 					for _, g := range []uint64{1, 2, 3} {
 						Expect(log.Prepare(fs, g, logSize)).To(Succeed())
 					}
-					empty := checkpoint.Encode(db, 1, &state.Snapshot{Sequence: 1})
-					Expect(checkpoint.Write(fs, 1, empty)).To(Succeed())
+					Expect(
+						checkpoint.Write(fs, db, 1, &state.Snapshot{Sequence: 1}),
+					).To(Succeed())
 					c.Head(2, sample(2))
 					Eventually(func() error {
 						_, _, err := checkpoint.Read(fs, 2)
@@ -198,8 +199,9 @@ var _ = Describe("Owner", func() {
 				for _, g := range []uint64{1, 2, 3} {
 					Expect(log.Prepare(fs, g, logSize)).To(Succeed())
 				}
-				empty := checkpoint.Encode(db, 1, &state.Snapshot{Sequence: 1})
-				Expect(checkpoint.Write(fs, 1, empty)).To(Succeed())
+				Expect(
+					checkpoint.Write(fs, db, 1, &state.Snapshot{Sequence: 1}),
+				).To(Succeed())
 				leftover := MustSucceed(
 					fs.Open(checkpoint.Name(2), os.O_CREATE|os.O_RDWR),
 				)
@@ -222,8 +224,9 @@ var _ = Describe("Owner", func() {
 				for _, g := range []uint64{1, 2} {
 					Expect(log.Prepare(fs, g, logSize)).To(Succeed())
 				}
-				empty := checkpoint.Encode(db, 1, &state.Snapshot{Sequence: 1})
-				Expect(checkpoint.Write(fs, 1, empty)).To(Succeed())
+				Expect(
+					checkpoint.Write(fs, db, 1, &state.Snapshot{Sequence: 1}),
+				).To(Succeed())
 				faults := newOpFS(fs)
 				faults.failRead = checkpoint.Name(1)
 				f := &calls{}
@@ -303,9 +306,9 @@ var _ = Describe("Owner", func() {
 			func() {
 				fs := makeFS()
 				Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
-				Expect(checkpoint.Write(fs, 1, checkpoint.Encode(db, 1, &state.Snapshot{
+				Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{
 					Limits: state.Limits{Segments: 1, Alignments: 1},
-				}))).To(Succeed())
+				})).To(Succeed())
 				var (
 					l     *log.Log
 					cp    *checkpoint.Owner

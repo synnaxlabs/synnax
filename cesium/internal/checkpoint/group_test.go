@@ -32,10 +32,7 @@ var _ = Describe("Group commit", func() {
 		func() {
 			fs := xfs.NewMem()
 			Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
-			Expect(
-				checkpoint.Write(fs, 1, checkpoint.Encode(db, 1, &state.Snapshot{})),
-			).
-				To(Succeed())
+			Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{})).To(Succeed())
 			var (
 				l     *log.Log
 				cp    *checkpoint.Owner

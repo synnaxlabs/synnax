@@ -27,7 +27,7 @@ var _ = Describe("Head", func() {
 	DescribeTable(
 		"Should decode the state that it encodes",
 		func(s *state.Snapshot) {
-			b := checkpoint.Encode(db, generation, s)
+			b := MustSucceed(encode(db, generation, s))
 			h, got := MustSucceed2(decode(b))
 			Expect(h.DB).To(Equal(uint64(db)))
 			Expect(h.Generation).To(Equal(uint64(generation)))
@@ -38,7 +38,7 @@ var _ = Describe("Head", func() {
 				Expect(*got.Channels[i]).To(Equal(*c))
 			}
 			Expect(got.Intents).To(Equal(s.Intents))
-			Expect(checkpoint.Encode(db, generation, got)).To(Equal(b))
+			Expect(encode(db, generation, got)).To(Equal(b))
 		},
 		Entry("a small state", sample(2)),
 		Entry("a state over three chunks", sample(4000)),
@@ -46,8 +46,7 @@ var _ = Describe("Head", func() {
 	)
 
 	It("Should lay out the header sector, the sections, and both tables", func() {
-		s := sample(2)
-		b := checkpoint.Encode(db, generation, s)
+		b := MustSucceed(encode(db, generation, sample(2)))
 		Expect(b[:8]).To(Equal([]byte("CSCHKPT\x00")))
 		Expect(binary.LittleEndian.Uint16(b[8:])).To(Equal(uint16(1)))
 		Expect(b[10]).To(Equal(uint8(4)))
@@ -82,7 +81,7 @@ var _ = Describe("Head", func() {
 	})
 
 	It("Should write each record with the fields of the format in order", func() {
-		b := checkpoint.Encode(db, generation, sample(2))
+		b := MustSucceed(encode(db, generation, sample(2)))
 		chans, _ := section(b, 4)
 		Expect(b[chans+20 : chans+40]).To(Equal(le32(6, 2, 0, 0xFFFFFFFF, 0xFFFFFFFF)))
 		segs, _ := section(b, 5)
@@ -105,12 +104,12 @@ var _ = Describe("Head", func() {
 	})
 
 	It("Should encode one state to the same bytes every time", func() {
-		Expect(checkpoint.Encode(db, generation, sample(300))).
-			To(Equal(checkpoint.Encode(db, generation, sample(300))))
+		Expect(encode(db, generation, sample(300))).
+			To(Equal(MustSucceed(encode(db, generation, sample(300)))))
 	})
 
 	It("Should report a zero header sector as incomplete", func() {
-		b := checkpoint.Encode(db, generation, sample(2))
+		b := MustSucceed(encode(db, generation, sample(2)))
 		clear(b[:512])
 		Expect(decode(b)).Error().To(MatchError(checkpoint.ErrIncomplete))
 	})
@@ -129,7 +128,7 @@ var _ = Describe("Head", func() {
 	DescribeTable(
 		"Should refuse a head whose bytes fail a checksum",
 		func(at func(b []byte) int, msg string) {
-			b := checkpoint.Encode(db, generation, sample(4000))
+			b := MustSucceed(encode(db, generation, sample(4000)))
 			b[at(b)] ^= 0x10
 			Expect(decode(b)).Error().To(And(
 				MatchError(place.ErrCorrupt),
@@ -205,7 +204,7 @@ var _ = Describe("Head checks", func() {
 	DescribeTable(
 		"Should refuse a head that breaks a rule of the format",
 		func(mutate func(b []byte) []byte, wraps error, msg string) {
-			b := reseal(mutate(checkpoint.Encode(db, generation, sample(2))))
+			b := reseal(mutate(MustSucceed(encode(db, generation, sample(2)))))
 			kind := Not(MatchError(place.ErrCorrupt))
 			if wraps != nil {
 				kind = MatchError(wraps)
@@ -219,9 +218,9 @@ var _ = Describe("Head checks", func() {
 	)
 
 	It("Should refuse segment records that no channel names", func() {
-		empty := checkpoint.Encode(db, generation, &state.Snapshot{
+		empty := MustSucceed(encode(db, generation, &state.Snapshot{
 			Limits: state.Limits{Segments: 9},
-		})
+		}))
 		record := binary.LittleEndian.AppendUint64(nil, 1)
 		record = append(record, make([]byte, 16)...)
 		record = binary.LittleEndian.AppendUint16(record, 1)
@@ -234,7 +233,7 @@ var _ = Describe("Head checks", func() {
 	})
 
 	It("Should refuse a section table inside the first 4 KiB", func() {
-		b := checkpoint.Encode(db, generation, &state.Snapshot{})
+		b := MustSucceed(encode(db, generation, &state.Snapshot{}))
 		tab := binary.LittleEndian.Uint64(b[72:])
 		moved := slices.Concat(b[:4088], b[tab:tab+9*24], make([]byte, 4))
 		binary.LittleEndian.PutUint64(moved[64:], uint64(len(moved)))
@@ -249,7 +248,7 @@ var _ = Describe("Head checks", func() {
 	})
 
 	It("Should refuse a gap before the section table", func() {
-		b := checkpoint.Encode(db, generation, sample(2))
+		b := MustSucceed(encode(db, generation, sample(2)))
 		tab := binary.LittleEndian.Uint64(b[72:])
 		grown := slices.Concat(b[:tab], make([]byte, 8), b[tab:])
 		binary.LittleEndian.PutUint64(grown[64:], uint64(len(grown)))

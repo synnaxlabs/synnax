@@ -11,9 +11,13 @@ package checkpoint_test
 
 import (
 	"encoding/binary"
+	"os"
 
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -81,6 +85,28 @@ func sample(pointers int) *state.Snapshot {
 		},
 		Intents: []uint32{2, 6},
 	}
+}
+
+// encode returns the bytes of the head of generation in database dbID that holds s,
+// which checkpoint.Write writes to a memory file system.
+func encode(dbID, gen uint64, s *state.Snapshot) ([]byte, error) {
+	fs := xfs.NewMem()
+	if err := checkpoint.Write(fs, dbID, gen, s); err != nil {
+		return nil, err
+	}
+	f, err := fs.Open(checkpoint.Name(gen), os.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	b := make([]byte, info.Size())
+	if _, err = f.ReadAt(b, 0); err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return b, f.Close()
 }
 
 // section returns the offset and record count of section kind of head b.

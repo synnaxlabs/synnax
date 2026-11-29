@@ -47,8 +47,10 @@ var _ = Describe("Files", func() {
 					"Should write the body, sync, sync the root, then commit the "+
 						"header sector",
 					func() {
-						b := checkpoint.Encode(db, generation, sample(2))
-						Expect(checkpoint.Write(fs, generation, b)).To(Succeed())
+						Expect(
+							checkpoint.Write(fs, db, generation, sample(2)),
+						).To(Succeed())
+						b := fileBytes(fs, name)
 						Expect(fs.Ops()).To(Equal([]string{
 							"truncate " + name + " " + itoa(len(b)),
 							"write " + name + " 4096 " + itoa(len(b)-4096),
@@ -67,9 +69,8 @@ var _ = Describe("Files", func() {
 					"Should remove the head of a failed attempt and sync the root",
 					func(failSync int) {
 						fs.failSync = failSync
-						b := checkpoint.Encode(db, generation, sample(2))
 						Expect(
-							checkpoint.Write(fs, generation, b),
+							checkpoint.Write(fs, db, generation, sample(2)),
 						).To(MatchError(errSync))
 						Expect(exists(name)).To(BeFalse())
 						ops := fs.Ops()
@@ -94,9 +95,8 @@ var _ = Describe("Files", func() {
 						"before the commit fails",
 					func() {
 						fs.failDir = 1
-						b := checkpoint.Encode(db, generation, sample(2))
 						Expect(
-							checkpoint.Write(fs, generation, b),
+							checkpoint.Write(fs, db, generation, sample(2)),
 						).To(MatchError(errSync))
 						Expect(exists(name)).To(BeFalse())
 						ops := fs.Ops()
@@ -107,9 +107,10 @@ var _ = Describe("Files", func() {
 				)
 
 				It("Should refuse a head that exists", func() {
-					b := checkpoint.Encode(db, generation, sample(2))
-					Expect(checkpoint.Write(fs, generation, b)).To(Succeed())
-					Expect(checkpoint.Write(fs, generation, b)).
+					Expect(
+						checkpoint.Write(fs, db, generation, sample(2)),
+					).To(Succeed())
+					Expect(checkpoint.Write(fs, db, generation, sample(2))).
 						To(MatchError(ContainSubstring("exists")))
 					_, s := MustSucceed2(checkpoint.Read(fs, generation))
 					Expect(s.Channels).To(HaveLen(3))
@@ -119,8 +120,10 @@ var _ = Describe("Files", func() {
 			Describe("RewriteSector", func() {
 				It("Should write the header sector back in place and sync the head",
 					func() {
-						b := checkpoint.Encode(db, generation, sample(2))
-						Expect(checkpoint.Write(fs, generation, b)).To(Succeed())
+						Expect(
+							checkpoint.Write(fs, db, generation, sample(2)),
+						).To(Succeed())
+						b := fileBytes(fs, name)
 						writes := len(fs.Ops())
 						Expect(checkpoint.RewriteSector(fs, generation)).To(Succeed())
 						Expect(fs.Ops()[writes:]).To(HaveExactElements(
@@ -141,8 +144,10 @@ var _ = Describe("Files", func() {
 			Describe("Read", func() {
 				var b []byte
 				BeforeEach(func() {
-					b = checkpoint.Encode(db, generation, sample(4000))
-					Expect(checkpoint.Write(fs, generation, b)).To(Succeed())
+					Expect(
+						checkpoint.Write(fs, db, generation, sample(4000)),
+					).To(Succeed())
+					b = fileBytes(fs, name)
 				})
 
 				DescribeTable(
@@ -275,8 +280,9 @@ var _ = Describe("Files", func() {
 				complete := func(gs ...uint64) {
 					GinkgoHelper()
 					for _, g := range gs {
-						b := checkpoint.Encode(db, g, &state.Snapshot{Sequence: 1})
-						Expect(checkpoint.Write(fs, g, b)).To(Succeed())
+						Expect(
+							checkpoint.Write(fs, db, g, &state.Snapshot{Sequence: 1}),
+						).To(Succeed())
 					}
 				}
 

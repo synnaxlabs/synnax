@@ -167,8 +167,7 @@ func (o *Owner) run() {
 
 // write writes the head h, then cleans the root.
 func (o *Owner) write(h head) error {
-	err := Write(o.cfg.FS, h.generation, Encode(o.cfg.DB, h.generation, h.snapshot))
-	if err != nil {
+	if err := Write(o.cfg.FS, o.cfg.DB, h.generation, h.snapshot); err != nil {
 		return err
 	}
 	return Clean(o.cfg.FS, h.generation)

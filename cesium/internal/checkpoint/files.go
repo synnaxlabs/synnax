@@ -21,15 +21,21 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 )
 
-// Write writes head bytes b of generation, from Encode, to the root fs: it creates the
-// file, sets its size, writes and syncs the body, syncs the root, then writes and syncs
-// the header sector. That last sync is the commit point. On an error, Write removes the
-// file with no further sync of it, and syncs the root.
-func Write(fs xfs.FS, generation uint64, b []byte) error {
+// Write writes the head of generation in database db that holds s to the root fs. Its
+// bytes depend on db, generation, and s alone. Write creates the file, sets its size,
+// writes and syncs the body, syncs the root, then writes and syncs the header sector.
+// That last sync is the commit point. On an error, Write removes the file with no
+// further sync of it, and syncs the root.
+func Write(fs xfs.FS, db, generation uint64, s *state.Snapshot) error {
+	b := encode(db, generation, s)
+	if invariants.Enabled {
+		checkRoundTrip(b, generation)
+	}
 	name := Name(generation)
 	f, err := fs.Open(name, os.O_CREATE|os.O_EXCL|os.O_RDWR)
 	if err != nil {

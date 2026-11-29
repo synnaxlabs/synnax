@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/invariants"
 )
 
 const (
@@ -57,16 +56,7 @@ var (
 // Name returns the file name of the head of generation.
 func Name(generation uint64) string { return fmt.Sprintf("%016x.head", generation) }
 
-// Encode returns the bytes of the head of generation in database db that holds s. The
-// bytes depend on db, generation, and s alone.
-func Encode(db, generation uint64, s *state.Snapshot) []byte {
-	b := encode(db, generation, s)
-	if invariants.Enabled {
-		checkRoundTrip(b, generation)
-	}
-	return b
-}
-
+// encode returns the bytes of the head of generation in database db that holds s.
 func encode(db, generation uint64, s *state.Snapshot) []byte {
 	clocks := clocksOf(s)
 	var l layout
