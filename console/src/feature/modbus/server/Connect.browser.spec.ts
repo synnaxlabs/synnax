@@ -90,6 +90,44 @@ describe("Modbus.Server.useConnectModal", async () => {
     expect(stored.connection).toEqual(server.connection);
   });
 
+  it("should keep a concurrent edit to another field", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByDisplayValue("modbus-existing.local"), {
+      target: { value: "gateway.local" },
+    });
+    const renamed = uniqueName("renamed");
+    await createTestClient().modbus.servers.dispatch(
+      server.key,
+      modbus.server.set({ path: ["name"], value: renamed }),
+    );
+    await screen.findByDisplayValue(renamed);
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.modbus.servers.retrieve({ key: server.key });
+    expect(stored.name).toBe(renamed);
+    expect(stored.connection).toMatchObject({ address: { host: "gateway.local" } });
+  });
+
+  it("should read a timeout typed alone as milliseconds", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByDisplayValue(server.name);
+    commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.modbus.servers.retrieve({ key: server.key });
+    expect(stored.connection.timeout).toBe(TimeSpan.milliseconds(500).nanoseconds);
+  });
+
   it("should start the serial settings over on a new transport", async () => {
     const server = await createServer();
     await renderModalOpener(
@@ -99,7 +137,9 @@ describe("Modbus.Server.useConnectModal", async () => {
     );
     await screen.findByDisplayValue(server.name);
     fireEvent.click(screen.getByText("Serial"));
-    await waitFor(() => expect(screen.getByDisplayValue("1")).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLInputElement>("Unit ID").value).toBe("1"),
+    );
     expect(screen.getByText("Little-endian")).toBeTruthy();
     expect(screen.queryByPlaceholderText("localhost")).toBeNull();
   });
@@ -134,6 +174,37 @@ describe("Modbus.Server.useConnectModal", async () => {
     expect(await screen.findByText("41")).toBeTruthy();
     expect(screen.getByText("4.5 ms")).toBeTruthy();
     expect(screen.getByText("12.0 ms")).toBeTruthy();
+  });
+
+  it("should show request counters that arrive while the form is open", async () => {
+    const server = await createServer();
+    await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByText("No requests counted yet")).toBeTruthy();
+    await client.statuses.set(
+      status.create<typeof modbus.server.statusDetailsZ>({
+        owner: modbus.server.resourceID(server.key),
+        variant: "success",
+        message: "Connected",
+        details: {
+          rack: rack.key,
+          server: server.key,
+          connected: true,
+          stats: {
+            requests: 17,
+            retries: 0,
+            timeouts: 0,
+            exceptions: 0,
+            lastResponse: TimeSpan.milliseconds(2),
+            maxResponse: TimeSpan.milliseconds(3),
+          },
+        },
+      }),
+    );
+    expect(await screen.findByText("17")).toBeTruthy();
   });
 
   it("should not show diagnostics for a new server", async () => {

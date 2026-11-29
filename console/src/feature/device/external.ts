@@ -14,6 +14,7 @@ import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
 import { Sift } from "@/feature/sift";
+import { FLAGS } from "@/flags";
 import type { Command } from "@/platform/command";
 
 export * from "@/feature/device/Connect";
@@ -30,7 +31,7 @@ export const COMMANDS: Command.Command[] = [
   CREATE_RACK_COMMAND,
   ...HTTP.Device.COMMANDS,
   ...Kafka.Device.COMMANDS,
-  ...Modbus.Device.COMMANDS,
+  ...(FLAGS.typedModbusServers ? Modbus.Server.COMMANDS : Modbus.Device.COMMANDS),
   ...MQTT.Device.COMMANDS,
   ...OPCUA.Device.COMMANDS,
   ...Sift.Device.COMMANDS,
