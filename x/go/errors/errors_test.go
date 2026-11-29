@@ -386,11 +386,11 @@ var _ = Describe("Is", func() {
 
 		It("Should return nil for a multi-cause error", func() {
 			err := &aggregateError{errs: []error{errors.New("a"), errors.New("b")}}
-			Expect(errors.UnwrapOnce(err)).To(BeNil())
+			Expect(errors.UnwrapOnce(err)).To(Succeed())
 		})
 
 		It("Should return nil for an error that wraps nothing", func() {
-			Expect(errors.UnwrapOnce(&customError{msg: "leaf"})).To(BeNil())
+			Expect(errors.UnwrapOnce(&customError{msg: "leaf"})).To(Succeed())
 		})
 	})
 
