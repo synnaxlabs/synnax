@@ -1,0 +1,99 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Sift } from "@/feature/sift";
+import { createAPIKey, createEnvironment, createRack } from "@/feature/sift/testutil";
+import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { findOption } from "@/platform/picker/testutil";
+import { findDialogTriggerByText } from "@/testutil";
+
+const client = createTestClient();
+
+describe("Sift.Environment.useConnectModal", async () => {
+  const rack = await createRack(client);
+
+  it("should populate the form from an existing environment", async () => {
+    const env = await createEnvironment(client, rack.key);
+    await renderModalOpener(
+      Sift.Environment.useConnectModal,
+      [{ deviceKey: env.key }],
+      {
+        client,
+      },
+    );
+    await screen.findByDisplayValue(env.name);
+    expect(screen.getByDisplayValue(env.address.host)).toBeTruthy();
+  });
+
+  it("should require a host and an API key", async () => {
+    await renderModalOpener(Sift.Environment.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    await screen.findByRole("dialog");
+    pressSaveTrigger();
+    expect(await screen.findByText("Host is required")).toBeTruthy();
+    expect(screen.getByText("API key is required")).toBeTruthy();
+  });
+
+  it("should create an environment", async () => {
+    const apiKey = await createAPIKey(client);
+    const name = uniqueName("sift_env");
+    await renderModalOpener(Sift.Environment.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.change(await screen.findByPlaceholderText("Environment name"), {
+      target: { value: name },
+    });
+    fireEvent.change(screen.getByPlaceholderText("grpc-api.siftstack.com"), {
+      target: { value: "sift.example.com" },
+    });
+    fireEvent.click(await findDialogTriggerByText("Select a secret"));
+    fireEvent.click(await findOption("secret", apiKey.name));
+    pressSaveTrigger();
+    await waitFor(async () => {
+      const [env] = await client.sift.environments.retrieve({
+        where: { name: { eq: name } },
+      });
+      expect(env).toMatchObject({
+        rack: rack.key,
+        address: { host: "sift.example.com" },
+        apiKey: apiKey.key,
+        transport: { type: "tls", serverTrust: { type: "system_roots" } },
+      });
+    });
+  });
+
+  it("should save an edit and keep the fields it did not change", async () => {
+    const env = await createEnvironment(client, rack.key);
+    await renderModalOpener(
+      Sift.Environment.useConnectModal,
+      [{ deviceKey: env.key }],
+      {
+        client,
+      },
+    );
+    const renamed = uniqueName("renamed");
+    fireEvent.change(await screen.findByDisplayValue(env.name), {
+      target: { value: renamed },
+    });
+    pressSaveTrigger();
+    await waitFor(async () =>
+      expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
+        name: renamed,
+        address: env.address,
+        apiKey: env.apiKey,
+      }),
+    );
+  });
+});
