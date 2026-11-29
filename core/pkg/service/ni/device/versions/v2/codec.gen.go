@@ -977,55 +977,55 @@ func (h Hardware) EncodeOrc(w *orc.Writer) error {
 			w.String(h.Terminals[i])
 		}
 	}
-	w.Float64(float64(h.AiMinRate))
-	if h.AiMaxSingleChannelRate != nil {
+	w.Float64(float64(h.AIMinRate))
+	if h.AIMaxSingleChannelRate != nil {
 		w.Bool(true)
-		w.Float64(float64(*h.AiMaxSingleChannelRate))
+		w.Float64(float64(*h.AIMaxSingleChannelRate))
 	} else {
 		w.Bool(false)
 	}
-	if h.AiMaxMultiChannelRate != nil {
+	if h.AIMaxMultiChannelRate != nil {
 		w.Bool(true)
-		w.Float64(float64(*h.AiMaxMultiChannelRate))
+		w.Float64(float64(*h.AIMaxMultiChannelRate))
 	} else {
 		w.Bool(false)
 	}
-	if h.AoMaxRate != nil {
+	if h.AOMaxRate != nil {
 		w.Bool(true)
-		w.Float64(float64(*h.AoMaxRate))
+		w.Float64(float64(*h.AOMaxRate))
 	} else {
 		w.Bool(false)
 	}
-	w.Bool(h.AiVoltageRanges != nil)
-	if h.AiVoltageRanges != nil {
-		w.Uint32(uint32(len(h.AiVoltageRanges)))
-		for i := range h.AiVoltageRanges {
-			w.Float64(float64(h.AiVoltageRanges[i].Lower))
-			w.Float64(float64(h.AiVoltageRanges[i].Upper))
+	w.Bool(h.AIVoltageRanges != nil)
+	if h.AIVoltageRanges != nil {
+		w.Uint32(uint32(len(h.AIVoltageRanges)))
+		for i := range h.AIVoltageRanges {
+			w.Float64(float64(h.AIVoltageRanges[i].Lower))
+			w.Float64(float64(h.AIVoltageRanges[i].Upper))
 		}
 	}
-	w.Bool(h.AiCurrentRanges != nil)
-	if h.AiCurrentRanges != nil {
-		w.Uint32(uint32(len(h.AiCurrentRanges)))
-		for i := range h.AiCurrentRanges {
-			w.Float64(float64(h.AiCurrentRanges[i].Lower))
-			w.Float64(float64(h.AiCurrentRanges[i].Upper))
+	w.Bool(h.AICurrentRanges != nil)
+	if h.AICurrentRanges != nil {
+		w.Uint32(uint32(len(h.AICurrentRanges)))
+		for i := range h.AICurrentRanges {
+			w.Float64(float64(h.AICurrentRanges[i].Lower))
+			w.Float64(float64(h.AICurrentRanges[i].Upper))
 		}
 	}
-	w.Bool(h.AoVoltageRanges != nil)
-	if h.AoVoltageRanges != nil {
-		w.Uint32(uint32(len(h.AoVoltageRanges)))
-		for i := range h.AoVoltageRanges {
-			w.Float64(float64(h.AoVoltageRanges[i].Lower))
-			w.Float64(float64(h.AoVoltageRanges[i].Upper))
+	w.Bool(h.AOVoltageRanges != nil)
+	if h.AOVoltageRanges != nil {
+		w.Uint32(uint32(len(h.AOVoltageRanges)))
+		for i := range h.AOVoltageRanges {
+			w.Float64(float64(h.AOVoltageRanges[i].Lower))
+			w.Float64(float64(h.AOVoltageRanges[i].Upper))
 		}
 	}
-	w.Bool(h.AoCurrentRanges != nil)
-	if h.AoCurrentRanges != nil {
-		w.Uint32(uint32(len(h.AoCurrentRanges)))
-		for i := range h.AoCurrentRanges {
-			w.Float64(float64(h.AoCurrentRanges[i].Lower))
-			w.Float64(float64(h.AoCurrentRanges[i].Upper))
+	w.Bool(h.AOCurrentRanges != nil)
+	if h.AOCurrentRanges != nil {
+		w.Uint32(uint32(len(h.AOCurrentRanges)))
+		for i := range h.AOCurrentRanges {
+			w.Float64(float64(h.AOCurrentRanges[i].Lower))
+			w.Float64(float64(h.AOCurrentRanges[i].Upper))
 		}
 	}
 	return nil
@@ -1146,7 +1146,7 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		h.AiMinRate = telem.Rate(rawV)
+		h.AIMinRate = telem.Rate(rawV)
 	}
 	{
 		present, err := r.Bool()
@@ -1162,24 +1162,7 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 				}
 				hv = telem.Rate(rawV)
 			}
-			h.AiMaxSingleChannelRate = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv telem.Rate
-			{
-				rawV, err := r.Float64()
-				if err != nil {
-					return err
-				}
-				hv = telem.Rate(rawV)
-			}
-			h.AiMaxMultiChannelRate = &hv
+			h.AIMaxSingleChannelRate = &hv
 		}
 	}
 	{
@@ -1196,7 +1179,24 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 				}
 				hv = telem.Rate(rawV)
 			}
-			h.AoMaxRate = &hv
+			h.AIMaxMultiChannelRate = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.Rate
+			{
+				rawV, err := r.Float64()
+				if err != nil {
+					return err
+				}
+				hv = telem.Rate(rawV)
+			}
+			h.AOMaxRate = &hv
 		}
 	}
 	{
@@ -1209,54 +1209,12 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			h.AiVoltageRanges = make([]spatial.ClosedBounds, n)
-			for i := range h.AiVoltageRanges {
-				if h.AiVoltageRanges[i].Lower, err = r.Float64(); err != nil {
+			h.AIVoltageRanges = make([]spatial.ClosedBounds, n)
+			for i := range h.AIVoltageRanges {
+				if h.AIVoltageRanges[i].Lower, err = r.Float64(); err != nil {
 					return err
 				}
-				if h.AiVoltageRanges[i].Upper, err = r.Float64(); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			h.AiCurrentRanges = make([]spatial.ClosedBounds, n)
-			for i := range h.AiCurrentRanges {
-				if h.AiCurrentRanges[i].Lower, err = r.Float64(); err != nil {
-					return err
-				}
-				if h.AiCurrentRanges[i].Upper, err = r.Float64(); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			h.AoVoltageRanges = make([]spatial.ClosedBounds, n)
-			for i := range h.AoVoltageRanges {
-				if h.AoVoltageRanges[i].Lower, err = r.Float64(); err != nil {
-					return err
-				}
-				if h.AoVoltageRanges[i].Upper, err = r.Float64(); err != nil {
+				if h.AIVoltageRanges[i].Upper, err = r.Float64(); err != nil {
 					return err
 				}
 			}
@@ -1272,12 +1230,54 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			h.AoCurrentRanges = make([]spatial.ClosedBounds, n)
-			for i := range h.AoCurrentRanges {
-				if h.AoCurrentRanges[i].Lower, err = r.Float64(); err != nil {
+			h.AICurrentRanges = make([]spatial.ClosedBounds, n)
+			for i := range h.AICurrentRanges {
+				if h.AICurrentRanges[i].Lower, err = r.Float64(); err != nil {
 					return err
 				}
-				if h.AoCurrentRanges[i].Upper, err = r.Float64(); err != nil {
+				if h.AICurrentRanges[i].Upper, err = r.Float64(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			h.AOVoltageRanges = make([]spatial.ClosedBounds, n)
+			for i := range h.AOVoltageRanges {
+				if h.AOVoltageRanges[i].Lower, err = r.Float64(); err != nil {
+					return err
+				}
+				if h.AOVoltageRanges[i].Upper, err = r.Float64(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			h.AOCurrentRanges = make([]spatial.ClosedBounds, n)
+			for i := range h.AOCurrentRanges {
+				if h.AOCurrentRanges[i].Lower, err = r.Float64(); err != nil {
+					return err
+				}
+				if h.AOCurrentRanges[i].Upper, err = r.Float64(); err != nil {
 					return err
 				}
 			}

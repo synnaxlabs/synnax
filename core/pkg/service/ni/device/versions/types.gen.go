@@ -63,62 +63,62 @@ const (
 type AIChannelType = v2.AIChannelType
 
 const (
-	AIChannelTypeAiVoltage                   AIChannelType = v2.AIChannelTypeAiVoltage
-	AIChannelTypeAiAccel                     AIChannelType = v2.AIChannelTypeAiAccel
-	AIChannelTypeAiBridge                    AIChannelType = v2.AIChannelTypeAiBridge
-	AIChannelTypeAiCurrent                   AIChannelType = v2.AIChannelTypeAiCurrent
-	AIChannelTypeAiForceBridgeTable          AIChannelType = v2.AIChannelTypeAiForceBridgeTable
-	AIChannelTypeAiForceBridgeTwoPointLin    AIChannelType = v2.AIChannelTypeAiForceBridgeTwoPointLin
-	AIChannelTypeAiForceIepe                 AIChannelType = v2.AIChannelTypeAiForceIepe
-	AIChannelTypeAiMicrophone                AIChannelType = v2.AIChannelTypeAiMicrophone
-	AIChannelTypeAiPressureBridgeTable       AIChannelType = v2.AIChannelTypeAiPressureBridgeTable
-	AIChannelTypeAiPressureBridgeTwoPointLin AIChannelType = v2.AIChannelTypeAiPressureBridgeTwoPointLin
-	AIChannelTypeAiResistance                AIChannelType = v2.AIChannelTypeAiResistance
-	AIChannelTypeAiRtd                       AIChannelType = v2.AIChannelTypeAiRtd
-	AIChannelTypeAiStrainGauge               AIChannelType = v2.AIChannelTypeAiStrainGauge
-	AIChannelTypeAiTempBuiltin               AIChannelType = v2.AIChannelTypeAiTempBuiltin
-	AIChannelTypeAiThermocouple              AIChannelType = v2.AIChannelTypeAiThermocouple
-	AIChannelTypeAiTorqueBridgeTable         AIChannelType = v2.AIChannelTypeAiTorqueBridgeTable
-	AIChannelTypeAiTorqueBridgeTwoPointLin   AIChannelType = v2.AIChannelTypeAiTorqueBridgeTwoPointLin
-	AIChannelTypeAiVelocityIepe              AIChannelType = v2.AIChannelTypeAiVelocityIepe
-	AIChannelTypeAiAccel4WireDcVoltage       AIChannelType = v2.AIChannelTypeAiAccel4WireDcVoltage
-	AIChannelTypeAiAccelCharge               AIChannelType = v2.AIChannelTypeAiAccelCharge
-	AIChannelTypeAiCharge                    AIChannelType = v2.AIChannelTypeAiCharge
-	AIChannelTypeAiCurrentRms                AIChannelType = v2.AIChannelTypeAiCurrentRms
-	AIChannelTypeAiForceBridgePolynomial     AIChannelType = v2.AIChannelTypeAiForceBridgePolynomial
-	AIChannelTypeAiFreqVoltage               AIChannelType = v2.AIChannelTypeAiFreqVoltage
-	AIChannelTypeAiPressureBridgePolynomial  AIChannelType = v2.AIChannelTypeAiPressureBridgePolynomial
-	AIChannelTypeAiThermistorIex             AIChannelType = v2.AIChannelTypeAiThermistorIex
-	AIChannelTypeAiThermistorVex             AIChannelType = v2.AIChannelTypeAiThermistorVex
-	AIChannelTypeAiTorqueBridgePolynomial    AIChannelType = v2.AIChannelTypeAiTorqueBridgePolynomial
-	AIChannelTypeAiVoltageRms                AIChannelType = v2.AIChannelTypeAiVoltageRms
-	AIChannelTypeAiVoltageWithExcit          AIChannelType = v2.AIChannelTypeAiVoltageWithExcit
+	AIChannelTypeAIVoltage                   AIChannelType = v2.AIChannelTypeAIVoltage
+	AIChannelTypeAIAccel                     AIChannelType = v2.AIChannelTypeAIAccel
+	AIChannelTypeAIBridge                    AIChannelType = v2.AIChannelTypeAIBridge
+	AIChannelTypeAICurrent                   AIChannelType = v2.AIChannelTypeAICurrent
+	AIChannelTypeAIForceBridgeTable          AIChannelType = v2.AIChannelTypeAIForceBridgeTable
+	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = v2.AIChannelTypeAIForceBridgeTwoPointLin
+	AIChannelTypeAIForceIEPE                 AIChannelType = v2.AIChannelTypeAIForceIEPE
+	AIChannelTypeAIMicrophone                AIChannelType = v2.AIChannelTypeAIMicrophone
+	AIChannelTypeAIPressureBridgeTable       AIChannelType = v2.AIChannelTypeAIPressureBridgeTable
+	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = v2.AIChannelTypeAIPressureBridgeTwoPointLin
+	AIChannelTypeAIResistance                AIChannelType = v2.AIChannelTypeAIResistance
+	AIChannelTypeAIRTD                       AIChannelType = v2.AIChannelTypeAIRTD
+	AIChannelTypeAIStrainGauge               AIChannelType = v2.AIChannelTypeAIStrainGauge
+	AIChannelTypeAITempBuiltin               AIChannelType = v2.AIChannelTypeAITempBuiltin
+	AIChannelTypeAIThermocouple              AIChannelType = v2.AIChannelTypeAIThermocouple
+	AIChannelTypeAITorqueBridgeTable         AIChannelType = v2.AIChannelTypeAITorqueBridgeTable
+	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = v2.AIChannelTypeAITorqueBridgeTwoPointLin
+	AIChannelTypeAIVelocityIEPE              AIChannelType = v2.AIChannelTypeAIVelocityIEPE
+	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = v2.AIChannelTypeAIAccel4WireDCVoltage
+	AIChannelTypeAIAccelCharge               AIChannelType = v2.AIChannelTypeAIAccelCharge
+	AIChannelTypeAICharge                    AIChannelType = v2.AIChannelTypeAICharge
+	AIChannelTypeAICurrentRMS                AIChannelType = v2.AIChannelTypeAICurrentRMS
+	AIChannelTypeAIForceBridgePolynomial     AIChannelType = v2.AIChannelTypeAIForceBridgePolynomial
+	AIChannelTypeAIFreqVoltage               AIChannelType = v2.AIChannelTypeAIFreqVoltage
+	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = v2.AIChannelTypeAIPressureBridgePolynomial
+	AIChannelTypeAIThermistorIEx             AIChannelType = v2.AIChannelTypeAIThermistorIEx
+	AIChannelTypeAIThermistorVEx             AIChannelType = v2.AIChannelTypeAIThermistorVEx
+	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = v2.AIChannelTypeAITorqueBridgePolynomial
+	AIChannelTypeAIVoltageRMS                AIChannelType = v2.AIChannelTypeAIVoltageRMS
+	AIChannelTypeAIVoltageWithExcit          AIChannelType = v2.AIChannelTypeAIVoltageWithExcit
 )
 
 // AOChannelType is the type of an analog output channel.
 type AOChannelType = v2.AOChannelType
 
 const (
-	AOChannelTypeAoCurrent AOChannelType = v2.AOChannelTypeAoCurrent
-	AOChannelTypeAoFuncGen AOChannelType = v2.AOChannelTypeAoFuncGen
-	AOChannelTypeAoVoltage AOChannelType = v2.AOChannelTypeAoVoltage
+	AOChannelTypeAOCurrent AOChannelType = v2.AOChannelTypeAOCurrent
+	AOChannelTypeAOFuncGen AOChannelType = v2.AOChannelTypeAOFuncGen
+	AOChannelTypeAOVoltage AOChannelType = v2.AOChannelTypeAOVoltage
 )
 
 // CIChannelType is the type of a counter input channel.
 type CIChannelType = v2.CIChannelType
 
 const (
-	CIChannelTypeCiFrequency       CIChannelType = v2.CIChannelTypeCiFrequency
-	CIChannelTypeCiEdgeCount       CIChannelType = v2.CIChannelTypeCiEdgeCount
-	CIChannelTypeCiPeriod          CIChannelType = v2.CIChannelTypeCiPeriod
-	CIChannelTypeCiPulseWidth      CIChannelType = v2.CIChannelTypeCiPulseWidth
-	CIChannelTypeCiSemiPeriod      CIChannelType = v2.CIChannelTypeCiSemiPeriod
-	CIChannelTypeCiTwoEdgeSep      CIChannelType = v2.CIChannelTypeCiTwoEdgeSep
-	CIChannelTypeCiVelocityLinear  CIChannelType = v2.CIChannelTypeCiVelocityLinear
-	CIChannelTypeCiVelocityAngular CIChannelType = v2.CIChannelTypeCiVelocityAngular
-	CIChannelTypeCiPositionLinear  CIChannelType = v2.CIChannelTypeCiPositionLinear
-	CIChannelTypeCiPositionAngular CIChannelType = v2.CIChannelTypeCiPositionAngular
-	CIChannelTypeCiDutyCycle       CIChannelType = v2.CIChannelTypeCiDutyCycle
+	CIChannelTypeCIFrequency       CIChannelType = v2.CIChannelTypeCIFrequency
+	CIChannelTypeCIEdgeCount       CIChannelType = v2.CIChannelTypeCIEdgeCount
+	CIChannelTypeCIPeriod          CIChannelType = v2.CIChannelTypeCIPeriod
+	CIChannelTypeCIPulseWidth      CIChannelType = v2.CIChannelTypeCIPulseWidth
+	CIChannelTypeCISemiPeriod      CIChannelType = v2.CIChannelTypeCISemiPeriod
+	CIChannelTypeCITwoEdgeSep      CIChannelType = v2.CIChannelTypeCITwoEdgeSep
+	CIChannelTypeCIVelocityLinear  CIChannelType = v2.CIChannelTypeCIVelocityLinear
+	CIChannelTypeCIVelocityAngular CIChannelType = v2.CIChannelTypeCIVelocityAngular
+	CIChannelTypeCIPositionLinear  CIChannelType = v2.CIChannelTypeCIPositionLinear
+	CIChannelTypeCIPositionAngular CIChannelType = v2.CIChannelTypeCIPositionAngular
+	CIChannelTypeCIDutyCycle       CIChannelType = v2.CIChannelTypeCIDutyCycle
 )
 
 // AnalogInputPort is an analog input port of an NI device.
