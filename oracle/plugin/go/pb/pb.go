@@ -415,6 +415,7 @@ func (p *Plugin) addUnionTranslators(
 	}
 	if len(data.UnionTranslators) > 0 {
 		data.AddExternal("github.com/synnaxlabs/x/errors")
+		data.AddExternal("github.com/synnaxlabs/x/validate")
 	}
 	return nil
 }
@@ -892,7 +893,7 @@ func (p *Plugin) buildMapValueConversion(
 	}
 	keyName := dealiasPrimitive(keyRef, data.table).Name
 	mvc := p.buildMapElementConversion(typeRef, data)
-	if !narrowKeyPrimitive(keyName) {
+	if !narrowPrimitive(keyName) {
 		return mvc
 	}
 	keyType := primitiveToProtoType(keyName)
@@ -903,13 +904,12 @@ func (p *Plugin) buildMapValueConversion(
 	if mvc == nil {
 		return nil
 	}
-	data.AddInternal("xpb", "github.com/synnaxlabs/x/pb")
 	mvc.GoMapType = "map[" + goKeyType + strings.TrimPrefix(
 		mvc.GoMapType,
 		"map["+keyType,
 	)
 	mvc.ForwardKeyExpr = keyType + "(k)"
-	mvc.BackwardKeyExpr = "xpb.Narrow[" + goKeyType + "](k)"
+	mvc.BackwardKeyExpr = narrowBackward(goKeyType, "k", data)
 	return mvc
 }
 
@@ -974,14 +974,36 @@ func isStringEnum(ref resolution.TypeRef, data *templateData) bool {
 	return isEnum && !form.IsIntEnum
 }
 
-// narrowKeyPrimitive reports whether a map key is narrower than its proto key type and
-// fills the whole range of its Go type, so that a range check on the Go type is exact.
-func narrowKeyPrimitive(name string) bool {
+// narrowPrimitive reports whether a primitive is narrower than its proto type and fills
+// the whole range of its Go type, so that a range check on the Go type is exact.
+func narrowPrimitive(name string) bool {
 	switch name {
 	case "int8", "int16", "uint8", "uint16":
 		return true
 	}
 	return false
+}
+
+// narrowBackward returns the conversion of the proto integer pbField to the narrower Go
+// type goType, which returns an error when the value does not fit.
+func narrowBackward(goType, pbField string, data *templateData) string {
+	data.AddInternal("xpb", "github.com/synnaxlabs/x/pb")
+	return "xpb.Narrow[" + goType + "](" + pbField + ")"
+}
+
+// narrowArrayBackward returns the element by element conversion of the proto integer
+// array pbField to an array of the narrower Go type goType.
+func narrowArrayBackward(goType, pbField string, data *templateData) string {
+	return fmt.Sprintf(`func() ([]%s, error) {
+		result := make([]%s, len(%s))
+		for i, v := range %s {
+			var err error
+			if result[i], err = %s; err != nil {
+				return nil, err
+			}
+		}
+		return result, nil
+	}()`, goType, goType, pbField, pbField, narrowBackward(goType, "v", data))
 }
 
 // castablePrimitive reports whether a primitive has the same Go type as its proto
@@ -1098,7 +1120,7 @@ func (p *Plugin) primitiveMapElementConversion(
 	if !primitiveNeedsConversion(valName) {
 		return nil
 	}
-	fwd, bwd, _, _ := p.generatePrimitiveConversion(valName, "v", "v", data)
+	fwd, bwd, _, bwdErr := p.generatePrimitiveConversion(valName, "v", "v", data)
 	return &mapValueConversionData{
 		GoMapType: fmt.Sprintf("map[%s]%s", keyType, valName),
 		PBMapType: fmt.Sprintf(
@@ -1108,6 +1130,7 @@ func (p *Plugin) primitiveMapElementConversion(
 		),
 		ForwardValueExpr:  fwd,
 		BackwardValueExpr: bwd,
+		BackwardHasError:  bwdErr,
 	}
 }
 
@@ -1129,12 +1152,17 @@ func (p *Plugin) distinctMapElementConversion(
 		return nil
 	}
 	protoType := primitiveToProtoType(base.Name)
-	return &mapValueConversionData{
+	mvc := &mapValueConversionData{
 		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
 		PBMapType:         fmt.Sprintf("map[%s]%s", keyType, protoType),
 		ForwardValueExpr:  protoType + "(v)",
 		BackwardValueExpr: goValType + "(v)",
 	}
+	if narrowPrimitive(base.Name) {
+		mvc.BackwardValueExpr = narrowBackward(goValType, "v", data)
+		mvc.BackwardHasError = true
+	}
+	return mvc
 }
 
 func (p *Plugin) processGenericStructForTranslation(
@@ -1475,8 +1503,12 @@ func (p *Plugin) generateFieldConversion(
 			keyPkgAlias = naming.DerivePackageName(goOutput)
 			data.AddInternal(keyPkgAlias, resolveGoImportPath(goOutput, data.repoRoot))
 		}
-		return fmt.Sprintf("%s(%s)", protoType, goFieldName),
-			fmt.Sprintf("%s.Key(%s)", keyPkgAlias, pbFieldName),
+		forward = fmt.Sprintf("%s(%s)", protoType, goFieldName)
+		if narrowPrimitive(typeRef.Name) {
+			return forward, narrowBackward(keyPkgAlias+".Key", pbFieldName, data),
+				"", false, true
+		}
+		return forward, fmt.Sprintf("%s.Key(%s)", keyPkgAlias, pbFieldName),
 			"", false, false
 	}
 
@@ -1563,16 +1595,16 @@ var primitiveCasts = map[string]primitiveCast{
 	"data_type": {"telem.DataType", "string", "github.com/synnaxlabs/x/telem"},
 	"uint12":    {"types.Uint12", "uint32", "github.com/synnaxlabs/x/types"},
 	"uint20":    {"types.Uint20", "uint32", "github.com/synnaxlabs/x/types"},
-	"int8":      {"int8", "int32", ""},
-	"int16":     {"int16", "int32", ""},
-	"uint8":     {"uint8", "uint32", ""},
-	"uint16":    {"uint16", "uint32", ""},
 }
 
 func (p *Plugin) generatePrimitiveConversion(
 	primitive, goField, pbField string,
 	data *templateData,
 ) (forward, backward string, hasError, hasBackwardError bool) {
+	if narrowPrimitive(primitive) {
+		return fmt.Sprintf("%s(%s)", primitiveToProtoType(primitive), goField),
+			narrowBackward(primitive, pbField, data), false, true
+	}
 	if cast, ok := primitiveCasts[primitive]; ok {
 		if cast.pkg != "" {
 			data.AddExternal(cast.pkg)
@@ -1930,8 +1962,10 @@ func (p *Plugin) generateTypeDefConversion(
 		return forward, fmt.Sprintf("%s(%s)", cast, backward), "", hasError, false
 	}
 	forward = fmt.Sprintf("%s(%s)", primitiveToProtoType(baseType.Name), goField)
-	backward = fmt.Sprintf("%s(%s)", cast, pbField)
-	return forward, backward, "", false, false
+	if narrowPrimitive(baseType.Name) {
+		return forward, narrowBackward(cast, pbField, data), "", false, true
+	}
+	return forward, fmt.Sprintf("%s(%s)", cast, pbField), "", false, false
 }
 
 func (p *Plugin) generateArrayConversion(
@@ -2012,14 +2046,24 @@ func (p *Plugin) elementArrayConversion(
 	// `[]channel.Key` cannot be assigned to `[]uint32` (and vice-versa), so emit lo.Map
 	// conversions in both directions using the proto/distinct type names.
 	if dealiased {
-		if f, b, converted := p.distinctArrayConversion(
+		if f, b, narrow, converted := p.distinctArrayConversion(
 			elem,
 			data,
 			goField,
 			pbField,
 		); converted {
-			return f, b, false, false
+			return f, b, false, narrow
 		}
+	}
+
+	if name := dealiasPrimitive(elemType, data.table).Name; narrowPrimitive(name) {
+		data.AddExternal("github.com/samber/lo")
+		protoType := primitiveToProtoType(name)
+		return fmt.Sprintf(
+				"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
+				goField, name, protoType, protoType,
+			),
+			narrowArrayBackward(name, pbField, data), false, true
 	}
 
 	// A primitive that protobuf retypes converts element by element.
@@ -2132,26 +2176,26 @@ func uuidArrayBackward(uuidGoName, pbField string) string {
 	}()`, uuidGoName, uuidGoName, pbField, pbField, uuidGoName)
 }
 
-// distinctArrayConversion returns the per-element cast conversion of an array whose
-// elements are a distinct type over a primitive other than uuid. It returns false for
-// any other element.
+// distinctArrayConversion returns the per-element conversion of an array whose elements
+// are a distinct type over a primitive other than uuid, and whether the backward
+// conversion narrows with an error. It returns false for any other element.
 func (p *Plugin) distinctArrayConversion(
 	elem resolution.Type,
 	data *templateData,
 	goField, pbField string,
-) (forward, backward string, ok bool) {
+) (forward, backward string, narrow, ok bool) {
 	distinctForm, isDistinct := elem.Form.(resolution.DistinctForm)
 	if !isDistinct {
-		return "", "", false
+		return "", "", false, false
 	}
 	base := dealiasPrimitive(distinctForm.Base, data.table)
 	if !resolution.IsPrimitive(base.Name) || base.Name == "uuid" {
-		return "", "", false
+		return "", "", false, false
 	}
 	data.AddExternal("github.com/samber/lo")
 	elemGoType, ok := p.qualifiedDistinctGoName(elem, data)
 	if !ok {
-		return "", "", false
+		return "", "", false, false
 	}
 	protoType := primitiveToProtoType(base.Name)
 	forward = fmt.Sprintf(
@@ -2161,6 +2205,9 @@ func (p *Plugin) distinctArrayConversion(
 		protoType,
 		protoType,
 	)
+	if narrowPrimitive(base.Name) {
+		return forward, narrowArrayBackward(elemGoType, pbField, data), true, true
+	}
 	backward = fmt.Sprintf(
 		"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
 		pbField,
@@ -2168,7 +2215,7 @@ func (p *Plugin) distinctArrayConversion(
 		elemGoType,
 		elemGoType,
 	)
-	return forward, backward, true
+	return forward, backward, false, true
 }
 
 // uuidElemGoName reports whether an array element is a uuid, directly or through

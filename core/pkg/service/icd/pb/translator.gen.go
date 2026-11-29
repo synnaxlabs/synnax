@@ -23,6 +23,7 @@ import (
 	payloadpb "github.com/synnaxlabs/x/payload/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // BaseFieldToPB converts BaseField to BaseField.
@@ -701,10 +702,10 @@ func BinaryBaseFieldToPB(r icd.BinaryBaseField) (*BinaryBaseField, error) {
 		Scale:           r.Scale,
 		Offset:          r.Offset,
 		Units:           r.Units,
-		StartBit:        uint32(r.StartBit),
-		BitLength:       uint32(r.BitLength),
 		MultiplexValues: r.MultiplexValues,
 		Key:             r.Key.String(),
+		StartBit:        uint32(r.StartBit),
+		BitLength:       uint32(r.BitLength),
 		ByteOrder:       byteOrderVal,
 	}
 	if r.Min != nil {
@@ -735,6 +736,14 @@ func BinaryBaseFieldFromPB(pb *BinaryBaseField) (icd.BinaryBaseField, error) {
 	if err != nil {
 		return icd.BinaryBaseField{}, err
 	}
+	r.StartBit, err = xpb.Narrow[uint16](pb.StartBit)
+	if err != nil {
+		return icd.BinaryBaseField{}, err
+	}
+	r.BitLength, err = xpb.Narrow[uint8](pb.BitLength)
+	if err != nil {
+		return icd.BinaryBaseField{}, err
+	}
 	r.ByteOrder, err = ByteOrderFromPB(pb.ByteOrder)
 	if err != nil {
 		return icd.BinaryBaseField{}, err
@@ -743,8 +752,6 @@ func BinaryBaseFieldFromPB(pb *BinaryBaseField) (icd.BinaryBaseField, error) {
 	r.Scale = pb.Scale
 	r.Offset = pb.Offset
 	r.Units = pb.Units
-	r.StartBit = uint16(pb.StartBit)
-	r.BitLength = uint8(pb.BitLength)
 	r.MultiplexValues = pb.MultiplexValues
 	if pb.Min != nil {
 		r.Min = pb.Min
@@ -2130,7 +2137,10 @@ func BinaryPayloadFromPB(pb *PayloadBinaryPayload) (icd.BinaryPayload, error) {
 		return icd.BinaryPayload{}, err
 	}
 	if pb.Length != nil {
-		v := uint16(*pb.Length)
+		v, err := xpb.Narrow[uint16](*pb.Length)
+		if err != nil {
+			return icd.BinaryPayload{}, err
+		}
 		r.Length = &v
 	}
 	if pb.Identifier != nil {
@@ -2616,6 +2626,8 @@ func IdentifierFromPB(pb *Identifier) (icd.Identifier, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Identifier: no variant set")
 	}
 	return r, nil
 }
@@ -2735,6 +2747,8 @@ func BinaryFieldFromPB(pb *BinaryField) (icd.BinaryField, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "BinaryField: no variant set")
 	}
 	return r, nil
 }
@@ -2831,6 +2845,8 @@ func TextFieldFromPB(pb *TextField) (icd.TextField, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "TextField: no variant set")
 	}
 	return r, nil
 }
@@ -2907,6 +2923,8 @@ func TimestampDefaultFromPB(pb *TimestampDefault) (icd.TimestampDefault, error) 
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "TimestampDefault: no variant set")
 	}
 	return r, nil
 }
@@ -2983,6 +3001,8 @@ func UUIDDefaultFromPB(pb *UUIDDefault) (icd.UUIDDefault, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "UUIDDefault: no variant set")
 	}
 	return r, nil
 }
@@ -3240,6 +3260,8 @@ func JSONFieldFromPB(pb *JSONField) (icd.JSONField, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "JSONField: no variant set")
 	}
 	return r, nil
 }
@@ -3428,6 +3450,8 @@ func JSONMatchFromPB(pb *JSONMatch) (icd.JSONMatch, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "JSONMatch: no variant set")
 	}
 	return r, nil
 }
@@ -3517,6 +3541,8 @@ func PayloadFromPB(pb *Payload) (icd.Payload, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Payload: no variant set")
 	}
 	return r, nil
 }
@@ -3632,6 +3658,8 @@ func FramingFromPB(pb *Framing) (icd.Framing, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Framing: no variant set")
 	}
 	return r, nil
 }

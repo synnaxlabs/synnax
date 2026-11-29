@@ -26,6 +26,7 @@ import (
 	xpb "github.com/synnaxlabs/x/pb"
 	spatialpb "github.com/synnaxlabs/x/spatial/pb"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // DeviceToPB converts Device to Device.
@@ -1273,6 +1274,10 @@ func AnalogInputPortFromPB(pb *AnalogInputPort) (device.AnalogInputPort, error) 
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Port, err = xpb.Narrow[uint16](pb.Port)
+	if err != nil {
+		return device.AnalogInputPort{}, err
+	}
 	r.TerminalConfigs, err = lo.MapErr(pb.TerminalConfigs, func(v TerminalConfig, _ int) (device.TerminalConfig, error) { return TerminalConfigFromPB(v) })
 	if err != nil {
 		return device.AnalogInputPort{}, err
@@ -1281,7 +1286,6 @@ func AnalogInputPortFromPB(pb *AnalogInputPort) (device.AnalogInputPort, error) 
 	if err != nil {
 		return device.AnalogInputPort{}, err
 	}
-	r.Port = uint16(pb.Port)
 	if pb.DefaultTerminalConfig != nil {
 		val, err := TerminalConfigFromPB(*pb.DefaultTerminalConfig)
 		if err != nil {
@@ -1351,6 +1355,10 @@ func AnalogOutputPortFromPB(pb *AnalogOutputPort) (device.AnalogOutputPort, erro
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Port, err = xpb.Narrow[uint16](pb.Port)
+	if err != nil {
+		return device.AnalogOutputPort{}, err
+	}
 	r.TerminalConfigs, err = lo.MapErr(pb.TerminalConfigs, func(v TerminalConfig, _ int) (device.TerminalConfig, error) { return TerminalConfigFromPB(v) })
 	if err != nil {
 		return device.AnalogOutputPort{}, err
@@ -1359,7 +1367,6 @@ func AnalogOutputPortFromPB(pb *AnalogOutputPort) (device.AnalogOutputPort, erro
 	if err != nil {
 		return device.AnalogOutputPort{}, err
 	}
-	r.Port = uint16(pb.Port)
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -1414,11 +1421,14 @@ func CounterPortFromPB(pb *CounterPort) (device.CounterPort, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Port, err = xpb.Narrow[uint16](pb.Port)
+	if err != nil {
+		return device.CounterPort{}, err
+	}
 	r.Types, err = lo.MapErr(pb.Types, func(v CIChannelType, _ int) (device.CIChannelType, error) { return CIChannelTypeFromPB(v) })
 	if err != nil {
 		return device.CounterPort{}, err
 	}
-	r.Port = uint16(pb.Port)
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -1452,10 +1462,10 @@ func CounterPortsFromPB(pbs []*CounterPort) ([]device.CounterPort, error) {
 // DigitalPortToPB converts DigitalPort to DigitalPort.
 func DigitalPortToPB(r device.DigitalPort) (*DigitalPort, error) {
 	pb := &DigitalPort{
-		Port:   uint32(r.Port),
-		Lines:  uint32(r.Lines),
 		Input:  r.Input,
 		Output: r.Output,
+		Port:   uint32(r.Port),
+		Lines:  uint32(r.Lines),
 	}
 	return pb, nil
 }
@@ -1470,8 +1480,15 @@ func DigitalPortFromPB(pb *DigitalPort) (device.DigitalPort, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
-	r.Port = uint16(pb.Port)
-	r.Lines = uint8(pb.Lines)
+	var err error
+	r.Port, err = xpb.Narrow[uint16](pb.Port)
+	if err != nil {
+		return device.DigitalPort{}, err
+	}
+	r.Lines, err = xpb.Narrow[uint8](pb.Lines)
+	if err != nil {
+		return device.DigitalPort{}, err
+	}
 	r.Input = pb.Input
 	r.Output = pb.Output
 	defaults.FillGroups(&r)
@@ -1705,6 +1722,8 @@ func UpdateFromPB(pb *Update) (device.Update, error) {
 			return r, err
 		}
 		r.Variant = device.ConfigurationUpdate{Configuration: inner}
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Update: no variant set")
 	}
 	return r, nil
 }
