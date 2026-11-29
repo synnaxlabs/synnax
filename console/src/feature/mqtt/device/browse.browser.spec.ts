@@ -42,6 +42,7 @@ describe("MQTT.Device browse", () => {
               optional: false,
             },
           ],
+          containers: [],
           count: 1,
         },
       ],

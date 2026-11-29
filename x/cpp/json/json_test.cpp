@@ -2003,6 +2003,7 @@ TEST(testShape, testAbsentIndexAndPresent) {
            {"enum_labels", {"OFF", "ON"}},
            {"optional", false},
            {"sample", "\"ON\""}}}},
+        {"containers", json::array()},
         {"count", 3},
     };
     Parser parser(wire);
