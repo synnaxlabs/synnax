@@ -129,7 +129,8 @@ InlineRead struct {
 ReadEntry union on type extends BaseReadEntry {
     plain {
         topic            string = "" {
-            @doc value "is the topic to subscribe to. It holds no wildcards."
+            @doc value   "is the topic to subscribe to. It holds no wildcards."
+            @go validate pattern "^[^#+]+$" "Topic must not be empty or hold the wildcards # or +"
         }
         qos              QoS = at_most_once {
             @doc value "is the quality of service of the subscription."
@@ -237,7 +238,8 @@ BaseWriteTarget struct {
 WriteTarget union on type extends BaseWriteTarget {
     plain {
         topic    string = "" {
-            @doc value "is the topic to publish to."
+            @doc value   "is the topic to publish to."
+            @go validate pattern "^[^#+]+$" "Topic must not be empty or hold the wildcards # or +"
         }
         qos      QoS = at_least_once {
             @doc value "is the quality of service of the publish."

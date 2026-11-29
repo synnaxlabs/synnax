@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -27,6 +28,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^#+]+$")
 
 // QoS is the MQTT quality of service of a subscription or a publish: level 0, 1, or 2.
 type QoS = v2.QoS
@@ -130,6 +133,7 @@ func (p *PlainReadEntry) SetDefaults() {
 func (p PlainReadEntry) Validate() error {
 	v := validate.New("PlainReadEntry")
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
+	v.Ternary("topic", !validatePattern0.MatchString(string(p.Topic)), "Topic must not be empty or hold the wildcards # or +")
 	return v.Error()
 }
 
@@ -456,6 +460,7 @@ func (p *PlainWriteTarget) SetDefaults() {
 func (p PlainWriteTarget) Validate() error {
 	v := validate.New("PlainWriteTarget")
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
+	v.Ternary("topic", !validatePattern0.MatchString(string(p.Topic)), "Topic must not be empty or hold the wildcards # or +")
 	v.Exec(func() error { return validate.PathedError(p.Message.Validate(), "message") })
 	return v.Error()
 }
