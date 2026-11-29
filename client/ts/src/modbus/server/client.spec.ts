@@ -166,6 +166,39 @@ describe("Modbus server", async () => {
       expect(retrieved.connection).toMatchObject({ transport: "tcp", unitId: 7 });
     });
 
+    it("should apply the actions to the cached server before the Core replies", async () => {
+      const s = await create();
+      await client.modbus.servers.retrieve({ key: s.key });
+      const sent = client.modbus.servers.dispatch(s.key, rename("Pending"));
+      expect(expectLive(client.modbus.servers.watch(s.key).getCached()).name).toBe(
+        "Pending",
+      );
+      await sent;
+    });
+
+    it("should roll the cached server back when the Core refuses", async () => {
+      const s = await create();
+      await client.modbus.servers.retrieve({ key: s.key });
+      await expect(client.modbus.servers.dispatch(s.key, rename(""))).rejects.toSatisfy(
+        ValidationError.matches,
+      );
+      expect(expectLive(client.modbus.servers.watch(s.key).getCached()).name).toBe(
+        s.name,
+      );
+    });
+
+    it("should refuse an action the cached server cannot hold", async () => {
+      const s = await create();
+      await client.modbus.servers.retrieve({ key: s.key });
+      await expect(
+        client.modbus.servers.dispatch(
+          s.key,
+          modbus.server.set({ path: ["key"], value: uuid.create() }),
+        ),
+      ).rejects.toThrow();
+      expect((await client.modbus.servers.retrieve({ key: s.key })).key).toBe(s.key);
+    });
+
     it("should throw a ValidationError for an invalid result", async () => {
       const s = await create();
       await expect(client.modbus.servers.dispatch(s.key, rename(""))).rejects.toSatisfy(
@@ -191,6 +224,15 @@ describe("Modbus server", async () => {
   });
 
   describe("cache", () => {
+    it("should receive a server another client creates", async () => {
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.modbus.servers.onSet((server) => seen.push(server.key));
+      const s = await create();
+      await expect.poll(() => seen).toContain(s.key);
+      stop();
+    });
+
     it("should receive a server another client renames", async () => {
       const s = await create();
       await other.modbus.servers.retrieve({ key: s.key });
