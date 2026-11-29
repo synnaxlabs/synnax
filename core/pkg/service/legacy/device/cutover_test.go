@@ -10,6 +10,7 @@
 package device_test
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"math"
 
@@ -96,17 +97,27 @@ var _ = Describe("Cutover", func() {
 			Expect(string(b)).To(ContainSubstring(`"serial"`))
 		})
 
-		It("Should stage the device without a NaN property", func(ctx SpecContext) {
-			dev.Properties = msgpack.EncodedJSON{"rate": math.NaN()}
+		It("Should stage non-finite floats as strings and keep the rest", func(
+			ctx SpecContext,
+		) {
+			dev.Properties = msgpack.EncodedJSON{
+				"rate":   math.NaN(),
+				"limits": []any{math.Inf(1), math.Inf(-1), 2.5},
+				"nested": map[string]any{"gain": math.NaN(), "name": "\xff"},
+			}
 			Expect(device.Quarantine(
 				ctx, tx, alamos.Instrumentation{}, dev, "bad rate",
 			)).To(Succeed())
 			b, closer := MustSucceed2(tx.Get([]byte("sy_device_quarantine/" + dev.Key)))
 			DeferClose(closer)
-			var staged device.Device
-			Expect(json.Unmarshal(b, &staged)).To(Succeed())
-			Expect(staged.Key).To(Equal(dev.Key))
-			Expect(staged.Properties).To(BeEmpty())
+			var staged map[string]any
+			Expect(json.Unmarshal(b, &staged, jsontext.AllowInvalidUTF8(true))).
+				To(Succeed())
+			Expect(staged["properties"]).To(Equal(map[string]any{
+				"rate":   "NaN",
+				"limits": []any{"+Inf", "-Inf", 2.5},
+				"nested": map[string]any{"gain": "NaN", "name": "\ufffd"},
+			}))
 		})
 	})
 
