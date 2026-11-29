@@ -83,7 +83,7 @@ type ReadTaskConfig struct {
 	Framer *framer.Service
 	// Channel names the channels in the error of a failed run.
 	//
-	// [OPTIONAL] - Defaults to an error status that shows channel keys.
+	// [REQUIRED]
 	Channel *channel.Service
 	alamos.Instrumentation
 	// Channels are the keys of every channel the source writes to.

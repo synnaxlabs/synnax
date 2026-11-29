@@ -145,6 +145,7 @@ func (f *factory) configureRead(
 	if rt.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
+		Channel:         f.cfg.Channel,
 		Instrumentation: f.cfg.Instrumentation,
 		Task:            t,
 		Open:            rt.open,
