@@ -14,6 +14,7 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { channel } from "@/channel";
 import type { group } from "@/group";
 import type { Synnax } from "@/index";
+import { query } from "@/query";
 import type { resource } from "@/resource";
 import { createTestClient } from "@/testutil";
 
@@ -188,5 +189,61 @@ describe("channel path fetches", () => {
     // A new folder and a rename of a folder that the client never read reach the group
     // table alike, and the rename can change what the path matches.
     expect(fewest).toEqual(1);
+  });
+  it("should answer a single query for a path from the cache once the folders are cached", async () => {
+    const fewest = await fewestRetrieves(0, async () => {
+      const folder = await createFolder();
+      const ch = await createChannel(folder);
+      const { client, retrieves } = await connectCounting();
+      await client.channels.retrieve({
+        where: { key: { in: [ch.key] } },
+        includePath: true,
+      });
+      const before = retrieves();
+      const got = await client.channels.retrieve({ key: ch.key, includePath: true });
+      expect(got.path).toEqual(`${folder.name}.${ch.name}`);
+      return retrieves() - before;
+    });
+    expect(fewest).toEqual(0);
+  });
+
+  it("should read the paths of the single queries of one tick in one fetch", async () => {
+    const fewest = await fewestRetrieves(1, async () => {
+      const folders = await Promise.all([
+        createFolder(),
+        createFolder(),
+        createFolder(),
+      ]);
+      const chs = await Promise.all(folders.map(createChannel));
+      const { client, retrieves } = await connectCounting();
+      await client.channels.retrieve(chs.map(({ key }) => key));
+      const before = retrieves();
+      const got = await Promise.all(
+        chs.map(({ key }) => client.channels.retrieve({ key, includePath: true })),
+      );
+      expect(got.map(({ path }) => path)).toEqual(
+        chs.map((ch, i) => `${folders[i].name}.${ch.name}`),
+      );
+      return retrieves() - before;
+    });
+    expect(fewest).toEqual(1);
+  });
+
+  it("should compose the path of a watched single query again after a folder rename", async () => {
+    const folder = await createFolder();
+    const ch = await createChannel(folder);
+    const { client } = await connectCounting();
+    const live = client.channels.watch({ key: ch.key, includePath: true });
+    let latest: channel.Channel | undefined;
+    onTestFinished(
+      live.onChange((c) => {
+        if (query.isLive(c)) latest = c;
+      }),
+    );
+    latest = await live.retrieve();
+    expect(latest.path).toEqual(`${folder.name}.${ch.name}`);
+    const renamed = id.create();
+    await remote.groups.rename(folder.key, renamed);
+    await expect.poll(() => latest?.path).toEqual(`${renamed}.${ch.name}`);
   });
 });

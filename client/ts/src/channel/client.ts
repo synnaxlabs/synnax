@@ -17,6 +17,8 @@ import {
   deep,
   filter,
   type MultiSeries,
+  scheduler,
+  TimeSpan,
   type TypedArray,
   zod,
 } from "@synnaxlabs/x";
@@ -250,8 +252,11 @@ const retrieveParamsZ = filter.requestInputZ(
 
 const retrieveResZ = z.object({ channels: payloadZ.array().default(() => []) });
 
-/** Names one channel. */
-export type RetrieveSingleParams = { key: Key };
+/** The window in which the path reads of single queries share one request. */
+const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
+
+/** Names one channel, and asks for its path when `includePath` is true. */
+export type RetrieveSingleParams = { key: Key; includePath?: boolean };
 
 type OneParams = query.OneInput<typeof retrieveParamsZ>;
 
@@ -263,7 +268,7 @@ const stripComposed = ({ status: _status, path: _path, ...rest }: Payload): Payl
   rest;
 
 const singleParamsZ = z.union([
-  z.strictObject({ key: z.uint32() }),
+  z.strictObject({ key: z.uint32(), includePath: z.boolean().optional() }),
   z.uint32().transform((key) => ({ key })),
 ]);
 
@@ -319,6 +324,16 @@ export class Client extends query.Retriever<
   readonly setGroupRequest: group.MoveRequest<Key>;
   private readonly byName: query.LookupIndex<Key, Channel>;
   private readonly paths: Paths;
+  /** Reads the paths of the single queries of one window in one request. */
+  private readonly pathReads = new scheduler.Batcher<Key>({
+    interval: PATH_READ_WINDOW,
+    exec: async (entries) => {
+      const keys = [...new Set(entries.map(({ req }) => req))];
+      const req = { where: { key: { in: keys } }, includePath: true };
+      await this.paths.fill(await this.execRetrieve(req));
+      entries.forEach(({ resolve }) => resolve());
+    },
+  });
 
   constructor(cfg: ClientConfig) {
     const { writer, statuses, cache } = cfg;
@@ -380,10 +395,13 @@ export class Client extends query.Retriever<
       name: "channel",
       table: composed,
       fetch: async (query) => [(await this.fetchSingle(query)).key],
-      compose: (records) => records[0],
+      compose: ([ch], query) => this.composeRequest(ch, query),
       keyOf: (query) => query.key,
       // Status-free fetches and the stream cache calculated channels with no status.
-      covers: (ch) => !ch.isCalculated || ch.status != null,
+      covers: (ch, query) =>
+        (!ch.isCalculated || ch.status != null) &&
+        (query.includePath !== true || paths.known(ch)),
+      triggers: paths.triggers,
       single: true,
     });
     super(cache, {
@@ -663,7 +681,10 @@ export class Client extends query.Retriever<
   /** Rebuilds a cached channel with the fields that the request asks for. */
   private composeRequest(
     ch: Channel,
-    { includeStatus, includePath }: RetrieveRequest,
+    {
+      includeStatus,
+      includePath,
+    }: Pick<RetrieveRequest, "includeStatus" | "includePath">,
   ): Channel {
     const composed = includeStatus === true ? this.compose(ch.payload) : ch;
     if (includePath !== true) return composed;
@@ -691,7 +712,10 @@ export class Client extends query.Retriever<
     });
   }
 
-  private async fetchSingle({ key }: RetrieveSingleParams): Promise<Channel> {
+  private async fetchSingle({
+    key,
+    includePath,
+  }: RetrieveSingleParams): Promise<Channel> {
     let ch = this.store.get(key);
     if (ch == null) {
       // Through the table, so concurrent misses coalesce into one request. A plot
@@ -709,6 +733,8 @@ export class Client extends query.Retriever<
     // status may not exist, or may simply never have been fetched.
     if (ch.isCalculated && this.cfg.statuses.ownedBy(resourceID(key)) == null)
       await this.cfg.statuses.retrieveOwned([resourceID(key)]);
+    if (includePath === true && !this.paths.known(ch))
+      await this.pathReads.enqueue(key);
     return ch;
   }
 

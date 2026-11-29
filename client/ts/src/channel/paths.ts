@@ -135,8 +135,10 @@ export class Paths {
             if (passes) changed.push(key);
             // Only the Core knows whether the caller can now retrieve each folder on a
             // path that it left absent.
-            if (passes && this.hidden.get(key) === ch.group) refetch = true;
-            else if ((passes || moved.has(key)) && this.get(ch) == null)
+            if (passes && this.hidden.get(key) === ch.group) {
+              this.hidden.delete(key);
+              refetch = true;
+            } else if ((passes || moved.has(key)) && this.get(ch) == null)
               lacking.push(ch);
           }
           folders = new Set();
@@ -214,6 +216,14 @@ export class Paths {
     if (ch.group == null) return ch.name;
     if (this.hidden.get(ch.key) === ch.group) return undefined;
     return this.build(ch);
+  }
+
+  /**
+   * @returns whether the client knows the path of the channel: its folders are cached,
+   * or the Core left it absent.
+   */
+  known(ch: Pick<Payload, "key" | "name" | "group">): boolean {
+    return this.hidden.get(ch.key) === ch.group || this.build(ch) != null;
   }
 
   /**
