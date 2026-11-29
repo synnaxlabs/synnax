@@ -35,6 +35,7 @@ import (
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
+	channels *channel.Service,
 ) gorp.Migration {
 	return migrate.New(
 		"v63_labjack_typed_devices",
@@ -54,7 +55,7 @@ func (s *Service) legacyMigration(
 			}
 			w := devices.NewWriter(tx)
 			for _, d := range rows {
-				if err := s.move(ctx, tx, ins, statuses, d); err != nil {
+				if err := s.move(ctx, tx, ins, statuses, channels, d); err != nil {
 					return err
 				}
 				if err := w.Delete(ctx, d.Key); err != nil {
@@ -107,17 +108,33 @@ func (s *Service) move(
 	tx gorp.Tx,
 	ins alamos.Instrumentation,
 	statuses *status.Service,
+	channels *channel.Service,
 	d legacy.Device,
 ) error {
 	next, err := typedDevice(d)
 	if err != nil {
 		return legacy.Quarantine(ctx, tx, ins, d, err.Error())
 	}
+	if shared := resolvePins(&next); len(shared) > 0 {
+		ins.L.Warn(
+			"dropped LabJack ports whose pin has another role",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.Strings("ports", shared),
+		)
+	}
 	dropped, err := s.Devices.DropDangling(ctx, tx, &next)
 	if err != nil {
 		return err
 	}
-	if dropped {
+	exists := func(k channel.Key) (bool, error) {
+		return channels.NewRetrieve().Where(channel.MatchKeys(k)).Exists(ctx, tx)
+	}
+	missing, err := dropMissing(&next, exists)
+	if err != nil {
+		return err
+	}
+	if dropped || missing {
 		ins.L.Warn(
 			"dropped channels that no longer exist from a LabJack device",
 			zap.String("key", d.Key),
@@ -272,4 +289,122 @@ func typedDevice(d legacy.Device) (device.Device, error) {
 		}
 	}
 	return next, nil
+}
+
+// resolvePins removes the ports that a 0.62 Console leaves behind when a pin takes
+// another role: an input on a pin that is also an output, a T4 analog input on a pin
+// that is also digital, and a T7 digital port that addresses an attached Mux80. It
+// returns the ports it removed.
+func resolvePins(d *device.Device) []string {
+	switch p := d.Ports.Variant.(type) {
+	case device.T4Ports:
+		shared := dropInputs(p.DigitalInput, p.DigitalOutput)
+		for port := range p.AnalogInput {
+			dio := device.T4DigitalPort("DIO" + strings.TrimPrefix(string(port), "AIN"))
+			_, in := p.DigitalInput[dio]
+			_, out := p.DigitalOutput[dio]
+			if in || out {
+				delete(p.AnalogInput, port)
+				shared = append(shared, string(port))
+			}
+		}
+		return shared
+	case device.T7Ports:
+		shared := dropInputs(p.DigitalInput, p.DigitalOutput)
+		if !p.Mux80Attached {
+			return shared
+		}
+		for _, port := range []device.T7DigitalPort{
+			device.T7DigitalPortDio20,
+			device.T7DigitalPortDio21,
+			device.T7DigitalPortDio22,
+		} {
+			_, in := p.DigitalInput[port]
+			_, out := p.DigitalOutput[port]
+			if in || out {
+				delete(p.DigitalInput, port)
+				delete(p.DigitalOutput, port)
+				shared = append(shared, string(port))
+			}
+		}
+		return shared
+	case device.T8Ports:
+		return dropInputs(p.DigitalInput, p.DigitalOutput)
+	}
+	return nil
+}
+
+func dropInputs[P ~string](
+	inputs map[P]channel.Key,
+	outputs map[P]device.CommandStatePair,
+) []string {
+	var shared []string
+	for port := range inputs {
+		if _, ok := outputs[port]; ok {
+			delete(inputs, port)
+			shared = append(shared, string(port))
+		}
+	}
+	return shared
+}
+
+// dropMissing clears each index of d whose channel does not exist and removes each
+// output whose command channel does not exist. DropDangling cannot remove these. It
+// reports whether it removed one.
+func dropMissing(
+	d *device.Device,
+	exists func(channel.Key) (bool, error),
+) (bool, error) {
+	dropped := false
+	for _, index := range []**channel.Key{&d.ReadIndex, &d.WriteStateIndex} {
+		if *index == nil {
+			continue
+		}
+		ok, err := exists(**index)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			*index = nil
+			dropped = true
+		}
+	}
+	var results [2]bool
+	var err error
+	switch p := d.Ports.Variant.(type) {
+	case device.T4Ports:
+		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
+			return false, err
+		}
+		results[1], err = dropCommands(p.DigitalOutput, exists)
+	case device.T7Ports:
+		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
+			return false, err
+		}
+		results[1], err = dropCommands(p.DigitalOutput, exists)
+	case device.T8Ports:
+		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
+			return false, err
+		}
+		results[1], err = dropCommands(p.DigitalOutput, exists)
+	}
+	return dropped || results[0] || results[1], err
+}
+
+func dropCommands[P comparable](
+	outputs map[P]device.CommandStatePair,
+	exists func(channel.Key) (bool, error),
+) (bool, error) {
+	dropped := false
+	for port, pair := range outputs {
+		ok, err := exists(pair.Command)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			delete(outputs, port)
+			dropped = true
+		}
+	}
+	return dropped, nil
 }
