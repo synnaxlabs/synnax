@@ -105,6 +105,7 @@ var _ = Describe("Service", func() {
 			query = []http.QueryParam{}
 		}
 		return server.Read{
+			Key: path + pointer,
 			Request: server.ReadRequest{
 				Method: http.MethodGet,
 				Path:   path,
@@ -120,6 +121,7 @@ var _ = Describe("Service", func() {
 			query = []http.QueryParam{}
 		}
 		return server.Write{
+			Key:     path,
 			Request: server.Request{Method: http.MethodPost, Path: path, Query: query},
 			Channel: ch,
 		}
