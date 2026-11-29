@@ -49,7 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_labjack_device_delete";
 
 type Stored = Omit<Device, "status">;
 
-const createReqZ = z.object({ devices: deviceZ.array() });
+const createReqZ = z.object({ devices: deviceZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ devices: deviceZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -211,11 +211,15 @@ export class Client extends query.Retriever<
       rollbacks: apply(),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.cfg.unary.send(
-          "/labjack/device/create",
-          { devices: normalized },
-          createReqZ,
-          createResZ,
+        await this.dispatcher.create(
+          normalized.map(({ key }) => key),
+          async (dispatchKey) =>
+            await this.cfg.unary.send(
+              "/labjack/device/create",
+              { devices: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
         ),
     });
     this.store.set(res.devices.map(stripStatus));

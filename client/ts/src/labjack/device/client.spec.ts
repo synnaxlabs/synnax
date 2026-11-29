@@ -104,6 +104,17 @@ describe("LabJack device", async () => {
       expect(duringWrite).toEqual(d.name);
     });
 
+    it("should send a dispatch made during the create after it", async () => {
+      const d = createOptimistic();
+      const key = d.key ?? "";
+      const created = client.labjack.devices.create(d);
+      const renamed = client.labjack.devices.dispatch(key, rename("During"));
+      await created;
+      await renamed;
+      const retrieved = await client.labjack.devices.retrieve({ key });
+      expect(retrieved.name).toBe("During");
+    });
+
     it("should drop the optimistic device when the write fails", async () => {
       const d = createOptimistic();
       await expect(
