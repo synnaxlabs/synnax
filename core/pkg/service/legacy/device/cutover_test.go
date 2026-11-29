@@ -32,6 +32,15 @@ import (
 )
 
 var _ = Describe("Cutover", func() {
+	Describe("TypedKey", func() {
+		It("Should give a fixed UUIDv5 of the legacy key", func() {
+			Expect(device.TypedKey("01BB4F2A").String()).
+				To(Equal("81db6043-ec79-570d-aaa2-254c98dad174"))
+			Expect(device.TypedKey("01BB4F2B")).
+				ToNot(Equal(device.TypedKey("01BB4F2A")))
+		})
+	})
+
 	var (
 		svc     *device.Service
 		rackSvc *rack.Service

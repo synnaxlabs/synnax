@@ -15,6 +15,7 @@ import (
 	"encoding/json/v2"
 	"math"
 	"strconv"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -22,10 +23,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	xuuid "github.com/synnaxlabs/x/uuid"
 	"go.uber.org/zap"
 )
 
 const quarantineKVPrefix = "sy_device_quarantine/"
+
+// typedKeyNamespace is the UUIDv5 namespace of TypedKey. It must never change.
+var typedKeyNamespace = uuid.MustParse("96d64bd2-0f13-4987-a09a-c58a258a8b6d")
+
+// TypedKey returns the key of the typed row that the legacy device with key moves to.
+// It is the UUIDv5 of key in a fixed namespace, so the same legacy key always gives
+// the same typed key in every integration.
+func TypedKey(key Key) uuid.UUID { return xuuid.NewV5(typedKeyNamespace, key) }
 
 // Quarantine stages the JSON encoding of d under the KV key
 // sy_device_quarantine/<key> and logs a warning with reason. It leaves d in place. A
