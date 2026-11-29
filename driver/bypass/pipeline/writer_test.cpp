@@ -236,7 +236,7 @@ TEST(WriterTest, OpenAppliesItsAuthoritiesToTheMirror) {
     states->apply_increase(op, 1, 100);
     states->apply_increase(op, 2, 100);
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
-    WriterFactory factory(mock_factory, bus, states, 0);
+    WriterFactory factory(mock_factory, bus, states, 0, unindexed);
     auto writer = ASSERT_NIL_P(factory.open_writer({
         .channels = {1, 2},
         .authorities = {200, 50},
