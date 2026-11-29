@@ -21,8 +21,8 @@ import {
 } from "@/channel/types.gen";
 import { util } from "@/util";
 
-/** Contains parameters for creating a new channel. */
-export type New = z.input<typeof payloadZ>;
+/** Contains parameters for creating a new channel. Only the Core sets builtIn. */
+export type New = Omit<z.input<typeof payloadZ>, "builtIn">;
 
 /** One or many channels, named by key or by name. */
 export type PrimitiveParams = Key | Name | Key[] | Name[];
