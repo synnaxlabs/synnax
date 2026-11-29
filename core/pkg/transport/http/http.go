@@ -677,9 +677,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			httpserver.RetrieveRequest,
 			httpserver.RetrieveResponse,
 		](router, "/api/v1/http/server/retrieve"),
-		HTTPServerUpdate: unary[httpserver.UpdateRequest, struct{}](
+		HTTPServerDispatch: unary[httpserver.DispatchRequest, struct{}](
 			router,
-			"/api/v1/http/server/update",
+			"/api/v1/http/server/dispatch",
 		),
 		HTTPServerDelete: unary[httpserver.DeleteRequest, struct{}](
 			router,

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -46,6 +47,7 @@ var _ = Describe("Signals", Ordered, func() {
 		channelSvc *channel.Service
 		framerSvc  *framer.Service
 		rackSvc    *rack.Service
+		svc        *server.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -85,7 +87,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Channel: channelSvc,
 			Framer:  node.Framer,
 		}))
-		MustOpen(server.OpenService(ctx, server.ServiceConfig{
+		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
 			Secret: secrettestutil.OpenService(
@@ -161,5 +163,43 @@ var _ = Describe("Signals", Ordered, func() {
 			removed = append(removed, uuid.UUID(sample))
 		}
 		Expect(removed).To(ContainElement(s.Key))
+	})
+
+	It("Should broadcast the create action and each dispatch", func(ctx SpecContext) {
+		acts := openStreamer(ctx, "sy_http_server_action_set")
+		var s server.Server
+		s.SetDefaults()
+		s.Rack = rackSvc.EmbeddedKey
+		s.Name = "Weather API"
+		s.Address.Host = "weather.example.com"
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		next := func() actions.Scoped[server.Key, server.Action] {
+			GinkgoHelper()
+			var res framer.StreamerResponse
+			Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+			var scoped actions.Scoped[server.Key, server.Action]
+			for sample := range res.Frame.SeriesAt(0).Samples() {
+				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			return scoped
+		}
+		created := next()
+		Expect(created.Key).To(Equal(s.Key))
+		Expect(created.Actions).To(HaveLen(1))
+		Expect(created.Actions[0].Create.Server.Name).To(Equal("Weather API"))
+		rename := server.NewSetAction(server.SetPayload{
+			Path:  []string{"name"},
+			Value: "Forecast API",
+		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, s.Key, rename)
+		})).To(Succeed())
+		dispatched := next()
+		Expect(dispatched.Key).To(Equal(s.Key))
+		Expect(dispatched.DispatchKey).To(Equal("dk"))
+		Expect(dispatched.Actions).To(HaveLen(1))
+		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
 	})
 })

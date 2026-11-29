@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -97,23 +98,21 @@ func (s *Service) Create(
 	return CreateResponse(req), nil
 }
 
-// UpdateRequest carries one field group to write to a stored server.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update server.Update `json:"update" msgpack:"update"`
-	// Key selects the server to update.
-	Key server.Key `json:"key" msgpack:"key"`
-}
+// DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
 
-// Update writes the field group of req to the server stored under req.Key, as
-// server.Writer.Apply does. It returns a validation error when the request carries no
-// group.
-func (s *Service) Update(
+// Dispatch applies the action sequence to the server atomically. Subscribers to
+// sy_http_server_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	req UpdateRequest,
+	req DispatchRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Server.NewWriter(tx).Apply(ctx, req.Key, req.Update)
+	return struct{}{}, s.cfg.Server.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
 }
 
 // DeleteRequest carries the keys of the servers to delete.
