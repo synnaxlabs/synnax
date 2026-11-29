@@ -66,8 +66,8 @@ var _ = Describe("DataTypeName", func() {
 		Entry("bytes", telem.DataTypeNameBytes, telem.BytesT),
 	)
 
-	It("Should reject the unknown data type", func() {
-		Expect(telem.DataTypeName(telem.UnknownT).IsValid()).To(BeFalse())
+	It("Should reject an empty data type", func() {
+		Expect(telem.DataTypeName("").IsValid()).To(BeFalse())
 	})
 })
 
