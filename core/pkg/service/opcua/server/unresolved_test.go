@@ -128,6 +128,28 @@ var _ = Describe("Unresolved", func() {
 				}},
 			},
 		}, "unresolved.1.channel"),
+		Entry("a write to the node of another write", server.Server{
+			Name:       "PLC",
+			Connection: newConnection("opc.tcp://plc:4840"),
+			Unresolved: []server.Unresolved{
+				{Variant: server.WriteUnresolved{
+					Write: server.Write{Node: "ns=2;s=A", Channel: 3},
+				}},
+				{Variant: server.WriteUnresolved{
+					Write: server.Write{Node: "NS=02;s=A", Channel: 4},
+				}},
+			},
+		}, "unresolved.1"),
+		Entry("a write to the channel of a resolved write", server.Server{
+			Name:       "PLC",
+			Connection: newConnection("opc.tcp://plc:4840"),
+			Writes:     []server.Write{{Node: "i=2258", Channel: 3}},
+			Unresolved: []server.Unresolved{
+				{Variant: server.WriteUnresolved{
+					Write: server.Write{Node: "ns=2;s=A", Channel: 3},
+				}},
+			},
+		}, "unresolved.0.channel"),
 		Entry("a read to the channel of a resolved read", server.Server{
 			Name:       "PLC",
 			Connection: newConnection("opc.tcp://plc:4840"),
