@@ -412,6 +412,7 @@ type Layer struct {
 	ImEx          *imex.Service
 	Batch         *batch.Service
 	binder        *bind.Service
+	namer         *channel.Namer
 	config        config.LayerConfig
 }
 
@@ -432,11 +433,7 @@ func (l *Layer) BindTo(t Transport) {
 			l.config.Service.Resource,
 			l.config.Service.RBAC,
 		)
-		names = channelNamesMiddleware(
-			l.config.Distribution.DB,
-			l.config.Service.Channel,
-			l.config.Service.RBAC,
-		)
+		names              = channelNamesMiddleware(l.namer)
 		insecureMiddleware = []freighter.Middleware{rec, instrumentation}
 		secureMiddleware   = append(slices.Clone(insecureMiddleware), tk)
 		gatedMiddleware    = append(
@@ -1121,6 +1118,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.namer, err = channel.NewNamer(channel.NamerConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.Distribution.DB,
+		Channel:         cfg.Service.Channel,
+		RBAC:            cfg.Service.RBAC,
+	}); err != nil {
+		return nil, err
+	}
 	if l.Framer, err = framer.NewService(framer.ServiceConfig{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.Distribution.DB,
@@ -1129,6 +1134,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
+		Namer:           l.namer,
 	}); err != nil {
 		return nil, err
 	}

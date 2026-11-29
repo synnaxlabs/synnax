@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -30,6 +31,7 @@ var _ = Describe("ServiceConfig", func() {
 			Channel:         &channel.Service{},
 			RBAC:            &rbac.Service{},
 			Errors:          errors.NewCodec(),
+			Namer:           &apichannel.Namer{},
 		}
 	}
 
@@ -70,6 +72,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiframer.ServiceConfig) { c.Errors = nil },
 				"errors: must be non-nil",
 			),
+			Entry(
+				"namer",
+				func(c *apiframer.ServiceConfig) { c.Namer = nil },
+				"namer: must be non-nil",
+			),
 		)
 	})
 
@@ -82,6 +89,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Errors).To(BeIdenticalTo(cfg.Errors))
+			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 
@@ -93,6 +101,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Errors).To(BeIdenticalTo(cfg.Errors))
+			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 	})

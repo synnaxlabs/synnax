@@ -477,6 +477,48 @@ var _ = Describe("BindTo", func() {
 		Expect(hasData()).To(BeFalse())
 	})
 
+	It("Should name the channels of a Cesium error that a gated route returns", func(
+		ctx SpecContext,
+	) {
+		index := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		data := channel.Channel{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		keys := channel.Keys{index.Key(), data.Key()}
+		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start: telem.SecondTS,
+			Keys:  keys,
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[float32](1, 2, 3),
+		}))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		bounds := telem.SecondTS.Range(3 * telem.SecondTS)
+		Expect(post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
+			Keys:   channel.Keys{index.Key()},
+			Bounds: bounds,
+		}, nil)).To(MatchError(fmt.Sprintf(
+			"channel %q: cannot delete the index on the time range %s: channel %q: "+
+				"depends on the index",
+			index.Name,
+			bounds,
+			data.Name,
+		)))
+	})
+
 	It("Should create a grant through the secret grant route", func(ctx SpecContext) {
 		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "A"}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -11,35 +11,18 @@ package api
 
 import (
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 )
 
-// channelNamesMiddleware rewrites the channel errors of a request so that they name
-// each channel the caller can retrieve.
-func channelNamesMiddleware(
-	db *gorp.DB,
-	channels *channel.Service,
-	rbacSvc *rbac.Service,
-) freighter.Middleware {
+// channelNamesMiddleware names the channels in the error of a request, for each channel
+// the caller can retrieve.
+func channelNamesMiddleware(namer *apichannel.Namer) freighter.Middleware {
 	return freighter.MiddlewareFunc(func(
 		ctx freighter.Context,
 		next freighter.Next,
 	) (freighter.Context, error) {
 		oCtx, err := next(ctx)
-		if err == nil {
-			return oCtx, nil
-		}
-		return oCtx, apichannel.NameErrors(
-			ctx,
-			db,
-			channels,
-			rbacSvc,
-			auth.GetSubject(ctx),
-			err,
-		)
+		return oCtx, namer.Name(ctx, auth.GetSubject(ctx), err)
 	})
 }

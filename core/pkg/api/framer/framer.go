@@ -83,6 +83,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Errors *errors.Codec
+	// Namer names the channels in the errors that streams send to clients.
+	//
+	// [REQUIRED]
+	Namer *apichannel.Namer
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -96,6 +100,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
 	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.Namer = override.Nil(c.Namer, other.Namer)
 	return c
 }
 
@@ -107,6 +112,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("errors", c.Errors)
+	v.NotNil("namer", c.Namer)
 	return v.Error()
 }
 
@@ -117,16 +123,8 @@ type Service struct {
 	internal *framer.Service
 	records  map[channel.Key]signals.Record
 	errs     *errors.Codec
+	namer    *apichannel.Namer
 	alamos.Instrumentation
-}
-
-// nameErrors names the channels of err that subject can retrieve.
-func (s *Service) nameErrors(
-	ctx context.Context,
-	subject resource.ID,
-	err error,
-) error {
-	return apichannel.NameErrors(ctx, s.db, s.channel, s.access, subject, err)
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -142,6 +140,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		access:          cfg.RBAC,
 		records:         cfg.Records,
 		errs:            cfg.Errors,
+		namer:           cfg.Namer,
 	}, nil
 }
 
@@ -503,7 +502,7 @@ func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
 			ctx context.Context,
 			res IteratorResponse,
 		) (IteratorResponse, bool, error) {
-			res.Error = s.errs.Encode(s.nameErrors(ctx, subject, res.Error), false)
+			res.Error = s.errs.Encode(s.namer.Name(ctx, subject, res.Error), false)
 			return res, true, nil
 		},
 	}
@@ -826,7 +825,7 @@ func (s *Service) translateWriterResponse(
 	return WriterResponse{
 		Command:    res.Command,
 		Authorized: res.Authorized,
-		Err:        s.errs.Encode(s.nameErrors(ctx, subject, res.Err), false),
+		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
 	}, true, nil
 }
