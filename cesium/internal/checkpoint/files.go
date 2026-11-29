@@ -167,9 +167,10 @@ func prepareLog(fs xfs.FS, next uint64, size int64) error {
 
 // Clean removes from the root fs what the switch to generation live no longer needs:
 // every head and log older than the newest older head that Read takes and whose logs
-// all exist from its generation to live. It tries every removal, then syncs the root,
-// and returns the errors of the removals that failed, which the next switch tries
-// again.
+// all exist from its generation to live. It skips an older head that Read finds
+// incomplete or corrupt, and returns any other Read error before it removes a file. It
+// tries every removal, then syncs the root, and returns the errors of the removals that
+// failed, which the next switch tries again.
 func Clean(fs xfs.FS, live uint64) error {
 	entries, err := fs.List("")
 	if err != nil {
@@ -188,9 +189,13 @@ func Clean(fs xfs.FS, live uint64) error {
 		if !heads.Contains(g) {
 			continue
 		}
-		if _, _, err := Read(fs, g); err == nil {
+		_, _, err := Read(fs, g)
+		if err == nil {
 			keep = g
 			break
+		}
+		if !errors.Is(err, ErrIncomplete) && !errors.Is(err, place.ErrCorrupt) {
+			return err
 		}
 	}
 	var errs []error
