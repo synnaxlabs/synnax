@@ -26,9 +26,6 @@ const (
 	PolicyKeep Policy = iota + 1
 	// PolicyRetarget moves the link onto the channel that takes the path.
 	PolicyRetarget
-	// PolicyText leaves the link to the next compile of its holder's text, which binds
-	// the path again.
-	PolicyText
 )
 
 // Policies maps each reference with a link to a channel to its Policy.
@@ -65,7 +62,7 @@ func (p Policies) check(refs []gorp.ReferenceInfo) error {
 	}
 	for id, policy := range p.Links {
 		switch {
-		case policy < PolicyKeep || policy > PolicyText:
+		case policy != PolicyKeep && policy != PolicyRetarget:
 			invalid = append(invalid, referenceText(id))
 		case p.Kept != nil && p.Kept(id.Table):
 			kept = append(kept, referenceText(id))

@@ -131,9 +131,6 @@ var _ = Describe("Policies", Ordered, func() {
 			Entry("keep", tree.Policies{
 				Links: map[gorp.ReferenceID]tree.Policy{display: tree.PolicyKeep},
 			}, false),
-			Entry("text", tree.Policies{
-				Links: map[gorp.ReferenceID]tree.Policy{display: tree.PolicyText},
-			}, false),
 			Entry("a kept table", tree.Policies{
 				Links: map[gorp.ReferenceID]tree.Policy{display: tree.PolicyRetarget},
 				Kept:  func(table string) bool { return table == "display" },

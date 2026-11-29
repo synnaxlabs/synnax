@@ -209,4 +209,29 @@ var _ = Describe("Heal", Ordered, func() {
 		Expect(held(ctx, display)).To(Equal(dead.Key()))
 		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 	})
+
+	It("Should not heal a create that retrieves a channel at a tombstone path", func(
+		ctx SpecContext,
+	) {
+		g := createFolder(ctx)
+		dead := create(ctx, UniqueChannelName(), g)
+		display := hold(ctx, dead.Key())
+		del(ctx, dead.Key())
+		live := create(ctx, UniqueChannelName(), g)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
+		})).To(Succeed())
+		again := channel.Channel{
+			Name:     dead.Name,
+			Group:    &g.Key,
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &again, channel.RetrieveIfNameExists())
+		})).To(Succeed())
+		Expect(again.Key()).To(Equal(live.Key()))
+		Expect(held(ctx, display)).To(Equal(dead.Key()))
+		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+	})
 })
