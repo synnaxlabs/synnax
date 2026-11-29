@@ -242,7 +242,7 @@ class EdgeLabelPosition(BaseModel):
             right of it.
     """
 
-    along: float
+    along: float = Field(ge=0, le=1, allow_inf_nan=False)
     below: bool = False
 
 

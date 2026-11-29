@@ -187,7 +187,7 @@ export const edgeLabelPositionZ = z.object({
    * along is where the copy sits along the edge, from 0 at the source to 1 at the
    * target.
    */
-  along: z.number(),
+  along: z.number().min(0).max(1),
   /**
    * below is true when the copy sits on the other side of the edge: below it, or right
    * of it.
