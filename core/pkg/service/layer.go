@@ -512,6 +512,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.License) {
 		return nil, err
 	}
+	policies := channelPolicies()
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
@@ -520,12 +521,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		HostKey:         cfg.Distribution.Identity.HostKey,
 		Limit:           l.License.CheckChannelLimit,
 		ValidateNames:   cfg.ValidateChannelNames,
+		Retargets:       policies.Retargets,
 		Status:          l.Status,
 	}); !ok(err, l.Channel) {
 		return nil, err
 	}
 	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
-		Channel: l.Channel,
+		Channel:  l.Channel,
+		DB:       cfg.Distribution.DB,
+		Policies: policies,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1404,7 +1408,50 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); err != nil {
 		return nil, err
 	}
+	// Every table that links to channels is open now.
+	if err = l.Tree.Check(); err != nil {
+		return nil, err
+	}
+	if err = l.Channel.Heal(ctx); err != nil {
+		return nil, err
+	}
 	return l, nil
+}
+
+// channelPolicies returns what a heal does with each reference to the channel table:
+// displays move onto the channel that takes the path, while task configs, typed
+// devices, the index, statuses, and path histories keep the deleted key.
+func channelPolicies() tree.Policies {
+	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
+	return tree.Policies{
+		Links: map[gorp.ReferenceID]tree.Policy{
+			{Table: "schematic", Name: "nodes.config.channel"}:               retarget,
+			{Table: "schematic", Name: "nodes.config.command_channel"}:       retarget,
+			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
+			{Table: "schematic", Name: "nodes.config.commands.channel"}:      retarget,
+			{Table: "schematic", Name: "nodes.config.states.source.command"}: retarget,
+			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
+			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "lineplot", Name: "channels"}:                            retarget,
+			{Table: "log", Name: "channels.channel"}:                         retarget,
+			{Table: "channel", Name: "index"}:                                keep,
+			{Table: "channel", Name: "rewires.from"}:                         keep,
+			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,
+			{Table: "status", Name: "owner"}:                                 keep,
+		},
+		Kept: func(table string) bool {
+			if _, ok := taskconfig.TaskOf(gorp.Target{Table: table}); ok {
+				return true
+			}
+			switch resource.Type(table) {
+			case resource.TypeNIDevice,
+				resource.TypeOPCUAServer,
+				resource.TypeLabjackDevice:
+				return true
+			}
+			return false
+		},
+	}
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as

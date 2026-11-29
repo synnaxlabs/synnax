@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -28,6 +29,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// DB is the database that holds the tables with links to channels.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Policies maps each reference with a link to a channel to what a heal does with
+	// it.
+	//
+	// [REQUIRED]
+	Policies Policies
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -35,6 +45,9 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.DB = override.Nil(c.DB, other.DB)
+	c.Policies.Links = override.Nil(c.Policies.Links, other.Policies.Links)
+	c.Policies.Kept = override.Nil(c.Policies.Kept, other.Policies.Kept)
 	return c
 }
 
@@ -42,6 +55,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New("channel.tree")
 	v.NotNil("channel", c.Channel)
+	v.NotNil("db", c.DB)
+	v.NotNil("policies.links", c.Policies.Links)
 	return v.Error()
 }
 
@@ -55,6 +70,13 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{cfg: cfg}, nil
+}
+
+// Check returns an error unless each reference with a link to a channel maps to exactly
+// one heal Policy, and each reference that retargets can. Call it once every table that
+// holds links to channels has opened.
+func (s *Service) Check() error {
+	return s.cfg.Policies.check(s.cfg.DB.References(string(resource.TypeChannel)))
 }
 
 // DeleteMembers deletes the tombstones of the channel folders groups in tx, so a delete

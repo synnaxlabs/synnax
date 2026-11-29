@@ -185,31 +185,6 @@
       "caller": "sy-6599-name-every-path-describe-and-refuse-ambiguous-names"
     },
     {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "ReferenceID",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "ReferenceInfo",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "DB",
-      "name": "References",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "RetargetOnly",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
-    },
-    {
       "module": "x/go",
       "package": "github.com/synnaxlabs/x/pb",
       "name": "Enum",

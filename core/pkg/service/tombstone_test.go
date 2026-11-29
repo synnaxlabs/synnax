@@ -126,4 +126,51 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		})).To(Succeed())
 		Expect(tombstones(ctx)).To(ContainElement(HaveField("Key", kept.Key())))
 	})
+
+	It("Should heal a schematic's link onto a channel made at a tombstone path", func(
+		ctx SpecContext,
+	) {
+		g := createFolder(ctx)
+		dead := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		var value schematic.ValueNodeConfig
+		value.SetDefaults()
+		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
+				return err
+			}
+			value.Channel = dead.Key()
+			sch.Nodes = []schematic.Node{{
+				Key:    "value",
+				Config: schematic.NodeConfig{Variant: value},
+			}}
+			return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+		})).To(Succeed())
+		live := channel.Channel{
+			Name:     dead.Name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &live)
+		})).To(Succeed())
+		var stored schematic.Schematic
+		Expect(layer.Schematic.NewRetrieve().
+			Where(schematic.MatchKeys(sch.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Nodes).To(HaveLen(1))
+		Expect(stored.Nodes[0].Config.Variant).
+			To(HaveField("Channel", live.Key()))
+		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
+	})
 })
