@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -31,21 +32,36 @@ bool owns(
 
 /// @brief reads statuses until match returns true for one, a read fails, or timeout
 /// passes. Other tests write statuses to the same channel, so a frame count does not
-/// bound the wait.
+/// bound the wait. On timeout, closes the sending end of streamer to end a blocked
+/// read, so the caller must not read from streamer after a false return.
 bool read_until(
     synnax::framer::Streamer &streamer,
     const std::function<bool(const x::json::json &)> &match,
     const x::telem::TimeSpan timeout = 10 * x::telem::SECOND
 ) {
-    const auto deadline = x::telem::TimeStamp::now() + timeout;
-    while (x::telem::TimeStamp::now() < deadline) {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool done = false;
+    std::thread watchdog([&] {
+        std::unique_lock lock(mu);
+        if (!cv.wait_for(lock, timeout.chrono(), [&] { return done; }))
+            streamer.close_send();
+    });
+    x::defer::defer stop([&] {
+        {
+            std::lock_guard lock(mu);
+            done = true;
+        }
+        cv.notify_one();
+        watchdog.join();
+    });
+    while (true) {
         auto [frm, err] = streamer.read();
         if (err) return false;
         for (size_t c = 0; c < frm.size(); c++)
             for (const auto &raw: frm.series->at(c).strings())
                 if (match(x::json::json::parse(raw))) return true;
     }
-    return false;
 }
 
 /// @brief a status set transport that fails the first rack heartbeat and the first
