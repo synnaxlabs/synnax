@@ -405,6 +405,7 @@ var _ = Describe("Service", func() {
 					Rack:         rackKey,
 					Serial:       "02B",
 					ResourceName: "Mod2",
+					Alias:        "cDAQ1Mod2",
 					Model:        "PXI-6259",
 					Hardware:     &device.Hardware{AIMinRate: 10},
 				}},
@@ -412,6 +413,7 @@ var _ = Describe("Service", func() {
 			got := retrieve(ctx, d.Key)
 			Expect(got.Serial).To(Equal("02B"))
 			Expect(got.ResourceName).To(Equal("Mod2"))
+			Expect(got.Alias).To(Equal("cDAQ1Mod2"))
 			Expect(got.Model).To(Equal("PXI-6259"))
 			Expect(got.Hardware).To(HaveField("AIMinRate", BeEquivalentTo(10)))
 			Expect(got.Name).To(Equal(d.Name))

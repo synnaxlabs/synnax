@@ -360,28 +360,31 @@ type Device struct {
 	// resource_name is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `protobuf:"bytes,5,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
+	// alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
+	// every scan, so it follows a rename.
+	Alias string `protobuf:"bytes,6,opt,name=alias,proto3" json:"alias,omitempty"`
 	// model is the product name of the device.
-	Model string `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
+	Model string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
 	// chassis is the chassis that holds the device. Absent for a standalone device.
-	Chassis *string `protobuf:"bytes,7,opt,name=chassis,proto3,oneof" json:"chassis,omitempty"`
+	Chassis *string `protobuf:"bytes,8,opt,name=chassis,proto3,oneof" json:"chassis,omitempty"`
 	// hardware is what the Driver read from DAQmx about the device. Absent until the
 	// Driver reads it.
-	Hardware *Hardware `protobuf:"bytes,8,opt,name=hardware,proto3,oneof" json:"hardware,omitempty"`
+	Hardware *Hardware `protobuf:"bytes,9,opt,name=hardware,proto3,oneof" json:"hardware,omitempty"`
 	// identifier is the prefix of the device's channel names. The device is unconfigured
 	// while it is empty.
-	Identifier string `protobuf:"bytes,9,opt,name=identifier,proto3" json:"identifier,omitempty"`
+	Identifier string `protobuf:"bytes,10,opt,name=identifier,proto3" json:"identifier,omitempty"`
 	// analog_input are the channels of the analog input ports.
-	AnalogInput *AnalogInputPorts `protobuf:"bytes,10,opt,name=analog_input,json=analogInput,proto3" json:"analog_input,omitempty"`
+	AnalogInput *AnalogInputPorts `protobuf:"bytes,11,opt,name=analog_input,json=analogInput,proto3" json:"analog_input,omitempty"`
 	// analog_output maps an analog output port number to its channels.
-	AnalogOutput map[uint32]*AnalogOutputChannels `protobuf:"bytes,11,rep,name=analog_output,json=analogOutput,proto3" json:"analog_output,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	AnalogOutput map[uint32]*AnalogOutputChannels `protobuf:"bytes,12,rep,name=analog_output,json=analogOutput,proto3" json:"analog_output,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// counter_input maps a counter number to its channels.
-	CounterInput map[uint32]*CounterInputChannels `protobuf:"bytes,12,rep,name=counter_input,json=counterInput,proto3" json:"counter_input,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	CounterInput map[uint32]*CounterInputChannels `protobuf:"bytes,13,rep,name=counter_input,json=counterInput,proto3" json:"counter_input,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// digital_input maps a digital port number to its input channels.
-	DigitalInput map[uint32]*DigitalInputChannels `protobuf:"bytes,13,rep,name=digital_input,json=digitalInput,proto3" json:"digital_input,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	DigitalInput map[uint32]*DigitalInputChannels `protobuf:"bytes,14,rep,name=digital_input,json=digitalInput,proto3" json:"digital_input,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// digital_output maps a digital port number to its output channels.
-	DigitalOutput map[uint32]*DigitalOutputChannels `protobuf:"bytes,14,rep,name=digital_output,json=digitalOutput,proto3" json:"digital_output,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	DigitalOutput map[uint32]*DigitalOutputChannels `protobuf:"bytes,15,rep,name=digital_output,json=digitalOutput,proto3" json:"digital_output,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// status is the current operational status of the device.
-	Status        *pb.Status `protobuf:"bytes,15,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb.Status `protobuf:"bytes,16,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -447,6 +450,13 @@ func (x *Device) GetSerial() string {
 func (x *Device) GetResourceName() string {
 	if x != nil {
 		return x.ResourceName
+	}
+	return ""
+}
+
+func (x *Device) GetAlias() string {
+	if x != nil {
+		return x.Alias
 	}
 	return ""
 }
@@ -782,10 +792,12 @@ type Where struct {
 	Serial *pb1.String `protobuf:"bytes,6,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
 	// resource_name selects by resource_name.
 	ResourceName *pb1.String `protobuf:"bytes,7,opt,name=resource_name,json=resourceName,proto3,oneof" json:"resource_name,omitempty"`
+	// alias selects by alias.
+	Alias *pb1.String `protobuf:"bytes,8,opt,name=alias,proto3,oneof" json:"alias,omitempty"`
 	// model selects by model.
-	Model *pb1.String `protobuf:"bytes,8,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Model *pb1.String `protobuf:"bytes,9,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,9,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack          *RackKeySet `protobuf:"bytes,10,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -865,6 +877,13 @@ func (x *Where) GetSerial() *pb1.String {
 func (x *Where) GetResourceName() *pb1.String {
 	if x != nil {
 		return x.ResourceName
+	}
+	return nil
+}
+
+func (x *Where) GetAlias() *pb1.String {
+	if x != nil {
+		return x.Alias
 	}
 	return nil
 }
@@ -1306,13 +1325,15 @@ type Identity struct {
 	// resource_name is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `protobuf:"bytes,3,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
+	// alias is the NI-MAX alias of the device, such as cDAQ1Mod1.
+	Alias string `protobuf:"bytes,4,opt,name=alias,proto3" json:"alias,omitempty"`
 	// model is the product name of the device.
-	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	Model string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
 	// chassis is the chassis that holds the device. Absent for a standalone device.
-	Chassis *string `protobuf:"bytes,5,opt,name=chassis,proto3,oneof" json:"chassis,omitempty"`
+	Chassis *string `protobuf:"bytes,6,opt,name=chassis,proto3,oneof" json:"chassis,omitempty"`
 	// hardware is what the Driver read from DAQmx about the device. An update without it
 	// keeps the stored value.
-	Hardware      *Hardware `protobuf:"bytes,6,opt,name=hardware,proto3,oneof" json:"hardware,omitempty"`
+	Hardware      *Hardware `protobuf:"bytes,7,opt,name=hardware,proto3,oneof" json:"hardware,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1364,6 +1385,13 @@ func (x *Identity) GetSerial() string {
 func (x *Identity) GetResourceName() string {
 	if x != nil {
 		return x.ResourceName
+	}
+	return ""
+}
+
+func (x *Identity) GetAlias() string {
+	if x != nil {
+		return x.Alias
 	}
 	return ""
 }
@@ -2022,26 +2050,27 @@ var File_core_pkg_service_ni_device_pb_ni_device_proto protoreflect.FileDescript
 
 const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\n" +
-	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xc9\t\n" +
+	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xdf\t\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
 	"\x06serial\x18\x04 \x01(\tR\x06serial\x12#\n" +
 	"\rresource_name\x18\x05 \x01(\tR\fresourceName\x12\x14\n" +
-	"\x05model\x18\x06 \x01(\tR\x05model\x12\x1d\n" +
-	"\achassis\x18\a \x01(\tH\x00R\achassis\x88\x01\x01\x12?\n" +
-	"\bhardware\x18\b \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01\x12\x1e\n" +
+	"\x05alias\x18\x06 \x01(\tR\x05alias\x12\x14\n" +
+	"\x05model\x18\a \x01(\tR\x05model\x12\x1d\n" +
+	"\achassis\x18\b \x01(\tH\x00R\achassis\x88\x01\x01\x12?\n" +
+	"\bhardware\x18\t \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01\x12\x1e\n" +
 	"\n" +
-	"identifier\x18\t \x01(\tR\n" +
+	"identifier\x18\n" +
+	" \x01(\tR\n" +
 	"identifier\x12I\n" +
-	"\fanalog_input\x18\n" +
-	" \x01(\v2&.service.ni_device.pb.AnalogInputPortsR\vanalogInput\x12S\n" +
-	"\ranalog_output\x18\v \x03(\v2..service.ni_device.pb.Device.AnalogOutputEntryR\fanalogOutput\x12S\n" +
-	"\rcounter_input\x18\f \x03(\v2..service.ni_device.pb.Device.CounterInputEntryR\fcounterInput\x12S\n" +
-	"\rdigital_input\x18\r \x03(\v2..service.ni_device.pb.Device.DigitalInputEntryR\fdigitalInput\x12V\n" +
-	"\x0edigital_output\x18\x0e \x03(\v2/.service.ni_device.pb.Device.DigitalOutputEntryR\rdigitalOutput\x126\n" +
-	"\x06status\x18\x0f \x01(\v2\x19.service.status.pb.StatusH\x02R\x06status\x88\x01\x01\x1ak\n" +
+	"\fanalog_input\x18\v \x01(\v2&.service.ni_device.pb.AnalogInputPortsR\vanalogInput\x12S\n" +
+	"\ranalog_output\x18\f \x03(\v2..service.ni_device.pb.Device.AnalogOutputEntryR\fanalogOutput\x12S\n" +
+	"\rcounter_input\x18\r \x03(\v2..service.ni_device.pb.Device.CounterInputEntryR\fcounterInput\x12S\n" +
+	"\rdigital_input\x18\x0e \x03(\v2..service.ni_device.pb.Device.DigitalInputEntryR\fdigitalInput\x12V\n" +
+	"\x0edigital_output\x18\x0f \x03(\v2/.service.ni_device.pb.Device.DigitalOutputEntryR\rdigitalOutput\x126\n" +
+	"\x06status\x18\x10 \x01(\v2\x19.service.status.pb.StatusH\x02R\x06status\x88\x01\x01\x1ak\n" +
 	"\x11AnalogOutputEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
 	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.AnalogOutputChannelsR\x05value:\x028\x01\x1ak\n" +
@@ -2072,7 +2101,7 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x121\n" +
 	"\x02in\x18\x02 \x01(\v2!.service.ni_device.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xa8\x04\n" +
+	"\x03_eq\"\xe2\x04\n" +
 	"\x05Where\x121\n" +
 	"\x03and\x18\x01 \x01(\v2\x1f.service.ni_device.pb.WhereListR\x03and\x12/\n" +
 	"\x02or\x18\x02 \x01(\v2\x1f.service.ni_device.pb.WhereListR\x02or\x122\n" +
@@ -2081,13 +2110,16 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x120\n" +
 	"\x06serial\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x06serial\x88\x01\x01\x12=\n" +
 	"\rresource_name\x18\a \x01(\v2\x13.x.filter.pb.StringH\x04R\fresourceName\x88\x01\x01\x12.\n" +
-	"\x05model\x18\b \x01(\v2\x13.x.filter.pb.StringH\x05R\x05model\x88\x01\x01\x129\n" +
-	"\x04rack\x18\t \x01(\v2 .service.ni_device.pb.RackKeySetH\x06R\x04rack\x88\x01\x01B\x06\n" +
+	"\x05alias\x18\b \x01(\v2\x13.x.filter.pb.StringH\x05R\x05alias\x88\x01\x01\x12.\n" +
+	"\x05model\x18\t \x01(\v2\x13.x.filter.pb.StringH\x06R\x05model\x88\x01\x01\x129\n" +
+	"\x04rack\x18\n" +
+	" \x01(\v2 .service.ni_device.pb.RackKeySetH\aR\x04rack\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_serialB\x10\n" +
 	"\x0e_resource_nameB\b\n" +
+	"\x06_aliasB\b\n" +
 	"\x06_modelB\a\n" +
 	"\x05_rack\"b\n" +
 	"\x10CommandStatePair\x12\x1d\n" +
@@ -2140,14 +2172,15 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xea\x01\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x80\x02\n" +
 	"\bIdentity\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06serial\x18\x02 \x01(\tR\x06serial\x12#\n" +
 	"\rresource_name\x18\x03 \x01(\tR\fresourceName\x12\x14\n" +
-	"\x05model\x18\x04 \x01(\tR\x05model\x12\x1d\n" +
-	"\achassis\x18\x05 \x01(\tH\x00R\achassis\x88\x01\x01\x12?\n" +
-	"\bhardware\x18\x06 \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01B\n" +
+	"\x05alias\x18\x04 \x01(\tR\x05alias\x12\x14\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\x12\x1d\n" +
+	"\achassis\x18\x06 \x01(\tH\x00R\achassis\x88\x01\x01\x12?\n" +
+	"\bhardware\x18\a \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01B\n" +
 	"\n" +
 	"\b_chassisB\v\n" +
 	"\t_hardware\"\xb7\a\n" +
@@ -2347,48 +2380,49 @@ var file_core_pkg_service_ni_device_pb_ni_device_proto_depIdxs = []int32{
 	38, // 14: service.ni_device.pb.Where.name:type_name -> x.filter.pb.String
 	38, // 15: service.ni_device.pb.Where.serial:type_name -> x.filter.pb.String
 	38, // 16: service.ni_device.pb.Where.resource_name:type_name -> x.filter.pb.String
-	38, // 17: service.ni_device.pb.Where.model:type_name -> x.filter.pb.String
-	9,  // 18: service.ni_device.pb.Where.rack:type_name -> service.ni_device.pb.RackKeySet
-	30, // 19: service.ni_device.pb.AnalogInputPorts.channels:type_name -> service.ni_device.pb.AnalogInputPorts.ChannelsEntry
-	31, // 20: service.ni_device.pb.DigitalInputChannels.lines:type_name -> service.ni_device.pb.DigitalInputChannels.LinesEntry
-	32, // 21: service.ni_device.pb.DigitalOutputChannels.lines:type_name -> service.ni_device.pb.DigitalOutputChannels.LinesEntry
-	24, // 22: service.ni_device.pb.Identity.hardware:type_name -> service.ni_device.pb.Hardware
-	12, // 23: service.ni_device.pb.Configuration.analog_input:type_name -> service.ni_device.pb.AnalogInputPorts
-	33, // 24: service.ni_device.pb.Configuration.analog_output:type_name -> service.ni_device.pb.Configuration.AnalogOutputEntry
-	34, // 25: service.ni_device.pb.Configuration.counter_input:type_name -> service.ni_device.pb.Configuration.CounterInputEntry
-	35, // 26: service.ni_device.pb.Configuration.digital_input:type_name -> service.ni_device.pb.Configuration.DigitalInputEntry
-	36, // 27: service.ni_device.pb.Configuration.digital_output:type_name -> service.ni_device.pb.Configuration.DigitalOutputEntry
-	0,  // 28: service.ni_device.pb.AnalogInputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
-	0,  // 29: service.ni_device.pb.AnalogInputPort.default_terminal_config:type_name -> service.ni_device.pb.TerminalConfig
-	1,  // 30: service.ni_device.pb.AnalogInputPort.types:type_name -> service.ni_device.pb.AIChannelType
-	0,  // 31: service.ni_device.pb.AnalogOutputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
-	2,  // 32: service.ni_device.pb.AnalogOutputPort.types:type_name -> service.ni_device.pb.AOChannelType
-	3,  // 33: service.ni_device.pb.CounterPort.types:type_name -> service.ni_device.pb.CIChannelType
-	20, // 34: service.ni_device.pb.Hardware.analog_inputs:type_name -> service.ni_device.pb.AnalogInputPort
-	21, // 35: service.ni_device.pb.Hardware.analog_outputs:type_name -> service.ni_device.pb.AnalogOutputPort
-	22, // 36: service.ni_device.pb.Hardware.counter_inputs:type_name -> service.ni_device.pb.CounterPort
-	22, // 37: service.ni_device.pb.Hardware.counter_outputs:type_name -> service.ni_device.pb.CounterPort
-	23, // 38: service.ni_device.pb.Hardware.digital_ports:type_name -> service.ni_device.pb.DigitalPort
-	39, // 39: service.ni_device.pb.Hardware.ai_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
-	39, // 40: service.ni_device.pb.Hardware.ai_current_ranges:type_name -> x.spatial.pb.ClosedBounds
-	39, // 41: service.ni_device.pb.Hardware.ao_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
-	39, // 42: service.ni_device.pb.Hardware.ao_current_ranges:type_name -> x.spatial.pb.ClosedBounds
-	18, // 43: service.ni_device.pb.Update.identity:type_name -> service.ni_device.pb.Identity
-	19, // 44: service.ni_device.pb.Update.configuration:type_name -> service.ni_device.pb.Configuration
-	13, // 45: service.ni_device.pb.Device.AnalogOutputEntry.value:type_name -> service.ni_device.pb.AnalogOutputChannels
-	14, // 46: service.ni_device.pb.Device.CounterInputEntry.value:type_name -> service.ni_device.pb.CounterInputChannels
-	15, // 47: service.ni_device.pb.Device.DigitalInputEntry.value:type_name -> service.ni_device.pb.DigitalInputChannels
-	16, // 48: service.ni_device.pb.Device.DigitalOutputEntry.value:type_name -> service.ni_device.pb.DigitalOutputChannels
-	11, // 49: service.ni_device.pb.DigitalOutputChannels.LinesEntry.value:type_name -> service.ni_device.pb.CommandStatePair
-	13, // 50: service.ni_device.pb.Configuration.AnalogOutputEntry.value:type_name -> service.ni_device.pb.AnalogOutputChannels
-	14, // 51: service.ni_device.pb.Configuration.CounterInputEntry.value:type_name -> service.ni_device.pb.CounterInputChannels
-	15, // 52: service.ni_device.pb.Configuration.DigitalInputEntry.value:type_name -> service.ni_device.pb.DigitalInputChannels
-	16, // 53: service.ni_device.pb.Configuration.DigitalOutputEntry.value:type_name -> service.ni_device.pb.DigitalOutputChannels
-	54, // [54:54] is the sub-list for method output_type
-	54, // [54:54] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	38, // 17: service.ni_device.pb.Where.alias:type_name -> x.filter.pb.String
+	38, // 18: service.ni_device.pb.Where.model:type_name -> x.filter.pb.String
+	9,  // 19: service.ni_device.pb.Where.rack:type_name -> service.ni_device.pb.RackKeySet
+	30, // 20: service.ni_device.pb.AnalogInputPorts.channels:type_name -> service.ni_device.pb.AnalogInputPorts.ChannelsEntry
+	31, // 21: service.ni_device.pb.DigitalInputChannels.lines:type_name -> service.ni_device.pb.DigitalInputChannels.LinesEntry
+	32, // 22: service.ni_device.pb.DigitalOutputChannels.lines:type_name -> service.ni_device.pb.DigitalOutputChannels.LinesEntry
+	24, // 23: service.ni_device.pb.Identity.hardware:type_name -> service.ni_device.pb.Hardware
+	12, // 24: service.ni_device.pb.Configuration.analog_input:type_name -> service.ni_device.pb.AnalogInputPorts
+	33, // 25: service.ni_device.pb.Configuration.analog_output:type_name -> service.ni_device.pb.Configuration.AnalogOutputEntry
+	34, // 26: service.ni_device.pb.Configuration.counter_input:type_name -> service.ni_device.pb.Configuration.CounterInputEntry
+	35, // 27: service.ni_device.pb.Configuration.digital_input:type_name -> service.ni_device.pb.Configuration.DigitalInputEntry
+	36, // 28: service.ni_device.pb.Configuration.digital_output:type_name -> service.ni_device.pb.Configuration.DigitalOutputEntry
+	0,  // 29: service.ni_device.pb.AnalogInputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
+	0,  // 30: service.ni_device.pb.AnalogInputPort.default_terminal_config:type_name -> service.ni_device.pb.TerminalConfig
+	1,  // 31: service.ni_device.pb.AnalogInputPort.types:type_name -> service.ni_device.pb.AIChannelType
+	0,  // 32: service.ni_device.pb.AnalogOutputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
+	2,  // 33: service.ni_device.pb.AnalogOutputPort.types:type_name -> service.ni_device.pb.AOChannelType
+	3,  // 34: service.ni_device.pb.CounterPort.types:type_name -> service.ni_device.pb.CIChannelType
+	20, // 35: service.ni_device.pb.Hardware.analog_inputs:type_name -> service.ni_device.pb.AnalogInputPort
+	21, // 36: service.ni_device.pb.Hardware.analog_outputs:type_name -> service.ni_device.pb.AnalogOutputPort
+	22, // 37: service.ni_device.pb.Hardware.counter_inputs:type_name -> service.ni_device.pb.CounterPort
+	22, // 38: service.ni_device.pb.Hardware.counter_outputs:type_name -> service.ni_device.pb.CounterPort
+	23, // 39: service.ni_device.pb.Hardware.digital_ports:type_name -> service.ni_device.pb.DigitalPort
+	39, // 40: service.ni_device.pb.Hardware.ai_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
+	39, // 41: service.ni_device.pb.Hardware.ai_current_ranges:type_name -> x.spatial.pb.ClosedBounds
+	39, // 42: service.ni_device.pb.Hardware.ao_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
+	39, // 43: service.ni_device.pb.Hardware.ao_current_ranges:type_name -> x.spatial.pb.ClosedBounds
+	18, // 44: service.ni_device.pb.Update.identity:type_name -> service.ni_device.pb.Identity
+	19, // 45: service.ni_device.pb.Update.configuration:type_name -> service.ni_device.pb.Configuration
+	13, // 46: service.ni_device.pb.Device.AnalogOutputEntry.value:type_name -> service.ni_device.pb.AnalogOutputChannels
+	14, // 47: service.ni_device.pb.Device.CounterInputEntry.value:type_name -> service.ni_device.pb.CounterInputChannels
+	15, // 48: service.ni_device.pb.Device.DigitalInputEntry.value:type_name -> service.ni_device.pb.DigitalInputChannels
+	16, // 49: service.ni_device.pb.Device.DigitalOutputEntry.value:type_name -> service.ni_device.pb.DigitalOutputChannels
+	11, // 50: service.ni_device.pb.DigitalOutputChannels.LinesEntry.value:type_name -> service.ni_device.pb.CommandStatePair
+	13, // 51: service.ni_device.pb.Configuration.AnalogOutputEntry.value:type_name -> service.ni_device.pb.AnalogOutputChannels
+	14, // 52: service.ni_device.pb.Configuration.CounterInputEntry.value:type_name -> service.ni_device.pb.CounterInputChannels
+	15, // 53: service.ni_device.pb.Configuration.DigitalInputEntry.value:type_name -> service.ni_device.pb.DigitalInputChannels
+	16, // 54: service.ni_device.pb.Configuration.DigitalOutputEntry.value:type_name -> service.ni_device.pb.DigitalOutputChannels
+	55, // [55:55] is the sub-list for method output_type
+	55, // [55:55] is the sub-list for method input_type
+	55, // [55:55] is the sub-list for extension type_name
+	55, // [55:55] is the sub-list for extension extendee
+	0,  // [0:55] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ni_device_pb_ni_device_proto_init() }

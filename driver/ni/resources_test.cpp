@@ -98,6 +98,7 @@ Device scanned(const synnax::rack::Key rack, const bool simulated) {
     dev.key = simulated ? dev.resource_name : x::uuid::create().to_string();
     dev.model = "9205";
     dev.name = "NI 9205";
+    dev.location = "Dev" + dev.resource_name.substr(0, 4);
     return dev;
 }
 
@@ -139,6 +140,7 @@ TEST(FoundDevices, PutsModulesUnderTheirChassis) {
     ASSERT_FALSE(devices.at(1).chassis.has_value());
     ASSERT_EQ(devices.at(1).serial, "");
     ASSERT_EQ(devices.at(1).resource_name, standalone.resource_name);
+    ASSERT_EQ(devices.at(0).alias, module.location);
 }
 
 /// @brief it should store a scanned chassis and its module under it.
