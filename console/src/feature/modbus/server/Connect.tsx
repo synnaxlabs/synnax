@@ -23,7 +23,7 @@ import type { ReactElement } from "react";
 
 import { Device } from "@/feature/modbus/device";
 import {
-  formPath as path,
+  formPath,
   type formSchema,
   INITIAL_CONNECTIONS,
   INITIAL_VALUES,
@@ -33,10 +33,10 @@ import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 
-const connectionPath = path.connection;
+const connectionPath = formPath.connection;
 const tcp = deep.variant(connectionPath, "transport", "tcp");
 const serial = deep.variant(connectionPath, "transport", "rtu");
-const policyPath = path.requestPolicy;
+const policyPath = formPath.requestPolicy;
 
 /** The connect form of a typed Modbus server. Closes with the key of the server. */
 const Connect = ({
@@ -53,9 +53,9 @@ const Connect = ({
   } = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => close(get(path.key).value),
+    afterSave: ({ get }) => close(get(formPath.key).value),
   });
-  const rackKey = Form.useFieldValue(path.rack, { ctx: form });
+  const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
     integration: Device.INTEGRATION_KEY,
     name: "Modbus",
@@ -86,7 +86,7 @@ const Connect = ({
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
           <Form.TextField
-            path={path.name}
+            path={formPath.name}
             showLabel={false}
             padHelpText={false}
             inputProps={NAME_INPUT_PROPS}
@@ -309,7 +309,7 @@ const Stat = ({ name, value }: StatProps): ReactElement => (
 
 // The form store clones its values, which drops the TimeSpan prototype of the stats.
 const Diagnostics = (): ReactElement => {
-  const stored = Form.useFieldValue(path.status, { optional: true })?.details.stats;
+  const stored = Form.useFieldValue(formPath.status, { optional: true })?.details.stats;
   if (stored == null)
     return (
       <Status.Summary variant="info" level="small" message="No requests counted yet" />
