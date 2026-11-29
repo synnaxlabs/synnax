@@ -27,6 +27,8 @@
 #include "core/pkg/transport/grpc/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/device/device.pb.h"
 #include "core/pkg/transport/grpc/enumeration/enumeration.grpc.pb.h"
+#include "core/pkg/transport/grpc/ethercat/master/master.grpc.pb.h"
+#include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.grpc.pb.h"
@@ -207,6 +209,22 @@ Transport::Transport(
         grpc::ni_chassis::DeleteRequest,
         google::protobuf::Empty,
         grpc::ni_chassis::NIChassisDeleteService>>(pool, base_target);
+    this->ethercat_master_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_master::CreateRequest,
+        grpc::ethercat_master::CreateResponse,
+        grpc::ethercat_master::EtherCATMasterCreateService>>(pool, base_target);
+    this->ethercat_master_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::ethercat_master::pb::RetrieveRequest,
+        ::api::ethercat_master::pb::RetrieveResponse,
+        grpc::ethercat_master::EtherCATMasterRetrieveService>>(pool, base_target);
+    this->ethercat_master_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_master::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::ethercat_master::EtherCATMasterDispatchService>>(pool, base_target);
+    this->ethercat_master_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_master::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::ethercat_master::EtherCATMasterDeleteService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
