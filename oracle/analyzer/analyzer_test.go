@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -227,6 +228,55 @@ var _ = Describe("Analyzer", func() {
 			Expect(field.Domains["validate"].Expressions).To(HaveExactElements(
 				HaveField("Name", "min"),
 				HaveField("Name", "max"),
+			))
+		})
+
+		DescribeTable("Should keep a unique rule for each key",
+			func(items string) {
+				source := `
+					Item struct {
+						channel uint32
+						key     uint32
+					}
+					Entry struct {
+						` + items + `
+					}
+				`
+				table, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				entry := MustBeOk(table.Get("test.Entry"))
+				form, ok := entry.Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				field := MustBeOk(form.Field("items"))
+				Expect(validation.Parse(field.Domains["validate"]).Unique).
+					To(HaveExactElements("channel", "key"))
+			},
+			Entry("on two lines", `items Item[] {
+				@validate unique channel
+				@validate unique key
+			}`),
+			Entry("in one block", `items Item[] {
+				@validate {
+					unique channel
+					unique key
+				}
+			}`),
+		)
+
+		It("Should reject a unique rule that a field declares twice", func() {
+			source := `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] {
+						@validate unique channel
+						@validate unique channel
+					}
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				"field items declares @validate unique channel twice",
 			))
 		})
 	})
