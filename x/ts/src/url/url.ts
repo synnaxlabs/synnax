@@ -60,6 +60,10 @@ export const encodeBase64 = (input: string): string =>
 export const decodeBase64 = (encoded: string): string =>
   new TextDecoder().decode(binary.decodeBase64(encoded, { alphabet: "base64url" }));
 
+/** Wraps an IPv6 host in brackets so a port can follow it. */
+const formatHost = (host: string): string =>
+  host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+
 /** URL is a simple class for building and extending URLs. */
 export class URL {
   protocol: string;
@@ -106,7 +110,7 @@ export class URL {
   /** @returns a string representation of the url */
   toString(): string {
     return removeTrailingSlash(
-      `${this.protocol}://${this.host}:${this.port}/${this.path}`,
+      `${this.protocol}://${formatHost(this.host)}:${this.port}/${this.path}`,
     );
   }
 
