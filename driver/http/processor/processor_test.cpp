@@ -21,6 +21,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -604,6 +605,9 @@ TEST(ProcessorTest, ShutdownFailsActiveAndWaitingRequests) {
     auto proc = std::make_unique<Processor>();
     std::vector<std::pair<Response, x::errors::Error>> results;
     std::thread caller([&, p = proc.get()] { results = p->execute(reqs); });
+    x::defer::defer join([&] {
+        if (caller.joinable()) caller.join();
+    });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         server->received_requests().size(),
         1,
@@ -631,6 +635,9 @@ TEST(ProcessorTest, ShutdownWakesActivePoll) {
     auto proc = std::make_unique<Processor>(1 * x::telem::SECOND);
     std::pair<Response, x::errors::Error> result;
     std::thread caller([&, p = proc.get()] { result = p->execute(req); });
+    x::defer::defer join([&] {
+        if (caller.joinable()) caller.join();
+    });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         server->received_requests().size(),
         1,
