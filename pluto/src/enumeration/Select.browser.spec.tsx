@@ -9,6 +9,7 @@
 
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { id } from "@synnaxlabs/x";
 import {
   act,
@@ -16,10 +17,10 @@ import {
   render,
   type RenderResult,
   waitFor,
-  within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
 import { Access } from "@/access";
 import { Enumeration } from "@/enumeration";
@@ -117,24 +118,28 @@ describe("Enumeration select", () => {
         abnormal: false,
       })),
     });
-    const c = render(
-      <Enumeration.SelectSingle
-        value={undefined}
-        onChange={vi.fn()}
-        query={{ where: { key: { in: [e.key] } } }}
-      />,
-      { wrapper },
+    const Wrapper = wrapper;
+    // The theme sets the type sizes that the height of an option comes from.
+    await renderThemed(
+      <Wrapper>
+        <Enumeration.SelectSingle
+          value={undefined}
+          onChange={vi.fn()}
+          query={{ where: { key: { in: [e.key] } } }}
+        />
+      </Wrapper>,
     );
-    fireEvent.click(c.getByRole("button", { name: "Enumeration" }));
-    const option = await c.findByRole("option", { name: e.name });
+    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    const option = page.getByRole("option", { name: e.name });
+    await expect.element(option).toBeVisible();
     // A virtual list puts each option one item height below the last, so a taller
     // option covers the next.
     const itemHeight = parseFloat(
-      getComputedStyle(option).getPropertyValue("--pluto-list-item-height"),
+      getComputedStyle(option.element()).getPropertyValue("--pluto-list-item-height"),
     );
-    const { height, right } = option.getBoundingClientRect();
+    const { height, right } = option.element().getBoundingClientRect();
     expect(height).toBeCloseTo(itemHeight, 0);
-    const entries = within(option).getByText(names.join(", "));
+    const entries = option.getByText(names.join(", ")).element();
     expect(entries.getBoundingClientRect().right).toBeLessThanOrEqual(right);
   });
 
