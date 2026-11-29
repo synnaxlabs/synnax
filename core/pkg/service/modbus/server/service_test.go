@@ -465,7 +465,9 @@ var _ = Describe("Service", func() {
 		BeforeEach(func(ctx SpecContext) {
 			prefix = uuid.New().String()
 			var created []server.Key
-			// A sorted walk reads committed entries, so the servers commit.
+			// A sorted walk reads committed entries, so the servers commit. The spec's
+			// transaction holds the write lock, so it closes first.
+			Expect(tx.Close()).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				for _, name := range []string{"Valve", "amber", "Breaker"} {
 					s := newServer()
