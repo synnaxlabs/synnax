@@ -289,7 +289,8 @@ type Layer struct {
 	Modbus *modbus.Service
 	// EtherCAT owns the stored configuration records of the EtherCAT task types.
 	EtherCAT *ethercat.Service
-	// HTTP owns the stored configuration records of the HTTP task types.
+	// HTTP owns the HTTP servers and the stored configuration records of the HTTP task
+	// types.
 	HTTP *http.Service
 	// Kafka owns the stored configuration records of the Kafka task types.
 	Kafka *kafka.Service
@@ -1025,6 +1026,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Signals:         l.Signals,
 	}); !ok(err, l.HTTP) {
 		return nil, err
 	}
@@ -1182,6 +1186,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeDevice:          l.Device.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeGroup:           l.Group.Resources(),
+			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
 			resource.TypeLabel:           l.Label.Resources(),
 			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),

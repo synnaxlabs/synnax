@@ -26,8 +26,7 @@ std::mt19937 gen_rand = random_generator("Arc Tests");
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::string random_arc_name(const std::string &prefix) {
-    std::uniform_int_distribution<> dis(10000, 99999);
-    return prefix + "_" + std::to_string(dis(gen_rand));
+    return prefix + "_" + std::to_string(gen_rand());
 }
 
 /// @brief it should create an Arc program and assign it a non-zero key.

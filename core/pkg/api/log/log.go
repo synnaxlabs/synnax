@@ -61,13 +61,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Logs []log.Log `json:"logs" msgpack:"logs"`
+		Logs []log.Log `json:"logs"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Logs []log.Log `json:"logs" msgpack:"logs"`
+		Logs []log.Log `json:"logs"`
 	}
 )
 
@@ -140,7 +140,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []log.Key `json:"keys" msgpack:"keys"`
+	Keys []log.Key `json:"keys"`
 }
 
 // Delete deletes the logs with the given keys. A key that matches no log is

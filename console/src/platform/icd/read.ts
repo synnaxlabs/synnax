@@ -69,6 +69,13 @@ export const retrieveMessages = async (
   return new Map(icds.map(({ key, messages }) => [key, messages]));
 };
 
+/**
+ * @returns the key where a device stores the channel of field. A text or binary field
+ * has no pointer, so it stores at its key, which no pointer can equal.
+ */
+export const storedKey = (field: Field): string =>
+  "pointer" in field ? field.pointer : field.key;
+
 /** @returns the fields that a read gives channels: the bound ones and the index. */
 export const readFields = <F extends Field>(
   fields: F[],
