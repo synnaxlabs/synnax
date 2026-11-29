@@ -166,6 +166,18 @@ class TestServerClient:
                 ),
             )
 
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError for a key that no server has."""
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.dispatch(
+                uuid4(),
+                opcua.server.set(opcua.server.SetPayload(path=["name"], value="X")),
+            )
+
+    def test_dispatch_empty(self, client: sy.Synnax) -> None:
+        """Should do nothing and not check the key for an empty dispatch."""
+        client.opcua.servers.dispatch(uuid4(), [])
+
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.opcua.servers.create(new_server(rack))
         client.opcua.servers.delete(created.key)

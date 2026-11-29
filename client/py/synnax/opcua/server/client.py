@@ -107,8 +107,8 @@ class Client:
         does nothing and does not check the key.
 
         :param key: The key of the server.
-        :param actions: The actions to apply, such as ``opcua.server.set``. A list
-            field has no entry key, so set the whole list to change it.
+        :param actions: The actions to apply, such as ``opcua.server.set``. A path
+            segment into a list names the ``key`` of an entry.
         :raises NotFoundError: If no server has the key.
         :raises ValidationError: If an action is invalid or the result is not a valid
             server.
