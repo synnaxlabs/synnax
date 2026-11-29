@@ -10,6 +10,8 @@
 package json_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/cpp/json"
@@ -120,11 +122,62 @@ var _ = Describe("C++ JSON Plugin", func() {
 				"#include <regex>",
 				`Device result{`,
 				`static const std::regex name_pattern(R"re(^[a-z]+$)re");`,
-				"if (!std::regex_search(result.name, name_pattern))\n"+
+				`if (!parser.field_has_err("name") && `+
+					"!std::regex_search(result.name, name_pattern))\n"+
 					`        parser.field_err("name", "lowercase only");`,
 				"if (result.tag.has_value() && "+
 					"!std::regex_search(*result.tag, tag_pattern))\n"+
 					`        parser.field_err("tag", "must match ^t");`,
+			)
+		})
+
+		It("Should check a pattern once, in the struct that declares it", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Base struct {
+					name string { @validate pattern "^b" }
+				}
+
+				Unit struct extends Base {
+					scale string { @validate pattern "^s" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			Expect(
+				strings.Count(content, "std::regex_search(result.name,"),
+			).To(Equal(1))
+			Expect(
+				strings.Count(content, "std::regex_search(result.scale,"),
+			).To(Equal(1))
+			unit := content[strings.Index(content, "Unit::parse"):]
+			Expect(unit).To(ContainSubstring("Base::parse(parser);"))
+			Expect(
+				unit,
+			).To(ContainSubstring(`parser.field_err("scale", "must match ^s");`))
+		})
+
+		It("Should check a pattern in a generic struct", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Tagged struct<T> {
+					tag   string { @validate pattern "^t" }
+					value T
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"Tagged<T> result{",
+				`static const std::regex tag_pattern(R"re(^t)re");`,
+				`parser.field_err("tag", "must match ^t");`,
+				"    return result;\n}",
 			)
 		})
 

@@ -377,7 +377,7 @@ func lessThans(s resolution.Type, table *resolution.Table) []checkData {
 }
 
 // patternChecks returns the checks of the @validate pattern rules on fields, which an
-// optional field passes when absent.
+// optional field passes when absent, and a field that failed to parse skips.
 func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 	var checks []checkData
 	for _, f := range fields {
@@ -388,7 +388,10 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		data.AddSystem("regex")
 		member := "result." + memberName(f)
 		patternVar := memberName(f) + "_pattern"
-		invalid := fmt.Sprintf("!std::regex_search(%s, %s)", member, patternVar)
+		invalid := fmt.Sprintf(
+			`!parser.field_has_err("%s") && !std::regex_search(%s, %s)`,
+			f.Name, member, patternVar,
+		)
 		if f.Optional {
 			invalid = fmt.Sprintf(
 				"%s.has_value() && !std::regex_search(*%s, %s)",
