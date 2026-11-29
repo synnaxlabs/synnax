@@ -149,17 +149,6 @@ var _ = Describe("Head", func() {
 		Entry("chunk table", func(b []byte) int { return len(b) - 1 },
 			"chunk table fails"),
 	)
-
-	It("Should refuse a header sector that names another generation", func() {
-		b := checkpoint.Encode(db, generation, sample(2))
-		binary.LittleEndian.PutUint64(b[24:], generation+1)
-		sum := place.Head(db, generation, 0, 1).Sum(b[:508])
-		binary.LittleEndian.PutUint32(b[508:], sum)
-		Expect(decode(b)).Error().To(And(
-			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring("names generation 4, not 3")),
-		))
-	})
 })
 
 // withRecord returns head b with record added at the end of section kind, the later

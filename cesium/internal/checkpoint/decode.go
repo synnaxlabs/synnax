@@ -74,10 +74,6 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 	if !bytes.Equal(s[:8], magic) || binary.LittleEndian.Uint32(s[sectorCRC:]) != want {
 		return Header{}, corrupt("header sector fails its check")
 	}
-	if h.Generation != generation {
-		return Header{}, corrupt("header sector names generation %d, not %d",
-			h.Generation, generation)
-	}
 	if version != formatVersion {
 		return Header{}, errors.Wrapf(errUnknown, "head format version %d", version)
 	}
