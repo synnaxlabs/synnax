@@ -68,7 +68,7 @@ func (bl *BaseLocation) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (c Connection) EncodeOrc(w *orc.Writer) error {
 	switch v := c.Variant.(type) {
-	case TcpConnection:
+	case TCPConnection:
 		w.String("tcp")
 		if err := v.BaseConnection.EncodeOrc(w); err != nil {
 			return err
@@ -100,7 +100,7 @@ func (c *Connection) DecodeOrc(r *orc.Reader) error {
 	}
 	switch string(tag) {
 	case "tcp":
-		var v TcpConnection
+		var v TCPConnection
 		if err := v.BaseConnection.DecodeOrc(r); err != nil {
 			return err
 		}

@@ -85,14 +85,14 @@ type ConnectionVariant = versions.ConnectionVariant
 type ConnectionType = versions.ConnectionType
 
 const (
-	// TcpConnectionType connects to a server over Modbus TCP.
-	TcpConnectionType ConnectionType = versions.TcpConnectionType
+	// TCPConnectionType connects to a server over Modbus TCP.
+	TCPConnectionType ConnectionType = versions.TCPConnectionType
 	// RtuConnectionType connects to a unit on a serial line over Modbus RTU.
 	RtuConnectionType ConnectionType = versions.RtuConnectionType
 )
 
-// TcpConnection connects to a server over Modbus TCP.
-type TcpConnection = versions.TcpConnection
+// TCPConnection connects to a server over Modbus TCP.
+type TCPConnection = versions.TCPConnection
 
 // RtuConnection connects to a unit on a serial line over Modbus RTU.
 type RtuConnection = versions.RtuConnection
