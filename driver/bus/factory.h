@@ -84,7 +84,7 @@ class Factory final : public task::Factory {
         );
     }
 
-    std::pair<common::ConfigureResult, x::errors::Error> configure_write(
+    [[nodiscard]] std::pair<common::ConfigureResult, x::errors::Error> configure_write(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task
     ) const {
