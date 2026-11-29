@@ -145,6 +145,19 @@ var _ = Describe("Service", func() {
 			Expect(MustSucceed(retrieveStatus(ctx, s.Key)).Name).To(Equal("Pump PLC"))
 		})
 
+		It("Should move the status with the server to another rack", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			other := rack.Rack{Name: "Other"}
+			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(svc.NewWriter(tx).
+				Apply(ctx, s.Key, set([]string{"rack"}, other.Key))).
+				To(Succeed())
+			Expect(MustSucceed(retrieveStatus(ctx, s.Key)).Details.Rack).
+				To(Equal(other.Key))
+		})
+
 		It("Should refuse to remove the port", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, server.NewRemoveAction(
