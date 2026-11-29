@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
 )
@@ -63,46 +64,51 @@ func (s *Service) NameErrors(
 
 // addErrorKeys adds the key of each cesium.ChannelError in err to keys.
 func addErrorKeys(keys set.Set[Key], err error) {
-	if ce, ok := err.(cesium.ChannelError); ok {
-		keys.Add(Key(ce.Key))
-	}
-	switch e := err.(type) {
-	case interface{ Unwrap() []error }:
-		for _, member := range e.Unwrap() {
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, member := range multi.Unwrap() {
 			addErrorKeys(keys, member)
 		}
-	case interface{ Unwrap() error }:
-		addErrorKeys(keys, e.Unwrap())
+		return
+	}
+	if ce, ok := errors.AsType[cesium.ChannelError](err); ok {
+		keys.Add(Key(ce.Key))
+	}
+	if wrapper, ok := err.(interface{ Unwrap() error }); ok {
+		addErrorKeys(keys, wrapper.Unwrap())
 	}
 }
 
 // label returns the message of err with each cesium.ChannelError whose key labels holds
 // reading that label in place of its key.
 func label(err error, labels map[Key]string) string {
-	if ce, ok := err.(cesium.ChannelError); ok {
-		if l, ok := labels[Key(ce.Key)]; ok {
-			return l + ": " + label(ce.Err, labels)
-		}
-	}
-	switch e := err.(type) {
-	case interface{ Unwrap() []error }:
-		members := e.Unwrap()
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		members := multi.Unwrap()
 		messages := make([]string, len(members))
 		for i, member := range members {
 			messages[i] = label(member, labels)
 		}
 		return strings.Join(messages, "\n")
-	case interface{ Unwrap() error }:
-		msg, cause := err.Error(), e.Unwrap()
-		if cause == nil {
-			return msg
+	}
+	msg := err.Error()
+	// An error with the message of the first channel error in it adds no text to that
+	// channel error, so it reads as that channel error.
+	if ce, ok := errors.AsType[cesium.ChannelError](err); ok && msg == ce.Error() {
+		if l, ok := labels[Key(ce.Key)]; ok {
+			return l + ": " + label(ce.Err, labels)
 		}
-		if prefix, ok := strings.CutSuffix(msg, cause.Error()); ok {
-			return prefix + label(cause, labels)
-		}
+	}
+	wrapper, ok := err.(interface{ Unwrap() error })
+	if !ok {
 		return msg
 	}
-	return err.Error()
+	cause := wrapper.Unwrap()
+	if cause == nil {
+		return msg
+	}
+	if prefix, ok := strings.CutSuffix(msg, cause.Error()); ok {
+		return prefix + label(cause, labels)
+	}
+	return msg
 }
 
 // named is err with a message that names its channels.
