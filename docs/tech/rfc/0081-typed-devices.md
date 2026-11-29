@@ -305,13 +305,14 @@ channel key, which `@validate unique channel` keeps unique. Validation refuses a
 whose `key` is not its `channel`, so a `patch.Set` on `channel` alone fails. For each
 resolved binding, the scan task sends one dispatch: `patch.Insert` into `reads` or
 `writes`, and `patch.Remove` on its `unresolved` entry. `patch.Insert` skips a key that
-is already there, so the scan task first checks the stored lists. When the key is there,
-or the writer refuses the dispatch, the entry stays in `unresolved` and the server
-status warns; the others still resolve. These fields are in the configuration group, so
-the scan task and the user both write them. Clients write a keyed list one entry at a
-time, with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`;
-`patch.diff` diffs a keyed list by key, never as one whole-list `patch.Set`. Other than
-the certificate pin, the Driver writes a resource only through `dispatch`.
+is already there, so `Apply` on a server refuses a dispatch whose `patch.Insert` finds
+its key. The check runs in the writer's transaction, so a concurrent user edit cannot
+slip in. When `Apply` refuses, the entry stays in `unresolved` and the server status
+warns; the others still resolve. These fields are in the configuration group, so the
+scan task and the user both write them. Clients write a keyed list one entry at a time,
+with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`; `patch.diff`
+diffs a keyed list by key, never as one whole-list `patch.Set`. Other than the
+certificate pin, the Driver writes a resource only through `dispatch`.
 
 When hardware appears on another rack, the scanner sends `patch.Set` on `rack`. `Apply`
 treats it as a move: it moves the modules of a chassis to the new rack and rewrites the
