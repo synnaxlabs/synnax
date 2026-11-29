@@ -14,7 +14,7 @@ import { ethercat } from "@/ethercat";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, waitForStreamLive } from "@/testutil";
+import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -75,6 +75,65 @@ describe("EtherCAT slave", async () => {
         /does not exist/,
       );
       expect(client.ethercat.slaves.watch(key).getCached()).toBeUndefined();
+    });
+
+    it("should replace a slave whose key exists", async () => {
+      const s = await create(13);
+      await client.ethercat.slaves.create({ ...s, name: "Replaced" });
+      expect((await client.ethercat.slaves.retrieve({ key: s.key })).name).toBe(
+        "Replaced",
+      );
+    });
+  });
+
+  describe("optimistic writes", () => {
+    const WRITE_FAILED = new Error("write failed");
+    const fail = () => {
+      throw WRITE_FAILED;
+    };
+
+    it("should cache the slave before the write commits", async () => {
+      const s = { ...base, key: uuid.create(), serial: 21 };
+      let duringWrite: string | undefined;
+      await client.ethercat.slaves.create(s, {
+        onOptimistic: () => {
+          duringWrite = expectLive(
+            client.ethercat.slaves.watch(s.key).getCached(),
+          ).name;
+        },
+      });
+      expect(duringWrite).toEqual(s.name);
+    });
+
+    it("should drop the optimistic slave when the write fails", async () => {
+      const s = { ...base, key: uuid.create(), serial: 22 };
+      await expect(
+        client.ethercat.slaves.create(s, { onOptimistic: fail }),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(client.ethercat.slaves.watch(s.key).getCached()).toBeUndefined();
+    });
+
+    it("should restore the previous slave when a replace fails", async () => {
+      const s = await create(23);
+      await expect(
+        client.ethercat.slaves.create(
+          { ...s, name: "Replacement" },
+          { onOptimistic: fail },
+        ),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(expectLive(client.ethercat.slaves.watch(s.key).getCached()).name).toBe(
+        s.name,
+      );
+    });
+
+    it("should restore the slave when a delete fails", async () => {
+      const s = await create(24);
+      await expect(
+        client.ethercat.slaves.delete(s.key, { onOptimistic: fail }),
+      ).rejects.toBe(WRITE_FAILED);
+      expect((await client.ethercat.slaves.retrieve({ key: s.key })).name).toBe(
+        s.name,
+      );
     });
   });
 
