@@ -328,11 +328,7 @@ const addTopics = async ({
   const actions = new Map<icd.Key, icd.Action[]>();
   const inserterOf = (key: icd.Key): ICD.Inserter => {
     if (key === format.key) return format.form;
-    const pending = map.getOrInsert(actions, key, () => []);
-    return {
-      insert: (path, value, after) =>
-        pending.push(icd.insert({ path: String(path).split("."), value, after })),
-    };
+    return ICD.actionInserter(map.getOrInsert(actions, key, () => []));
   };
   const result: AddTopicsResult = { added: [], held: [] };
   const reads: [topic: string, Read][] = [];
@@ -491,10 +487,11 @@ const TopicDetails: FC<TopicDetailsProps> = ({
   const topic = PForm.useFieldValue(path.topic);
   const reads = PForm.useFieldValue(path.messages);
   const icdKey = PForm.useFieldValue(path.icd);
-  const encoding = PForm.useFieldValue(
-    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
+  const read = PForm.useFieldValue(
+    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload,
     { optional: true, ctx: format },
   );
+  const encoding = read?.format;
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -503,7 +500,7 @@ const TopicDetails: FC<TopicDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding != null && ICD.isTaskFormat(encoding) && (
+                {encoding != null && (
                   <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
                 )}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
@@ -538,6 +535,15 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             padHelpText={false}
           />
         </PForm.Section>
+        {topic !== "" && read != null && read.format !== "json" && (
+          <ICD.LastPayload
+            key={device.key}
+            payload={read}
+            source={topic}
+            duration={Device.BROWSE_DURATION}
+            sample={(client) => Device.sampleTopic(client, device, topic)}
+          />
+        )}
         {reads.length === 1 && (
           <MessageSections path={path} read={0} format={format} device={device} />
         )}
@@ -693,7 +699,7 @@ const Entries: FC<EntriesProps> = ({
           const message = ICD.messageOf(messages, e, r);
           const match =
             message?.payload.format === "json" ? message.payload.match : undefined;
-          return { match, fields: ICD.jsonFields(message) };
+          return { name: message?.name ?? "", match, fields: ICD.jsonFields(message) };
         }),
       };
     });
@@ -894,7 +900,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
     source.messages.flatMap((read, r) => {
       const message = ICD.messageOf(messages, source, r);
       if (message == null) return [];
-      const fields = ICD.readFields(ICD.jsonFields(message), read);
+      const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
       return [{ source, read: r, message, fields }];
     }),
   );

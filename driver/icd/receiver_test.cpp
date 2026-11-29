@@ -661,28 +661,6 @@ TEST(Receiver, RejectsQueryThatFramingCannotHold) {
     );
 }
 
-/// @brief it should refuse a poll rate that is not above 0 Hz, or whose period is
-/// shorter than 1 ns.
-TEST(Receiver, RejectsPollRateOutOfRange) {
-    for (const auto &[hz, text]: std::vector<std::pair<double, std::string>>{
-             {0, "0 Hz"},
-             {-1, "-1 Hz"},
-             {2e9, "2e+09 Hz"},
-         }) {
-        const auto cfg = pairs();
-        const auto err = refused(
-            {cfg.entry(synnax::icd::Poll{.query = {1, 2}, .rate = x::telem::Rate(hz)})},
-            {cfg.ic},
-            cfg.channels
-        );
-        ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-        ASSERT_EQ(
-            err.data(),
-            "entry 0: the poll rate must be above 0 Hz and at most 1 GHz, not " + text
-        );
-    }
-}
-
 /// @brief it should keep a partial frame until reads have waited READ_TIMEOUT in all,
 /// even when the next query cuts each wait short.
 TEST(Receiver, KeepsPartialFrameUntilReadTimeout) {

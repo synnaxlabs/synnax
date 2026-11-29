@@ -24,11 +24,15 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
+	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
+	apilabjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
@@ -169,7 +173,49 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.OPCUAServerCreate = noop.UnaryServer[server.CreateRequest, server.CreateResponse]{}
 	t.OPCUAServerRetrieve = noop.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]{}
 	t.OPCUAServerUpdate = noop.UnaryServer[server.UpdateRequest, server.UpdateResponse]{}
+	t.OPCUAServerDispatch = noop.UnaryServer[server.DispatchRequest, server.DispatchResponse]{}
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
+	// HTTP SERVER
+	t.HTTPServerCreate = noop.UnaryServer[
+		httpserver.CreateRequest,
+		httpserver.CreateResponse,
+	]{}
+	t.HTTPServerRetrieve = noop.UnaryServer[
+		httpserver.RetrieveRequest,
+		httpserver.RetrieveResponse,
+	]{}
+	t.HTTPServerUpdate = noop.UnaryServer[httpserver.UpdateRequest, struct{}]{}
+	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
+
+	// LABJACK DEVICE
+	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}
+	t.LabJackDeviceRetrieve = noop.UnaryServer[apilabjackdevice.RetrieveRequest, apilabjackdevice.RetrieveResponse]{}
+	t.LabJackDeviceDispatch = noop.UnaryServer[apilabjackdevice.DispatchRequest, struct{}]{}
+	t.LabJackDeviceDelete = noop.UnaryServer[apilabjackdevice.DeleteRequest, struct{}]{}
+
+	// ETHERCAT MASTER
+	t.EtherCATMasterCreate = noop.UnaryServer[
+		ethercatmaster.CreateRequest,
+		ethercatmaster.CreateResponse,
+	]{}
+	t.EtherCATMasterUpdate = noop.UnaryServer[ethercatmaster.UpdateRequest, struct{}]{}
+	t.EtherCATMasterDelete = noop.UnaryServer[ethercatmaster.DeleteRequest, struct{}]{}
+	t.EtherCATMasterRetrieve = noop.UnaryServer[
+		ethercatmaster.RetrieveRequest,
+		ethercatmaster.RetrieveResponse,
+	]{}
+
+	// ETHERCAT SLAVE
+	t.EtherCATSlaveCreate = noop.UnaryServer[
+		ethercatslave.CreateRequest,
+		ethercatslave.CreateResponse,
+	]{}
+	t.EtherCATSlaveUpdate = noop.UnaryServer[ethercatslave.UpdateRequest, struct{}]{}
+	t.EtherCATSlaveDelete = noop.UnaryServer[ethercatslave.DeleteRequest, struct{}]{}
+	t.EtherCATSlaveRetrieve = noop.UnaryServer[
+		ethercatslave.RetrieveRequest,
+		ethercatslave.RetrieveResponse,
+	]{}
 
 	// STATUS
 	t.StatusRename = noop.UnaryServer[apistatus.RenameRequest, struct{}]{}

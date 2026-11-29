@@ -235,8 +235,8 @@ up() {
             http://localhost:9090/api/v1/connectivity/check; then
             write_site "$pr"
             reload_caddy
-            # The load takes about half a minute, so other commands need not wait on it.
-            flock --unlock 9
+            # The lock stays held through the load, so another up cannot evict the Core
+            # while the sample still needs it.
             docker run --rm --network preview --memory "$PREVIEW_MEMORY" \
                 --cpus "$PREVIEW_CPUS" "$sample" "http://$name:9090"
             return
