@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/successor"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -142,7 +141,7 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	w := devices.NewWriter(c.tx)
 	for _, d := range rows {
 		if err := w.Delete(ctx, d.Key); err != nil {
-			return errors.Skip(err, query.ErrNotFound)
+			return err
 		}
 	}
 	return nil
@@ -182,11 +181,16 @@ func (c cutover) moveChassis(
 	if err := next.Validate(); err != nil {
 		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
 	}
-	var found []chassis.Chassis
-	match := chassis.MatchResourceNames(next.ResourceName)
-	if next.Serial != "" {
-		match = chassis.MatchSerials(next.Serial)
+	// Simulated hardware matches by resource name only on its own rack.
+	match := chassis.MatchSerials(next.Serial)
+	if next.Serial == "" {
+		match = chassis.And(
+			chassis.MatchResourceNames(next.ResourceName),
+			chassis.MatchRacks(next.Rack),
+			chassis.MatchSerials(""),
+		)
 	}
+	var found []chassis.Chassis
 	if err := c.svc.Chassis.NewRetrieve().
 		Where(match).
 		Entries(&found).
@@ -245,11 +249,16 @@ func (c cutover) moveDevice(
 	if err = next.Validate(); err != nil {
 		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
 	}
-	var found []device.Device
-	match := device.MatchResourceNames(next.ResourceName)
-	if next.Serial != "" {
-		match = device.MatchSerials(next.Serial)
+	// Simulated hardware matches by resource name only on its own rack.
+	match := device.MatchSerials(next.Serial)
+	if next.Serial == "" {
+		match = device.And(
+			device.MatchResourceNames(next.ResourceName),
+			device.MatchRacks(next.Rack),
+			device.MatchSerials(""),
+		)
 	}
+	var found []device.Device
 	if err = c.svc.Devices.NewRetrieve().
 		Where(match).
 		Entries(&found).
@@ -259,16 +268,12 @@ func (c cutover) moveDevice(
 	w := c.svc.Devices.NewWriter(c.tx)
 	if len(found) > 0 {
 		next.Key = found[0].Key
-		if err = w.Apply(ctx, next.Key, device.Update{
-			Variant: device.ConfigurationUpdate{
-				Name:          next.Name,
-				Identifier:    next.Identifier,
-				AnalogInput:   next.AnalogInput,
-				AnalogOutput:  next.AnalogOutput,
-				CounterInput:  next.CounterInput,
-				DigitalInput:  next.DigitalInput,
-				DigitalOutput: next.DigitalOutput,
-			},
+		if err = w.Update(ctx, next.Key, func(prev device.Device) (
+			device.Device,
+			error,
+		) {
+			next.Hardware = prev.Hardware
+			return next, nil
 		}); err != nil {
 			return err
 		}

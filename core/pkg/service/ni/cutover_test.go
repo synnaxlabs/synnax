@@ -40,6 +40,7 @@ var _ = Describe("Cutover", func() {
 		node     testutil.Node
 		stat     *status.Service
 		rackKey  rack.Key
+		rackSvc  *rack.Service
 		channels *channel.Service
 		devices  *legacy.Service
 	)
@@ -49,7 +50,7 @@ var _ = Describe("Cutover", func() {
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
@@ -373,6 +374,10 @@ var _ = Describe("Cutover", func() {
 			"resource_name": "Dev1",
 			"counterInput":  map[string]any{"channels": map[string]any{"ctr": 1}},
 		}),
+		Entry("a digital line that is not a number", msgpack.EncodedJSON{
+			"resource_name": "Dev1",
+			"digitalInput":  map[string]any{"channels": map[string]any{"0lx": 1}},
+		}),
 		Entry("a digital line with no port", msgpack.EncodedJSON{
 			"resource_name": "Dev1",
 			"digitalInput":  map[string]any{"channels": map[string]any{"3": 1}},
@@ -402,5 +407,136 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().
 			Where(legacy.MatchKeys("01BB4F2B")).
 			Exists(ctx, node.DB)).To(BeTrue())
+	})
+	It("Should match the make without regard to case", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "ni",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2A").ResourceName).
+			To(Equal("Dev1"))
+	})
+
+	It("Should carry the status of a chassis", func(ctx SpecContext) {
+		d := createLegacy(ctx, legacy.Device{
+			Key:   "01C0FFEE",
+			Name:  "Chassis",
+			Make:  "NI",
+			Model: "cDAQ-9178",
+			Properties: msgpack.EncodedJSON{
+				"is_chassis":    true,
+				"resource_name": "cDAQ1",
+			},
+		})
+		s := legacy.Status{
+			Owner:   new(d.ResourceID()),
+			Name:    d.Name,
+			Time:    telem.TimeStamp(42),
+			Variant: status.VariantSuccess,
+			Message: "Device present",
+		}
+		Expect(stat.NewWriter(node.DB).Set(ctx, &s)).To(Succeed())
+		openNI(ctx)
+		var got chassis.Status
+		Expect(stat.NewRetrieve[chassis.StatusDetails]().
+			Where(status.MatchOwners[chassis.StatusDetails](successorOf(d.Key))).
+			Entry(&got).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(got.Time).To(Equal(telem.TimeStamp(42)))
+		Expect(got.Message).To(Equal("Device present"))
+	})
+
+	It("Should rename a typed chassis that already holds the serial", func(
+		ctx SpecContext,
+	) {
+		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+		}))
+		existing := chassis.Chassis{
+			Rack:         rackKey,
+			Name:         "NI cDAQ-9178",
+			Serial:       "01C0FFEE",
+			ResourceName: "cDAQ1",
+			Model:        "cDAQ-9178",
+		}
+		Expect(pre.Chassis.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		Expect(pre.Close()).To(Succeed())
+		createLegacy(ctx, legacy.Device{
+			Key:   "01C0FFEE",
+			Name:  "Bench chassis",
+			Make:  "NI",
+			Model: "cDAQ-9178",
+			Properties: msgpack.EncodedJSON{
+				"is_chassis":    true,
+				"resource_name": "cDAQ1",
+			},
+		})
+		svc := openNI(ctx)
+		Expect(successorOf("01C0FFEE")).To(Equal(existing.ResourceID()))
+		var got []chassis.Chassis
+		Expect(svc.Chassis.NewRetrieve().Entries(&got).Exec(ctx, node.DB)).
+			To(Succeed())
+		Expect(got).To(HaveLen(1))
+		Expect(got[0].Name).To(Equal("Bench chassis"))
+	})
+
+	It("Should not match simulated hardware on another rack", func(ctx SpecContext) {
+		other := rack.Rack{Name: "Other"}
+		Expect(rackSvc.NewWriter(node.DB).Create(ctx, &other)).To(Succeed())
+		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+		}))
+		existing := device.Device{
+			Rack:         other.Key,
+			Name:         "Other Dev1",
+			ResourceName: "Dev1",
+			Model:        "NI 9205",
+		}
+		Expect(pre.Devices.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		Expect(pre.Close()).To(Succeed())
+		createLegacy(ctx, legacy.Device{
+			Key:  "Dev1",
+			Name: "Simulated",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"is_simulated":  true,
+				"resource_name": "Dev1",
+			},
+		})
+		svc := openNI(ctx)
+		d := retrieveDevice(ctx, svc, "Dev1")
+		Expect(d.Key).ToNot(Equal(existing.Key))
+		Expect(d.Rack).To(Equal(rackKey))
+		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(2))
+	})
+
+	It("Should move a module of a quarantined chassis as a standalone device", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01C0FFEE",
+			Name:       "Chassis",
+			Make:       "NI",
+			Model:      "cDAQ-9178",
+			Properties: msgpack.EncodedJSON{"is_chassis": true},
+		})
+		parent := "01C0FFEE"
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Parent:     &parent,
+			Properties: msgpack.EncodedJSON{"resource_name": "cDAQ1Mod1"},
+		})
+		svc := openNI(ctx)
+		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + parent)))
+		DeferClose(closer)
+		Expect(string(b)).To(ContainSubstring(parent))
+		Expect(svc.Chassis.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+		Expect(retrieveDevice(ctx, svc, "01BB4F2A").Chassis).To(BeNil())
 	})
 })
