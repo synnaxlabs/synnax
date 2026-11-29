@@ -35,7 +35,7 @@ export const readZ = z.object({
    * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
    * identifier alone in namespace 0.
    */
-  node: z.string().min(1, "Node is required"),
+  node: z.string().min(1, "Node is required").check(zod.maxUTF8Bytes(4096)),
   /**
    * field is the path to a member of the node's structure value. Names join with '.',
    * and '&' escapes the next character. Empty binds the whole value.
@@ -54,7 +54,7 @@ export const writeZ = z.object({
    * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
    * identifier alone in namespace 0.
    */
-  node: z.string().min(1, "Node is required"),
+  node: z.string().min(1, "Node is required").check(zod.maxUTF8Bytes(4096)),
   /** channel is the channel that commands the node. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -86,7 +86,12 @@ export const certificateAuthZ = z.object({
    * certificate is the user certificate to log in with. It holds a private key and is
    * not the certificate that secures the channel.
    */
-  certificate: certificate.keyZ,
+  certificate: certificate.keyZ
+    .min(1, "Certificate is required")
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Certificate is required",
+    ),
 });
 export interface CertificateAuth extends z.infer<typeof certificateAuthZ> {}
 
@@ -123,7 +128,12 @@ export interface FirstUseServerTrust extends z.infer<typeof firstUseServerTrustZ
 export const pinnedServerTrustZ = z.object({
   type: z.literal("pinned"),
   /** certificate is the only server certificate that the Driver trusts. */
-  certificate: certificate.keyZ,
+  certificate: certificate.keyZ
+    .min(1, "Certificate is required")
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Certificate is required",
+    ),
 });
 export interface PinnedServerTrust extends z.infer<typeof pinnedServerTrustZ> {}
 
@@ -163,9 +173,15 @@ export const SERVER_TRUST_SCHEMAS: {
 /** Configuration holds the server fields that the task forms own. */
 export const configurationZ = z.object({
   /** reads bind the nodes that read tasks sample to channels. */
-  reads: readZ.array().default(() => []),
+  reads: readZ
+    .array()
+    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** writes bind the nodes that write tasks command to channels. */
-  writes: writeZ.array().default(() => []),
+  writes: writeZ
+    .array()
+    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
+    .default(() => []),
 });
 export interface Configuration extends z.infer<typeof configurationZ> {}
 
@@ -304,11 +320,22 @@ export const connectionZ = z.object({
   /** secureChannelLifetime is the lifetime of the secure channel. */
   secureChannelLifetime: telem.numericTimeSpanZ
     .check(z.gte(1000000000))
+    .refine(
+      (v) =>
+        (typeof v.valueOf() === "bigint" || Number.isInteger(v.valueOf())) &&
+        BigInt(v.valueOf()) % 1000000n === 0n,
+      "must be a multiple of 1000000",
+    )
     .default(600000000000),
   /** sessionTimeout is the timeout of the session. */
   sessionTimeout: telem.numericTimeSpanZ
     .check(z.gte(1000000000))
     .default(1200000000000),
+  /**
+   * readNodeTimeout is the longest time that reading the details of one node may take.
+   * Absent for the Driver default of 20 seconds.
+   */
+  readNodeTimeout: telem.numericTimeSpanZ.check(z.gt(0)).optional(),
 });
 export interface Connection extends z.infer<typeof connectionZ> {}
 
@@ -317,15 +344,21 @@ export const serverZ = z.object({
   /** key uniquely identifies the server. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack whose Driver connects to the server. */
-  rack: rack.keyZ,
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the server. */
   name: z.string().min(1, "Name is required"),
   /** connection holds the settings that the Driver connects with. */
   connection: connectionZ,
   /** reads bind the nodes that read tasks sample to channels. */
-  reads: readZ.array().default(() => []),
+  reads: readZ
+    .array()
+    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** writes bind the nodes that write tasks command to channels. */
-  writes: writeZ.array().default(() => []),
+  writes: writeZ
+    .array()
+    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
 });

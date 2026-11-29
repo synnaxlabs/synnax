@@ -28,7 +28,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::opcua::server {
@@ -334,6 +334,9 @@ struct Connection {
     ::x::telem::TimeSpan secure_channel_lifetime = ::x::telem::TimeSpan(600000000000);
     /// @brief session_timeout is the timeout of the session.
     ::x::telem::TimeSpan session_timeout = ::x::telem::TimeSpan(1200000000000);
+    /// @brief read_node_timeout is the longest time that reading the details of one
+    /// node may take. Absent for the Driver default of 20 seconds.
+    std::optional<::x::telem::TimeSpan> read_node_timeout;
 
     static Connection parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -207,7 +207,7 @@ public:
         unsigned int,
         void *value
     ) override {
-        // As on a simulated device, the resource name is not the DAQmx name.
+        // As on a simulated device, the resource name is not the NI-DAQmx name.
         const char *v = property == NISysCfgIndexedPropertyExpertUserAlias
                           ? "Dev1"
                           : "\"3BA1A71A-1D33-4C5E-9F6A-0B7C8D9E0F12\"";
@@ -236,7 +236,7 @@ loaded(const std::shared_ptr<syscfg::API> &api) {
     });
 }
 
-/// @brief returns a DAQmx library that loads api on first use.
+/// @brief returns an NI-DAQmx library that loads api on first use.
 std::shared_ptr<x::lib::Lazy<daqmx::SugaredAPI>>
 loaded(const std::shared_ptr<daqmx::API> &api) {
     return std::make_shared<x::lib::Lazy<daqmx::SugaredAPI>>([api] {
@@ -423,7 +423,7 @@ TEST(ScannerTest, testIgnoresSavedPatterns) {
     );
 }
 
-/// @brief a DAQmx API whose device reads fail while failing is true.
+/// @brief an NI-DAQmx API whose device reads fail while failing is true.
 class FlakyAPI final : public daqmx::MockAPI {
 public:
     bool failing = false;
@@ -439,7 +439,7 @@ public:
         int32 *value
     ) override {
         MockAPI::GetDeviceAttributeInt32(name, attr, value);
-        // DAQmx knows a device only by its alias.
+        // NI-DAQmx knows a device only by its alias.
         if (this->failing || std::string(name) != "Dev1")
             return DAQmxErrorInvalidDeviceID;
         return 0;
@@ -536,7 +536,7 @@ public:
     }
 };
 
-/// @brief a scanner over one physical device and a DAQmx API.
+/// @brief a scanner over one physical device and an NI-DAQmx API.
 struct HardwareScanner {
     std::shared_ptr<FlakyAPI> dmx = std::make_shared<FlakyAPI>();
     Scanner scanner;
@@ -573,8 +573,8 @@ struct HardwareScanner {
     }
 
     /// @brief returns the hardware in the stored record of the device.
-    [[nodiscard]] ::synnax::ni::Hardware hardware() const {
-        return ::synnax::ni::Hardware::parse(
+    [[nodiscard]] ::synnax::ni::device::Hardware hardware() const {
+        return ::synnax::ni::device::Hardware::parse(
             x::json::Parser(
                 x::json::json(this->stored.at("01A2B3C4").properties.at(HARDWARE_KEY))
             )
@@ -602,7 +602,8 @@ TEST(ScannerTest, testReadsHardwareOnce) {
 /// @brief it should not read the hardware of a device whose stored record has it.
 TEST(ScannerTest, testSkipsReadWhenStoredRecordHasHardware) {
     HardwareScanner s;
-    s.stored["01A2B3C4"].properties[HARDWARE_KEY] = ::synnax::ni::Hardware{}.to_json();
+    s.stored["01A2B3C4"].properties[HARDWARE_KEY] = ::synnax::ni::device::Hardware{}
+                                                        .to_json();
     EXPECT_FALSE(s.scan().properties.contains(HARDWARE_KEY));
     EXPECT_EQ(s.dmx->reads(), 0);
 }
@@ -676,10 +677,7 @@ TEST(ScannerTest, testStoresIncompleteHardware) {
         hw.analog_inputs[0].terminal_configs,
         std::vector<std::string>({"RSE", "Diff"})
     );
-    EXPECT_EQ(
-        hw.analog_inputs[0].default_terminal_config,
-        ::synnax::ni::TERMINAL_CONFIG_CFG_DEFAULT
-    );
+    EXPECT_FALSE(hw.analog_inputs[0].default_terminal_config.has_value());
     EXPECT_EQ(sink.warnings(READBACK_WARNING), 1);
 }
 

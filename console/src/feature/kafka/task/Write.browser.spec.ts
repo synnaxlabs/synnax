@@ -15,11 +15,15 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Kafka } from "@/feature/kafka";
 import {
@@ -30,6 +34,7 @@ import {
   listTopic,
   sampleOfTopic,
 } from "@/feature/kafka/testutil";
+import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 import { pickMessageFormat, setField } from "@/platform/icd/testutil";
 import {
@@ -41,6 +46,9 @@ import {
   type CommandAnswer,
   countFailedSaves,
   deployAndAwaitTask,
+  findDetailsButton,
+  findDetailsPane,
+  findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -164,7 +172,7 @@ const answerScan = async (
  * @returns queries scoped to the dialog.
  */
 const clickAddTargets = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: "Add targets" }));
+  fireEvent.click(await findListButton("Add targets"));
   return within(await screen.findByRole("dialog"));
 };
 
@@ -199,11 +207,44 @@ describe("Kafka Write form", () => {
   // a loaded CI runner.
   it("should show the empty state and add + select a target", async () => {
     const { dev, draft } = await renderWrite();
-    await screen.findByText("Add a target to send records to a topic");
+    await screen.findByText("No target selected");
     await addSampledTarget(dev, draft.key, [createShape(["pump-1"], 2, "/speed")]);
     await screen.findByText("Produce");
     expect(screen.getByDisplayValue(TOPIC)).toBeTruthy();
   }, 30_000);
+
+  it("should not search the ICDs for a message that the device stores channels for", async () => {
+    const fresh = createTestClient();
+    onTestFinished(async () => await fresh.close());
+    const more = vi.spyOn(fresh.icds.watch({ limit: 50 }), "more");
+    const dev = await createKafkaDevice(client);
+    const stored = await client.devices.retrieve({
+      key: dev.key,
+      schemas: Kafka.Device.SCHEMAS,
+    });
+    const before = deep.copy(stored.properties);
+    stored.properties.read[ICD.Stored.key(`${TOPIC}#pump-1`, uuid.create())] = {
+      index: 0,
+      channels: {},
+    };
+    await Device.setProperties(client, stored, before, Kafka.Device.SCHEMAS);
+    const { draft } = await renderWrite([], { dev, as: fresh });
+    await addSampledTarget(dev, draft.key, [createShape(["pump-1"], 2, "/speed")]);
+    expect(more).not.toHaveBeenCalled();
+  });
+
+  it("should open Add targets from the empty details pane", async () => {
+    await renderWrite();
+    fireEvent.click(await findDetailsButton("Add targets"));
+    await screen.findByRole("dialog");
+  });
+
+  it("should offer no add in the empty details pane of a preview", async () => {
+    await renderWrite([], { as: await createTestClientWithRole(client, "Viewer") });
+    const details = await findDetailsPane();
+    await within(details).findByText("No target selected");
+    expect(within(details).queryByRole("button", { name: "Add targets" })).toBeNull();
+  });
 
   it("should send the shape of the most records, in a message named after the topic", async () => {
     let statuses: Status.NotificationSpec[] = [];
@@ -275,6 +316,35 @@ describe("Kafka Write form", () => {
     await waitFor(async () =>
       expect(await retrieveTargets(draft.key)).toMatchObject([{ topic: TOPIC }]),
     );
+  });
+
+  it("should keep a string field with enum labels a string, in the preview and the target", async () => {
+    const { dev, draft } = await renderWrite();
+    const mode = {
+      ...createInferredField("/mode", "string", "string"),
+      enum: ["auto", "manual"],
+    };
+    const { answered } = await answerScan(dev, "sample", {
+      browse: { data: browseOf(listTopic(TOPIC)) },
+      sample: {
+        data: sampleOfTopic(TOPIC, { ...createShape(["pump-1"], 2), fields: [mode] }),
+      },
+    });
+    const dialog = await clickAddTargets();
+    await answered;
+    await dialog.findByText("/mode");
+    dialog.getByText("string");
+    expect(dialog.queryByText("int64")).toBeNull();
+    fireEvent.click(dialog.getByRole("checkbox", { name: `Pick ${TOPIC}` }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));
+    await waitFor(async () => {
+      const [target] = await retrieveTargets(draft.key);
+      const [ic] = await client.icds.retrieve([target.icd]);
+      const message = ic.messages.find(({ key }) => key === target.message.message);
+      expect(ICD.jsonFields(message)).toMatchObject([
+        { pointer: "/mode", type: "string", enumValues: [] },
+      ]);
+    });
   });
 
   it("should add a target with an empty message for a topic that holds no records", async () => {
@@ -496,6 +566,21 @@ describe("Kafka Write form", () => {
     await answered;
     await dialog.findByText("Topic does not exist yet");
     dialog.getByText("2 topics");
+  });
+
+  it("should show the format of the message of a target in the tree and its pane", async () => {
+    const { ic, message, target } = await createTarget([]);
+    await renderWrite([target]);
+    await screen.findByRole("treeitem", { name: /JSON.*No key/ });
+    await client.icds.dispatch(
+      ic.key,
+      icd.set({
+        path: ["messages", message.key, "payload"],
+        value: { format: "text", delimiter: ",", prefix: "", fields: [] },
+      }),
+    );
+    fireEvent.click(await screen.findByRole("treeitem", { name: /TEXT.*No key/ }));
+    await waitFor(() => expect(screen.getAllByText("TEXT")).toHaveLength(2));
   });
 
   it("should show one Message section for a target whose message has no fields", async () => {

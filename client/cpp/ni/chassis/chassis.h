@@ -10,11 +10,13 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/ni/chassis/actions.gen.h"
 #include "client/cpp/ni/chassis/proto.gen.h"
 #include "client/cpp/ni/chassis/types.gen.h"
 #include "freighter/cpp/freighter.h"
@@ -25,6 +27,11 @@
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
 
 namespace synnax::ni::chassis {
+/// @brief the channel on which the Core publishes each NI chassis that a write sets.
+const std::string SET_CHANNEL = "sy_ni_chassis_set";
+/// @brief the channel on which the Core publishes the key of each deleted NI chassis.
+const std::string DELETE_CHANNEL = "sy_ni_chassis_delete";
+
 /// @brief the transport that creates NI chassis.
 using CreateClient = freighter::
     UnaryClient<grpc::ni_chassis::CreateRequest, grpc::ni_chassis::CreateResponse>;
@@ -38,6 +45,10 @@ using RetrieveClient = freighter::UnaryClient<
 using UpdateClient = freighter::
     UnaryClient<grpc::ni_chassis::UpdateRequest, grpc::ni_chassis::UpdateResponse>;
 
+/// @brief the transport that applies actions to an NI chassis.
+using DispatchClient = freighter::
+    UnaryClient<grpc::ni_chassis::DispatchRequest, google::protobuf::Empty>;
+
 /// @brief the transport that deletes NI chassis.
 using DeleteClient = freighter::
     UnaryClient<grpc::ni_chassis::DeleteRequest, google::protobuf::Empty>;
@@ -49,6 +60,7 @@ public:
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
         std::unique_ptr<UpdateClient> update_client,
+        std::unique_ptr<DispatchClient> dispatch_client,
         std::unique_ptr<DeleteClient> delete_client
     );
 
@@ -98,6 +110,16 @@ public:
     [[nodiscard]] std::pair<Chassis, x::errors::Error>
     update(const Key &key, const Update &update) const;
 
+    /// @brief applies the actions to the chassis with the given key in one transaction.
+    /// Each action edits only its path, so concurrent edits to different fields both
+    /// survive.
+    /// @param key the key of the chassis.
+    /// @param actions the actions to apply, in order.
+    /// @returns an error that matches NOT_FOUND when no chassis has the key, or
+    /// VALIDATION when the chassis cannot hold an action.
+    [[nodiscard]] x::errors::Error
+    dispatch(const Key &key, const std::vector<Action> &actions) const;
+
     /// @brief deletes the chassis with the given keys.
     /// @param keys the keys of the chassis.
     /// @returns an error if the delete failed.
@@ -107,6 +129,7 @@ private:
     std::unique_ptr<CreateClient> create_client;
     std::unique_ptr<RetrieveClient> retrieve_client;
     std::unique_ptr<UpdateClient> update_client;
+    std::unique_ptr<DispatchClient> dispatch_client;
     std::unique_ptr<DeleteClient> delete_client;
 };
 }

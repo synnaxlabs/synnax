@@ -207,11 +207,14 @@ export const SideAction = ({
   );
 };
 
-export interface NoticeProps extends Pick<Empty.ActionProps, "message"> {}
+export interface NoticeProps extends Pick<
+  Empty.ActionProps,
+  "message" | "action" | "onClick"
+> {}
 
-/** Says why a list or the pane shows nothing. */
-export const Notice = ({ message }: NoticeProps): ReactElement => (
-  <Empty.Action message={message} className={CSS.BE("icd-picker", "notice")} />
+/** Says why a list or the pane shows nothing, with an action that fills it. */
+export const Notice = (props: NoticeProps): ReactElement => (
+  <Empty.Action {...props} className={CSS.BE("icd-picker", "notice")} />
 );
 
 /** The area that shows the values of what the side selects. */
@@ -239,6 +242,8 @@ export interface FooterProps extends PropsWithChildren {
   counts: [noun: string, count: number][];
   /** Names what the add button adds while nothing is picked. */
   idle: string;
+  /** Shows that the add waits, such as for a search to finish. */
+  loading?: boolean;
   onAdd: () => void;
   onCancel: () => void;
 }
@@ -247,6 +252,7 @@ export interface FooterProps extends PropsWithChildren {
 export const Footer = ({
   counts,
   idle,
+  loading = false,
   onAdd,
   onCancel,
   children,
@@ -260,6 +266,7 @@ export const Footer = ({
       <Button.Button
         variant="filled"
         disabled={counts.every(([, count]) => count === 0)}
+        status={loading ? "loading" : undefined}
         onClick={onAdd}
       >
         {addLabel(counts, idle)}

@@ -143,6 +143,82 @@ var _ = Describe("Read task", func() {
 		Expect(stat.Details.Cmd).To(Equal("cmd-3"))
 	})
 
+	// fieldRecords returns the records of a topic that read the field key of m into
+	// data.
+	fieldRecords := func(
+		ctx context.Context,
+		m icd.Message,
+		key icd.FieldKey,
+		data channel.Channel,
+	) []kafka.ReadRecord {
+		GinkgoHelper()
+		return []kafka.ReadRecord{record("", createICD(ctx, m), icd.ReadMessage{
+			Message:  m.Key,
+			Bindings: []icd.ReadBinding{{Field: key, Channel: data.Key()}},
+		})}
+	}
+
+	// produceValue produces one record whose value is value.
+	produceValue := func(ctx context.Context, topic string, value []byte) {
+		GinkgoHelper()
+		rec := &kgo.Record{Topic: topic, Value: value}
+		Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
+	}
+
+	It("Should write the fields of a text record", func(ctx SpecContext) {
+		level := icd.TextField{Variant: icd.DelimitedTextField{
+			TextBaseField: icd.TextBaseField{
+				BaseField: icd.BaseField{Key: uuid.New(), Name: "level", Scale: 1},
+			},
+			Position: 1,
+		}}
+		m := icd.Message{
+			Key:  uuid.New(),
+			Name: "Line",
+			Payload: icd.Payload{Variant: icd.TextPayload{
+				Delimiter: ",", Prefix: "L", Fields: []icd.TextField{level},
+			}},
+		}
+		_, data := createIndexed(ctx, telem.Float64T)
+		dev := createDevice(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: dev.Key,
+			Topics: oneTopic(topic, fieldRecords(ctx, m, level.Base().Key, data)),
+		})
+		start(ctx, dt, t)
+		produceValue(ctx, topic, []byte("L,2.5"))
+		Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{2.5}))
+	})
+
+	It("Should write the fields of a binary record", func(ctx SpecContext) {
+		flow := icd.BinaryField{Variant: icd.UnsignedBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{
+				BaseField: icd.BaseField{Key: uuid.New(), Name: "flow", Scale: 1},
+				BitLength: 16,
+				ByteOrder: icd.ByteOrderLittleEndian,
+			},
+		}}
+		m := icd.Message{
+			Key:  uuid.New(),
+			Name: "Frame",
+			Payload: icd.Payload{Variant: icd.BinaryPayload{
+				Fields: []icd.BinaryField{flow},
+			}},
+		}
+		_, data := createIndexed(ctx, telem.Uint16T)
+		dev := createDevice(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: dev.Key,
+			Topics: oneTopic(topic, fieldRecords(ctx, m, flow.Base().Key, data)),
+		})
+		start(ctx, dt, t)
+		produceValue(ctx, topic, []byte{0x10, 0x01})
+		Expect(expectStored(ctx, data.Key(), 1).ValueAt[uint16](0)).
+			To(Equal(uint16(272)))
+	})
+
 	// unstampedRecords returns the records of a topic that read /v into data and no
 	// timestamp.
 	unstampedRecords := func(
@@ -307,8 +383,10 @@ var _ = Describe("Read task", func() {
 		Expect(stat.Details.Running).To(BeTrue())
 	})
 
-	It("Should clear the warning 5 seconds after the last skipped record",
+	It("Should clear the warning one skip hold after the last skipped record",
 		func(ctx SpecContext) {
+			hold := telem.Second
+			f = newFactory(kafka.FactoryConfig{SkipHold: hold})
 			index, data := createIndexed(ctx, telem.Float64T)
 			dev := createDevice(ctx, clusterProperties())
 			topic := newTopic()
@@ -317,13 +395,13 @@ var _ = Describe("Read task", func() {
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
+			produced := time.Now()
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9})
 			Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
 				WithTimeout(15 * time.Second).Should(Equal(status.VariantWarning))
-			skipped := time.Now()
 			Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
 				WithTimeout(15 * time.Second).Should(Equal(status.VariantSuccess))
-			Expect(time.Since(skipped)).To(BeNumerically(">=", 4*time.Second))
+			Expect(time.Since(produced)).To(BeNumerically(">=", hold.Duration()))
 			stat := taskStatus(ctx, t)
 			Expect(stat.Message).To(Equal("Started task"))
 			Expect(stat.Description).To(BeEmpty())
@@ -600,8 +678,8 @@ var _ = Describe("Read task", func() {
 		Entry("failed write", failWrite),
 	)
 
-	It("Should consume again when started after a failed write",
-		func(ctx SpecContext) {
+	DescribeTable("Should consume again when started after the consumer fails",
+		func(ctx SpecContext, fail func(context.Context, string)) {
 			index, data := createIndexed(ctx, telem.Float64T)
 			dev := createDevice(ctx, clusterProperties())
 			topic := newTopic()
@@ -610,7 +688,7 @@ var _ = Describe("Read task", func() {
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
-			failWrite(ctx, topic)
+			fail(ctx, topic)
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
 				g.Expect(stat.Variant).To(Equal(status.VariantError))
@@ -622,25 +700,8 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 			Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{1}))
 		},
-	)
-
-	It("Should consume again when started after a failed fetch",
-		func(ctx SpecContext) {
-			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
-			topic := newTopic()
-			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
-				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
-			})
-			start(ctx, dt, t)
-			failFetch(ctx, topic)
-			Eventually(func() string { return taskStatus(ctx, t).Message }).
-				WithTimeout(15 * time.Second).Should(Equal("Failed to run task"))
-			start(ctx, dt, t)
-			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
-			Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{1}))
-		},
+		Entry("failed fetch", failFetch),
+		Entry("failed write", failWrite),
 	)
 
 	It("Should name the topics of the task when the consumer fails to join its group",
@@ -1740,7 +1801,7 @@ var _ = Describe("Read task", func() {
 					m := stampedMessage("Reading", nil)
 					rm := read(m, index, index)
 					rm.Bindings[1] = icd.ReadBinding{
-						Field: fieldKey(m, 1), DataType: telem.Float64T,
+						Field: fieldKey(m, 1), DataType: new(telem.Float64T),
 					}
 					return []kafka.ReadRecord{record("", createICD(ctx, m), rm)}
 				}, "topics.0.records.0.messages.0.bindings.1.channel: field v has no "+

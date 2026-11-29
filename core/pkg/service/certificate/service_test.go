@@ -260,8 +260,8 @@ func fileOf(c certificate.Certificate) certificate.FileCertificate {
 
 // listener stands in for a record that uses a certificate.
 type listener struct {
-	Key         string          `json:"key"         msgpack:"key"`
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Key         string          `json:"key"`
+	Certificate certificate.Key `json:"certificate"`
 }
 
 func (l listener) GorpKey() string { return l.Key }

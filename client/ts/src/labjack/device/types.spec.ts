@@ -24,9 +24,31 @@ const DEVICE = {
 describe("deviceZ", () => {
   it("should parse a device and apply the defaults", () => {
     const device = labjack.device.deviceZ.parse(DEVICE);
-    expect(device.ports).toEqual({ model: "t7", mux80Attached: false });
+    expect(device.ports).toEqual({
+      model: "t7",
+      mux80Attached: false,
+      analogInput: {},
+      analogOutput: {},
+      digitalInput: {},
+      digitalOutput: {},
+    });
     expect(device.identifier).toEqual("");
-    expect(device.readIndex).toEqual(0);
+    expect(device.readIndex).toBeUndefined();
+  });
+
+  it("should parse the port maps of a device", () => {
+    const device = labjack.device.deviceZ.parse({
+      ...DEVICE,
+      ports: {
+        model: "t7",
+        analogInput: { AIN0: 1, AIN48: 2 },
+        digitalOutput: { DIO22: { command: 3, state: 4 } },
+      },
+    });
+    expect(device.ports).toMatchObject({
+      analogInput: { AIN0: 1, AIN48: 2 },
+      digitalOutput: { DIO22: { command: 3, state: 4 } },
+    });
   });
 
   const INVALID: [string, Record<string, unknown>][] = [
@@ -34,6 +56,7 @@ describe("deviceZ", () => {
     ["a zero serial", { serial: 0 }],
     ["an unknown model", { model: "t9" }],
     ["unknown ports", { ports: { model: "t9" } }],
+    ["a port of another model", { ports: { model: "t4", digitalInput: { DIO0: 5 } } }],
     ["an unknown connection", { connection: "LJM_ctTCP" }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
@@ -43,31 +66,37 @@ describe("deviceZ", () => {
   });
 });
 
-describe("updateZ", () => {
-  it("should parse a configuration update with the ports of its model", () => {
-    const update = labjack.device.updateZ.parse({
-      group: "configuration",
-      name: "T7-0001",
-      ports: { model: "t7" },
+describe("actionZ", () => {
+  it("should parse a set on the ports of a device", () => {
+    const action = labjack.device.actionZ.parse({
+      type: "set",
+      set: { path: ["ports", "mux80_attached"], value: true },
     });
-    expect(update).toMatchObject({
-      group: "configuration",
-      ports: { model: "t7", mux80Attached: false },
+    expect(action).toMatchObject({
+      type: "set",
+      set: { path: ["ports", "mux80_attached"], value: true },
     });
   });
 
-  it("should parse an identity update", () => {
-    const update = labjack.device.updateZ.parse({
-      group: "identity",
-      rack: 1,
-      serial: 470010001,
-      connection: "LJM_ctWIFI",
-      model: "t7",
-    });
-    expect(update).toMatchObject({ group: "identity", connection: "LJM_ctWIFI" });
+  it("should reject an unknown action type", () => {
+    expect(labjack.device.actionZ.safeParse({ type: "update" }).success).toBe(false);
   });
+});
 
-  it("should reject an unknown group", () => {
-    expect(labjack.device.updateZ.safeParse({ group: "status" }).success).toBe(false);
+describe("retrieveRequestZ", () => {
+  it("should parse a request with a where and a cursor", () => {
+    const req = labjack.device.retrieveRequestZ.parse({
+      where: { rack: { eq: 1 } },
+      after: { key: DEVICE.key },
+      limit: 10,
+    });
+    expect(req.after?.key).toEqual(DEVICE.key);
+  });
+});
+
+describe("retrieveResponseZ", () => {
+  it("should parse the devices of a response", () => {
+    const res = labjack.device.retrieveResponseZ.parse({ devices: [DEVICE] });
+    expect(res.devices).toHaveLength(1);
   });
 });

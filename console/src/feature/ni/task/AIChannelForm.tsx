@@ -75,14 +75,17 @@ const SelectTerminalConfigField = Form.buildSelectField<TerminalConfig>({
 });
 
 // The configurations the port takes, and "Default" named by what it gives there.
-const terminalConfigItems = (port: ni.AnalogInputPort, current: TerminalConfig) =>
+const terminalConfigItems = (
+  port: ni.device.AnalogInputPort,
+  current: TerminalConfig,
+) =>
   TERMINAL_CONFIGS.filter(
     (c) => c === "Cfg_Default" || c === current || accepts(port.terminalConfigs, c),
   ).map((c) => {
     const resolved = port.defaultTerminalConfig;
     return (
       <PSelect.Item<TerminalConfig> key={c} itemKey={c}>
-        {c !== "Cfg_Default" || resolved === "Cfg_Default"
+        {c !== "Cfg_Default" || resolved == null
           ? TERMINAL_CONFIG_NAMES[c]
           : `${TERMINAL_CONFIG_NAMES[c]} (${TERMINAL_CONFIG_NAMES[resolved]})`}
       </PSelect.Item>
@@ -365,7 +368,7 @@ const rangeUnits = (channel: AIChannel): string | undefined => {
 /** The Range section, or nothing for a channel type without a range. */
 const RangeSection = ({ path }: { path: deep.Path<AIChannel> }) => {
   const channel = Form.useFieldValue(path);
-  if (!("minVal" in channel)) return null;
+  if (!("range" in channel)) return null;
   return (
     <Form.Section title="Range">
       <MinMaxValueFields
@@ -1026,7 +1029,7 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
       <Form.Section title="Signal">
         <SelectAIChannelTypeField
           path={path}
-          hardware={device?.properties.hardware}
+          hardware={device?.hardware}
           inputProps={{ allowNone: false, children: channelTypeItems(types) }}
         />
         <TypeFields type={type} path={path} />

@@ -30,9 +30,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
@@ -622,6 +624,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/update",
 		),
+		NIDeviceDispatch: unary[nidevice.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ni/device/dispatch",
+		),
 		NIDeviceDelete: unary[nidevice.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ni/device/delete",
@@ -640,6 +646,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/chassis/update",
 		),
+		NIChassisDispatch: unary[nichassis.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ni/chassis/dispatch",
+		),
 		NIChassisDelete: unary[nichassis.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ni/chassis/delete",
@@ -654,13 +664,52 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/opcua/server/retrieve",
 		),
-		OPCUAServerUpdate: unary[server.UpdateRequest, struct{}](
+		OPCUAServerUpdate: unary[server.UpdateRequest, server.UpdateResponse](
 			router,
 			"/api/v1/opcua/server/update",
+		),
+		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
+			router,
+			"/api/v1/opcua/server/dispatch",
 		),
 		OPCUAServerDelete: unary[server.DeleteRequest, struct{}](
 			router,
 			"/api/v1/opcua/server/delete",
+		),
+		// HTTP SERVER
+		HTTPServerCreate: unary[
+			httpserver.CreateRequest,
+			httpserver.CreateResponse,
+		](router, "/api/v1/http/server/create"),
+		HTTPServerRetrieve: unary[
+			httpserver.RetrieveRequest,
+			httpserver.RetrieveResponse,
+		](router, "/api/v1/http/server/retrieve"),
+		HTTPServerUpdate: unary[httpserver.UpdateRequest, struct{}](
+			router,
+			"/api/v1/http/server/update",
+		),
+		HTTPServerDelete: unary[httpserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/http/server/delete",
+		),
+
+		// LABJACK DEVICE
+		LabJackDeviceCreate: unary[labjackdevice.CreateRequest, labjackdevice.CreateResponse](
+			router,
+			"/api/v1/labjack/device/create",
+		),
+		LabJackDeviceRetrieve: unary[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse](
+			router,
+			"/api/v1/labjack/device/retrieve",
+		),
+		LabJackDeviceDispatch: unary[labjackdevice.DispatchRequest, struct{}](
+			router,
+			"/api/v1/labjack/device/dispatch",
+		),
+		LabJackDeviceDelete: unary[labjackdevice.DeleteRequest, struct{}](
+			router,
+			"/api/v1/labjack/device/delete",
 		),
 
 		// ACCESS
