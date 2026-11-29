@@ -15,23 +15,11 @@ from enum import IntEnum
 from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-<<<<<<< HEAD
-from pydantic import AfterValidator, BaseModel, Field
-||||||| parent of d118ec2f04d (SY-5127: Add the Modbus server service and its retrieve route)
-from pydantic import BaseModel, Field
-=======
-from pydantic import BaseModel, ConfigDict, Field
->>>>>>> d118ec2f04d (SY-5127: Add the Modbus server service and its retrieve route)
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
-<<<<<<< HEAD
-from x import telem, validate
-||||||| parent of d118ec2f04d (SY-5127: Add the Modbus server service and its retrieve route)
-from x import telem
-=======
-from x import filter, telem
->>>>>>> d118ec2f04d (SY-5127: Add the Modbus server service and its retrieve route)
+from x import filter, telem, validate
 
 WRITE_FUNCTION_MULTIPLE: Literal["multiple"] = "multiple"
 
@@ -219,7 +207,7 @@ class Cursor(BaseModel):
     key: Key
 
 
-class TcpConnection(BaseConnection):
+class TCPConnection(BaseConnection):
     """Connects to a server over Modbus TCP."""
 
     transport: Literal["tcp"] = "tcp"
@@ -241,7 +229,7 @@ class RtuConnection(BaseConnection):
 
 # Holds the settings that the Driver connects to a server with.
 Connection = Annotated[
-    TcpConnection | RtuConnection,
+    TCPConnection | RtuConnection,
     Field(discriminator="transport"),
 ]
 

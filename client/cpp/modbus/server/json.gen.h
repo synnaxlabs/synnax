@@ -284,8 +284,8 @@ inline x::json::json RetrieveResponse::to_json() const {
     return j;
 }
 
-inline TcpConnection TcpConnection::parse(x::json::Parser parser) {
-    TcpConnection result;
+inline TCPConnection TCPConnection::parse(x::json::Parser parser) {
+    TCPConnection result;
     static_cast<BaseConnection &>(result) = BaseConnection::parse(parser);
     result.host = parser.required_field<std::string>("host");
     result.port = parser.field<std::uint16_t>("port", 502);
@@ -294,7 +294,7 @@ inline TcpConnection TcpConnection::parse(x::json::Parser parser) {
     return result;
 }
 
-inline x::json::json TcpConnection::to_json() const {
+inline x::json::json TCPConnection::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseConnection::to_json(); parent.is_object())
         j.update(parent);
@@ -503,7 +503,7 @@ inline x::json::json HoldingRegisterWriteLocation::to_json() const {
 
 inline Connection parse_connection(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("transport");
-    if (discriminator == "tcp") return TcpConnection::parse(parser);
+    if (discriminator == "tcp") return TCPConnection::parse(parser);
     if (discriminator == "rtu") return RtuConnection::parse(parser);
     parser.field_err("transport", "unknown Connection transport: " + discriminator);
     return {};
