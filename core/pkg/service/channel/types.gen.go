@@ -33,6 +33,10 @@ type LocalKey = versions.LocalKey
 // unique across channels.
 type Name = versions.Name
 
+// Prefix is the prefix of the channel names of a device. It is empty, or 2 to 12
+// letters, digits, and underscores that start with a letter.
+type Prefix = versions.Prefix
+
 // OperationType is the type of aggregation operation to apply to channel data over
 // time.
 type OperationType = versions.OperationType

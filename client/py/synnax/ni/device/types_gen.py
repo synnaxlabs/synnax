@@ -527,7 +527,7 @@ class Configuration(BaseModel):
     """
 
     name: str = Field(min_length=1)
-    identifier: str = ""
+    identifier: channel_.Prefix = ""
     analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
     analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
         Field(default_factory=dict)
@@ -597,7 +597,7 @@ class Device(BaseModel):
     model: str = Field(min_length=1)
     chassis: chassis_.Key | None = None
     hardware: Hardware | None = None
-    identifier: str = ""
+    identifier: channel_.Prefix = ""
     analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
     analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
         Field(default_factory=dict)

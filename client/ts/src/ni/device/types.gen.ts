@@ -349,7 +349,7 @@ export const configurationZ = z.object({
    * identifier is the prefix of the device's channel names. The device is unconfigured
    * while it is empty.
    */
-  identifier: z.string().default(""),
+  identifier: channel.prefixZ.default(""),
   /** analogInput are the channels of the analog input ports. */
   analogInput: analogInputPortsZ.prefault({}),
   /** analogOutput maps an analog output port number to its channels. */
@@ -467,7 +467,7 @@ export const deviceZ = z.object({
    * identifier is the prefix of the device's channel names. The device is unconfigured
    * while it is empty.
    */
-  identifier: z.string().default(""),
+  identifier: channel.prefixZ.default(""),
   /** analogInput are the channels of the analog input ports. */
   analogInput: analogInputPortsZ.prefault({}),
   /** analogOutput maps an analog output port number to its channels. */

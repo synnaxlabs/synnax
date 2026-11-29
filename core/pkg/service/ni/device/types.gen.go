@@ -14,6 +14,7 @@ package device
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -208,7 +209,7 @@ type Configuration struct {
 	Name string `json:"name" msgpack:"name"`
 	// Identifier is the prefix of the device's channel names. The device is
 	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	Identifier channel.Prefix `json:"identifier" msgpack:"identifier"`
 	// AnalogInput are the channels of the analog input ports.
 	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.

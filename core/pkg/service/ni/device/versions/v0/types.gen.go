@@ -12,6 +12,7 @@
 package v0
 
 import (
+	"regexp"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -20,6 +21,8 @@ import (
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = uuid.UUID
@@ -80,7 +83,7 @@ type Device struct {
 	Chassis *chassis.Key `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
 	// Identifier is the prefix of the device's channel names. The device is
 	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	Identifier channel.Prefix `json:"identifier" msgpack:"identifier"`
 	// AnalogInput are the channels of the analog input ports.
 	AnalogInput InputPorts `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput are the channels of the analog output ports.
@@ -100,5 +103,6 @@ type Device struct {
 func (d Device) Validate() error {
 	v := validate.New("Device")
 	v.NotEmptyString("name", d.Name)
+	v.Ternary("identifier", !validatePattern0.MatchString(string(d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	return v.Error()
 }

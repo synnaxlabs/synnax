@@ -380,39 +380,38 @@ Device struct {
         @doc value "uniquely identifies the device."
         @key
     }
-    rack              rack.Key     {
+    rack              rack.Key       {
         @doc value     "is the key of the rack the device is connected to."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name              string       {
+    name              string         {
         @doc value         "is a human-readable name for the device."
         @filter
         @patch
         @search
         @validate required
     }
-    serial            uint32       {
+    serial            uint32         {
         @doc value         "is the serial number of the device."
         @filter
         @index lookup
         @patch
         @validate required
     }
-    connection        Connection   {
+    connection        Connection     {
         @doc value "is the connection the scanner last found the device on."
         @patch
     }
-    identifier        string = "" {
-        @doc value   """
+    identifier        channel.Prefix = "" {
+        @doc value """
             is the prefix of the device's channel names. The device is unconfigured
             while it is empty.
         """
-        @go validate pattern "^$|^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
         @patch
     }
-    read_index        channel.Key? {
+    read_index        channel.Key?   {
         @doc value     """
             is the index channel of the channels that the device reads into.
         """
@@ -420,7 +419,7 @@ Device struct {
         @ref kind      use
         @ref on_delete restrict
     }
-    write_state_index channel.Key? {
+    write_state_index channel.Key?   {
         @doc value     """
             is the index channel of the state channels of the device's outputs.
         """
@@ -428,12 +427,12 @@ Device struct {
         @ref kind      use
         @ref on_delete restrict
     }
-    status            Status?      {
+    status            Status?        {
         @doc value  "is the current operational status of the device."
         @go marshal omit
         @include
     }
-    model             Model        {
+    model             Model          {
         @doc value         """
             is the model of the device. It selects the ports the device has.
         """
@@ -441,7 +440,7 @@ Device struct {
         @patch
         @validate required
     }
-    ports             Ports        {
+    ports             Ports          {
         @doc value "holds the channel maps and the accessories of the device's model."
         @patch
     }

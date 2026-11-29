@@ -42,6 +42,8 @@ OrderField = Literal["name"]
 
 Name: TypeAlias = str
 
+Prefix: TypeAlias = str
+
 Status: TypeAlias = status_.Status
 
 

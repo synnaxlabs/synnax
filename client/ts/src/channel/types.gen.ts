@@ -130,6 +130,9 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
 
+export const prefixZ = z.string();
+export type Prefix = z.infer<typeof prefixZ>;
+
 export const statusZ = status.statusZ();
 export type Status = z.infer<typeof statusZ>;
 

@@ -61,7 +61,7 @@ inline Device Device::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .serial = parser.required_field<std::uint32_t>("serial"),
         .connection = parser.field<std::string>("connection"),
-        .identifier = parser.field<std::string>("identifier", ""),
+        .identifier = parser.field<::synnax::channel::Prefix>("identifier", ""),
         .read_index = parser.field<std::optional<::synnax::channel::Key>>("read_index"),
         .write_state_index = parser.field<std::optional<::synnax::channel::Key>>(
             "write_state_index"

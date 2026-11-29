@@ -39,7 +39,7 @@ inline Device Device::parse(x::json::Parser parser) {
         .model = parser.required_field<std::string>("model"),
         .chassis = parser.field<std::optional<::synnax::ni::chassis::Key>>("chassis"),
         .hardware = parser.field<std::optional<Hardware>>("hardware"),
-        .identifier = parser.field<std::string>("identifier", ""),
+        .identifier = parser.field<::synnax::channel::Prefix>("identifier", ""),
         .analog_input = parser.field<AnalogInputPorts>(
             "analog_input",
             AnalogInputPorts{}
@@ -301,7 +301,7 @@ inline x::json::json Identity::to_json() const {
 inline Configuration Configuration::parse(x::json::Parser parser) {
     return Configuration{
         .name = parser.required_field<std::string>("name"),
-        .identifier = parser.field<std::string>("identifier", ""),
+        .identifier = parser.field<::synnax::channel::Prefix>("identifier", ""),
         .analog_input = parser.field<AnalogInputPorts>(
             "analog_input",
             AnalogInputPorts{}

@@ -57,6 +57,8 @@ using Key = std::uint32_t;
 
 using Name = std::string;
 
+using Prefix = std::string;
+
 using Status = ::synnax::status::Status<std::monostate>;
 
 /// @brief Where is a filter that selects channels.

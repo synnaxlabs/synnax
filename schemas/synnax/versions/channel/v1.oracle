@@ -18,6 +18,8 @@ LocalKey = v0.LocalKey
 
 Name = v0.Name
 
+Prefix = v0.Prefix
+
 OperationType = v0.OperationType
 
 Operation = v0.Operation

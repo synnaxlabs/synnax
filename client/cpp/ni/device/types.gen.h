@@ -441,7 +441,7 @@ struct Configuration {
     std::string name;
     /// @brief identifier is the prefix of the device's channel names. The device is
     /// unconfigured while it is empty.
-    std::string identifier = "";
+    ::synnax::channel::Prefix identifier = "";
     /// @brief analog_input are the channels of the analog input ports.
     AnalogInputPorts analog_input = {};
     /// @brief analog_output maps an analog output port number to its channels.
@@ -586,7 +586,7 @@ struct Device {
     std::optional<Hardware> hardware;
     /// @brief identifier is the prefix of the device's channel names. The device is
     /// unconfigured while it is empty.
-    std::string identifier = "";
+    ::synnax::channel::Prefix identifier = "";
     /// @brief analog_input are the channels of the analog input ports.
     AnalogInputPorts analog_input = {};
     /// @brief analog_output maps an analog output port number to its channels.

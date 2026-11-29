@@ -400,7 +400,7 @@ export const deviceZ = z.object({
    * identifier is the prefix of the device's channel names. The device is unconfigured
    * while it is empty.
    */
-  identifier: z.string().default(""),
+  identifier: channel.prefixZ.default(""),
   /** readIndex is the index channel of the channels that the device reads into. */
   readIndex: channel.keyZ.optional(),
   /**

@@ -99,7 +99,7 @@ Device struct {
             is the chassis that holds the device. Absent for a standalone device.
         """
     }
-    identifier     string = "" {
+    identifier     channel.Prefix = "" {
         @doc value """
             is the prefix of the device's channel names. The device is unconfigured
             while it is empty.

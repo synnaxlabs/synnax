@@ -52,6 +52,15 @@ Name = string {
     @validate required
 }
 
+Prefix = string {
+    @doc value   """
+        is the prefix of the channel names of a device. It is empty, or 2 to 12 letters,
+        digits, and underscores that start with a letter.
+    """
+    @go output   "core/pkg/service/channel"
+    @go validate pattern "^$|^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
+}
+
 OperationType enum {
     min        = "min" {
         @doc value "keeps the lowest sample since the last reset."
