@@ -72,12 +72,12 @@ type (
 	// CreateRequest carries the devices to create or replace.
 	CreateRequest struct {
 		// Devices are the devices to store. A nil key mints a new one.
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
 	}
 	// CreateResponse carries the created devices with their keys.
 	CreateResponse struct {
 		// Devices are the stored devices, without their statuses.
-		Devices []device.Device `json:"devices" msgpack:"devices"`
+		Devices []device.Device `json:"devices"`
 	}
 )
 
@@ -141,15 +141,15 @@ func (s *Service) Retrieve(
 // UpdateRequest names a device and the one field group to write to it.
 type UpdateRequest struct {
 	// Update is the field group to write.
-	Update device.Update `json:"update" msgpack:"update"`
+	Update device.Update `json:"update"`
 	// Key selects the device to update.
-	Key device.Key `json:"key" msgpack:"key"`
+	Key device.Key `json:"key"`
 }
 
 // UpdateResponse carries the device as stored after an update.
 type UpdateResponse struct {
 	// Device is the stored device, without its status.
-	Device device.Device `json:"device" msgpack:"device"`
+	Device device.Device `json:"device"`
 }
 
 // Update writes one field group to a device and keeps the other as stored. It returns
@@ -173,7 +173,7 @@ func (s *Service) Update(
 // DeleteRequest carries the keys of the devices to delete.
 type DeleteRequest struct {
 	// Keys selects the devices to delete.
-	Keys []device.Key `json:"keys" msgpack:"keys"`
+	Keys []device.Key `json:"keys"`
 }
 
 // Delete removes the given devices with their statuses.

@@ -72,12 +72,12 @@ type (
 	// CreateRequest carries the chassis to create or replace.
 	CreateRequest struct {
 		// Chassis are the chassis to store. A nil key mints a new one.
-		Chassis []chassis.Chassis `json:"chassis" msgpack:"chassis"`
+		Chassis []chassis.Chassis `json:"chassis"`
 	}
 	// CreateResponse carries the created chassis with their keys.
 	CreateResponse struct {
 		// Chassis are the stored chassis, without their statuses.
-		Chassis []chassis.Chassis `json:"chassis" msgpack:"chassis"`
+		Chassis []chassis.Chassis `json:"chassis"`
 	}
 )
 
@@ -141,15 +141,15 @@ func (s *Service) Retrieve(
 // UpdateRequest names a chassis and the one field group to write to it.
 type UpdateRequest struct {
 	// Update is the field group to write.
-	Update chassis.Update `json:"update" msgpack:"update"`
+	Update chassis.Update `json:"update"`
 	// Key selects the chassis to update.
-	Key chassis.Key `json:"key" msgpack:"key"`
+	Key chassis.Key `json:"key"`
 }
 
 // UpdateResponse carries the chassis as stored after an update.
 type UpdateResponse struct {
 	// Chassis is the stored chassis, without its status.
-	Chassis chassis.Chassis `json:"chassis" msgpack:"chassis"`
+	Chassis chassis.Chassis `json:"chassis"`
 }
 
 // Update writes one field group to a chassis and keeps the other as stored. It returns
@@ -173,7 +173,7 @@ func (s *Service) Update(
 // DeleteRequest carries the keys of the chassis to delete.
 type DeleteRequest struct {
 	// Keys selects the chassis to delete.
-	Keys []chassis.Key `json:"keys" msgpack:"keys"`
+	Keys []chassis.Key `json:"keys"`
 }
 
 // Delete removes the given chassis with their modules and statuses.
