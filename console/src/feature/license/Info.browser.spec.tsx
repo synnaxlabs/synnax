@@ -41,9 +41,8 @@ describe("License.Info", () => {
   });
 
   it("should show the Core and Console versions with a v prefix", async () => {
-    const client = createTestClient();
     const { wrapper } = await createStatusConsoleWrapper({
-      client,
+      client: null,
       status: {
         ...connection.DEFAULT_STATUS,
         variant: "success",
