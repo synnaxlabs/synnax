@@ -42,7 +42,7 @@ TEST(ChannelsTest, ParseAIAccelChan) {
         {"custom_scale", {{"type", "none"}}},
         {"units", "g"},
         {"sensitivity_units", "mVoltsPerG"},
-        {"device", "cDAQ1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -78,7 +78,7 @@ TEST(ChannelsTest, ParseAIAccelChargeChan) {
         {"custom_scale", {{"type", "none"}}},
         {"units", "g"},
         {"sensitivity_units", "PicoCoulombsPerG"},
-        {"device", "cDAQ1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -111,7 +111,7 @@ TEST(ChannelsTest, ParseAIBridgeChan) {
         {"custom_scale", {{"type", "none"}}},
         {"range", {{"lower", 0}, {"upper", 1}}},
         {"units", "mVoltsPerVolt"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -142,7 +142,7 @@ TEST(ChannelsTest, ParseAICurrentChan) {
         {"custom_scale", {{"type", "none"}}},
         {"shunt_resistor_loc", "Default"},
         {"ext_shunt_resistor_val", 1},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -182,7 +182,7 @@ TEST(ChannelsTest, ParseAIForceBridgeTableChan) {
         {"physical_units", "Newtons"},
         {"custom_scale", {{"type", "none"}}},
         {"units", "Newtons"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -221,7 +221,7 @@ TEST(ChannelsTest, ParseAIForceBridgeTwoPointLinChan) {
         {"physical_units", "Newtons"},
         {"custom_scale", {{"type", "none"}}},
         {"units", "Newtons"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -255,7 +255,7 @@ TEST(ChannelsTest, ParseAIForceIEPEChan) {
         {"custom_scale", {{"type", "none"}}},
         {"units", "Newtons"},
         {"sensitivity_units", "mVoltsPerNewton"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -289,7 +289,7 @@ TEST(ChannelsTest, ParseAIMicrophoneChan) {
         {"custom_scale", {{"type", "none"}}},
         {"mic_sensitivity", 0},
         {"max_snd_press_level", 0},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -327,7 +327,7 @@ TEST(ChannelsTest, ParseAIPressureBridgeTableChan) {
         {"physical_units", "PoundsPerSquareInch"},
         {"custom_scale", {{"type", "none"}}},
         {"units", "Pascals"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -366,7 +366,7 @@ TEST(ChannelsTest, ParseAIPressureBridgeTwoPointLinChan) {
         {"physical_units", "PoundsPerSquareInch"},
         {"custom_scale", {{"type", "none"}}},
         {"units", "Pascals"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -399,7 +399,7 @@ TEST(ChannelsTest, ParseAIRTDChan) {
         {"rtd_type", "Pt3851"},
         {"r0", 0},
         {"units", "DegC"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -438,7 +438,7 @@ TEST(ChannelsTest, ParseAIStrainGaugeChan) {
         {"nominal_gage_resistance", 0},
         {"poisson_ratio", 0},
         {"lead_wire_resistance", 0},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -470,7 +470,7 @@ TEST(ChannelsTest, ParseAITempBuiltInChan) {
         {"name", ""},
         {"channel", 0},
         {"units", "DegC"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -500,7 +500,7 @@ TEST(ChannelsTest, ParseAIThermoChan) {
           {"units", "DegC"},
           {"thermocouple_type", "J"},
           {"cjc", {{"source", "chan"}, {"port", 1}}},
-          {"device", "cdaq1Mod2"}}}
+          {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}}}
     };
     x::json::Parser p(j);
     auto child = p.child("channels.0");
@@ -533,7 +533,7 @@ TEST(ChannelsTest, ParseAIThermocoupleConstCJC) {
           {"units", "DegC"},
           {"thermocouple_type", "J"},
           {"cjc", {{"source", "const_val"}, {"val", 25.5}}},
-          {"device", "cdaq1Mod2"}}}
+          {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}}}
     };
     x::json::Parser p(j);
     auto child = p.child("channels.0");
@@ -564,7 +564,7 @@ TEST(ChannelsTest, ParseAIThermocoupleBuiltInCJC) {
           {"units", "DegC"},
           {"thermocouple_type", "J"},
           {"cjc", {{"source", "built_in"}}},
-          {"device", "cdaq1Mod2"}}}
+          {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}}}
     };
     x::json::Parser p(j);
     auto child = p.child("channels.0");
@@ -600,7 +600,7 @@ TEST(ChannelsTest, ParseAITorqueBridgeTableChan) {
         {"physical_units", "NewtonMeters"},
         {"custom_scale", {{"type", "none"}}},
         {"units", "NewtonMeters"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -639,7 +639,7 @@ TEST(ChannelsTest, ParseAITorqueBridgeTwoPointLinChan) {
         {"physical_units", "NewtonMeters"},
         {"custom_scale", {{"type", "none"}}},
         {"units", "NewtonMeters"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -673,7 +673,7 @@ TEST(ChannelsTest, ParseAIVelocityIEPEChan) {
         {"custom_scale", {{"type", "none"}}},
         {"units", "MetersPerSecond"},
         {"sensitivity_units", "MillivoltsPerMillimeterPerSecond"},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -704,7 +704,7 @@ TEST(ChannelsTest, ParseAIVoltageChan) {
         {"terminal_config", "Cfg_Default"},
         {"range", {{"lower", 0}, {"upper", 1}}},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
@@ -804,7 +804,7 @@ TEST(ChannelsTest, ParseDIChan) {
         {"line", 1},
         {"disabled", false},
         {"channel", 0},
-        {"device", "cDAQ1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_digital_read");
@@ -829,7 +829,7 @@ TEST(ChannelsTest, ParseDOChan) {
         {"disabled", false},
         {"cmd_channel", 0},
         {"state_channel", 0},
-        {"device", "cDAQ1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_output(p, "ni_digital_write");
@@ -862,7 +862,7 @@ TEST(ChannelsTest, ParseCIFrequencyChanHz) {
         {"divisor", 4},
         {"terminal", ""},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -902,7 +902,7 @@ TEST(ChannelsTest, ParseCIFrequencyChanTicks) {
         {"divisor", 1},
         {"terminal", "PFI0"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -939,7 +939,7 @@ TEST(ChannelsTest, ParseCIEdgeCountChanRising) {
         {"count_direction", "CountUp"},
         {"initial_count", 0},
         {"terminal", ""},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -971,7 +971,7 @@ TEST(ChannelsTest, ParseCIEdgeCountChanFalling) {
         {"count_direction", "CountDown"},
         {"initial_count", 100},
         {"terminal", "PFI11"},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1008,7 +1008,7 @@ TEST(ChannelsTest, ParseCIPeriodChanSeconds) {
         {"divisor", 4},
         {"terminal", ""},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1043,7 +1043,7 @@ TEST(ChannelsTest, ParseCIPeriodChanTicks) {
         {"divisor", 4},
         {"terminal", "PFI5"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1076,7 +1076,7 @@ TEST(ChannelsTest, ParseCIPulseWidthChanSeconds) {
         {"starting_edge", "Rising"},
         {"terminal", ""},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1106,7 +1106,7 @@ TEST(ChannelsTest, ParseCIPulseWidthChanTicks) {
         {"starting_edge", "Falling"},
         {"terminal", "PFI9"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1135,7 +1135,7 @@ TEST(ChannelsTest, ParseCISemiPeriodChanSeconds) {
         {"range", {{"lower", 0.000001}, {"upper", 0.1}}},
         {"units", "Seconds"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1163,7 +1163,7 @@ TEST(ChannelsTest, ParseCISemiPeriodChanTicks) {
         {"range", {{"lower", 0.000001}, {"upper", 0.1}}},
         {"units", "Ticks"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1193,7 +1193,7 @@ TEST(ChannelsTest, ParseCITwoEdgeSepChanSeconds) {
         {"first_edge", "Rising"},
         {"second_edge", "Falling"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1225,7 +1225,7 @@ TEST(ChannelsTest, ParseCITwoEdgeSepChanTicks) {
         {"first_edge", "Falling"},
         {"second_edge", "Rising"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1259,7 +1259,7 @@ TEST(ChannelsTest, ParseCILinearVelocityChanMetersPerSecond) {
         {"terminal_a", "PFI0"},
         {"terminal_b", "PFI1"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1297,7 +1297,7 @@ TEST(ChannelsTest, ParseCILinearVelocityChanInchesPerSecond) {
         {"terminal_a", ""},
         {"terminal_b", ""},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1334,7 +1334,7 @@ TEST(ChannelsTest, ParseCIAngularVelocityChanRPM) {
         {"terminal_a", "PFI2"},
         {"terminal_b", "PFI3"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1372,7 +1372,7 @@ TEST(ChannelsTest, ParseCIAngularVelocityChanRadiansPerSecond) {
         {"terminal_a", ""},
         {"terminal_b", ""},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1414,7 +1414,7 @@ TEST(ChannelsTest, ParseCILinearPositionChanMeters) {
         {"terminal_b", "PFI1"},
         {"terminal_z", "PFI2"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1459,7 +1459,7 @@ TEST(ChannelsTest, ParseCILinearPositionChanInches) {
         {"terminal_b", ""},
         {"terminal_z", ""},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1503,7 +1503,7 @@ TEST(ChannelsTest, ParseCIAngularPositionChanDegrees) {
         {"terminal_b", "PFI12"},
         {"terminal_z", "PFI11"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1548,7 +1548,7 @@ TEST(ChannelsTest, ParseCIAngularPositionChanRadians) {
         {"terminal_b", ""},
         {"terminal_z", ""},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1584,7 +1584,7 @@ TEST(ChannelsTest, ParseCIDutyCycleChanRising) {
         {"active_edge", "Rising"},
         {"terminal", "PFI0"},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");
@@ -1615,7 +1615,7 @@ TEST(ChannelsTest, ParseCIDutyCycleChanFalling) {
         {"active_edge", "Falling"},
         {"terminal", ""},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cDAQ1Mod3"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_counter_read");

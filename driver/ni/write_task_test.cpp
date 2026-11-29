@@ -17,6 +17,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
@@ -78,7 +79,7 @@ protected:
         const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
         auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni"),
+            .key = x::uuid::create().to_string(),
             .rack = rack.key,
             .location = "dev1",
             .make = "ni",
@@ -441,7 +442,7 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
 
     // Create a device
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("ni"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -647,7 +648,10 @@ TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
 /// buffer, where it would fail every later command to the other channels.
 TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     x::json::Parser p(
-        x::json::json{{"device", "dev1"}, {"channels", x::json::json::array()}}
+        x::json::json{
+            {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"},
+            {"channels", x::json::json::array()}
+        }
     );
     WriteTaskConfig cfg(nullptr, p, "ni_analog_write");
     for (const synnax::channel::Key key: {1, 2}) {

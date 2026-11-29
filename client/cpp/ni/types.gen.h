@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/key.h"
 #include "client/cpp/ni/device/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
@@ -261,7 +260,7 @@ struct BaseAIChannel {
     /// @brief port is the physical port the channel reads from.
     std::uint16_t port = 0;
     /// @brief device is the key of the device the channel belongs to.
-    ::synnax::device::Key device = "";
+    ::synnax::ni::device::Key device;
 
     static BaseAIChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -280,7 +279,7 @@ struct BaseCIChannel {
     /// @brief port is the physical counter the channel uses.
     std::uint16_t port = 0;
     /// @brief device is the key of the device the counter belongs to.
-    ::synnax::device::Key device = "";
+    ::synnax::ni::device::Key device;
 
     static BaseCIChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -342,7 +341,9 @@ struct DOChannel {
 };
 
 /// @brief WriteConfig carries the configuration fields shared by NI write tasks.
-struct WriteConfig : public ::synnax::task::WriteConfig {
+struct WriteConfig : public ::synnax::task::PersistConfig {
+    /// @brief device is the key of the device the task writes to.
+    ::synnax::ni::device::Key device;
     /// @brief state_rate is the rate at which output state is reported to Synnax, in
     /// Hertz.
     ::x::telem::Rate state_rate = ::x::telem::Rate(10);
@@ -412,7 +413,7 @@ CJC parse_cjc(x::json::Parser parser);
 /// @brief DigitalReadConfig configures an NI digital read task.
 struct DigitalReadConfig : public ::synnax::task::ReadConfig {
     /// @brief device is the key of the device the task acquires from.
-    ::synnax::device::Key device = "";
+    ::synnax::ni::device::Key device;
     /// @brief channels are the digital input channels the task acquires.
     std::vector<DIChannel> channels;
 
@@ -856,7 +857,7 @@ struct AITempBuiltinChannel {
     /// @brief channel is the Synnax channel that raw samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief device is the key of the device the channel belongs to.
-    ::synnax::device::Key device = "";
+    ::synnax::ni::device::Key device;
     /// @brief units are the units of the temperature measurement.
     std::string units = TEMPERATURE_UNITS_DEG_C;
 
