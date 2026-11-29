@@ -106,9 +106,9 @@ export interface Edit {
 }
 
 export interface AddDisabledReasonParams extends Omit<EditParams, "icd"> {
-  /** The ICDs of edits. */
-  icds: Pick<icd.ICD, "key" | "name" | "messages">[];
   edits: Edit[];
+  /** The ICDs of edits that no form opens. */
+  holders?: icd.ICD[];
 }
 
 /**
@@ -118,12 +118,13 @@ export interface AddDisabledReasonParams extends Omit<EditParams, "icd"> {
 export const addDisabledReason = ({
   client,
   formats,
-  icds,
   edits,
+  holders = [],
 }: AddDisabledReasonParams): string | undefined => {
   const edit = edits.find(({ icd: key }) => !editable({ client, formats, icd: key }));
   if (edit == null) return undefined;
-  const held = icds.find(({ key }) => key === edit.icd);
+  const held =
+    formats.get(edit.icd)?.value() ?? holders.find(({ key }) => key === edit.icd);
   if (held == null) throw new Error(`No ICD has the key ${edit.icd}`);
   if (edit.appendsTo == null)
     return `New messages go to ${held.name}, which you cannot edit`;
@@ -143,10 +144,9 @@ export const useAddDisabledReason = (
 ): string | undefined => {
   const client = PSynnax.use();
   const formats = useFormats();
-  const icds = useValues(formats);
   const home = mostRead(entries);
   const edits = home == null ? [] : [{ icd: home }];
-  return addDisabledReason({ client, formats, icds, edits });
+  return addDisabledReason({ client, formats, edits });
 };
 
 /** @returns a message of an open ICD, or undefined when the ICD has none. */

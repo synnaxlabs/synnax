@@ -1445,8 +1445,8 @@ const Content = ({
       : ICD.addDisabledReason({
           client,
           formats,
-          icds: [...icds, ...holders.icds],
           edits: editsOf(p, home),
+          holders: holders.icds,
         });
   let disabledReason: string | undefined;
   if (!whole) disabledReason = readDisabledReason(planned);
@@ -1461,6 +1461,12 @@ const Content = ({
       setQueued({ record });
       return;
     }
+    // A finished search can find an ICD that the user cannot edit.
+    const reason =
+      record == null
+        ? disabledReason
+        : readDisabledReason(plan?.(added, holders.icds, record));
+    if (reason != null) return;
     const problem = planned == null ? undefined : findProblem(planned);
     if (problem != null) {
       const { topic, shape, pointer } = problem;

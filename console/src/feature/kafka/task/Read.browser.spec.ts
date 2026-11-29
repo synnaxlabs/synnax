@@ -25,7 +25,7 @@ import {
   uuid,
 } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { server, userEvent } from "vitest/browser";
 
@@ -1986,14 +1986,14 @@ describe("Kafka read form", () => {
       );
     });
 
-    describe("for a user who cannot update the ICD", () => {
-      /** Expects button to be off, with a tooltip that gives reason. */
-      const expectRefused = async (button: HTMLElement, reason: string) => {
-        expect(button.getAttribute("aria-disabled")).toBe("true");
-        fireEvent.pointerOver(button, { pointerType: "mouse" });
-        expect((await screen.findByRole("tooltip")).textContent).toBe(reason);
-      };
+    /** Expects button to be off, with a tooltip that gives reason. */
+    const expectRefused = async (button: HTMLElement, reason: string) => {
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.pointerOver(button, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(reason);
+    };
 
+    describe("for a user who cannot update the ICD", () => {
       /** @returns the name of the ICD of the first record of the task. */
       const icdNameOf = async (key: task.Key) =>
         (await client.icds.retrieve((await retrieveRecords(key))[0].icd)).name;
@@ -3671,6 +3671,77 @@ describe("Kafka read form", () => {
         });
         expect(records[1].icd).toBe(elsewhere.key);
         expect(records[1].messages.map(({ message }) => message)).toEqual([twin.key]);
+      });
+
+      /**
+       * Opens Add data as a user who can only read ICDs, on a task with no records,
+       * while a search holds twin, which lacks the sampled /pressure.
+       * @returns release, which lets the search finish.
+       */
+      const openHeld = async () => {
+        const reader = await createICDReaderClient(client);
+        const list = reader.icds.watch(LIST);
+        const read = list.more.bind(list);
+        let release = () => {};
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        vi.spyOn(list, "more").mockImplementation(async (size) => {
+          await gate;
+          return await read(size);
+        });
+        const { draft, dev, elsewhere } = await renderStored(
+          [],
+          [createField("temperature", "float")],
+          reader,
+        );
+        const dialog = await openAddData(dev, {
+          data: sampleOf(OVEN_2_PRESSURE_SHAPE),
+        });
+        await dialog.findByText("Finding messages");
+        return { draft, dialog, elsewhere, release };
+      };
+
+      /** Lets the search finish, then runs the add that it held. */
+      const finishSearch = async (
+        dialog: ReturnType<typeof within>,
+        release: () => void,
+      ) => {
+        release();
+        await waitFor(() => expect(dialog.queryByText("Finding messages")).toBeNull());
+        await act(async () => {});
+      };
+
+      it("should refuse a held add once the search finds an ICD that the user cannot update", async () => {
+        const { draft, dialog, elsewhere, release } = await openHeld();
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        await finishSearch(dialog, release);
+        await expectRefused(
+          dialog.getByRole("button", { name: "Add 2 fields" }),
+          `Adds to twin of ${elsewhere.name}, which you cannot edit`,
+        );
+        expect(await retrieveRecords(draft.key)).toHaveLength(0);
+        const [twin] = (await client.icds.retrieve(elsewhere.key)).messages;
+        expect(ICD.jsonFields(twin).map(({ pointer }) => pointer)).toEqual([
+          "/temperature",
+        ]);
+      });
+
+      it("should refuse a held empty record once the search finds an ICD that the user cannot update", async () => {
+        const { draft, dialog, elsewhere, release } = await openHeld();
+        // twin holds /temperature, so only the empty record edits its ICD.
+        fireEvent.click(
+          await dialog.findByRole("checkbox", { name: "Record /temperature" }),
+        );
+        fireEvent.click(dialog.getByRole("button", { name: "Add an empty record" }));
+        await finishSearch(dialog, release);
+        await expectRefused(
+          dialog.getByRole("button", { name: "Add an empty record" }),
+          `New messages go to ${elsewhere.name}, which you cannot edit`,
+        );
+        expect(await retrieveRecords(draft.key)).toHaveLength(0);
+        expect((await client.icds.retrieve(elsewhere.key)).messages).toHaveLength(1);
       });
 
       it("should not wait for the search of a topic that the add does not use", async () => {
