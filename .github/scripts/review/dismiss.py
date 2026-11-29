@@ -52,6 +52,7 @@ PASSED = (
     " Every finding of the review of the head is dismissed or withdrawn, so the head "
     "scores 5/5."
 )
+UNUSED = "Could not use the input of this dispatch."
 BOTH = "Give a comment or a finding, not both."
 NOT_ID = (
     "`{comment}` is not the ID of a comment. Give the number after `discussion_r` in "
@@ -138,7 +139,7 @@ def dismiss_by_title(
 def refuse(t: Target, gh: GH, refusal: Refusal, *, summary: Path) -> None:
     """Tells the requester why the bot refused a dismissal, on the pull request and in
     the step summary at `summary`."""
-    text = f"Did not dismiss the finding. {refusal}"
+    text = f"{UNUSED} {refusal}"
     _comment(t, gh, text)
     with summary.open("a") as f:
         f.write(f"{text}\n")

@@ -27,7 +27,7 @@ from review import (
     render,
 )
 from review.__main__ import main
-from review.dismiss import BOTH, NOT_ID, REFUSED, UNNAMED, UNREASONED
+from review.dismiss import BOTH, NOT_ID, REFUSED, UNNAMED, UNREASONED, UNUSED
 
 REPO = "synnaxlabs/synnax"
 HEAD = "b" * 40
@@ -692,8 +692,8 @@ class TestCommand:
         self.setenv(gh, monkeypatch, summary, env)
         gh.comments = [outside("Old")]
         main(["dismiss-title"])
-        assert gh.posted() == [f"Did not dismiss the finding. {why}"]
-        assert summary.read_text() == f"Did not dismiss the finding. {why}\n"
+        assert gh.posted() == [f"{UNUSED} {why}"]
+        assert summary.read_text() == f"{UNUSED} {why}\n"
         assert dismissals(TARGET, gh, [], authority(TARGET, gh)) == []
 
     def test_should_tell_why_it_refused_a_finding_given_as_the_reply(
@@ -708,8 +708,8 @@ class TestCommand:
         gh.threads = [thread("T1")]
         main(["dismiss"])
         why = (
-            "Did not dismiss the finding. Comment 1 is the finding 'Samples', not a "
-            "reply. Give a reply on its thread, or its title as the finding."
+            f"{UNUSED} Comment 1 is the finding 'Samples', not a reply. Give a reply "
+            "on its thread, or its title as the finding."
         )
         assert gh.posted() == [why]
         assert summary.read_text() == why + "\n"
@@ -723,7 +723,7 @@ class TestCommand:
         self.setenv(gh, monkeypatch, summary, {"COMMENT": "discussion_r2"})
         gh.threads = [thread("T1", comment(2, "@sedosaur dismiss"))]
         main(["dismiss"])
-        why = f"Did not dismiss the finding. {NOT_ID.format(comment='discussion_r2')}"
+        why = f"{UNUSED} {NOT_ID.format(comment='discussion_r2')}"
         assert gh.posted() == [why]
         assert summary.read_text() == why + "\n"
         assert gh.resolved == ["T1"]
@@ -739,6 +739,7 @@ class TestCommand:
         gh.threads = [thread("T1", comment(2, "@sedosaur dismiss"))]
         main(["dismiss"])
         assert gh.resolved == ["T1"]
+        assert gh.posted()[0].startswith(UNUSED)
         assert capsys.readouterr().out == "false\n"
 
     @staticmethod
