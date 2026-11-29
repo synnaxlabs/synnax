@@ -378,6 +378,22 @@ var _ = Describe("Is", func() {
 		})
 	})
 
+	Describe("UnwrapOnce", func() {
+		It("Should return the cause of a single-cause error", func() {
+			base := errors.New("base")
+			Expect(errors.UnwrapOnce(&parenError{cause: base})).To(BeIdenticalTo(base))
+		})
+
+		It("Should return nil for a multi-cause error", func() {
+			err := &aggregateError{errs: []error{errors.New("a"), errors.New("b")}}
+			Expect(errors.UnwrapOnce(err)).To(BeNil())
+		})
+
+		It("Should return nil for an error that wraps nothing", func() {
+			Expect(errors.UnwrapOnce(&customError{msg: "leaf"})).To(BeNil())
+		})
+	})
+
 	Describe("MessageWithout", func() {
 		ref := errors.New("ref")
 

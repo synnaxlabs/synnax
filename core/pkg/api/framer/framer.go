@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter/freightfluence"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -117,6 +118,11 @@ type Service struct {
 	records  map[channel.Key]signals.Record
 	errs     *errors.Codec
 	alamos.Instrumentation
+}
+
+// nameErrors names the channels of err that the subject of ctx can retrieve.
+func (s *Service) nameErrors(ctx context.Context, err error) error {
+	return apichannel.NameErrors(ctx, s.db, s.channel, s.access, err)
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -491,7 +497,7 @@ func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
 			ctx context.Context,
 			res IteratorResponse,
 		) (IteratorResponse, bool, error) {
-			res.Error = s.errs.Encode(res.Error, false)
+			res.Error = s.errs.Encode(s.nameErrors(ctx, res.Error), false)
 			return res, true, nil
 		},
 	}
@@ -800,13 +806,13 @@ func translateWriterRequest(
 }
 
 func (s *Service) translateWriterResponse(
-	_ context.Context,
+	ctx context.Context,
 	res framer.WriterResponse,
 ) (WriterResponse, bool, error) {
 	return WriterResponse{
 		Command:    res.Command,
 		Authorized: res.Authorized,
-		Err:        s.errs.Encode(res.Err, false),
+		Err:        s.errs.Encode(s.nameErrors(ctx, res.Err), false),
 		End:        res.End,
 	}, true, nil
 }

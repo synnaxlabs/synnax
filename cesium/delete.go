@@ -145,11 +145,10 @@ func (db *DB) markClosed(ch ChannelKey, deleting set.Set[ChannelKey]) error {
 	if uDB.Channel().IsIndex {
 		for key, other := range db.mu.dbs.unary {
 			if other.Channel().Index == ch && !deleting.Contains(key) {
-				return errors.Newf(
-					"cannot delete channel %v because it indexes data in channel %v",
-					uDB.Channel(),
+				return channel.Wrap(ch, errors.Newf(
+					"cannot delete the channel because it indexes data in channel %v",
 					other.Channel(),
-				)
+				))
 			}
 		}
 	}
@@ -307,13 +306,12 @@ func openTimeRangeDeletes(
 			}
 			held = append(held, release)
 			if hasData {
-				return nil, nil, errors.Newf(
-					"cannot delete index channel %v "+
-						"with channel %v depending on it on the time range %s",
-					t.index,
+				return nil, nil, channel.Wrap(t.index.Key, errors.Newf(
+					"cannot delete the index with channel %v depending on it on the "+
+						"time range %s",
 					t.db.Channel(),
 					tr,
-				)
+				))
 			}
 			continue
 		}

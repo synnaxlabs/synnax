@@ -292,7 +292,7 @@ var _ = Describe("Delete", func() {
 									By("Deleting channel")
 									Expect(
 										db.DeleteChannel(dependent),
-									).To(MatchError(ContainSubstring("cannot delete channel [dependent]<%d> because it indexes data in channel [dependee]<%d>", dependent, dependee)))
+									).To(MatchError(ContainSubstring("channel <%d>: cannot delete the channel because it indexes data in channel <%d>", dependent, dependee)))
 
 									By("Deleting channel that depend on it")
 									Expect(db.DeleteChannel(dependee)).To(Succeed())
@@ -725,8 +725,8 @@ var _ = Describe("Delete", func() {
 							Expect(
 								db.DeleteChannels([]cesium.ChannelKey{data2, index2}),
 							).To(MatchError(fmt.Sprintf(
-								"cannot delete channel [Years]<%d> because it "+
-									"indexes data in channel [329]<%d>",
+								"channel <%d>: cannot delete the channel because it "+
+									"indexes data in channel <%d>",
 								index2,
 								data3,
 							)))
@@ -1457,7 +1457,7 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{index},
 								(8 * telem.SecondTS).Range(11*telem.SecondTS),
-							)).To(MatchError(ContainSubstring(fmt.Sprintf("cannot delete index channel %v with channel %v depending on it on the time range %v", channels[0], channels[1], (8 * telem.SecondTS).Range(11*telem.SecondTS)))))
+							)).To(MatchError(ContainSubstring(fmt.Sprintf("channel %v: cannot delete the index with channel %v depending on it on the time range %v", channels[0], channels[1], (8 * telem.SecondTS).Range(11*telem.SecondTS)))))
 						},
 					)
 					It(
@@ -1485,7 +1485,7 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{index},
 								(8 * telem.SecondTS).Range(10*telem.SecondTS),
-							)).To(MatchError(ContainSubstring(fmt.Sprintf("cannot delete index channel %v with channel %v depending on it on the time range %v", channels[0], channels[1], (8 * telem.SecondTS).Range(10*telem.SecondTS)))))
+							)).To(MatchError(ContainSubstring(fmt.Sprintf("channel %v: cannot delete the index with channel %v depending on it on the time range %v", channels[0], channels[1], (8 * telem.SecondTS).Range(10*telem.SecondTS)))))
 
 							Expect(
 								db.DeleteTimeRange(
@@ -1534,7 +1534,7 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data, data2, index},
 								(11 * telem.SecondTS).Range(14*telem.SecondTS),
-							)).To(MatchError(ContainSubstring(fmt.Sprintf("cannot delete index channel %v with channel %v depending on it", channels[0], newChannels[1]))))
+							)).To(MatchError(ContainSubstring(fmt.Sprintf("channel %v: cannot delete the index with channel %v depending on it", channels[0], newChannels[1]))))
 							By("Leaving the data channels untouched")
 							f := MustSucceed(
 								db.Read(ctx, telem.TimeRangeMax, data, data2),
@@ -1628,7 +1628,7 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data, index, data2, index2},
 								(11 * telem.SecondTS).Range(14*telem.SecondTS),
-							)).To(MatchError(ContainSubstring(fmt.Sprintf("cannot delete index channel %v with channel %v depending on it", newChannels[0], newChannels[2]))))
+							)).To(MatchError(ContainSubstring(fmt.Sprintf("channel %v: cannot delete the index with channel %v depending on it", newChannels[0], newChannels[2]))))
 							By("Leaving the first index group untouched")
 							f := MustSucceed(
 								db.Read(ctx, telem.TimeRangeMax, index, data, data2),
