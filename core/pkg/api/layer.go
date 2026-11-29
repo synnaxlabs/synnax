@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
@@ -282,6 +283,12 @@ type Transport struct {
 	OPCUAServerUpdate   freighter.UnaryServer[server.UpdateRequest, server.UpdateResponse]
 	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
 
+	// HTTP SERVER
+	HTTPServerRetrieve freighter.UnaryServer[
+		httpserver.RetrieveRequest,
+		httpserver.RetrieveResponse,
+	]
+
 	// LABJACK DEVICE
 	LabJackDeviceCreate   freighter.UnaryServer[labjackdevice.CreateRequest, labjackdevice.CreateResponse]
 	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
@@ -387,6 +394,7 @@ type Layer struct {
 	NIDevice      *nidevice.Service
 	NIChassis     *nichassis.Service
 	OPCUAServer   *server.Service
+	HTTPServer    *httpserver.Service
 	LabJackDevice *labjackdevice.Service
 	Policy        *policy.Service
 	Role          *role.Service
@@ -623,6 +631,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.OPCUAServerRetrieve,
 		t.OPCUAServerUpdate,
 		t.OPCUAServerDelete,
+
+		// HTTP SERVER
+		t.HTTPServerRetrieve,
 
 		// LABJACK DEVICE
 		t.LabJackDeviceCreate,
@@ -934,6 +945,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 
+	// HTTP SERVER
+	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
+
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate.BindHandler(bind.Write(l.binder, l.LabJackDevice.Create))
 	t.LabJackDeviceRetrieve.BindHandler(bind.Read(l.binder, l.LabJackDevice.Retrieve))
@@ -1226,6 +1240,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.OPCUAServer, err = server.NewService(server.ServiceConfig{
 		Server: cfg.Service.OPCUA.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
+		Server: cfg.Service.HTTP.Servers,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err
