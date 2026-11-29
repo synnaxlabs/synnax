@@ -148,6 +148,22 @@ var _ = Describe("Service", func() {
 		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
+	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
+		GinkgoHelper()
+		s := secret.Secret{Variant: secret.FileSecret{
+			Base:     secret.Base{Name: "Broker password file"},
+			FileName: "password.txt",
+			Rack:     r,
+		}}
+		Expect(secrets.NewWriter(tx).Set(ctx, &s, nil)).To(Succeed())
+		return s.Base().Key
+	}
+	username := func(password secret.Key) broker.Auth {
+		return broker.Auth{Variant: broker.UsernameAuth{
+			Username: "admin",
+			Password: &password,
+		}}
+	}
 	createFileCertificate := func(
 		ctx context.Context,
 		r rack.Key,
@@ -460,6 +476,15 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should reject a missing CA certificate", func(ctx SpecContext) {
+			b := newBroker()
+			b.Transport = tls(new(uuid.New()), nil)
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("transport.certificates")),
+			))
+		})
+
 		It("Should refuse to delete a certificate that a broker uses", func(
 			ctx SpecContext,
 		) {
@@ -501,6 +526,27 @@ var _ = Describe("Service", func() {
 					"because mqtt_broker %s references it through auth.password",
 					b.Key,
 				),
+			))
+		})
+
+		It("Should store a file secret of the rack", func(ctx SpecContext) {
+			b := newBroker()
+			b.Auth = username(createFileSecret(ctx, rackSvc.EmbeddedKey))
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+			Expect(retrieve(ctx, b.Key).Auth).To(Equal(b.Auth))
+		})
+
+		It("Should reject a file secret of another rack", func(ctx SpecContext) {
+			other := createRack(ctx, broker.Integration)
+			b := newBroker()
+			b.Auth = username(createFileSecret(ctx, other))
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"is a file of rack %d, not of rack %d",
+					other,
+					b.Rack,
+				)),
 			))
 		})
 
@@ -574,6 +620,20 @@ var _ = Describe("Service", func() {
 			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
 			b := newBroker()
 			b.Transport = tls(&ca, nil)
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+			update := identity(b)
+			update.Rack = createRack(ctx, broker.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, broker.Update{
+				Variant: broker.IdentityUpdate{Identity: update},
+			})).To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
+		})
+
+		It("Should reject a move to a rack of which the password is not a file", func(
+			ctx SpecContext,
+		) {
+			b := newBroker()
+			b.Auth = username(createFileSecret(ctx, rackSvc.EmbeddedKey))
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			update := identity(b)
 			update.Rack = createRack(ctx, broker.Integration)
