@@ -205,7 +205,7 @@ public:
     }
 
     /// @brief writes the bus order of the master with the given key.
-    x::errors::Error write_bus_order(
+    [[nodiscard]] x::errors::Error write_bus_order(
         const synnax::ethercat::master::Key &key,
         const std::vector<synnax::ethercat::slave::Key> &slaves
     ) const {
