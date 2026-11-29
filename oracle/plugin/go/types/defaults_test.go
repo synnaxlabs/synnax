@@ -1318,6 +1318,27 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			ExpectContent(resp, "types.gen.go").ToContain(`v.Exec(t.Range.Validate)`)
 		})
 
+		It("Should leave a restated field's portable pattern to its parent", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Base struct {
+					name string {
+						@validate pattern "^[a-z]+$"
+					}
+				}
+
+				Restated struct extends Base {
+					name string = "a"
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(strings.Count(content, "regexp.MustCompile(")).To(Equal(1))
+			Expect(strings.Count(content, `v.Ternary("name"`)).To(Equal(1))
+			ExpectContent(resp, "types.gen.go").ToContain("v.Exec(r.Base.Validate)")
+		})
+
 		It("Should check a restated field's own lt rule", func() {
 			source := `
 				@go output "core/pkg/service/x"
