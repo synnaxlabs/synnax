@@ -343,6 +343,17 @@ describe("Schematic toolbar Properties", () => {
       });
     });
 
+    it("asks to unlock a locked group selected with its members", async () => {
+      await renderProperties({
+        nodeKeys,
+        createConfig: createLockedConfig,
+        parents,
+        sessionState: { selected: ["g1", "n1", "n2"] },
+      });
+      await screen.findByText("Unlock the group to edit its members.");
+      expect(screen.queryByText("Arrange")).toBeNull();
+    });
+
     it("hides the label section when every labeled symbol is locked", async () => {
       await renderProperties({
         nodeKeys,

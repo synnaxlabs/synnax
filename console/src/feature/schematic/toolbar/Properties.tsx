@@ -344,6 +344,18 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const hasColors =
     hasStroke || hasFill || hasText || hasColor || selectionRefs.length > 0;
 
+  // Group boxes have no properties, so a locked group with its members has nothing to
+  // edit until it unlocks.
+  const groupsOnly = [...editableByKey.values()].every(
+    (cfg) => cfg.variant === Schematic.Node.GroupBox.VARIANT,
+  );
+  if (groupsOnly && movable.length < 2)
+    return (
+      <Text.Text status="disabled" center>
+        Unlock the group to edit its members.
+      </Text.Text>
+    );
+
   return (
     <Form.Sections x>
       {(movable.length >= 2 || rotatable) && (
