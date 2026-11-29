@@ -59,9 +59,8 @@ type requestKey struct {
 	method, path, query string
 }
 
-// prepare validates s, then normalizes it. It refuses a read of
-// the same request, pointer, and index as another read, and a write of the same request
-// as another write.
+// prepare validates s, then normalizes it. It refuses a read of the same request,
+// pointer, and index as another read, and a write of the same request as another write.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
