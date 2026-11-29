@@ -62,7 +62,11 @@ func (a Address) Port() int {
 func (a Address) Host() string {
 	host, _, err := net.SplitHostPort(string(a))
 	if err != nil {
-		return string(a)
+		s := string(a)
+		if len(s) >= 2 && s[0] == '[' && s[len(s)-1] == ']' {
+			return s[1 : len(s)-1]
+		}
+		return s
 	}
 	return host
 }

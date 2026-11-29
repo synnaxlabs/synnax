@@ -38,6 +38,23 @@ var _ = Describe("Server", func() {
 			Expect(addr.Port()).ToNot(BeZero())
 			Expect(MustSucceed(net.Dial("tcp", addr.String())).Close()).To(Succeed())
 		})
+
+		It("Should keep the brackets of an IPv6 host", func() {
+			s := MustOpen(server.Serve(server.Config{
+				Security:  server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{{Address: "[::1]:0"}},
+				Branches: []server.Branch{
+					&server.SecureHTTPBranch{
+						MaxIdleWorkerDuration: 100 * time.Millisecond,
+					},
+				},
+			}))
+			Expect(s.Addresses()).To(HaveLen(1))
+			addr := s.Addresses()[0]
+			Expect(addr.String()).To(HavePrefix("[::1]:"))
+			Expect(addr.Host()).To(Equal("::1"))
+			Expect(addr.Port()).ToNot(BeZero())
+		})
 	})
 	It("Should stop a branch that Stop does not unblock", func() {
 		s := MustSucceed(server.Serve(server.Config{

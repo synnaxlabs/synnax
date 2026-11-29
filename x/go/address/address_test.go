@@ -110,6 +110,13 @@ var _ = Describe("Address", func() {
 			"",
 		),
 		Entry("bare IPv6 without port", address.Address("fe80::1"), "fe80::1", 0, ""),
+		Entry(
+			"bracketed IPv6 without port",
+			address.Address("[::1]"),
+			"::1",
+			0,
+			"",
+		),
 		Entry("empty address", address.Address(""), "", 0, ""),
 	)
 
