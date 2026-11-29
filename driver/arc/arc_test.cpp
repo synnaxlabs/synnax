@@ -3309,6 +3309,7 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     );
 
     task->start("test_start");
+    // stopped_with_err stops from the pipeline thread, which does not join it.
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
@@ -3321,9 +3322,6 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     EXPECT_NE(error_status, nullptr)
         << "Writer failure should propagate error status via stopped_with_err";
     if (error_status != nullptr) { EXPECT_FALSE(error_status->details.running); }
-
-    // Explicit stop to join pipeline threads (stopped_with_err calls stop from within
-    // the acquisition thread which skips the thread join).
 }
 
 TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
