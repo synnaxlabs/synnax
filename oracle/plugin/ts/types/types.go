@@ -1895,16 +1895,19 @@ func (p *Plugin) wrapArray(
 	table *resolution.Table,
 	data *templateData,
 ) {
-	array := ".array()"
+	var b strings.Builder
+	b.WriteString(".array()")
 	for _, key := range validation.Parse(field.Domains["validate"]).Unique {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
-		array += fmt.Sprintf(
+		fmt.Fprintf(
+			&b,
 			`.check(zod.uniqueBy<%s, "%s">("%s", () => "must be unique"))`,
 			fd.TSType,
 			FieldName(key),
 			FieldName(key),
 		)
 	}
+	array := b.String()
 	switch {
 	case field.Optional:
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
