@@ -67,6 +67,52 @@ var _ = Describe("Address", func() {
 		})
 	})
 
+	DescribeTable(
+		"Host and port",
+		func(addr address.Address, host string, port int, portString string) {
+			Expect(addr.Host()).To(Equal(host))
+			Expect(addr.Port()).To(Equal(port))
+			Expect(addr.PortString()).To(Equal(portString))
+		},
+		Entry(
+			"hostname with port",
+			address.Address("localhost:8080"),
+			"localhost",
+			8080,
+			":8080",
+		),
+		Entry(
+			"IPv4 with port",
+			address.Address("10.0.0.1:502"),
+			"10.0.0.1",
+			502,
+			":502",
+		),
+		Entry(
+			"bracketed IPv6 with port",
+			address.Address("[::1]:9090"),
+			"::1",
+			9090,
+			":9090",
+		),
+		Entry(
+			"full IPv6 with port",
+			address.Address("[2001:db8::7]:443"),
+			"2001:db8::7",
+			443,
+			":443",
+		),
+		Entry(
+			"hostname without port",
+			address.Address("localhost"),
+			"localhost",
+			0,
+			"",
+		),
+		Entry("bare IPv6 without port", address.Address("fe80::1"), "fe80::1", 0, ""),
+		Entry("empty address", address.Address(""), "", 0, ""),
+	)
+
 	Describe("Rand", func() {
 		It("Should generate UUID formatted addresses", func() {
 			addr := address.Rand()
