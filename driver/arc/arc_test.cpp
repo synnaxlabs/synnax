@@ -865,7 +865,7 @@ std::shared_ptr<const synnax::task::Status> find_status_by_variant(
 std::shared_ptr<const synnax::task::Status>
 wait_for_status(task::MockContext &ctx, const std::string &variant) {
     std::shared_ptr<const synnax::task::Status> status;
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+    EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         (status = find_status_by_variant(ctx.snapshot(), variant)) != nullptr,
         std::chrono::seconds(5),
         std::chrono::milliseconds(5)

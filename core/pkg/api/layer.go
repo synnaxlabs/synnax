@@ -283,6 +283,7 @@ type Transport struct {
 	OPCUAServerCreate   freighter.UnaryServer[server.CreateRequest, server.CreateResponse]
 	OPCUAServerRetrieve freighter.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]
 	OPCUAServerUpdate   freighter.UnaryServer[server.UpdateRequest, server.UpdateResponse]
+	OPCUAServerDispatch freighter.UnaryServer[server.DispatchRequest, server.DispatchResponse]
 	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
 
 	// HTTP SERVER
@@ -640,6 +641,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.OPCUAServerCreate,
 		t.OPCUAServerRetrieve,
 		t.OPCUAServerUpdate,
+		t.OPCUAServerDispatch,
 		t.OPCUAServerDelete,
 
 		// HTTP SERVER
@@ -958,6 +960,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.OPCUAServerCreate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Create))
 	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
 	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
+	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 
 	// HTTP SERVER

@@ -76,6 +76,8 @@ const createField = (
 
 /** A message that new records read, and those records. */
 export interface Addition {
+  /** The ICD that holds the message. Absent, the ICD that the most records read. */
+  icd?: icd.Key;
   message: icd.Message;
   /** The key of the shape whose new records read the message. Absent for none. */
   shape?: string;
@@ -230,6 +232,25 @@ const freeKeys = (shape: json.Shape, { messages }: Reads): string[] =>
 export const freeShapes = (shapes: json.Shape[], reads: Reads): json.Shape[] =>
   shapes.filter((shape) => freeKeys(shape, reads).length > 0);
 
+/**
+ * @returns the group of each of free, the free shapes of a sample, by position. Shapes
+ * that share a key with no record share a group, since one record reads the key. A
+ * group is the position of its first shape.
+ */
+export const groupsOf = (free: json.Shape[], reads: Reads): number[] => {
+  const parent = free.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : root(parent[i]));
+  const first = new Map<string, number>();
+  free.forEach((shape, i) => {
+    for (const key of freeKeys(shape, reads)) {
+      const j = map.getOrInsert(first, key, () => i);
+      const [a, b] = [root(i), root(j)].sort((x, y) => x - y);
+      parent[b] = a;
+    }
+  });
+  return free.map((_, i) => root(i));
+};
+
 /** @returns a match for the documents of shape, or nothing when it is the only kind. */
 const matchOf = ({ present }: json.Shape): Pick<icd.JSONPayload, "match"> =>
   present == null ? {} : { match: { type: "present", pointer: present } };
@@ -326,18 +347,25 @@ export const uniqueName = (base: string, taken: icd.Message[]): string => {
   return `${base} ${n}`;
 };
 
+/** The ICD message that the new records of a free shape read. */
+export interface Target {
+  icd: icd.Key;
+  /** The message of icd that fits the shape. Absent, the shape gets a new message. */
+  fit?: ICD.Reuse.Fit;
+}
+
 /**
  * @returns the messages that new records read for each shape with picks. Each record
- * reads a key of the shape with no record of its own. A shape reads the message that
- * reading fits to it. Else it gets a new message of the picked fields, the fields that
- * its keys carry, and its timestamp. A new message takes the name that nameOf gives its
- * first key. A shape that is one of several kinds adds the name of its present field,
- * and its message matches the documents that hold that field.
- * @param held - The messages of the ICD that the new records read, as the forms hold
- * them now. A new message takes none of their names.
- * @param reading - The ICD that the new records read, with a fit for each free shape
- * that reuses a message of it. A shape gets a new message instead when its message
- * gains a field in this add that cannot read the shape.
+ * reads a key of the shape with no record of its own. A shape reads the message of its
+ * target. Else it gets a new message of the picked fields, the fields that its keys
+ * carry, and its timestamp. A new message takes the name that nameOf gives its first
+ * key. A shape that is one of several kinds adds the name of its present field, and its
+ * message matches the documents that hold that field.
+ * @param heldIn - The messages of an ICD, or of the ICD that the most records read for
+ * undefined, as the forms hold them now. A new message takes none of their names.
+ * @param targets - The target of each free shape, by position. A shape with none gets a
+ * new message in the ICD that the most records read. A shape gets a new message instead
+ * of its fit when the message gains a field in this add that cannot read it.
  * @param appends - What messages gain in this add. A held message gains the fields
  * that its new records read and it lacks.
  */
@@ -347,35 +375,40 @@ export const createAdditions = (
   defaults: FieldDefaults,
   inputs: Inputs,
   reads: Reads,
-  held: icd.Message[],
+  heldIn: (icdKey?: icd.Key) => icd.Message[],
   nameOf: (recordKey: string) => string,
-  reading: ICD.Reuse.Reading | undefined,
+  targets: (Target | undefined)[],
   appends: Appends,
 ): Addition[] => {
-  const taken = [...held];
+  const made = new Map<icd.Key | undefined, icd.Message[]>();
   return freeShapes(shapes, reads).flatMap((shape, i): Addition[] => {
     const pointers = picks.get(json.shapeKey(shape));
     const recordKeys = freeKeys(shape, reads);
     if (pointers == null || pointers.size === 0) return [];
     const carried = carriedFields(shape, reads);
-    const fit = reading?.fits[i];
-    if (fit != null) {
+    const target = targets.at(i);
+    const held = heldIn(target?.icd);
+    if (target?.fit != null) {
+      const { fit } = target;
       const message = held.find(({ key }) => key === fit.message.key);
       if (message == null)
         throw new Error(`No held message has the key ${fit.message.key}`);
       const gained = appends.get(message.key) ?? [];
       if (isReusable(shape, [...ICD.jsonFields(message), ...gained]))
         return [
-          reuse(
-            shape,
-            { ...fit, message },
-            pointers,
-            carried,
-            recordKeys,
-            appends,
-            defaults,
-            inputs,
-          ),
+          {
+            icd: target.icd,
+            ...reuse(
+              shape,
+              { ...fit, message },
+              pointers,
+              carried,
+              recordKeys,
+              appends,
+              defaults,
+              inputs,
+            ),
+          },
         ];
     }
     const picked = shape.fields.filter(
@@ -396,14 +429,19 @@ export const createAdditions = (
       return own == null ? [] : [own];
     });
     const index = fields.find(({ pointer }) => pointer === shape.index)?.key;
+    const ofTarget = map.getOrInsert(made, target?.icd, () => []);
     const message: icd.Message = {
       key: uuid.create(),
-      name: uniqueName(ICD.kindName(nameOf(recordKeys[0]), shape.present), taken),
+      name: uniqueName(ICD.kindName(nameOf(recordKeys[0]), shape.present), [
+        ...held,
+        ...ofTarget,
+      ]),
       payload: { format: "json", fields, ...matchOf(shape) },
     };
-    taken.push(message);
+    ofTarget.push(message);
     return [
       {
+        ...(target == null ? {} : { icd: target.icd }),
         message,
         shape: json.shapeKey(shape),
         recordKeys,
@@ -414,19 +452,36 @@ export const createAdditions = (
   });
 };
 
+/** The messages that the new record of a key reads, and their ICD. */
+interface KeyReads {
+  icd: icd.Key;
+  messages: icd.ReadMessage[];
+}
+
 /**
  * @returns a record for each Kafka key of the additions, reading each message that adds
- * the key.
+ * the key in the ICD of its additions.
+ * @param home - The ICD of the additions that name none.
+ * @throws if an addition has no ICD, or if two additions of a key name two ICDs.
  */
-export const createRecords = (icdKey: icd.Key, additions: Addition[]): ReadRecord[] => {
-  const reads = new Map<string, icd.ReadMessage[]>();
-  for (const { message, recordKeys, index, fields } of additions) {
+export const createRecords = (additions: Addition[], home?: icd.Key): ReadRecord[] => {
+  const reads = new Map<string, KeyReads>();
+  for (const { icd: named, message, recordKeys, index, fields } of additions) {
+    const icdKey = named ?? home;
+    if (icdKey == null) throw new Error(`No ICD holds the message ${message.name}`);
     const read = readOf(message, index, fields);
-    for (const recordKey of recordKeys)
-      map.getOrInsert(reads, recordKey, () => []).push(read);
+    for (const recordKey of recordKeys) {
+      const rec = map.getOrInsert(reads, recordKey, (): KeyReads => ({
+        icd: icdKey,
+        messages: [],
+      }));
+      if (rec.icd !== icdKey)
+        throw new Error(`The additions of the key ${recordKey} read two ICDs`);
+      rec.messages.push(read);
+    }
   }
-  return [...reads].map(([recordKey, messages]) =>
-    kafka.readRecordZ.parse({ icd: icdKey, recordKey, messages }),
+  return [...reads].map(([recordKey, rec]) =>
+    kafka.readRecordZ.parse({ ...rec, recordKey }),
   );
 };
 

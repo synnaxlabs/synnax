@@ -176,7 +176,6 @@ class DataType(str):
     def __repr__(self) -> str:
         return f"DataType({super().__repr__()})"
 
-    UNKNOWN: DataType
     UUID: DataType
     TIMESTAMP: DataType
     FLOAT64: DataType
@@ -204,7 +203,6 @@ def _const(name: str) -> DataType:
 
 
 DataType.UUID = _const(DATA_TYPE_NAME_UUID)
-DataType.UNKNOWN = _const("")
 DataType.TIMESTAMP = _const(DATA_TYPE_NAME_TIMESTAMP)
 DataType.FLOAT64 = _const(DATA_TYPE_NAME_FLOAT64)
 DataType.FLOAT32 = _const(DATA_TYPE_NAME_FLOAT32)
@@ -221,7 +219,6 @@ DataType.STRING = _const(DATA_TYPE_NAME_STRING)
 DataType.BYTES = _const(DATA_TYPE_NAME_BYTES)
 DataType.BOOLEAN = _const(DATA_TYPE_NAME_BOOLEAN)
 DataType.ALL = (
-    DataType.UNKNOWN,
     DataType.UINT8,
     DataType.UINT16,
     DataType.UINT32,

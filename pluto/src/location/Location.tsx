@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/device/Location.css";
+import "@/location/Location.css";
 
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -19,10 +19,10 @@ import { CSS } from "@/css";
  * How a device's location reads. A slot shows its last part, an address its host, a
  * list its first address and a count of the rest, and a plain location the whole value.
  */
-export type LocationShape = "slot" | "address" | "list" | "plain";
+export type Shape = "slot" | "address" | "list" | "plain";
 
-export interface LocationFormat {
-  shape: LocationShape;
+export interface Format {
+  shape: Shape;
   /** The schemes, such as "https://", that the location hides from an address. */
   hiddenSchemes?: string[];
 }
@@ -54,8 +54,8 @@ const splitAddress = (value: string): [string, string, string] => {
   return [scheme, rest.slice(0, end), rest.slice(end)];
 };
 
-const DIM = CSS.BE("device-location", "dim");
-const BRIGHT = CSS.BE("device-location", "bright");
+const DIM = CSS.BE("location", "dim");
+const BRIGHT = CSS.BE("location", "bright");
 
 interface Shown {
   /** The telling part, kept in view while the location has room. */
@@ -90,7 +90,7 @@ const showAddress = (value: string, hiddenSchemes: string[] = []): Shown => {
   };
 };
 
-const show = (value: string, { shape, hiddenSchemes }: LocationFormat): Shown => {
+const show = (value: string, { shape, hiddenSchemes }: Format): Shown => {
   switch (shape) {
     case "slot":
       return showWhole(lastPart(value));
@@ -103,7 +103,7 @@ const show = (value: string, { shape, hiddenSchemes }: LocationFormat): Shown =>
   }
 };
 
-const countOthers = (value: string, { shape }: LocationFormat): number =>
+const countOthers = (value: string, { shape }: Format): number =>
   shape === "list" ? value.split(",").filter((v) => v.trim() !== "").length - 1 : 0;
 
 interface PartProps {
@@ -117,14 +117,14 @@ const Part = ({ className, children }: PartProps): ReactElement => (
   </Text.Text>
 );
 
-export interface LocationProps {
+export interface Props {
   value: string;
   /** How the location reads. Plain when absent. */
-  format?: LocationFormat;
+  format?: Format;
   className?: string;
 }
 
-const PLAIN: LocationFormat = { shape: "plain" };
+const PLAIN: Format = { shape: "plain" };
 
 const showsAll = (location: HTMLElement): boolean =>
   Array.from(location.children).every((part) => part.scrollWidth <= part.clientWidth);
@@ -135,11 +135,7 @@ const showsAll = (location: HTMLElement): boolean =>
  * `calc(var(--pluto-location-keep) * 1ch)` to keep most of that part in view while the
  * rest gives up its width. The text is proportional, so wide letters can still fade.
  */
-export const Location = ({
-  value,
-  format = PLAIN,
-  className,
-}: LocationProps): ReactElement => {
+export const Location = ({ value, format = PLAIN, className }: Props): ReactElement => {
   const { lead, tail, keep, text } = show(value, format);
   const count = countOthers(value, format);
   const countText = count > 0 ? `+${count}` : "";
@@ -152,17 +148,13 @@ export const Location = ({
       <Text.Text
         el="span"
         level="small"
-        className={CSS.cls(CSS.B("device-location"), className)}
+        className={CSS.cls(CSS.B("location"), className)}
         style={style}
       >
-        <Part className={CSS.BE("device-location", "lead")}>{lead}</Part>
-        {tail != null && (
-          <Part className={CSS.BE("device-location", "tail")}>{tail}</Part>
-        )}
+        <Part className={CSS.BE("location", "lead")}>{lead}</Part>
+        {tail != null && <Part className={CSS.BE("location", "tail")}>{tail}</Part>}
         {countText !== "" && (
-          <span className={CSS.cls(CSS.BE("device-location", "count"), DIM)}>
-            {countText}
-          </span>
+          <span className={CSS.cls(CSS.BE("location", "count"), DIM)}>{countText}</span>
         )}
       </Text.Text>
     </Tooltip.Dialog>

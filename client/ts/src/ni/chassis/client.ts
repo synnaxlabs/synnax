@@ -267,10 +267,16 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  /** Subscribes to every chassis set delivered to the cache. Statuses excluded. */
-  onSet(handler: (chassis: Stored) => void): destructor.Destructor {
+  /**
+   * Subscribes to every chassis set delivered to the cache, with where the set came
+   * from and whether the chassis is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (chassis: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 

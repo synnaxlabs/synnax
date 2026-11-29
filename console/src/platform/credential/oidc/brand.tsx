@@ -129,7 +129,8 @@ const BRANDS: Brand[] = [
   },
 ];
 
-const FALLBACK_ICON = <Icon.Logo.OpenID />;
+/** The logo of a provider that is not a known brand. */
+export const FALLBACK_ICON = <Icon.Logo.OpenID />;
 
 // "Azure AD", "azure-ad" and "azure_ad" all become "azuread"
 const normalize = (name: string): string =>
@@ -148,7 +149,7 @@ const brandOfHost = (endpoint: string): Brand | undefined => {
   return BRANDS.find((b) => b.hosts.some((p) => hostMatches(host, p)));
 };
 
-/** How the login page shows a provider: its label and its logo. */
+/** How the Console shows a provider: its label and its logo. */
 export interface Display {
   label: string;
   icon: ReactElement;
