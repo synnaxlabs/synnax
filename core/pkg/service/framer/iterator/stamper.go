@@ -28,8 +28,8 @@ import (
 // instead of reading them beside their data.
 type stamper struct {
 	confluence.AbstractLinear[Response, Response]
-	// indexes reads the stamps of the clocks of the timed keys.
-	indexes   *framer.Iterator
+	// reader reads the stamps of the clocks of the timed keys.
+	reader    *framer.Iterator
 	untimed   set.Set[channel.Key]
 	clocks    set.Set[channel.Key]
 	reduction telem.Reduction
@@ -49,7 +49,7 @@ func newStamper(
 		return nil, err
 	}
 	return &stamper{
-		indexes:   it,
+		reader:    it,
 		untimed:   set.New(cfg.UntimedKeys...),
 		clocks:    set.New(clocks...),
 		reduction: cfg.Reduction,
@@ -57,25 +57,25 @@ func newStamper(
 }
 
 // Flow implements confluence.Flow.
-func (t *stamper) Flow(ctx signal.Context, opts ...confluence.Option) {
+func (st *stamper) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
-	o.AttachClosables(t.Out)
+	o.AttachClosables(st.Out)
 	ctx.Go(func(ctx context.Context) (err error) {
-		defer func() { err = errors.Combine(err, t.indexes.Close()) }()
+		defer func() { err = errors.Combine(err, st.reader.Close()) }()
 		for {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case res, ok := <-t.In.Outlet():
+			case res, ok := <-st.In.Outlet():
 				if !ok {
 					return nil
 				}
 				if res.Variant == ResponseVariantData {
-					if res.Frame, err = t.time(res.Frame); err != nil {
+					if res.Frame, err = st.time(res.Frame); err != nil {
 						return err
 					}
 				}
-				if err = signal.SendUnderContext(ctx, t.Out.Inlet(), res); err != nil {
+				if err = signal.SendUnderContext(ctx, st.Out.Inlet(), res); err != nil {
 					return err
 				}
 			}
@@ -85,15 +85,15 @@ func (t *stamper) Flow(ctx signal.Context, opts ...confluence.Option) {
 
 // time returns fr with the time of each of its timed series that fr does not already
 // hold under the series' clock.
-func (t *stamper) time(fr frame.Frame) (frame.Frame, error) {
+func (st *stamper) time(fr frame.Frame) (frame.Frame, error) {
 	out := fr
 	for key, s := range fr.Entries() {
 		clock := channel.Key(s.Clock)
-		if t.untimed.Contains(key) || !t.clocks.Contains(clock) ||
+		if st.untimed.Contains(key) || !st.clocks.Contains(clock) ||
 			holdsTime(out, clock, s) {
 			continue
 		}
-		stamps, ok, err := t.stampsOf(clock, s)
+		stamps, ok, err := st.stampsOf(clock, s)
 		if err != nil {
 			return fr, err
 		}
@@ -106,17 +106,17 @@ func (t *stamper) time(fr frame.Frame) (frame.Frame, error) {
 
 // stampsOf returns the stamps of clock at the alignments of s, reduced as the read
 // reduces s, and false when the clock holds none there.
-func (t *stamper) stampsOf(
+func (st *stamper) stampsOf(
 	clock channel.Key,
 	s telem.Series,
 ) (telem.Series, bool, error) {
-	t.indexes.SetBounds(s.TimeRange)
-	if !t.indexes.SeekFirst() || !t.indexes.Next(s.TimeRange.Span()) {
-		return telem.Series{}, false, t.indexes.Error()
+	st.reader.SetBounds(s.TimeRange)
+	if !st.reader.SeekFirst() || !st.reader.Next(s.TimeRange.Span()) {
+		return telem.Series{}, false, st.reader.Error()
 	}
 	bounds := s.AlignmentBounds()
-	for _, stamps := range t.indexes.Value().Get(clock).Series {
-		stamps = t.reduce(stamps, s.Multiple())
+	for _, stamps := range st.reader.Value().Get(clock).Series {
+		stamps = st.reduce(stamps, s.Multiple())
 		if !covers(stamps, s) {
 			continue
 		}
@@ -132,11 +132,11 @@ func (t *stamper) stampsOf(
 
 // reduce returns stamps reduced as the read reduces a data series whose samples step
 // by multiple alignments.
-func (t *stamper) reduce(stamps telem.Series, multiple uint32) telem.Series {
+func (st *stamper) reduce(stamps telem.Series, multiple uint32) telem.Series {
 	if multiple <= 1 {
 		return stamps
 	}
-	if limit, ok := t.reduction.Variant.(telem.LimitReduction); ok {
+	if limit, ok := st.reduction.Variant.(telem.LimitReduction); ok {
 		agg := limit.Aggregation
 		groupSize := multiple * uint32(agg.PointsPerGroup())
 		reduced, _, _ := stamps.ReduceCut(agg, groupSize)

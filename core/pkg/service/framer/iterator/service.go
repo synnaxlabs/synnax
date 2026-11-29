@@ -182,10 +182,10 @@ func (s *Service) NewStream(
 		}
 	}
 	distCfg := cfg.distribution()
-	var stamps *stamper
+	var st *stamper
 	if calcTransform == nil {
 		if clocks := clocksOf(cfg, channels); len(clocks) > 0 {
-			if stamps, err = newStamper(ctx, s.cfg.Framer, cfg, clocks); err != nil {
+			if st, err = newStamper(ctx, s.cfg.Framer, cfg, clocks); err != nil {
 				return nil, err
 			}
 			// A requested clock comes back only as the time of the keys it times.
@@ -200,15 +200,15 @@ func (s *Service) NewStream(
 	}
 	dist, err := s.cfg.Framer.NewStreamIterator(ctx, distCfg)
 	if err != nil {
-		if stamps != nil {
-			err = errors.Combine(err, stamps.indexes.Close())
+		if st != nil {
+			err = errors.Combine(err, st.reader.Close())
 		}
 		return nil, err
 	}
 	p.SetSegment("distribution", dist)
 	var routeInletsTo, routeOutletFrom address.Address = "distribution", "distribution"
-	if stamps != nil {
-		p.SetSegment("time", stamps)
+	if st != nil {
+		p.SetSegment("time", st)
 		p.MustConnect[Response](routeOutletFrom, "time", 25)
 		routeOutletFrom = "time"
 	}
