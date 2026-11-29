@@ -22,10 +22,9 @@ export interface Field extends Pick<
 /** The documents of a source that hold the same fields, as a sample shows them. */
 export interface Shape {
   fields: Field[];
-  /**
-   * The pointer of the field or container that only this shape holds, which every one
-   * of its documents holds. Absent for an only shape.
-   */
+  /** The pointers of the arrays and empty objects that every document holds. */
+  containers: string[];
+  /** The pointer of the field that only this shape holds. Absent for an only shape. */
   present?: string;
 }
 
@@ -41,7 +40,7 @@ const valueAt = (doc: unknown, pointer: string): unknown => {
 
 /**
  * @returns shape as reuse reads it. A field gets the value that each of documents holds
- * when they all hold one.
+ * when they all hold one, and a container stays when they all hold it.
  * @param documents - The sampled documents of the shape.
  */
 export const shapeOf = (shape: json.Shape, documents: unknown[]): Shape => ({
@@ -51,6 +50,9 @@ export const shapeOf = (shape: json.Shape, documents: unknown[]): Shape => ({
     const one = values.size === 1 && value != null;
     return { pointer, kind, type, timeFormat, optional, ...(one ? { value } : {}) };
   }),
+  containers: shape.containers.filter((pointer) =>
+    documents.every((d) => valueAt(d, pointer) != null),
+  ),
   present: shape.present,
 });
 
@@ -91,10 +93,8 @@ const takes = (shape: Shape, rule?: icd.JSONMatch): boolean => {
   if (rule == null) return shape.present == null;
   const held = shape.fields.filter(({ optional }) => optional !== true);
   if (rule.type === "present")
-    return [...held.map(({ pointer }) => pointer), shape.present].some(
-      (pointer) =>
-        pointer != null &&
-        (pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`)),
+    return [...held.map(({ pointer }) => pointer), ...shape.containers].some(
+      (pointer) => pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`),
     );
   const value = held.find(({ pointer }) => pointer === rule.pointer)?.value;
   return value != null && value === JSON.stringify(rule.value);
