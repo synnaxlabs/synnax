@@ -19,4 +19,4 @@ USER node
 
 # The load runs under the host lock and takes about 30 seconds. A hung load stops after
 # two minutes, so it holds the other preview commands only that long.
-ENTRYPOINT ["timeout", "120", "/bin/sh", "-c", "node dist/create_sample.js \"$0\" && node dist/create_preview_workspace.js \"$0\""]
+ENTRYPOINT ["timeout", "120", "/bin/sh", "-c", "node dist/create_sample.js \"$0\" && node dist/create_preview_workspace.js \"$0\" && node dist/create_labjack_devices.js \"$0\""]

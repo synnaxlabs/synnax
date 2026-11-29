@@ -18,7 +18,11 @@ export default defineConfig({
     outDir: "scripts/dist",
     emptyOutDir: true,
     rolldownOptions: {
-      input: ["scripts/create_sample.ts", "scripts/create_preview_workspace.ts"],
+      input: [
+        "scripts/create_sample.ts",
+        "scripts/create_preview_workspace.ts",
+        "scripts/create_labjack_devices.ts",
+      ],
     },
   },
   ssr: { noExternal: true },
