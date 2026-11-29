@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -186,12 +186,17 @@ describe("EtherCAT slave", async () => {
 
   describe("dispatch", () => {
     it("should clear an optional field through a null set", async () => {
+      const index = await client.channels.create({
+        name: `ethercat_time_${id.create()}`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
       const s = await client.ethercat.slaves.create({
         ...base,
         serial: 1,
-        readIndex: 7,
+        readIndex: index.key,
       });
-      expect(s.readIndex).toBe(7);
+      expect(s.readIndex).toBe(index.key);
       await client.ethercat.slaves.dispatch(
         s.key,
         ethercat.slave.set({ path: ["read_index"], value: null }),
