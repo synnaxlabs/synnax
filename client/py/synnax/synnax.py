@@ -61,6 +61,7 @@ from synnax import (
     status,
     table,
     task,
+    tcp as tcp_,
     user,
     view,
 )
@@ -431,6 +432,11 @@ class Synnax(framer.Client):
     def sift(self) -> sift_.Client:
         """The clients of the Sift resources in the Core."""
         return sift_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def tcp(self) -> tcp_.Client:
+        """The clients of the TCP resources in the Core."""
+        return tcp_.Client(client=self._transport.unary)
 
     @_Lazy
     def icds(self) -> icd.Client:
