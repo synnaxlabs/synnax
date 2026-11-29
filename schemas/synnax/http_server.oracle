@@ -13,6 +13,7 @@ import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/http"
+import "schemas/x/patch"
 import "schemas/x/telem"
 
 @cpp output "client/cpp/http/server"
@@ -269,54 +270,66 @@ Server struct {
     }
     rack                    rack.Key       {
         @doc value     "is the key of the rack whose Driver connects to the server."
+        @patch
         @ref kind      place
         @ref on_delete restrict
     }
     name                    string         {
         @doc value         "is a human-readable name for the server."
         @filter
+        @patch
         @search
         @validate required
     }
     scheme                  Scheme = https {
         @doc value "is the URL scheme that the Driver reaches the server with."
+        @patch
     }
     host                    string         {
         @doc value         "is the hostname or IP address of the server."
         @go validate       pattern "^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$" "Host must be a hostname or an IP address, with no scheme, port, or path"
+        @patch
         @validate required
     }
     port                    uint16?        {
         @doc value    "is the TCP port. Absent takes the default port of the scheme."
+        @patch
         @validate min 1
     }
     base_path               string = "" {
         @doc value   "is the path that prefixes the path of every request."
         @go validate pattern "^$|^/[^?#[:space:]]*$" "Base path must be empty or start with /, with no query, fragment, or whitespace"
+        @patch
     }
     timeout                 telem.TimeSpan = 1s {
         @doc value    "is the timeout of each request."
+        @patch
         @ts type      telem.NumericTimeSpan
         @validate max 3600000000000
         @validate min 10000000
     }
     max_concurrent_requests uint32 = 6 {
         @doc value    "is the largest number of requests in flight to the server."
+        @patch
         @validate max 64
         @validate min 1
     }
     auth                    Auth = none {
         @doc value "holds the credentials that the Driver sends with each request."
+        @patch
     }
     health_check            HealthCheck = {} {
         @doc value "is the request that the Driver checks the server with."
+        @patch
     }
     reads                   Read[] = [] {
         @doc value       "bind the values that read tasks poll to channels."
+        @patch
         @validate unique channel
     }
     writes                  Write[] = [] {
         @doc value       "bind the requests that write tasks send to channels."
+        @patch
         @validate unique channel
     }
     status                  Status?        {
@@ -324,6 +337,19 @@ Server struct {
         @go marshal omit
         @include
     }
+
+    action Create {
+        server Server
+
+        @doc value """
+            replaces the server with the given created state. Emitted by the Core when a
+            server is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
 
     @create
     @doc value     "is an HTTP server that a rack's Driver connects to."

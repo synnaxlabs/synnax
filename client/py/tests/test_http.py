@@ -788,6 +788,15 @@ class TestHTTPServerResource:
         assert server.reads[0].request.query == []
         assert server.writes[0].request.method == "POST"
 
+    def test_builds_a_set_action(self) -> None:
+        """Should build a set action from the package exports."""
+        action = sy.http.server.set(
+            sy.http.server.SetPayload(path=["name"], value="Other API")
+        )
+        assert isinstance(action, sy.http.server.SetAction)
+        assert action.set.path == ["name"]
+        assert action.set.value == "Other API"
+
     def test_parses_secret_credentials(self) -> None:
         """Should parse an API key auth that names its key by secret."""
         key = uuid4()
