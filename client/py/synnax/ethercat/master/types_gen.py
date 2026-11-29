@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -44,16 +44,6 @@ class Identity(BaseModel):
     interface: str = Field(min_length=1)
     network_name: str = ""
     slaves: list[UUID] = Field(default_factory=list)
-
-
-class Configuration(BaseModel):
-    """Holds the master fields that the user owns.
-
-    Attributes:
-        name: Is a human-readable name for the master.
-    """
-
-    name: str = Field(min_length=1)
 
 
 class Order(BaseModel):
@@ -132,26 +122,6 @@ class Cursor(BaseModel):
     key: Key
     name: str | None = None
 
-
-class IdentityUpdate(Identity):
-    """Writes the fields that the scanner owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the fields that the user owns. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a master.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
 
 Status: TypeAlias = status_.Status[StatusDetails]
 

@@ -300,11 +300,6 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/master/retrieve",
 			),
 			Entry(
-				"unary EtherCAT master update",
-				http.MethodPost,
-				"/api/v1/ethercat/master/update",
-			),
-			Entry(
 				"unary EtherCAT master dispatch",
 				http.MethodPost,
 				"/api/v1/ethercat/master/dispatch",
@@ -323,11 +318,6 @@ var _ = Describe("HTTP", func() {
 				"unary EtherCAT slave retrieve",
 				http.MethodPost,
 				"/api/v1/ethercat/slave/retrieve",
-			),
-			Entry(
-				"unary EtherCAT slave update",
-				http.MethodPost,
-				"/api/v1/ethercat/slave/update",
 			),
 			Entry(
 				"unary EtherCAT slave dispatch",
@@ -456,6 +446,8 @@ var _ = Describe("HTTP", func() {
 			Entry("certificate refresh", "/certificate/refresh"),
 			Entry("NI device update", "/ni/device/update"),
 			Entry("NI chassis update", "/ni/chassis/update"),
+			Entry("EtherCAT master update", "/ethercat/master/update"),
+			Entry("EtherCAT slave update", "/ethercat/slave/update"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

@@ -760,10 +760,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/master/retrieve",
 		),
-		EtherCATMasterUpdate: unary[ethercatmaster.UpdateRequest, struct{}](
-			router,
-			"/api/v1/ethercat/master/update",
-		),
 		EtherCATMasterDispatch: unary[ethercatmaster.DispatchRequest, ethercatmaster.DispatchResponse](
 			router,
 			"/api/v1/ethercat/master/dispatch",
@@ -781,10 +777,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EtherCATSlaveRetrieve: unary[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse](
 			router,
 			"/api/v1/ethercat/slave/retrieve",
-		),
-		EtherCATSlaveUpdate: unary[ethercatslave.UpdateRequest, struct{}](
-			router,
-			"/api/v1/ethercat/slave/update",
 		),
 		EtherCATSlaveDispatch: unary[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse](
 			router,

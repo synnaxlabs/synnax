@@ -15,7 +15,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/rack/key.h"
@@ -34,7 +33,6 @@
 namespace synnax::ethercat::master {
 
 struct Identity;
-struct Configuration;
 struct StatusDetails;
 struct Where;
 struct Cursor;
@@ -69,22 +67,6 @@ struct Identity {
     to_proto() const;
     static std::pair<Identity, x::errors::Error>
     from_proto(const ::service::ethercat_master::pb::Identity &pb);
-};
-
-/// @brief Configuration holds the master fields that the user owns.
-struct Configuration {
-    /// @brief name is a human-readable name for the master.
-    std::string name;
-
-    static Configuration parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_master::pb::Configuration;
-    [[nodiscard]] std::
-        pair<::service::ethercat_master::pb::Configuration, x::errors::Error>
-        to_proto() const;
-    static std::pair<Configuration, x::errors::Error>
-    from_proto(const ::service::ethercat_master::pb::Configuration &pb);
 };
 
 /// @brief StatusDetails identifies the master and rack that a status pertains to.
@@ -175,46 +157,6 @@ struct Cursor {
     static std::pair<Cursor, x::errors::Error>
     from_proto(const ::api::ethercat_master::pb::Cursor &pb);
 };
-
-/// @brief IdentityUpdate writes the fields that the scanner owns.
-struct IdentityUpdate : public Identity {
-    std::string group = "identity";
-
-    static IdentityUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_master::pb::Identity;
-    [[nodiscard]] std::pair<::service::ethercat_master::pb::Identity, x::errors::Error>
-    to_proto() const;
-    static std::pair<IdentityUpdate, x::errors::Error>
-    from_proto(const ::service::ethercat_master::pb::Identity &pb);
-};
-
-/// @brief ConfigurationUpdate replaces the fields that the user owns. A client sends
-/// the whole group, because a field it leaves out is cleared.
-struct ConfigurationUpdate : public Configuration {
-    std::string group = "configuration";
-
-    static ConfigurationUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_master::pb::Configuration;
-    [[nodiscard]] std::
-        pair<::service::ethercat_master::pb::Configuration, x::errors::Error>
-        to_proto() const;
-    static std::pair<ConfigurationUpdate, x::errors::Error>
-    from_proto(const ::service::ethercat_master::pb::Configuration &pb);
-};
-
-/// @brief Update is a write to one field group of a master.
-using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
-
-Update parse_update(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Update &value);
-[[nodiscard]] std::pair<::service::ethercat_master::pb::Update, x::errors::Error>
-to_proto(const Update &value);
-std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ethercat_master::pb::Update &pb);
 
 /// @brief Order is a sort of masters.
 struct Order {
