@@ -197,7 +197,7 @@ type Identity struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (i *Identity) SetDefaults() {
 	i.Sparkplug.SetDefaults()
-	i.Transport.Variant = TcpTransport{}
+	i.Transport.Variant = TCPTransport{}
 	i.Auth.Variant = NoneAuth{}
 	i.KeepAlive = 30000000000
 }

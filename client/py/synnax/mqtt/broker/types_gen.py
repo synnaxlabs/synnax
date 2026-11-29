@@ -299,7 +299,7 @@ class Identity(BaseModel):
     name: str = Field(min_length=1)
     host: str = Field(min_length=1)
     port: int | None = Field(default=None, ge=1, le=65535)
-    transport: Transport = Field(default_factory=lambda: TcpTransport(type="tcp"))
+    transport: Transport = Field(default_factory=lambda: TCPTransport(type="tcp"))
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     client_id: str | None = Field(default=None, min_length=1)
     keep_alive: telem.TimeSpan = Field(
