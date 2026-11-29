@@ -1896,13 +1896,13 @@ func (p *Plugin) wrapArray(
 	data *templateData,
 ) {
 	array := ".array()"
-	if key := validation.Parse(field.Domains["validate"]).Unique; key != nil {
+	for _, key := range validation.Parse(field.Domains["validate"]).Unique {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
-		array = fmt.Sprintf(
-			`.array().check(zod.uniqueBy<%s, "%s">("%s", () => "must be unique"))`,
+		array += fmt.Sprintf(
+			`.check(zod.uniqueBy<%s, "%s">("%s", () => "must be unique"))`,
 			fd.TSType,
-			FieldName(*key),
-			FieldName(*key),
+			FieldName(key),
+			FieldName(key),
 		)
 	}
 	switch {

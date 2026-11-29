@@ -1315,6 +1315,15 @@ Node union on variant {
 					items Item[] { @validate unique index }
 				}
 			`, "test.Entry.items has a unique rule, but test.Item has no field index"),
+			Entry("with an unknown second key", `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`, "test.Entry.items has a unique rule, but test.Item has no field key"),
 			Entry("with a key path", `
 				Item struct { channel uint32 }
 				Entry struct {

@@ -1546,6 +1546,29 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should check each unique rule of a list", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Read struct {
+					key     string
+					channel uint32
+				}
+
+				Cfg struct {
+					reads Read[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.Unique("reads", "channel", len(c.Reads), func(i int) any { return c.Reads[i].Channel })`,
+				`v.Unique("reads", "key", len(c.Reads), func(i int) any { return c.Reads[i].Key })`,
+			)
+		})
+
 		It("Should check a multiple_of step for each kind of number", func() {
 			source := `
 				@go output "core/pkg/service/x"
