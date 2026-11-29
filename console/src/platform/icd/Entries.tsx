@@ -50,7 +50,7 @@ import {
   WithFormats,
 } from "@/platform/icd/Formats";
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
-import { createPayload, FORMAT_KINDS } from "@/platform/icd/payload";
+import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
 import {
   isTaskFormat,
@@ -71,14 +71,11 @@ const entryPath = (key: string): deep.Path<icd.ReadEntry> => ENTRIES[key];
 const MISSING_DESCRIPTION =
   "The ICD no longer has this message. Add a message to the entry, then remove this one.";
 
-/** @returns the format of the first message that one of entries reads, if any. */
-const formatIn = (
-  entries: icd.ReadEntry[],
-  messages: Messages,
-): payload.Format | undefined =>
+/** @returns the payload of each message that one of entries reads and its ICD holds. */
+const payloadsIn = (entries: icd.ReadEntry[], messages: Messages): icd.Payload[] =>
   entries
-    .flatMap((e) => e.messages.map((_, r) => messageOf(messages, e, r)))
-    .find((m) => m != null)?.payload.format;
+    .flatMap((e) => e.messages.map((_, r) => messageOf(messages, e, r)?.payload))
+    .filter((p) => p != null);
 
 const enabledIn = (entries: icd.ReadEntry[]): icd.ReadEntry[] =>
   entries.filter(({ disabled }) => !disabled);
@@ -86,11 +83,14 @@ const enabledIn = (entries: icd.ReadEntry[]): icd.ReadEntry[] =>
 // The Core reads the enabled entries of a task as one stream of one format.
 
 /**
- * @returns the format of a new message of entries: the format of the enabled entries,
- * else of any entry, else binary.
+ * @returns an empty payload for a new message of entries, beside the messages of the
+ * enabled entries, else of any entry, else binary.
  */
-const streamFormat = (entries: icd.ReadEntry[], messages: Messages): payload.Format =>
-  formatIn(enabledIn(entries), messages) ?? formatIn(entries, messages) ?? "binary";
+const streamPayload = (entries: icd.ReadEntry[], messages: Messages): icd.Payload => {
+  const enabled = payloadsIn(enabledIn(entries), messages);
+  const siblings = enabled.length > 0 ? enabled : payloadsIn(entries, messages);
+  return createSiblingPayload(siblings, "binary");
+};
 
 /**
  * @returns the formats that the entry with key can read: the format of the other
@@ -102,7 +102,7 @@ const entryFormats = (
   messages: Messages,
 ): readonly payload.Format[] => {
   const others = enabledIn(entries).filter((e) => e.key !== key);
-  const format = formatIn(others, messages);
+  const format = payloadsIn(others, messages)[0]?.format;
   return format == null ? payload.FORMATS : [format];
 };
 
@@ -307,7 +307,8 @@ const Panes = ({
     missingDescription: () => MISSING_DESCRIPTION,
     bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
     messageName: (_, held) => messageName(held),
-    fallbackFormat: () => streamFormat(ctx.get(ENTRIES).value, messagesOf(formats)),
+    fallbackFormat: () =>
+      streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)).format,
     made,
     selected,
     onSelect,
@@ -328,7 +329,7 @@ const Panes = ({
     const message: icd.Message = {
       key: uuid.create(),
       name: messageName(held),
-      payload: createPayload(streamFormat(current, messagesOf(formats))),
+      payload: streamPayload(current, messagesOf(formats)),
     };
     let icdKey = home;
     if (form == null)
@@ -478,8 +479,9 @@ const EntryPlans = ({ prefix, children }: EntryPlansProps): ReactElement => {
 
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads the messages of one device. The
- * channels of an entry take the name of the device as their prefix.
+ * `config.entries` of its form. Each entry reads messages of one ICD. A new entry with
+ * no ICD to join reads a new ICD named after the device. The channels that deploying
+ * creates take the name of the device as their prefix.
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
