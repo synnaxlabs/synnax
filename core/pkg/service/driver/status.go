@@ -87,12 +87,14 @@ func (h *StatusHandler) Send(
 
 // SetBackground shows w while the instance runs with no warning or error of its own. An
 // empty w stops showing it. A warning or error of the instance hides it, and clearing
-// that warning does not clear it. A w with the text of the current one writes nothing.
-// A failed write leaves the current one, so the next call writes w again.
+// that warning does not clear it. It does nothing while the instance does not run, or
+// when w has the text of the current one. A failed write leaves the current one, so the
+// next call writes w again.
 func (h *StatusHandler) SetBackground(ctx context.Context, w Warning) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.background.Message == w.Message && h.background.Description == w.Description {
+	if !h.stat.Details.Running ||
+		(h.background.Message == w.Message && h.background.Description == w.Description) {
 		return nil
 	}
 	prev := h.background
