@@ -70,7 +70,7 @@ func encode(
 					len(columns),
 				),
 			}
-			var n int64
+			var n uint64
 			for i, c := range columns {
 				v := c.value(a)
 				if v != empty {
