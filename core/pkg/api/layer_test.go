@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	apiopcuaserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -35,7 +36,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	nichassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	opcuaserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -275,6 +278,61 @@ var _ = Describe("Layer", func() {
 		var stored labjackdevice.Device
 		Expect(svc.LabJack.Devices.NewRetrieve().
 			Where(labjackdevice.MatchKeys(d.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
+	})
+
+	It("Should rename an NI chassis in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeNIChassis, resource.TypeStatus)
+		c := nichassis.Chassis{
+			Rack:         svc.Rack.EmbeddedKey,
+			Name:         "PXIe-1071",
+			Serial:       uuid.New().String(),
+			ResourceName: uuid.New().String(),
+			Model:        "PXIe-1071",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/ni/chassis/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, c.Key)))
+		var stored nichassis.Chassis
+		Expect(svc.NI.Chassis.NewRetrieve().
+			Where(nichassis.MatchKeys(c.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
+	})
+
+	It("Should rename an OPC UA server in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeOPCUAServer, resource.TypeStatus)
+		var conn opcuaserver.Connection
+		conn.SetDefaults()
+		conn.Endpoint = "opc.tcp://boiler:4840"
+		s := opcuaserver.Server{
+			Rack:       svc.Rack.EmbeddedKey,
+			Name:       "Boiler PLC",
+			Connection: conn,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		res := MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/opcua/server/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, s.Key)))
+		Expect(res.Responses).To(HaveLen(1))
+		Expect(
+			res.Responses[0],
+		).To(BeAssignableToTypeOf(apiopcuaserver.DispatchResponse{}))
+		var stored opcuaserver.Server
+		Expect(svc.OPCUA.Servers.NewRetrieve().
+			Where(opcuaserver.MatchKeys(s.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored.Name).To(Equal("Batched"))
