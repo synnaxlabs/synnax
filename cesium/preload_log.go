@@ -96,7 +96,8 @@ func (e *engine) preload(
 
 // records returns the live part records of key whose pointers reach [first, last].
 // Only a part whose stamps reach the range needs its records, and only a read of a part
-// that the part cache lacks pins it.
+// that the part cache lacks registers a count, so cover keeps the part until the read
+// ends.
 func (e *engine) records(
 	key ChannelKey,
 	first, last telem.TimeStamp,
@@ -116,20 +117,22 @@ func (e *engine) records(
 		e.cached(&pre, kp, reach, key, first, last) {
 		return pre, nil
 	}
-	kp, h, err := e.pinReaching(key, first, last, buf[:0])
-	if err != nil || kp == nil {
+	count := e.register()
+	defer e.unregister(count)
+	if kp, ok = e.keyParts(key); !ok || kp == nil {
+		return pre, nil
+	}
+	if parts, err = e.partsOf(key, kp); err != nil {
 		return pre, err
 	}
 	pre.Generation = kp.Generation
-	for _, p := range h.parts {
+	for _, p := range reaching(parts, first, last, buf[:0]) {
 		r, err := e.cache.Records(p, key)
 		if err != nil {
-			e.unpin(h)
 			return pre, err
 		}
 		addLive(&pre, kp, p, r, first, last)
 	}
-	e.unpin(h)
 	return pre, nil
 }
 
@@ -203,25 +206,21 @@ func (e *engine) keyParts(key ChannelKey) (*state.Parts, bool) {
 
 // clockUsers returns the live part records of keys other than clock that name clock as
 // their clock, and whose pointers reach [first, last]. Section 8 of a part tells
-// whether its records need a read, and it pins the parts that it reads.
+// whether its records need a read. It registers a count while it reads the parts, so
+// cover keeps them.
 func (e *engine) clockUsers(
 	clock ChannelKey,
 	first, last telem.TimeStamp,
 ) ([]state.User, error) {
-	var h held
-	e.pins.mu.Lock()
-	for _, p := range e.parts.Load().live.parts {
-		if p.First <= last && first <= p.Last {
-			h.parts = append(h.parts, p)
-		}
-	}
-	e.pins.pin(h)
-	e.pins.mu.Unlock()
+	count := e.register()
+	defer e.unregister(count)
 	var users []state.User
-	for _, p := range h.parts {
+	for _, p := range e.parts.Load().live.parts {
+		if p.First > last || first > p.Last {
+			continue
+		}
 		timed, err := e.cache.Timed(p, clock)
 		if err != nil {
-			e.unpin(h)
 			return nil, err
 		}
 		for _, t := range timed {
@@ -239,33 +238,7 @@ func (e *engine) clockUsers(
 			users = append(users, state.User{Key: t.Key, Segment: seg})
 		}
 	}
-	e.unpin(h)
 	return users, nil
-}
-
-// pinReaching returns the parts of key and pins those of their range whose stamps
-// reach [first, last], under the lock that the pins of a load take.
-func (e *engine) pinReaching(
-	key ChannelKey,
-	first, last telem.TimeStamp,
-	buf []checkpoint.Part,
-) (*state.Parts, held, error) {
-	e.pins.mu.Lock()
-	defer e.pins.mu.Unlock()
-	kp, ok := e.keyParts(key)
-	if !ok || kp == nil {
-		return nil, held{}, nil
-	}
-	parts, err := e.partsOf(key, kp)
-	if err != nil {
-		return kp, held{}, err
-	}
-	h := held{parts: reaching(parts, first, last, buf)}
-	if len(h.parts) > 0 {
-		h.keys = []ChannelKey{key}
-	}
-	e.pins.pin(h)
-	return kp, h, nil
 }
 
 // reaches reports whether a pointer of ptrs shares a stamp with [first, last].

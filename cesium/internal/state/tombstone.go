@@ -23,11 +23,11 @@ type cutAt struct {
 	i   int
 }
 
-// checkTombstone checks t against the durable view: the key is live, no live pointer
-// of another key on the key's clock keeps a sample at an alignment that t takes out of
-// the clock, and each cut names a live pointer that the range reaches, inside it. A
-// pointer that holds an end of the range by time must be the one that the cut of that
-// end names.
+// checkTombstone checks t against the durable view: the key is live, no live pointer of
+// another key on the key's clock keeps a sample at an alignment that t takes out of the
+// clock, and each cut names a live pointer that the range reaches, inside it. A pointer
+// that holds an end of the range by time must be the one that the cut of that end
+// names.
 func (c *core) checkTombstone(t *log.Tombstone, users []User) error {
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
 	ch := c.channels[t.Key]
@@ -165,9 +165,12 @@ func (c *core) tombstone(t *log.Tombstone, pre []Preload) error {
 		return err
 	}
 	ch := c.channels[t.Key]
+	gone := false
 	for _, s := range slices.Clone(ch.segs) {
 		before := s.dur.pointers
-		s.vis.Pointers = cut(s.vis.ID, s.vis.Pointers, t)
+		vis := cut(s.vis.ID, s.vis.Pointers, t)
+		gone = gone || samples(vis) < samples(s.vis.Pointers)
+		s.vis.Pointers = vis
 		s.dur.pointers = cut(s.vis.ID, s.dur.pointers, t)
 		// A part may hold the record of a sealed segment before the cut. Replay keeps
 		// only the durable pointers.
@@ -185,7 +188,11 @@ func (c *core) tombstone(t *log.Tombstone, pre []Preload) error {
 		}
 		c.bury(s)
 	}
-	ch.publish()
+	if gone {
+		ch.cut()
+	} else {
+		ch.publish()
+	}
 	return nil
 }
 
@@ -204,8 +211,8 @@ func (c *core) checkClock(t *log.Tombstone, users []User) error {
 		}
 		return nil
 	}
-	for _, s := range c.segments {
-		if s.key == t.Key || s.vis.Clock != t.Key || !s.dur.created || s.vis.Part != 0 {
+	for s := range c.clocks[t.Key] {
+		if s.key == t.Key || !s.dur.created || s.vis.Part != 0 {
 			continue
 		}
 		if err := uses(s.key, s.dur.pointers); err != nil {
@@ -301,9 +308,6 @@ type Delete struct {
 	// Left and Right are the durable pointers that hold the start and the end of the
 	// range, or nil when no pointer holds that end.
 	Left, Right *Edge
-	// Reached holds each durable pointer of the key that the range reaches, so a caller
-	// can cut one by alignment.
-	Reached []Edge
 	// Empty is true when no durable pointer of the key lies in the range.
 	Empty bool
 }
@@ -369,7 +373,6 @@ func (r *beginDeleteRequest) edges(seg *Segment, ptrs []Pointer, last telem.Time
 			continue
 		}
 		r.d.Empty = false
-		r.d.Reached = append(r.d.Reached, Edge{Segment: *seg, Pointer: p})
 		if p.First < r.start {
 			r.d.Left = &Edge{Segment: *seg, Pointer: p}
 		}

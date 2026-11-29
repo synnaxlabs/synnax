@@ -28,7 +28,6 @@ import (
 
 var (
 	cfg = segment.Config{
-		Key:      6,
 		DB:       7,
 		ID:       3,
 		DataType: 4,
@@ -36,7 +35,6 @@ var (
 		Version:  segment.Version,
 	}
 	varCfg = segment.Config{
-		Key:      6,
 		DB:       7,
 		ID:       3,
 		DataType: 9,
@@ -421,10 +419,14 @@ var _ = Describe("Segment", func() {
 						f := open()
 						slot := int(c.FileOffset(segment.BlockSize))
 						buf := make([]byte, 2*slot+slot/2)
-						length := int64(len(stream))
-						n := MustSucceed(c.ReadChecked(f, buf, 0, length, tail))
+						s := segment.Committed{
+							Config:  c,
+							Length:  int64(len(stream)),
+							TailCRC: tail,
+						}
+						n := MustSucceed(s.ReadChecked(f, buf, 0))
 						Expect(buf[:n]).To(Equal(stream[:2*segment.BlockSize]))
-						n = MustSucceed(c.ReadChecked(f, buf, 2, length, tail))
+						n = MustSucceed(s.ReadChecked(f, buf, 2))
 						Expect(buf[:n]).To(Equal(stream[2*segment.BlockSize:]))
 					},
 					Entry("of fixed density", cfg, pattern(3*segment.BlockSize+500)),
@@ -441,9 +443,12 @@ var _ = Describe("Segment", func() {
 						b[0] ^= 0xFF
 						MustSucceed(f.WriteAt(b, at))
 						buf := make([]byte, 4*int(c.FileOffset(segment.BlockSize)))
-						Expect(
-							c.ReadChecked(f, buf, 0, int64(len(stream)), tail),
-						).Error().To(SatisfyAll(
+						s := segment.Committed{
+							Config:  c,
+							Length:  int64(len(stream)),
+							TailCRC: tail,
+						}
+						Expect(s.ReadChecked(f, buf, 0)).Error().To(SatisfyAll(
 							MatchError(place.ErrCorrupt),
 							MatchError(ContainSubstring(message)),
 						))
@@ -453,28 +458,28 @@ var _ = Describe("Segment", func() {
 						cfg,
 						pattern(2*segment.BlockSize+100),
 						cfg.FileOffset(segment.BlockSize+10),
-						"segment block 1 fails its checksum",
+						"read of segment block 1: block at file offset",
 					),
 					Entry(
 						"by a byte of the tail",
 						cfg,
 						pattern(2*segment.BlockSize+100),
 						cfg.FileOffset(2*segment.BlockSize+10),
-						"segment block 2 fails its checksum",
+						"read of segment block 2: block at file offset",
 					),
 					Entry(
 						"by the checksum in a trailer",
 						cfg,
 						pattern(2*segment.BlockSize+100),
 						cfg.FileOffset(segment.BlockSize)-1,
-						"segment block 0 fails its checksum",
+						"read of segment block 0: block at file offset",
 					),
 					Entry(
 						"by the sample position in a variable-density trailer",
 						varCfg,
 						variable,
 						varCfg.FileOffset(segment.BlockSize)-segment.VariableTrailer,
-						"trailer of segment block 0 fails its checksum",
+						"read of segment block 0: trailer of the block at file offset",
 					),
 				)
 			})

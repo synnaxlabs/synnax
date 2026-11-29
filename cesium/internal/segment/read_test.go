@@ -111,6 +111,7 @@ var _ = Describe("Reader", func() {
 				length, tail := w.Commit()
 				return segment.Committed{
 					Config:  c,
+					Key:     6,
 					Length:  int64(length),
 					TailCRC: tail,
 				}
@@ -162,17 +163,17 @@ var _ = Describe("Reader", func() {
 					Expect(rd.Read(r, com, p, off)).To(Succeed())
 					Expect(p).To(Equal(stream[off : off+8]))
 				}
-				Expect(r.reads.Load()).To(Equal(int64(1)))
+				Expect(r.reads).To(Equal(1))
 				Expect(rd.Read(r, com, p, segment.BlockSize+8)).To(Succeed())
-				Expect(r.reads.Load()).To(Equal(int64(2)))
+				Expect(r.reads).To(Equal(2))
 				rd.Reset()
 				Expect(rd.Read(r, com, p, segment.BlockSize+8)).To(Succeed())
-				Expect(r.reads.Load()).To(Equal(int64(3)), "a reset drops the block")
+				Expect(r.reads).To(Equal(3), "a reset drops the block")
 				other := com
 				other.ID++
 				Expect(rd.Read(r, other, p, segment.BlockSize+8)).
 					To(MatchError(place.ErrCorrupt), "another segment checks with its seed")
-				Expect(r.reads.Load()).To(Equal(int64(5)))
+				Expect(r.reads).To(Equal(5))
 			})
 
 			It("Should hold no block after a read that fails its check", func() {
@@ -187,11 +188,11 @@ var _ = Describe("Reader", func() {
 				r := &countingReader{ReaderAt: h}
 				Expect(rd.Read(r, com, p, 100)).To(Succeed())
 				Expect(p).To(Equal(stream[100:108]))
-				Expect(r.reads.Load()).To(Equal(int64(1)))
+				Expect(r.reads).To(Equal(1))
 			})
 
 			DescribeTable(
-				"Should read only the bytes of each range when unchecked, with one read "+
+				"Should read only the bytes of each range as stored, with one read "+
 					"for each block that the range crosses",
 				func(c segment.Config, stream []byte, ranges [][2]int) {
 					com := write(c, stream)
@@ -231,8 +232,8 @@ var _ = Describe("Reader", func() {
 					[][2]int{{segment.BlockSize - 3, 131_008}}),
 			)
 
-			It("Should return a changed byte with no error when unchecked, and refuse "+
-				"it when checked", func() {
+			It("Should return a changed byte with no error as stored, and refuse it "+
+				"when checked", func() {
 				stream := pattern(2 * segment.BlockSize)
 				com := write(cfg, stream)
 				bad := &flipReader{ReaderAt: h, at: 50, left: -1}
@@ -251,7 +252,7 @@ var _ = Describe("Reader", func() {
 				r := &countingReader{ReaderAt: h}
 				p := make([]byte, 4*segment.BlockSize+10)
 				Expect(rd.Read(r, com, p, 0)).To(Succeed())
-				Expect(r.reads.Load()).To(Equal(int64(5)))
+				Expect(r.reads).To(Equal(5))
 			})
 
 			It("Should read a whole block into the caller's bytes, and a part through "+
@@ -327,22 +328,26 @@ var _ = Describe("Reader", func() {
 			It("Should refuse a missing file as corrupt", func() {
 				missing := budget.Open(makeFS(), "9.seg")
 				DeferCleanup(func() { Expect(missing.Close()).To(Succeed()) })
-				com := segment.Committed{Config: cfg, Length: 10}
+				com := segment.Committed{Config: cfg, Key: 6, Length: 10}
 				Expect(rd.Read(missing, com, make([]byte, 10), 0)).
 					To(MatchError(place.ErrCorrupt))
 			})
 
 			It("Should return a read error that is not corruption as it is", func() {
 				fault := errors.New("device fault")
-				com := segment.Committed{Config: cfg, Length: 10}
+				com := segment.Committed{Config: cfg, Key: 6, Length: 10}
 				Expect(rd.Read(failReader{err: fault}, com, make([]byte, 10), 0)).
 					To(SatisfyAll(MatchError(fault), Not(MatchError(place.ErrCorrupt))))
 			})
 
-			It("Should refuse a read past the committed length", func() {
+			It("Should refuse a read past the committed length as corrupt", func() {
 				com := write(cfg, pattern(100))
-				Expect(rd.Read(h, com, make([]byte, 10), 95)).
-					To(MatchError(ContainSubstring("past the committed length 100")))
+				past := SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring("past the committed length 100")),
+				)
+				Expect(rd.Read(h, com, make([]byte, 10), 95)).To(past)
+				Expect(com.ReadStored(h, make([]byte, 10), 95)).To(past)
 			})
 
 			It("Should read with no allocation", func() {

@@ -31,36 +31,24 @@ type damage struct {
 	from int64
 }
 
-// checkTail checks the open segment seg of key, as segment.Config.Damage does, and
+// checkTail checks the open segment seg of key, as segment.Committed.Damage does, and
 // returns its damage, and false when it finds none.
 func (e *engine) checkTail(key ChannelKey, seg state.Segment) (damage, bool, error) {
 	h := e.budget.Open(e.fs, segmentName(key, seg.ID))
-	from, damaged, lost, err := e.segmentConfig(seg).Damage(
-		h,
-		int64(seg.Length),
-		seg.TailCRC,
-	)
+	s := e.committed(key, seg)
+	from, damaged, err := s.Damage(h)
 	if err = errors.Join(err, h.Close()); err != nil || !damaged {
 		return damage{}, false, err
 	}
 	e.survived(errors.Wrapf(
 		place.ErrCorrupt,
-		"segment %d of key %d may be damaged from stream offset %d of its length %d",
+		"segment %d of key %d may be damaged, and its repair keeps the samples before "+
+			"stream offset %d of its length %d",
 		seg.ID,
 		key,
 		from,
 		seg.Length,
 	))
-	if lost {
-		e.survived(errors.Wrapf(
-			place.ErrCorrupt,
-			"segment %d of key %d keeps the samples of its last full block before "+
-				"stream offset %d with no check, since the block lost its trailer",
-			seg.ID,
-			key,
-			from,
-		))
-	}
 	return damage{key: key, seg: seg, from: from}, true, nil
 }
 
@@ -204,13 +192,13 @@ func (e *engine) drops(snapshot *state.Snapshot, damages []damage) ([]drop, erro
 // to groups, under the clock of d.
 func (e *engine) addPoints(groups map[ChannelKey][]point, d damage) error {
 	clock := d.seg.Clock
-	cfg := e.segmentConfig(d.seg)
+	s := e.committed(d.key, d.seg)
 	h := e.budget.Open(e.fs, segmentName(d.key, d.seg.ID))
 	for _, p := range d.seg.Pointers {
 		if int64(p.Offset)+int64(p.Length) <= d.from {
 			continue
 		}
-		k, _, err := cfg.Cut(h, int64(p.Offset), p.Samples, p.Samples, d.from)
+		k, _, err := s.Cut(h, int64(p.Offset), p.Samples, p.Samples, d.from)
 		if err != nil {
 			return errors.Join(err, h.Close())
 		}
@@ -220,26 +208,37 @@ func (e *engine) addPoints(groups map[ChannelKey][]point, d damage) error {
 }
 
 // clockRanges returns the time range of each of points of clock, in time order, with
-// ranges that overlap merged and no key set.
+// ranges that overlap merged and no key set. A sample past the lowest cut of a stretch
+// has no trusted stamp, so each stretch drops from that cut, with the stamp before it.
 func (e *engine) clockRanges(
 	snapshot *state.Snapshot,
 	clock ChannelKey,
 	points []point,
 ) ([]drop, error) {
+	lowest := make(map[uint32]telem.Alignment, 1)
+	for _, p := range points {
+		at := p.ptr.Alignment.AddSamples(p.k)
+		if low, ok := lowest[at.DomainIndex()]; !ok || at < low {
+			lowest[at.DomainIndex()] = at
+		}
+	}
+	before := make(map[uint32]telem.TimeStamp, len(lowest))
 	ranges := make([]drop, 0, len(points))
 	for _, p := range points {
-		d := drop{
-			clock: clock,
-			start: p.ptr.First,
-			end:   p.ptr.Last + 1,
-			at:    p.ptr.Alignment.AddSamples(p.k),
-		}
-		if p.k > 0 {
-			before, err := e.stampAt(snapshot, clock, d.at-1)
-			if err != nil {
-				return nil, err
+		d := drop{clock: clock, start: p.ptr.First, end: p.ptr.Last + 1}
+		d.at = lowest[p.ptr.Alignment.DomainIndex()]
+		if d.at > p.ptr.Alignment {
+			stamp, ok := before[d.at.DomainIndex()]
+			if !ok {
+				var err error
+				if stamp, err = e.stampAt(snapshot, clock, d.at-1); err != nil {
+					return nil, err
+				}
+				before[d.at.DomainIndex()] = stamp
 			}
-			d.start, d.before = before+1, before
+			d.start, d.before = stamp+1, stamp
+		} else {
+			d.at = p.ptr.Alignment
 		}
 		if d.start < d.end {
 			ranges = append(ranges, d)
@@ -299,7 +298,9 @@ func (e *engine) stampAt(
 					int64(a.SampleIndex()-q.Alignment.SampleIndex())*8
 				b := make([]byte, 8)
 				h := e.budget.Open(e.fs, segmentName(clock, seg.ID))
-				err := e.segmentConfig(seg).ReadStored(h, b, off)
+				rd := e.reader()
+				err := rd.Read(h, e.committed(clock, seg), b, off)
+				e.readers.Put(rd)
 				if err = errors.Join(err, h.Close()); err != nil {
 					return 0, err
 				}
@@ -386,7 +387,8 @@ func (e *engine) cutAtAlignment(
 	}
 	k := a.SampleIndex() - p.Alignment.SampleIndex()
 	h := e.budget.Open(e.fs, segmentName(key, edge.Segment.ID))
-	_, offset, err := e.segmentConfig(edge.Segment).Cut(
+	s := e.committed(key, edge.Segment)
+	_, offset, err := s.Cut(
 		h,
 		int64(p.Offset),
 		p.Samples,
