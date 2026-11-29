@@ -813,20 +813,53 @@ var _ = Describe("Go Query Plugin", func() {
 					ToContain(
 						"*gorp.UniqueIndex[uuid.UUID, Device, string]",
 						"serial: gorp.NewUniqueIndex[uuid.UUID, Device, string](",
-						`"device.serial",`,
+						`"device.Device.serial",`,
 						"if e.Serial == nil {",
 						"var none string",
 						"return *e.Serial, true",
-						`"device.resource",`,
+						`"device.Device.resource",`,
 						"return e.Resource, true },",
 						"return r.indexes.serial.Filter(vals...)",
 					)
+			})
+
+			It("Should give each type its own unique space", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Kind enum {
+						a = "a"
+					}
+
+					Device struct {
+						key  uuid {
+							@key
+						}
+						name string {
+							@index unique
+						}
+						kind Kind {
+							@index unique
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(`"device.Device.name",`, `"device.Device.kind",`).
+					ToNotContain(`"device.name",`)
 			})
 
 			DescribeTable("Should reject a unique index it cannot build",
 				func(field, message string) {
 					source := `
 						@go output "core/pkg/service/device"
+
+						Span struct {
+							start int64
+						}
 
 						Device struct {
 							key uuid {
@@ -838,15 +871,24 @@ var _ = Describe("Go Query Plugin", func() {
 						}
 					`
 					req := MustGenerateRequest(source, "device", loader)
-					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(message)))
+					Expect(p.Generate(req)).Error().
+						To(MatchError(ContainSubstring(message)))
 				},
 				Entry("with another index",
 					"name string {\n@index unique\n@index sorted\n}",
 					"a unique index cannot hold the field name, which takes another index"),
-				Entry("over values that cannot be compared",
+				Entry("over an array",
 					"tags string[] { @index unique }",
-					"a unique index cannot hold the field tags, whose values cannot be "+
-						"compared"),
+					"a unique index cannot hold the field tags, which is not a string"),
+				Entry("over any value",
+					"value any { @index unique }",
+					"a unique index cannot hold the field value, which is not a string"),
+				Entry("over a struct",
+					"span Span { @index unique }",
+					"a unique index cannot hold the field span, which is not a string"),
+				Entry("over bytes",
+					"data bytes { @index unique }",
+					"a unique index cannot hold the field data, which is not a string"),
 			)
 
 			It("Should reject a lookup index on an optional field", func() {

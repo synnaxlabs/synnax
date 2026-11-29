@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
-	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	"github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
@@ -851,7 +850,7 @@ func (c *fieldCollector) addIndexes(
 			return "", false, err
 		}
 		fieldIndexes[0].Kind = "unique"
-		fieldIndexes[0].Space = c.typ.Namespace + "." + field.Name
+		fieldIndexes[0].Space = c.typ.QualifiedName + "." + field.Name
 		fieldIndexes[0].Optional = field.Optional
 	} else if field.Optional && !sorted {
 		return "", false, errors.Newf(
@@ -889,10 +888,29 @@ func (c *fieldCollector) checkUnique(field resolution.Field, sorted bool) error 
 	if sorted || plugindomain.HasExprFromField(field, "index", "lookup") {
 		return fail("which takes another index")
 	}
-	if typemap.Nilable(field.Type, c.table) {
-		return fail("whose values cannot be compared")
+	if !isScalar(field.Type, c.table) {
+		return fail("which is not a string, number, bool, UUID, or enum")
 	}
 	return nil
+}
+
+// isScalar reports whether ref, through aliases and distinct types, is a string,
+// number, bool, UUID, or enum, which Go compares by value.
+func isScalar(ref resolution.TypeRef, table *resolution.Table) bool {
+	if ref.IsTypeParam() {
+		return false
+	}
+	if resolved, _, ok := resolution.Dealias(ref, table); ok {
+		if _, isEnum := resolved.Form.(resolution.EnumForm); isEnum {
+			return true
+		}
+	}
+	switch base := resolution.PrimitiveBase(ref, table); {
+	case base == "string", base == "bool", base == "uuid":
+		return true
+	default:
+		return resolution.IsNumberPrimitive(base)
+	}
 }
 
 func (c *fieldCollector) sortedIndexes(
