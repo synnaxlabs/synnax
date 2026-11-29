@@ -19,7 +19,7 @@ import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
 import {
-  formPath as path,
+  formPath,
   type formSchema,
   INITIAL_VALUES,
   useForm,
@@ -27,7 +27,7 @@ import {
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 
-const https = deep.variant(path.scheme, "type", "https");
+const https = deep.variant(formPath.scheme, "type", "https");
 /** The connect form of a typed HTTP server. Closes with the key of the server. */
 const Connect = ({
   deviceKey,
@@ -43,22 +43,22 @@ const Connect = ({
   } = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => close(get(path.key).value),
+    afterSave: ({ get }) => close(get(formPath.key).value),
   });
-  const rack = Form.useFieldValue(path.rack, { ctx: form });
+  const rack = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
     integration: Device.INTEGRATION_KEY,
     name: "HTTP",
     rack,
   });
-  const schemeType = Form.useFieldValue(path.scheme.type, { ctx: form });
+  const schemeType = Form.useFieldValue(formPath.scheme.type, { ctx: form });
   return (
     <PlatformDevice.ConnectFrame>
       <Modal.Header icon={<Icon.Logo.HTTP />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
           <Form.TextField
-            path={path.name}
+            path={formPath.name}
             showLabel={false}
             padHelpText={false}
             inputProps={NAME_INPUT_PROPS}
@@ -67,7 +67,7 @@ const Connect = ({
             <Form.Section title="Connection">
               <Flex.Box x>
                 <Form.TextField
-                  path={path.address.host}
+                  path={formPath.address.host}
                   label="Host"
                   padHelpText={false}
                   inputProps={HOST_INPUT_PROPS}
@@ -75,18 +75,22 @@ const Connect = ({
                 <PortField />
               </Flex.Box>
               <Form.TextField
-                path={path.basePath}
+                path={formPath.basePath}
                 label="Base path"
                 padHelpText={false}
                 inputProps={BASE_PATH_INPUT_PROPS}
               />
-              <Form.Field path={path.scheme.type} label="Scheme" padHelpText={false}>
+              <Form.Field
+                path={formPath.scheme.type}
+                label="Scheme"
+                padHelpText={false}
+              >
                 {({ value }) => (
                   <SelectScheme
                     value={value}
                     onChange={(type: http.server.SchemeType) =>
                       form.set(
-                        path.scheme,
+                        formPath.scheme,
                         type === "https"
                           ? { type, certificateValidationDisabled: false }
                           : { type },
@@ -107,7 +111,7 @@ const Connect = ({
             <Form.Section title="Requests">
               <Flex.Box x>
                 <Form.Field<number>
-                  path={path.timeout}
+                  path={formPath.timeout}
                   label="Timeout"
                   padHelpText={false}
                 >
@@ -124,7 +128,7 @@ const Connect = ({
                   )}
                 </Form.Field>
                 <Form.NumericField
-                  path={path.maxConcurrentRequests}
+                  path={formPath.maxConcurrentRequests}
                   label="Max concurrent requests"
                   padHelpText={false}
                   inputProps={MAX_CONCURRENT_INPUT_PROPS}
@@ -192,7 +196,7 @@ const SelectScheme = (props: Select.ButtonsProps<http.server.SchemeType>) => (
 /** An empty port takes the default of the scheme. */
 const PortField = (): ReactElement => (
   <Form.Field<number | undefined>
-    path={path.address.port}
+    path={formPath.address.port}
     label="Port"
     padHelpText={false}
     emptiable
