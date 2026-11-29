@@ -48,12 +48,12 @@ const (
 // across the socket.
 type WSMessage[P freighter.Payload] struct {
 	// Payload is the user payload to send if the WSMessage type is WSMessageTypeData.
-	Payload P `json:"payload" msgpack:"payload"`
+	Payload P `json:"payload"`
 	// Err is the error payload to send if the WSMessage type is WSMessageTypeClose.
-	Err errors.Payload `json:"error" msgpack:"error"`
+	Err errors.Payload `json:"error"`
 	// Type represents the type of WSMessage being sent. One of WSMessageTypeData or
 	// WSMessageTypeClose.
-	Type WSMessageType `json:"type" msgpack:"type"`
+	Type WSMessageType `json:"type"`
 }
 
 const (
