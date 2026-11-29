@@ -19,7 +19,9 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -194,6 +196,33 @@ var _ = Describe("Meta", func() {
 					),
 				)
 			})
+
+			Describe("Open", func() {
+				It("Should return an encode error and write no meta file", func(
+					ctx SpecContext,
+				) {
+					key := GenerateChannelKey()
+					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
+					Expect(meta.Open(
+						ctx,
+						subFs,
+						channel.Channel{
+							Key:      key,
+							Name:     "Faraday",
+							Virtual:  true,
+							DataType: telem.Int64T,
+						},
+						encodeFailCodec{Codec: json.Codec},
+					)).Error().To(MatchError(errEncode))
+					Expect(subFs.Exists(meta.File)).To(BeFalse())
+				})
+			})
 		})
 	}
 })
+
+var errEncode = errors.New("encode failed")
+
+type encodeFailCodec struct{ encoding.Codec }
+
+func (encodeFailCodec) Encode(any) ([]byte, error) { return nil, errEncode }
