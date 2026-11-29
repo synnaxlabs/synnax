@@ -34,17 +34,6 @@ Scheme union on type {
     @go marshal
 }
 
-SendAs enum {
-    header      = "header" {
-        @doc value "sends the key in a request header."
-    }
-    query_param = "query_param" {
-        @doc value "sends the key in a URL query parameter."
-    }
-
-    @doc value "selects where a request carries an API key."
-}
-
 Auth union on type {
     none {
         @doc value "sends no credentials."
@@ -66,20 +55,25 @@ Auth union on type {
 
         @doc value "sends a user name and password with HTTP basic authentication."
     }
-    api_key {
-        key     secret.Key {
+    api_key_header {
+        key    secret.Key {
             @doc value "is the secret that holds the API key."
         }
-        send_as SendAs = header {
-            @doc value "selects where requests carry the key."
-        }
-        name    string     {
-            @doc value """
-                is the name of the header or query parameter that carries the key.
-            """
+        header string     {
+            @doc value "is the name of the header that carries the key."
         }
 
-        @doc value "sends an API key in a header or a query parameter."
+        @doc value "sends an API key in a request header."
+    }
+    api_key_query_param {
+        key       secret.Key {
+            @doc value "is the secret that holds the API key."
+        }
+        parameter string     {
+            @doc value "is the name of the URL query parameter that carries the key."
+        }
+
+        @doc value "sends an API key in a URL query parameter."
     }
 
     @doc value  "holds the credentials that the Driver sends with each request."
@@ -266,11 +260,11 @@ Server struct {
         @doc value "is the request that the Driver checks the server with."
     }
     reads                   Read[] = [] {
-        @doc value "bind the values that read tasks poll to channels."
+        @doc value       "bind the values that read tasks poll to channels."
         @validate unique channel
     }
     writes                  Write[] = [] {
-        @doc value "bind the requests that write tasks send to channels."
+        @doc value       "bind the requests that write tasks send to channels."
         @validate unique channel
     }
     status                  Status?        {

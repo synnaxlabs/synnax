@@ -32,13 +32,15 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^[^:[:cntrl:]]*$")
 
-var validatePattern1 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
+var validatePattern1 = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
-var validatePattern2 = regexp.MustCompile("^[^?#[:space:]]*$")
+var validatePattern2 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
-var validatePattern3 = regexp.MustCompile("^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$")
+var validatePattern3 = regexp.MustCompile("^[^?#[:space:]]*$")
 
-var validatePattern4 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
+var validatePattern4 = regexp.MustCompile("^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$")
+
+var validatePattern5 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 
 // Key uniquely identifies an HTTP server.
 type Key = uuid.UUID
@@ -165,27 +167,6 @@ func (u Scheme) Validate() error {
 	return v.Error()
 }
 
-// SendAs selects where a request carries an API key.
-type SendAs string
-
-const (
-	// SendAsHeader sends the key in a request header.
-	SendAsHeader SendAs = "header"
-	// SendAsQueryParam sends the key in a URL query parameter.
-	SendAsQueryParam SendAs = "query_param"
-)
-
-// IsValid reports whether s is one of the defined SendAs
-// values.
-func (s SendAs) IsValid() bool {
-	switch s {
-	case SendAsHeader, SendAsQueryParam:
-		return true
-	default:
-		return false
-	}
-}
-
 // AuthType is the "type" value that selects a variant of Auth.
 type AuthType string
 
@@ -196,8 +177,10 @@ const (
 	BearerAuthType AuthType = "bearer"
 	// BasicAuthType sends a user name and password with HTTP basic authentication.
 	BasicAuthType AuthType = "basic"
-	// APIKeyAuthType sends an API key in a header or a query parameter.
-	APIKeyAuthType AuthType = "api_key"
+	// APIKeyHeaderAuthType sends an API key in a request header.
+	APIKeyHeaderAuthType AuthType = "api_key_header"
+	// APIKeyQueryParamAuthType sends an API key in a URL query parameter.
+	APIKeyQueryParamAuthType AuthType = "api_key_query_param"
 )
 
 // AuthVariant is implemented by every Auth variant.
@@ -247,30 +230,42 @@ func (b BasicAuth) Validate() error {
 	return v.Error()
 }
 
-// APIKeyAuth sends an API key in a header or a query parameter.
-type APIKeyAuth struct {
+// APIKeyHeaderAuth sends an API key in a request header.
+type APIKeyHeaderAuth struct {
 	// Key is the secret that holds the API key.
 	Key secret.Key `json:"key" msgpack:"key"`
-	// SendAs selects where requests carry the key.
-	SendAs SendAs `json:"send_as" msgpack:"send_as"`
-	// Name is the name of the header or query parameter that carries the key.
-	Name string `json:"name" msgpack:"name"`
+	// Header is the name of the header that carries the key.
+	Header string `json:"header" msgpack:"header"`
 }
 
-func (APIKeyAuth) isAuthVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (a *APIKeyAuth) SetDefaults() {
-	a.SendAs = SendAsHeader
-}
+func (APIKeyHeaderAuth) isAuthVariant() {}
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (a APIKeyAuth) Validate() error {
-	v := validate.New("APIKeyAuth")
-	v.Ternaryf("send_as", !a.SendAs.IsValid(), "invalid send_as: %v", a.SendAs)
+func (a APIKeyHeaderAuth) Validate() error {
+	v := validate.New("APIKeyHeaderAuth")
 	v.NonZero("key", a.Key)
-	v.NotEmptyString("name", a.Name)
+	v.NotEmptyString("header", a.Header)
+	v.Ternary("header", !validatePattern1.MatchString(string(a.Header)), "Header must be a token, with no spaces or separators")
+	return v.Error()
+}
+
+// APIKeyQueryParamAuth sends an API key in a URL query parameter.
+type APIKeyQueryParamAuth struct {
+	// Key is the secret that holds the API key.
+	Key secret.Key `json:"key" msgpack:"key"`
+	// Parameter is the name of the URL query parameter that carries the key.
+	Parameter string `json:"parameter" msgpack:"parameter"`
+}
+
+func (APIKeyQueryParamAuth) isAuthVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (a APIKeyQueryParamAuth) Validate() error {
+	v := validate.New("APIKeyQueryParamAuth")
+	v.NonZero("key", a.Key)
+	v.NotEmptyString("parameter", a.Parameter)
 	return v.Error()
 }
 
@@ -299,11 +294,16 @@ func (u Auth) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type AuthType `json:"type"`
 			BasicAuth
 		}{Type: BasicAuthType, BasicAuth: v})
-	case APIKeyAuth:
+	case APIKeyHeaderAuth:
 		return json.MarshalEncode(enc, struct {
 			Type AuthType `json:"type"`
-			APIKeyAuth
-		}{Type: APIKeyAuthType, APIKeyAuth: v})
+			APIKeyHeaderAuth
+		}{Type: APIKeyHeaderAuthType, APIKeyHeaderAuth: v})
+	case APIKeyQueryParamAuth:
+		return json.MarshalEncode(enc, struct {
+			Type AuthType `json:"type"`
+			APIKeyQueryParamAuth
+		}{Type: APIKeyQueryParamAuthType, APIKeyQueryParamAuth: v})
 	default:
 		return errors.Newf("Auth: unknown variant %T", v)
 	}
@@ -356,16 +356,24 @@ func (u *Auth) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.BasicAuth
-	case APIKeyAuthType:
+	case APIKeyHeaderAuthType:
 		var v struct {
 			Type AuthType `json:"type"`
-			APIKeyAuth
+			APIKeyHeaderAuth
 		}
-		v.APIKeyAuth.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.APIKeyAuth
+		u.Variant = v.APIKeyHeaderAuth
+	case APIKeyQueryParamAuthType:
+		var v struct {
+			Type AuthType `json:"type"`
+			APIKeyQueryParamAuth
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.APIKeyQueryParamAuth
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -385,8 +393,10 @@ func (u Auth) Type() AuthType {
 		return BearerAuthType
 	case BasicAuth:
 		return BasicAuthType
-	case APIKeyAuth:
-		return APIKeyAuthType
+	case APIKeyHeaderAuth:
+		return APIKeyHeaderAuthType
+	case APIKeyQueryParamAuth:
+		return APIKeyQueryParamAuthType
 	}
 	return ""
 }
@@ -401,7 +411,9 @@ func (u Auth) Validate() error {
 		v.Exec(variant.Validate)
 	case BasicAuth:
 		v.Exec(variant.Validate)
-	case APIKeyAuth:
+	case APIKeyHeaderAuth:
+		v.Exec(variant.Validate)
+	case APIKeyQueryParamAuth:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
@@ -417,7 +429,7 @@ type BaseResponse struct {
 // schema constraints.
 func (b BaseResponse) Validate() error {
 	v := validate.New("BaseResponse")
-	v.Ternary("pointer", !validatePattern1.MatchString(string(b.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	v.Ternary("pointer", !validatePattern2.MatchString(string(b.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
 
@@ -723,7 +735,7 @@ func (h *HealthCheck) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (h HealthCheck) Validate() error {
 	v := validate.New("HealthCheck")
 	v.Ternaryf("method", !h.Method.IsValid(), "invalid method: %v", h.Method)
-	v.Ternary("path", !validatePattern2.MatchString(string(h.Path)), "Path must not hold a query, a fragment, or whitespace")
+	v.Ternary("path", !validatePattern3.MatchString(string(h.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range h.Headers {
 		v.Exec(func() error { return validate.PathedError(h.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
 	}
@@ -777,7 +789,7 @@ func (r *Request) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (r Request) Validate() error {
 	v := validate.New("Request")
 	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
-	v.Ternary("path", !validatePattern2.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
+	v.Ternary("path", !validatePattern3.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range r.Query {
 		v.Exec(func() error { return validate.PathedError(r.Query[i].Validate(), "query", strconv.Itoa(i)) })
 	}
@@ -823,7 +835,7 @@ func (r *ReadRequest) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (r ReadRequest) Validate() error {
 	v := validate.New("ReadRequest")
 	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
-	v.Ternary("path", !validatePattern2.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
+	v.Ternary("path", !validatePattern3.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range r.Query {
 		v.Exec(func() error { return validate.PathedError(r.Query[i].Validate(), "query", strconv.Itoa(i)) })
 	}
@@ -870,7 +882,7 @@ func (r *Read) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r Read) Validate() error {
 	v := validate.New("Read")
-	v.Ternary("pointer", !validatePattern1.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	v.Ternary("pointer", !validatePattern2.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	v.Exec(func() error { return validate.PathedError(r.Request.Validate(), "request") })
@@ -997,11 +1009,11 @@ func (s Server) Validate() error {
 	v := validate.New("Server")
 	v.NotEmptyString("name", s.Name)
 	v.NotEmptyString("host", s.Host)
-	v.Ternary("host", !validatePattern3.MatchString(string(s.Host)), "Host must be a hostname or an IP address, with no scheme, port, or path")
+	v.Ternary("host", !validatePattern4.MatchString(string(s.Host)), "Host must be a hostname or an IP address, with no scheme, port, or path")
 	if s.Port != nil {
 		v.GreaterThanEq("port", *s.Port, 1)
 	}
-	v.Ternary("base_path", !validatePattern4.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
+	v.Ternary("base_path", !validatePattern5.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)
 	v.LessThanEq("timeout", s.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)

@@ -8,10 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.http.server.types_gen import (
-    SEND_AS_HEADER,
-    SEND_AS_QUERY_PARAM,
     TYPE_RESOURCE_ID,
-    APIKeyAuth,
+    APIKeyHeaderAuth,
+    APIKeyQueryParamAuth,
     Auth,
     BaseResponse,
     BasicAuth,
@@ -29,7 +28,6 @@ from synnax.http.server.types_gen import (
     Request,
     Response,
     Scheme,
-    SendAs,
     Server,
     Status,
     StatusDetails,
@@ -39,10 +37,9 @@ from synnax.http.server.types_gen import (
 )
 
 __all__ = [
-    "SEND_AS_HEADER",
-    "SEND_AS_QUERY_PARAM",
     "TYPE_RESOURCE_ID",
-    "APIKeyAuth",
+    "APIKeyHeaderAuth",
+    "APIKeyQueryParamAuth",
     "Auth",
     "BaseResponse",
     "BasicAuth",
@@ -60,7 +57,6 @@ __all__ = [
     "Request",
     "Response",
     "Scheme",
-    "SendAs",
     "Server",
     "Status",
     "StatusDetails",

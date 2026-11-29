@@ -48,7 +48,7 @@ TEST(Server, RoundTrips) {
     auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
     const auto key = x::uuid::create();
-    server.auth = APIKeyAuth{.key = key, .send_as = SEND_AS_QUERY_PARAM, .name = "k"};
+    server.auth = APIKeyQueryParamAuth{.key = key, .parameter = "k"};
     server.scheme = HttpScheme{};
     server.port = 8080;
     server.reads.push_back(
@@ -73,9 +73,9 @@ TEST(Server, RoundTrips) {
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());
-    const auto &auth = std::get<APIKeyAuth>(parsed.auth);
+    const auto &auth = std::get<APIKeyQueryParamAuth>(parsed.auth);
     ASSERT_EQ(auth.key, key);
-    ASSERT_EQ(auth.send_as, SEND_AS_QUERY_PARAM);
+    ASSERT_EQ(auth.parameter, "k");
     ASSERT_TRUE(std::holds_alternative<HttpScheme>(parsed.scheme));
     ASSERT_EQ(parsed.port, 8080);
     ASSERT_EQ(parsed.reads.at(0).request.query.at(0).value, "si");
@@ -90,7 +90,7 @@ TEST(Server, RequiresAuthSecret) {
     for (const auto &[auth, field]: std::vector<std::pair<x::json::json, std::string>>{
              {{{"type", "bearer"}}, "token"},
              {{{"type", "basic"}, {"username", "admin"}}, "password"},
-             {{{"type", "api_key"}, {"name", "X-Key"}}, "key"},
+             {{{"type", "api_key_header"}, {"header", "X-Key"}}, "key"},
          }) {
         auto j = valid_server();
         j["auth"] = auth;

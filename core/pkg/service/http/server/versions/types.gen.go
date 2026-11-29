@@ -38,16 +38,6 @@ type HttpsScheme = v0.HttpsScheme
 // HttpScheme sends requests in plain text.
 type HttpScheme = v0.HttpScheme
 
-// SendAs selects where a request carries an API key.
-type SendAs = v0.SendAs
-
-const (
-	// SendAsHeader sends the key in a request header.
-	SendAsHeader SendAs = v0.SendAsHeader
-	// SendAsQueryParam sends the key in a URL query parameter.
-	SendAsQueryParam SendAs = v0.SendAsQueryParam
-)
-
 // Auth holds the credentials that the Driver sends with each request.
 type Auth = v0.Auth
 
@@ -64,8 +54,10 @@ const (
 	BearerAuthType AuthType = v0.BearerAuthType
 	// BasicAuthType sends a user name and password with HTTP basic authentication.
 	BasicAuthType AuthType = v0.BasicAuthType
-	// APIKeyAuthType sends an API key in a header or a query parameter.
-	APIKeyAuthType AuthType = v0.APIKeyAuthType
+	// APIKeyHeaderAuthType sends an API key in a request header.
+	APIKeyHeaderAuthType AuthType = v0.APIKeyHeaderAuthType
+	// APIKeyQueryParamAuthType sends an API key in a URL query parameter.
+	APIKeyQueryParamAuthType AuthType = v0.APIKeyQueryParamAuthType
 )
 
 // NoneAuth sends no credentials.
@@ -77,8 +69,11 @@ type BearerAuth = v0.BearerAuth
 // BasicAuth sends a user name and password with HTTP basic authentication.
 type BasicAuth = v0.BasicAuth
 
-// APIKeyAuth sends an API key in a header or a query parameter.
-type APIKeyAuth = v0.APIKeyAuth
+// APIKeyHeaderAuth sends an API key in a request header.
+type APIKeyHeaderAuth = v0.APIKeyHeaderAuth
+
+// APIKeyQueryParamAuth sends an API key in a URL query parameter.
+type APIKeyQueryParamAuth = v0.APIKeyQueryParamAuth
 
 // BaseResponse carries the fields that every expected response shares.
 type BaseResponse = v0.BaseResponse

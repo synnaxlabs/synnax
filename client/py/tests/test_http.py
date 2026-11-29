@@ -792,11 +792,14 @@ class TestHTTPServerResource:
         """Should parse an API key auth that names its key by secret."""
         key = uuid4()
         server = sy.http.server.Server.model_validate(
-            {**self.SERVER, "auth": {"type": "api_key", "key": key, "name": "X-Key"}}
+            {
+                **self.SERVER,
+                "auth": {"type": "api_key_header", "key": key, "header": "X-Key"},
+            }
         )
-        assert isinstance(server.auth, sy.http.server.APIKeyAuth)
+        assert isinstance(server.auth, sy.http.server.APIKeyHeaderAuth)
         assert server.auth.key == key
-        assert server.auth.send_as == sy.http.server.SEND_AS_HEADER
+        assert server.auth.header == "X-Key"
 
     @pytest.mark.parametrize(
         "change",

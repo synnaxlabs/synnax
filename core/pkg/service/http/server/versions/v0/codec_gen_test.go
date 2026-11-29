@@ -48,10 +48,13 @@ var _ = Describe("Codec", func() {
 				Username: "test_1",
 				Password: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 			}}),
-			Entry("api_key variant", v0.Auth{Variant: v0.APIKeyAuth{
+			Entry("api_key_header variant", v0.Auth{Variant: v0.APIKeyHeaderAuth{
 				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				SendAs: v0.SendAs("header"),
-				Name:   "test_3",
+				Header: "test_2",
+			}}),
+			Entry("api_key_query_param variant", v0.Auth{Variant: v0.APIKeyQueryParamAuth{
+				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Parameter: "test_2",
 			}}),
 		)
 	})
@@ -656,10 +659,20 @@ func FuzzDecodeAuth(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Auth{Variant: v0.APIKeyAuth{
+		seed := v0.Auth{Variant: v0.APIKeyHeaderAuth{
 			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			SendAs: v0.SendAs("header"),
-			Name:   "test_3",
+			Header: "test_2",
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Auth{Variant: v0.APIKeyQueryParamAuth{
+			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Parameter: "test_2",
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

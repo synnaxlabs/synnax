@@ -18,10 +18,6 @@ import { resource } from "@/resource";
 import { secret } from "@/secret";
 import { status } from "@/status";
 
-export const SEND_AS = ["header", "query_param"] as const;
-export const sendAsZ = z.enum(SEND_AS);
-export type SendAs = z.infer<typeof sendAsZ>;
-
 /** BaseResponse carries the fields that every expected response shares. */
 export const baseResponseZ = z.object({
   /** pointer is the JSON Pointer to the value in the response body. */
@@ -117,21 +113,37 @@ export const basicAuthZ = z.object({
 });
 export interface BasicAuth extends z.infer<typeof basicAuthZ> {}
 
-/** APIKeyAuth sends an API key in a header or a query parameter. */
-export const apiKeyAuthZ = z.object({
-  type: z.literal("api_key"),
+/** APIKeyHeaderAuth sends an API key in a request header. */
+export const apiKeyHeaderAuthZ = z.object({
+  type: z.literal("api_key_header"),
   /** key is the secret that holds the API key. */
   key: secret.keyZ
     .min(1, "Key is required")
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Key is required"),
-  /** sendAs selects where requests carry the key. */
-  sendAs: sendAsZ.default("header"),
-  /** name is the name of the header or query parameter that carries the key. */
-  name: z.string().min(1, "Name is required"),
+  /** header is the name of the header that carries the key. */
+  header: z.string().min(1, "Header is required"),
 });
-export interface APIKeyAuth extends z.infer<typeof apiKeyAuthZ> {}
+export interface APIKeyHeaderAuth extends z.infer<typeof apiKeyHeaderAuthZ> {}
 
-export const AUTH_TYPES = ["none", "bearer", "basic", "api_key"] as const;
+/** APIKeyQueryParamAuth sends an API key in a URL query parameter. */
+export const apiKeyQueryParamAuthZ = z.object({
+  type: z.literal("api_key_query_param"),
+  /** key is the secret that holds the API key. */
+  key: secret.keyZ
+    .min(1, "Key is required")
+    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Key is required"),
+  /** parameter is the name of the URL query parameter that carries the key. */
+  parameter: z.string().min(1, "Parameter is required"),
+});
+export interface APIKeyQueryParamAuth extends z.infer<typeof apiKeyQueryParamAuthZ> {}
+
+export const AUTH_TYPES = [
+  "none",
+  "bearer",
+  "basic",
+  "api_key_header",
+  "api_key_query_param",
+] as const;
 export const authTypeZ = z.enum(AUTH_TYPES);
 export type AuthType = z.infer<typeof authTypeZ>;
 
@@ -140,9 +152,11 @@ export const authZ = z.discriminatedUnion("type", [
   noneAuthZ,
   bearerAuthZ,
   basicAuthZ,
-  apiKeyAuthZ,
+  apiKeyHeaderAuthZ,
+  apiKeyQueryParamAuthZ,
 ]);
-export type Auth = NoneAuth | BearerAuth | BasicAuth | APIKeyAuth;
+export type Auth =
+  NoneAuth | BearerAuth | BasicAuth | APIKeyHeaderAuth | APIKeyQueryParamAuth;
 
 export const AUTH_SCHEMAS: {
   [K in AuthType]: z.ZodType<Extract<Auth, { type: K }>>;
@@ -150,7 +164,8 @@ export const AUTH_SCHEMAS: {
   none: noneAuthZ,
   bearer: bearerAuthZ,
   basic: basicAuthZ,
-  api_key: apiKeyAuthZ,
+  api_key_header: apiKeyHeaderAuthZ,
+  api_key_query_param: apiKeyQueryParamAuthZ,
 };
 
 /** StringResponse expects a string. */

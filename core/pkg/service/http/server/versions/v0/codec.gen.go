@@ -32,11 +32,14 @@ func (a Auth) EncodeOrc(w *orc.Writer) error {
 		w.String("basic")
 		w.String(v.Username)
 		w.Write(v.Password[:])
-	case APIKeyAuth:
-		w.String("api_key")
+	case APIKeyHeaderAuth:
+		w.String("api_key_header")
 		w.Write(v.Key[:])
-		w.String(string(v.SendAs))
-		w.String(v.Name)
+		w.String(v.Header)
+	case APIKeyQueryParamAuth:
+		w.String("api_key_query_param")
+		w.Write(v.Key[:])
+		w.String(v.Parameter)
 	default:
 		return errors.Newf("Auth: nil or unknown variant %T", a.Variant)
 	}
@@ -68,19 +71,21 @@ func (a *Auth) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		a.Variant = v
-	case "api_key":
-		var v APIKeyAuth
+	case "api_key_header":
+		var v APIKeyHeaderAuth
 		if _, err := r.Read(v.Key[:]); err != nil {
 			return err
 		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.SendAs = SendAs(rawV)
+		if v.Header, err = r.String(); err != nil {
+			return err
 		}
-		if v.Name, err = r.String(); err != nil {
+		a.Variant = v
+	case "api_key_query_param":
+		var v APIKeyQueryParamAuth
+		if _, err := r.Read(v.Key[:]); err != nil {
+			return err
+		}
+		if v.Parameter, err = r.String(); err != nil {
 			return err
 		}
 		a.Variant = v

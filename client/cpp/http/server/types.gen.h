@@ -38,9 +38,6 @@ struct Read;
 struct HealthCheck;
 struct Server;
 
-constexpr const char *SEND_AS_HEADER = "header";
-constexpr const char *SEND_AS_QUERY_PARAM = "query_param";
-
 using Key = x::uuid::UUID;
 
 /// @brief BaseResponse carries the fields that every expected response shares.
@@ -102,6 +99,67 @@ using Scheme = std::variant<HttpsScheme, HttpScheme>;
 
 Scheme parse_scheme(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Scheme &value);
+
+/// @brief NoneAuth sends no credentials.
+struct NoneAuth {
+    std::string type = "none";
+
+    static NoneAuth parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief BearerAuth sends a bearer token in the Authorization header.
+struct BearerAuth {
+    std::string type = "bearer";
+    /// @brief token is the secret that holds the bearer token.
+    ::synnax::secret::Key token;
+
+    static BearerAuth parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief BasicAuth sends a user name and password with HTTP basic authentication.
+struct BasicAuth {
+    std::string type = "basic";
+    /// @brief username is the user name to authenticate with.
+    std::string username;
+    /// @brief password is the secret that holds the password.
+    ::synnax::secret::Key password;
+
+    static BasicAuth parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief APIKeyHeaderAuth sends an API key in a request header.
+struct APIKeyHeaderAuth {
+    std::string type = "api_key_header";
+    /// @brief key is the secret that holds the API key.
+    ::synnax::secret::Key key;
+    /// @brief header is the name of the header that carries the key.
+    std::string header;
+
+    static APIKeyHeaderAuth parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief APIKeyQueryParamAuth sends an API key in a URL query parameter.
+struct APIKeyQueryParamAuth {
+    std::string type = "api_key_query_param";
+    /// @brief key is the secret that holds the API key.
+    ::synnax::secret::Key key;
+    /// @brief parameter is the name of the URL query parameter that carries the key.
+    std::string parameter;
+
+    static APIKeyQueryParamAuth parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Auth holds the credentials that the Driver sends with each request.
+using Auth = std::
+    variant<NoneAuth, BearerAuth, BasicAuth, APIKeyHeaderAuth, APIKeyQueryParamAuth>;
+
+Auth parse_auth(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Auth &value);
 
 /// @brief StatusDetails identifies the server and rack that a status pertains to.
 struct StatusDetails {
@@ -191,56 +249,6 @@ struct Read {
     static Read parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief NoneAuth sends no credentials.
-struct NoneAuth {
-    std::string type = "none";
-
-    static NoneAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief BearerAuth sends a bearer token in the Authorization header.
-struct BearerAuth {
-    std::string type = "bearer";
-    /// @brief token is the secret that holds the bearer token.
-    ::synnax::secret::Key token;
-
-    static BearerAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief BasicAuth sends a user name and password with HTTP basic authentication.
-struct BasicAuth {
-    std::string type = "basic";
-    /// @brief username is the user name to authenticate with.
-    std::string username;
-    /// @brief password is the secret that holds the password.
-    ::synnax::secret::Key password;
-
-    static BasicAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief APIKeyAuth sends an API key in a header or a query parameter.
-struct APIKeyAuth {
-    std::string type = "api_key";
-    /// @brief key is the secret that holds the API key.
-    ::synnax::secret::Key key;
-    /// @brief send_as selects where requests carry the key.
-    std::string send_as = SEND_AS_HEADER;
-    /// @brief name is the name of the header or query parameter that carries the key.
-    std::string name;
-
-    static APIKeyAuth parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Auth holds the credentials that the Driver sends with each request.
-using Auth = std::variant<NoneAuth, BearerAuth, BasicAuth, APIKeyAuth>;
-
-Auth parse_auth(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Auth &value);
 
 using Status = ::synnax::status::Status<StatusDetails>;
 

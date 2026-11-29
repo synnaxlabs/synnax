@@ -20,13 +20,6 @@ from synnax import channel as channel_, rack as rack_, secret, status as status_
 from synnax.resource import ID
 from x import http, telem, validate
 
-SEND_AS_HEADER: Literal["header"] = "header"
-
-SEND_AS_QUERY_PARAM: Literal["query_param"] = "query_param"
-
-
-SendAs = Literal["header", "query_param"]
-
 Key: TypeAlias = UUID
 
 
@@ -109,18 +102,25 @@ class BasicAuth(BaseModel):
     password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
 
 
-class APIKeyAuth(BaseModel):
-    """Sends an API key in a header or a query parameter."""
+class APIKeyHeaderAuth(BaseModel):
+    """Sends an API key in a request header."""
 
-    type: Literal["api_key"] = "api_key"
+    type: Literal["api_key_header"] = "api_key_header"
     key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-    send_as: SendAs = "header"
-    name: str = Field(min_length=1)
+    header: str = Field(min_length=1)
+
+
+class APIKeyQueryParamAuth(BaseModel):
+    """Sends an API key in a URL query parameter."""
+
+    type: Literal["api_key_query_param"] = "api_key_query_param"
+    key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
+    parameter: str = Field(min_length=1)
 
 
 # Holds the credentials that the Driver sends with each request.
 Auth = Annotated[
-    NoneAuth | BearerAuth | BasicAuth | APIKeyAuth,
+    NoneAuth | BearerAuth | BasicAuth | APIKeyHeaderAuth | APIKeyQueryParamAuth,
     Field(discriminator="type"),
 ]
 

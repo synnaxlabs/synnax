@@ -56,13 +56,12 @@ describe("serverZ", () => {
   it("should parse an API key that names its key by secret", () => {
     const server = http.server.serverZ.parse({
       ...SERVER,
-      auth: { type: "api_key", key: SECRET, name: "X-Key" },
+      auth: { type: "api_key_header", key: SECRET, header: "X-Key" },
     });
     expect(server.auth).toEqual({
-      type: "api_key",
+      type: "api_key_header",
       key: SECRET,
-      sendAs: "header",
-      name: "X-Key",
+      header: "X-Key",
     });
   });
 
@@ -76,7 +75,11 @@ describe("serverZ", () => {
     ["a read with no index", { reads: [{ request: {}, index: 0, channel: 2 }] }],
     ["a write with no channel", { writes: [{ request: {}, channel: 0 }] }],
     ["a plaintext token", { auth: { type: "bearer", token: "hunter2" } }],
-    ["an API key with no name", { auth: { type: "api_key", key: SECRET } }],
+    ["an API key with no header", { auth: { type: "api_key_header", key: SECRET } }],
+    [
+      "an API key with no parameter",
+      { auth: { type: "api_key_query_param", key: SECRET } },
+    ],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(http.server.serverZ.safeParse({ ...SERVER, ...change }).success).toBe(false);

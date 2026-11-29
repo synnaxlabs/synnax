@@ -39,17 +39,6 @@ Scheme union on type {
     @go marshal
 }
 
-SendAs enum {
-    header      = "header" {
-        @doc value "sends the key in a request header."
-    }
-    query_param = "query_param" {
-        @doc value "sends the key in a URL query parameter."
-    }
-
-    @doc value "selects where a request carries an API key."
-}
-
 Auth union on type {
     none {
         @doc value "sends no credentials."
@@ -75,22 +64,32 @@ Auth union on type {
 
         @doc value "sends a user name and password with HTTP basic authentication."
     }
-    api_key {
-        key     secret.Key {
+    api_key_header {
+        key    secret.Key {
             @doc value         "is the secret that holds the API key."
             @validate required
         }
-        send_as SendAs = header {
-            @doc value "selects where requests carry the key."
+        header string     {
+            @doc value         "is the name of the header that carries the key."
+            @go validate       pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header must be a token, with no spaces or separators"
+            @validate required
         }
-        name    string     {
+
+        @doc value "sends an API key in a request header."
+    }
+    api_key_query_param {
+        key       secret.Key {
+            @doc value         "is the secret that holds the API key."
+            @validate required
+        }
+        parameter string     {
             @doc value         """
-                is the name of the header or query parameter that carries the key.
+                is the name of the URL query parameter that carries the key.
             """
             @validate required
         }
 
-        @doc value "sends an API key in a header or a query parameter."
+        @doc value "sends an API key in a URL query parameter."
     }
 
     @doc value  "holds the credentials that the Driver sends with each request."

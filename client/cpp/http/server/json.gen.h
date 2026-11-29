@@ -274,20 +274,34 @@ inline x::json::json BasicAuth::to_json() const {
     return j;
 }
 
-inline APIKeyAuth APIKeyAuth::parse(x::json::Parser parser) {
-    APIKeyAuth result;
+inline APIKeyHeaderAuth APIKeyHeaderAuth::parse(x::json::Parser parser) {
+    APIKeyHeaderAuth result;
     result.key = parser.required_field<::synnax::secret::Key>("key");
-    result.send_as = parser.field<std::string>("send_as", "header");
-    result.name = parser.required_field<std::string>("name");
+    result.header = parser.required_field<std::string>("header");
     result.type = parser.field<std::string>("type");
     return result;
 }
 
-inline x::json::json APIKeyAuth::to_json() const {
+inline x::json::json APIKeyHeaderAuth::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
-    j["send_as"] = this->send_as;
-    j["name"] = this->name;
+    j["header"] = this->header;
+    j["type"] = this->type;
+    return j;
+}
+
+inline APIKeyQueryParamAuth APIKeyQueryParamAuth::parse(x::json::Parser parser) {
+    APIKeyQueryParamAuth result;
+    result.key = parser.required_field<::synnax::secret::Key>("key");
+    result.parameter = parser.required_field<std::string>("parameter");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json APIKeyQueryParamAuth::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["key"] = this->key.to_json();
+    j["parameter"] = this->parameter;
     j["type"] = this->type;
     return j;
 }
@@ -375,7 +389,9 @@ inline Auth parse_auth(x::json::Parser parser) {
     if (discriminator == "none") return NoneAuth::parse(parser);
     if (discriminator == "bearer") return BearerAuth::parse(parser);
     if (discriminator == "basic") return BasicAuth::parse(parser);
-    if (discriminator == "api_key") return APIKeyAuth::parse(parser);
+    if (discriminator == "api_key_header") return APIKeyHeaderAuth::parse(parser);
+    if (discriminator == "api_key_query_param")
+        return APIKeyQueryParamAuth::parse(parser);
     parser.field_err("type", "unknown Auth type: " + discriminator);
     return {};
 }

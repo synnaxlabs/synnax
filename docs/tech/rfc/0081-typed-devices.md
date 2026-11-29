@@ -412,7 +412,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
 
    HTTP rows change as follows:
 
-   - Credentials become stored secrets; an API key's `header` or `parameter` is `name`.
+   - Credentials become stored secrets; an API key's `send_as` picks `api_key_header` or
+     `api_key_query_param`.
    - `secure: false` becomes `http`; otherwise `https` with
      `certificate_validation_disabled = !verify_ssl`, a missing `verify_ssl` being
      `true`.

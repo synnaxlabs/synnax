@@ -75,18 +75,6 @@ var _ = Describe("Server", func() {
 		Expect(s.Validate()).To(Succeed())
 	})
 
-	It("Should apply the defaults of an API key", func() {
-		var a v0.Auth
-		Expect(json.Unmarshal(
-			[]byte(`{"type": "api_key", "name": "X-API-Key"}`),
-			&a,
-		)).To(Succeed())
-		Expect(a.Variant).To(Equal(v0.APIKeyAuth{
-			SendAs: v0.SendAsHeader,
-			Name:   "X-API-Key",
-		}))
-	})
-
 	DescribeTable("Should round trip a server through JSON",
 		func(auth v0.AuthVariant, response *v0.Response) {
 			s := server()
@@ -127,7 +115,7 @@ var _ = Describe("Server", func() {
 		),
 		Entry(
 			"API key",
-			v0.APIKeyAuth{Key: uuid.New(), SendAs: v0.SendAsQueryParam, Name: "key"},
+			v0.APIKeyQueryParamAuth{Key: uuid.New(), Parameter: "key"},
 			&v0.Response{Variant: v0.NullResponse{Pointer: "/error"}},
 		),
 	)
@@ -221,7 +209,7 @@ var _ = Describe("Server", func() {
 			s.Auth = v0.Auth{Variant: v0.BasicAuth{Username: "admin"}}
 		}, "password"),
 		Entry("an API key with no secret", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.APIKeyAuth{SendAs: "header", Name: "k"}}
+			s.Auth = v0.Auth{Variant: v0.APIKeyHeaderAuth{Header: "k"}}
 		}, "key"),
 		Entry("basic auth with no user name", func(s *v0.Server) {
 			s.Auth = v0.Auth{Variant: v0.BasicAuth{Password: uuid.New()}}
@@ -232,16 +220,18 @@ var _ = Describe("Server", func() {
 				Password: uuid.New(),
 			}}
 		}, "username"),
-		Entry("an API key with no name", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.APIKeyAuth{Key: uuid.New(), SendAs: "header"}}
-		}, "name"),
-		Entry("an unknown place for an API key", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.APIKeyAuth{
+		Entry("an API key with no header", func(s *v0.Server) {
+			s.Auth = v0.Auth{Variant: v0.APIKeyHeaderAuth{Key: uuid.New()}}
+		}, "header"),
+		Entry("an API key header that is not a token", func(s *v0.Server) {
+			s.Auth = v0.Auth{Variant: v0.APIKeyHeaderAuth{
 				Key:    uuid.New(),
-				SendAs: "body",
-				Name:   "key",
+				Header: "X API Key",
 			}}
-		}, "send_as"),
+		}, "header"),
+		Entry("an API key with no parameter", func(s *v0.Server) {
+			s.Auth = v0.Auth{Variant: v0.APIKeyQueryParamAuth{Key: uuid.New()}}
+		}, "parameter"),
 		Entry("an unknown health check method", func(s *v0.Server) {
 			s.HealthCheck.Method = "FETCH"
 		}, "method"),
