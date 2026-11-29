@@ -52,7 +52,11 @@ export const NETWORK: Network[] = [
     ContextMenuItems: OPCUA.ContextMenuItems,
     RackMenuItems: OPCUA.Device.RackMenuItems,
   },
-  { ...Modbus.Device.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
+  {
+    ...Modbus.Device.NETWORK,
+    ...(FLAGS.typedModbusServers ? { Connect: Modbus.Server.Connect } : {}),
+    ContextMenuItems: Modbus.ContextMenuItems,
+  },
   { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },

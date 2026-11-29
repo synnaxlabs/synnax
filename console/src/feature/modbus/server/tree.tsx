@@ -16,6 +16,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
+import { useConnectModal } from "@/feature/modbus/server/Connect";
 import { useDelete, useRetrieve } from "@/feature/modbus/server/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Tree } from "@/platform/tree";
@@ -32,10 +33,21 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   } = props;
   const resourceIDs = ids.map((id) => modbus.server.resourceID(id.key));
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
+  const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const handleDelete = useDeleteServer(props);
+  const connect = useConnectModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      {ids.length === 1 && hasUpdatePermission && (
+        <Menu.Item
+          itemKey="editConnection"
+          onClick={() => void connect({ deviceKey: ids[0].key })}
+        >
+          <Icon.Edit />
+          Edit connection
+        </Menu.Item>
+      )}
       <Tree.CopyContextMenuItem {...props} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
