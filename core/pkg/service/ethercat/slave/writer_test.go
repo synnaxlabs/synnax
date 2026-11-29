@@ -347,9 +347,13 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext, cycle telem.TimeSpan) {
 				s := create(ctx)
 				Expect(w.Apply(ctx, s.Key, set("op_mode", map[string]any{
+					"index":           0,
 					"assign_activate": 0x300,
 					"sync0_cycle":     int64(cycle),
-				}))).To(MatchError(validate.ErrValidation))
+				}))).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("op_mode.sync_0_cycle")),
+				))
 			},
 			Entry("a zero cycle", telem.TimeSpan(0)),
 			Entry("a cycle over 32 bits", telem.TimeSpan(1<<32)),
