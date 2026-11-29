@@ -197,15 +197,23 @@ func (c cutover) moveChassis(
 		return err
 	}
 	w := c.svc.Chassis.NewWriter(c.tx)
+	var modules []device.Device
 	if len(found) > 0 {
 		found[0].Name = next.Name
 		next = found[0]
-		if err := w.Delete(ctx, next.Key); err != nil {
+		var err error
+		if modules, err = c.detachModules(ctx, next.Key); err != nil {
+			return err
+		}
+		if err = w.Delete(ctx, next.Key); err != nil {
 			return err
 		}
 	}
 	next.Key = legacy.TypedKey(d.Key)
 	if err := w.Create(ctx, &next); err != nil {
+		return err
+	}
+	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key
@@ -215,6 +223,39 @@ func (c cutover) moveChassis(
 		next.ResourceID(),
 		legacy.CarryStatus[chassis.StatusDetails],
 	)
+}
+
+// detachModules takes the typed devices out of the chassis with key, so that deleting
+// the chassis does not delete them. It returns the devices it took out.
+func (c cutover) detachModules(
+	ctx context.Context,
+	key chassis.Key,
+) ([]device.Device, error) {
+	var modules []device.Device
+	if err := c.svc.Devices.NewRetrieve().
+		Where(device.MatchChassisList(key)).
+		Entries(&modules).
+		Exec(ctx, c.tx); err != nil {
+		return nil, err
+	}
+	return modules, c.setChassis(ctx, modules, nil)
+}
+
+func (c cutover) setChassis(
+	ctx context.Context,
+	modules []device.Device,
+	key *chassis.Key,
+) error {
+	w := c.svc.Devices.NewWriter(c.tx)
+	for _, m := range modules {
+		if err := w.Update(ctx, m.Key, func(d device.Device) (device.Device, error) {
+			d.Chassis = key
+			return d, nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c cutover) moveDevice(

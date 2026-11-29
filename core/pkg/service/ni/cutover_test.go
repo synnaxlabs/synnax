@@ -502,6 +502,73 @@ var _ = Describe("Cutover", func() {
 		Expect(got[0].Name).To(Equal("Bench chassis"))
 	})
 
+	It("Should keep the typed modules of a typed chassis that it replaces", func(
+		ctx SpecContext,
+	) {
+		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+		}))
+		existing := chassis.Chassis{
+			Rack:         rackKey,
+			Name:         "NI cDAQ-9178",
+			Serial:       "01C0FFEE",
+			ResourceName: "cDAQ1",
+			Model:        "cDAQ-9178",
+		}
+		Expect(pre.Chassis.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		moved := device.Device{
+			Rack:         rackKey,
+			Chassis:      &existing.Key,
+			Name:         "NI 9205",
+			Serial:       "01BB4F2A",
+			ResourceName: "cDAQ1Mod1",
+			Model:        "NI 9205",
+			Hardware:     &device.Hardware{AIMinRate: 10},
+		}
+		unmoved := device.Device{
+			Rack:         rackKey,
+			Chassis:      &existing.Key,
+			Name:         "NI 9263",
+			Serial:       "01BB4F2B",
+			ResourceName: "cDAQ1Mod2",
+			Model:        "NI 9263",
+		}
+		dw := pre.Devices.NewWriter(node.DB)
+		Expect(dw.Create(ctx, &moved)).To(Succeed())
+		Expect(dw.Create(ctx, &unmoved)).To(Succeed())
+		Expect(pre.Close()).To(Succeed())
+		createLegacy(ctx, legacy.Device{
+			Key:   "01C0FFEE",
+			Name:  "Bench chassis",
+			Make:  "NI",
+			Model: "cDAQ-9178",
+			Properties: msgpack.EncodedJSON{
+				"is_chassis":    true,
+				"resource_name": "cDAQ1",
+			},
+		})
+		parent := "01C0FFEE"
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Parent:     &parent,
+			Properties: msgpack.EncodedJSON{"resource_name": "cDAQ1Mod1"},
+		})
+		svc := openNI(ctx)
+		chassisKey := legacy.TypedKey("01C0FFEE")
+		d := retrieveDevice(ctx, svc, "01BB4F2A")
+		Expect(d.Chassis).To(Equal(&chassisKey))
+		Expect(d.Hardware).To(Equal(&device.Hardware{AIMinRate: 10}))
+		var other device.Device
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(unmoved.Key)).
+			Entry(&other).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(other.Chassis).To(Equal(&chassisKey))
+	})
+
 	It("Should not match simulated hardware on another rack", func(ctx SpecContext) {
 		other := rack.Rack{Name: "Other"}
 		Expect(rackSvc.NewWriter(node.DB).Create(ctx, &other)).To(Succeed())
