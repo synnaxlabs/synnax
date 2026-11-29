@@ -29,9 +29,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -717,5 +719,32 @@ var _ = Describe("Cutover", func() {
 		Expect(string(b)).To(ContainSubstring(parent))
 		Expect(svc.Chassis.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(retrieveDevice(ctx, svc, "01BB4F2A").Chassis).To(BeNil())
+	})
+
+	It("Should refuse to delete a moved device that a task config uses", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{Key: "01BB4F2A", Name: "Module", Make: "NI"})
+		svc := openNI(ctx)
+		tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+			DB:     node.DB,
+			Status: stat,
+			Rack:   rackSvc,
+			Device: devices,
+			Stores: svc.Stores(),
+		}))
+		key := legacy.TypedKey("01BB4F2A")
+		MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			"channels": []any{map[string]any{
+				"type":   "ai_voltage",
+				"device": key.String(),
+			}},
+		}))
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Devices.NewWriter(tx).Delete(ctx, key)
+		})).To(MatchError(validate.ErrValidation))
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(key)).
+			Exists(ctx, node.DB)).To(BeTrue())
 	})
 })
