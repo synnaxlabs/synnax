@@ -192,7 +192,7 @@ type Identity struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (i *Identity) SetDefaults() {
 	i.HealthCheck.SetDefaults()
-	i.Scheme.Variant = HttpsScheme{}
+	i.Scheme.Variant = HTTPSScheme{}
 	i.Timeout = 1000000000
 	i.MaxConcurrentRequests = 6
 	i.Auth.Variant = NoneAuth{}

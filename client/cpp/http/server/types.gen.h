@@ -432,7 +432,7 @@ struct Identity {
     /// @brief name is a human-readable name for the server.
     std::string name;
     /// @brief scheme is the URL scheme that the Driver reaches the server with.
-    Scheme scheme = HttpsScheme{};
+    Scheme scheme = HTTPSScheme{};
     /// @brief host is the hostname or IP address of the server.
     std::string host;
     /// @brief port is the TCP port. Absent takes the default port of the scheme.

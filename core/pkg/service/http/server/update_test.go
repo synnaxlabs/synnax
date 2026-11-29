@@ -28,7 +28,7 @@ var _ = Describe("Update", func() {
 		Identity: server.Identity{
 			Rack:                  1,
 			Name:                  "Weather API",
-			Scheme:                server.Scheme{Variant: server.HttpScheme{}},
+			Scheme:                server.Scheme{Variant: server.HTTPScheme{}},
 			Host:                  "weather.example.com",
 			Port:                  new(uint16(8080)),
 			BasePath:              "/api",

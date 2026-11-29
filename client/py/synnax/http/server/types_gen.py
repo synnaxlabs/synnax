@@ -371,7 +371,7 @@ class Identity(BaseModel):
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HttpsScheme(type="https"))
+    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
     host: str = Field(min_length=1)
     port: int | None = Field(default=None, ge=1, le=65535)
     base_path: str = ""

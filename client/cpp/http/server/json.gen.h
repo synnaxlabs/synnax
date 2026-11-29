@@ -233,7 +233,7 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HttpsScheme{}},
+                                       : Scheme{HTTPSScheme{}},
         .host = parser.required_field<std::string>("host"),
         .port = parser.field<std::optional<std::uint16_t>>("port"),
         .base_path = parser.field<std::string>("base_path", ""),
