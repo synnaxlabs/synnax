@@ -34,17 +34,27 @@ type healHolder struct {
 
 func (h healHolder) GorpKey() string { return h.Key }
 
-func healHolderRef() *gorp.KeyReference[string, healHolder, channel.Key] {
-	type config = gorp.KeyReferenceConfig[string, healHolder, channel.Key]
+// bindingHolder is healHolder in a table of its own, since a table's key prefix comes
+// from its entry type.
+type bindingHolder healHolder
+
+func (h bindingHolder) GorpKey() string { return h.Key }
+
+// holderRef returns the weak, retargetable link of an E to the channel that ch points
+// at.
+func holderRef[E gorp.Entry[string]](
+	ch func(*E) *channel.Key,
+) *gorp.KeyReference[string, E, channel.Key] {
+	type config = gorp.KeyReferenceConfig[string, E, channel.Key]
 	return gorp.NewKeyReference(config{
 		Name:     "channel",
 		Table:    "channel",
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
-		Targets:  func(h *healHolder) []channel.Key { return []channel.Key{h.Channel} },
-		Retarget: func(h *healHolder, to map[channel.Key]channel.Key) {
-			if t, ok := to[h.Channel]; ok {
-				h.Channel = t
+		Targets:  func(h *E) []channel.Key { return []channel.Key{*ch(h)} },
+		Retarget: func(h *E, to map[channel.Key]channel.Key) {
+			if t, ok := to[*ch(h)]; ok {
+				*ch(h) = t
 			}
 		},
 	})
@@ -56,7 +66,8 @@ var _ = Describe("Heal", Ordered, func() {
 		svc      *channel.Service
 		groupSvc *group.Service
 		// displays retarget in a heal, and bindings keep the deleted key.
-		displays, bindings *gorp.Table[string, healHolder]
+		displays *gorp.Table[string, healHolder]
+		bindings *gorp.Table[string, bindingHolder]
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -67,14 +78,20 @@ var _ = Describe("Heal", Ordered, func() {
 		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
 		svc = MustOpen(channel.OpenService(ctx, cfg))
-		open := func(name string) *gorp.Table[string, healHolder] {
-			return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
-				DB:         db,
-				Name:       name,
-				References: []gorp.Reference[string, healHolder]{healHolderRef()},
-			}))
-		}
-		displays, bindings = open("display"), open("binding")
+		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+			DB:   db,
+			Name: "display",
+			References: []gorp.Reference[string, healHolder]{
+				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
+			},
+		}))
+		bindings = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, bindingHolder]{
+			DB:   db,
+			Name: "binding",
+			References: []gorp.Reference[string, bindingHolder]{
+				holderRef(func(h *bindingHolder) *channel.Key { return &h.Channel }),
+			},
+		}))
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {
@@ -98,19 +115,18 @@ var _ = Describe("Heal", Ordered, func() {
 		})).To(Succeed())
 		return ch
 	}
-	type holders = *gorp.Table[string, healHolder]
-	hold := func(ctx SpecContext, t holders, k channel.Key) string {
+	hold := func(ctx SpecContext, k channel.Key) string {
 		GinkgoHelper()
 		key := UniqueChannelName()
-		Expect(t.NewCreate().
+		Expect(displays.NewCreate().
 			Entry(&healHolder{Key: key, Channel: k}).
 			Exec(ctx, db)).To(Succeed())
 		return key
 	}
-	held := func(ctx SpecContext, t holders, key string) channel.Key {
+	held := func(ctx SpecContext, key string) channel.Key {
 		GinkgoHelper()
 		var h healHolder
-		Expect(t.NewRetrieve().
+		Expect(displays.NewRetrieve().
 			Where(gorp.MatchKeys[string, healHolder](key)).
 			Entry(&h).
 			Exec(ctx, db)).To(Succeed())
@@ -139,13 +155,13 @@ var _ = Describe("Heal", Ordered, func() {
 	It("Should wait to heal a create until Heal runs", func(ctx SpecContext) {
 		g := createFolder(ctx)
 		dead := create(ctx, UniqueChannelName(), g)
-		display := hold(ctx, displays, dead.Key())
+		display := hold(ctx, dead.Key())
 		del(ctx, dead.Key())
 		live := create(ctx, dead.Name, g)
-		Expect(held(ctx, displays, display)).To(Equal(dead.Key()))
+		Expect(held(ctx, display)).To(Equal(dead.Key()))
 		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 		Expect(svc.Heal(ctx)).To(Succeed())
-		Expect(held(ctx, displays, display)).To(Equal(live.Key()))
+		Expect(held(ctx, display)).To(Equal(live.Key()))
 		Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 	})
 
@@ -154,12 +170,17 @@ var _ = Describe("Heal", Ordered, func() {
 	) {
 		g := createFolder(ctx)
 		dead := create(ctx, UniqueChannelName(), g)
-		display := hold(ctx, displays, dead.Key())
-		binding := hold(ctx, bindings, dead.Key())
+		display := hold(ctx, dead.Key())
+		binding := bindingHolder{Key: UniqueChannelName(), Channel: dead.Key()}
+		Expect(bindings.NewCreate().Entry(&binding).Exec(ctx, db)).To(Succeed())
 		del(ctx, dead.Key())
 		live := create(ctx, dead.Name, g)
-		Expect(held(ctx, displays, display)).To(Equal(live.Key()))
-		Expect(held(ctx, bindings, binding)).To(Equal(dead.Key()))
+		Expect(held(ctx, display)).To(Equal(live.Key()))
+		Expect(bindings.NewRetrieve().
+			Where(gorp.MatchKeys[string, bindingHolder](binding.Key)).
+			Entry(&binding).
+			Exec(ctx, db)).To(Succeed())
+		Expect(binding.Channel).To(Equal(dead.Key()))
 		Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 	})
 
@@ -167,10 +188,10 @@ var _ = Describe("Heal", Ordered, func() {
 		g := createFolder(ctx)
 		other := createFolder(ctx)
 		dead := create(ctx, UniqueChannelName(), g)
-		display := hold(ctx, displays, dead.Key())
+		display := hold(ctx, dead.Key())
 		del(ctx, dead.Key())
 		create(ctx, dead.Name, other)
-		Expect(held(ctx, displays, display)).To(Equal(dead.Key()))
+		Expect(held(ctx, display)).To(Equal(dead.Key()))
 		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 	})
 
@@ -179,13 +200,13 @@ var _ = Describe("Heal", Ordered, func() {
 	) {
 		g := createFolder(ctx)
 		dead := create(ctx, UniqueChannelName(), g)
-		display := hold(ctx, displays, dead.Key())
+		display := hold(ctx, dead.Key())
 		del(ctx, dead.Key())
 		live := create(ctx, UniqueChannelName(), g)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
 		})).To(Succeed())
-		Expect(held(ctx, displays, display)).To(Equal(dead.Key()))
+		Expect(held(ctx, display)).To(Equal(dead.Key()))
 		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 	})
 })
