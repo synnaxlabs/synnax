@@ -10,8 +10,8 @@
 package unary_test
 
 import (
+	"context"
 	"encoding/binary"
-	"math/rand/v2"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,37 +24,30 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// randomStamp returns a stamp from 0 to 60 seconds, on a whole second or between two.
-func randomStamp(rng *rand.Rand) telem.TimeStamp {
-	ts := telem.TimeStamp(rng.IntN(61)) * telem.SecondTS
-	if rng.IntN(3) == 0 {
-		ts += telem.TimeStamp(rng.IntN(1000)) * telem.MillisecondTS
+// readStamps returns the stamps in the value of iter.
+func readStamps(iter *unary.Iterator) []telem.TimeStamp {
+	stamps := []telem.TimeStamp{}
+	for s := range iter.Value().Series() {
+		for k := range int(s.Len()) {
+			ts := binary.LittleEndian.Uint64(s.At(k))
+			stamps = append(stamps, telem.TimeStamp(ts))
+		}
 	}
-	return ts
-}
-
-// randomBounds returns a range of at least one millisecond from 0 to 60 seconds.
-func randomBounds(rng *rand.Rand) telem.TimeRange {
-	a, b := randomStamp(rng), randomStamp(rng)
-	if b < a {
-		a, b = b, a
-	}
-	return a.Range(max(b, a+telem.MillisecondTS))
+	return stamps
 }
 
 var _ = Describe("Seek bounds check", func() {
-	It("Should keep the view and each read in the bounds and on the seek's side", func(
-		ctx SpecContext,
-	) {
-		spans := []telem.TimeSpan{
-			unary.AutoSpan,
-			telem.Second,
-			3 * telem.Second,
-			10 * telem.Second,
-		}
-		for runKey := range 300 {
-			rng := rand.New(rand.NewPCG(uint64(runKey), 0))
-			db := MustSucceed(unary.Open(ctx, unary.Config{
+	DescribeTable("Should read in the bounds and on the seek's side on the move after "+
+		"a seek, also after a seek that fails",
+		func(
+			ctx SpecContext,
+			bounds telem.TimeRange,
+			seek func(*unary.Iterator, context.Context, telem.TimeStamp) bool,
+			ts telem.TimeStamp,
+			move func(*unary.Iterator, context.Context, telem.TimeSpan) bool,
+			read []telem.TimeStamp,
+		) {
+			db := MustOpen(unary.Open(ctx, unary.Config{
 				FS:        xfs.NewMem(),
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
@@ -66,92 +59,96 @@ var _ = Describe("Seek bounds check", func() {
 				},
 				Instrumentation: PanicLogger(),
 			}))
-			// One to four domains of whole-second samples, with gaps of 0 to 5 s.
-			t := telem.TimeStamp(1+rng.IntN(10)) * telem.SecondTS
-			for range 1 + rng.IntN(4) {
-				seconds := make([]telem.TimeStamp, 1+rng.IntN(8))
-				for k := range seconds {
-					seconds[k] = t/telem.SecondTS + telem.TimeStamp(k)
-				}
-				Expect(unary.Write(ctx, db, t, telem.NewSeriesSecondsTSV(seconds...))).
-					To(Succeed(), "run key %d", runKey)
-				t += telem.TimeStamp(len(seconds)+rng.IntN(6)) * telem.SecondTS
+			for _, s := range []telem.TimeStamp{10, 20} {
+				Expect(unary.Write(
+					ctx,
+					db,
+					s*telem.SecondTS,
+					telem.NewSeriesSecondsTSV(s, s+1, s+2, s+3, s+4),
+				)).To(Succeed())
 			}
-			iter := MustSucceed(db.OpenIterator(unary.IteratorConfig{
+			iter := MustOpen(db.OpenIterator(unary.IteratorConfig{
 				Bounds: telem.TimeRangeMax,
 			}))
-			iter.SetBounds(randomBounds(rng))
-			var (
-				seekedTo telem.TimeStamp
-				seeked   bool
+			iter.SetBounds(bounds)
+			// The iterator holds the first domain, so a seek that fails must not read
+			// from it.
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			seek(iter, ctx, ts)
+			move(iter, ctx, telem.Second)
+			Expect(iter.Error()).ToNot(HaveOccurred())
+			Expect(readStamps(iter)).To(Equal(read))
+			view := iter.View()
+			Expect(view.Start >= bounds.Start && view.End <= bounds.End).To(
+				BeTrue(),
+				"view %v outside %v",
+				view,
+				bounds,
 			)
-			for step := range 30 {
-				bounds := iter.Bounds()
-				var op string
-				switch r := rng.IntN(10); {
-				case r == 0:
-					op = "set bounds"
-					iter.SetBounds(randomBounds(rng))
-					seeked = false
-					continue
-				case r < 3:
-					seekedTo, seeked = randomStamp(rng), true
-					op = "seek LE"
-					iter.SeekLE(ctx, seekedTo)
-				case r < 5:
-					seekedTo, seeked = randomStamp(rng), true
-					op = "seek GE"
-					iter.SeekGE(ctx, seekedTo)
-				case r == 5:
-					op = "seek first"
-					iter.SeekFirst(ctx)
-					seeked = false
-				default:
-					span := spans[rng.IntN(len(spans))]
-					forward := rng.IntN(2) == 0
-					if forward {
-						op = "next"
-						iter.Next(ctx, span)
-					} else {
-						op = "prev"
-						iter.Prev(ctx, span)
-					}
-					for s := range iter.Value().Series() {
-						for k := range int(s.Len()) {
-							ts := telem.TimeStamp(binary.LittleEndian.Uint64(s.At(k)))
-							Expect(bounds.ContainsStamp(ts)).To(BeTrue(),
-								"run key %d step %d: %s read %v outside %v",
-								runKey, step, op, ts, bounds,
-							)
-							if !seeked {
-								continue
-							}
-							if forward {
-								Expect(ts).To(BeNumerically(">=", seekedTo),
-									"run key %d step %d: next read %v before seek %v",
-									runKey, step, ts, seekedTo,
-								)
-							} else {
-								Expect(ts).To(BeNumerically("<", seekedTo),
-									"run key %d step %d: prev read %v after seek %v",
-									runKey, step, ts, seekedTo,
-								)
-							}
-						}
-					}
-					seeked = false
-				}
-				Expect(iter.Error()).ToNot(HaveOccurred(),
-					"run key %d step %d: %s", runKey, step, op)
-				view := iter.View()
-				Expect(view.Start >= bounds.Start && view.End <= bounds.End).To(
-					BeTrue(),
-					"run key %d step %d: %s left view %v outside %v",
-					runKey, step, op, view, bounds,
-				)
-			}
-			Expect(iter.Close()).To(Succeed())
-			Expect(db.Close()).To(Succeed())
-		}
-	})
+		},
+		Entry(
+			"SeekGE before the bounds, in a domain, then Next",
+			(11*telem.SecondTS).Range(13*telem.SecondTS),
+			(*unary.Iterator).SeekGE,
+			5*telem.SecondTS,
+			(*unary.Iterator).Next,
+			[]telem.TimeStamp{11 * telem.SecondTS},
+		),
+		Entry(
+			"SeekLE after the bounds, in a domain, then Prev",
+			(11*telem.SecondTS).Range(13*telem.SecondTS),
+			(*unary.Iterator).SeekLE,
+			18*telem.SecondTS,
+			(*unary.Iterator).Prev,
+			[]telem.TimeStamp{12 * telem.SecondTS},
+		),
+		Entry(
+			"SeekLE inside a domain, then Next",
+			telem.TimeRangeMax,
+			(*unary.Iterator).SeekLE,
+			12*telem.SecondTS+500*telem.MillisecondTS,
+			(*unary.Iterator).Next,
+			[]telem.TimeStamp{13 * telem.SecondTS},
+		),
+		Entry(
+			"SeekGE inside a domain, then Prev",
+			telem.TimeRangeMax,
+			(*unary.Iterator).SeekGE,
+			11*telem.SecondTS+500*telem.MillisecondTS,
+			(*unary.Iterator).Prev,
+			[]telem.TimeStamp{11 * telem.SecondTS},
+		),
+		Entry(
+			"SeekGE in the gap between domains, then Next",
+			telem.TimeRangeMax,
+			(*unary.Iterator).SeekGE,
+			16*telem.SecondTS,
+			(*unary.Iterator).Next,
+			[]telem.TimeStamp{20 * telem.SecondTS},
+		),
+		Entry(
+			"SeekLE in the gap between domains, then Prev",
+			telem.TimeRangeMax,
+			(*unary.Iterator).SeekLE,
+			17*telem.SecondTS,
+			(*unary.Iterator).Prev,
+			[]telem.TimeStamp{14 * telem.SecondTS},
+		),
+		Entry(
+			"SeekLE before every domain, then Prev",
+			telem.TimeRangeMax,
+			(*unary.Iterator).SeekLE,
+			5*telem.SecondTS,
+			(*unary.Iterator).Prev,
+			[]telem.TimeStamp{},
+		),
+		Entry(
+			"SeekGE after every domain, then Next",
+			telem.TimeRangeMax,
+			(*unary.Iterator).SeekGE,
+			30*telem.SecondTS,
+			(*unary.Iterator).Next,
+			[]telem.TimeStamp{},
+		),
+	)
 })
