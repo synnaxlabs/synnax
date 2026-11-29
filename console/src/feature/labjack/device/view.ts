@@ -29,8 +29,7 @@ export interface View {
   configured: boolean;
 }
 
-/** The view of a device from the generic device table. */
-export const toView = ({
+const toView = ({
   key,
   rack,
   name,
@@ -45,9 +44,8 @@ const MODELS: Record<labjack.device.Model, Model> = {
   t8: T8_MODEL,
 };
 
-/** The view of a device from the typed device table. A typed device is configured
- * once it has an identifier. */
-export const fromTyped = ({
+// A typed device is configured once it has an identifier.
+const fromTyped = ({
   key,
   rack,
   name,
