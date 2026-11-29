@@ -99,14 +99,6 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
-	identity := func(s server.Server) server.Identity {
-		return server.Identity{
-			Rack:          s.Rack,
-			Name:          s.Name,
-			Connection:    s.Connection,
-			RequestPolicy: s.RequestPolicy,
-		}
-	}
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
@@ -320,112 +312,6 @@ var _ = Describe("Service", func() {
 		)
 	})
 
-	Describe("ApplyUpdate", func() {
-		It("Should write the identity group and keep the channel maps", func(
-			ctx SpecContext,
-		) {
-			s := newServer()
-			s.Reads = []server.Read{read(5, ch[4], ch[5])}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			update := identity(s)
-			update.Name = "Renamed"
-			update.Connection = rtu(9600)
-			update.RequestPolicy.Delay = 10 * telem.Millisecond
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: update},
-			})).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Connection).To(Equal(rtu(9600)))
-			Expect(got.RequestPolicy.Delay).To(Equal(10 * telem.Millisecond))
-			Expect(got.Reads).To(Equal(s.Reads))
-			Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Renamed"))
-		})
-
-		It("Should write the configuration group and keep the connection", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-					Reads:  []server.Read{read(1, ch[1], ch[2])},
-					Writes: []server.Write{write(2, ch[3])},
-				}},
-			})).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Name).To(Equal(s.Name))
-			Expect(got.Connection).To(Equal(s.Connection))
-			Expect(got.RequestPolicy).To(Equal(s.RequestPolicy))
-			Expect(got.Reads).To(Equal([]server.Read{read(1, ch[1], ch[2])}))
-			Expect(got.Writes).To(Equal([]server.Write{write(2, ch[3])}))
-		})
-
-		It("Should move the status with the rack", func(ctx SpecContext) {
-			s := create(ctx)
-			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			update := identity(s)
-			update.Rack = other.Key
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: update},
-			})).To(Succeed())
-			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
-		})
-
-		It("Should write an unknown status when the status is missing", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			Expect(stat.NewWriter(tx).Delete(ctx, retrieveStatus(ctx, s.Key).Key)).
-				To(Succeed())
-			update := identity(s)
-			update.Name = "Renamed"
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: update},
-			})).To(Succeed())
-			st := retrieveStatus(ctx, s.Key)
-			Expect(st.Message).To(Equal("Status unknown"))
-			Expect(st.Name).To(Equal("Renamed"))
-		})
-
-		DescribeTable(
-			"Should reject an invalid update",
-			func(ctx SpecContext, update func(server.Server) server.Update) {
-				s := create(ctx)
-				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, update(s))).
-					To(MatchError(validate.ErrValidation))
-				Expect(retrieve(ctx, s.Key)).To(Equal(s))
-			},
-			Entry("no group", func(server.Server) server.Update {
-				return server.Update{}
-			}),
-			Entry("an identity on rack 0", func(s server.Server) server.Update {
-				i := identity(s)
-				i.Rack = 0
-				return server.Update{Variant: server.IdentityUpdate{Identity: i}}
-			}),
-			Entry("an identity without a name", func(s server.Server) server.Update {
-				i := identity(s)
-				i.Name = ""
-				return server.Update{Variant: server.IdentityUpdate{Identity: i}}
-			}),
-			Entry(
-				"a baud rate the Driver cannot set",
-				func(s server.Server) server.Update {
-					i := identity(s)
-					i.Connection = rtu(14400)
-					return server.Update{Variant: server.IdentityUpdate{Identity: i}}
-				},
-			),
-		)
-
-		It("Should return not found for a missing server", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), server.Update{
-				Variant: server.ConfigurationUpdate{},
-			})).To(MatchError(query.ErrNotFound))
-		})
-	})
-
 	Describe("Apply", func() {
 		set := func(path []string, value any) server.Action {
 			return server.NewSetAction(server.SetPayload{Path: path, Value: value})
@@ -446,6 +332,19 @@ var _ = Describe("Service", func() {
 			move := set([]string{"rack"}, other.Key)
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, move)).To(Succeed())
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
+		})
+
+		It("Should write an unknown status when the status is missing", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			Expect(stat.NewWriter(tx).Delete(ctx, retrieveStatus(ctx, s.Key).Key)).
+				To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set([]string{"name"}, "Mixer"))).
+				To(Succeed())
+			st := retrieveStatus(ctx, s.Key)
+			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Name).To(Equal("Mixer"))
 		})
 
 		It("Should keep edits to different fields from separate dispatches", func(

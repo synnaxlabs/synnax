@@ -370,7 +370,6 @@ type Transport struct {
 		modbusserver.RetrieveRequest,
 		modbusserver.RetrieveResponse,
 	]
-	ModbusServerUpdate   freighter.UnaryServer[modbusserver.UpdateRequest, struct{}]
 	ModbusServerDispatch freighter.UnaryServer[modbusserver.DispatchRequest, struct{}]
 	ModbusServerDelete   freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
 
@@ -732,7 +731,6 @@ func (l *Layer) BindTo(t Transport) {
 		// MODBUS SERVER
 		t.ModbusServerCreate,
 		t.ModbusServerRetrieve,
-		t.ModbusServerUpdate,
 		t.ModbusServerDispatch,
 		t.ModbusServerDelete,
 
@@ -1088,7 +1086,6 @@ func (l *Layer) BindTo(t Transport) {
 	// MODBUS SERVER
 	t.ModbusServerCreate.BindHandler(bind.Write(l.binder, l.ModbusServer.Create))
 	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
-	t.ModbusServerUpdate.BindHandler(bind.Write(l.binder, l.ModbusServer.Update))
 	t.ModbusServerDispatch.BindHandler(bind.Write(l.binder, l.ModbusServer.Dispatch))
 	t.ModbusServerDelete.BindHandler(bind.Write(l.binder, l.ModbusServer.Delete))
 
