@@ -71,9 +71,13 @@ func zero(f xfs.File, size int64) error {
 // Config is the configuration of a log.
 type Config struct {
 	// FS is the root of the database.
+	//
+	// [REQUIRED]
 	FS xfs.FS
 	// Executor runs each step of the log owner: one batch of entries, or a mark. It
 	// must run every function it gets.
+	//
+	// [REQUIRED]
 	Executor func(f func())
 	// OnDurable gets the sequence and the records of each entry once its frame is
 	// synced, in log order and before the entry's ack, on the step of the owner. It
@@ -84,19 +88,27 @@ type Config struct {
 	// caller of Append for an entry refused at once. It must return at once.
 	OnRefused func(records []Record, err error)
 	// Prepare asks for the file of the log of generation next and returns at once. The
-	// caller of Prepare later calls Log.Prepared.
+	// hook later answers with Log.Prepared.
 	Prepare func(next uint64)
-	// Switched reports that the log of generation is live, after every entry of the log
-	// before it went to OnDurable and before any entry of it does. It must return at
-	// once.
-	Switched func(generation uint64)
+	// OnSwitched reports that the log of generation is live, after every entry of the
+	// log before it went to OnDurable and before any entry of it does. It must return
+	// at once.
+	OnSwitched func(generation uint64)
 	// DB is the identity of the database.
+	//
+	// [OPTIONAL]
 	DB uint64
 	// Generation is the generation of the log, from 1.
+	//
+	// [REQUIRED]
 	Generation uint64
 	// Sequence is the sequence of the first entry of the log, from 1.
+	//
+	// [REQUIRED]
 	Sequence uint64
 	// PrevCRC is the crc field of the last frame of the generation before, or 0.
+	//
+	// [OPTIONAL]
 	PrevCRC uint32
 }
 
@@ -109,7 +121,7 @@ func (c Config) validate() error {
 	v.NotNil("on_durable", c.OnDurable)
 	v.NotNil("on_refused", c.OnRefused)
 	v.NotNil("prepare", c.Prepare)
-	v.NotNil("switched", c.Switched)
+	v.NotNil("on_switched", c.OnSwitched)
 	v.Positive("generation", c.Generation)
 	v.Positive("sequence", c.Sequence)
 	return v.Error()
@@ -168,7 +180,7 @@ type Log struct {
 
 // Start writes both header copies of the prepared log of cfg, syncs it, and returns the
 // log, ready for its first frame. The size of the file is the size of the log, a whole
-// number of blocks that holds the frames start, the delete reserve, and two blocks.
+// number of blocks of at least 8 times DeleteReserve.
 func Start(cfg Config) (*Log, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -398,12 +410,14 @@ func (l *Log) write(queue []pending) {
 			size = int64(FrameHeaderSize + len(p.entry))
 		}
 		if start+size > l.size/4*3 && size <= MaxFrame {
-			flush()
-			if failed = l.advance(); failed != nil {
+			switched, err := l.switchIfReady(flush)
+			if failed = err; failed != nil {
 				l.refuse(p, failed)
 				continue
 			}
-			start, size = l.nextStart(), int64(FrameHeaderSize+len(p.entry))
+			if switched {
+				start, size = l.nextStart(), int64(FrameHeaderSize+len(p.entry))
+			}
 		}
 		if err := l.fits(p, start, size); err != nil {
 			// Each entry ahead of a refusal gets its answer first.

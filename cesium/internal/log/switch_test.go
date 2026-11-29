@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
 	"github.com/synnaxlabs/x/errors"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -51,7 +52,7 @@ var _ = Describe("Switch", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			var (
-				fs    *opFS
+				fs    *opfs.FS
 				l     *log.Log
 				ran   chan error
 				hook  *durables
@@ -61,7 +62,8 @@ var _ = Describe("Switch", func() {
 			// open starts log 3 of logSize bytes, and answers each Prepare with answer.
 			open := func(answer func(next uint64)) {
 				GinkgoHelper()
-				fs, hook, calls = newOpFS(makeFS()), &durables{}, &switches{}
+				fs = opfs.New(makeFS(), "write", "sync", "syncdir")
+				hook, calls = &durables{}, &switches{}
 				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
 				l = MustSucceed(log.Start(log.Config{
 					FS:        fs,
@@ -72,7 +74,7 @@ var _ = Describe("Switch", func() {
 						calls.prepare(next)
 						go answer(next)
 					},
-					Switched:   calls.onSwitched,
+					OnSwitched: calls.onSwitched,
 					DB:         db,
 					Generation: generation,
 					Sequence:   5,
@@ -100,6 +102,36 @@ var _ = Describe("Switch", func() {
 				}
 				return seq
 			}
+
+			It(
+				"Should write the entries that queue past three quarters in one frame "+
+					"while the next file is not ready",
+				func() {
+					open(func(uint64) {})
+					fill()
+					fs.Hold()
+					first := l.Append(of(&log.Drop{Key: 1}))
+					Eventually(fs.Held()).Should(Receive())
+					later := make([]log.Ack, 5)
+					for i := range later {
+						later[i] = l.Append(of(&log.Drop{Key: uint32(i + 2)}))
+					}
+					fs.Free()
+					seq := MustSucceed(first.Wait()) + 1
+					seqs := make([]uint64, len(later))
+					for i, a := range later {
+						seqs[i] = MustSucceed(a.Wait())
+						Expect(seqs[i]).To(Equal(seq + uint64(i)))
+					}
+					// The hold may catch the idle mark after fill instead of the frame
+					// of first, so first can share the frame of the later entries.
+					frames := walkLog(logBytes(fs, generation), generation)
+					Expect(frames).To(ContainElement(Satisfy(func(f log.Frame) bool {
+						return f.Sequence <= seqs[0] &&
+							seqs[len(seqs)-1] < f.Sequence+uint64(f.Count)
+					})), "one frame holds sequences %v", seqs)
+				},
+			)
 
 			It(
 				"Should switch to the next log before a frame passes three quarters, "+
@@ -132,8 +164,8 @@ var _ = Describe("Switch", func() {
 			)
 
 			It(
-				"Should go on in the live log past three quarters until the next file is "+
-					"ready, then switch",
+				"Should go on in the live log past three quarters "+
+					"until the next file is ready, then switch",
 				func() {
 					asked := make(chan uint64, 4)
 					open(func(next uint64) { asked <- next })

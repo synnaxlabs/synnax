@@ -11,6 +11,7 @@ package checkpoint_test
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
@@ -42,8 +43,9 @@ func checkOrder(t *testing.T, s *state.Snapshot) {
 		if i > 0 && c.Key <= s.Channels[i-1].Key {
 			t.Fatalf("key %d is not above key %d", c.Key, s.Channels[i-1].Key)
 		}
-		for j, seg := range c.Segments {
-			if j > 0 && seg.ID <= c.Segments[j-1].ID {
+		segs := slices.Collect(c.All())
+		for j, seg := range segs {
+			if j > 0 && seg.ID <= segs[j-1].ID {
 				t.Fatalf("segment %d of key %d is out of order", seg.ID, c.Key)
 			}
 		}

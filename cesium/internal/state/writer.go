@@ -235,7 +235,7 @@ type segmentRequest struct {
 func (r *segmentRequest) fail(err error) { r.w.done <- err }
 
 func (r *segmentRequest) run(s *State) {
-	if err := s.checkSegment(r); err != nil {
+	if err := s.checkNewSegment(r); err != nil {
 		r.w.done <- err
 		return
 	}
@@ -270,7 +270,8 @@ func (r *alignmentRequest) run(s *State) {
 }
 
 // NewSegment gives out a segment identity, registers a new open segment of key that w
-// holds, and returns its identity. The caller logs its Create.
+// holds, and returns its identity. The caller logs its Create. It returns an error that
+// wraps validate.ErrValidation when w does not write key, or already holds one.
 func (w *Writer) NewSegment(key uint32) (uint64, error) {
 	r := &segmentRequest{w: w, key: key}
 	if err := w.call(r); err != nil {
@@ -279,13 +280,18 @@ func (w *Writer) NewSegment(key uint32) (uint64, error) {
 	return r.id, nil
 }
 
-func (s *State) checkSegment(r *segmentRequest) error {
+func (s *State) checkNewSegment(r *segmentRequest) error {
 	t, ok := r.w.types[r.key]
 	switch {
 	case !ok:
-		return errors.Newf("writer does not write key %d", r.key)
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"writer does not write key %d",
+			r.key,
+		)
 	case r.w.held[r.key] != nil:
-		return errors.Newf(
+		return errors.Wrapf(
+			validate.ErrValidation,
 			"writer holds open segment %d of key %d",
 			r.w.held[r.key].vis.ID,
 			r.key,
@@ -303,7 +309,7 @@ func (s *State) newSegment(r *segmentRequest) {
 		Clock:    r.w.cfg.Clock,
 		Version:  s.cfg.Version,
 		DataType: r.dataType,
-	}}
+	}, visSpan: noSpan(), dur: durable{span: noSpan()}}
 	s.core.segments[id] = seg
 	ch := s.core.channel(r.key)
 	ch.insert(seg)
@@ -312,6 +318,9 @@ func (s *State) newSegment(r *segmentRequest) {
 	r.w.held[r.key] = seg
 	r.id = id
 }
+
+// blocks counts the blocks of each kind of value that the owner reserved.
+type blocks struct{ segments, alignments int }
 
 func block(n int) uint64 {
 	if n == 1 {
@@ -335,21 +344,24 @@ func (s *State) reserveAhead() {
 	if s.core.reserved != l {
 		return
 	}
-	next, blocks := l, [2]int{s.idBlocks, s.alignBlocks}
-	if room(s.nextID, l.Segments) <= block(s.idBlocks)/2 {
-		s.idBlocks++
-		next.Segments = max(l.Segments, s.nextID) + block(s.idBlocks)
+	next, before := l, s.blocks
+	if room(s.nextID, l.Segments) <= block(s.blocks.segments)/2 {
+		s.blocks.segments++
+		next.Segments = max(l.Segments, s.nextID) + block(s.blocks.segments)
 	}
 	zero := uint64(alignment.ZeroLeading)
 	if l.Alignments < zero &&
-		room(s.nextAlign, l.Alignments) <= block(s.alignBlocks)/2 {
-		s.alignBlocks++
-		next.Alignments = min(max(l.Alignments, s.nextAlign)+block(s.alignBlocks), zero)
+		room(s.nextAlign, l.Alignments) <= block(s.blocks.alignments)/2 {
+		s.blocks.alignments++
+		next.Alignments = min(
+			max(l.Alignments, s.nextAlign)+block(s.blocks.alignments),
+			zero,
+		)
 	}
 	if next == l {
 		return
 	}
-	s.core.reserved, s.refusedBlocks = next, blocks
+	s.core.reserved, s.refusedBlocks = next, before
 	s.entry.Reset()
 	s.entry.Add(&log.Reserve{Segments: next.Segments, Alignments: next.Alignments})
 	s.cfg.Append(&s.entry)
@@ -362,7 +374,6 @@ func (s *State) park(r request) {
 	s.reserveAhead()
 }
 
-// unpark runs the parked requests again.
 func (s *State) unpark() {
 	parked := s.parked
 	s.parked = nil
@@ -371,7 +382,6 @@ func (s *State) unpark() {
 	}
 }
 
-// failParked fails every parked request with err.
 func (s *State) failParked(err error) {
 	for _, r := range s.parked {
 		r.fail(err)
@@ -390,7 +400,7 @@ func (r *refusedRequest) run(s *State) {
 	for _, rec := range r.records {
 		if _, ok := rec.(*log.Reserve); ok {
 			s.core.reserved = s.core.limits
-			s.idBlocks, s.alignBlocks = s.refusedBlocks[0], s.refusedBlocks[1]
+			s.blocks = s.refusedBlocks
 			s.failParked(r.err)
 			return
 		}
@@ -421,7 +431,7 @@ type commitRequest struct {
 
 func (r *commitRequest) fail(err error) { r.w.done <- err }
 
-func (r *commitRequest) run(s *State) { r.w.done <- s.commit(r.w, r.c) }
+func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.c) }
 
 // Commit checks c against the claims and the stored data of its keys, and makes its
 // samples visible. The caller logs c at its next sync. It returns an error that wraps
@@ -437,20 +447,15 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	}
 	first, last := telem.TimeStamp(c.First), telem.TimeStamp(c.Last)
 	for i, slot := range c.Slots {
+		if err := checkOrder(c, i); err != nil {
+			return err
+		}
 		seg := s.core.segments[slot.Segment]
-		switch {
-		case i > 0 && slot.Segment <= c.Slots[i-1].Segment:
-			return refuse("commit slot %d names segment %d, not above segment %d", i,
-				slot.Segment, c.Slots[i-1].Segment)
-		case seg == nil || seg.holder != w || w.held[seg.key] != seg:
+		if seg == nil || seg.holder != w {
 			return refuse("commit names segment %d, which the writer does not hold",
 				slot.Segment)
-		case slot.Length <= seg.vis.Length:
-			return refuse("commit gives segment %d length %d, not above %d",
-				slot.Segment, slot.Length, seg.vis.Length)
 		}
-		err := checkGrow(slot.Segment, seg.key, seg.vis.Pointers, c, seg.vis.Length,
-			slot.Length)
+		err := checkGrow(c, slot, seg.key, seg.vis.Pointers, seg.vis.Length)
 		if err != nil {
 			return err
 		}
@@ -476,7 +481,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	return nil
 }
 
-func (s *State) commit(w *Writer, c *log.Commit) error {
+func (s *State) commitVisible(w *Writer, c *log.Commit) error {
 	if err := s.checkVisible(w, c); err != nil {
 		return err
 	}
@@ -489,12 +494,14 @@ func (s *State) commit(w *Writer, c *log.Commit) error {
 	}
 	for _, slot := range c.Slots {
 		seg := s.core.segments[slot.Segment]
-		p, extended := grow(seg.vis.Pointers, telem.Alignment(c.Alignment), first, last,
-			seg.vis.Length, slot.Length, c.Samples)
-		seg.vis.Pointers = extend(seg.vis.Pointers, p, extended, false)
+		var p Pointer
+		seg.vis.Pointers, seg.visSpan, p = growView(seg.vis.Pointers, seg.visSpan,
+			seg.vis.Length, c, slot, false)
 		seg.vis.Length, seg.vis.TailCRC = slot.Length, slot.TailCRC
-		s.core.channels[seg.key].checkViews()
-		s.core.channels[seg.key].publish()
+		ch := s.core.channels[seg.key]
+		ch.visSpan = ch.visSpan.cover(p)
+		ch.checkViews()
+		ch.publish()
 	}
 	return nil
 }
@@ -507,6 +514,44 @@ type sealRequest struct {
 
 func (r *sealRequest) fail(err error) { r.w.done <- err }
 
+func (r *sealRequest) run(s *State) {
+	seg, ok := r.w.held[r.key]
+	if !ok {
+		r.w.done <- errors.Wrapf(
+			validate.ErrValidation,
+			"writer holds no open segment of key %d",
+			r.key,
+		)
+		return
+	}
+	r.seal = s.sealVisible(r.w, seg)
+	s.core.channels[r.key].publish()
+	r.w.done <- nil
+}
+
+// sealVisible seals seg in the visible view, takes it from w, and returns its Seal.
+func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
+	s.core.channels[seg.key].seal(seg)
+	seg.holder = nil
+	delete(w.held, seg.key)
+	return log.Seal{
+		Segment: seg.vis.ID,
+		Length:  seg.vis.Length,
+		TailCRC: seg.vis.TailCRC,
+	}
+}
+
+// Seal seals the open segment that w holds for key at its committed length, and returns
+// the Seal that the caller logs. It returns an error that wraps validate.ErrValidation
+// when w holds no open segment of key.
+func (w *Writer) Seal(key uint32) (log.Seal, error) {
+	r := &sealRequest{w: w, key: key}
+	if err := w.call(r); err != nil {
+		return log.Seal{}, err
+	}
+	return r.seal, nil
+}
+
 type takeBackRequest struct {
 	w     *Writer
 	seals []log.Seal
@@ -517,38 +562,6 @@ func (r *takeBackRequest) fail(err error) { r.w.done <- err }
 func (r *takeBackRequest) run(s *State) {
 	r.seals = s.takeBack(r.w)
 	r.w.done <- nil
-}
-
-func (r *sealRequest) run(s *State) {
-	seg, ok := r.w.held[r.key]
-	if !ok {
-		r.w.done <- errors.Newf("writer holds no open segment of key %d", r.key)
-		return
-	}
-	r.seal = s.sealVisible(r.w, seg)
-	s.core.channels[r.key].publish()
-	r.w.done <- nil
-}
-
-// sealVisible seals seg in the visible view, takes it from w, and returns its Seal.
-func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
-	seg.vis.Sealed, seg.holder = true, nil
-	delete(w.held, seg.key)
-	return log.Seal{
-		Segment: seg.vis.ID,
-		Length:  seg.vis.Length,
-		TailCRC: seg.vis.TailCRC,
-	}
-}
-
-// Seal seals the open segment that w holds for key at its committed length, and returns
-// the Seal that the caller logs.
-func (w *Writer) Seal(key uint32) (log.Seal, error) {
-	r := &sealRequest{w: w, key: key}
-	if err := w.call(r); err != nil {
-		return log.Seal{}, err
-	}
-	return r.seal, nil
 }
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
@@ -569,14 +582,16 @@ func (s *State) takeBack(w *Writer) []log.Seal {
 	for _, seg := range w.held {
 		if !seg.dur.created {
 			delete(w.held, seg.key)
-			s.drop(seg)
+			s.discard(seg)
 			continue
 		}
-		seg.vis.Pointers = slices.Clone(seg.dur.pointers)
+		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
 		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
-		s.core.channels[seg.key].checkViews()
+		ch := s.core.channels[seg.key]
+		ch.respan()
+		ch.checkViews()
 		seals = append(seals, s.sealVisible(w, seg))
-		s.core.channels[seg.key].publish()
+		ch.publish()
 	}
 	sortSeals(seals)
 	return seals
@@ -591,10 +606,8 @@ func sortSeals(seals []log.Seal) {
 
 type switchRequest struct{ generation uint64 }
 
-// run seals each open segment that no writer holds, takes the durable snapshot that the
-// head of the new log holds, appends the Seals, and hands the snapshot over. An unheld
-// open segment that no durable Create made has no durable byte, so it leaves the state
-// for the database to unlink.
+// run takes each unheld open segment that no durable Create made out of the state
+// instead of sealing it, since it has no durable byte, for the database to unlink.
 func (r *switchRequest) run(s *State) {
 	var seals []log.Seal
 	for id, seg := range s.core.segments {
@@ -602,10 +615,10 @@ func (r *switchRequest) run(s *State) {
 			continue
 		}
 		if !seg.dur.created {
-			s.drop(seg)
+			s.discard(seg)
 			continue
 		}
-		seg.vis.Sealed = true
+		s.core.channels[seg.key].seal(seg)
 		seals = append(seals, log.Seal{
 			Segment: id,
 			Length:  seg.vis.Length,
@@ -627,11 +640,11 @@ func (r *switchRequest) run(s *State) {
 
 func (*switchRequest) fail(error) {}
 
-// drop takes seg, which has no durable byte, out of the state, for the database to
+// discard takes seg, which has no durable byte, out of the state, for the database to
 // unlink its file.
-func (s *State) drop(seg *segEntry) {
+func (s *State) discard(seg *segEntry) {
 	ch := s.core.channels[seg.key]
-	ch.remove(seg.vis.ID)
+	ch.remove(seg)
 	delete(s.core.segments, seg.vis.ID)
 	s.core.dead = append(s.core.dead, seg.vis.ID)
 	ch.publish()

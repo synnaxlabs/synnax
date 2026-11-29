@@ -12,6 +12,7 @@ package checkpoint_test
 import (
 	"context"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -321,7 +322,7 @@ var _ = Describe("Owner", func() {
 						Expect(st.Refused(records, err)).To(Succeed())
 					},
 					Prepare: cp.Prepare,
-					Switched: func(g uint64) {
+					OnSwitched: func(g uint64) {
 						Expect(st.Switch(g)).To(Succeed())
 					},
 					DB:         db,
@@ -383,12 +384,14 @@ var _ = Describe("Owner", func() {
 					log.DecodeHeader(fileBytes(fs, log.Name(2)), db, 2, 0),
 				)
 				Expect(head.Sequence).To(Equal(next.Sequence - 1))
-				Expect(head.Channels[0].Segments[0].Sealed).
+				Expect(slices.Collect(head.Channels[0].All())[0].Sealed).
 					To(BeFalse(), "sealed after the switch")
 				Expect(len(head.Intents) % 10_000).To(BeZero())
 				Expect(len(head.Intents)).To(BeNumerically("<", fillers*10_000))
 				Expect(MustSucceed(st.Snapshot()).Intents).To(HaveLen(fillers * 10_000))
-				Eventually(func() bool { return st.Channel(5).Segments[0].Sealed }).
+				Eventually(
+					func() bool { return slices.Collect(st.Channel(5).All())[0].Sealed },
+				).
 					WithTimeout(fileTimeout).
 					Should(BeTrue())
 			},

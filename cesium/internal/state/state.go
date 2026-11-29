@@ -13,7 +13,11 @@
 // does no I/O.
 package state
 
-import "github.com/synnaxlabs/x/telem"
+import (
+	"iter"
+
+	"github.com/synnaxlabs/x/telem"
+)
 
 // Pointer is a committed byte range of a segment.
 type Pointer struct {
@@ -39,19 +43,58 @@ type Segment struct {
 	DataType uint8
 	// Sealed is true when the segment never grows again.
 	Sealed bool
-	// Length is the committed length in stream bytes, and TailCRC the running
-	// checksum of the unfinished last block there.
+	// Length is the committed length in stream bytes, and TailCRC the running checksum
+	// of the unfinished last block there.
 	Length, TailCRC uint32
 	// Pointers are the committed ranges, in stream order.
 	Pointers []Pointer
 }
 
 // Channel is the state of one key. A Channel that the state publishes never changes.
+// Read its segments with All.
 type Channel struct {
 	Key uint32
-	// Segments are in rising order of identity.
-	Segments []Segment
+	// sealed holds the sealed segments and open the others, each in rising order of
+	// identity. Published Channels share sealed.
+	sealed, open []Segment
 }
+
+// NewChannel returns the Channel of key with segs, which are in rising order of
+// identity.
+func NewChannel(key uint32, segs ...Segment) *Channel {
+	c := &Channel{Key: key}
+	for _, seg := range segs {
+		if seg.Sealed {
+			c.sealed = append(c.sealed, seg)
+		} else {
+			c.open = append(c.open, seg)
+		}
+	}
+	return c
+}
+
+// All returns the segments of c in rising order of identity. The caller must not change
+// them.
+func (c *Channel) All() iter.Seq[*Segment] {
+	return func(yield func(*Segment) bool) {
+		i, j := 0, 0
+		for i < len(c.sealed) || j < len(c.open) {
+			var seg *Segment
+			if j == len(c.open) ||
+				(i < len(c.sealed) && c.sealed[i].ID < c.open[j].ID) {
+				seg, i = &c.sealed[i], i+1
+			} else {
+				seg, j = &c.open[j], j+1
+			}
+			if !yield(seg) {
+				return
+			}
+		}
+	}
+}
+
+// Len returns how many segments c holds.
+func (c *Channel) Len() int { return len(c.sealed) + len(c.open) }
 
 // Limits are the values below which the database gives out identities and numbers.
 type Limits struct {
@@ -59,7 +102,7 @@ type Limits struct {
 	Segments uint64
 	// Alignments is the alignment number limit.
 	Alignments uint64
-	// Parts is the part identity limit.
+	// Parts is the identity limit of part records. This package gives out no part yet.
 	Parts uint64
 }
 

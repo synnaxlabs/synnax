@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func clockWriter(start int64, bounded bool, keys ...uint32) state.WriterConfig {
@@ -99,6 +100,72 @@ var _ = Describe("Writer", func() {
 		}))
 	})
 
+	It("Should refuse a new segment of a key that the writer does not write", func() {
+		start(head(5, 3))
+		w := open(clockWriter(0, false, 1))
+		Expect(w.NewSegment(9)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("writer does not write key 9")),
+		))
+	})
+
+	It("Should refuse a new segment of a key while the writer holds an open one",
+		func() {
+			start(head(5, 3))
+			w := open(clockWriter(0, false, 1))
+			Expect(w.NewSegment(1)).To(Equal(uint64(5)))
+			Expect(w.NewSegment(1)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("writer holds open segment 5 of key 1")),
+			))
+		})
+
+	It("Should keep a held Channel the same while later seals of its key go on",
+		func() {
+			start(head(5, 3))
+			w := open(clockWriter(0, false, 5))
+			seal := func(at int64) {
+				GinkgoHelper()
+				id := MustSucceed(w.NewSegment(5))
+				n := MustSucceed(w.NewAlignment())
+				Expect(w.Commit(commit(1, n, 0, at, at, slot(id, 8)))).To(Succeed())
+				MustSucceed(w.Seal(5))
+			}
+			for at := range int64(5) {
+				seal(at)
+			}
+			old := s.Channel(5)
+			first := segments(old)
+			Expect(first).To(HaveLen(5))
+			var (
+				read  = make(chan struct{})
+				done  = make(chan struct{})
+				reads = make(chan int, 1)
+			)
+			go func() {
+				defer GinkgoRecover()
+				for n := 1; ; n++ {
+					Expect(segments(old)).To(Equal(first))
+					if n == 1 {
+						close(read)
+					}
+					select {
+					case <-done:
+						reads <- n
+						return
+					default:
+					}
+				}
+			}()
+			Eventually(read).Should(BeClosed())
+			for at := range int64(20) {
+				seal(5 + at)
+			}
+			close(done)
+			Eventually(reads).Should(Receive(BeNumerically(">", 1)))
+			Expect(s.Channel(5).Len()).To(Equal(25))
+		})
+
 	It("Should give out segment 1 and alignment number 1 first in a new database",
 		func() {
 			start(head(0, 0))
@@ -175,14 +242,14 @@ var _ = Describe("Writer", func() {
 			func() {
 				before := s.Channel(5)
 				Expect(w.Commit(first())).To(Succeed())
-				Expect(s.Channel(5).Segments[0].Pointers).
+				Expect(segments(s.Channel(5))[0].Pointers).
 					To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 16, 2)}))
-				Expect(before.Segments[0].Pointers).To(BeEmpty(), "copy on write")
+				Expect(segments(before)[0].Pointers).To(BeEmpty(), "copy on write")
 				Expect(MustSucceed(s.Snapshot()).Channels).To(BeEmpty())
 				durable(create(clk, 5, 5), create(data, 6, 5), first())
 				snap := MustSucceed(s.Snapshot())
 				Expect(snap.Channels).To(HaveLen(2))
-				Expect(snap.Channels[1].Segments[0].Pointers).
+				Expect(segments(snap.Channels[1])[0].Pointers).
 					To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 8, 2)}))
 			})
 
@@ -190,7 +257,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Commit(first())).To(Succeed())
 			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
 				slot(data, 12)))).To(Succeed())
-			Expect(s.Channel(6).Segments[0].Pointers).
+			Expect(segments(s.Channel(6))[0].Pointers).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 120, 0, 12, 3)}))
 		})
 
@@ -276,7 +343,7 @@ var _ = Describe("Writer", func() {
 				MatchError(ContainSubstring("at 50 goes back inside its stretch, "+
 					"which reaches 110")),
 			))
-			Expect(s.Channel(5).Segments[0].Pointers).
+			Expect(segments(s.Channel(5))[0].Pointers).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 16, 2)}))
 		})
 
@@ -285,15 +352,39 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(first())).To(Succeed())
 				durable(create(clk, 5, 5))
 				Expect(w.TakeBack()).To(Equal([]log.Seal{{Segment: clk}}))
-				Expect(s.Channel(6).Segments).To(BeEmpty())
+				Expect(s.Channel(6)).To(BeNil())
 				Expect(s.TakeDead()).To(Equal([]uint64{data}))
 				durable(&log.Seal{Segment: clk})
 			})
 
+		It("Should take a commit over the samples that a take back cut, "+
+			"and refuse one over the durable data that it kept", func() {
+			Expect(w.Commit(first())).To(Succeed())
+			durable(create(clk, 5, 5), create(data, 6, 5), first())
+			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
+				slot(data, 12)))).To(Succeed())
+			seals := MustSucceed(w.TakeBack())
+			Expect(seals).To(HaveLen(2))
+			durable(&seals[0], &seals[1])
+			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			n := MustSucceed(w.NewAlignment())
+			c := commit(1, n, 0, 120, 120, slot(c5, 8), slot(c6, 4))
+			Expect(w.Commit(c)).To(Succeed())
+			durable(create(c5, 5, 5), create(c6, 6, 5), c)
+			n = MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(1, n, 0, 105, 105, slot(c5, 16), slot(c6, 8)))).
+				To(SatisfyAll(
+					conflict(),
+					MatchError(
+						ContainSubstring("overlaps its stored data from 100 to 110"),
+					),
+				))
+		})
+
 		It("Should seal the held segment of a key at its committed length", func() {
 			Expect(w.Commit(first())).To(Succeed())
 			Expect(w.Seal(6)).To(Equal(log.Seal{Segment: data, Length: 8, TailCRC: 24}))
-			Expect(s.Channel(6).Segments[0].Sealed).To(BeTrue())
+			Expect(segments(s.Channel(6))[0].Sealed).To(BeTrue())
 			Expect(w.Seal(6)).Error().To(MatchError(ContainSubstring(
 				"writer holds no open segment of key 6",
 			)))
@@ -310,7 +401,7 @@ var _ = Describe("Writer", func() {
 				{Segment: clk, Length: 16, TailCRC: 48},
 				{Segment: data, Length: 8, TailCRC: 24},
 			}))
-			seg := s.Channel(6).Segments[0]
+			seg := segments(s.Channel(6))[0]
 			Expect(seg.Sealed).To(BeTrue())
 			Expect(seg.Length).To(Equal(uint32(8)))
 			Expect(seg.Pointers).
@@ -371,39 +462,36 @@ var _ = Describe("Writer", func() {
 			Expect(
 				s.OpenWriter(context.Background(), clockWriter(150, true, 5)),
 			).Error().
-				To(conflict())
+				To(SatisfyAll(
+					conflict(),
+					MatchError(ContainSubstring("reaches the claim")),
+				))
 		})
 
-		It(
-			"Should open a bounded writer before every claim, and refuse its "+
-				"commit that "+
-				"reaches one",
-			func() {
-				open(clockWriter(100, false, 5))
-				b := open(clockWriter(50, true, 5))
-				id := MustSucceed(b.NewSegment(5))
-				n := MustSucceed(b.NewAlignment())
-				Expect(b.Commit(commit(2, n, 0, 60, 70, slot(id, 16)))).To(Succeed())
-				Expect(b.Commit(commit(2, n, 2, 90, 100, slot(id, 32)))).
-					To(MatchError(ContainSubstring(
-						"reaches the claim of another writer from 100",
-					)))
-			},
-		)
+		It("Should open a bounded writer before every claim, "+
+			"and refuse its commit that reaches one", func() {
+			open(clockWriter(100, false, 5))
+			b := open(clockWriter(50, true, 5))
+			id := MustSucceed(b.NewSegment(5))
+			n := MustSucceed(b.NewAlignment())
+			Expect(b.Commit(commit(2, n, 0, 60, 70, slot(id, 16)))).To(Succeed())
+			Expect(b.Commit(commit(2, n, 2, 90, 100, slot(id, 32)))).
+				To(MatchError(ContainSubstring(
+					"reaches the claim of another writer from 100",
+				)))
+		})
 
-		It(
-			"Should open a live writer over a bounded claim, and refuse the "+
-				"commit that "+
-				"reaches it",
-			func() {
-				open(clockWriter(50, true, 5))
-				w := open(clockWriter(40, false, 5))
-				id := MustSucceed(w.NewSegment(5))
-				n := MustSucceed(w.NewAlignment())
-				Expect(w.Commit(commit(2, n, 0, 45, 50, slot(id, 16)))).
-					To(conflict())
-			},
-		)
+		It("Should open a live writer over a bounded claim, "+
+			"and refuse the commit that reaches it", func() {
+			open(clockWriter(50, true, 5))
+			w := open(clockWriter(40, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(2, n, 0, 45, 50, slot(id, 16)))).To(SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("reaches the claim")),
+			))
+		})
 
 		It("Should refuse a writer that starts inside stored data", func() {
 			w := open(clockWriter(100, false, 5))
@@ -431,7 +519,10 @@ var _ = Describe("Writer", func() {
 				Expect(
 					s.OpenWriter(context.Background(), clockWriter(70, true, 5)),
 				).Error().
-					To(conflict())
+					To(SatisfyAll(
+						conflict(),
+						MatchError(ContainSubstring("reaches the claim")),
+					))
 			})
 
 		It("Should let another writer claim a key after Close", func() {
@@ -506,9 +597,9 @@ var _ = Describe("Writer", func() {
 			Expect(
 				a.seals(),
 			).To(Equal([]log.Seal{{Segment: a5, Length: 8, TailCRC: 24}}))
-			Expect(s.Channel(5).Segments[0].Sealed).To(BeTrue())
-			Expect(s.Channel(7).Segments[0].Sealed).To(BeFalse())
-			Expect(a.switched()[0].Channels[0].Segments[0].Sealed).
+			Expect(segments(s.Channel(5))[0].Sealed).To(BeTrue())
+			Expect(segments(s.Channel(7))[0].Sealed).To(BeFalse())
+			Expect(segments(a.switched()[0].Channels[0])[0].Sealed).
 				To(BeFalse(), "the seal is not durable at the switch")
 		})
 
@@ -538,7 +629,7 @@ var _ = Describe("Writer", func() {
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(a.seals()).To(BeEmpty())
-			Expect(s.Channel(5).Segments).To(BeEmpty())
+			Expect(s.Channel(5)).To(BeNil())
 			Expect(s.TakeDead()).To(Equal([]uint64{id}))
 			Expect(s.TakeDead()).To(BeEmpty())
 		})
@@ -551,6 +642,43 @@ var _ = Describe("Writer", func() {
 			Eventually(s.Err).Should(MatchError(ContainSubstring("follows entry")))
 			Expect(s.Snapshot()).Error().To(MatchError(s.Err()))
 			Expect(w.Held(5)).Error().To(MatchError(s.Err()))
+		})
+	})
+
+	Describe("Channel", func() {
+		It("Should give the loaded keys to a read after Open, and to a reader that "+
+			"starts right after Run", func() {
+			loaded := MustSucceed(state.Open(config(&appended{}), sample()))
+			Expect(segments(loaded.Channel(5))).
+				To(Equal(segments(sample().Channels[0])))
+			run(loaded)
+			seen := make(chan []state.Segment, 1)
+			go func() {
+				defer GinkgoRecover()
+				seen <- segments(loaded.Channel(6))
+			}()
+			Eventually(seen).Should(Receive(Equal(segments(sample().Channels[1]))))
+		})
+
+		It("Should return nil for a key with only claims, or one it never saw", func() {
+			start(head(5, 3))
+			open(clockWriter(0, false, 9))
+			Expect(s.Channel(9)).To(BeNil())
+			Expect(s.Channel(99)).To(BeNil())
+		})
+
+		It("Should hide a key from readers once a durable Drop of it applies", func() {
+			start(head(5, 3))
+			w := open(clockWriter(0, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			c := commit(1, n, 0, 10, 10, slot(id, 8))
+			Expect(w.Commit(c)).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			durable(create(id, 5, 5), c)
+			Expect(s.Channel(5)).ToNot(BeNil())
+			durable(&log.Drop{Key: 5})
+			Expect(s.Channel(5)).To(BeNil())
 		})
 	})
 
@@ -588,9 +716,9 @@ var _ = Describe("Writer", func() {
 			snap := MustSucceed(s.Snapshot())
 			Expect(snap.Channels).To(HaveLen(4))
 			for _, ch := range snap.Channels {
-				Expect(ch.Segments[0].Pointers).To(HaveLen(1))
-				Expect(ch.Segments[0].Pointers[0].Samples).To(Equal(uint32(50)))
-				Expect(s.Channel(ch.Key).Segments).To(Equal(ch.Segments))
+				Expect(segments(ch)[0].Pointers).To(HaveLen(1))
+				Expect(segments(ch)[0].Pointers[0].Samples).To(Equal(uint32(50)))
+				Expect(segments(s.Channel(ch.Key))).To(Equal(segments(ch)))
 			}
 		})
 })

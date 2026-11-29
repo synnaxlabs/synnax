@@ -12,6 +12,7 @@ package checkpoint_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -67,7 +68,7 @@ var _ = Describe("Group commit", func() {
 					Expect(st.Refused(records, err)).To(Succeed())
 				},
 				Prepare:    cp.Prepare,
-				Switched:   func(g uint64) { Expect(st.Switch(g)).To(Succeed()) },
+				OnSwitched: func(g uint64) { Expect(st.Switch(g)).To(Succeed()) },
 				DB:         db,
 				Generation: 1,
 				Sequence:   1,
@@ -88,7 +89,7 @@ var _ = Describe("Group commit", func() {
 				owners.Wait()
 			})
 			Eventually(ready).WithTimeout(fileTimeout).Should(Receive(Equal(uint64(2))))
-			budget := MustSucceed(segment.NewBudget(2, 2, segment.GoExecutor))
+			budget := MustSucceed(segment.NewBudget(2, 2, goExec))
 			const commits = 40
 			var writers sync.WaitGroup
 			for k := range uint32(4) {
@@ -155,9 +156,10 @@ var _ = Describe("Group commit", func() {
 			snap := MustSucceed(st.Snapshot())
 			Expect(snap.Channels).To(HaveLen(4))
 			for _, ch := range snap.Channels {
-				Expect(ch.Segments).To(HaveLen(1))
-				Expect(ch.Segments[0].Pointers).To(HaveLen(1))
-				Expect(ch.Segments[0].Pointers[0].Samples).To(Equal(uint32(commits)))
+				segs := slices.Collect(ch.All())
+				Expect(segs).To(HaveLen(1))
+				Expect(segs[0].Pointers).To(HaveLen(1))
+				Expect(segs[0].Pointers[0].Samples).To(Equal(uint32(commits)))
 			}
 		})
 })

@@ -19,9 +19,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// load sets c to the durable state s of a head. It returns an error that wraps
-// errRefused when a value of s breaks a rule, or log.ErrUnknown for a segment format
-// version that this binary does not read.
+// load sets c to the durable state s of a head, and publishes the visible state of each
+// key. It returns an error that wraps errRefused when a value of s breaks a rule, or
+// log.ErrUnknown for a segment format version that this binary does not read.
 func (c *core) load(s *Snapshot) error {
 	if s.Limits.Alignments > uint64(alignment.ZeroLeading) {
 		return refuse(
@@ -33,23 +33,31 @@ func (c *core) load(s *Snapshot) error {
 	c.sequence, c.limits, c.reserved = s.Sequence, s.Limits, s.Limits
 	for _, ch := range s.Channels {
 		cs := c.channel(ch.Key)
-		for _, seg := range ch.Segments {
+		for p := range ch.All() {
+			seg := *p
 			if err := c.checkSegment(ch.Key, seg); err != nil {
 				return err
 			}
-			st := &segEntry{key: ch.Key, vis: seg, dur: durable{
+			sp := spanOf(seg.Pointers)
+			vis := seg
+			vis.Pointers = slices.Clone(seg.Pointers)
+			st := &segEntry{key: ch.Key, vis: vis, visSpan: sp, dur: durable{
 				created:  true,
 				sealed:   seg.Sealed,
 				length:   seg.Length,
 				tailCRC:  seg.TailCRC,
 				pointers: slices.Clone(seg.Pointers),
+				span:     sp,
 			}}
 			c.segments[seg.ID] = st
 			cs.segs = append(cs.segs, st)
 		}
+		cs.respan()
 		if err := checkApart(ch); err != nil {
 			return err
 		}
+		cs.split()
+		cs.publish()
 	}
 	c.intents.Add(s.Intents...)
 	return nil
@@ -97,7 +105,7 @@ func (c *core) checkSegment(key uint32, seg Segment) error {
 // checkApart checks that the pointers of ch lie apart in time, across its segments.
 func checkApart(ch *Channel) error {
 	var all []Pointer
-	for _, seg := range ch.Segments {
+	for seg := range ch.All() {
 		all = append(all, seg.Pointers...)
 	}
 	slices.SortFunc(
@@ -122,12 +130,14 @@ func (c *core) endReplay() {
 	for _, s := range c.segments {
 		s.vis.Sealed, s.vis.Length, s.vis.TailCRC = s.dur.sealed, s.dur.length,
 			s.dur.tailCRC
-		s.vis.Pointers = slices.Clone(s.dur.pointers)
+		s.vis.Pointers, s.visSpan = slices.Clone(s.dur.pointers), s.dur.span
 		if s.dur.sealed {
 			s.dur.pointers = s.vis.Pointers
 		}
 	}
 	for _, ch := range c.channels {
+		ch.split()
+		ch.respan()
 		ch.publish()
 	}
 }
@@ -142,7 +152,7 @@ func (c *core) snapshot() *Snapshot {
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
-		ch := &Channel{Key: k}
+		var segs []Segment
 		for _, seg := range c.channels[k].segs {
 			if !seg.dur.created {
 				continue
@@ -154,10 +164,10 @@ func (c *core) snapshot() *Snapshot {
 			if !seg.dur.sealed {
 				d.Pointers = slices.Clone(seg.dur.pointers)
 			}
-			ch.Segments = append(ch.Segments, d)
+			segs = append(segs, d)
 		}
-		if len(ch.Segments) > 0 {
-			s.Channels = append(s.Channels, ch)
+		if len(segs) > 0 {
+			s.Channels = append(s.Channels, NewChannel(k, segs...))
 		}
 	}
 	s.Intents = c.intents.Slice()

@@ -243,32 +243,33 @@ func parseChannels(
 	var nextSeg, nextPtr uint64
 	for i := range channels {
 		r := b[cs.off+uint64(i)*size:]
-		c := &state.Channel{Key: binary.LittleEndian.Uint32(r)}
+		key := binary.LittleEndian.Uint32(r)
 		first := uint64(binary.LittleEndian.Uint32(r[4:]))
 		end := ss.count
 		if uint64(i)+1 < cs.count {
 			end = uint64(binary.LittleEndian.Uint32(b[cs.off+uint64(i+1)*size+4:]))
 		}
 		switch {
-		case i > 0 && c.Key <= channels[i-1].Key:
-			return nil, corrupt("key %d is not above key %d", c.Key, channels[i-1].Key)
+		case i > 0 && key <= channels[i-1].Key:
+			return nil, corrupt("key %d is not above key %d", key, channels[i-1].Key)
 		case first != nextSeg || end <= first || end > ss.count:
 			return nil, corrupt(
 				"key %d has segment records %d to %d",
-				c.Key,
+				key,
 				first,
 				end,
 			)
 		case binary.LittleEndian.Uint32(r[8:]) != 0 ||
 			binary.LittleEndian.Uint32(r[12:]) != noPart ||
 			binary.LittleEndian.Uint32(r[16:]) != noPart:
-			return nil, corrupt("key %d names tombstones or parts", c.Key)
+			return nil, corrupt("key %d names tombstones or parts", key)
 		}
-		if err := parseSegments(b, secs, c, first, end, &nextPtr); err != nil {
+		segs, err := parseSegments(b, secs, key, first, end, &nextPtr)
+		if err != nil {
 			return nil, err
 		}
 		nextSeg = end
-		channels[i] = c
+		channels[i] = state.NewChannel(key, segs...)
 	}
 	if nextSeg != ss.count || nextPtr != secs[sectionPtrs].count {
 		return nil, corrupt("%d segment and %d pointer records, but the channels name "+
@@ -277,31 +278,31 @@ func parseChannels(
 	return channels, nil
 }
 
-// parseSegments parses segment records first to end into c.
+// parseSegments parses segment records first to end of key.
 func parseSegments(
 	b []byte,
 	secs [sectionCount + 1]section,
-	c *state.Channel,
+	key uint32,
 	first, end uint64,
 	nextPtr *uint64,
-) error {
-	c.Segments = make([]state.Segment, end-first)
-	for j := range c.Segments {
+) ([]state.Segment, error) {
+	segs := make([]state.Segment, end-first)
+	for j := range segs {
 		seg, err := parseSegment(b, secs, first+uint64(j), nextPtr)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if j > 0 && seg.ID <= c.Segments[j-1].ID {
-			return corrupt(
+		if j > 0 && seg.ID <= segs[j-1].ID {
+			return nil, corrupt(
 				"segment %d of key %d is not above segment %d",
 				seg.ID,
-				c.Key,
-				c.Segments[j-1].ID,
+				key,
+				segs[j-1].ID,
 			)
 		}
-		c.Segments[j] = seg
+		segs[j] = seg
 	}
-	return nil
+	return segs, nil
 }
 
 func parseSegment(

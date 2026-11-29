@@ -49,8 +49,8 @@ func sample(pointers int) *state.Snapshot {
 		Sequence: 77,
 		Limits:   state.Limits{Segments: 64, Alignments: 1 << 20, Parts: 3},
 		Channels: []*state.Channel{
-			{Key: 5, Segments: []state.Segment{
-				{
+			state.NewChannel(5,
+				state.Segment{
 					ID: 2, Clock: 5, Version: 1, DataType: 7, Sealed: true,
 					Length: 24, TailCRC: 0x1234,
 					Pointers: []state.Pointer{{
@@ -59,24 +59,24 @@ func sample(pointers int) *state.Snapshot {
 					}},
 				},
 				open,
-			}},
-			{Key: 6, Segments: []state.Segment{{
+			),
+			state.NewChannel(6, state.Segment{
 				ID: 3, Clock: 5, Version: 1, DataType: 4, Length: 12, TailCRC: 9,
 				Pointers: []state.Pointer{{
 					First: 10, Last: 30, Alignment: telem.NewAlignment(1, 0),
 					Offset: 0, Length: 12, Samples: 3,
 				}},
-			}}},
-			{Key: 9, Segments: []state.Segment{
-				{ID: 4, Clock: 5, Version: 1, DataType: 1, Sealed: true},
-				{
+			}),
+			state.NewChannel(9,
+				state.Segment{ID: 4, Clock: 5, Version: 1, DataType: 1, Sealed: true},
+				state.Segment{
 					ID: 20, Clock: 7, Version: 1, DataType: 1, Length: 8,
 					Pointers: []state.Pointer{{
 						First: 50, Last: 50, Alignment: telem.NewAlignment(2, 7),
 						Offset: 0, Length: 8, Samples: 1,
 					}},
 				},
-			}},
+			),
 		},
 		Intents: []uint32{2, 6},
 	}

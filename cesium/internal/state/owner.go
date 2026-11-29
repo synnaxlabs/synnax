@@ -80,19 +80,18 @@ type State struct {
 	stepped chan bool
 	// The fields below belong to the owner.
 	nextID, nextAlign uint64
-	idBlocks          int
-	alignBlocks       int
-	// refusedBlocks holds idBlocks and alignBlocks from before the Reserve in flight,
-	// which a refusal of it restores.
-	refusedBlocks [2]int
+	blocks            blocks
+	// refusedBlocks holds blocks from before the Reserve in flight, which a refusal of
+	// it restores.
+	refusedBlocks blocks
 	entry         log.Entry
 	// parked holds the requests that wait for a durable Reserve.
 	parked []request
 }
 
-// Open returns the state of the durable state head, in replay mode. It returns an error
-// when a value of head breaks a rule, or log.ErrUnknown for a segment format version
-// that this binary does not read.
+// Open returns the state of the durable state head, in replay mode. Readers see the
+// head at once. It returns an error when a value of head breaks a rule, or
+// log.ErrUnknown for a segment format version that this binary does not read.
 func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -107,8 +106,8 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := s.core.load(head); err != nil {
 		return nil, err
 	}
+	s.storeKeys()
 	s.step = s.run
-	s.nextID, s.nextAlign = max(head.Limits.Segments, 1), max(head.Limits.Alignments, 1)
 	return s, nil
 }
 
@@ -127,8 +126,8 @@ func (s *State) Run(ctx context.Context) error {
 	defer close(s.exit)
 	s.core.endReplay()
 	s.storeKeys()
-	s.nextID = max(s.nextID, s.core.limits.Segments, 1)
-	s.nextAlign = max(s.nextAlign, s.core.limits.Alignments)
+	s.nextID = max(s.core.limits.Segments, 1)
+	s.nextAlign = max(s.core.limits.Alignments, 1)
 	for {
 		select {
 		case <-ctx.Done():
@@ -221,7 +220,8 @@ func (s *State) Err() error {
 	return s.mu.err
 }
 
-// Close stops the owner after the queued requests, and waits for Run to return.
+// Close stops the owner after the queued requests, and waits for Run to return. Call it
+// while Run runs or after Run returns: it blocks when Run never runs.
 func (s *State) Close() error {
 	s.mu.Lock()
 	s.mu.closed = true
@@ -250,13 +250,10 @@ func (s *State) storeKeys() {
 }
 
 // Channel returns the visible state of key, or nil when the state holds no segment of
-// it. It takes no lock, and the Channel never changes.
+// it. Until Run ends replay, that is the state of the head that Open loaded. It takes
+// no lock, and the Channel never changes.
 func (s *State) Channel(key uint32) *Channel {
-	m := s.keys.Load()
-	if m == nil {
-		return nil
-	}
-	ch, ok := (*m)[key]
+	ch, ok := (*s.keys.Load())[key]
 	if !ok {
 		return nil
 	}
@@ -281,6 +278,7 @@ func (r *durableRequest) run(s *State) {
 	if len(s.parked) > 0 {
 		s.unpark()
 	}
+	s.storeKeysIfChanged()
 }
 
 // Durable queues the records of the durable entry of sequence, which the log owner
@@ -316,7 +314,6 @@ func (s *State) TakeDead() ([]uint64, error) {
 	return r.dead, nil
 }
 
-// checkCommits runs checkViews on each key that a Commit of records names.
 func (s *State) checkCommits(records []log.Record) {
 	for _, r := range records {
 		if c, ok := r.(*log.Commit); ok {
@@ -344,9 +341,9 @@ func (r *snapshotRequest) run(s *State) {
 // claim with no owner and sends no error that a later call would receive.
 type waited struct {
 	request
-	// taken is waiting while the request waits, then taken once the owner takes it,
-	// or abandoned once its caller gives up.
-	taken atomic.Int32
+	// phase is waiting while the request waits, then taken once the owner takes it, or
+	// abandoned once its caller gives up.
+	phase atomic.Int32
 }
 
 const (
@@ -356,21 +353,20 @@ const (
 )
 
 func (r *waited) run(s *State) {
-	if r.taken.CompareAndSwap(waiting, taken) {
+	if r.phase.CompareAndSwap(waiting, taken) {
 		r.request.run(s)
 	}
 }
 
 func (r *waited) fail(err error) {
-	if r.taken.CompareAndSwap(waiting, taken) {
+	if r.phase.CompareAndSwap(waiting, taken) {
 		r.request.fail(err)
 	}
 }
 
 // waitFor queues r for the owner and returns the error that done receives. When ctx
-// ends
-// before the owner takes r, it returns the error of ctx. Once the owner takes r, it
-// waits for r to end.
+// ends before the owner takes r, it returns the error of ctx. Once the owner takes r,
+// it waits for r to end.
 func waitFor(ctx context.Context, s *State, r request, done chan error) error {
 	w := &waited{request: r}
 	if err := s.enqueue(w); err != nil {
@@ -382,7 +378,7 @@ func waitFor(ctx context.Context, s *State, r request, done chan error) error {
 	case <-s.exit:
 		return wait(s, done)
 	case <-ctx.Done():
-		if w.taken.CompareAndSwap(waiting, abandoned) {
+		if w.phase.CompareAndSwap(waiting, abandoned) {
 			return ctx.Err()
 		}
 		return wait(s, done)

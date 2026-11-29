@@ -76,8 +76,8 @@ func encode(db, generation uint64, s *state.Snapshot) []byte {
 	var l layout
 	l.counts[sectionChans] = uint64(len(s.Channels))
 	for _, c := range s.Channels {
-		l.counts[sectionSegs] += uint64(len(c.Segments))
-		for _, seg := range c.Segments {
+		l.counts[sectionSegs] += uint64(c.Len())
+		for seg := range c.All() {
 			l.counts[sectionPtrs] += uint64(len(seg.Pointers))
 		}
 	}
@@ -137,7 +137,7 @@ func putChannels(b []byte, l *layout, s *state.Snapshot) {
 	for _, c := range s.Channels {
 		putLE32(b[cAt:], c.Key, segs, 0, noPart, noPart)
 		cAt += uint64(recordSizes[sectionChans])
-		for _, seg := range c.Segments {
+		for seg := range c.All() {
 			binary.LittleEndian.PutUint64(b[sAt:], seg.ID)
 			putLE32(b[sAt+8:], seg.Clock, seg.Length, seg.TailCRC, ptrs)
 			binary.LittleEndian.PutUint16(b[sAt+24:], seg.Version)
@@ -178,7 +178,7 @@ func putSector(b []byte, l *layout, db, generation uint64, s *state.Snapshot) {
 func clocksOf(s *state.Snapshot) []uint32 {
 	var clocks []uint32
 	for _, c := range s.Channels {
-		for _, seg := range c.Segments {
+		for seg := range c.All() {
 			if seg.Clock != c.Key {
 				clocks = append(clocks, seg.Clock)
 			}
