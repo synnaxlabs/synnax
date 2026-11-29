@@ -28,17 +28,18 @@ interface Handle {
 
 interface HostProps {
   initial: bounds.Bounds;
+  unordered?: boolean;
   ref?: React.Ref<Handle>;
 }
 
-const Host = ({ initial, ref }: HostProps): ReactElement => {
+const Host = ({ initial, unordered, ref }: HostProps): ReactElement => {
   const methods = Base.use({ values: { bounds: initial }, schema });
   useImperativeHandle(ref, () => ({
     get: () => methods.get(path.bounds).value,
   }));
   return (
     <Base.Form<typeof schema> {...methods}>
-      <Form.RangeField path={path.bounds} />
+      <Form.RangeField path={path.bounds} unordered={unordered} />
     </Base.Form>
   );
 };
@@ -50,9 +51,9 @@ interface Fields {
   invalid: () => boolean;
 }
 
-const setup = (initial: bounds.Bounds): Fields => {
+const setup = (initial: bounds.Bounds, unordered?: boolean): Fields => {
   const ref: { current: Handle | null } = { current: null };
-  const c = render(<Host initial={initial} ref={ref} />);
+  const c = render(<Host initial={initial} unordered={unordered} ref={ref} />);
   const field = (label: string): HTMLInputElement => {
     const el = c.getByLabelText(label);
     assert(el instanceof HTMLInputElement);
@@ -123,5 +124,21 @@ describe("Form.RangeField", () => {
     const f = setup({ lower: 0, upper: 100 });
     commit(f.lower, "-200");
     expect(f.get().lower).toBe(-200);
+  });
+
+  describe("unordered", () => {
+    it("should store a start above the end", () => {
+      const f = setup({ lower: 0, upper: 100 }, true);
+      commit(f.lower, "150");
+      expect(f.get()).toEqual({ lower: 150, upper: 100 });
+      expect(f.invalid()).toBe(false);
+    });
+
+    it("should store an end equal to the start", () => {
+      const f = setup({ lower: 100, upper: 0 }, true);
+      commit(f.upper, "100");
+      expect(f.get()).toEqual({ lower: 100, upper: 100 });
+      expect(f.invalid()).toBe(false);
+    });
   });
 });
