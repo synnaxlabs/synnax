@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, connection, ProviderLinkedError } from "@synnaxlabs/client";
+import { channel, connection, ProviderLinkedError, user } from "@synnaxlabs/client";
 import {
   createProxiedTestClient,
   createTestClient,
@@ -15,7 +15,7 @@ import {
   FAST_RETRY,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Access, Synnax } from "@synnaxlabs/pluto";
+import { Access, Credential, Synnax } from "@synnaxlabs/pluto";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import {
@@ -198,6 +198,13 @@ describe("auth guard", () => {
       <span>{`Settings section: ${Session.Nav.useSelectSection("settings")}`}</span>
     );
 
+    const ProviderAccounts = (): ReactElement => {
+      const { data } = Credential.OIDC.useResult({
+        subject: user.resourceID(LOCAL_SUBJECT.key),
+      });
+      return <span>{`Provider accounts: ${data?.length ?? "none"}`}</span>;
+    };
+
     const returnFromProvider = (
       search: string,
       core = CORE_KEY,
@@ -236,6 +243,7 @@ describe("auth guard", () => {
         <>
           <CaptureStatuses onStatuses={(next) => (statuses = next)} />
           <SettingsSection />
+          <ProviderAccounts />
           <Auth.Guard>
             <span>authenticated content</span>
           </Auth.Guard>
@@ -290,6 +298,7 @@ describe("auth guard", () => {
       expect(window.location.search).toBe("");
       expect(screen.getByText("authenticated content")).toBeTruthy();
       expect(screen.getByText(`Settings section: ${SECTION}`)).toBeTruthy();
+      expect(await screen.findByText("Provider accounts: 1")).toBeTruthy();
     });
 
     it("should report a link the Core refuses", async () => {

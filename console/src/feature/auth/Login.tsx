@@ -17,6 +17,7 @@ import {
   InvalidTokenError,
   MissingCredentialsError,
   SessionEndedError,
+  user,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -93,6 +94,7 @@ export const useCompleteBrowserLogin = (): void => {
   // a link waits here until the client connects
   const pendingLink = useRef<Core.CompletedLogin>(undefined);
   const link = Credential.OIDC.useLink();
+  const refreshLinks = Credential.OIDC.useRefresh();
   useEffect(() => {
     const purpose = Core.pendingPurpose();
     const section = Core.pendingSection();
@@ -135,15 +137,19 @@ export const useCompleteBrowserLogin = (): void => {
     handleError(async () => {
       // the session cookie is shared, so another tab can change the user mid-redirect
       await client.auth.sessions.retrieve();
-      if (client.auth.subject?.key !== pending.subject)
+      const subject = client.auth.subject;
+      if (subject == null || subject.key !== pending.subject)
         throw new Error("Another user logged in during the link. Please try again.");
       const { provider } = pending.credentials;
-      if (await link.updateAsync(pending.credentials))
+      if (await link.updateAsync(pending.credentials)) {
+        // the Settings card may have read the accounts before the link landed
+        refreshLinks({ subject: user.resourceID(subject.key) });
         addStatus({
           variant: "success",
           name: provider,
           message: "Linked account",
         });
+      }
     }, "Failed to link account");
   }, [client]);
 };
