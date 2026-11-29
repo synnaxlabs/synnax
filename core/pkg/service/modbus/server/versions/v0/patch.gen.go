@@ -80,7 +80,7 @@ func (s *Server) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (cv *Connection) Patch(c patch.Cursor) error {
 	switch v := cv.Variant.(type) {
-	case TcpConnection:
+	case TCPConnection:
 		c, ok := c.Guard("transport", "tcp")
 		if !ok {
 			return nil
@@ -112,29 +112,29 @@ func (cv *Connection) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (tc *TcpConnection) Patch(c patch.Cursor) error {
+func (tcpc *TCPConnection) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "bytes_swapped":
-		return patch.Value(&tc.BaseConnection.BytesSwapped, c.Next())
+		return patch.Value(&tcpc.BaseConnection.BytesSwapped, c.Next())
 	case "words_swapped":
-		return patch.Value(&tc.BaseConnection.WordsSwapped, c.Next())
+		return patch.Value(&tcpc.BaseConnection.WordsSwapped, c.Next())
 	case "timeout":
-		return patch.Defaulted(&tc.BaseConnection.Timeout, c.Next(), func(def *TcpConnection) {
-			tc.BaseConnection.Timeout = def.BaseConnection.Timeout
+		return patch.Defaulted(&tcpc.BaseConnection.Timeout, c.Next(), func(def *TCPConnection) {
+			tcpc.BaseConnection.Timeout = def.BaseConnection.Timeout
 		})
 	case "retries":
-		return patch.Defaulted(&tc.BaseConnection.Retries, c.Next(), func(def *TcpConnection) {
-			tc.BaseConnection.Retries = def.BaseConnection.Retries
+		return patch.Defaulted(&tcpc.BaseConnection.Retries, c.Next(), func(def *TCPConnection) {
+			tcpc.BaseConnection.Retries = def.BaseConnection.Retries
 		})
 	case "host":
-		return patch.Value(&tc.Host, c.Next())
+		return patch.Value(&tcpc.Host, c.Next())
 	case "port":
-		return patch.Defaulted(&tc.Port, c.Next(), func(def *TcpConnection) {
-			tc.Port = def.Port
+		return patch.Defaulted(&tcpc.Port, c.Next(), func(def *TCPConnection) {
+			tcpc.Port = def.Port
 		})
 	case "unit_id":
-		return patch.Defaulted(&tc.UnitID, c.Next(), func(def *TcpConnection) {
-			tc.UnitID = def.UnitID
+		return patch.Defaulted(&tcpc.UnitID, c.Next(), func(def *TCPConnection) {
+			tcpc.UnitID = def.UnitID
 		})
 	default:
 		return c.UnknownField()
