@@ -1,0 +1,215 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package server_test
+
+import (
+	"context"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Service", func() {
+	var (
+		stat    *status.Service
+		rackSvc *rack.Service
+		svc     *server.Service
+		tx      gorp.Tx
+		rackKey rack.Key
+	)
+	BeforeEach(func(ctx SpecContext) {
+		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    node.Identity.HostKey,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
+		}))
+		rackKey = rackSvc.EmbeddedKey
+		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
+			DB:     db,
+			Status: stat,
+		}))
+		tx = DeferClose(db.OpenTx())
+	})
+
+	newServer := func() server.Server {
+		return server.Server{
+			Rack:    rackKey,
+			Name:    "PLC",
+			Address: net.Address{Host: "10.0.0.5", Port: new(uint16(502))},
+		}
+	}
+	create := func(ctx context.Context) server.Server {
+		GinkgoHelper()
+		s := newServer()
+		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+		return s
+	}
+	retrieve := func(ctx context.Context, key server.Key) server.Server {
+		GinkgoHelper()
+		var s server.Server
+		Expect(svc.NewRetrieve().
+			Where(server.MatchKeys(key)).
+			Entry(&s).
+			Exec(ctx, tx)).To(Succeed())
+		return s
+	}
+	retrieveStatus := func(ctx context.Context, key server.Key) (server.Status, error) {
+		var s server.Status
+		err := stat.NewRetrieve[server.StatusDetails]().
+			Where(status.MatchOwners[server.StatusDetails](server.ResourceID(key))).
+			Entry(&s).
+			Exec(ctx, tx)
+		return s, err
+	}
+	set := func(path []string, value any) server.Action {
+		return server.NewSetAction(server.SetPayload{Path: path, Value: value})
+	}
+
+	Describe("Create", func() {
+		It("Should mint a key, store the server, and write an unknown status", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			Expect(s.Key).ToNot(Equal(uuid.Nil()))
+			Expect(retrieve(ctx, s.Key)).To(Equal(s))
+			st := MustSucceed(retrieveStatus(ctx, s.Key))
+			Expect(st.Name).To(Equal("PLC"))
+			Expect(st.Variant).To(Equal(status.VariantWarning))
+			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Details).
+				To(Equal(server.StatusDetails{Rack: rackKey, Server: s.Key}))
+		})
+
+		It("Should refuse an address with no port", func(ctx SpecContext) {
+			s := newServer()
+			s.Address.Port = nil
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("address.port")),
+			))
+		})
+
+		It("Should refuse a server on a rack that does not exist", func(
+			ctx SpecContext,
+		) {
+			s := newServer()
+			s.Rack = rack.NewKey(1, 999)
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("does not exist")),
+			))
+		})
+	})
+
+	Describe("Apply", func() {
+		It("Should set the port and keep the host", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(svc.NewWriter(tx).
+				Apply(ctx, s.Key, set([]string{"address", "port"}, 503))).
+				To(Succeed())
+			Expect(retrieve(ctx, s.Key).Address).
+				To(Equal(net.Address{Host: "10.0.0.5", Port: new(uint16(503))}))
+		})
+
+		It("Should rename the status with the server", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(svc.NewWriter(tx).
+				Apply(ctx, s.Key, set([]string{"name"}, "Pump PLC"))).
+				To(Succeed())
+			Expect(MustSucceed(retrieveStatus(ctx, s.Key)).Name).To(Equal("Pump PLC"))
+		})
+
+		It("Should refuse to remove the port", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, server.NewRemoveAction(
+				server.RemovePayload{Path: []string{"address"}, Key: "port"},
+			))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("address.port")),
+			))
+			Expect(retrieve(ctx, s.Key).Address.Port).To(Equal(new(uint16(502))))
+		})
+
+		It("Should refuse a create action", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, server.NewCreateAction(
+				server.CreatePayload{Server: s},
+			))).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return not found for a missing server", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).
+				Apply(ctx, uuid.New(), set([]string{"name"}, "PLC"))).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Delete", func() {
+		It("Should remove the server and its status", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(svc.NewWriter(tx).Delete(ctx, s.Key)).To(Succeed())
+			Expect(svc.NewRetrieve().
+				Where(server.MatchKeys(s.Key)).
+				Exists(ctx, tx)).To(BeFalse())
+			Expect(retrieveStatus(ctx, s.Key)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should keep a rack that holds a server from deletion", func(
+			ctx SpecContext,
+		) {
+			other := rack.Rack{Name: "Other"}
+			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			s := newServer()
+			s.Rack = other.Key
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).
+				To(MatchError(ContainSubstring("tcp_server")))
+		})
+
+		It("Should succeed for a missing server", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).Delete(ctx, uuid.New())).To(Succeed())
+		})
+	})
+
+	Describe("Resources", func() {
+		It("Should name each server by its name", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(svc.Resources().Retrieve(ctx, tx, []resource.ID{s.ResourceID()})).
+				To(Equal([]resource.Resource{{ID: s.ResourceID(), Name: s.Name}}))
+		})
+
+		It("Should reject a key that is not a UUID", func(ctx SpecContext) {
+			Expect(svc.Resources().Retrieve(ctx, tx, []resource.ID{{
+				Type: resource.TypeTCPServer,
+				Key:  "not-a-uuid",
+			}})).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+})
