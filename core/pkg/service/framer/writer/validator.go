@@ -12,6 +12,7 @@ package writer
 import (
 	"context"
 
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/confluence"
@@ -70,7 +71,7 @@ func (v *validator) validate(req Request) error {
 		}
 		s := req.Frame.RawSeriesAt(rawI)
 		if err := s.Validate(); err != nil {
-			return errors.Wrapf(err, "channel %s", ch)
+			return cesium.ChannelError{Key: uint32(k), Err: err}
 		}
 		if err := validateSeriesDataType(ch, s); err != nil {
 			return err
@@ -85,11 +86,12 @@ func validateSeriesDataType(ch channel.Channel, s telem.Series) error {
 	isEquivalent := (sDt == telem.Int64T || sDt == telem.TimestampT) &&
 		(cDt == telem.Int64T || cDt == telem.TimestampT)
 	if cDt != sDt && !isEquivalent {
-		return errors.Wrapf(
+		return cesium.ChannelError{Key: uint32(ch.Key()), Err: errors.Wrapf(
 			validate.ErrValidation,
-			"channel %s: expected data type %s, got %s",
-			ch, cDt, sDt,
-		)
+			"expected data type %s, got %s",
+			cDt,
+			sDt,
+		)}
 	}
 	return nil
 }
@@ -104,11 +106,10 @@ func (v *validator) validateIndexes(keys channel.Keys) error {
 			return errors.Wrapf(validate.ErrValidation, "invalid key: %s", k)
 		}
 		if !ch.IsIndex {
-			return errors.Wrapf(
-				validate.ErrValidation,
-				"channel %s is not an index",
-				ch,
-			)
+			return cesium.ChannelError{
+				Key: uint32(k),
+				Err: errors.Wrap(validate.ErrValidation, "not an index"),
+			}
 		}
 	}
 	return nil
