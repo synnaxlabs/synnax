@@ -194,9 +194,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the servers, or replaces the servers whose keys exist. The Core gives each
-   * new server an unknown status.
-   * @throws {ValidationError} if a server is invalid or its rack does not exist.
+   * Creates the servers. The Core gives each new server an unknown status.
+   * @throws {ValidationError} if a server is invalid, its rack does not exist, or
+   * another server holds its key.
    */
   async create(server: New, opts?: query.WriteOptions): Promise<Server>;
   async create(servers: New[], opts?: query.WriteOptions): Promise<Server[]>;
