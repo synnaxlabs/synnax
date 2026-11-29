@@ -9,7 +9,7 @@
 
 import { actions, modbus, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
 const RESOURCE_NAME = "Modbus server";
@@ -59,16 +59,31 @@ const IDENTITY_FIELDS: Array<keyof modbus.server.Identity> = [
   "requestPolicy",
 ];
 
-/** The connection that a server starts with on each transport. */
+const BASE_CONNECTION = modbus.server.baseConnectionZ.parse({});
+
+/**
+ * The connection that a server starts with on each transport. The address is blank, so
+ * the form asks for it.
+ */
 export const INITIAL_CONNECTIONS: Record<
   modbus.server.ConnectionType,
   modbus.server.Connection
 > = {
-  tcp: modbus.server.tcpConnectionZ.parse({
+  tcp: {
+    ...BASE_CONNECTION,
     transport: "tcp",
     address: { host: "", port: 502 },
-  }),
-  rtu: modbus.server.rtuConnectionZ.parse({ transport: "rtu", serialPort: "" }),
+    unitId: 255,
+  },
+  rtu: {
+    ...BASE_CONNECTION,
+    transport: "rtu",
+    serialPort: "",
+    baudRate: modbus.server.BaudRate.b19200,
+    parity: "even",
+    stopBits: modbus.server.StopBits.one,
+    unitId: 1,
+  },
 };
 
 export const INITIAL_VALUES: FormValues = {
@@ -90,10 +105,12 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
   retrieve: async ({ client, query }) => await client.modbus.servers.retrieve(query),
   update: async ({ client, value, set, stored }) => {
-    const { key, status: _, ...identity } = value();
-    if (stored == null || primitive.isZero(key)) {
-      const created = await client.modbus.servers.create(identity);
-      set(formPath.key, created.key);
+    const { key: formKey, status: _, ...identity } = value();
+    if (stored == null) {
+      // A retried create carries the same key, so it replaces the first server.
+      const key = primitive.isZero(formKey) ? uuid.create() : formKey;
+      set(formPath.key, key);
+      await client.modbus.servers.create({ ...identity, key });
       return;
     }
     const edits = actions.diffFields(
@@ -102,7 +119,7 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
       identity,
       IDENTITY_FIELDS,
     );
-    if (edits.length > 0) await client.modbus.servers.dispatch(key, edits);
+    if (edits.length > 0) await client.modbus.servers.dispatch(formKey, edits);
   },
   mountListeners: ({ client, query: { key }, get, reset, set }) => [
     client.modbus.servers.onSet((changed) => {

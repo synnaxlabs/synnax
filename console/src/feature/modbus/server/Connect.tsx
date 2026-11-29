@@ -21,23 +21,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { deep, Density } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { ByteOrderOption } from "@/feature/modbus/device/ByteOrder";
-import { MENU_PROPS, TRIGGER_PROPS } from "@/feature/modbus/device/Option";
-import {
-  BYTE_ORDERS,
-  type ByteOrder,
-  byteOrderOf,
-  INTEGRATION_KEY,
-  swapsOf,
-  type Transport,
-} from "@/feature/modbus/device/types";
-import {
-  BaudRateField,
-  ParityField,
-  SelectTransport,
-  SelectWriteCodes,
-  StopBitsField,
-} from "@/feature/modbus/device/useConnectModal";
+import { Device as ModbusDevice } from "@/feature/modbus/device";
 import {
   formPath as path,
   type formSchema,
@@ -73,15 +57,18 @@ const Connect = ({
   });
   const rackKey = Form.useFieldValue(path.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
+    integration: ModbusDevice.INTEGRATION_KEY,
     name: "Modbus",
     rack: rackKey,
   });
   const transport = Form.useFieldValue(connectionPath.transport, { ctx: form });
 
   // The transports share no address fields, so a switch starts the address over.
-  const renderTransport = ({ value, onChange }: Input.Control<Transport>) => {
-    const handleChange = (next: Transport) => {
+  const renderTransport = ({
+    value,
+    onChange,
+  }: Input.Control<ModbusDevice.Transport>) => {
+    const handleChange = (next: ModbusDevice.Transport) => {
       const { bytesSwapped, wordsSwapped, timeout, retries } =
         form.get(connectionPath).value;
       form.set(connectionPath, {
@@ -93,7 +80,7 @@ const Connect = ({
       });
       onChange(next);
     };
-    return <SelectTransport value={value} onChange={handleChange} />;
+    return <ModbusDevice.SelectTransport value={value} onChange={handleChange} />;
   };
 
   return (
@@ -140,11 +127,11 @@ const Connect = ({
                       padHelpText={false}
                       inputProps={SERIAL_PORT_INPUT_PROPS}
                     />
-                    <BaudRateField path={serial.baudRate} />
+                    <ModbusDevice.BaudRateField path={serial.baudRate} />
                   </Flex.Box>
                   <Flex.Box x>
-                    <ParityField path={serial.parity} />
-                    <StopBitsField path={serial.stopBits} />
+                    <ModbusDevice.ParityField path={serial.parity} />
+                    <ModbusDevice.StopBitsField path={serial.stopBits} />
                   </Flex.Box>
                 </>
               )}
@@ -157,18 +144,16 @@ const Connect = ({
                 />
                 <ByteOrderField />
               </Flex.Box>
-              <Device.RackField integration={INTEGRATION_KEY} />
+              <Device.RackField integration={ModbusDevice.INTEGRATION_KEY} />
             </Form.Section>
           </Form.Sections>
           <Form.Sections className={SECTIONS_CLASS}>
             <Form.Section title="Timing">
               <Flex.Box x>
-                <Form.TimeSpanField
+                <SpanField
                   path={connectionPath.timeout}
                   label="Timeout"
-                  unit={TimeSpan.NANOSECOND}
-                  bounds={TIMEOUT_BOUNDS}
-                  padHelpText={false}
+                  check={checkTimeout}
                 />
                 <Form.NumericField
                   path={connectionPath.retries}
@@ -176,12 +161,10 @@ const Connect = ({
                   padHelpText={false}
                   inputProps={RETRIES_INPUT_PROPS}
                 />
-                <Form.TimeSpanField
+                <SpanField
                   path={policyPath.delay}
                   label="Request delay"
-                  unit={TimeSpan.NANOSECOND}
-                  bounds={DELAY_BOUNDS}
-                  padHelpText={false}
+                  check={checkDelay}
                 />
               </Flex.Box>
             </Form.Section>
@@ -206,7 +189,7 @@ const Connect = ({
                   label="Write codes"
                   padHelpText={false}
                 >
-                  {(props) => <SelectWriteCodes {...props} />}
+                  {(props) => <ModbusDevice.SelectWriteCodes {...props} />}
                 </Form.Field>
                 <Form.CheckboxField
                   path={policyPath.maskWriteSupported}
@@ -235,7 +218,10 @@ const Connect = ({
   );
 };
 
-export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
+export const useConnectModal = Device.createConnectModal(
+  Connect,
+  ModbusDevice.INTEGRATION_KEY,
+);
 
 const HEADER = ["Device", "Connect", "Modbus server"];
 
@@ -266,11 +252,39 @@ const UNIT_ID_INPUT_PROPS = {
   rtu: { bounds: { lower: 1, upper: 247 }, integer: true },
 } as const;
 
-const TIMEOUT_BOUNDS = { lower: TimeSpan.MILLISECOND, upper: TimeSpan.MINUTE };
+const checkTimeout = (span: TimeSpan): string | null => {
+  if (span.lessThan(TimeSpan.MILLISECOND)) return "Timeout must be 1ms or more";
+  if (span.greaterThan(TimeSpan.MINUTE)) return "Timeout must be 1m or less";
+  return null;
+};
 
 const RETRIES_INPUT_PROPS = { bounds: { lower: 0, upper: 10 }, integer: true } as const;
 
-const DELAY_BOUNDS = { upper: TimeSpan.seconds(5) };
+const checkDelay = (span: TimeSpan): string | null =>
+  span.greaterThan(TimeSpan.seconds(5)) ? "Request delay must be 5s or less" : null;
+
+interface SpanFieldProps {
+  path: deep.Target<number>;
+  label: string;
+  check: (span: TimeSpan) => string | null;
+}
+
+/** Stores nanoseconds, and reads a number typed alone as milliseconds. */
+const SpanField = ({ path: spanPath, label, check }: SpanFieldProps): ReactElement => (
+  <Form.Field<number> path={spanPath} label={label} padHelpText={false}>
+    {({ value, onChange, ...p }) => (
+      <Input.TimeSpan
+        {...p}
+        inline
+        unit={TimeSpan.MILLISECOND}
+        precision={TimeSpan.NANOSECOND}
+        value={value}
+        onChange={onChange}
+        check={check}
+      />
+    )}
+  </Form.Field>
+);
 
 const MAX_REGISTERS_INPUT_PROPS = {
   bounds: { lower: 1, upper: 125 },
@@ -319,24 +333,27 @@ const ByteOrderField = (): ReactElement => {
   const ctx = Form.useContext();
   const swapBytes = Form.useFieldValue(connectionPath.bytesSwapped);
   const swapWords = Form.useFieldValue(connectionPath.wordsSwapped);
-  const handleChange = (order: ByteOrder) => {
-    const swaps = swapsOf(order);
+  const handleChange = (order: ModbusDevice.ByteOrder) => {
+    const swaps = ModbusDevice.swapsOf(order);
     ctx.set(connectionPath.bytesSwapped, swaps.swapBytes);
     ctx.set(connectionPath.wordsSwapped, swaps.swapWords);
   };
   return (
     <Input.Item label="Byte order" padHelpText={false}>
-      <Select.Simple<ByteOrder>
-        value={byteOrderOf({ swapBytes, swapWords })}
+      <Select.Simple<ModbusDevice.ByteOrder>
+        value={ModbusDevice.byteOrderOf({ swapBytes, swapWords })}
         onChange={handleChange}
         allowNone={false}
         resourceName="byte order"
-        triggerProps={TRIGGER_PROPS}
-        dialogProps={MENU_PROPS}
+        triggerProps={ModbusDevice.TRIGGER_PROPS}
+        dialogProps={ModbusDevice.MENU_PROPS}
       >
-        {BYTE_ORDERS.map((order) => (
-          <Select.Item<ByteOrder> key={order} itemKey={order}>
-            <ByteOrderOption order={order} size={Density.BIT32.valueOf()} />
+        {ModbusDevice.BYTE_ORDERS.map((order) => (
+          <Select.Item<ModbusDevice.ByteOrder> key={order} itemKey={order}>
+            <ModbusDevice.ByteOrderOption
+              order={order}
+              size={Density.BIT32.valueOf()}
+            />
           </Select.Item>
         ))}
       </Select.Simple>
