@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	colorpb "github.com/synnaxlabs/x/color/pb"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // NamedRefToPB converts NamedRef to RefNamedPayload.
@@ -165,6 +166,8 @@ func RefFromPB(pb *Ref) (color.Ref, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Ref: no variant set")
 	}
 	return r, nil
 }

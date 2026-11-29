@@ -12,6 +12,7 @@ package v0
 import (
 	"fmt"
 
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
@@ -42,7 +43,7 @@ func (e *Edge) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(e)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(e)); err != nil {
 		return err
 	}
 	if len(e.Source.Node) == 0 {
@@ -51,7 +52,7 @@ func (e *Edge) DecodeMsgpack(dec *msgpack.Decoder) error {
 			Target Handle
 			Kind   EdgeKind
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		e.Source = legacy.Source

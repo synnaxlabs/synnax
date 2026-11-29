@@ -751,6 +751,64 @@ var _ = Describe("Go Query Plugin", func() {
 					"rack.Rack: @filter on the @key field key duplicates MatchKeys",
 				)))
 			})
+
+			It("Should match only the entries that hold an optional field", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Device struct {
+						key    uuid {
+							@key
+						}
+						serial string? {
+							@filter
+						}
+						spare  bool? {
+							@filter
+						}
+						tags   string[]? {
+							@filter
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"func MatchSerials(vals ...string) Filter",
+						"return e.Serial != nil && want.Contains(*e.Serial), nil",
+						"func MatchHasSerial(has bool) Filter",
+						"return (e.Serial != nil) == has, nil",
+						"return e.Spare != nil && *e.Spare == v, nil",
+						"func MatchHasSpare(has bool) Filter",
+						"return slices.Contains(e.Tags, v), nil",
+						"return (e.Tags != nil) == has, nil",
+					)
+			})
+
+			It("Should reject a lookup index on an optional field", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Device struct {
+						key    uuid {
+							@key
+						}
+						serial string? {
+							@filter
+							@index lookup
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				req := MustGenerateRequest(source, "device", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"device.Device: a lookup index cannot hold the optional field serial",
+				)))
+			})
 		})
 
 		Context("filter definitions", func() {
