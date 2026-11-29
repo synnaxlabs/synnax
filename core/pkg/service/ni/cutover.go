@@ -1,0 +1,424 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package ni
+
+import (
+	"context"
+	"encoding/json/v2"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/successor"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+)
+
+// legacyMigration moves each NI device of the legacy device table into the chassis or
+// device table, by its is_chassis property. Each moved device keeps its status, and the
+// legacy table records its successor. A device whose properties do not decode or whose
+// typed row is invalid is quarantined. Every NI device leaves the legacy table.
+func (s *Service) legacyMigration(
+	devices *legacy.Service,
+	statuses *status.Service,
+) gorp.Migration {
+	return migrate.New(
+		"v63_ni_typed_devices",
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+			c := cutover{
+				tx:       tx,
+				ins:      ins,
+				svc:      s,
+				statuses: statuses,
+				chassis:  make(map[legacy.Key]chassis.Key),
+			}
+			return c.run(ctx, devices)
+		},
+	)
+}
+
+// legacyIdentifier is a frozen copy of the pattern that a 0.62 Core accepts for the
+// identifier of an NI device.
+var legacyIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{1,11}$`)
+
+// legacyTemperatureKey is the analog input channel key of the built-in temperature
+// sensor in the properties of a legacy NI device.
+const legacyTemperatureKey = "boardTempSensor"
+
+type legacyIndexed struct {
+	Index    channel.Key            `json:"index"`
+	Channels map[string]channel.Key `json:"channels"`
+}
+
+type legacyPair struct {
+	Command channel.Key `json:"command"`
+	State   channel.Key `json:"state"`
+}
+
+type legacyPairs struct {
+	StateIndex channel.Key           `json:"stateIndex"`
+	Channels   map[string]legacyPair `json:"channels"`
+}
+
+// legacyProperties is a frozen copy of the properties of an NI device in the legacy
+// device table, as the Driver and the Console of a 0.59 to 0.62 Core write them.
+type legacyProperties struct {
+	IsSimulated   bool          `json:"is_simulated"`
+	IsChassis     bool          `json:"is_chassis"`
+	ResourceName  string        `json:"resource_name"`
+	Identifier    string        `json:"identifier"`
+	AnalogInput   legacyIndexed `json:"analogInput"`
+	AnalogOutput  legacyPairs   `json:"analogOutput"`
+	CounterInput  legacyIndexed `json:"counterInput"`
+	DigitalInput  legacyIndexed `json:"digitalInput"`
+	DigitalOutput legacyPairs   `json:"digitalOutput"`
+}
+
+type cutover struct {
+	tx       gorp.Tx
+	ins      alamos.Instrumentation
+	svc      *Service
+	statuses *status.Service
+	chassis  map[legacy.Key]chassis.Key
+}
+
+func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
+	var rows []legacy.Device
+	if err := devices.NewRetrieve().
+		Where(legacy.Match(func(_ gorp.Context, _ legacy.Retrieve, d *legacy.Device) (
+			bool,
+			error,
+		) {
+			return strings.EqualFold(d.Make, "NI"), nil
+		})).
+		Entries(&rows).
+		Exec(ctx, c.tx); err != nil || len(rows) == 0 {
+		return err
+	}
+	props := make([]legacyProperties, len(rows))
+	decoded := make([]bool, len(rows))
+	for i, d := range rows {
+		var err error
+		if props[i], err = decode(d.Properties); err != nil {
+			if err = legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error()); err != nil {
+				return err
+			}
+			continue
+		}
+		decoded[i] = true
+	}
+	for i, d := range rows {
+		if decoded[i] && props[i].IsChassis {
+			if err := c.moveChassis(ctx, d, props[i]); err != nil {
+				return err
+			}
+		}
+	}
+	for i, d := range rows {
+		if decoded[i] && !props[i].IsChassis {
+			if err := c.moveDevice(ctx, d, props[i]); err != nil {
+				return err
+			}
+		}
+	}
+	w := devices.NewWriter(c.tx)
+	for _, d := range rows {
+		if err := w.Delete(ctx, d.Key); err != nil {
+			return errors.Skip(err, query.ErrNotFound)
+		}
+	}
+	return nil
+}
+
+func decode(raw map[string]any) (legacyProperties, error) {
+	var p legacyProperties
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return p, err
+	}
+	if err = json.Unmarshal(b, &p); err != nil {
+		return legacyProperties{}, errors.Wrap(err, "properties do not decode")
+	}
+	return p, nil
+}
+
+func serialOf(d legacy.Device, p legacyProperties) string {
+	if p.IsSimulated {
+		return ""
+	}
+	return d.Key
+}
+
+func (c cutover) moveChassis(
+	ctx context.Context,
+	d legacy.Device,
+	p legacyProperties,
+) error {
+	next := chassis.Chassis{
+		Rack:         d.Rack,
+		Name:         d.Name,
+		Serial:       serialOf(d, p),
+		ResourceName: p.ResourceName,
+		Model:        d.Model,
+	}
+	if err := next.Validate(); err != nil {
+		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+	}
+	var found []chassis.Chassis
+	match := chassis.MatchResourceNames(next.ResourceName)
+	if next.Serial != "" {
+		match = chassis.MatchSerials(next.Serial)
+	}
+	if err := c.svc.Chassis.NewRetrieve().
+		Where(match).
+		Entries(&found).
+		Exec(ctx, c.tx); err != nil {
+		return err
+	}
+	w := c.svc.Chassis.NewWriter(c.tx)
+	if len(found) > 0 {
+		next.Key = found[0].Key
+		if err := w.Update(ctx, next.Key, func(prev chassis.Chassis) (
+			chassis.Chassis,
+			error,
+		) {
+			prev.Name = next.Name
+			return prev, nil
+		}); err != nil {
+			return err
+		}
+	} else if err := w.Create(ctx, &next); err != nil {
+		return err
+	}
+	c.chassis[d.Key] = next.Key
+	return c.succeed(
+		ctx,
+		d,
+		next.ResourceID(),
+		legacy.CarryStatus[chassis.StatusDetails],
+	)
+}
+
+func (c cutover) moveDevice(
+	ctx context.Context,
+	d legacy.Device,
+	p legacyProperties,
+) error {
+	next, err := typedDevice(d, p)
+	if err != nil {
+		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+	}
+	if d.Parent != nil {
+		if key, ok := c.chassis[*d.Parent]; ok {
+			next.Chassis = &key
+		}
+	}
+	dropped, err := c.svc.Devices.DropDangling(ctx, c.tx, &next)
+	if err != nil {
+		return err
+	}
+	if dropped {
+		c.ins.L.Warn(
+			"dropped channels that no longer exist from an NI device",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+		)
+	}
+	if err = next.Validate(); err != nil {
+		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+	}
+	var found []device.Device
+	match := device.MatchResourceNames(next.ResourceName)
+	if next.Serial != "" {
+		match = device.MatchSerials(next.Serial)
+	}
+	if err = c.svc.Devices.NewRetrieve().
+		Where(match).
+		Entries(&found).
+		Exec(ctx, c.tx); err != nil {
+		return err
+	}
+	w := c.svc.Devices.NewWriter(c.tx)
+	if len(found) > 0 {
+		next.Key = found[0].Key
+		if err = w.Apply(ctx, next.Key, device.Update{
+			Variant: device.ConfigurationUpdate{
+				Name:          next.Name,
+				Identifier:    next.Identifier,
+				AnalogInput:   next.AnalogInput,
+				AnalogOutput:  next.AnalogOutput,
+				CounterInput:  next.CounterInput,
+				DigitalInput:  next.DigitalInput,
+				DigitalOutput: next.DigitalOutput,
+			},
+		}); err != nil {
+			return err
+		}
+	} else if err = w.Create(ctx, &next); err != nil {
+		return err
+	}
+	return c.succeed(
+		ctx,
+		d,
+		next.ResourceID(),
+		legacy.CarryStatus[device.StatusDetails],
+	)
+}
+
+func (c cutover) succeed(
+	ctx context.Context,
+	d legacy.Device,
+	id resource.ID,
+	carry func(
+		context.Context,
+		gorp.Tx,
+		*status.Service,
+		legacy.Key,
+		resource.ID,
+	) error,
+) error {
+	if err := carry(ctx, c.tx, c.statuses, d.Key, id); err != nil {
+		return err
+	}
+	return successor.Set(ctx, c.tx, d.Key, id)
+}
+
+func optional(k channel.Key) *channel.Key {
+	if k == 0 {
+		return nil
+	}
+	return &k
+}
+
+func port(key string) (uint16, error) {
+	n, err := strconv.ParseUint(key, 10, 16)
+	if err != nil {
+		return 0, errors.Wrapf(validate.ErrValidation, "port %q is not a number", key)
+	}
+	return uint16(n), nil
+}
+
+func line(key string) (uint16, uint8, error) {
+	p, l, ok := strings.Cut(key, "l")
+	if !ok {
+		return 0, 0, errors.Wrapf(validate.ErrValidation, "line %q has no port", key)
+	}
+	pn, err := port(p)
+	if err != nil {
+		return 0, 0, err
+	}
+	ln, err := strconv.ParseUint(l, 10, 8)
+	if err != nil {
+		return 0, 0, errors.Wrapf(
+			validate.ErrValidation,
+			"line %q is not a number",
+			key,
+		)
+	}
+	return pn, uint8(ln), nil
+}
+
+// typedDevice converts the legacy device d with properties p into an NI device with no
+// key. An identifier that a 0.62 Core would refuse is cleared.
+func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
+	next := device.Device{
+		Rack:          d.Rack,
+		Name:          d.Name,
+		Serial:        serialOf(d, p),
+		ResourceName:  p.ResourceName,
+		Model:         d.Model,
+		AnalogInput:   device.AnalogInputPorts{Index: optional(p.AnalogInput.Index)},
+		AnalogOutput:  make(map[uint16]device.AnalogOutputChannels),
+		CounterInput:  make(map[uint16]device.CounterInputChannels),
+		DigitalInput:  make(map[uint16]device.DigitalInputChannels),
+		DigitalOutput: make(map[uint16]device.DigitalOutputChannels),
+	}
+	if legacyIdentifier.MatchString(p.Identifier) {
+		next.Identifier = p.Identifier
+	}
+	next.AnalogInput.Channels = make(map[uint16]channel.Key)
+	for k, ch := range p.AnalogInput.Channels {
+		if k == legacyTemperatureKey {
+			next.AnalogInput.Temperature = optional(ch)
+			continue
+		}
+		n, err := port(k)
+		if err != nil {
+			return device.Device{}, err
+		}
+		next.AnalogInput.Channels[n] = ch
+	}
+	for k, pair := range p.AnalogOutput.Channels {
+		n, err := port(k)
+		if err != nil {
+			return device.Device{}, err
+		}
+		next.AnalogOutput[n] = device.AnalogOutputChannels{
+			StateIndex: optional(p.AnalogOutput.StateIndex),
+			Command:    optional(pair.Command),
+			State:      optional(pair.State),
+		}
+	}
+	for k, ch := range p.CounterInput.Channels {
+		n, err := port(k)
+		if err != nil {
+			return device.Device{}, err
+		}
+		next.CounterInput[n] = device.CounterInputChannels{
+			Index:   optional(p.CounterInput.Index),
+			Channel: optional(ch),
+		}
+	}
+	for k, ch := range p.DigitalInput.Channels {
+		pn, ln, err := line(k)
+		if err != nil {
+			return device.Device{}, err
+		}
+		in, ok := next.DigitalInput[pn]
+		if !ok {
+			in = device.DigitalInputChannels{
+				Index: optional(p.DigitalInput.Index),
+				Lines: make(map[uint8]channel.Key),
+			}
+		}
+		in.Lines[ln] = ch
+		next.DigitalInput[pn] = in
+	}
+	for k, pair := range p.DigitalOutput.Channels {
+		pn, ln, err := line(k)
+		if err != nil {
+			return device.Device{}, err
+		}
+		out, ok := next.DigitalOutput[pn]
+		if !ok {
+			out = device.DigitalOutputChannels{
+				StateIndex: optional(p.DigitalOutput.StateIndex),
+				Lines:      make(map[uint8]device.CommandStatePair),
+			}
+		}
+		out.Lines[ln] = device.CommandStatePair{
+			Command: optional(pair.Command),
+			State:   optional(pair.State),
+		}
+		next.DigitalOutput[pn] = out
+	}
+	return next, nil
+}

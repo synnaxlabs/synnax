@@ -1,0 +1,406 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package ni_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/ni"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/successor"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Cutover", func() {
+	var (
+		node     testutil.Node
+		stat     *status.Service
+		rackKey  rack.Key
+		channels *channel.Service
+		devices  *legacy.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node = testutil.NewNode(ctx)
+		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: node.DB}))
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
+		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
+		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
+		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:      node.DB,
+			HostKey: node.Identity.HostKey,
+			Status:  stat,
+			DriverRole: MustSucceed(
+				racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
+			),
+		}))
+		rackKey = rackSvc.EmbeddedKey
+		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			DB:      node.DB,
+			HostKey: node.Identity.HostKey,
+			Status:  stat,
+		}))
+		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+			Rack:   rackSvc,
+		}))
+	})
+
+	createChannels := func(ctx context.Context, count int) channel.Keys {
+		GinkgoHelper()
+		chs := make([]channel.Channel, count)
+		for i := range chs {
+			chs[i] = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+		}
+		Expect(channels.NewWriter(node.DB).CreateMany(ctx, &chs)).To(Succeed())
+		return channel.KeysFromChannels(chs)
+	}
+
+	createLegacy := func(ctx context.Context, d legacy.Device) legacy.Device {
+		GinkgoHelper()
+		d.Rack = rackKey
+		d.Location = "Dev1"
+		if d.Model == "" {
+			d.Model = "NI 9205"
+		}
+		Expect(devices.NewWriter(node.DB).Create(ctx, &d)).To(Succeed())
+		return d
+	}
+
+	openNI := func(ctx context.Context) *ni.Service {
+		GinkgoHelper()
+		return MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+			Legacy: devices,
+		}))
+	}
+
+	successorOf := func(key legacy.Key) resource.ID {
+		GinkgoHelper()
+		return MustSucceed(successor.Retrieve(node.DB, key))
+	}
+
+	retrieveDevice := func(
+		ctx context.Context,
+		svc *ni.Service,
+		key legacy.Key,
+	) device.Device {
+		GinkgoHelper()
+		var d device.Device
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(
+				MustSucceed(device.KeyFromResourceID(successorOf(key))),
+			)).
+			Entry(&d).
+			Exec(ctx, node.DB)).To(Succeed())
+		return d
+	}
+
+	expectQuarantined := func(ctx context.Context, svc *ni.Service, key legacy.Key) {
+		GinkgoHelper()
+		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + key)))
+		DeferClose(closer)
+		Expect(string(b)).To(ContainSubstring(key))
+		Expect(successor.Retrieve(node.DB, key)).Error().
+			To(MatchError(query.ErrNotFound))
+		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+		Expect(devices.NewRetrieve().
+			Where(legacy.MatchKeys(key)).
+			Exists(ctx, node.DB)).To(BeFalse())
+	}
+
+	It("Should move a chassis and its module with their channels", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 12)
+		createLegacy(ctx, legacy.Device{
+			Key:   "01C0FFEE",
+			Name:  "Chassis",
+			Make:  "NI",
+			Model: "cDAQ-9178",
+			Properties: msgpack.EncodedJSON{
+				"is_chassis":    true,
+				"resource_name": "cDAQ1",
+			},
+		})
+		parent := "01C0FFEE"
+		createLegacy(ctx, legacy.Device{
+			Key:    "01BB4F2A",
+			Name:   "Module",
+			Make:   "NI",
+			Parent: &parent,
+			Properties: msgpack.EncodedJSON{
+				"resource_name": "cDAQ1Mod1",
+				"identifier":    "mod1",
+				"analogInput": map[string]any{
+					"index": keys[0],
+					"channels": map[string]any{
+						"3":               keys[1],
+						"boardTempSensor": keys[2],
+					},
+				},
+				"analogOutput": map[string]any{
+					"stateIndex": keys[3],
+					"channels": map[string]any{
+						"1": map[string]any{"command": keys[4], "state": keys[5]},
+					},
+				},
+				"counterInput": map[string]any{
+					"index":    keys[6],
+					"channels": map[string]any{"0": keys[7]},
+				},
+				"digitalInput": map[string]any{
+					"index":    keys[8],
+					"channels": map[string]any{"0l3": keys[9]},
+				},
+				"digitalOutput": map[string]any{
+					"stateIndex": keys[10],
+					"channels": map[string]any{
+						"1l2": map[string]any{"command": keys[11], "state": keys[9]},
+					},
+				},
+			},
+		})
+		svc := openNI(ctx)
+		var c chassis.Chassis
+		Expect(svc.Chassis.NewRetrieve().
+			Where(chassis.MatchKeys(
+				MustSucceed(chassis.KeyFromResourceID(successorOf("01C0FFEE"))),
+			)).
+			Entry(&c).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(c.Name).To(Equal("Chassis"))
+		Expect(c.Serial).To(Equal("01C0FFEE"))
+		Expect(c.ResourceName).To(Equal("cDAQ1"))
+		Expect(c.Model).To(Equal("cDAQ-9178"))
+		Expect(c.Rack).To(Equal(rackKey))
+		d := retrieveDevice(ctx, svc, "01BB4F2A")
+		Expect(d.Chassis).To(HaveValue(Equal(c.Key)))
+		Expect(d.Serial).To(Equal("01BB4F2A"))
+		Expect(d.ResourceName).To(Equal("cDAQ1Mod1"))
+		Expect(d.Identifier).To(Equal("mod1"))
+		Expect(d.AnalogInput.Index).To(HaveValue(Equal(keys[0])))
+		Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{3: keys[1]}))
+		Expect(d.AnalogInput.Temperature).To(HaveValue(Equal(keys[2])))
+		Expect(d.AnalogOutput).To(Equal(map[uint16]device.AnalogOutputChannels{
+			1: {StateIndex: &keys[3], Command: &keys[4], State: &keys[5]},
+		}))
+		Expect(d.CounterInput).To(Equal(map[uint16]device.CounterInputChannels{
+			0: {Index: &keys[6], Channel: &keys[7]},
+		}))
+		Expect(d.DigitalInput).To(Equal(map[uint16]device.DigitalInputChannels{
+			0: {Index: &keys[8], Lines: map[uint8]channel.Key{3: keys[9]}},
+		}))
+		Expect(d.DigitalOutput).To(Equal(map[uint16]device.DigitalOutputChannels{
+			1: {
+				StateIndex: &keys[10],
+				Lines: map[uint8]device.CommandStatePair{
+					2: {Command: &keys[11], State: &keys[9]},
+				},
+			},
+		}))
+		Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+	})
+
+	It("Should carry the status of a device", func(ctx SpecContext) {
+		d := createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		s := legacy.Status{
+			Owner:   new(d.ResourceID()),
+			Name:    d.Name,
+			Time:    telem.TimeStamp(42),
+			Variant: status.VariantSuccess,
+			Message: "Device present",
+		}
+		Expect(stat.NewWriter(node.DB).Set(ctx, &s)).To(Succeed())
+		svc := openNI(ctx)
+		typed := retrieveDevice(ctx, svc, d.Key)
+		var got device.Status
+		Expect(stat.NewRetrieve[device.StatusDetails]().
+			Where(status.MatchOwners[device.StatusDetails](typed.ResourceID())).
+			Entry(&got).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(got.Time).To(Equal(telem.TimeStamp(42)))
+		Expect(got.Variant).To(Equal(status.VariantSuccess))
+		Expect(got.Message).To(Equal("Device present"))
+		Expect(got.Details.Device).To(Equal(typed.Key))
+	})
+
+	It("Should give a simulated device no serial", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:  "SimDev1",
+			Name: "Simulated",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"is_simulated":  true,
+				"resource_name": "SimDev1",
+			},
+		})
+		d := retrieveDevice(ctx, openNI(ctx), "SimDev1")
+		Expect(d.Serial).To(BeEmpty())
+		Expect(d.ResourceName).To(Equal("SimDev1"))
+	})
+
+	It("Should drop channels that no longer exist", func(ctx SpecContext) {
+		keys := createChannels(ctx, 1)
+		createLegacy(ctx, legacy.Device{
+			Key:  "01BB4F2A",
+			Name: "Module",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"resource_name": "Dev1",
+				"analogInput": map[string]any{
+					"index":    keys[0],
+					"channels": map[string]any{"0": 999999, "1": keys[0]},
+				},
+			},
+		})
+		d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
+		Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{1: keys[0]}))
+	})
+
+	It("Should clear an identifier that a 0.62 Core refuses", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:  "01BB4F2A",
+			Name: "Module",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"resource_name": "Dev1",
+				"identifier":    "1-bad",
+			},
+		})
+		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2A").Identifier).To(BeEmpty())
+	})
+
+	It("Should configure a typed device that already holds the serial", func(
+		ctx SpecContext,
+	) {
+		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+		}))
+		existing := device.Device{
+			Rack:         rackKey,
+			Name:         "NI 9205",
+			Serial:       "01BB4F2A",
+			ResourceName: "Dev1",
+			Model:        "NI 9205",
+		}
+		Expect(pre.Devices.NewWriter(node.DB).Create(ctx, &existing)).To(Succeed())
+		Expect(pre.Close()).To(Succeed())
+		createLegacy(ctx, legacy.Device{
+			Key:  "01BB4F2A",
+			Name: "Thermocouples",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"resource_name": "Dev1",
+				"identifier":    "tc",
+			},
+		})
+		svc := openNI(ctx)
+		d := retrieveDevice(ctx, svc, "01BB4F2A")
+		Expect(d.Key).To(Equal(existing.Key))
+		Expect(d.Name).To(Equal("Thermocouples"))
+		Expect(d.Identifier).To(Equal("tc"))
+		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
+	})
+
+	It("Should leave devices of other makes in place", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:   "lj",
+			Name:  "T7",
+			Make:  "LabJack",
+			Model: "LJM_dtT7",
+		})
+		openNI(ctx)
+		Expect(devices.NewRetrieve().
+			Where(legacy.MatchKeys("lj")).
+			Exists(ctx, node.DB)).To(BeTrue())
+	})
+
+	DescribeTable(
+		"Should quarantine a device that cannot move",
+		func(ctx SpecContext, props msgpack.EncodedJSON) {
+			createLegacy(ctx, legacy.Device{
+				Key:        "01BB4F2A",
+				Name:       "Module",
+				Make:       "NI",
+				Properties: props,
+			})
+			expectQuarantined(ctx, openNI(ctx), "01BB4F2A")
+		},
+		Entry("properties that do not decode", msgpack.EncodedJSON{
+			"resource_name": "Dev1",
+			"analogInput":   map[string]any{"channels": "none"},
+		}),
+		Entry("no resource name", msgpack.EncodedJSON{}),
+		Entry("a port that is not a number", msgpack.EncodedJSON{
+			"resource_name": "Dev1",
+			"counterInput":  map[string]any{"channels": map[string]any{"ctr": 1}},
+		}),
+		Entry("a digital line with no port", msgpack.EncodedJSON{
+			"resource_name": "Dev1",
+			"digitalInput":  map[string]any{"channels": map[string]any{"3": 1}},
+		}),
+	)
+
+	It("Should run once", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		first := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+			Legacy: devices,
+		}))
+		Expect(first.Close()).To(Succeed())
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2B",
+			Name:       "Later",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev2"},
+		})
+		openNI(ctx)
+		Expect(devices.NewRetrieve().
+			Where(legacy.MatchKeys("01BB4F2B")).
+			Exists(ctx, node.DB)).To(BeTrue())
+	})
+})
