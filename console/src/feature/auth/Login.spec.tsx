@@ -519,10 +519,10 @@ describe("Auth login", () => {
   describe("an invite redeemed with a password", () => {
     const redeemWithPassword = async (): Promise<void> => {
       expect(await screen.findByText("Choose a username and password")).toBeTruthy();
-      fireEvent.change(screen.getByPlaceholderText(USERNAME_PLACEHOLDER), {
+      fireEvent.change(screen.getByLabelText(USERNAME_LABEL), {
         target: { value: "ada" },
       });
-      fireEvent.change(screen.getByPlaceholderText("seldon"), {
+      fireEvent.change(screen.getByLabelText("Password"), {
         target: { value: "secret" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
@@ -1169,10 +1169,10 @@ describe("Auth login", () => {
       const ipc = fakeDesktop();
       const { store } = await renderLogin(core, createConsoleWrapper);
       await typeInviteCode();
-      fireEvent.change(await screen.findByPlaceholderText(USERNAME_PLACEHOLDER), {
+      fireEvent.change(await screen.findByLabelText(USERNAME_LABEL), {
         target: { value: "ada" },
       });
-      fireEvent.change(screen.getByPlaceholderText("seldon"), {
+      fireEvent.change(screen.getByLabelText("Password"), {
         target: { value: "secret" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
