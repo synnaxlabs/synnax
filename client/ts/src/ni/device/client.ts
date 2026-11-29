@@ -18,6 +18,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/ni/device/actions.gen";
 import {
   type Device,
@@ -248,6 +249,14 @@ export class Client extends query.Retriever<
     // during the request.
     this.store.set([stripStatus(device)]);
     return device;
+  }
+
+  /**
+   * Renames the device.
+   * @throws {NotFoundError} if the device does not exist.
+   */
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatch(key, set({ path: ["name"], value: name }));
   }
 
   /**

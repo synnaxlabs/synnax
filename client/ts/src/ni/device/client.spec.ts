@@ -277,6 +277,14 @@ describe("NI device", async () => {
   });
 
   describe("dispatch", () => {
+    it("should rename and keep the other fields", async () => {
+      const d = await create();
+      await client.ni.devices.rename(d.key, "Renamed");
+      const retrieved = await client.ni.devices.retrieve({ key: d.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.resourceName).toBe(d.resourceName);
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const d = await create();
       await client.ni.devices.dispatch(
