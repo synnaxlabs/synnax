@@ -243,27 +243,32 @@ interface PersistParams<
   addStatus: Status.Adder;
   signal?: AbortSignal;
   explicit: boolean;
+  /** Returns false once the form shows another record than the one the save writes. */
+  current: () => boolean;
 }
 
 /**
  * Puts a Core refusal of one value on the field that shows it, as a sentence about the
  * field such as "Local address must be an IP address", and focuses that field.
- * @returns false when the error names no value that a part of the form shows.
+ * @param written the values that the refused save sent.
+ * @returns false when the error names no value that a part of the form shows at its
+ * own path, or when the value changed after the save sent it.
  */
 const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   error: unknown,
   schema: Schema,
   form: Form.UseReturn<Schema>,
+  written: z.infer<Schema>,
 ): boolean => {
   if (!PathError.matchExact(error)) return false;
-  const values = form.value();
   const { path: camel } = caseconv.snakeToCamelPath(error.path, { schema });
-  const path = deep.resolvePath(camel.join(deep.SEPARATOR), values);
+  const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
+  if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;
   const target = toTarget(path);
   const field = strings.toSentence(deep.element(path, -1));
   const message = `${field} ${error.error.message}`;
   form.setStatus(target, { key: path, variant: "error", message });
-  if (form.focus(target, { optional: true })) return true;
+  if (form.focus(target, { optional: true, exact: true })) return true;
   form.clearStatus(target);
   return false;
 };
@@ -291,7 +296,9 @@ const persist = async <
   addStatus,
   signal,
   explicit,
+  current,
 }: PersistParams<Query, Schema>): Promise<Saved<z.infer<Schema>> | undefined> => {
+  let written: z.infer<Schema> | undefined;
   try {
     if (beforeValidate?.(params) === false) return undefined;
     if (!(await params.validateAsync())) {
@@ -316,7 +323,7 @@ const persist = async <
           variant: nextStatus.variant,
         } as Result<undefined>;
       });
-    const written = params.value();
+    written = params.value();
     const read = stored.current;
     await update({ ...params, setStatus, stored: read });
     setResult(successResult(`updated ${name}`, undefined));
@@ -324,7 +331,12 @@ const persist = async <
     return { written, read };
   } catch (error) {
     if (signal?.aborted === true) return undefined;
-    if (explicit && markRefusedField(error, schema, params)) {
+    if (
+      explicit &&
+      written !== undefined &&
+      current() &&
+      markRefusedField(error, schema, params, written)
+    ) {
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
@@ -503,6 +515,7 @@ export const createForm = <
         addStatus,
         signal,
         explicit,
+        current: () => readQuery.current === issuedFor,
       });
       const saved = persisted != null;
       // The form re-pointed at another record while this save ran.
