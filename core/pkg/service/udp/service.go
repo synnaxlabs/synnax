@@ -174,8 +174,8 @@ func (s *Service) checkRead(
 	return s.reads.Check(ctx, snap, read.Entries(cfg.Entries), nil)
 }
 
-// checkReadStart checks cfg as checkRead does, and that each message of an entry binds
-// a field, which the task needs to start.
+// checkReadStart checks cfg as checkRead does, and that each message of an entry with
+// fields binds one, which the task needs to start.
 func (s *Service) checkReadStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -184,7 +184,7 @@ func (s *Service) checkReadStart(
 	if err := s.checkRead(ctx, snap, cfg); err != nil {
 		return err
 	}
-	return read.CheckBound(read.Entries(cfg.Entries))
+	return s.reads.CheckBound(ctx, snap, read.Entries(cfg.Entries))
 }
 
 // hashRead writes to h the framing and the payload of each ICD message that an entry
