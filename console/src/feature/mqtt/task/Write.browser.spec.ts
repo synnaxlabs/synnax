@@ -828,6 +828,16 @@ describe("MQTT Write form", () => {
         expect(group.queryByRole("button", { name: "Channel" })).toBeNull();
       });
 
+      it("should mark a field that a fixed multiplexor never selects as not sent in the tree", async () => {
+        const { fields } = createMultiplexed({ default: "1" });
+        await renderPayload({ format: "binary", fields });
+        const item = await screen.findByRole("treeitem", { name: /^high/ });
+        await within(item).findByText("Not sent");
+        expect(within(item).queryByText("Default")).toBeNull();
+        const modeItem = screen.getByRole("treeitem", { name: /^mode/ });
+        within(modeItem).getByText("Default");
+      });
+
       it("should move the channel to the field that each fixed value selects", async () => {
         const { mode, low, high, fields } = createMultiplexed();
         const count = fields[3];

@@ -12,6 +12,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
+import { ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, type record, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -24,11 +25,16 @@ import {
 
 import { copyName, copyPointer } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
-import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
+import {
+  type FormatForm,
+  formatOf,
+  heldMessage,
+  useFormats,
+} from "@/platform/icd/Formats";
 import { type Field, fieldsPath, jsonFields, writeFields } from "@/platform/icd/read";
 import { Tree as ICDTree } from "@/platform/icd/tree";
 import { FieldDetails } from "@/platform/icd/write/Details";
-import type { ChannelNaming } from "@/platform/icd/write/write";
+import { type ChannelNaming, unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** A target of a write task, in the task's form. */
@@ -156,6 +162,9 @@ const plannedOf = (
 interface FieldItemProps extends Tree.ItemRenderProps<string> {
   bindingsPath: deep.Path<icd.WriteBinding[]>;
   disabledPath: deep.Path<boolean>;
+  /** The open form of the ICD of the message. */
+  format: FormatForm;
+  message: icd.MessageKey;
   field: TreeField;
   stored: channel.Key;
 }
@@ -163,12 +172,19 @@ interface FieldItemProps extends Tree.ItemRenderProps<string> {
 const FieldItem = ({
   bindingsPath: path,
   disabledPath,
+  format,
+  message,
   field,
   stored,
   ...props
 }: FieldItemProps) => {
   const bindings = PForm.useFieldValue(path);
   const skipped = PForm.useFieldValue(disabledPath);
+  const payload = PForm.useFieldValue(PICD.formPath.messages[message].payload, {
+    ctx: format,
+  });
+  const unsent =
+    payload.format === "binary" && unselected(payload, bindings).has(field.key);
   const i = bindings.findIndex((b) => b.field === field.key);
   const source = i < 0 ? "default" : bindings[i].type;
   return (
@@ -185,7 +201,7 @@ const FieldItem = ({
     >
       {source !== "channel" && (
         <Text.Text level="small" color={8}>
-          {source === "value" ? "Value" : "Default"}
+          {unsent ? "Not sent" : source === "value" ? "Value" : "Default"}
         </Text.Text>
       )}
     </Task.Views.TreeFieldItem>
@@ -499,6 +515,8 @@ export const useTree = <T extends Target>({
           {...p}
           bindingsPath={sent.path.bindings}
           disabledPath={disabledPath(node.target)}
+          format={formatOf(formats, sent.icd)}
+          message={sent.message}
           field={node.field}
           stored={plannedOf(plans, sent, node.field).stored}
         />
