@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Edge } from "@/schematic/edge";
@@ -21,6 +22,16 @@ const STROKES: Array<[Edge.Variant, Edge.Draw]> = [
 ];
 
 const DRAWN = STROKES.map(([variant]) => variant);
+
+describe("Schematic.Edge.isConfig", () => {
+  it("should accept an edge config", () => {
+    expect(Edge.isConfig(schematic.edgeConfigZ.parse({ variant: "hose" }))).toBe(true);
+  });
+
+  it("should reject a node config", () => {
+    expect(Edge.isConfig(schematic.nodeConfigZ.parse({ variant: "tank" }))).toBe(false);
+  });
+});
 
 describe("edge registry", () => {
   it.each(STROKES)("should draw a %s as a stroke", (variant, draw) => {

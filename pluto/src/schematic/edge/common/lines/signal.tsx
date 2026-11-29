@@ -87,8 +87,11 @@ const restsOf = (line: Line, part: Part): Span[] => {
     const off = Math.abs(-d.x * part.u.y + d.y * part.u.x);
     if (off < reach) rests.push([t - half, t + half]);
   };
-  for (const g of line.gaps) near(g.at, 1, g.over / 2 + BRIDGE_GAP + CLEAR);
-  for (const b of line.bridges) near(b.at, 1, b.under / 2 + CLEAR);
+  // A line that crosses at a slant covers more of the part.
+  const sin = (d: xy.XY): number => Math.abs(part.u.x * d.y - part.u.y * d.x);
+  for (const g of line.gaps)
+    near(g.at, 1, (g.over / 2 + BRIDGE_GAP) / sin(g.direction) + CLEAR);
+  for (const b of line.bridges) near(b.at, 1, b.under / 2 / sin(b.direction) + CLEAR);
   // A label's baseline sits at most its size past the gap beside the line.
   for (const label of line.labels)
     if (parallel(label.angle, part.angle))

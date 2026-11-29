@@ -374,14 +374,18 @@ export const heal = (
     const pipe = join(key, [pipes[0], pipes[1]], null, estimate(nodes));
     edges.set(pipe.key, pipe);
   }
+  const before = (node: string): number =>
+    current.edges.filter((e) => e.source.node === node || e.target.node === node)
+      .length;
   const vanished: string[] = [];
   for (const node of current.nodes) {
     if (!touched.has(node.key) || removed.has(node.key)) continue;
     if (Node.routingOf(node.config) !== "center") continue;
     const pipes = held(node.key);
+    // A junction changes only when the actions take a pipe from it.
+    if (pipes.length >= before(node.key)) continue;
     if (pipes.length === 0) vanished.push(node.key);
-    if (pipes.length !== 2 || pipes.some((e) => e.source.node === e.target.node))
-      continue;
+    if (pipes.length !== 2 || !joinable(node.key, pipes)) continue;
     pipes.forEach((e) => edges.delete(e.key));
     vanished.push(node.key);
     const pipe = join(node.key, [pipes[0], pipes[1]], centerOf(node), estimate(nodes));

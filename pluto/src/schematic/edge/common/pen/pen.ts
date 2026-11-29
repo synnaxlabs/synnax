@@ -152,7 +152,7 @@ export const clean = (points: xy.XY[]): xy.XY[] => {
 /** INSET is how far inside a box a part must reach to run through it. */
 const INSET = 2;
 
-/** through reports whether the part from a to b runs through the inside of b. */
+/** through reports whether the part from a to b runs through the inside of bx. */
 export const through = (a: xy.XY, b: xy.XY, bx: box.Box): boolean => {
   const lo = { x: box.left(bx) + INSET, y: box.top(bx) + INSET };
   const hi = { x: box.right(bx) - INSET, y: box.bottom(bx) - INSET };

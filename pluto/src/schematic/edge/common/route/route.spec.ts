@@ -356,6 +356,40 @@ describe("Route.route", () => {
     expect(Route.owes(cache)).toBe(false);
   });
 
+  it("should keep a routed line clear of a line the budget keeps", () => {
+    const cache = Route.createCache();
+    const wall = (x: number) => ({
+      key: "w",
+      box: box.construct({ x, y: -40 }, { width: 40, height: 120 }),
+    });
+    const around = Route.route({
+      requests: [request("y", 0)],
+      obstacles: [wall(200)],
+      cache,
+    }).get("y")!;
+    const short: Route.Request = {
+      key: "x",
+      source: { position: { x: 180, y: -52 }, orientation: "right" },
+      target: { position: { x: 260, y: -52 }, orientation: "left" },
+      sourceBox: box.construct({ x: 140, y: -72 }, SIZE),
+      targetBox: box.construct({ x: 260, y: -72 }, SIZE),
+    };
+    const paths = Route.route({
+      requests: [request("y", 0), short],
+      obstacles: [wall(900)],
+      cache,
+      budget: 1,
+    });
+    expect(paths.get("y")).toEqual(around);
+    expect(paths.get("x")).toEqual(
+      Route.route({
+        requests: [short],
+        obstacles: [wall(900)],
+        fixed: [{ key: "y", points: around, width: 2 }],
+      }).get("x"),
+    );
+  });
+
   it("should route a line that might improve when its search fits the budget", () => {
     const cache = Route.createCache();
     const wall = (x: number) => ({
@@ -401,6 +435,29 @@ describe("Route.route", () => {
     Route.route({ requests: [near, across], obstacles: [], cache });
     const alone = Route.route({ requests: [near], obstacles: [], cache }).get("near");
     expect(alone).toEqual(Route.route({ requests: [near], obstacles: [] }).get("near"));
+  });
+});
+
+describe("Route.toSegments", () => {
+  it("should give one segment for each straight run of points", () => {
+    expect(
+      Route.toSegments([
+        { x: 0, y: 0 },
+        { x: 50, y: 0 },
+        { x: 80, y: 0 },
+        { x: 80, y: 40 },
+        { x: 80, y: 40 },
+        { x: 30, y: 40 },
+      ]),
+    ).toEqual([
+      { direction: "x", length: 80 },
+      { direction: "y", length: 40 },
+      { direction: "x", length: -50 },
+    ]);
+  });
+
+  it("should give no segments for a single point", () => {
+    expect(Route.toSegments([{ x: 10, y: 10 }])).toEqual([]);
   });
 });
 

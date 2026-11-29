@@ -327,6 +327,25 @@ describe("tee", () => {
       expect(heal(current([head, rest, branch, other]), actions)).toEqual(actions);
     });
 
+    it("should keep a junction that holds two kinds of pipe", () => {
+      const hose = { ...rest, config: Edge.REGISTRY.hose.defaultConfig() };
+      expect(heal(current([head, hose, branch]), [remove])).toEqual([remove]);
+    });
+
+    it("should keep a junction whose two pipes lead to one symbol", () => {
+      const back = edge("q", { node: "j", param: "2" }, { node: "a", param: "1" });
+      expect(heal(current([head, back, branch]), [remove])).toEqual([remove]);
+    });
+
+    it("should keep a junction when a pipe's far end moves", () => {
+      const moved = { ...rest, target: { node: "c", param: "1" } };
+      const actions = [
+        schematic.removeEdge({ key: "q" }),
+        schematic.addEdge({ edge: moved }),
+      ];
+      expect(heal(current([head, rest]), actions)).toEqual(actions);
+    });
+
     it("should remove a junction that holds no pipes", () => {
       const actions = [schematic.removeEdge({ key: "r" })];
       expect(heal(current([branch]), actions)).toEqual([

@@ -8,5 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export { GROUP } from "@/schematic/node/vessels/group";
-export { Junction, JUNCTIONS } from "@/schematic/node/vessels/Junction";
+export { JUNCTIONS } from "@/schematic/node/vessels/Junction";
 export { BUILT_INS, NAMES, REGISTRY } from "@/schematic/node/vessels/symbols";

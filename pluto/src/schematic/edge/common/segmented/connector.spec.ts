@@ -1002,4 +1002,42 @@ describe("connector", () => {
       ).toEqual(Segmented.stitchEdge({ source, target, middleSegments }));
     });
   });
+
+  describe("stitchEdge", () => {
+    const source = { position: { x: 0, y: 0 }, orientation: "right" as const };
+    const left = (x: number, y: number) => ({
+      position: { x, y },
+      orientation: "left" as const,
+    });
+
+    it("should stretch the last run on each axis to meet a moved target", () => {
+      const middleSegments: Segmented.Segment[] = [
+        { direction: "x", length: 40 },
+        { direction: "y", length: 100 },
+        { direction: "x", length: 40 },
+      ];
+      expect(
+        Segmented.stitchEdge({ source, target: left(200, 120), middleSegments }),
+      ).toEqual([
+        { direction: "x", length: 50 },
+        { direction: "y", length: 120 },
+        { direction: "x", length: 150 },
+      ]);
+    });
+
+    it("should add a run instead of turning the source's exit run back", () => {
+      const middleSegments: Segmented.Segment[] = [
+        { direction: "x", length: 40 },
+        { direction: "y", length: 100 },
+      ];
+      expect(
+        Segmented.stitchEdge({ source, target: left(-100, 100), middleSegments }),
+      ).toEqual([
+        { direction: "x", length: 50 },
+        { direction: "y", length: 100 },
+        { direction: "x", length: -160 },
+        { direction: "x", length: 10 },
+      ]);
+    });
+  });
 });
