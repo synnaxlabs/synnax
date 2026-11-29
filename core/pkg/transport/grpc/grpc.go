@@ -228,10 +228,15 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.StatusRename = noop.UnaryServer[apistatus.RenameRequest, struct{}]{}
 
 	// SIFT ENVIRONMENT
+	t.SiftEnvironmentCreate = noop.UnaryServer[
+		environment.CreateRequest,
+		environment.CreateResponse,
+	]{}
 	t.SiftEnvironmentRetrieve = noop.UnaryServer[
 		environment.RetrieveRequest,
 		environment.RetrieveResponse,
 	]{}
+	t.SiftEnvironmentDelete = noop.UnaryServer[environment.DeleteRequest, struct{}]{}
 
 	// RANGE
 	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, struct{}]{}

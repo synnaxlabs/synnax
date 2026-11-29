@@ -1611,15 +1611,25 @@ var _ = Describe("Resource search", Ordered, func() {
 	})
 
 	It("Should find Sift environments by name", func(ctx SpecContext) {
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
 		e := environment.Environment{
 			Key:       uuid.New(),
 			Rack:      layer.Rack.EmbeddedKey,
 			Name:      "Pump Sift",
 			Address:   net.Address{Host: "pump.example.com"},
 			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
-			APIKey:    uuid.New(),
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Secret.NewWriter(tx).Set(
+				ctx,
+				&apiKey,
+				[]byte("key"),
+			); err != nil {
+				return err
+			}
+			e.APIKey = apiKey.Base().Key
 			return gorp.NewCreate[environment.Key, environment.Environment]().
 				Entry(&e).
 				Exec(ctx, tx)
