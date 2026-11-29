@@ -161,6 +161,32 @@ describe("Channel select", () => {
       expect(el?.scrollWidth).toBeLessThanOrEqual(el?.clientWidth ?? 0);
     });
 
+    it("should show the folders right after the name in a wide trigger", async () => {
+      const folder = await createFolder();
+      const ch = await createChannel(folder);
+      const c = await render(
+        <div style={{ width: "600px" }}>
+          <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
+        </div>,
+        { wrapper: Wrapper },
+      );
+      const trigger = () => c.container.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
+      await expect
+        .poll(() => trigger()?.querySelector(`.${FOLDER_CLASS}`))
+        .not.toBeNull();
+      const label = trigger()?.querySelector<HTMLElement>(".lyra-select__label");
+      const el = trigger()?.querySelector<HTMLElement>(`.${FOLDER_CLASS}`);
+      if (label == null || el == null) throw new Error("trigger has no name or folder");
+      const name = document.createRange();
+      name.selectNodeContents(label);
+      const room =
+        label.getBoundingClientRect().right -
+        name.getBoundingClientRect().right -
+        parseFloat(getComputedStyle(label).paddingRight);
+      expect(room).toBeLessThan(1);
+      expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+    });
+
     it("should not widen a trigger that sizes to its content for the folders", async () => {
       const folder = await client.groups.create({
         name: `Instrumentation and sensors ${id.create()}`,

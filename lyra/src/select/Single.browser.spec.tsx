@@ -435,29 +435,36 @@ describe("Select.Single", () => {
       expect(end.nextElementSibling?.classList).toContain("lyra-caret-animated");
     });
 
-    it("should keep end content at its own width by default", () => {
+    it("should keep end content at its own width at the trailing edge by default", () => {
       const { SelectSingle } = createSelectSingle();
       const c = render(<SelectSingle triggerProps={{ renderEndContent }} />);
       select(c);
-      const end = getComputedStyle(c.getByText("1 end"));
+      const endEl = c.getByText("1 end");
+      const end = getComputedStyle(endEl);
       expect([end.flexGrow, end.flexShrink, end.contain]).toEqual(["0", "0", "none"]);
+      const label = endEl.previousElementSibling as HTMLElement;
+      expect(getComputedStyle(label).flexGrow).toEqual("1");
     });
 
-    it("should give end content only the room that the name leaves through the end properties", () => {
+    it("should give end content all the room that the name leaves through the end and label properties", () => {
       const { SelectSingle } = createSelectSingle();
       const style = {
+        "--pluto-select-label-grow": "0",
         "--pluto-select-end-flex": "1 1 0",
         "--pluto-select-end-contain": "inline-size",
       } as CSSProperties;
       const c = render(<SelectSingle triggerProps={{ renderEndContent, style }} />);
       select(c);
-      const end = getComputedStyle(c.getByText("1 end"));
+      const endEl = c.getByText("1 end");
+      const end = getComputedStyle(endEl);
       expect([end.flexGrow, end.flexShrink, end.flexBasis, end.contain]).toEqual([
         "1",
         "1",
         "0px",
         "inline-size",
       ]);
+      const label = endEl.previousElementSibling as HTMLElement;
+      expect(getComputedStyle(label).flexGrow).toEqual("0");
     });
 
     it("should render no end content without a selection", () => {
