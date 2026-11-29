@@ -33,14 +33,11 @@ struct Device {
     Properties props;
 };
 
-/// @brief retrieves the device with key.
-/// @returns the error of the retrieve, or VALIDATION when the properties of the device
-/// are not valid Properties.
-/// @brief opens the transport of a device whose properties are props.
+/// @brief opens the transport of a device with the given properties.
 template<typename Properties>
 using Open = std::function<
     std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>(const Properties
-                                                                           &props)>;
+                                                                           &)>;
 
 /// @brief Devices holds the connection of each device, which every task on the device
 /// shares. It is safe for concurrent use.
@@ -67,6 +64,9 @@ public:
     }
 };
 
+/// @brief retrieves the device with key.
+/// @returns the error of the retrieve, or VALIDATION when the properties of the device
+/// are not valid Properties.
 template<typename Properties>
 std::pair<Device<Properties>, x::errors::Error>
 retrieve_device(const synnax::device::Client &devices, const std::string &key) {
