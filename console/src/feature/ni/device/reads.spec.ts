@@ -163,7 +163,7 @@ describe("NI.Device read channels with typed devices", () => {
 
 describe("NI.Device.useReadTargets with typed devices", () => {
   it("should return undefined for no keys", async () => {
-    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const wrapper = await createAsyncSynnaxWrapper({ client: null });
     const { result } = renderHook(() => NI.Device.useReadTargets([], "analogInput"), {
       wrapper,
     });
