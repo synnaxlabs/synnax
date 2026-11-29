@@ -82,7 +82,7 @@ export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
       <Base.Sections x>
         <Value.TelemForm>
           <Base.Section title="Range">
-            <Form.RangeField path={path.bounds} />
+            <Form.RangeField path={path.bounds} unordered />
           </Base.Section>
         </Value.TelemForm>
       </Base.Sections>
