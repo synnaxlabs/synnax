@@ -15,6 +15,7 @@ import { ICD } from "@/feature/icd";
 import { LinePlot } from "@/feature/lineplot";
 import { Link } from "@/feature/link";
 import { Log } from "@/feature/log";
+import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
@@ -27,6 +28,8 @@ import { Session } from "@/session";
 const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
 const useNoLinks = () => ({});
 const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
+const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
+const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
 
 // Keyed by the resource type, the segment after the cluster key in a deep link.
 const useLinks = (): void => {
@@ -37,6 +40,7 @@ const useLinks = (): void => {
     icd: ICD.useLink(),
     lineplot: LinePlot.useLink(),
     log: Log.useLink(),
+    ...useModbusLinks(),
     ...useNIDeviceLinks(),
     project: Project.useLink(),
     range: Range.useLink(),

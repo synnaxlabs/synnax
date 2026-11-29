@@ -13,6 +13,7 @@ import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
+import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
@@ -36,6 +37,9 @@ const RULES: Notifications.Rules = {
   channel: Channel.NOTIFICATION_RULE,
   device: Device.NOTIFICATION_RULE,
   ...(FLAGS.typedNIDevices ? { ni_device: NI.Device.NOTIFICATION_RULE } : {}),
+  ...(FLAGS.typedModbusServers
+    ? { modbus_server: Modbus.Server.NOTIFICATION_RULE }
+    : {}),
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(Device.INTEGRATIONS, [
     FileBrowser.TASK_TYPE,
