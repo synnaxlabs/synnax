@@ -129,6 +129,14 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	It("Should name slaves by their key and resource type", func() {
+		key := uuid.New()
+		Expect(slave.ResourceID(key)).To(Equal(resource.ID{
+			Type: resource.TypeEtherCATSlave,
+			Key:  key.String(),
+		}))
+	})
+
 	Describe("Resources", func() {
 		It("Should name each slave by its name", func(ctx SpecContext) {
 			s := create(ctx, 1005)
