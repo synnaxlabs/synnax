@@ -35,6 +35,12 @@ var _ = Describe("Handler", func() {
 		) (master.CreateResponse, error) {
 			return master.CreateResponse{}, nil
 		})
+		transport.EtherCATMasterRetrieve.BindHandler(func(
+			context.Context,
+			master.RetrieveRequest,
+		) (master.RetrieveResponse, error) {
+			return master.RetrieveResponse{}, nil
+		})
 		transport.EtherCATMasterDispatch.BindHandler(func(
 			context.Context,
 			master.DispatchRequest,
