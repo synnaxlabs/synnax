@@ -107,7 +107,7 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   update: async ({ client, value, set, stored }) => {
     const { key: formKey, status: _, ...identity } = value();
     if (stored == null) {
-      // A retried create carries the same key, so it replaces the first server.
+      // A retried create carries the same key, so it never makes a second server.
       const key = primitive.isZero(formKey) ? uuid.create() : formKey;
       set(formPath.key, key);
       await client.modbus.servers.create({ ...identity, key });
