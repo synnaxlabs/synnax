@@ -226,6 +226,12 @@
       "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
       "name": "Certificates",
       "caller": "https://github.com/synnaxlabs/synnax/pull/7582"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/successor",
+      "name": "Retrieve",
+      "caller": "sy-5127-ni-task-device-keys"
     }
   ]
 }

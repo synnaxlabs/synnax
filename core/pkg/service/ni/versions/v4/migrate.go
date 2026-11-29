@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -458,32 +459,32 @@ func logged[O, N gorp.Entry[uuid.UUID]](
 
 const migrationKey = "v62_ni_task_v4"
 
-// AnalogReadMigration lifts stored analog read configs to v4 and rekeys their devices.
-var AnalogReadMigration = rekeyed(
+// AnalogReadMigration lifts stored analog read configs to v4.
+var AnalogReadMigration = migrate.NewInstrumentedEntry(
+	migrationKey,
 	logged(MigrateAnalogReadConfig, logAnalogRead),
-	rekeyAnalogRead,
 )
 
 // AnalogWriteMigration lifts stored analog write configs to v4.
-var AnalogWriteMigration = rekeyed(
+var AnalogWriteMigration = migrate.NewInstrumentedEntry(
+	migrationKey,
 	logged(MigrateAnalogWriteConfig, logAnalogWrite),
-	rekeyAnalogWrite,
 )
 
 // CounterReadMigration lifts stored counter read configs to v4.
-var CounterReadMigration = rekeyed(
+var CounterReadMigration = migrate.NewInstrumentedEntry(
+	migrationKey,
 	logged(MigrateCounterReadConfig, logCounterRead),
-	rekeyCounterRead,
 )
 
 // DigitalReadMigration lifts stored digital read configs to v4.
-var DigitalReadMigration = rekeyed(
+var DigitalReadMigration = migrate.NewInstrumentedEntry(
+	migrationKey,
 	logged(MigrateDigitalReadConfig, logDigitalRead),
-	rekeyDigitalRead,
 )
 
 // DigitalWriteMigration lifts stored digital write configs to v4.
-var DigitalWriteMigration = rekeyed(
+var DigitalWriteMigration = migrate.NewInstrumentedEntry(
+	migrationKey,
 	logged(MigrateDigitalWriteConfig, logDigitalWrite),
-	rekeyDigitalWrite,
 )
