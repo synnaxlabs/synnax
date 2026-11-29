@@ -584,16 +584,67 @@ T8DigitalPort = Literal[
 Key: TypeAlias = UUID
 
 
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
+class T4Ports(BaseModel):
+    """Are the ports of a T4."""
 
-    Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
-    """
+    model: Literal["t4"] = "t4"
+    analog_input: dict[
+        T4AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    analog_output: dict[AnalogOutputPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+    digital_input: dict[
+        T4DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    digital_output: dict[T4DigitalPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
 
-    command: channel.Key = Field(gt=0, le=4294967295)
-    state: channel.Key | None = Field(default=None, ge=0, le=4294967295)
+
+class T7Ports(BaseModel):
+    """Are the ports of a T7."""
+
+    model: Literal["t7"] = "t7"
+    mux80_attached: bool = False
+    analog_input: dict[
+        T7AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    analog_output: dict[AnalogOutputPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+    digital_input: dict[
+        T7DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    digital_output: dict[T7DigitalPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+
+
+class T8Ports(BaseModel):
+    """Are the ports of a T8."""
+
+    model: Literal["t8"] = "t8"
+    analog_input: dict[
+        T8AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    analog_output: dict[AnalogOutputPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+    digital_input: dict[
+        T8DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
+    ] = Field(default_factory=dict)
+    digital_output: dict[T8DigitalPort, channel.CommandStatePair] = Field(
+        default_factory=dict
+    )
+
+
+# Holds the configuration that depends on the model: the channel maps and the
+# accessories that add ports.
+Ports = Annotated[
+    T4Ports | T7Ports | T8Ports,
+    Field(discriminator="model"),
+]
 
 
 class StatusDetails(BaseModel):
@@ -661,62 +712,6 @@ class Cursor(BaseModel):
 
     key: Key
 
-
-class T4Ports(BaseModel):
-    """Are the ports of a T4."""
-
-    model: Literal["t4"] = "t4"
-    analog_input: dict[
-        T4AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    analog_output: dict[AnalogOutputPort, CommandStatePair] = Field(
-        default_factory=dict
-    )
-    digital_input: dict[
-        T4DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    digital_output: dict[T4DigitalPort, CommandStatePair] = Field(default_factory=dict)
-
-
-class T7Ports(BaseModel):
-    """Are the ports of a T7."""
-
-    model: Literal["t7"] = "t7"
-    mux80_attached: bool = False
-    analog_input: dict[
-        T7AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    analog_output: dict[AnalogOutputPort, CommandStatePair] = Field(
-        default_factory=dict
-    )
-    digital_input: dict[
-        T7DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    digital_output: dict[T7DigitalPort, CommandStatePair] = Field(default_factory=dict)
-
-
-class T8Ports(BaseModel):
-    """Are the ports of a T8."""
-
-    model: Literal["t8"] = "t8"
-    analog_input: dict[
-        T8AnalogInputPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    analog_output: dict[AnalogOutputPort, CommandStatePair] = Field(
-        default_factory=dict
-    )
-    digital_input: dict[
-        T8DigitalPort, Annotated[channel.Key, Field(ge=0, le=4294967295)]
-    ] = Field(default_factory=dict)
-    digital_output: dict[T8DigitalPort, CommandStatePair] = Field(default_factory=dict)
-
-
-# Holds the configuration that depends on the model: the channel maps and the
-# accessories that add ports.
-Ports = Annotated[
-    T4Ports | T7Ports | T8Ports,
-    Field(discriminator="model"),
-]
 
 Status: TypeAlias = status_.Status[StatusDetails]
 

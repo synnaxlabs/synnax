@@ -19,9 +19,6 @@ type Device = v2.Device
 // Key uniquely identifies an NI device.
 type Key = v2.Key
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v2.CommandStatePair
-
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts = v2.AnalogInputPorts
 

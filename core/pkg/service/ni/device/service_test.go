@@ -645,8 +645,8 @@ var _ = Describe("Service", func() {
 				func(d device.Device) (device.Device, error) {
 					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
 					d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
-						1: {Lines: map[uint8]device.CommandStatePair{
-							2: {Command: &ch},
+						1: {Lines: map[uint8]channel.CommandStatePair{
+							2: {Command: ch},
 						}},
 					}
 					return d, nil

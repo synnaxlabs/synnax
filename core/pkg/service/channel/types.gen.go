@@ -60,6 +60,9 @@ type Operation = versions.Operation
 // use APIChannel instead.
 type Channel = versions.Channel
 
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = versions.CommandStatePair
+
 // Where is a filter that selects channels.
 type Where struct {
 	// And matches when every child matches.

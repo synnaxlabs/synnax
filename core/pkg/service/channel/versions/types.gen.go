@@ -53,3 +53,6 @@ type Operation = v1.Operation
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel = v1.Channel
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = v1.CommandStatePair

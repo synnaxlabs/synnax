@@ -538,45 +538,30 @@ func newIndexes() indexes {
 				var targets []channel.Key
 				for _, v1 := range e.DigitalOutput {
 					for _, v2 := range v1.Lines {
-						if v2.Command != nil {
-							targets = append(targets, *v2.Command)
-						}
+						targets = append(targets, v2.Command)
 					}
 				}
 				return targets
 			},
 			Locate: func(e *Device, t channel.Key) []string {
-				for k11, v12 := range e.DigitalOutput {
-					for k13, v14 := range v12.Lines {
-						if v14.Command != nil && *v14.Command == t {
-							return []string{"digital_output", fmt.Sprint(k11), "lines", fmt.Sprint(k13), "command"}
+				for k7, v8 := range e.DigitalOutput {
+					for k9, v10 := range v8.Lines {
+						if v10.Command == t {
+							return []string{"digital_output", fmt.Sprint(k7), "lines", fmt.Sprint(k9), "command"}
 						}
 					}
 				}
 				return nil
 			},
-			Detach: func(e *Device, t channel.Key) {
+			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
 				for k4, v3 := range e.DigitalOutput {
 					for k6, v5 := range v3.Lines {
-						if v5.Command != nil && *v5.Command == t {
-							v5.Command = nil
+						if t, ok := to[v5.Command]; ok {
+							v5.Command = t
 						}
 						v3.Lines[k6] = v5
 					}
 					e.DigitalOutput[k4] = v3
-				}
-			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
-				for k8, v7 := range e.DigitalOutput {
-					for k10, v9 := range v7.Lines {
-						if v9.Command != nil {
-							if t, ok := to[*v9.Command]; ok {
-								*v9.Command = t
-							}
-						}
-						v7.Lines[k10] = v9
-					}
-					e.DigitalOutput[k8] = v7
 				}
 			},
 		}),

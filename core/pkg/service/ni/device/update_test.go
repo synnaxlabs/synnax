@@ -48,8 +48,8 @@ var _ = Describe("Update", func() {
 			DigitalOutput: map[uint16]device.DigitalOutputChannels{
 				2: {
 					StateIndex: new(channel.Key(5)),
-					Lines: map[uint8]device.CommandStatePair{
-						7: {Command: new(channel.Key(6)), State: new(channel.Key(7))},
+					Lines: map[uint8]channel.CommandStatePair{
+						7: {Command: 6, State: new(channel.Key(7))},
 					},
 				},
 			},

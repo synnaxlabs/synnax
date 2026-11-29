@@ -92,19 +92,11 @@ func autoMigrateDigitalInputChannels(_ context.Context, old v1.DigitalInputChann
 }
 
 func autoMigrateDigitalOutputChannels(ctx context.Context, old v1.DigitalOutputChannels) (DigitalOutputChannels, error) {
-	lines := make(map[uint8]CommandStatePair, len(old.Lines))
-	for k, v := range old.Lines {
-		nv, err := MigrateCommandStatePair(ctx, v)
-		if err != nil {
-			return DigitalOutputChannels{}, err
-		}
-		lines[k] = nv
+	lines, err := migrateDigitalOutputChannelsLines(ctx, old.Lines)
+	if err != nil {
+		return DigitalOutputChannels{}, err
 	}
 	return DigitalOutputChannels{
 		Lines: lines,
 	}, nil
-}
-
-func autoMigrateCommandStatePair(_ context.Context, old v1.CommandStatePair) (CommandStatePair, error) {
-	return CommandStatePair{}, nil
 }

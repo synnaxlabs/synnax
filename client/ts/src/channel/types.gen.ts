@@ -57,6 +57,15 @@ export const operationZ = z.object({
 });
 export interface Operation extends z.infer<typeof operationZ> {}
 
+/** CommandStatePair is the pair of channels that writes to one port. */
+export const commandStatePairZ = z.object({
+  /** command is the channel that commands the port. */
+  command: keyZ.refine((v) => v !== 0, "Command is required"),
+  /** state is the channel that holds the state of the port. */
+  state: keyZ.optional(),
+});
+export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
+
 /**
  * CountLimitedResponse holds the count of the channels that count against the license
  * channel limit (not internal, not virtual).
