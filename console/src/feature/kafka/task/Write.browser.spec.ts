@@ -155,9 +155,7 @@ const MISSING: kafka.SampledTopic = {
 const createShape = (sources: string[], count: number, ...pointers: string[]) => ({
   sources,
   fields: pointers.map((p) => createInferredField(p, "float", "number")),
-  index: -1,
   count,
-  present: -1,
 });
 
 /**
@@ -359,7 +357,7 @@ describe("Kafka Write form", () => {
     const { dev, draft } = await renderWrite();
     const mode = {
       ...createInferredField("/mode", "string", "string"),
-      enum: ["auto", "manual"],
+      enumLabels: ["auto", "manual"],
     };
     const { answered } = await answerScan(dev, "sample", {
       browse: { data: browseOf(listTopic(TOPIC)) },
@@ -935,8 +933,8 @@ describe("Kafka Write form", () => {
       await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
       // The topic sends two kinds of records, so a field tells each shape apart.
       const dialog = await openSampledTargets(dev, [
-        { ...createShape(["pump-1"], 5, "/speed"), present: 0 },
-        { ...createShape(["pump-2"], 1, "/flow"), present: 0 },
+        { ...createShape(["pump-1"], 5, "/speed"), present: "/speed" },
+        { ...createShape(["pump-2"], 1, "/flow"), present: "/flow" },
       ]);
       expect(getMessageSelect().textContent).toBe(`${message.name} of ${ic.name}`);
       const [, added] = await pickAndAdd(dialog, draft.key, 2);
@@ -965,9 +963,9 @@ describe("Kafka Write form", () => {
             ...shape.fields,
             createInferredField("/time", "timestamp", "number", "unix_ms"),
           ],
-          present: 1,
+          present: "/flow",
         },
-        { ...createShape(["pump-2"], 1, "/speed", "/code"), present: 1 },
+        { ...createShape(["pump-2"], 1, "/speed", "/code"), present: "/code" },
       ]);
       expect(dialog.getAllByText(`Adds to ${message.name}`)).toHaveLength(2);
       const [first, added] = await pickAndAdd(dialog, draft.key, 2);
