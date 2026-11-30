@@ -34,9 +34,9 @@ const useRenameDevice = Tree.createUseRename({
   convertKey: String,
 });
 
-const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(TYPED_ADAPTER);
+const ConfigureMenuItem = Device.createConfigureMenuItem(TYPED_ADAPTER);
 
-const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
+const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
   adapter: TYPED_ADAPTER,
   icon: "Logo.LabJack",
 });
@@ -50,7 +50,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteDevice(props);
   const rename = useRenameDevice(props);
-  const configure = PlatformDevice.useConfigureModal();
+  const configure = Device.useConfigureModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
