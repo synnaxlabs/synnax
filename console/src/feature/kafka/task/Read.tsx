@@ -516,8 +516,9 @@ const Records: FC<RecordsProps> = ({
     SourceItem: RecordItem,
     missingDescription: () => MISSING_DESCRIPTION,
     // Starting reuses the channel that the device stores for the field's pointer,
-    // unless an enabled record reads it. A record that reads one message also reuses
-    // the channels of its earlier messages, so a new message format keeps its channels.
+    // unless a record reads it, disabled ones too. A record that reads one message also
+    // reuses the channels of its earlier messages, so a new message format keeps its
+    // channels.
     bindDisabled,
     bindingOf: (key, read, field) => {
       const all = ctx.get(root.config.topics).value;

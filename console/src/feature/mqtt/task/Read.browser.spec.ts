@@ -4876,6 +4876,34 @@ describe("MQTT read form", () => {
       expect(second.messages[0].bindings[0].channel).toBe(bound);
     });
 
+    it("should not give an entry the stored channel that a disabled tag binds", async () => {
+      const time = await createTimeChannel();
+      const ch = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      });
+      const temperature = createField("temperature", "float");
+      const entry = await createEntry({ fields: [temperature] });
+      const { message } = entry.messages[0];
+      const { container, draft } = await renderRead({
+        entries: [createTagEntry("flow", { channel: ch.key, disabled: true }), entry],
+        properties: {
+          read: {
+            [`${TOPIC}#${message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
+        },
+      });
+      const created = await deploy(container, draft.key);
+      const bound = plainOf(created.config.entries[1]).messages[0].bindings[0].channel;
+      expect(bound).not.toBe(0);
+      expect(bound).not.toBe(ch.key);
+      expect(sparkplugOf(created.config.entries[0]).channel).toBe(ch.key);
+    });
+
     it("should create an index and a data channel for each tag", async () => {
       const { container, dev, draft } = await renderRead({
         entries: [
