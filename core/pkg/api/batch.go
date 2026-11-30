@@ -35,6 +35,7 @@ const (
 	PathLabelDispatch           = "/label/dispatch"
 	PathColorDelete             = "/color/delete"
 	PathColorDispatch           = "/color/dispatch"
+	PathEnumerationCreate       = "/enumeration/create"
 	PathEnumerationDelete       = "/enumeration/delete"
 	PathEnumerationDispatch     = "/enumeration/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
@@ -78,6 +79,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathLabelDispatch:           batch.Route(l.Label.Dispatch),
 		PathColorDelete:             batch.Route(l.Color.Delete),
 		PathColorDispatch:           batch.Route(l.Color.Dispatch),
+		PathEnumerationCreate:       batch.Route(l.Enumeration.Create),
 		PathEnumerationDelete:       batch.Route(l.Enumeration.Delete),
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
