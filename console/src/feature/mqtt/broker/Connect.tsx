@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { mqtt, tls } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -110,14 +111,16 @@ const PasswordFields = (): ReactElement => {
         <Input.Checkbox value={password != null} onChange={handlePresent} />
       </Input.Item>
       {password != null && (
-        <Secret.Field
-          path={deep.present(credentials.password)}
-          label="Password secret"
-          defaultName={`${name || DEFAULT_NAME} password`}
-          rack={rack}
-          padHelpText={false}
-          required
-        />
+        <Flex.Box grow>
+          <Secret.Field
+            path={deep.present(credentials.password)}
+            label="Password secret"
+            defaultName={`${name || DEFAULT_NAME} password`}
+            rack={rack}
+            padHelpText={false}
+            required
+          />
+        </Flex.Box>
       )}
     </>
   );
@@ -140,15 +143,16 @@ const AuthFields = (): ReactElement => {
         </Select.Simple>
       </Input.Item>
       {auth.type === "username" && (
-        <>
+        <Flex.Box x>
           <Form.TextField
             path={credentials.username}
             label="Username"
             padHelpText={false}
+            grow
             inputProps={USERNAME_INPUT_PROPS}
           />
           <PasswordFields />
-        </>
+        </Flex.Box>
       )}
     </>
   );

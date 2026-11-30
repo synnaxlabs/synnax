@@ -55,4 +55,23 @@ describe("MQTT broker queries", async () => {
       NotFoundError,
     );
   });
+
+  it("should edit a broker that a create stored before its response was lost", async () => {
+    const broker = await createTypedBroker(client, rack.key);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () =>
+        MQTT.Broker.useForm({
+          query: null,
+          initialValues: { ...broker, name: "Recovered" },
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      expect(await result.current.saveAsync()).toBe(true);
+    });
+    const got = await client.mqtt.brokers.retrieve({ key: broker.key });
+    expect(got.name).toBe("Recovered");
+    expect(got.address).toEqual(broker.address);
+  });
 });

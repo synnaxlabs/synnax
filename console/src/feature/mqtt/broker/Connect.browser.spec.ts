@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mqtt } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -149,5 +150,29 @@ describe("MQTT.Broker.useConnectModal", () => {
         sparkplug: { mode: { type: "primary", hostId: "scada" } },
       }),
     );
+  });
+
+  it("should show the default port of the transport", async () => {
+    const rack = await createRack();
+    await renderModalOpener(MQTT.Broker.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    await screen.findByPlaceholderText("1883");
+    await selectFromDropdown("Plaintext", "TLS");
+    expect(await screen.findByPlaceholderText("8883")).toBeTruthy();
+  });
+
+  it("should show a rename from another client while the modal is open", async () => {
+    const rack = await createRack();
+    const broker = await createTypedBroker(client, rack.key);
+    await openEdit(broker.key);
+    await screen.findByDisplayValue(broker.name);
+    const renamed = uniqueName("remote");
+    await createTestClient().mqtt.brokers.dispatch(
+      broker.key,
+      mqtt.broker.set({ path: ["name"], value: renamed }),
+    );
+    expect(await screen.findByDisplayValue(renamed)).toBeTruthy();
+    expect(screen.getByDisplayValue(broker.address.host)).toBeTruthy();
   });
 });
