@@ -698,6 +698,16 @@ class TestRangeClient:
             subject.ranges.retrieve(key=rng.key).meta_data["test"] = "mine"
             assert rng.meta_data.get("test") == "mine"
 
+        def test_set_item_deleted_range(self, client: sy.Synnax) -> None:
+            """Should raise the create error when the range does not exist."""
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            client.ranges.delete(rng.key)
+            with pytest.raises(sy.ValidationError):
+                rng.meta_data["test"] = "a"
+
         def test_set_item_invalid_value(self, client: sy.Synnax) -> None:
             """Should raise a ValidationError for a value that is not valid."""
             rng = client.ranges.create(
