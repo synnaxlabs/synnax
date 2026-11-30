@@ -40,6 +40,7 @@ import (
 
 func TestPagerDuty(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service PagerDuty Suite", SuiteConfig())
 }
 

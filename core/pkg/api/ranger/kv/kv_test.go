@@ -19,8 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func createRange(ctx SpecContext) ranger.Range {
@@ -70,6 +72,84 @@ var _ = Describe("Set", func() {
 			Expect(listPairs(ctx, other)).To(BeEmpty())
 		},
 	)
+})
+
+var _ = Describe("Create", func() {
+	var (
+		u user.User
+		r ranger.Range
+	)
+	BeforeEach(func(ctx SpecContext) {
+		u = createUser(ctx)
+		r = createRange(ctx)
+	})
+	createAs := func(ctx SpecContext, pairs ...kv.Pair) (apikv.CreateResponse, error) {
+		return create(AuthedCtx(ctx, u), apikv.CreateRequest{Pairs: pairs})
+	}
+	It("Should refuse the create without update on the range", func(ctx SpecContext) {
+		Expect(createAs(ctx, kv.Pair{Range: r.Key, Key: "k", Value: "v"})).Error().
+			To(denied(u, access.ActionUpdate, r.ResourceID()))
+		Expect(listPairs(ctx, r)).To(BeEmpty())
+	})
+	It("Should create the pair with update on the range", func(ctx SpecContext) {
+		grant(ctx, u, access.ActionUpdate, r.ResourceID())
+		pair := kv.Pair{Range: r.Key, Key: "k", Value: "v"}
+		Expect(createAs(ctx, pair)).
+			To(Equal(apikv.CreateResponse{Pairs: []kv.Pair{pair}}))
+		Expect(listPairs(ctx, r)).To(Equal([]kv.Pair{pair}))
+	})
+	It("Should refuse a pair whose key exists", func(ctx SpecContext) {
+		grant(ctx, u, access.ActionUpdate, r.ResourceID())
+		MustSucceed(createAs(ctx, kv.Pair{Range: r.Key, Key: "k", Value: "v"}))
+		Expect(createAs(ctx, kv.Pair{Range: r.Key, Key: "k", Value: "other"})).
+			Error().To(MatchError(validate.ErrValidation))
+		Expect(listPairs(ctx, r)).
+			To(Equal([]kv.Pair{{Range: r.Key, Key: "k", Value: "v"}}))
+	})
+})
+
+var _ = Describe("Retrieve", func() {
+	var (
+		u    user.User
+		r    ranger.Range
+		pair kv.Pair
+	)
+	BeforeEach(func(ctx SpecContext) {
+		u = createUser(ctx)
+		r = createRange(ctx)
+		pair = kv.Pair{Range: r.Key, Key: "k", Value: "v"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.KV.NewWriter(tx).Create(ctx, pair)
+		})).To(Succeed())
+	})
+	It("Should refuse the retrieve without retrieve on the range", func(
+		ctx SpecContext,
+	) {
+		Expect(retrieve(AuthedCtx(ctx, u), apikv.RetrieveRequest{Range: r.Key})).
+			Error().To(denied(u, access.ActionRetrieve, r.ResourceID()))
+	})
+	DescribeTable("Should return the pairs with retrieve on the range", func(
+		ctx SpecContext,
+		keys []string,
+	) {
+		grant(ctx, u, access.ActionRetrieve, r.ResourceID())
+		Expect(retrieve(
+			AuthedCtx(ctx, u),
+			apikv.RetrieveRequest{Range: r.Key, Keys: keys},
+		)).To(Equal(apikv.RetrieveResponse{Pairs: []kv.Pair{pair}}))
+	},
+		Entry("for every key", nil),
+		Entry("for the given keys", []string{"k"}),
+	)
+	It("Should return a not-found error for a key with no pair", func(
+		ctx SpecContext,
+	) {
+		grant(ctx, u, access.ActionRetrieve, r.ResourceID())
+		Expect(retrieve(
+			AuthedCtx(ctx, u),
+			apikv.RetrieveRequest{Range: r.Key, Keys: []string{"missing"}},
+		)).Error().To(MatchError(query.ErrNotFound))
+	})
 })
 
 var _ = Describe("Dispatch", func() {

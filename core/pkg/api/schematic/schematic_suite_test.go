@@ -37,11 +37,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPISchematic(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Schematic Suite", SuiteConfig())
 }
 
@@ -70,7 +72,7 @@ var (
 		apischematic.RetrieveRequest,
 		apischematic.RetrieveResponse,
 	]
-	dispatchSymbol freighter.UnaryHandler[apisymbol.DispatchRequest, struct{}]
+	dispatchSymbol freighter.UnaryHandler[apisymbol.DispatchRequest, apisymbol.DispatchResponse]
 	importFile     freighter.UnaryHandler[apiimex.ImportRequest, apiimex.ImportResponse]
 	proj           project.Project
 	projectSvc     *project.Service

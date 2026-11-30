@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.ethercat import master, slave
+from synnax.ethercat.client import Client
 from synnax.ethercat.types import (
     MAKE,
     MODEL,
@@ -38,6 +39,7 @@ __all__ = [
     "MODEL",
     "BaseReadChannel",
     "BaseWriteChannel",
+    "Client",
     "Device",
     "EntryReadChannel",
     "EntryWriteChannel",

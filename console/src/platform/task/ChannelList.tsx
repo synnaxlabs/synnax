@@ -132,6 +132,7 @@ export interface ChannelListProps<C extends Channel>
    * device maps.
    */
   resolve: BindChannelsProps<C>["resolve"] | null;
+  bindingsOptional?: boolean;
   emptyContent: ReactElement;
   header: ReactNode;
   /** Pinned below the list; a create action in the list's own idiom. */
@@ -166,6 +167,7 @@ export const ChannelList = <C extends Channel>({
   grow,
   style,
   resolve,
+  bindingsOptional,
   checkable = false,
   columns,
   ports,
@@ -183,7 +185,13 @@ export const ChannelList = <C extends Channel>({
   };
   const content = (
     <Flex.Box className={CSS.B("channel-list")} empty grow={grow} style={style}>
-      {resolve != null && <BindChannels<C> path={path} resolve={resolve} />}
+      {resolve != null && (
+        <BindChannels<C>
+          path={path}
+          resolve={resolve}
+          bindingsOptional={bindingsOptional}
+        />
+      )}
       <Menu.ContextMenu
         {...menuProps}
         menu={(p) => <ContextMenu {...p} {...rest} />}

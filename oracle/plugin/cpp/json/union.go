@@ -82,9 +82,11 @@ func (p *Plugin) processUnion(
 		if payload, ok := v.Type.Resolve(data.table); ok {
 			if v.Inline {
 				pform := resolution.MustForm[resolution.StructForm](payload)
-				for _, f := range append(slices.Clone(declared), pform.Fields...) {
+				fields := append(slices.Clone(declared), pform.Fields...)
+				for _, f := range fields {
 					s.Fields = append(s.Fields, p.processField(f, payload, data))
 				}
+				s.Checks = patternChecks(fields, data)
 			} else {
 				s.ParentTypes = append(s.ParentTypes, parentTypeData{
 					QualifiedName: p.resolveExtendsType(v.Type, payload, data),

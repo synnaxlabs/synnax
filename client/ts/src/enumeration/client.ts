@@ -192,6 +192,43 @@ export class Client extends query.Retriever<
   }
 
   /**
+   * Builds a request that creates the enumerations, as create does, for
+   * `client.batch.send`. Its cache write holds the enumerations.
+   * @throws {ValidationError} if an enumeration has a bad shape.
+   */
+  createRequest(enumerations: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+    const parsed = array
+      .toArray(enumerations)
+      .map((e) => zod.parse(enumerationZ, e, { label: "enumeration" }));
+    const keys = parsed.map(({ key }) => key);
+    const req = this.dispatcher.createRequest(
+      "/enumeration/create",
+      keys,
+      (dispatchKey) => ({ enumerations: parsed, dispatchKey }),
+    );
+    return {
+      ...req,
+      apply: () => {
+        // The uses land first, so a query that asks for them lists each new record.
+        const unuse = this.uses.created(keys);
+        const unset = this.store.set(parsed);
+        const untrack = req.apply();
+        return () => {
+          untrack();
+          unset();
+          unuse();
+        };
+      },
+      applyResponse: (res) => {
+        req.applyResponse(res);
+        this.store.set(
+          zod.parse(createResZ, res, { label: "create response" }).enumerations,
+        );
+      },
+    };
+  }
+
+  /**
    * Applies actions to the cached enumeration and sends them to the Core.
    * @throws {NotCachedError} if the enumeration is not cached, before any change.
    * @throws {Error} if the enumeration cannot hold an action, before any send.

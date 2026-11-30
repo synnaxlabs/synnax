@@ -63,7 +63,7 @@ var _ = Describe("Dispatch", func() {
 	// Dispatch commits on its own, so the server commits too and is deleted after each
 	// spec.
 	BeforeEach(func(ctx SpecContext) {
-		e = openEnv(ctx, db, nil)
+		e = openEnv(ctx, db)
 		s = server.Server{
 			Rack:       e.racks.EmbeddedKey,
 			Name:       "Boiler PLC",
