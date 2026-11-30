@@ -11,6 +11,7 @@ package ni_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,9 +27,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -719,6 +722,32 @@ var _ = Describe("Cutover", func() {
 		Expect(string(b)).To(ContainSubstring(parent))
 		Expect(svc.Chassis.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(retrieveDevice(ctx, svc, "01BB4F2A").Chassis).To(BeNil())
+	})
+
+	It("Should clear the device of a stored config whose device did not move", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		moved := v2.DigitalWriteConfig{Key: uuid.New(), Device: "01BB4F2A"}
+		gone := v2.DigitalWriteConfig{Key: uuid.New(), Device: "MISSING1"}
+		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
+			uuid.UUID,
+			v2.DigitalWriteConfig,
+		]{DB: node.DB, Name: config.TableName("ni_digital_write")}))
+		Expect(gorp.NewCreate[uuid.UUID, v2.DigitalWriteConfig]().
+			Entries(&[]v2.DigitalWriteConfig{moved, gone}).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(stored.Close()).To(Succeed())
+		svc := openNI(ctx)
+		Expect(MustSucceed(svc.DigitalWrite.Read(ctx, node.DB, moved.Key))["device"]).
+			To(Equal(legacy.TypedKey("01BB4F2A").String()))
+		Expect(MustSucceed(svc.DigitalWrite.Read(ctx, node.DB, gone.Key))["device"]).
+			To(BeNil())
 	})
 
 	It("Should refuse to delete a moved device that a task config uses", func(
