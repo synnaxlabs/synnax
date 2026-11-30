@@ -23,9 +23,9 @@ var (
 	// ErrIncomplete is the error of a head whose header sector is zero: its switch
 	// never reached its commit point.
 	ErrIncomplete = errors.New("head is not complete")
-	// errUnknown is the error of a head format that this binary does not know. A newer
-	// binary wrote it.
-	errUnknown = errors.New("unknown head format")
+	// ErrUnknown is the error of a head format that this binary does not know. A newer
+	// binary wrote it, so the head is not corrupt.
+	ErrUnknown = errors.New("unknown head format")
 )
 
 // Header is the header sector of a head.
@@ -64,7 +64,7 @@ func decodeSector(b []byte, generation uint64) (Header, error) {
 		return Header{}, corrupt("header sector fails its check")
 	}
 	if version != formatVersion {
-		return Header{}, errors.Wrapf(errUnknown, "head format version %d", version)
+		return Header{}, errors.Wrapf(ErrUnknown, "head format version %d", version)
 	}
 	if h.length != uint64(len(b)) {
 		return Header{}, corrupt("file is %d bytes, but its header says %d", len(b),
@@ -128,7 +128,7 @@ func sections(b []byte, h Header) ([sectionCount + 1]section, error) {
 		}
 		if v := binary.LittleEndian.Uint16(e[2:]); v != recordVersion {
 			return out, errors.Wrapf(
-				errUnknown,
+				ErrUnknown,
 				"head section %d version %d",
 				kind,
 				v,

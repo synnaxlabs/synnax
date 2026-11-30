@@ -786,6 +786,12 @@
       "receiver": "Writer",
       "name": "TakeBack",
       "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "ErrUnknown",
+      "caller": "sy-6398-17c-pointer-log-engine"
     }
   ]
 }

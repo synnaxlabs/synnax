@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/place"
 )
 
@@ -49,7 +50,7 @@ var headRefusals = []headRefusal{
 	{"format version", func(b []byte) []byte {
 		b[8] = 2
 		return b
-	}, nil, "head format version 2: unknown head format"},
+	}, checkpoint.ErrUnknown, "head format version 2: unknown head format"},
 	{"file length", func(b []byte) []byte {
 		return append(b, 0)
 	}, place.ErrCorrupt, "but its header says"},
@@ -64,7 +65,7 @@ var headRefusals = []headRefusal{
 	{"record version", func(b []byte) []byte {
 		binary.LittleEndian.PutUint16(b[table(b)+24*4+2:], 2)
 		return b
-	}, nil, "section 5 version 2: unknown head format"},
+	}, checkpoint.ErrUnknown, "section 5 version 2: unknown head format"},
 	{"record size", func(b []byte) []byte {
 		put32(b, table(b)+24*5+4, 40)
 		return b
