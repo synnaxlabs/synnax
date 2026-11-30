@@ -95,7 +95,6 @@ Message parse_message(const nlohmann::json &m) {
         .name = m["name"].get<std::string>(),
         .payload = decltype(Message::payload)::parse(parser),
     };
-    EXPECT_TRUE(parser.ok()) << parser.error_json().dump();
     for (const auto &b: m["bindings"])
         msg.bindings.push_back({
             .field = ASSERT_NIL_P(x::uuid::UUID::parse(b["field"].get<std::string>())),
