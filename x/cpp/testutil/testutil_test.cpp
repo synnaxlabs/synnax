@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest-spi.h"
@@ -45,44 +46,41 @@ TEST(Bytes, ReturnsTheBytesOfText) {
 
 /// @brief it should eventually reach an equal value across threads.
 TEST_F(XTestTest, TestEventuallyEQ) {
-    std::thread t([this] {
+    std::jthread t([this] {
         for (int i = 0; i < 5; i++) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             inc_counter();
         }
     });
     ASSERT_EVENTUALLY_EQ(counter.load(), 5);
-    t.join();
 }
 
 /// @brief it should eventually reach a greater-than-or-equal value.
 TEST_F(XTestTest, TestEventuallyGE) {
-    std::thread t([this] {
+    std::jthread t([this] {
         for (int i = 0; i < 10; i++) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             inc_counter();
         }
     });
     ASSERT_EVENTUALLY_GE(counter.load(), 5);
-    t.join();
 }
 
 /// @brief it should eventually reach a less-than-or-equal value.
 TEST_F(XTestTest, TestEventuallyLE) {
     counter = 10;
-    std::thread t([this] {
+    std::jthread t([this] {
         for (int i = 0; i < 5; i++) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             --this->counter;
         }
     });
     ASSERT_EVENTUALLY_LE(counter.load(), 5);
-    t.join();
 }
 
 /// @brief it should eventually reach an equal value with custom timeout.
 TEST_F(XTestTest, TestEventuallyEQWithCustomTimeout) {
-    std::thread t([this] {
+    std::jthread t([this] {
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
         counter = 5;
     });
@@ -93,12 +91,11 @@ TEST_F(XTestTest, TestEventuallyEQWithCustomTimeout) {
         std::chrono::milliseconds(200),
         std::chrono::milliseconds(10)
     );
-    t.join();
 }
 
 /// @brief it should eventually reach a greater-than-or-equal value with custom timeout.
 TEST_F(XTestTest, TestEventuallyGEWithCustomTimeout) {
-    std::thread t([this] {
+    std::jthread t([this] {
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
         counter = 10;
     });
@@ -109,13 +106,12 @@ TEST_F(XTestTest, TestEventuallyGEWithCustomTimeout) {
         std::chrono::milliseconds(200),
         std::chrono::milliseconds(10)
     );
-    t.join();
 }
 
 /// @brief it should eventually reach a less-than-or-equal value with custom timeout.
 TEST_F(XTestTest, TestEventuallyLEWithCustomTimeout) {
     counter = 10;
-    std::thread t([this] {
+    std::jthread t([this] {
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
         counter = 3;
     });
@@ -126,12 +122,11 @@ TEST_F(XTestTest, TestEventuallyLEWithCustomTimeout) {
         std::chrono::milliseconds(200),
         std::chrono::milliseconds(10)
     );
-    t.join();
 }
 
 /// @brief it should eventually return a nil error with custom timeout.
 TEST_F(XTestTest, TestEventuallyNILWithCustomTimeout) {
-    std::thread t([this] {
+    std::jthread t([this] {
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
         counter = 1;
     });
@@ -141,7 +136,6 @@ TEST_F(XTestTest, TestEventuallyNILWithCustomTimeout) {
         std::chrono::milliseconds(200),
         std::chrono::milliseconds(10)
     );
-    t.join();
 }
 
 /// @brief it should unwrap successful results with ASSERT_NIL_P.
@@ -155,29 +149,27 @@ TEST_F(XTestTest, TestMustSucceedSuccess) {
 /// @brief it should eventually become true.
 TEST_F(XTestTest, TestEventuallyTrue) {
     std::atomic<bool> flag{false};
-    std::thread t([&flag] {
+    std::jthread t([&flag] {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         flag = true;
     });
     ASSERT_EVENTUALLY_TRUE(flag.load());
-    t.join();
 }
 
 /// @brief it should eventually become false.
 TEST_F(XTestTest, TestEventuallyFalse) {
     std::atomic<bool> flag{true};
-    std::thread t([&flag] {
+    std::jthread t([&flag] {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         flag = false;
     });
     ASSERT_EVENTUALLY_FALSE(flag.load());
-    t.join();
 }
 
 /// @brief it should eventually become true with custom timeout.
 TEST_F(XTestTest, TestEventuallyTrueWithCustomTimeout) {
     std::atomic<bool> flag{false};
-    std::thread t([&flag] {
+    std::jthread t([&flag] {
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
         flag = true;
     });
@@ -186,13 +178,12 @@ TEST_F(XTestTest, TestEventuallyTrueWithCustomTimeout) {
         std::chrono::milliseconds(200),
         std::chrono::milliseconds(10)
     );
-    t.join();
 }
 
 /// @brief it should eventually become false with custom timeout.
 TEST_F(XTestTest, TestEventuallyFalseWithCustomTimeout) {
     std::atomic<bool> flag{true};
-    std::thread t([&flag] {
+    std::jthread t([&flag] {
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
         flag = false;
     });
@@ -201,7 +192,6 @@ TEST_F(XTestTest, TestEventuallyFalseWithCustomTimeout) {
         std::chrono::milliseconds(200),
         std::chrono::milliseconds(10)
     );
-    t.join();
 }
 
 /// @brief it should let the test go on after a timed-out EXPECT_EVENTUALLY_TRUE.
