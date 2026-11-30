@@ -66,6 +66,7 @@ type_to_pb(const std::string &cpp) {
         {TYPE_KAFKA_CLUSTER, ::service::resource::pb::TYPE_KAFKA_CLUSTER},
         {TYPE_SIFT_ENVIRONMENT, ::service::resource::pb::TYPE_SIFT_ENVIRONMENT},
         {TYPE_TCP_SERVER, ::service::resource::pb::TYPE_TCP_SERVER},
+        {TYPE_UDP_SOCKET, ::service::resource::pb::TYPE_UDP_SOCKET},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -160,6 +161,8 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_SIFT_ENVIRONMENT, x::errors::NIL};
         case ::service::resource::pb::TYPE_TCP_SERVER:
             return {TYPE_TCP_SERVER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_UDP_SOCKET:
+            return {TYPE_UDP_SOCKET, x::errors::NIL};
         default:
             return {{}, x::errors::Error("unrecognized Type protobuf value")};
     }
