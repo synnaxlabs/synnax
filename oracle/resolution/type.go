@@ -879,8 +879,8 @@ func UnifiedVariantFields(union Type, variant UnionVariant, table *Table) []Fiel
 // optionality, and (unless the child declares its own) default; writing a type
 // fully (re)defines both, leaving the override to drop the parent's default by
 // omission, matching a from-scratch field declaration. Domains are always
-// merged (child expressions win per name), after which any domains the child
-// lists via `-@domain` are dropped.
+// merged (child expressions win per identity: the name, or the name and key of a
+// unique rule), after which any domains the child lists via `-@domain` are dropped.
 func MergeOverrideField(parent, child Field) Field {
 	out := child
 	if !child.HasType() {

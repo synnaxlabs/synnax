@@ -931,7 +931,7 @@ func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
-			if validation.Parse(t.Domains["validate"]).Unique != nil {
+			if len(validation.Parse(t.Domains["validate"]).Unique) > 0 {
 				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
 					"%s has a unique rule, but only a T[] field can have one",
 					t.QualifiedName,
@@ -939,18 +939,16 @@ func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		case resolution.StructForm:
 			for _, f := range ownedFields(t, form, table) {
-				key := validation.Parse(f.Domains["validate"]).Unique
-				if key == nil {
-					continue
-				}
-				if problem := uniqueProblem(f, *key, table); problem != "" {
-					diag.Report(t.Namespace+".oracle", diagnostics.Errorf(
-						nil,
-						"%s.%s has a unique rule, but %s",
-						t.QualifiedName,
-						f.Name,
-						problem,
-					))
+				for _, key := range validation.Parse(f.Domains["validate"]).Unique {
+					if problem := uniqueProblem(f, key, table); problem != "" {
+						diag.Report(t.Namespace+".oracle", diagnostics.Errorf(
+							nil,
+							"%s.%s has a unique rule, but %s",
+							t.QualifiedName,
+							f.Name,
+							problem,
+						))
+					}
 				}
 			}
 		}
