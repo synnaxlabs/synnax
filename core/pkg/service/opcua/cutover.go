@@ -168,6 +168,13 @@ func (m move) server(d device.Device, c legacyConnection) server.Server {
 	if !strings.Contains(conn.Endpoint, "://") {
 		conn.Endpoint = "opc.tcp://" + conn.Endpoint
 	}
+	m.timeouts(d, c, conn)
+	m.auth(d, c, conn)
+	m.security(d, c, conn)
+	return next
+}
+
+func (m move) timeouts(d device.Device, c legacyConnection, conn *server.Connection) {
 	conn.ClientTimeout = timeout(
 		c.ClientTimeoutMs,
 		conn.ClientTimeout,
@@ -192,6 +199,9 @@ func (m move) server(d device.Device, c legacyConnection) server.Server {
 			zap.String("name", d.Name),
 		)
 	}
+}
+
+func (m move) auth(d device.Device, c legacyConnection, conn *server.Connection) {
 	switch {
 	case strings.TrimSpace(c.Username) != "":
 		auth := server.UsernameAuth{Username: c.Username}
@@ -206,10 +216,13 @@ func (m move) server(d device.Device, c legacyConnection) server.Server {
 			zap.String("name", d.Name),
 		)
 	}
+}
+
+func (m move) security(d device.Device, c legacyConnection, conn *server.Connection) {
 	mode, policy := c.SecurityMode, c.SecurityPolicy
 	if mode == "" || mode == "None" {
 		if policy == "" || policy == "None" {
-			return next
+			return
 		}
 		mode = "Sign"
 	}
@@ -240,7 +253,6 @@ func (m move) server(d device.Device, c legacyConnection) server.Server {
 	} else {
 		conn.Security.Variant = server.SignSecurity{SecuredChannel: channel}
 	}
-	return next
 }
 
 // timeout converts ms milliseconds into a TimeSpan. A value that is not positive takes
