@@ -58,4 +58,23 @@ describe("Kafka cluster queries", async () => {
       NotFoundError,
     );
   });
+
+  it("should edit a cluster that a create stored before its response was lost", async () => {
+    const cluster = await createTypedCluster(client, rack.key);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () =>
+        Kafka.Cluster.useForm({
+          query: null,
+          initialValues: { ...cluster, name: "Recovered" },
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      expect(await result.current.saveAsync()).toBe(true);
+    });
+    const got = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(got.name).toBe("Recovered");
+    expect(got.brokers).toEqual(cluster.brokers);
+  });
 });

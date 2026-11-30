@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import {
   type formSchema,
@@ -41,43 +41,59 @@ const path = deep.path<FormValues>();
 // Every mechanism but none carries credentials at the same paths.
 const credentials = deep.variant(path.auth, "mechanism", "plain");
 
+interface Focus {
+  index: number;
+  // A new generation remounts the focused row, so its host input takes focus again.
+  generation: number;
+}
+
 const BrokersField = (): ReactElement => {
   const { set } = Form.useContext();
   const brokers = Form.useFieldValue(path.brokers);
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const focusOn = (index: number) =>
+    setFocus((prev) => ({ index, generation: (prev?.generation ?? 0) + 1 }));
+  const handleAdd = () => {
+    set(path.brokers, [...brokers, { host: "" }]);
+    focusOn(brokers.length);
+  };
+  const handleRemove = (i: number) => {
+    set(
+      path.brokers,
+      brokers.filter((__, j) => j !== i),
+    );
+    focusOn(Math.min(i, brokers.length - 2));
+  };
   return (
     <Flex.Box y gap="small">
-      {brokers.map((_, i) => (
-        <Flex.Box x key={i} align="end">
-          <Flex.Box grow>
-            <Address.Field
-              path={path.brokers[i]}
-              defaultPort={DEFAULT_PORT}
-              hostPlaceholder="broker.example.com"
-            />
+      {brokers.map((_, i) => {
+        const focused = i === focus?.index;
+        return (
+          <Flex.Box x key={focused ? `focus-${focus.generation}` : i} align="end">
+            <Flex.Box grow>
+              <Address.Field
+                path={path.brokers[i]}
+                defaultPort={DEFAULT_PORT}
+                hostPlaceholder="broker.example.com"
+                autoFocus={focused}
+              />
+            </Flex.Box>
+            {brokers.length > 1 && (
+              <Button.Button
+                variant="text"
+                size="small"
+                tooltip="Remove broker"
+                aria-label="Remove broker"
+                onClick={() => handleRemove(i)}
+              >
+                <Icon.Close />
+              </Button.Button>
+            )}
           </Flex.Box>
-          {brokers.length > 1 && (
-            <Button.Button
-              variant="text"
-              size="small"
-              tooltip="Remove broker"
-              onClick={() =>
-                set(
-                  path.brokers,
-                  brokers.filter((__, j) => j !== i),
-                )
-              }
-            >
-              <Icon.Close />
-            </Button.Button>
-          )}
-        </Flex.Box>
-      ))}
+        );
+      })}
       <Flex.Box x>
-        <Button.Button
-          variant="text"
-          size="small"
-          onClick={() => set(path.brokers, [...brokers, { host: "" }])}
-        >
+        <Button.Button variant="text" size="small" onClick={handleAdd}>
           <Icon.Add />
           Add broker
         </Button.Button>
@@ -162,22 +178,25 @@ const AuthFields = (): ReactElement => {
         </Select.Simple>
       </Input.Item>
       {auth.mechanism !== "none" && (
-        <>
+        <Flex.Box x>
           <Form.TextField
             path={credentials.username}
             label="Username"
             padHelpText={false}
+            grow
             inputProps={USERNAME_INPUT_PROPS}
           />
-          <Secret.Field
-            path={credentials.password}
-            label="Password"
-            defaultName={`${name || DEFAULT_NAME} password`}
-            rack={rack}
-            padHelpText={false}
-            required
-          />
-        </>
+          <Flex.Box grow>
+            <Secret.Field
+              path={credentials.password}
+              label="Password"
+              defaultName={`${name || DEFAULT_NAME} password`}
+              rack={rack}
+              padHelpText={false}
+              required
+            />
+          </Flex.Box>
+        </Flex.Box>
       )}
     </>
   );

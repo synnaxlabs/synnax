@@ -134,4 +134,31 @@ describe("Kafka.Cluster.useConnectModal", () => {
       }),
     );
   });
+
+  it("should focus a broker row that the user adds", async () => {
+    const rack = await createRack();
+    await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Add broker"));
+    await waitFor(() => {
+      const hosts = screen.getAllByPlaceholderText("broker.example.com");
+      expect(document.activeElement).toBe(hosts[1]);
+    });
+  });
+
+  it("should focus the row that takes the place of a removed broker", async () => {
+    const rack = await createRack();
+    await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Add broker"));
+    fireEvent.click(screen.getByText("Add broker"));
+    const hosts = await screen.findAllByPlaceholderText("broker.example.com");
+    fireEvent.change(hosts[2], { target: { value: "c.example.com" } });
+    fireEvent.click(screen.getAllByLabelText("Remove broker")[1]);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByDisplayValue("c.example.com")),
+    );
+  });
 });
