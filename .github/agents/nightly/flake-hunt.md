@@ -3,8 +3,8 @@
 Find tests that failed and then passed on a retry, and fix the cause.
 
 1. List the CI runs of the last 14 days that passed on a later attempt. The API returns
-   at most 1,000 runs per query and CI starts about 2,500 a day, so query one `$day`
-   (`YYYY-MM-DD`) at a time:
+   at most 1,000 runs per query, so query one `$day` (`YYYY-MM-DD`) at a time. When
+   `total_count` is over 1,000, split the day into `created=<start>..<end>` ranges.
 
    ```sh
    R=repos/{owner}/{repo}/actions
@@ -12,20 +12,21 @@ Find tests that failed and then passed on a retry, and fix the cause.
      "$R/workflows/ci.yaml/runs?created=$day&status=success&per_page=100"
    ```
 
-   For each run, read the failed jobs of attempt 1 other than `OK`, the gate. Skip the
-   run when none failed:
+   For each run, read the failed jobs of attempt 1 other than the gates `OK` and
+   `Fail fast`. Skip the run when none failed:
 
    ```sh
-   gh api --paginate --jq '.jobs[] | select(.conclusion == "failure") | .name' \
+   F='select(.conclusion == "failure" or .conclusion == "timed_out")'
+   gh api --paginate --jq ".jobs[] | $F | .name" \
      "$R/runs/$id/attempts/1/jobs?per_page=100"
    gh run view "$id" --attempt 1 --log-failed
    ```
 
-2. List the merge queue runs of the last 7 days that left the queue: the same query with
-   `&event=merge_group&status=cancelled` in place of `&status=success`, with no
-   `select`. Most lost their group to another PR; keep those with a failed job other
-   than `OK` (`actions/runs/<id>/jobs`) and read it with
-   `gh run view <id> --log-failed`.
+2. List the merge queue runs of the last 7 days that ended `cancelled` or `failure`
+   (`&event=merge_group` in place of `&status=success`, selecting on `.conclusion`).
+   Keep a run only when it has a failed job other than the gates and the PR in its
+   `head_branch` (`pr-<number>-...`) later merged with no new commit after the run. A PR
+   that broke the queue fails every group behind it, so count each PR once.
 3. List the failed nightly runs of the last 14 days with
    `gh run list --workflow nightly.yaml --status failure --created ">=<date>"` and read
    each with `gh run view <id> --log-failed`.
