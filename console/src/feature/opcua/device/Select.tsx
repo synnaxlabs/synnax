@@ -27,10 +27,17 @@ const useConnect = (): PlatformDevice.SelectConnect => {
   return { title: NETWORK.title, open: () => openConnect() };
 };
 
+// The task body still reads the generic device table, so its empty state connects a
+// legacy device until the body moves to the typed server.
+const useLegacyConnect = (): PlatformDevice.SelectConnect => {
+  const openConnect = useLegacyConnectModal();
+  return { title: NETWORK.title, open: () => openConnect() };
+};
+
 export const useNoneSelected = (): PlatformDevice.NoneSelectedParams => ({
   make: MAKE,
   emptyContent: EMPTY_CONTENT,
-  connect: useConnect(),
+  connect: useLegacyConnect(),
 });
 
 export const Select = () => {
