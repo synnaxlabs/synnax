@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -49,7 +50,10 @@ var _ = Describe("StreamDispatchKeys", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).
 					WithDispatchKey("dk-stream").
-					Create(ctx, &label.Label{Name: "Streamed"})
+					Create(ctx, &label.Label{
+						Name:  "Streamed",
+						Color: color.Ref{Variant: color.FixedRef{}},
+					})
 			})).To(Succeed())
 			Expect(next()).To(Equal("dk-stream"))
 		},
