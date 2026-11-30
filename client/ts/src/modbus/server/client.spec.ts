@@ -41,6 +41,11 @@ describe("Modbus server", async () => {
       expect(retrieved).toEqual(s);
     });
 
+    it("should return the server without a status", async () => {
+      const s = await create();
+      expect(s.status).toBeUndefined();
+    });
+
     it("should create several servers", async () => {
       const servers = await client.modbus.servers.create([
         {

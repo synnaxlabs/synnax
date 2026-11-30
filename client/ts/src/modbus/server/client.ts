@@ -207,24 +207,16 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(servers);
     const normalized = array.toArray(servers).map((s) => serverZ.parse(s));
     const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/modbus/server/create",
-            { servers: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.servers.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
+    const res = await query.optimistic({
+      rollbacks: apply(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () =>
+        await this.cfg.unary.send(
+          "/modbus/server/create",
+          { servers: normalized },
+          createReqZ,
+          createResZ,
+        ),
     });
     this.store.set(res.servers.map(stripStatus));
     return isSingle ? res.servers[0] : res.servers;
