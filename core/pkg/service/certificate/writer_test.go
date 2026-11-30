@@ -364,6 +364,11 @@ var _ = Describe("Writer", func() {
 				return w.Refresh(ctx, c.Base().Key, certificate.Details{})
 			})).To(MatchError(ContainSubstring("so the Core reads its details")))
 		})
+		It("Should return a not found error for a missing key", func(ctx SpecContext) {
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Refresh(ctx, uuid.New(), certificate.Details{})
+			})).To(MatchError(query.ErrNotFound))
+		})
 	})
 
 	Describe("Rename", func() {
