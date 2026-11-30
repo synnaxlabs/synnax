@@ -309,6 +309,8 @@ var _ = Describe("Routes", Ordered, func() {
 			[]access.Action{access.ActionRetrieve, access.ActionDelete},
 			channel.ResourceID(ch),
 		)
+		// The task delete also needs update on its rack, which is checked first.
+		grant(ctx, u, []access.Action{access.ActionUpdate}, tsk.Rack.ResourceID())
 		applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 			Change: deleteOf(ch),
 			Hidden: new(impact.EffectDelete),
@@ -342,6 +344,8 @@ var _ = Describe("Routes", Ordered, func() {
 			resource.ID{Type: resource.TypeStatus},
 		)
 		grant(ctx, u, []access.Action{access.ActionDelete}, channel.ResourceID(ch))
+		// The task delete also needs update on its rack, which is checked first.
+		grant(ctx, u, []access.Action{access.ActionUpdate}, tsk.Rack.ResourceID())
 		applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 			Change: deleteOf(ch),
 			Picks:  map[string]impact.Effect{id.String(): impact.EffectDelete},
