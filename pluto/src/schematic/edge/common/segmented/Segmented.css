@@ -61,7 +61,7 @@
     pointer-events: all;
 }
 
-.pluto-diagram-edge__label-field > * {
+.pluto-diagram-edge__label-text {
     position: absolute;
     left: 0;
     bottom: -0.25em;

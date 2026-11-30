@@ -10,12 +10,7 @@
 import { box, type xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import {
-  alongOf,
-  belowOf,
-  type Labeled,
-  place,
-} from "@/schematic/edge/common/lines/labels";
+import { Labels } from "@/schematic/edge/common/lines/labels";
 
 const line = (
   key: string,
@@ -26,7 +21,7 @@ const line = (
     positions = [],
     size = 10,
   }: { ends?: [string, string]; positions?: number[]; size?: number } = {},
-): Labeled => ({
+): Labels.Labeled => ({
   key,
   points,
   width: 10,
@@ -37,7 +32,7 @@ const line = (
       : { text, size, positions: positions.map((along) => ({ along, below: false })) },
 });
 
-const run = (key: string, y: number, length: number, text?: string): Labeled =>
+const run = (key: string, y: number, length: number, text?: string): Labels.Labeled =>
   line(
     key,
     [
@@ -47,9 +42,9 @@ const run = (key: string, y: number, length: number, text?: string): Labeled =>
     text,
   );
 
-describe("place", () => {
+describe("Labels.place", () => {
   it("should write a label above the middle of its line", () => {
-    const { labels, groups } = place([run("a", 100, 200, "N2")], []);
+    const { labels, groups } = Labels.place([run("a", 100, 200, "N2")], []);
     expect(labels).toEqual(
       new Map([
         [
@@ -78,7 +73,9 @@ describe("place", () => {
       { x: 0, y: 100 },
       { x: 200, y: 100 },
     ];
-    const [label] = place([line("a", flat, "N2", { size: 20 })], []).labels.get("a")!;
+    const [label] = Labels.place([line("a", flat, "N2", { size: 20 })], []).labels.get(
+      "a",
+    )!;
     expect(label.size).toEqual(20);
     expect(label.at).toEqual({ x: 100, y: 86 });
   });
@@ -106,7 +103,7 @@ describe("place", () => {
         ends: ["valve", "t"],
       },
     );
-    const { labels, groups } = place([a, b], []);
+    const { labels, groups } = Labels.place([a, b], []);
     expect([...labels.keys()]).toEqual(["b"]);
     expect(groups).toEqual(
       new Map([
@@ -117,7 +114,10 @@ describe("place", () => {
   });
 
   it("should write a label on each line with the same text that does not meet", () => {
-    const { labels } = place([run("a", 100, 200, "N2"), run("b", 300, 200, "N2")], []);
+    const { labels } = Labels.place(
+      [run("a", 100, 200, "N2"), run("b", 300, 200, "N2")],
+      [],
+    );
     expect([...labels.keys()].sort()).toEqual(["a", "b"]);
   });
 
@@ -144,7 +144,7 @@ describe("place", () => {
         ends: ["valve", "t"],
       },
     );
-    expect([...place([a, b], []).labels.keys()]).toEqual(["a", "b"]);
+    expect([...Labels.place([a, b], []).labels.keys()]).toEqual(["a", "b"]);
   });
 
   it("should move a label to the next line when its own has no clear spot", () => {
@@ -171,7 +171,7 @@ describe("place", () => {
       },
     );
     const obstacle = box.construct({ x: -10, y: 270 }, { width: 320, height: 60 });
-    expect(place([a, b], [obstacle]).labels.get("a")?.[0].at).toEqual({
+    expect(Labels.place([a, b], [obstacle]).labels.get("a")?.[0].at).toEqual({
       x: 50,
       y: 88,
     });
@@ -179,13 +179,17 @@ describe("place", () => {
 
   it("should move a label below its line when its whole part is blocked above", () => {
     const obstacle = box.construct({ x: -10, y: 75 }, { width: 220, height: 20 });
-    const [label] = place([run("a", 100, 200, "N2")], [obstacle]).labels.get("a")!;
+    const [label] = Labels.place([run("a", 100, 200, "N2")], [obstacle]).labels.get(
+      "a",
+    )!;
     expect(label.at).toEqual({ x: 100, y: 120 });
   });
 
   it("should slide a label along its part when both sides are blocked", () => {
     const obstacle = box.construct({ x: 90, y: 75 }, { width: 20, height: 50 });
-    const [label] = place([run("a", 100, 200, "N2")], [obstacle]).labels.get("a")!;
+    const [label] = Labels.place([run("a", 100, 200, "N2")], [obstacle]).labels.get(
+      "a",
+    )!;
     expect(label.at).toEqual({ x: 124, y: 88 });
   });
 
@@ -198,17 +202,17 @@ describe("place", () => {
 
     it("should keep a placed copy on its side even where something covers it", () => {
       const labeled = line("a", ACROSS, "N2", { positions: [0.5] });
-      const [label] = place([labeled], [obstacle]).labels.get("a")!;
+      const [label] = Labels.place([labeled], [obstacle]).labels.get("a")!;
       expect(label.at).toEqual({ x: 100, y: 88 });
       expect(label.below).toBe(false);
     });
 
     it("should write a copy below its line when a person put it there", () => {
-      const labeled: Labeled = {
+      const labeled: Labels.Labeled = {
         ...line("a", ACROSS),
         label: { text: "N2", size: 10, positions: [{ along: 0.5, below: true }] },
       };
-      const [label] = place([labeled], []).labels.get("a")!;
+      const [label] = Labels.place([labeled], []).labels.get("a")!;
       expect(label.at).toEqual({ x: 100, y: 120 });
       expect(label.below).toBe(true);
     });
@@ -228,7 +232,7 @@ describe("place", () => {
       ],
       "N2",
     );
-    const [label] = place([bent, crossing], []).labels.get("a")!;
+    const [label] = Labels.place([bent, crossing], []).labels.get("a")!;
     expect(label.at.x).toBeCloseTo(112);
     expect(label.at.y).toBeCloseTo(88);
   });
@@ -242,7 +246,7 @@ describe("place", () => {
       ],
       "N2",
     );
-    const [label] = place([upright], []).labels.get("a")!;
+    const [label] = Labels.place([upright], []).labels.get("a")!;
     expect(label.angle).toEqual(-90);
     expect(label.at.x).toBeCloseTo(88);
     expect(label.at.y).toBeCloseTo(100);
@@ -258,13 +262,13 @@ describe("place", () => {
       ],
       "N2",
     );
-    const [label] = place([bent], []).labels.get("a")!;
+    const [label] = Labels.place([bent], []).labels.get("a")!;
     expect(label.angle).toEqual(0);
     expect(label.at).toEqual({ x: 60, y: -12 });
   });
 
   it("should still write a label when no part has clear room", () => {
-    const [label] = place([run("a", 100, 50, "N2")], []).labels.get("a")!;
+    const [label] = Labels.place([run("a", 100, 50, "N2")], []).labels.get("a")!;
     expect(label.at).toEqual({ x: 25, y: 88 });
   });
 
@@ -292,7 +296,7 @@ describe("place", () => {
         ends: ["valve", "t"],
       },
     );
-    const { labels } = place([a, b], []);
+    const { labels } = Labels.place([a, b], []);
     expect([...labels.keys()]).toEqual(["a"]);
     expect(labels.get("a")!.map((l) => [l.at.x, l.index, l.copies])).toEqual([
       [50, 0, 2],
@@ -311,21 +315,21 @@ describe("place", () => {
       "N2",
       { positions: [0.49] },
     );
-    const [label] = place([bent], []).labels.get("a")!;
+    const [label] = Labels.place([bent], []).labels.get("a")!;
     expect(label.angle).toEqual(0);
     expect(label.at.x).toBeCloseTo(89.8);
     expect(label.along).toBeCloseTo(0.449);
   });
 
   it("should write no label for a line without one", () => {
-    expect(place([run("a", 100, 200)], [])).toEqual({
+    expect(Labels.place([run("a", 100, 200)], [])).toEqual({
       labels: new Map(),
       groups: new Map(),
     });
   });
 });
 
-describe("alongOf", () => {
+describe("Labels.alongOf", () => {
   const bent = [
     { x: 0, y: 0 },
     { x: 100, y: 0 },
@@ -333,17 +337,17 @@ describe("alongOf", () => {
   ];
 
   it("should measure the nearest point of a line from its start", () => {
-    expect(alongOf(bent, { x: 50, y: 10 })).toBeCloseTo(0.25);
-    expect(alongOf(bent, { x: 120, y: 50 })).toBeCloseTo(0.75);
+    expect(Labels.alongOf(bent, { x: 50, y: 10 })).toBeCloseTo(0.25);
+    expect(Labels.alongOf(bent, { x: 120, y: 50 })).toBeCloseTo(0.75);
   });
 
   it("should stop at the ends of a line", () => {
-    expect(alongOf(bent, { x: -40, y: 0 })).toEqual(0);
-    expect(alongOf(bent, { x: 100, y: 300 })).toEqual(1);
+    expect(Labels.alongOf(bent, { x: -40, y: 0 })).toEqual(0);
+    expect(Labels.alongOf(bent, { x: 100, y: 300 })).toEqual(1);
   });
 });
 
-describe("belowOf", () => {
+describe("Labels.belowOf", () => {
   const bent = [
     { x: 0, y: 0 },
     { x: 100, y: 0 },
@@ -351,18 +355,18 @@ describe("belowOf", () => {
   ];
 
   it("should put a point under a horizontal part below it", () => {
-    expect(belowOf(bent, { x: 50, y: -10 })).toBe(false);
-    expect(belowOf(bent, { x: 50, y: 10 })).toBe(true);
+    expect(Labels.belowOf(bent, { x: 50, y: -10 })).toBe(false);
+    expect(Labels.belowOf(bent, { x: 50, y: 10 })).toBe(true);
   });
 
   it("should put a point right of a vertical part below it", () => {
-    expect(belowOf(bent, { x: 90, y: 60 })).toBe(false);
-    expect(belowOf(bent, { x: 110, y: 60 })).toBe(true);
+    expect(Labels.belowOf(bent, { x: 90, y: 60 })).toBe(false);
+    expect(Labels.belowOf(bent, { x: 110, y: 60 })).toBe(true);
   });
 
   it("should read a line the same way in both directions", () => {
     const reversed = bent.toReversed();
-    expect(belowOf(reversed, { x: 50, y: 10 })).toBe(true);
-    expect(belowOf(reversed, { x: 110, y: 60 })).toBe(true);
+    expect(Labels.belowOf(reversed, { x: 50, y: 10 })).toBe(true);
+    expect(Labels.belowOf(reversed, { x: 110, y: 60 })).toBe(true);
   });
 });

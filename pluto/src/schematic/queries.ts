@@ -21,7 +21,7 @@ import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Scope } from "@/schematic/scope";
-import { heal } from "@/schematic/tee";
+import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
 
 const RESOURCE_NAME = "schematic";
@@ -221,7 +221,7 @@ const dropStillMoves = (
   });
 };
 
-const augmentWithEdgeSegments = (
+const augmentWithEdgePaths = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
@@ -294,14 +294,14 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
   domain: (client) => client.schematics,
-  // Group fan-out runs first so member moves also get edge segment updates, and heal
-  // runs last so it sees every pipe the batch removes.
+  // Group fan-out runs first so member moves also get edge path updates, and heal runs
+  // last so it sees every pipe the batch removes.
   preprocess: (current, actions) =>
-    heal(
+    tee.heal(
       current,
       inheritEdgeColor(
         current,
-        augmentWithEdgeSegments(
+        augmentWithEdgePaths(
           current,
           Group.fanOutMoves(current, dropStillMoves(current, actions)),
         ),

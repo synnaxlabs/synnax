@@ -109,7 +109,7 @@ const meet = (p: Part, q: Part): xy.XY | null => {
   return xy.translate(p.a, xy.scale(r, t));
 };
 
-const unit = ({ a, b }: Part): xy.XY => xy.scale(xy.sub(b, a), 1 / xy.distance(a, b));
+const unit = ({ a, b }: Part): xy.XY => xy.normalize(xy.sub(b, a));
 
 /** steepness is 0 for a horizontal part and 1 for a vertical one. */
 const steepness = ({ a, b }: Part): number => Math.abs(b.y - a.y) / xy.distance(a, b);

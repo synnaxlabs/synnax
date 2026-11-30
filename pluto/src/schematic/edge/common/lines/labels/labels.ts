@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, xy } from "@synnaxlabs/x";
+import { bounds, type box, xy } from "@synnaxlabs/x";
+
+import { disjoint } from "@/schematic/edge/common/disjoint";
+import { rect } from "@/schematic/edge/common/rect";
 
 /** CHAR is the width of one label character per pixel of font size, letter spacing
  * included. */
@@ -61,14 +64,13 @@ export interface Labeled {
   label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
 }
 
+type WithLabel = Labeled & Required<Pick<Labeled, "label">>;
+
 /** Placed is the labels of each line, and the group of each line that has a label. */
 export interface Placed {
   labels: Map<string, Label[]>;
   groups: Map<string, string>;
 }
-
-const clamp = (v: number, lo: number, hi: number): number =>
-  Math.min(Math.max(v, lo), hi);
 
 const lengthOf = (points: xy.XY[]): number => {
   let total = 0;
@@ -93,12 +95,11 @@ const nearestOf = (points: xy.XY[], p: xy.XY): Nearest | null => {
     const [a, b] = [points[i - 1], points[i]];
     const len = xy.distance(a, b);
     if (len === 0) continue;
-    const t = clamp(
-      ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len ** 2,
-      0,
-      1,
+    const t = bounds.clamp(
+      bounds.DECIMAL,
+      xy.dot(xy.sub(p, a), xy.sub(b, a)) / len ** 2,
     );
-    const d = xy.distance(p, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const d = xy.distance(p, xy.lerp(a, b, t));
     if (d < nearest) {
       nearest = d;
       found = { a, b, at: walked + t * len };
@@ -130,8 +131,8 @@ export const belowOf = (points: xy.XY[], p: xy.XY): boolean => {
   return (p.x - a.x) * Math.sin(r) - (p.y - a.y) * Math.cos(r) < 0;
 };
 
-/** angleOf returns the angle of text that runs along the part from a to b. Parts run
- * at multiples of 45°, so the angle rounds to a whole degree. */
+/** angleOf returns the angle of text that runs along the part from a to b. Parts run at
+ * multiples of 45°, so the angle rounds to a whole degree. */
 const angleOf = (a: xy.XY, b: xy.XY): number => {
   const deg = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
   if (deg >= 90) return deg - 180;
@@ -159,18 +160,10 @@ interface Type {
 export const spanOf = ({ text, size }: { text: string; size: number }): number =>
   text.length * CHAR * size;
 
-const typeOf = ({ label }: Labeled): Type => ({
-  span: spanOf(label!),
-  size: label!.size,
+const typeOf = ({ label }: WithLabel): Type => ({
+  span: spanOf(label),
+  size: label.size,
 });
-
-/** Rect is a box as its four edges, so a test of one allocates nothing. */
-interface Rect {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
 
 /** CELL is the side of the square cells that index blocks. */
 const CELL = 64;
@@ -178,7 +171,7 @@ const CELL = 64;
 /** Blocks holds the boxes that labels keep clear of, indexed by the cells they touch,
  * so a test reads only the boxes near a label. */
 interface Blocks {
-  rects: Rect[];
+  rects: rect.Rect[];
   cells: Map<number, number[]>;
   /** seen holds the last test that read each rect, so a test reads a rect once. */
   seen: Uint32Array;
@@ -189,7 +182,7 @@ const cellOf = (v: number): number => Math.floor(v / CELL);
 
 const cellKey = (cx: number, cy: number): number => cx * 1_048_576 + cy;
 
-const indexOf = (rects: Rect[]): Blocks => {
+const indexOf = (rects: rect.Rect[]): Blocks => {
   const cells = new Map<number, number[]>();
   rects.forEach((r, i) => {
     for (let cx = cellOf(r.left); cx <= cellOf(r.right); cx++)
@@ -209,7 +202,7 @@ const baselineOf = (
   { center, angle, below }: Spot,
   width: number,
   { span, size }: Type,
-): { at: xy.XY; area: Rect } => {
+): { at: xy.XY; area: rect.Rect } => {
   const r = (angle * Math.PI) / 180;
   const [dx, dy] = [Math.cos(r), Math.sin(r)];
   const [ux, uy] = [Math.sin(r), -Math.cos(r)];
@@ -262,17 +255,17 @@ const clearAt = (spot: Spot, width: number, type: Type, blocks: Blocks): boolean
   overlapOf(spot, width, type, blocks, 0) === 0;
 
 /** spotAt returns where a copy a person placed sits on a line. The copy stays on one
- * part, clear of its corners when the part has room, and on the side the person
- * chose. */
+ * part, clear of its corners when the part has room, and on the side the person chose.
+ */
 const spotAt = (
-  line: Labeled,
+  line: WithLabel,
   { along, below }: schematic.EdgeLabelPosition,
 ): Spot | null => {
   const { points } = line;
   const type = typeOf(line);
   const total = lengthOf(points);
   if (total === 0) return null;
-  const target = clamp(along, 0, 1) * total;
+  const target = bounds.clamp(bounds.DECIMAL, along) * total;
   let walked = 0;
   let last = -1;
   for (let i = 1; i < points.length; i++)
@@ -286,9 +279,9 @@ const spotAt = (
       continue;
     }
     const lo = type.span / 2 + PAD;
-    const t = len >= 2 * lo ? clamp(target - walked, lo, len - lo) : len / 2;
+    const t = len >= 2 * lo ? bounds.clamp([lo, len - lo], target - walked) : len / 2;
     return {
-      center: xy.translate(a, xy.scale(xy.sub(b, a), t / len)),
+      center: xy.lerp(a, b, t / len),
       angle: angleOf(a, b),
       along: (walked + t) / total,
       below,
@@ -298,7 +291,7 @@ const spotAt = (
 };
 
 interface Candidate {
-  line: Labeled;
+  line: WithLabel;
   type: Type;
   spot: Spot;
   /** fits is true when the part has clear length on both sides of the label. */
@@ -327,9 +320,9 @@ const rank = (p: Candidate, q: Candidate): number =>
  * it takes the spot that covers the least.
  */
 const best = (
-  members: Labeled[],
+  members: WithLabel[],
   blocks: Blocks,
-): { line: Labeled; spot: Spot } | null => {
+): { line: WithLabel; spot: Spot } | null => {
   const candidates: Candidate[] = [];
   for (const line of members) {
     const type = typeOf(line);
@@ -354,7 +347,7 @@ const best = (
             len,
             shift,
             spot: {
-              center: xy.translate(a, xy.scale(xy.sub(b, a), t / len)),
+              center: xy.lerp(a, b, t / len),
               angle: angleOf(a, b),
               along: (walked + t) / total,
               below,
@@ -381,27 +374,20 @@ const best = (
 
 /** groupsOf joins lines with the same label text that meet at a symbol, keyed by the
  * least key among them. */
-const groupsOf = (lines: Labeled[]): Map<string, Labeled[]> => {
-  const parent = new Map<string, string>();
-  const find = (k: string): string => {
-    let root = k;
-    while (parent.get(root) !== root) root = parent.get(root)!;
-    parent.set(k, root);
-    return root;
-  };
-  const labeled = lines.filter((ln) => ln.label != null);
-  labeled.forEach((ln) => parent.set(ln.key, ln.key));
+const groupsOf = (lines: Labeled[]): Map<string, WithLabel[]> => {
+  const sets = new disjoint.Sets();
+  const labeled = lines.filter((ln): ln is WithLabel => ln.label != null);
   const first = new Map<string, string>();
   for (const ln of labeled)
     for (const node of ln.ends) {
-      const slot = `${node}\u0000${ln.label!.text}`;
+      const slot = `${node}\u0000${ln.label.text}`;
       const other = first.get(slot);
       if (other == null) first.set(slot, ln.key);
-      else parent.set(find(ln.key), find(other));
+      else sets.union(ln.key, other);
     }
-  const byRoot = new Map<string, Labeled[]>();
+  const byRoot = new Map<string, WithLabel[]>();
   for (const ln of labeled) {
-    const root = find(ln.key);
+    const root = sets.find(ln.key);
     byRoot.set(root, [...(byRoot.get(root) ?? []), ln]);
   }
   return new Map(
@@ -419,12 +405,7 @@ const groupsOf = (lines: Labeled[]): Map<string, Labeled[]> => {
  * placed copy keeps the side a person chose, even where something covers it.
  */
 export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
-  const rects: Rect[] = obstacles.map((o) => ({
-    left: box.left(o),
-    top: box.top(o),
-    right: box.right(o),
-    bottom: box.bottom(o),
-  }));
+  const rects = obstacles.map((o) => rect.construct(o));
   for (const ln of lines) {
     const half = ln.width / 2;
     for (let i = 0; i + 1 < ln.points.length; i++) {
@@ -441,7 +422,7 @@ export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
   const labels = new Map<string, Label[]>();
   const groups = new Map<string, string>();
   const add = (
-    line: Labeled,
+    line: WithLabel,
     spot: Spot,
     index: number,
     group: string,
@@ -450,7 +431,7 @@ export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
     const type = typeOf(line);
     const { at } = baselineOf(spot, line.width, type);
     const label: Label = {
-      text: line.label!.text,
+      text: line.label.text,
       size: type.size,
       at,
       angle: spot.angle,
@@ -465,7 +446,7 @@ export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
   for (const [group, members] of groupsOf(lines)) {
     members.forEach((m) => groups.set(m.key, group));
     const placed = members.flatMap((line) =>
-      line.label!.positions.map((position, index) => ({ line, position, index })),
+      line.label.positions.map((position, index) => ({ line, position, index })),
     );
     if (placed.length > 0) {
       for (const { line, position, index } of placed) {

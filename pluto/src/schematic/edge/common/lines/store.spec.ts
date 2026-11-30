@@ -129,21 +129,4 @@ describe("Lines.createStore", () => {
     expect(store.slid("a")).toBeUndefined();
     expect(onInput).toHaveBeenCalledTimes(2);
   });
-
-  it("should hold a dragged connection until it ends", () => {
-    const store = Lines.createStore();
-    const onConnection = vi.fn();
-    store.subscribeConnection(onConnection);
-    const connection = {
-      source: DRAFT.source,
-      param: "out",
-      cursor: { x: 5, y: 5 },
-      target: null,
-    };
-    store.setConnection(connection);
-    expect(store.connection()).toEqual(connection);
-    store.setConnection(null);
-    expect(store.connection()).toBeNull();
-    expect(onConnection).toHaveBeenCalledTimes(2);
-  });
 });

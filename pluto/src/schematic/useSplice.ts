@@ -16,19 +16,16 @@ import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
-import { axisOf, type Inline, splice, type Tap, touch } from "@/schematic/tee";
+import { tee } from "@/schematic/tee";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** TOUCH is how far, in screen pixels, a dropped symbol finds a pipe to join. */
 const TOUCH = 12;
 
-/** FRAMES is how many frames a gesture waits for the symbol it moved to settle. */
-const FRAMES = 30;
-
 /** TURN is the orientation that runs a symbol along each axis. */
 const TURN = { x: "left", y: "top" } as const;
 
-/** Landing is a symbol a gesture put down, waiting until it settles to join a pipe. */
+/** Landing is a symbol a gesture put down, waiting to be measured to join a pipe. */
 interface Landing {
   key: string | null;
   /** from is where the symbol was before the gesture, or null for a new symbol. */
@@ -40,9 +37,6 @@ interface Landing {
   /** paths are the lines before the gesture. Pipes route around a symbol that lands on
    * them, so the paths after it no longer pass under the symbol. */
   paths: Edge.Lines.Line[];
-  /** last is where the symbol was a frame ago, so it lands once it holds still. */
-  last: xy.XY | null;
-  frames: number;
   /** turned is the axis the gesture turned the symbol to, or null before a turn. */
   turned: "x" | "y" | null;
   /** tx holds a turn until its splice lands, so undo takes back both as one step. */
@@ -73,7 +67,7 @@ export const useSplice = (
     const inside = (e: Event): boolean =>
       e.target instanceof Node && dom()?.contains(e.target) === true;
 
-    const inlineOf = (node: InternalNode): Inline => ({
+    const inlineOf = (node: InternalNode): tee.Inline => ({
       key: node.id,
       position: node.position,
       ports: [
@@ -86,39 +80,23 @@ export const useSplice = (
       }),
     });
 
-    const tapAt = (
-      paths: Edge.Lines.Line[],
-      probe: xy.XY,
-      reach: number,
-    ): Tap | null => {
-      let best: Tap | null = null;
-      for (const line of paths) {
-        const pipe = edges.current.find((e) => e.key === line.key);
-        if (pipe == null) continue;
-        const t = touch({
-          pipe,
-          points: line.points,
-          cursor: probe,
-          reach,
-          margin: stub,
-        });
-        if (t == null) continue;
-        reach = xy.distance(t.at, probe);
-        best = t;
-      }
-      return best;
-    };
+    const tapAt = (l: Landing, cursor: xy.XY, reach: number): tee.Tap | null =>
+      tee.nearest({
+        lines: l.paths,
+        pipes: edges.current,
+        cursor,
+        reach,
+        margin: stub,
+      });
 
-    // Returns true once the landing needs no more frames.
+    // Returns false while the landing waits for the symbol to be measured.
     const land = (l: Landing): boolean => {
       if (l.key == null)
         l.key = [...nodes().keys()].find((k) => !l.known.has(k)) ?? null;
       const node = l.key == null ? undefined : nodes().get(l.key);
-      if (node?.internals.handleBounds == null) return false;
-      if (l.from != null && xy.equals(node.position, l.from)) return false;
-      const still = l.last != null && xy.equals(node.position, l.last);
-      l.last = node.position;
-      if (!still) return false;
+      if (node == null) return true;
+      if (node.internals.handleBounds == null) return false;
+      if (l.from != null && xy.equals(node.position, l.from)) return true;
       if (
         edges.current.some(
           (e) => e.source.node === node.id || e.target.node === node.id,
@@ -126,14 +104,14 @@ export const useSplice = (
       )
         return true;
       const inline = inlineOf(node);
-      if (l.turned != null && axisOf(inline) !== l.turned) return false;
+      if (l.turned != null && tee.axisOf(inline) !== l.turned) return false;
       const b = Base.internalNodeBox(node);
       const tap =
         l.probe == null
-          ? tapAt(l.paths, box.center(b), Math.max(box.width(b), box.height(b)) / 2)
-          : tapAt(l.paths, l.probe, TOUCH / flow.getZoom());
+          ? tapAt(l, box.center(b), Math.max(box.width(b), box.height(b)) / 2)
+          : tapAt(l, l.probe, TOUCH / flow.getZoom());
       if (tap == null) return true;
-      const spliced = splice(tap, inline, l.probe != null);
+      const spliced = tee.splice(tap, inline, l.probe != null);
       if (spliced != null) {
         const tx = l.tx ?? beginTransaction({ key });
         l.tx = null;
@@ -145,13 +123,12 @@ export const useSplice = (
       const config = configs.current.get(node.id);
       if (
         l.turned != null ||
-        axisOf(inline) == null ||
+        tee.axisOf(inline) == null ||
         config == null ||
         !("orientation" in config)
       )
         return true;
-      const [p0, p1] = [tap.points[tap.part], tap.points[tap.part + 1]];
-      const along = Math.abs(p0.y - p1.y) < 0.01 ? "x" : "y";
+      const along = tee.axisAt(tap);
       l.tx = beginTransaction({ key });
       l.tx.add(
         schematic.setChanged({
@@ -163,8 +140,6 @@ export const useSplice = (
       l.turned = along;
       if (l.probe == null) l.probe = tap.at;
       l.from = null;
-      l.last = null;
-      l.frames = 0;
       return false;
     };
 
@@ -175,24 +150,24 @@ export const useSplice = (
       landing = null;
     };
 
-    const tick = (): void => {
-      frame = 0;
-      const l = landing;
-      if (l == null) return;
-      l.frames++;
-      if (land(l) || l.frames >= FRAMES) drop();
-      else frame = requestAnimationFrame(tick);
+    const check = (): void => {
+      if (landing != null && land(landing)) drop();
     };
 
+    // The landing starts a frame after the gesture, once the diagram holds the move or
+    // drop that ends it. The symbol settles before the splice, so undo takes back both.
     const watch = (l: Landing): void => {
       drop();
-      landing = l;
-      frame = requestAnimationFrame(tick);
+      frame = requestAnimationFrame(() => {
+        landing = l;
+        check();
+      });
     };
 
     let pressed: { key: string; from: xy.XY; paths: Edge.Lines.Line[] } | null = null;
 
     const onPointerDown = (e: PointerEvent): void => {
+      drop();
       pressed = null;
       if (e.button !== 0 || !inside(e) || !(e.target instanceof Element)) return;
       if (e.target.closest(".react-flow__handle") != null) return;
@@ -212,8 +187,6 @@ export const useSplice = (
         ...p,
         probe: null,
         known: new Set(),
-        last: null,
-        frames: 0,
         turned: null,
         tx: null,
       });
@@ -227,17 +200,18 @@ export const useSplice = (
         probe: flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }),
         known: new Set(nodes().keys()),
         paths: lines.get(),
-        last: null,
-        frames: 0,
         turned: null,
         tx: null,
       });
     };
 
+    // A symbol that lands waits on the measures of its handles.
+    const unsubscribe = store.nodesStore.subscribe(check);
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("pointerup", onPointerUp, true);
     window.addEventListener("drop", onDrop, true);
     return () => {
+      unsubscribe();
       drop();
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointerup", onPointerUp, true);

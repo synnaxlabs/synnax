@@ -16,7 +16,7 @@ import {
   useDebouncedCallback,
   useSyncedRef,
 } from "@synnaxlabs/lyra/hooks";
-import { useMemoCompare } from "@synnaxlabs/lyra/memo";
+import { useMemoCompare, useMemoEach } from "@synnaxlabs/lyra/memo";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
@@ -39,7 +39,6 @@ import {
   type ReactFlowProps,
   ReactFlowProvider,
   SelectionMode,
-  useConnection,
   type Viewport as RFViewport,
 } from "@xyflow/react";
 import {
@@ -72,52 +71,9 @@ import {
 } from "@/vis/diagram/util";
 import { View } from "@/vis/diagram/view";
 
-const sameNode = (a: RFNode, b: RFNode): boolean =>
-  a.id === b.id &&
-  a.type === b.type &&
-  a.zIndex === b.zIndex &&
-  a.position.x === b.position.x &&
-  a.position.y === b.position.y &&
-  a.selected === b.selected &&
-  a.draggable === b.draggable &&
-  a.data === b.data &&
-  a.dragHandle === b.dragHandle &&
-  a.measured?.width === b.measured?.width &&
-  a.measured?.height === b.measured?.height;
+const idOf = (item: { id: string }): string => item.id;
 
-const sameEdge = (a: RFEdge, b: RFEdge): boolean =>
-  a.id === b.id &&
-  a.source === b.source &&
-  a.target === b.target &&
-  a.sourceHandle === b.sourceHandle &&
-  a.targetHandle === b.targetHandle &&
-  a.selected === b.selected &&
-  a.markerEnd === b.markerEnd;
-
-/** Kept holds the React Flow node and edge objects of the last render, by key. */
-interface Kept {
-  nodes: Map<string, RFNode>;
-  edges: Map<string, RFEdge>;
-}
-
-const createKept = (): Kept => ({ nodes: new Map(), edges: new Map() });
-
-/** keep returns next with each item that equals the kept one of its key swapped for the
- * kept one, then keeps the result. React Flow draws an item again only when its object
- * changes, so a drag draws only what moved. */
-const keep = <T extends { id: string }>(
-  kept: Map<string, T>,
-  next: T[],
-  same: (a: T, b: T) => boolean,
-): T[] => {
-  const out = next.map((item) => {
-    const prev = kept.get(item.id);
-    return prev != null && same(prev, item) ? prev : item;
-  });
-  kept.clear();
-  for (const item of out) kept.set(item.id, item);
-  return out;
-};
+const itself = <T,>(item: T): T => item;
 
 export interface NodeProps {
   nodeKey: string;
@@ -309,10 +265,6 @@ export const create = ({
     connectionLineRenderer!({
       source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
       target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
-      sourceNode: rf.fromNode.id,
-      sourceParam: rf.fromHandle.id ?? "",
-      targetNode: rf.toNode?.id ?? null,
-      targetParam: rf.toHandle?.id ?? null,
       sourceBox: internalNodeBox(rf.fromNode),
       targetBox: internalNodeBox(rf.toNode),
       status: rf.connectionStatus,
@@ -414,25 +366,25 @@ export const create = ({
     };
     View.useOnChange(handleViewportChange);
 
-    // A class on the diagram, unlike a :has() rule, restyles only the elements that
-    // depend on it when a connection starts or ends.
-    const connecting = useConnection((c) => c.inProgress);
     const selectedSet = new Set(selected);
     const selectedRef = useSyncedRef(selectedSet);
 
-    const [kept] = useState(createKept);
-    const rfEdges = keep(
-      kept.edges,
+    // React Flow draws an item again only when its object changes, so a drag draws only
+    // what moved.
+    const rfEdges = useMemoEach(
       diagram.translateEdgesForward(edges, selectedSet),
-      sameEdge,
+      idOf,
+      diagram.sameEdge,
+      itself,
     );
     const [measured, setMeasured] = useState<Record<string, dimensions.Dimensions>>({});
-    const rfNodes = keep(
-      kept.nodes,
+    const rfNodes = useMemoEach(
       diagram
         .translateNodesForward(nodes, selectedSet, dragHandleSelector)
         .map((node) => ({ ...node, measured: measured[node.id] })),
-      sameNode,
+      idOf,
+      diagram.sameNode,
+      itself,
     );
 
     const processChanges = <
@@ -607,7 +559,6 @@ export const create = ({
                   className,
                   CSS.B("diagram"),
                   CSS.editable(editable),
-                  connecting && CSS.BM("diagram", "connecting"),
                   CSS.BE("symbol", "container"),
                 )}
                 nodes={rfNodes}

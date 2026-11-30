@@ -10,8 +10,8 @@
 import type { color, schematic } from "@synnaxlabs/client";
 import { box, xy } from "@synnaxlabs/x";
 
-import { type Bridge, cross, type Gap } from "@/schematic/edge/common/lines/crossings";
-import { type Label, place } from "@/schematic/edge/common/lines/labels";
+import { Crossings } from "@/schematic/edge/common/lines/crossings";
+import { Labels } from "@/schematic/edge/common/lines/labels";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
 import { build, segmentsToPoints } from "@/schematic/edge/common/segmented/connector";
@@ -88,9 +88,9 @@ export interface Line {
   key: string;
   points: xy.XY[];
   /** bridges are the points where this line passes over another. */
-  bridges: Bridge[];
+  bridges: Crossings.Bridge[];
   /** gaps are the points where another line passes over this one. */
-  gaps: Gap[];
+  gaps: Crossings.Gap[];
   variant: string;
   strokeWidth: number;
   /** width is the full width the line draws. */
@@ -98,7 +98,7 @@ export interface Line {
   color?: color.Ref;
   tubular: boolean;
   /** labels are the copies of the line's label that it draws. */
-  labels: Label[];
+  labels: Labels.Label[];
   /** labelGroup is the key of the lines that share the line's label, if it has one. */
   labelGroup?: string;
 }
@@ -109,15 +109,13 @@ export interface LayoutParams {
   /** cache keeps routes between passes, so a pass re-routes only what moved. */
   cache: Route.Cache;
   /** budget caps the search steps the router spends on lines that only might get
-   * better. See Route.RouteParams. */
+   * better. See Route.Params. */
   budget?: number;
 }
 
 /** faces reports whether the run from a toward b leaves a handle straight out. */
-const faces = (a: xy.XY, b: xy.XY, handle: diagram.EdgeEndpoint): boolean => {
-  const out = Route.OUTWARD[handle.orientation];
-  return (b.x - a.x) * out.x + (b.y - a.y) * out.y > 0.5;
-};
+const faces = (a: xy.XY, b: xy.XY, handle: diagram.EdgeEndpoint): boolean =>
+  xy.dot(xy.sub(b, a), Route.OUTWARD[handle.orientation]) > 0.5;
 
 /** tuck runs an end of a line under its symbol, the way the router ends a line. */
 const tuck = (end: xy.XY, next: xy.XY): xy.XY => {
@@ -127,8 +125,8 @@ const tuck = (end: xy.XY, next: xy.XY): xy.XY => {
 };
 
 /**
- * stitch draws a dragged path between its handles. It returns null when the path
- * enters a handle from behind, which happens when a symbol turns or moves past it.
+ * stitch draws a dragged path between its handles. It returns null when the path enters
+ * a handle from behind, which happens when a symbol turns or moves past it.
  */
 const stitch = (pipe: Pipe, source: Body, target: Body): xy.XY[] | null => {
   const points = Route.simplify(
@@ -179,8 +177,8 @@ const settle = (pipe: Pipe, source: Body, target: Body): xy.XY[] => {
     [pipe.source, source, endOf(pipe.target, target)],
     [pipe.target, target, endOf(pipe.source, source)],
   ] as const;
-  // Each pass settles one end, then reverses the corners so the next pass starts at
-  // the other end. Follow never fails for one corner, so a corner always stays.
+  // Each pass settles one end, then reverses the corners so the next pass starts at the
+  // other end. Follow never fails for one corner, so a corner always stays.
   for (const [end, body, rest] of ends) {
     const from = endOf(end, body);
     const out = Route.OUTWARD[end.handle.orientation];
@@ -192,8 +190,7 @@ const settle = (pipe: Pipe, source: Body, target: Body): xy.XY[] => {
   // The second pass can pull the one corner left behind the first handle.
   const leaves = (end: End, body: Body, corner: xy.XY): boolean => {
     const out = Route.OUTWARD[end.handle.orientation];
-    const d = xy.sub(corner, endOf(end, body));
-    return d.x * out.x + d.y * out.y > SAME;
+    return xy.dot(xy.sub(corner, endOf(end, body)), out) > SAME;
   };
   const fits =
     leaves(pipe.source, source, bends[0]) &&
@@ -241,8 +238,8 @@ const legOf = (
  * router draws the leg from each handle to its nearest corner. A pipe with a dragged
  * path keeps it. The router draws every other pipe clear of every body, keepout, and
  * drawn path. Lines that meet at a center straighten into tees, and each crossing
- * bridges exactly one of its two lines. Labels go where `place` puts them. A pipe whose
- * symbol is missing, or that the router cannot draw, is left out.
+ * bridges exactly one of its two lines. Labels go where `Labels.place` puts them. A
+ * pipe whose symbol is missing, or that the router cannot draw, is left out.
  */
 export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] => {
   const obstacles: Route.Obstacle[] = [];
@@ -351,7 +348,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       labels: [],
     });
   }
-  const crossings = cross(lines);
+  const crossings = Crossings.cross(lines);
   for (const line of lines) {
     line.bridges = crossings.bridges.get(line.key) ?? [];
     line.gaps = crossings.gaps.get(line.key) ?? [];
@@ -362,14 +359,14 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     blocks.push(...b.keepouts);
   }
   const pipeOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe]));
-  const placed = place(
+  const placed = Labels.place(
     lines.map((ln) => {
       const { source, target, label } = pipeOf.get(ln.key)!;
       const text = label?.text.trim() ?? "";
       return {
         ...ln,
         ends: [source.node, target.node],
-        label: text === "" ? undefined : { ...label!, text },
+        label: label == null || text === "" ? undefined : { ...label, text },
       };
     }),
     blocks,

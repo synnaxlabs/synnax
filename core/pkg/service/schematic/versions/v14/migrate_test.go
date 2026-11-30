@@ -285,33 +285,28 @@ var _ = Describe("MigrateNodeConfig", func() {
 })
 
 var _ = Describe("MigrateEdgeConfig", func() {
-	secondary := func(width uint8) v13.EdgeConfig {
-		return v13.EdgeConfig{Variant: v13.SecondaryEdgeConfig{
-			SegmentedEdgeConfig: v13.SegmentedEdgeConfig{
-				StrokeColor: shade(1),
-				StrokeWidth: width,
-				Segments:    []v13.Segment{{Direction: "x", Length: 40}},
-			},
-		}}
-	}
-
-	It("Should turn a secondary edge into a pipe one stroke width thinner",
-		func(ctx SpecContext) {
-			out := MustSucceed(v14.MigrateEdgeConfig(ctx, secondary(3)))
+	DescribeTable(
+		"Should make a secondary edge a pipe one stroke width thinner, down to 1",
+		func(ctx SpecContext, width, thinner uint8) {
+			out := MustSucceed(v14.MigrateEdgeConfig(ctx, v13.EdgeConfig{
+				Variant: v13.SecondaryEdgeConfig{
+					SegmentedEdgeConfig: v13.SegmentedEdgeConfig{
+						StrokeColor: shade(1),
+						StrokeWidth: width,
+						Segments:    []v13.Segment{{Direction: "x", Length: 40}},
+					},
+				},
+			}))
 			pipe, ok := out.Variant.(v14.PipeEdgeConfig)
 			Expect(ok).To(BeTrue())
-			Expect(pipe.StrokeWidth).To(BeEquivalentTo(2))
+			Expect(pipe.StrokeWidth).To(Equal(thinner))
 			Expect(pipe.StrokeColor).To(Equal(fixed(1)))
 			Expect(pipe.Segments).To(Equal([]v14.Segment{{Direction: "x", Length: 40}}))
 		},
+		Entry("a width of 3", uint8(3), uint8(2)),
+		Entry("a width of 2", uint8(2), uint8(1)),
+		Entry("a width of 1", uint8(1), uint8(1)),
 	)
-
-	It("Should keep a secondary edge of stroke width 1 at 1", func(ctx SpecContext) {
-		out := MustSucceed(v14.MigrateEdgeConfig(ctx, secondary(1)))
-		pipe, ok := out.Variant.(v14.PipeEdgeConfig)
-		Expect(ok).To(BeTrue())
-		Expect(pipe.StrokeWidth).To(BeEquivalentTo(1))
-	})
 
 	It("Should keep every other edge kind", func(ctx SpecContext) {
 		out := MustSucceed(v14.MigrateEdgeConfig(ctx, v13.EdgeConfig{

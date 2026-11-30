@@ -112,8 +112,8 @@ SegmentedEdgeConfig struct {
     }
     segments     Segment[]    {
         @doc value """
-            is the ordered list of orthogonal runs that trace the connector path from
-            the source handle to the target handle.
+            is a path dragged before bends existed, as orthogonal runs from the source
+            handle to the target handle. It draws only when bends is empty.
         """
     }
     stroke_width uint8 = 2 {
@@ -124,8 +124,9 @@ SegmentedEdgeConfig struct {
     bends        spatial.XY[] {
         @doc value """
             are the corners of a path a person drew, in order, in schematic space. The
-            legs from each handle to its nearest corner are routed. Empty means the
-            router draws the whole edge.
+            legs from each handle to its nearest corner are routed. Empty means the edge
+            follows segments, or the router draws the whole edge when segments is empty
+            too.
         """
     }
     label        EdgeLabel = {} {
@@ -1256,8 +1257,8 @@ EdgeLabelPosition struct {
     }
     below bool = false {
         @doc value """
-            is true when the copy sits on the other side of the edge: below it, or right
-            of it.
+            is true when the copy sits below the edge as its text reads, which is the
+            right side of a vertical edge.
         """
     }
 

@@ -16,7 +16,6 @@ export {
   flip,
   follow,
   heading,
-  normal,
   type Posture,
   slide,
   tail,

@@ -201,7 +201,7 @@
         }
 
         /* A port holds one pipe, so only free ports light up as targets. */
-        &.pluto-diagram--connecting {
+        &.pluto-lines--connecting {
             & .react-flow__handle:not(.pluto-handle--occupied)::after {
                 border-color: var(--pluto-primary-z);
                 background: var(--pluto-text-color);

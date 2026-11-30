@@ -13,12 +13,12 @@ import {
   Handle as RFHandle,
   type HandleProps as RFHandleProps,
   type Position as RFPosition,
-  useEdgesStore,
   useNodeId,
 } from "@xyflow/react";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { useOccupied } from "@/schematic/node/common/handle/occupied";
 import { adjust, smart, swap } from "@/schematic/node/common/handle/position";
 
 export interface HandleProps extends Omit<RFHandleProps, "type" | "position"> {
@@ -45,13 +45,7 @@ export const Handle = ({
   const adjusted = adjust(top, left, orientation, preventAutoAdjust);
   const mergedStyle = { left: `${adjusted.left}%`, top: `${adjusted.top}%`, ...style };
   const node = useNodeId();
-  const occupied = useEdgesStore(({ edges }) =>
-    edges.some(
-      (e) =>
-        (e.source === node && e.sourceHandle === rest.id) ||
-        (e.target === node && e.targetHandle === rest.id),
-    ),
-  );
+  const occupied = useOccupied(node, rest.id);
   return (
     <RFHandle
       position={swap(smart(location, orientation), !swapPos)}

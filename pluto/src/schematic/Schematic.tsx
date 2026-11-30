@@ -30,7 +30,7 @@ import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
 import { Node } from "@/schematic/node";
-import { free } from "@/schematic/port";
+import { port } from "@/schematic/port";
 import {
   useAllConfigs,
   useAllEdges,
@@ -68,17 +68,13 @@ interface Hovered {
   anchor: HTMLElement;
 }
 
-/** Corner is the corner of a line that a person opened the menu on. */
-interface Corner {
-  edge: string;
-  index: number;
-}
-
 /** Pointed is the line a person opened the menu on, and where. */
 interface Pointed {
   edge: string;
   /** client is where the person pressed, on the screen. */
   client: xy.XY;
+  /** corner is the index of the corner they pressed, if any. */
+  corner: number | null;
   /** copy is the drawn copy of the line's label they pressed, if any. */
   copy: number | null;
 }
@@ -90,42 +86,75 @@ interface Placement {
 }
 
 interface LineItemsProps {
-  corner: Corner | null;
-  onToggleCorner: (bends: xy.XY[]) => void;
-  routable: boolean;
-  onRoute: () => void;
   pointed: Pointed | null;
-  positionsOf: (edge: string) => schematic.EdgeLabelPosition[] | undefined;
-  onPlaceLabels: (placements: Placement[]) => void;
+  /** selected holds the keys of the selected nodes and lines. */
+  selected?: string[];
 }
 
 /** LineItems reshape lines. They read laid out lines, so they render in the diagram. */
-const LineItems = ({
-  corner,
-  onToggleCorner,
-  routable,
-  onRoute,
-  pointed,
-  positionsOf,
-  onPlaceLabels,
-}: LineItemsProps): ReactElement | null => {
+const LineItems = ({ pointed, selected = [] }: LineItemsProps): ReactElement | null => {
   const flow = useReactFlow();
   const lines = Edge.Lines.useStore("Schematic.LineItems");
-  const line = Edge.Lines.useLine(corner?.edge ?? "");
   const target = Edge.Lines.useLine(pointed?.edge ?? "");
+  const configs = useAllConfigs();
+  const dispatch = useSingleDispatch();
+  const pipeOf = (key: string) => {
+    const config = configs[key];
+    return config != null && "bends" in config ? config : undefined;
+  };
+  const drawn = selected.flatMap((key) => {
+    const config = pipeOf(key);
+    if (config == null) return [];
+    const { bends, segments } = config;
+    return bends.length > 0 || segments.length > 0 ? [{ key, config }] : [];
+  });
+  const routable = drawn.length > 0;
   const toggled =
-    corner == null || line == null
+    pointed?.corner == null || target == null
       ? null
       : Edge.Pen.toggleCorner(
-          line.points,
-          corner.index,
+          target.points,
+          pointed.corner,
           Edge.Route.DEFAULT_OPTIONS.stub,
         );
-  const positions = target == null ? undefined : positionsOf(target.key);
+  const positions = target == null ? undefined : pipeOf(target.key)?.label.positions;
   const copy = pointed?.copy == null ? undefined : target?.labels[pointed.copy];
   const addable =
     target?.labelGroup != null && positions != null && pointed?.copy == null;
   const removable = copy != null && copy.index >= 0 && copy.copies > 1;
+  const place = (placements: Placement[]): void =>
+    dispatch(
+      placements.flatMap(({ key, positions }) => {
+        const config = pipeOf(key);
+        if (config == null) return [];
+        return schematic.setChanged({
+          key,
+          base: config,
+          next: { ...config, label: { ...config.label, positions } },
+        });
+      }),
+    );
+  const handleRoute = (): void =>
+    dispatch(
+      drawn.flatMap(({ key, config }) =>
+        schematic.setChanged({
+          key,
+          base: config,
+          next: { ...config, bends: [], segments: [] },
+        }),
+      ),
+    );
+  const handleToggleCorner = (bends: xy.XY[]): void => {
+    const config = pointed == null ? undefined : pipeOf(pointed.edge);
+    if (pointed == null || config == null) return;
+    dispatch(
+      schematic.setChanged({
+        key: pointed.edge,
+        base: config,
+        next: { ...config, bends, segments: [] },
+      }),
+    );
+  };
   const handleAdd = (): void => {
     if (target == null || pointed == null || positions == null) return;
     const at = flow.screenToFlowPosition(pointed.client);
@@ -134,7 +163,7 @@ const LineItems = ({
       below: Edge.Lines.belowOf(target.points, at),
     };
     if (positions.length > 0) {
-      onPlaceLabels([{ key: target.key, positions: [...positions, added] }]);
+      place([{ key: target.key, positions: [...positions, added] }]);
       return;
     }
     // The copy the layout placed stays where it is.
@@ -146,18 +175,18 @@ const LineItems = ({
           .map((c) => ({ key: l.key, position: { along: c.along, below: c.below } })),
       )
       .at(0);
-    if (placed == null) onPlaceLabels([{ key: target.key, positions: [added] }]);
+    if (placed == null) place([{ key: target.key, positions: [added] }]);
     else if (placed.key === target.key)
-      onPlaceLabels([{ key: target.key, positions: [placed.position, added] }]);
+      place([{ key: target.key, positions: [placed.position, added] }]);
     else
-      onPlaceLabels([
+      place([
         { key: placed.key, positions: [placed.position] },
         { key: target.key, positions: [added] },
       ]);
   };
   const handleRemove = (): void => {
     if (target == null || copy == null || positions == null) return;
-    onPlaceLabels([
+    place([
       { key: target.key, positions: positions.filter((_, i) => i !== copy.index) },
     ]);
   };
@@ -180,14 +209,14 @@ const LineItems = ({
       {toggled != null && (
         <Menu.Item
           itemKey="corner"
-          onClick={() => onToggleCorner(toggled.points.slice(1, -1))}
+          onClick={() => handleToggleCorner(toggled.points.slice(1, -1))}
         >
           <Icon.Angle />
           {toggled.cut ? "Make corner 45°" : "Make corner square"}
         </Menu.Item>
       )}
       {routable && (
-        <Menu.Item itemKey="route" onClick={onRoute}>
+        <Menu.Item itemKey="route" onClick={handleRoute}>
           <Icon.Auto />
           Route automatically
         </Menu.Item>
@@ -239,8 +268,14 @@ export const Schematic = ({
     dispatch(Gesture.edgeChangesToActions(changes));
 
   const isValidConnection: IsValidConnection = (c) =>
-    free(edgesRef.current, c.source, { node: c.target, param: c.targetHandle ?? "" }) &&
-    free(edgesRef.current, c.target, { node: c.source, param: c.sourceHandle ?? "" });
+    port.free(edgesRef.current, c.source, {
+      node: c.target,
+      param: c.targetHandle ?? "",
+    }) &&
+    port.free(edgesRef.current, c.target, {
+      node: c.source,
+      param: c.sourceHandle ?? "",
+    });
 
   const handleDelete = ({ nodes, edges }: BaseDiagram.SelectionKeys) =>
     dispatch([
@@ -370,7 +405,6 @@ export const Schematic = ({
   };
 
   const contextMenu = Menu.useContextMenu();
-  const [corner, setCorner] = useState<Corner | null>(null);
   const [pointed, setPointed] = useState<Pointed | null>(null);
   // The menu acts on what the person clicked: a node or line outside the selection
   // replaces it, and the empty canvas clears it.
@@ -379,13 +413,10 @@ export const Schematic = ({
     const key = target
       ?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)
       ?.getAttribute("data-id");
-    const index = target
+    const edge = target?.closest(EDGE_SELECTOR)?.getAttribute("data-id");
+    const corner = target
       ?.closest(`[${Edge.Segmented.CORNER_ATTRIBUTE}]`)
       ?.getAttribute(Edge.Segmented.CORNER_ATTRIBUTE);
-    setCorner(
-      key != null && index != null ? { edge: key, index: Number(index) } : null,
-    );
-    const edge = target?.closest(EDGE_SELECTOR)?.getAttribute("data-id");
     const copy = target
       ?.closest(`[${Edge.Segmented.LABEL_ATTRIBUTE}]`)
       ?.getAttribute(Edge.Segmented.LABEL_ATTRIBUTE);
@@ -395,6 +426,7 @@ export const Schematic = ({
         : {
             edge,
             client: { x: e.clientX, y: e.clientY },
+            corner: corner == null ? null : Number(corner),
             copy: copy == null ? null : Number(copy),
           },
     );
@@ -409,49 +441,6 @@ export const Schematic = ({
   };
   const hasSelection = (selected?.length ?? 0) > 0;
 
-  const drawn = (selected ?? []).flatMap((key) => {
-    const config = configs[key];
-    if (config == null || !("bends" in config)) return [];
-    const { bends, segments } = config;
-    return bends.length > 0 || segments.length > 0 ? [{ key, config }] : [];
-  });
-  const handleRoute = () =>
-    dispatch(
-      drawn.flatMap(({ key, config }) =>
-        schematic.setChanged({
-          key,
-          base: config,
-          next: { ...config, bends: [], segments: [] },
-        }),
-      ),
-    );
-  const handleToggleCorner = (bends: xy.XY[]): void => {
-    const config = corner == null ? undefined : configs[corner.edge];
-    if (corner == null || config == null || !("bends" in config)) return;
-    dispatch(
-      schematic.setChanged({
-        key: corner.edge,
-        base: config,
-        next: { ...config, bends, segments: [] },
-      }),
-    );
-  };
-  const positionsOf = (edge: string): schematic.EdgeLabelPosition[] | undefined => {
-    const config = configs[edge];
-    return config != null && "bends" in config ? config.label.positions : undefined;
-  };
-  const handlePlaceLabels = (placements: Placement[]): void =>
-    dispatch(
-      placements.flatMap(({ key, positions }) => {
-        const config = configs[key];
-        if (config == null || !("bends" in config)) return [];
-        return schematic.setChanged({
-          key,
-          base: config,
-          next: { ...config, label: { ...config.label, positions } },
-        });
-      }),
-    );
   const renderMenu: Component.RenderProp<Menu.ContextMenuMenuProps> = (menuProps) => (
     <Menu.Menu gap="small">
       {editable && (
@@ -462,15 +451,7 @@ export const Schematic = ({
             paste={paste}
             hasSelection={hasSelection}
           />
-          <LineItems
-            corner={corner}
-            onToggleCorner={handleToggleCorner}
-            routable={drawn.length > 0}
-            onRoute={handleRoute}
-            pointed={pointed}
-            positionsOf={positionsOf}
-            onPlaceLabels={handlePlaceLabels}
-          />
+          <LineItems pointed={pointed} selected={selected} />
           {(canGroup || canUngroup) && (
             <>
               <Menu.Divider />

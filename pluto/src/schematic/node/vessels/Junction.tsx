@@ -25,8 +25,8 @@ export interface JunctionProps {
 }
 
 /**
- * Junction draws the handles of a junction with no label or controls. Lines meet at
- * its center, where the diagram draws its grip.
+ * Junction draws the handles of a junction with no label or controls. Lines meet at its
+ * center, where the diagram draws its grip.
  */
 export const Junction = ({
   config: { spec, orientation, scale },

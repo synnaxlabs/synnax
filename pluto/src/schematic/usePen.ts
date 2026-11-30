@@ -9,14 +9,18 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { deep, id, xy } from "@synnaxlabs/x";
-import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
+import {
+  type ConnectionState,
+  useReactFlow,
+  useReactFlowStoreApi,
+} from "@xyflow/react";
 import { type RefObject, useEffect } from "react";
 
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
-import { free } from "@/schematic/port";
+import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
-import { approach, side, type Tap, tee, touch } from "@/schematic/tee";
+import { tee } from "@/schematic/tee";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** PULL is how far, in screen pixels, the cursor snaps onto a target or a direction. */
@@ -34,6 +38,10 @@ const TOUCH = 8;
 
 /** DRAWING marks the diagram while a person draws, so the cursor reads as a pen. */
 const DRAWING = CSS.BM("lines", "drawing");
+
+/** CONNECTING marks the diagram while a person drags a line out of a handle. A class,
+ * unlike a :has() rule, restyles only the elements that depend on it. */
+const CONNECTING = CSS.BM("lines", "connecting");
 
 const EDITABLE = CSS.editable(true) || "";
 
@@ -56,6 +64,39 @@ const BRANCH = "pluto-pen-branch";
 
 type Target = Edge.Lines.End & { param: string };
 
+/** Connection is a line a person drags out of a handle before they let go. */
+interface Connection {
+  source: Edge.Lines.End;
+  /** param is the key of the handle the line leaves. */
+  param: string;
+  cursor: xy.XY;
+  /** target is the handle under the cursor. */
+  target: Target | null;
+}
+
+/** connectionOf returns the line a person drags out of a handle, in schematic space, or
+ * null when they drag none. */
+const connectionOf = (c: ConnectionState): Connection | null => {
+  if (!c.inProgress) return null;
+  const param = c.toHandle?.id;
+  return {
+    source: {
+      node: c.fromNode.id,
+      handle: { position: c.from, orientation: c.fromPosition },
+    },
+    param: c.fromHandle.id ?? "",
+    cursor: c.to,
+    target:
+      c.toNode == null || param == null
+        ? null
+        : {
+            node: c.toNode.id,
+            handle: { position: c.to, orientation: c.toPosition },
+            param,
+          },
+  };
+};
+
 /** End names one end of a pipe. */
 type End = "source" | "target";
 
@@ -72,7 +113,7 @@ interface Session {
   /** param is the key of the handle the pipe leaves, or null for a branch. */
   param: string | null;
   /** origin is the point a branch leaves its pipe from. */
-  origin: Tap | null;
+  origin: tee.Tap | null;
   /** placed holds the bends after each click, so Backspace steps back one click. */
   placed: xy.XY[][];
   posture: Edge.Pen.Posture;
@@ -84,17 +125,20 @@ interface Session {
   /** target is the handle under the cursor. */
   target: Target | null;
   /** tap is the point on a pipe under the cursor. */
-  tap: Tap | null;
+  tap: tee.Tap | null;
   edit: Edit | null;
   /** holding is true while the button that started a branch is down. */
   holding: boolean;
+  /** others are the targets of the other lines and the handles, which stay put while
+   * a person draws. Null until the first preview. */
+  others: Edge.Pen.Targets | null;
 }
 
 interface Preview {
   draft: Edge.Lines.Draft | null;
   guides: Edge.Pen.Guide[];
   /** tap is where the pipe joins another pipe, square to it. */
-  tap: Tap | null;
+  tap: tee.Tap | null;
 }
 
 /**
@@ -152,21 +196,31 @@ export const usePen = (
         Edge.Pen.tail({ from, heading, leaving, to, posture: s.posture, pull, stub });
       let tail: xy.XY[] | null = null;
       let guides: Edge.Pen.Guide[] = [];
-      let tap: Tap | null = null;
+      let tap: tee.Tap | null = null;
       const joined =
         s.tap == null
           ? null
-          : approach({ tap: s.tap, from, heading, leaving, stub, pull });
+          : tee.approach({ tap: s.tap, from, heading, leaving, stub, pull });
       if (joined != null) ({ tap, path: tail } = joined);
       if (tail == null) {
-        const targets = Edge.Pen.collect({
-          lines: lines.get(),
-          nodes: nodes().values(),
-          skip: Edge.Lines.DRAFT,
+        if (s.others == null)
+          s.others = Edge.Pen.collect({
+            lines: lines.get().filter((l) => l.key !== s.edit?.pipe.key),
+            nodes: nodes().values(),
+            skip: Edge.Lines.DRAFT,
+            width,
+            gap,
+          });
+        const own = Edge.Pen.targetsOf({
           points: [s.source.handle.position, ...placed],
+          parts: [],
           width,
           gap,
         });
+        const targets = {
+          x: [...own.x, ...s.others.x],
+          y: [...own.y, ...s.others.y],
+        };
         const snapped = Edge.Pen.snap(s.cursor, targets, pull);
         tail = tailTo(snapped.at);
         guides = snapped.guides;
@@ -212,12 +266,12 @@ export const usePen = (
           ...(handleBounds?.target ?? []),
         ]) {
           const param = h.id ?? "";
-          const at = { node: node.id, param };
-          if (!free(edges.current, s.source.node, at, s.edit?.pipe.key)) continue;
           const handle = Base.resolveEndpoint(node.internals, param);
           if (handle == null) continue;
           const d = xy.distance(handle.position, s.cursor);
           if (d >= reach) continue;
+          const at = { node: node.id, param };
+          if (!port.free(edges.current, s.source.node, at, s.edit?.pipe.key)) continue;
           reach = d;
           best = { node: node.id, handle, param };
         }
@@ -225,37 +279,27 @@ export const usePen = (
       return best;
     };
 
-    const tapNear = (s: Session): Tap | null => {
-      let best: Tap | null = null;
-      let reach = scale(TOUCH);
-      for (const line of lines.get()) {
-        if (
-          line.key === Edge.Lines.DRAFT ||
-          line.key === s.edit?.pipe.key ||
-          line.key === s.origin?.pipe.key
-        )
-          continue;
-        const pipe = pipeOf(line.key);
-        if (pipe == null) continue;
-        const t = touch({
-          pipe,
-          points: line.points,
-          cursor: s.cursor,
-          reach,
-          margin: stub,
-        });
-        if (t == null) continue;
-        reach = xy.distance(t.at, s.cursor);
-        best = t;
-      }
-      return best;
-    };
+    const tapNear = (s: Session): tee.Tap | null =>
+      tee.nearest({
+        lines: lines
+          .get()
+          .filter(
+            (l) =>
+              l.key !== Edge.Lines.DRAFT &&
+              l.key !== s.edit?.pipe.key &&
+              l.key !== s.origin?.pipe.key,
+          ),
+        pipes: edges.current,
+        cursor: s.cursor,
+        reach: scale(TOUCH),
+        margin: stub,
+      });
 
     const aim = (s: Session): void => {
       s.target = handleNear(s);
       s.tap = s.target == null ? tapNear(s) : null;
       if (s.origin == null || s.placed[s.placed.length - 1].length > 0) return;
-      const facing = side(s.origin, s.cursor);
+      const facing = tee.side(s.origin, s.cursor);
       if (facing != null) s.source.handle.orientation = facing;
     };
 
@@ -310,15 +354,15 @@ export const usePen = (
       if (s.target != null) target = { node: s.target.node, param: s.target.param };
       else if (tap != null) {
         const before = line?.points.at(-2);
-        const from = before == null ? null : side(tap, before);
+        const from = before == null ? null : tee.side(tap, before);
         if (from == null) return;
-        const t = tee(tap, from);
+        const t = tee.tee(tap, from);
         actions.push(...t.actions);
         target = t.end;
       } else return;
       let source: schematic.Handle = { node: s.source.node, param: s.param ?? "" };
       if (s.origin != null && origin != null) {
-        const t = tee({ ...s.origin, pipe: origin }, s.source.handle.orientation);
+        const t = tee.tee({ ...s.origin, pipe: origin }, s.source.handle.orientation);
         actions.push(...t.actions);
         source = t.end;
       }
@@ -330,18 +374,17 @@ export const usePen = (
         routed || line == null ? [] : Edge.Pen.clean(line.points).slice(1, -1);
       if (s.edit != null && edited != null) {
         const { reversed } = s.edit;
-        const pipe = edited;
         const ends = reversed
-          ? { source: target, target: pipe.target }
-          : { source: pipe.source, target };
+          ? { source: target, target: edited.target }
+          : { source: edited.source, target };
         actions.push(
-          schematic.removeEdge({ key: pipe.key }),
+          schematic.removeEdge({ key: edited.key }),
           schematic.addEdge({
             edge: {
-              ...pipe,
+              ...edited,
               ...ends,
               config: {
-                ...pipe.config,
+                ...edited.config,
                 bends: reversed ? bends.toReversed() : bends,
                 segments: [],
               },
@@ -465,10 +508,10 @@ export const usePen = (
         press = { client, pipe, end };
         return;
       }
-      const port = e.target.closest(PORT);
-      if (port != null) {
-        const node = port.getAttribute("data-nodeid");
-        const param = port.getAttribute("data-handleid");
+      const handle = e.target.closest(PORT);
+      if (handle != null) {
+        const node = handle.getAttribute("data-nodeid");
+        const param = handle.getAttribute("data-handleid");
         const held = edges.current.flatMap((edge): [string, End][] => {
           if (edge.source.node === node && edge.source.param === param)
             return [[edge.key, "source"]];
@@ -501,7 +544,7 @@ export const usePen = (
       const pipe = pipeOf(p.pipe);
       if (line == null || pipe == null) return;
       const at = flow.screenToFlowPosition(p.client);
-      const origin = touch({
+      const origin = tee.touch({
         pipe,
         points: line.points,
         cursor: at,
@@ -509,7 +552,7 @@ export const usePen = (
         margin: stub,
       });
       const cursor = toFlow(e);
-      const facing = origin == null ? null : side(origin, cursor);
+      const facing = origin == null ? null : tee.side(origin, cursor);
       if (origin == null || facing == null) return;
       stop(e);
       session = {
@@ -525,6 +568,7 @@ export const usePen = (
         tap: null,
         edit: null,
         holding: true,
+        others: null,
       };
       attach();
       aim(session);
@@ -533,7 +577,7 @@ export const usePen = (
     };
 
     // The pen draws from the end that stays, through the corners the pipe keeps.
-    const start = (c: Edge.Lines.Connection, edit: Edit | null): Session => {
+    const start = (c: Connection, edit: Edit | null): Session => {
       const bends = edit?.pipe.config.bends ?? [];
       const kept = edit?.reversed === true ? bends.toReversed() : bends;
       return {
@@ -549,6 +593,7 @@ export const usePen = (
         tap: null,
         edit,
         holding: false,
+        others: null,
       };
     };
 
@@ -574,14 +619,13 @@ export const usePen = (
       show(session);
     };
 
-    const onConnection = (): void => {
-      const c = lines.connection();
+    const onConnection = (c: Connection | null): void => {
       if (c != null) {
         if (drag == null) drag = start(c, null);
         drag.source = c.source;
         drag.cursor = c.cursor;
         drag.target =
-          c.target != null && free(edges.current, c.source.node, c.target)
+          c.target != null && port.free(edges.current, c.source.node, c.target)
             ? c.target
             : null;
         drag.tap = c.target == null ? tapNear(drag) : null;
@@ -611,12 +655,19 @@ export const usePen = (
       show(session);
     };
 
-    const unsubscribe = lines.subscribeConnection(onConnection);
+    // The pen sets both of its classes in place. A class from React would rewrite the
+    // className when it changes, and drop the other.
+    const unsubscribe = store.connectionStore.subscribe(({ connection }, prev) => {
+      if (connection === prev.connection) return;
+      dom()?.classList.toggle(CONNECTING, connection.inProgress);
+      onConnection(connectionOf(connection));
+    });
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("pointerdown", onPress, true);
     window.addEventListener("pointermove", onPressMove, true);
     return () => {
       unsubscribe();
+      dom()?.classList.remove(CONNECTING);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", onPress, true);
       window.removeEventListener("pointermove", onPressMove, true);

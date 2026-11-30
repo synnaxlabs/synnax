@@ -85,6 +85,32 @@ export const translateEdgesForward = (
     markerEnd: MARKER_END,
   }));
 
+/** sameNode returns true when two React Flow nodes draw the same. It reads each field
+ * that translateNodesForward sets, and the measured size. */
+export const sameNode = (a: rf.Node, b: rf.Node): boolean =>
+  a.id === b.id &&
+  a.type === b.type &&
+  a.zIndex === b.zIndex &&
+  a.position.x === b.position.x &&
+  a.position.y === b.position.y &&
+  a.selected === b.selected &&
+  a.draggable === b.draggable &&
+  a.data === b.data &&
+  a.dragHandle === b.dragHandle &&
+  a.measured?.width === b.measured?.width &&
+  a.measured?.height === b.measured?.height;
+
+/** sameEdge returns true when two React Flow edges draw the same. It reads each field
+ * that translateEdgesForward sets. */
+export const sameEdge = (a: rf.Edge, b: rf.Edge): boolean =>
+  a.id === b.id &&
+  a.source === b.source &&
+  a.target === b.target &&
+  a.sourceHandle === b.sourceHandle &&
+  a.targetHandle === b.targetHandle &&
+  a.selected === b.selected &&
+  a.markerEnd === b.markerEnd;
+
 export const translateNodesBackward = (nodes: rf.Node[]): Node[] =>
   nodes.map(({ id: key, measured, ...rest }) => ({ ...rest, key }));
 
@@ -178,14 +204,6 @@ export interface EdgeProps {
 export interface ConnectionLineProps {
   source: EdgeEndpoint;
   target: EdgeEndpoint;
-  /** sourceNode is the key of the node the connection starts from. */
-  sourceNode: string;
-  /** sourceParam is the key of the handle the connection starts from. */
-  sourceParam: string;
-  /** targetNode is the key of the node under the cursor, if any. */
-  targetNode: string | null;
-  /** targetParam is the key of the handle under the cursor, if any. */
-  targetParam: string | null;
   sourceBox: box.Box;
   targetBox: box.Box;
   status: "valid" | "invalid" | null;

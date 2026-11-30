@@ -9,6 +9,7 @@
 
 import { box, type location, xy } from "@synnaxlabs/x";
 
+import { rect } from "@/schematic/edge/common/rect";
 import type { diagram } from "@/vis/diagram/aether";
 
 /** Request asks for an orthogonal path between two handles. */
@@ -61,13 +62,6 @@ export const DEFAULT_OPTIONS: Options = {
   close: 8,
 };
 
-interface Rect {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
 /** OUTWARD is the unit step straight out of a handle on each side of a symbol. */
 export const OUTWARD: Record<location.Outer, xy.XY> = {
   left: { x: -1, y: 0 },
@@ -76,20 +70,19 @@ export const OUTWARD: Record<location.Outer, xy.XY> = {
   bottom: { x: 0, y: 1 },
 };
 
-const toRect = (b: box.Box, m: number): Rect => ({
-  left: box.left(b) - m,
-  right: box.right(b) + m,
-  top: box.top(b) - m,
-  bottom: box.bottom(b) + m,
-});
-
 /** DEFAULT_WIDTH is the width of a line whose request sets none. */
 const DEFAULT_WIDTH = 2;
 
 /** PAD is how far past its ends a line first looks for a path. */
 const PAD = 260;
 
-const strictlyInside = (r: Rect, p: xy.XY): boolean =>
+/** NEAR is how close two coordinates sit and still count as one line of the grid. */
+const NEAR = 0.5;
+
+/** EPS is the distance under which two coordinates count as one. */
+const EPS = 0.01;
+
+const strictlyInside = (r: rect.Rect, p: xy.XY): boolean =>
   p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom;
 
 /** TUCK is how far a line runs under the symbol its handle sits on. */
@@ -104,7 +97,7 @@ const tuck = (end: diagram.EdgeEndpoint): xy.XY => {
 };
 
 /** stubEnd runs out of a handle until it clears the handle's own symbol. */
-const stubEnd = (end: diagram.EdgeEndpoint, own: Rect, stub: number): xy.XY => {
+const stubEnd = (end: diagram.EdgeEndpoint, own: rect.Rect, stub: number): xy.XY => {
   const d = OUTWARD[end.orientation];
   const p = end.position;
   let len = stub;
@@ -119,7 +112,7 @@ const uniqSorted = (values: number[]): number[] => {
   const s = Float64Array.from(values).sort();
   const out: number[] = [];
   for (const v of s)
-    if (out.length === 0 || Math.abs(v - out[out.length - 1]) > 0.5) out.push(v);
+    if (out.length === 0 || Math.abs(v - out[out.length - 1]) > NEAR) out.push(v);
   return out;
 };
 
@@ -196,13 +189,13 @@ class Heap {
   }
 }
 
-/** lowerIndex returns the first index whose coordinate is at least v - 0.5. */
+/** lowerIndex returns the first index whose coordinate is at least v - NEAR. */
 const lowerIndex = (coords: number[], v: number): number => {
   let lo = 0;
   let hi = coords.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (coords[mid] < v - 0.5) lo = mid + 1;
+    if (coords[mid] < v - NEAR) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -256,7 +249,7 @@ const bandsOf = (
   placed: Placed[],
   width: number,
   gap: number,
-  shared: Rect[],
+  shared: rect.Rect[],
 ): { horizontal: Band[]; vertical: Band[]; slants: Slant[] } => {
   const horizontal: Band[] = [];
   const vertical: Band[] = [];
@@ -266,13 +259,13 @@ const bandsOf = (
     for (let i = 1; i < line.points.length; i++) {
       const a = line.points[i - 1];
       const b = line.points[i];
-      if (Math.abs(a.y - b.y) < 0.01) {
+      if (Math.abs(a.y - b.y) < EPS) {
         const cuts = shared
           .filter((r) => a.y >= r.top && a.y <= r.bottom)
           .map((r): [number, number] => [r.left, r.right]);
         for (const [lo, hi] of outside(Math.min(a.x, b.x), Math.max(a.x, b.x), cuts))
           horizontal.push({ at: a.y, lo, hi, clear });
-      } else if (Math.abs(a.x - b.x) < 0.01) {
+      } else if (Math.abs(a.x - b.x) < EPS) {
         const cuts = shared
           .filter((r) => a.x >= r.left && a.x <= r.right)
           .map((r): [number, number] => [r.top, r.bottom]);
@@ -298,7 +291,7 @@ interface Blocks {
 
 /** Field is what one search keeps clear of. */
 interface Field {
-  rects: Rect[];
+  rects: rect.Rect[];
   horizontal: Band[];
   vertical: Band[];
   slants: Slant[];
@@ -356,7 +349,7 @@ const blocksOf = (
     const r = rects[k];
     const lo = horizontal ? r.top : r.left;
     const hi = horizontal ? r.bottom : r.right;
-    if (!(line > lo + 0.5 && line < hi - 0.5)) continue;
+    if (!(line > lo + NEAR && line < hi - NEAR)) continue;
     const from = spans.rectFrom[k];
     const to = spans.rectTo[k];
     for (let i = from; i < to && i < n; i++) gaps[i] = 1;
@@ -367,15 +360,15 @@ const blocksOf = (
     : [field.vertical, field.horizontal];
   for (let k = 0; k < along.length; k++) {
     const b = along[k];
-    if (Math.abs(line - b.at) >= b.clear - 0.5) continue;
+    if (Math.abs(line - b.at) >= b.clear - NEAR) continue;
     const lo = b.lo - b.clear;
     const hi = b.hi + b.clear;
     for (let i = spans.bandFrom[k]; i <= spans.bandTo[k]; i++)
-      if (coords[i + 1] > lo + 0.5 && coords[i] < hi - 0.5) close[i] = 1;
+      if (coords[i + 1] > lo + NEAR && coords[i] < hi - NEAR) close[i] = 1;
   }
   for (let k = 0; k < across.length; k++) {
     const b = across[k];
-    if (!(line > b.lo + 0.5 && line < b.hi - 0.5)) continue;
+    if (!(line > b.lo + NEAR && line < b.hi - NEAR)) continue;
     const i = spans.crossAt[k];
     if (i > 0 && i < coords.length) crossings[i - 1]++;
   }
@@ -386,14 +379,15 @@ const blocksOf = (
           { x: a.y, y: a.x },
           { x: b.y, y: b.x },
         ];
-    if (!(line > Math.min(p.y, q.y) + 0.5 && line < Math.max(p.y, q.y) - 0.5)) continue;
+    if (!(line > Math.min(p.y, q.y) + NEAR && line < Math.max(p.y, q.y) - NEAR))
+      continue;
     const i = lowerIndex(coords, p.x + ((line - p.y) * (q.x - p.x)) / (q.y - p.y));
     if (i > 0 && i < coords.length) crossings[i - 1]++;
   }
   return { gaps, points, close, crossings };
 };
 
-const inRegion = (b: Band, horizontal: boolean, region: Rect | null): boolean => {
+const inRegion = (b: Band, horizontal: boolean, region: rect.Rect | null): boolean => {
   if (region == null) return true;
   const [lo, hi, at] = [b.lo - b.clear, b.hi + b.clear, b.at];
   return horizontal
@@ -428,8 +422,9 @@ interface Room extends Field {
   last: End;
 }
 
-const lowOf = (r: Rect, axis: Axis): number => (axis === "x" ? r.left : r.top);
-const highOf = (r: Rect, axis: Axis): number => (axis === "x" ? r.right : r.bottom);
+const lowOf = (r: rect.Rect, axis: Axis): number => (axis === "x" ? r.left : r.top);
+const highOf = (r: rect.Rect, axis: Axis): number =>
+  axis === "x" ? r.right : r.bottom;
 
 const reach = (end: End, axis: Axis): number | null =>
   end.axis == null || end.axis === axis ? end.at[axis] : null;
@@ -444,8 +439,8 @@ const center = (points: xy.XY[], room: Room): xy.XY[] => {
   for (let i = 1; i + 2 < out.length; i++) {
     const a = out[i];
     const b = out[i + 1];
-    const vertical = Math.abs(a.x - b.x) < 0.01;
-    if (!vertical && Math.abs(a.y - b.y) >= 0.01) continue;
+    const vertical = Math.abs(a.x - b.x) < EPS;
+    if (!vertical && Math.abs(a.y - b.y) >= EPS) continue;
     // The run lies along v and moves along u.
     const u: Axis = vertical ? "x" : "y";
     const v: Axis = vertical ? "y" : "x";
@@ -458,16 +453,16 @@ const center = (points: xy.XY[], room: Room): xy.XY[] => {
     const near = Math.min(a[v], b[v]);
     const far = Math.max(a[v], b[v]);
     const beside = (lo: number, hi: number): boolean =>
-      hi > near + 0.5 && lo < far - 0.5;
-    const crosses = (r: Rect, line: number): boolean =>
-      line > lowOf(r, v) + 0.5 && line < highOf(r, v) - 0.5;
+      hi > near + NEAR && lo < far - NEAR;
+    const crosses = (r: rect.Rect, line: number): boolean =>
+      line > lowOf(r, v) + NEAR && line < highOf(r, v) - NEAR;
     // Other lines bound the run to the side of each that it is on now.
     let lo = Math.min(from, to);
     let hi = Math.max(from, to);
     let stuck = false;
     const keepSide = (l: number, h: number): void => {
-      if (h <= at + 0.5) lo = Math.max(lo, h);
-      else if (l >= at - 0.5) hi = Math.min(hi, l);
+      if (h <= at + NEAR) lo = Math.max(lo, h);
+      else if (l >= at - NEAR) hi = Math.min(hi, l);
       else stuck = true;
     };
     const [along, across] = vertical
@@ -477,15 +472,15 @@ const center = (points: xy.XY[], room: Room): xy.XY[] => {
       if (beside(band.lo - band.clear, band.hi + band.clear))
         keepSide(band.at - band.clear, band.at + band.clear);
     for (const band of across) {
-      if (band.at > near + 0.5 && band.at < far - 0.5)
+      if (band.at > near + NEAR && band.at < far - NEAR)
         if (band.lo < at && band.hi > at) {
           lo = Math.max(lo, band.lo);
           hi = Math.min(hi, band.hi);
         } else keepSide(band.lo, band.hi);
       // The runs before and after must not grow along a line they run beside.
       if (
-        Math.abs(band.at - near) < band.clear - 0.5 ||
-        Math.abs(band.at - far) < band.clear - 0.5
+        Math.abs(band.at - near) < band.clear - NEAR ||
+        Math.abs(band.at - far) < band.clear - NEAR
       )
         keepSide(band.lo - band.clear, band.hi + band.clear);
     }
@@ -501,11 +496,11 @@ const center = (points: xy.XY[], room: Room): xy.XY[] => {
       const h = highOf(r, u);
       if (beside(lowOf(r, v), highOf(r, v))) cuts.push([l, h]);
       if (crosses(r, a[v]))
-        if (turn > 0 && l >= from - 0.5) cuts.push([l, Infinity]);
-        else if (turn < 0 && h <= from + 0.5) cuts.push([-Infinity, h]);
+        if (turn > 0 && l >= from - NEAR) cuts.push([l, Infinity]);
+        else if (turn < 0 && h <= from + NEAR) cuts.push([-Infinity, h]);
       if (crosses(r, b[v]))
-        if (turn > 0 && h <= to + 0.5) cuts.push([-Infinity, h]);
-        else if (turn < 0 && l >= to - 0.5) cuts.push([l, Infinity]);
+        if (turn > 0 && h <= to + NEAR) cuts.push([-Infinity, h]);
+        else if (turn < 0 && l >= to - NEAR) cuts.push([l, Infinity]);
     }
     const spaces = outside(Math.min(from, to), Math.max(from, to), cuts).filter(
       ([l, h]) => h >= lo && l <= hi,
@@ -551,14 +546,14 @@ const begin = (search: Search, size: number): void => {
 
 const routeOne = (
   req: Request,
-  all: Rect[],
+  all: rect.Rect[],
   opts: Options,
-  region: Rect | null,
+  region: rect.Rect | null,
   placed: Placed[],
   search: Search,
 ): xy.XY[] | null => {
-  const own = toRect(req.sourceBox, opts.margin);
-  const other = toRect(req.targetBox, opts.margin);
+  const own = rect.construct(req.sourceBox, opts.margin);
+  const other = rect.construct(req.targetBox, opts.margin);
   const sFree = req.sourceFree === true;
   const tFree = req.targetFree === true;
   const sCentered = req.sourceCentered === true;
@@ -628,8 +623,8 @@ const routeOne = (
     (rows[j] ??= blocksOf(X, Y[j], alongX, field, true));
   const col = (i: number): Blocks =>
     (cols[i] ??= blocksOf(Y, X[i], alongY, field, false));
-  const ix = (x: number): number => X.findIndex((v) => Math.abs(v - x) <= 0.5);
-  const iy = (y: number): number => Y.findIndex((v) => Math.abs(v - y) <= 0.5);
+  const ix = (x: number): number => X.findIndex((v) => Math.abs(v - x) <= NEAR);
+  const iy = (y: number): number => Y.findIndex((v) => Math.abs(v - y) <= NEAR);
   const si = ix(s1.x);
   const sj = iy(s1.y);
   const ti = ix(t1.x);
@@ -655,7 +650,7 @@ const routeOne = (
   const h = (i: number, j: number, axis: number): number => {
     const dx = Math.abs(X[i] - X[ti]);
     const dy = Math.abs(Y[j] - Y[tj]);
-    const viaStub = dx + dy + opts.bend * corners(dx > 0.5, dy > 0.5, axis, endAxis);
+    const viaStub = dx + dy + opts.bend * corners(dx > NEAR, dy > NEAR, axis, endAxis);
     if (!tCentered) return viaStub;
     const turn = axis !== 0 && axis !== endAxis ? opts.bend : 0;
     const aside = Math.abs(X[i] - t0.x) + Math.abs(Y[j] - t0.y) + opts.bend + turn;
@@ -671,7 +666,7 @@ const routeOne = (
     const at = axis === 1 ? p.y : p.x;
     across.forEach((v, k) => {
       const d = Math.abs(v - at);
-      if (d < 0.5 || d >= SNAP) return;
+      if (d < NEAR || d >= SNAP) return;
       out.set(axis === 1 ? cell(i, k) : cell(k, j), d + opts.bend);
     });
     return out;
@@ -801,7 +796,7 @@ export const simplify = (points: xy.XY[]): xy.XY[] => {
   const dedup: xy.XY[] = [];
   for (const p of points) {
     const last = dedup[dedup.length - 1];
-    if (last == null || Math.abs(last.x - p.x) > 0.01 || Math.abs(last.y - p.y) > 0.01)
+    if (last == null || Math.abs(last.x - p.x) > EPS || Math.abs(last.y - p.y) > EPS)
       dedup.push(p);
   }
   const out: xy.XY[] = [];
@@ -810,8 +805,8 @@ export const simplify = (points: xy.XY[]): xy.XY[] => {
       const a = out[out.length - 2];
       const b = out[out.length - 1];
       const collinear =
-        (Math.abs(a.x - b.x) < 0.01 && Math.abs(b.x - p.x) < 0.01) ||
-        (Math.abs(a.y - b.y) < 0.01 && Math.abs(b.y - p.y) < 0.01);
+        (Math.abs(a.x - b.x) < EPS && Math.abs(b.x - p.x) < EPS) ||
+        (Math.abs(a.y - b.y) < EPS && Math.abs(b.y - p.y) < EPS);
       if (!collinear) break;
       out.pop();
     }
@@ -839,7 +834,7 @@ interface Kept {
  * lines a change touches. */
 export interface Cache {
   paths: Map<string, Kept>;
-  rects: Map<string, Rect>;
+  rects: Map<string, rect.Rect>;
   fixed: Map<string, Fixed>;
   /** owed holds the lines that might get better but kept their paths, past a budget. */
   owed: Set<string>;
@@ -856,55 +851,65 @@ export const createCache = (): Cache => ({
  * without a budget routes them. */
 export const owes = (cache: Cache): boolean => cache.owed.size > 0;
 
-/** SAME is how far a measured box may drift, from rounding at another zoom, and still
+/** DRIFT is how far a measured box may drift, from rounding at another zoom, and still
  * count as unmoved. */
-const SAME = 0.75;
+const DRIFT = 0.75;
 
-const sameRect = (a: Rect, b: Rect): boolean =>
-  Math.abs(a.left - b.left) < SAME &&
-  Math.abs(a.right - b.right) < SAME &&
-  Math.abs(a.top - b.top) < SAME &&
-  Math.abs(a.bottom - b.bottom) < SAME;
+const sameRect = (a: rect.Rect, b: rect.Rect): boolean =>
+  Math.abs(a.left - b.left) < DRIFT &&
+  Math.abs(a.right - b.right) < DRIFT &&
+  Math.abs(a.top - b.top) < DRIFT &&
+  Math.abs(a.bottom - b.bottom) < DRIFT;
 
-/** bounds returns the box around a path, grown by m on each side. */
-const bounds = (points: xy.XY[], m: number): Rect => {
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  return {
-    left: Math.min(...xs) - m,
-    right: Math.max(...xs) + m,
-    top: Math.min(...ys) - m,
-    bottom: Math.max(...ys) + m,
-  };
+/** bounds returns the box around points[from] up to points[to - 1], grown by m on each
+ * side. */
+const bounds = (
+  points: xy.XY[],
+  m: number,
+  from = 0,
+  to = points.length,
+): rect.Rect => {
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (let i = from; i < to; i++) {
+    const { x, y } = points[i];
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  return { left: left - m, right: right + m, top: top - m, bottom: bottom + m };
 };
 
-const overlaps = (a: Rect, b: Rect): boolean =>
+const overlaps = (a: rect.Rect, b: rect.Rect): boolean =>
   a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
 
 /** runsOf returns the box around each run of a path, grown by m on each side. */
-const runsOf = (points: xy.XY[], m: number): Rect[] => {
-  const out: Rect[] = [];
-  for (let i = 1; i < points.length; i++)
-    out.push(bounds([points[i - 1], points[i]], m));
+const runsOf = (points: xy.XY[], m: number): rect.Rect[] => {
+  const out: rect.Rect[] = [];
+  for (let i = 1; i < points.length; i++) out.push(bounds(points, m, i - 1, i + 1));
   return out;
 };
 
-const anyOverlap = (a: Rect[], b: Rect[]): boolean =>
+const anyOverlap = (a: rect.Rect[], b: rect.Rect[]): boolean =>
   a.some((r) => b.some((q) => overlaps(r, q)));
 
+const endKey = ({ position, orientation }: diagram.EdgeEndpoint): string =>
+  `${position.x},${position.y},${orientation}`;
+
+const boxKey = ({ one, two, root }: box.Box): string =>
+  `${one.x},${one.y},${two.x},${two.y},${root.x},${root.y}`;
+
+/** signatureOf returns a key that changes when anything the path of req depends on
+ * changes. The owner goes last, as no other field can hold a comma. */
 const signatureOf = (req: Request): string =>
-  JSON.stringify([
-    req.source,
-    req.target,
-    req.sourceBox,
-    req.targetBox,
-    req.sourceFree === true,
-    req.targetFree === true,
-    req.sourceCentered === true,
-    req.targetCentered === true,
-    req.width ?? DEFAULT_WIDTH,
-    req.owner ?? req.key,
-  ]);
+  `${endKey(req.source)},${endKey(req.target)},` +
+  `${boxKey(req.sourceBox)},${boxKey(req.targetBox)},` +
+  `${req.sourceFree === true},${req.targetFree === true},` +
+  `${req.sourceCentered === true},${req.targetCentered === true},` +
+  `${req.width ?? DEFAULT_WIDTH},${req.owner ?? req.key}`;
 
 /** length is the straight-line distance a request spans, by its handles. */
 const length = (req: Request): number =>
@@ -919,7 +924,7 @@ export interface Fixed {
   width: number;
 }
 
-export interface RouteParams {
+export interface Params {
   requests: Request[];
   obstacles: Obstacle[];
   fixed?: Fixed[];
@@ -932,7 +937,7 @@ export interface RouteParams {
 }
 
 const changed = (a: xy.XY[], b: xy.XY[]): boolean =>
-  a.length !== b.length || a.some((p, i) => !xy.equals(p, b[i], SAME));
+  a.length !== b.length || a.some((p, i) => !xy.equals(p, b[i], DRIFT));
 
 /**
  * route finds orthogonal paths for every request that keep clear of every obstacle and
@@ -949,12 +954,12 @@ export const route = ({
   options: opts = DEFAULT_OPTIONS,
   cache = createCache(),
   budget = Infinity,
-}: RouteParams): Map<string, xy.XY[]> => {
-  const rects = new Map<string, Rect>();
-  for (const o of obstacles) rects.set(o.key, toRect(o.box, opts.margin));
+}: Params): Map<string, xy.XY[]> => {
+  const rects = new Map<string, rect.Rect>();
+  for (const o of obstacles) rects.set(o.key, rect.construct(o.box, opts.margin));
   // A path must leave what arrives on it, and may get better where something leaves.
-  const taken: Rect[] = [];
-  const freed: Rect[] = [];
+  const taken: rect.Rect[] = [];
+  const freed: rect.Rect[] = [];
   for (const [key, r] of rects) {
     const prev = cache.rects.get(key);
     if (prev != null && sameRect(prev, r)) continue;
@@ -1034,7 +1039,7 @@ export const route = ({
   for (const req of routed) {
     const s = req.source.position;
     const t = req.target.position;
-    const region: Rect = {
+    const region: rect.Rect = {
       left: Math.min(s.x, t.x) - PAD,
       right: Math.max(s.x, t.x) + PAD,
       top: Math.min(s.y, t.y) - PAD,

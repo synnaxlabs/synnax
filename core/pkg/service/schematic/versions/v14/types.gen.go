@@ -94,14 +94,14 @@ type Segment = v13.Segment
 type SegmentedEdgeConfig struct {
 	// StrokeColor is the stroke color of the edge, a named color or a fixed color.
 	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// Segments is the ordered list of orthogonal runs that trace the connector path
-	// from the source handle to the target handle.
+	// Segments is a path dragged before bends existed, as orthogonal runs from the
+	// source handle to the target handle. It draws only when bends is empty.
 	Segments []Segment `json:"segments" msgpack:"segments"`
 	// StrokeWidth is the stroke width of the edge in pixels.
 	StrokeWidth uint8 `json:"stroke_width" msgpack:"stroke_width"`
 	// Bends are the corners of a path a person drew, in order, in schematic space. The
-	// legs from each handle to its nearest corner are routed. Empty means the router
-	// draws the whole edge.
+	// legs from each handle to its nearest corner are routed. Empty means the edge
+	// follows segments, or the router draws the whole edge when segments is empty too.
 	Bends []spatial.XY `json:"bends" msgpack:"bends"`
 	// Label is the text written along the edge.
 	Label EdgeLabel `json:"label" msgpack:"label"`
@@ -180,8 +180,8 @@ type EdgeLabelPosition struct {
 	// Along is where the copy sits along the edge, from 0 at the source to 1 at the
 	// target.
 	Along float64 `json:"along" msgpack:"along"`
-	// Below is true when the copy sits on the other side of the edge: below it, or
-	// right of it.
+	// Below is true when the copy sits below the edge as its text reads, which is the
+	// right side of a vertical edge.
 	Below bool `json:"below" msgpack:"below"`
 }
 

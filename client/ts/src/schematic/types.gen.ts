@@ -189,8 +189,8 @@ export const edgeLabelPositionZ = z.object({
    */
   along: z.number().min(0).max(1),
   /**
-   * below is true when the copy sits on the other side of the edge: below it, or right
-   * of it.
+   * below is true when the copy sits below the edge as its text reads, which is the
+   * right side of a vertical edge.
    */
   below: z.boolean().default(false),
 });
@@ -341,16 +341,16 @@ export const segmentedEdgeConfigZ = z.object({
   /** strokeColor is the stroke color of the edge, a named color or a fixed color. */
   strokeColor: zod.nullToUndefined(color.refZ),
   /**
-   * segments is the ordered list of orthogonal runs that trace the connector path from
-   * the source handle to the target handle.
+   * segments is a path dragged before bends existed, as orthogonal runs from the source
+   * handle to the target handle. It draws only when bends is empty.
    */
   segments: segmentZ.array().default(() => []),
   /** strokeWidth is the stroke width of the edge in pixels. */
   strokeWidth: zod.uint8.min(1).max(20).default(2),
   /**
    * bends are the corners of a path a person drew, in order, in schematic space. The
-   * legs from each handle to its nearest corner are routed. Empty means the router
-   * draws the whole edge.
+   * legs from each handle to its nearest corner are routed. Empty means the edge
+   * follows segments, or the router draws the whole edge when segments is empty too.
    */
   bends: spatial.xyZ.array().default(() => []),
   /** label is the text written along the edge. */
