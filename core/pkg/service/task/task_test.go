@@ -1479,31 +1479,38 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(st.Description).To(Equal(unfitDescription))
 			})
 
-			It("Should report a created config that cannot start on the task status",
-				func(ctx SpecContext) {
-					setStatus(ctx, db, stat, "st-watch", brokenMessage)
-					created := &task.Task{
-						Type:   watchedType,
-						Rack:   testRack.Key,
-						Name:   "Created",
-						Config: msgpack.EncodedJSON{"device": "st-watch"},
-						Status: &task.Status{
-							Variant: status.VariantSuccess,
-							Message: "Task running",
-							Time:    telem.Now(),
-						},
-					}
-					createCommitted(ctx, created)
-					var st task.Status
-					Expect(stat.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchOwners[task.StatusDetails](created.ResourceID())).
-						Entry(&st).
-						Exec(ctx, db)).To(Succeed())
-					Expect(st.Variant).To(Equal(status.VariantError))
-					Expect(st.Message).To(Equal("Task cannot start"))
-					Expect(st.Description).To(Equal(unfitDescription))
-				},
-			)
+			It("Should store, return, and broadcast the error status of a created "+
+				"config that cannot start", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				frames := collect()
+				created := &task.Task{
+					Type:   watchedType,
+					Rack:   testRack.Key,
+					Name:   "Created",
+					Config: msgpack.EncodedJSON{"device": "st-watch"},
+					Status: &task.Status{
+						Variant: status.VariantSuccess,
+						Message: "Task running",
+						Time:    telem.Now(),
+					},
+				}
+				createCommitted(ctx, created)
+				var st task.Status
+				Expect(stat.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](created.ResourceID())).
+					Entry(&st).
+					Exec(ctx, db)).To(Succeed())
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+				Expect(created.Status).To(HaveValue(Equal(st)))
+				Expect(*frames).To(HaveExactElements(HaveField(
+					"Actions",
+					HaveExactElements(
+						HaveField("Create.Task.Status", HaveValue(Equal(st))),
+					),
+				)))
+			})
 
 			It("Should replace the error when a config edit makes the config fit",
 				func(ctx SpecContext) {
