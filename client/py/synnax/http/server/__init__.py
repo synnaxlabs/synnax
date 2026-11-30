@@ -7,6 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.http.server.actions_gen import (
+    Action,
+    CreatePayload,
+    RemovePayload,
+    SetAction,
+    SetPayload,
+    create,
+    remove,
+    set,
+)
 from synnax.http.server.types_gen import (
     TYPE_RESOURCE_ID,
     APIKeyHeaderAuth,
@@ -48,6 +58,7 @@ __all__ = [
     "TYPE_RESOURCE_ID",
     "APIKeyHeaderAuth",
     "APIKeyQueryParamAuth",
+    "Action",
     "Auth",
     "BaseResponse",
     "BasicAuth",
@@ -55,6 +66,7 @@ __all__ = [
     "BooleanResponse",
     "Configuration",
     "ConfigurationUpdate",
+    "CreatePayload",
     "Cursor",
     "HTTPSScheme",
     "HTTPScheme",
@@ -67,10 +79,13 @@ __all__ = [
     "NumberResponse",
     "Read",
     "ReadRequest",
+    "RemovePayload",
     "Request",
     "Response",
     "Scheme",
     "Server",
+    "SetAction",
+    "SetPayload",
     "Status",
     "StatusDetails",
     "StringResponse",
@@ -78,5 +93,8 @@ __all__ = [
     "Where",
     "WhereInput",
     "Write",
+    "create",
+    "remove",
     "resource_id",
+    "set",
 ]
