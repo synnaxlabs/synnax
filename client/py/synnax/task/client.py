@@ -161,7 +161,7 @@ class Task:
         """Update device properties before task configuration.
 
         Default implementation for base Task class does nothing and returns None.
-        Tasks that need to update device properties (LabJack, Modbus, OPC UA)
+        Tasks that need to update device properties (LabJack, Modbus)
         should override this method in their respective classes.
 
         :returns: None - base implementation performs no updates.
@@ -314,7 +314,7 @@ class Protocol(BaseProtocol):
         """Update device properties before task configuration.
 
         This method can be overridden by tasks that need to synchronize
-        their configuration with device properties (e.g., Modbus, OPC UA, LabJack).
+        their configuration with device properties (e.g., Modbus, LabJack).
         The default implementation does nothing.
 
         :param device_client: Client for accessing device operations

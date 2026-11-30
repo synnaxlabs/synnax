@@ -80,7 +80,7 @@ class GrandFinale(SimulatorCase):
 
     def _create_tasks(self) -> None:
         modbus_device = self.client.devices.retrieve(name=ModbusSim.device_name)
-        opcua_device = self.client.devices.retrieve(name=OPCUASim.device_name)
+        opcua_server = self.client.opcua.servers.retrieve(name=OPCUASim.device_name)
 
         self.read_tasks = [
             modbus.ReadTask(
@@ -99,7 +99,7 @@ class GrandFinale(SimulatorCase):
             ),
             opcua.ReadTask(
                 name="GF OPC UA Float",
-                device=opcua_device.key,
+                device=opcua_server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=OPCUAReadFloat.create_channels(self.client),
@@ -114,7 +114,7 @@ class GrandFinale(SimulatorCase):
             ),
             opcua.WriteTask(
                 name="GF OPC UA Write",
-                device=opcua_device.key,
+                device=opcua_server.key,
                 channels=OPCUAWriteFloat.create_channels(self.client),
             ),
         ]
