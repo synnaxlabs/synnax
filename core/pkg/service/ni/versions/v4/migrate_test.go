@@ -72,9 +72,9 @@ var _ = Describe("AnalogWriteMigration", func() {
 		func(ctx SpecContext) {
 			stored := v3.AnalogWriteConfig{
 				Key:      uuid.New(),
+				Device:   legacyKey,
 				Channels: []v3.AOChannel{funcGen(0), funcGen(5)},
 			}
-			stored.Device = legacyKey
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			MustSucceed(gorp.OpenTable(
 				ctx,
@@ -482,13 +482,13 @@ var _ = Describe("Stored migrations", func() {
 		}),
 		Entry("analog write", func(ctx SpecContext) storedPort {
 			old := v3.AnalogWriteConfig{
-				Key: uuid.New(),
+				Key:    uuid.New(),
+				Device: legacyKey,
 				Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
 					BaseAOChannel: v3.BaseAOChannel{Key: "ao", Port: 70000},
 					CustomScale:   noScale,
 				}}},
 			}
-			old.Device = legacyKey
 			got, fields := runStored[v3.AnalogWriteConfig, v4.AnalogWriteConfig](
 				ctx,
 				"ni_analog_write_config",
@@ -515,9 +515,9 @@ var _ = Describe("Stored migrations", func() {
 		Entry("digital write", func(ctx SpecContext) storedPort {
 			old := v3.DigitalWriteConfig{
 				Key:      uuid.New(),
+				Device:   legacyKey,
 				Channels: []v3.DOChannel{{Key: "do", Port: 65536, Line: 3}},
 			}
-			old.Device = legacyKey
 			got, fields := runStored[v3.DigitalWriteConfig, v4.DigitalWriteConfig](
 				ctx,
 				"ni_digital_write_config",

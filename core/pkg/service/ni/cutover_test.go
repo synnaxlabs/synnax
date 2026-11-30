@@ -724,7 +724,12 @@ var _ = Describe("Cutover", func() {
 	It("Should refuse to delete a moved device that a task config uses", func(
 		ctx SpecContext,
 	) {
-		createLegacy(ctx, legacy.Device{Key: "01BB4F2A", Name: "Module", Make: "NI"})
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
 		svc := openNI(ctx)
 		tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     node.DB,
