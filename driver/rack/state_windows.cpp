@@ -32,6 +32,10 @@ fs::path machine_dir() {
     return "C:\\ProgramData\\synnax-driver";
 }
 
+fs::path machine_file_dir() {
+    return machine_dir();
+}
+
 fs::path user_dir() {
     if (const char *appdata = std::getenv("LOCALAPPDATA"))
         return fs::path(appdata) / "synnax-driver";

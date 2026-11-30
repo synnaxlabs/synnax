@@ -16,14 +16,19 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { failRequests, holdRequests } from "@synnaxlabs/client/testutil";
+import { holdRequests } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ICD } from "@/feature/icd";
-import { client, createICD, createUsedICD } from "@/feature/icd/testutil";
+import {
+  client,
+  createICD,
+  createUsedICD,
+  failTaskLookup,
+} from "@/feature/icd/testutil";
 import { Task } from "@/feature/task";
 import { createdIn } from "@/platform/icd/testutil";
 import { Modals } from "@/platform/modals";
@@ -201,7 +206,7 @@ describe("ICD.Settings", () => {
       const ic = await createICD();
       const { subject } = await renderSettings(ic);
       await screen.findByText(ic.name);
-      failRequests(subject, "/task/retrieve", new Error("task lookup failed"));
+      failTaskLookup(subject);
       await openDelete(ic.name);
       expect(
         await screen.findByText("Failed to retrieve tasks: task lookup failed"),

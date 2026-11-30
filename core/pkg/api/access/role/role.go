@@ -63,11 +63,11 @@ const allowInternal = false
 type (
 	// CreateRequest holds the roles to create.
 	CreateRequest struct {
-		Roles []rbacrole.Role `json:"roles" msgpack:"roles"`
+		Roles []rbacrole.Role `json:"roles"`
 	}
 	// CreateResponse holds the created roles.
 	CreateResponse struct {
-		Roles []rbacrole.Role `json:"roles" msgpack:"roles"`
+		Roles []rbacrole.Role `json:"roles"`
 	}
 )
 
@@ -132,7 +132,7 @@ func (s *Service) Retrieve(
 
 // DeleteRequest holds the keys of the roles to delete.
 type DeleteRequest struct {
-	Keys []rbacrole.Key `json:"keys" msgpack:"keys"`
+	Keys []rbacrole.Key `json:"keys"`
 }
 
 // Delete deletes the roles in the request and their policies.

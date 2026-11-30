@@ -243,6 +243,16 @@ describe("Form", () => {
           message: "Not John",
         });
       });
+      it("should word a check's issue that has no message by the field it checks", () => {
+        const { result } = renderHook(useBasicForm);
+        act(() => {
+          result.current.addCheck(path.age, z.number().lt(18));
+        });
+        expect(result.current.get(path.age).status).toMatchObject({
+          variant: "error",
+          message: "Age must be less than 18",
+        });
+      });
       it("should not make the form invalid", () => {
         const { result } = renderHook(useBasicForm);
         act(() => {
@@ -430,6 +440,20 @@ describe("Form", () => {
       );
       expect(result.current.focus(path.nested.ssn)).toBe(true);
       expect(handler).toHaveBeenCalledExactlyOnceWith("nested.ssn");
+    });
+    it("should not run a handler above the path when the call is exact", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      expect(
+        result.current.focus(path.nested.ssn, { optional: true, exact: true }),
+      ).toBe(false);
+      expect(handler).not.toHaveBeenCalled();
     });
     it("should take focus at a field that shows the path", () => {
       const withField = ({ children }: PropsWithChildren): ReactElement => (

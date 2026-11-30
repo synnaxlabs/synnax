@@ -29,15 +29,16 @@ namespace synnax::ni {
 
 inline MinMaxVal MinMaxVal::parse(x::json::Parser parser) {
     return MinMaxVal{
-        .min_val = parser.field<double>("min_val", 0),
-        .max_val = parser.field<double>("max_val", 1),
+        .range = parser.field<::x::spatial::ClosedBounds>(
+            "range",
+            ::x::spatial::ClosedBounds{.lower = 0, .upper = 1}
+        ),
     };
 }
 
 inline x::json::json MinMaxVal::to_json() const {
     x::json::json j = x::json::json::object();
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
+    j["range"] = this->range.to_json();
     return j;
 }
 
@@ -511,168 +512,6 @@ inline x::json::json ScanConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::ScanConfig::to_json(); parent.is_object())
         j.update(parent);
-    return j;
-}
-
-inline AnalogInputPort AnalogInputPort::parse(x::json::Parser parser) {
-    return AnalogInputPort{
-        .port = parser.field<std::uint16_t>("port"),
-        .terminal_configs = parser.field<std::vector<std::string>>(
-            "terminal_configs",
-            std::vector<std::string>{}
-        ),
-        .default_terminal_config = parser.field<std::string>(
-            "default_terminal_config",
-            "Cfg_Default"
-        ),
-        .types = parser.field<std::vector<std::string>>(
-            "types",
-            std::vector<std::string>{}
-        ),
-        .negative = parser.field<std::uint16_t>("negative", 0),
-    };
-}
-
-inline x::json::json AnalogInputPort::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["port"] = this->port;
-    j["terminal_configs"] = this->terminal_configs;
-    j["default_terminal_config"] = this->default_terminal_config;
-    j["types"] = this->types;
-    j["negative"] = this->negative;
-    return j;
-}
-
-inline AnalogOutputPort AnalogOutputPort::parse(x::json::Parser parser) {
-    return AnalogOutputPort{
-        .port = parser.field<std::uint16_t>("port"),
-        .terminal_configs = parser.field<std::vector<std::string>>(
-            "terminal_configs",
-            std::vector<std::string>{}
-        ),
-        .types = parser.field<std::vector<std::string>>(
-            "types",
-            std::vector<std::string>{}
-        ),
-    };
-}
-
-inline x::json::json AnalogOutputPort::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["port"] = this->port;
-    j["terminal_configs"] = this->terminal_configs;
-    j["types"] = this->types;
-    return j;
-}
-
-inline CounterPort CounterPort::parse(x::json::Parser parser) {
-    return CounterPort{
-        .port = parser.field<std::uint16_t>("port"),
-        .types = parser.field<std::vector<std::string>>(
-            "types",
-            std::vector<std::string>{}
-        ),
-    };
-}
-
-inline x::json::json CounterPort::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["port"] = this->port;
-    j["types"] = this->types;
-    return j;
-}
-
-inline DigitalPort DigitalPort::parse(x::json::Parser parser) {
-    return DigitalPort{
-        .port = parser.field<std::uint16_t>("port"),
-        .lines = parser.field<std::uint8_t>("lines"),
-        .input = parser.field<bool>("input", false),
-        .output = parser.field<bool>("output", false),
-    };
-}
-
-inline x::json::json DigitalPort::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["port"] = this->port;
-    j["lines"] = this->lines;
-    j["input"] = this->input;
-    j["output"] = this->output;
-    return j;
-}
-
-inline Hardware Hardware::parse(x::json::Parser parser) {
-    return Hardware{
-        .analog_inputs = parser.field<std::vector<AnalogInputPort>>(
-            "analog_inputs",
-            std::vector<AnalogInputPort>{}
-        ),
-        .analog_outputs = parser.field<std::vector<AnalogOutputPort>>(
-            "analog_outputs",
-            std::vector<AnalogOutputPort>{}
-        ),
-        .counter_inputs = parser.field<std::vector<CounterPort>>(
-            "counter_inputs",
-            std::vector<CounterPort>{}
-        ),
-        .counter_outputs = parser.field<std::vector<CounterPort>>(
-            "counter_outputs",
-            std::vector<CounterPort>{}
-        ),
-        .digital_ports = parser.field<std::vector<DigitalPort>>(
-            "digital_ports",
-            std::vector<DigitalPort>{}
-        ),
-        .terminals = parser.field<std::vector<std::string>>(
-            "terminals",
-            std::vector<std::string>{}
-        ),
-        .ai_min_rate = parser
-                           .field<::x::telem::Rate>("ai_min_rate", ::x::telem::Rate(0)),
-        .ai_max_single_channel_rate = parser.field<::x::telem::Rate>(
-            "ai_max_single_channel_rate",
-            ::x::telem::Rate(0)
-        ),
-        .ai_max_multi_channel_rate = parser.field<::x::telem::Rate>(
-            "ai_max_multi_channel_rate",
-            ::x::telem::Rate(0)
-        ),
-        .ao_max_rate = parser
-                           .field<::x::telem::Rate>("ao_max_rate", ::x::telem::Rate(0)),
-        .ai_voltage_ranges = parser.field<std::vector<::x::spatial::ClosedBounds>>(
-            "ai_voltage_ranges",
-            std::vector<::x::spatial::ClosedBounds>{}
-        ),
-        .ai_current_ranges = parser.field<std::vector<::x::spatial::ClosedBounds>>(
-            "ai_current_ranges",
-            std::vector<::x::spatial::ClosedBounds>{}
-        ),
-        .ao_voltage_ranges = parser.field<std::vector<::x::spatial::ClosedBounds>>(
-            "ao_voltage_ranges",
-            std::vector<::x::spatial::ClosedBounds>{}
-        ),
-        .ao_current_ranges = parser.field<std::vector<::x::spatial::ClosedBounds>>(
-            "ao_current_ranges",
-            std::vector<::x::spatial::ClosedBounds>{}
-        ),
-    };
-}
-
-inline x::json::json Hardware::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["analog_inputs"] = x::json::to_array(this->analog_inputs);
-    j["analog_outputs"] = x::json::to_array(this->analog_outputs);
-    j["counter_inputs"] = x::json::to_array(this->counter_inputs);
-    j["counter_outputs"] = x::json::to_array(this->counter_outputs);
-    j["digital_ports"] = x::json::to_array(this->digital_ports);
-    j["terminals"] = this->terminals;
-    j["ai_min_rate"] = this->ai_min_rate;
-    j["ai_max_single_channel_rate"] = this->ai_max_single_channel_rate;
-    j["ai_max_multi_channel_rate"] = this->ai_max_multi_channel_rate;
-    j["ao_max_rate"] = this->ao_max_rate;
-    j["ai_voltage_ranges"] = x::json::to_array(this->ai_voltage_ranges);
-    j["ai_current_ranges"] = x::json::to_array(this->ai_current_ranges);
-    j["ao_voltage_ranges"] = x::json::to_array(this->ao_voltage_ranges);
-    j["ao_current_ranges"] = x::json::to_array(this->ao_current_ranges);
     return j;
 }
 
@@ -1613,8 +1452,8 @@ inline x::json::json AIPressureBridgePolynomialChannel::to_json() const {
     return j;
 }
 
-inline AIThermistorIexChannel AIThermistorIexChannel::parse(x::json::Parser parser) {
-    AIThermistorIexChannel result;
+inline AIThermistorIExChannel AIThermistorIExChannel::parse(x::json::Parser parser) {
+    AIThermistorIExChannel result;
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Resistance &>(result) = Resistance::parse(parser);
@@ -1627,7 +1466,7 @@ inline AIThermistorIexChannel AIThermistorIexChannel::parse(x::json::Parser pars
     return result;
 }
 
-inline x::json::json AIThermistorIexChannel::to_json() const {
+inline x::json::json AIThermistorIExChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
         j.update(parent);
@@ -1643,8 +1482,8 @@ inline x::json::json AIThermistorIexChannel::to_json() const {
     return j;
 }
 
-inline AIThermistorVexChannel AIThermistorVexChannel::parse(x::json::Parser parser) {
-    AIThermistorVexChannel result;
+inline AIThermistorVExChannel AIThermistorVExChannel::parse(x::json::Parser parser) {
+    AIThermistorVExChannel result;
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Resistance &>(result) = Resistance::parse(parser);
@@ -1658,7 +1497,7 @@ inline AIThermistorVexChannel AIThermistorVexChannel::parse(x::json::Parser pars
     return result;
 }
 
-inline x::json::json AIThermistorVexChannel::to_json() const {
+inline x::json::json AIThermistorVExChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
         j.update(parent);
@@ -1765,14 +1604,16 @@ inline CIFrequencyChannel CIFrequencyChannel::parse(x::json::Parser parser) {
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    result.min_val = parser.field<double>("min_val", 2);
-    result.max_val = parser.field<double>("max_val", 100);
     result.units = parser.field<std::string>("units", "Hz");
     result.edge = parser.field<std::string>("edge", "Rising");
     result.meas_method = parser.field<std::string>("meas_method", "DynamicAvg");
     result.meas_time = parser.field<::x::telem::TimeSpan>(
         "meas_time",
         ::x::telem::TimeSpan(6000)
+    );
+    result.range = parser.field<::x::spatial::ClosedBounds>(
+        "range",
+        ::x::spatial::ClosedBounds{.lower = 2, .upper = 100}
     );
     result.divisor = parser.field<std::uint32_t>("divisor", 4);
     result.terminal = parser.field<std::string>("terminal", "");
@@ -1787,12 +1628,11 @@ inline x::json::json CIFrequencyChannel::to_json() const {
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
     j["units"] = this->units;
     j["edge"] = this->edge;
     j["meas_method"] = this->meas_method;
     j["meas_time"] = this->meas_time.nanoseconds();
+    j["range"] = this->range.to_json();
     j["divisor"] = this->divisor;
     j["terminal"] = this->terminal;
     j["type"] = this->type;
@@ -1827,14 +1667,16 @@ inline CIPeriodChannel CIPeriodChannel::parse(x::json::Parser parser) {
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    result.min_val = parser.field<double>("min_val", 0.000001);
-    result.max_val = parser.field<double>("max_val", 0.100000);
     result.units = parser.field<std::string>("units", "Seconds");
     result.starting_edge = parser.field<std::string>("starting_edge", "Rising");
     result.meas_method = parser.field<std::string>("meas_method", "DynamicAvg");
     result.meas_time = parser.field<::x::telem::TimeSpan>(
         "meas_time",
         ::x::telem::TimeSpan(1000000)
+    );
+    result.range = parser.field<::x::spatial::ClosedBounds>(
+        "range",
+        ::x::spatial::ClosedBounds{.lower = 0.000001, .upper = 0.100000}
     );
     result.divisor = parser.field<std::uint32_t>("divisor", 4);
     result.terminal = parser.field<std::string>("terminal", "");
@@ -1849,12 +1691,11 @@ inline x::json::json CIPeriodChannel::to_json() const {
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
     j["units"] = this->units;
     j["starting_edge"] = this->starting_edge;
     j["meas_method"] = this->meas_method;
     j["meas_time"] = this->meas_time.nanoseconds();
+    j["range"] = this->range.to_json();
     j["divisor"] = this->divisor;
     j["terminal"] = this->terminal;
     j["type"] = this->type;
@@ -1866,11 +1707,13 @@ inline CIPulseWidthChannel CIPulseWidthChannel::parse(x::json::Parser parser) {
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    result.min_val = parser.field<double>("min_val", 0.000001);
-    result.max_val = parser.field<double>("max_val", 0.100000);
     result.units = parser.field<std::string>("units", "Seconds");
     result.starting_edge = parser.field<std::string>("starting_edge", "Rising");
     result.terminal = parser.field<std::string>("terminal", "");
+    result.range = parser.field<::x::spatial::ClosedBounds>(
+        "range",
+        ::x::spatial::ClosedBounds{.lower = 0.000001, .upper = 0.100000}
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1882,11 +1725,10 @@ inline x::json::json CIPulseWidthChannel::to_json() const {
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
     j["units"] = this->units;
     j["starting_edge"] = this->starting_edge;
     j["terminal"] = this->terminal;
+    j["range"] = this->range.to_json();
     j["type"] = this->type;
     return j;
 }
@@ -1896,10 +1738,12 @@ inline CISemiPeriodChannel CISemiPeriodChannel::parse(x::json::Parser parser) {
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    result.min_val = parser.field<double>("min_val", 0.000001);
-    result.max_val = parser.field<double>("max_val", 0.100000);
     result.units = parser.field<std::string>("units", "Seconds");
     result.terminal = parser.field<std::string>("terminal", "");
+    result.range = parser.field<::x::spatial::ClosedBounds>(
+        "range",
+        ::x::spatial::ClosedBounds{.lower = 0.000001, .upper = 0.100000}
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1911,10 +1755,9 @@ inline x::json::json CISemiPeriodChannel::to_json() const {
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
     j["units"] = this->units;
     j["terminal"] = this->terminal;
+    j["range"] = this->range.to_json();
     j["type"] = this->type;
     return j;
 }
@@ -1924,13 +1767,15 @@ inline CITwoEdgeSepChannel CITwoEdgeSepChannel::parse(x::json::Parser parser) {
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    result.min_val = parser.field<double>("min_val", 0.000001);
-    result.max_val = parser.field<double>("max_val", 1);
     result.units = parser.field<std::string>("units", "Seconds");
     result.first_edge = parser.field<std::string>("first_edge", "Rising");
     result.second_edge = parser.field<std::string>("second_edge", "Falling");
     result.first_terminal = parser.field<std::string>("first_terminal", "");
     result.second_terminal = parser.field<std::string>("second_terminal", "");
+    result.range = parser.field<::x::spatial::ClosedBounds>(
+        "range",
+        ::x::spatial::ClosedBounds{.lower = 0.000001, .upper = 1}
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1942,13 +1787,12 @@ inline x::json::json CITwoEdgeSepChannel::to_json() const {
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
     j["units"] = this->units;
     j["first_edge"] = this->first_edge;
     j["second_edge"] = this->second_edge;
     j["first_terminal"] = this->first_terminal;
     j["second_terminal"] = this->second_terminal;
+    j["range"] = this->range.to_json();
     j["type"] = this->type;
     return j;
 }
@@ -1958,13 +1802,15 @@ inline CIVelocityLinearChannel CIVelocityLinearChannel::parse(x::json::Parser pa
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    result.min_val = parser.field<double>("min_val", 0);
-    result.max_val = parser.field<double>("max_val", 1);
     result.units = parser.field<std::string>("units", "m/s");
     result.decoding_type = parser.field<std::string>("decoding_type", "X4");
     result.dist_per_pulse = parser.field<double>("dist_per_pulse", 0.001000);
     result.terminal_a = parser.field<std::string>("terminal_a", "");
     result.terminal_b = parser.field<std::string>("terminal_b", "");
+    result.range = parser.field<::x::spatial::ClosedBounds>(
+        "range",
+        ::x::spatial::ClosedBounds{.lower = 0, .upper = 1}
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1976,13 +1822,12 @@ inline x::json::json CIVelocityLinearChannel::to_json() const {
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
     j["units"] = this->units;
     j["decoding_type"] = this->decoding_type;
     j["dist_per_pulse"] = this->dist_per_pulse;
     j["terminal_a"] = this->terminal_a;
     j["terminal_b"] = this->terminal_b;
+    j["range"] = this->range.to_json();
     j["type"] = this->type;
     return j;
 }
@@ -1993,13 +1838,15 @@ CIVelocityAngularChannel::parse(x::json::Parser parser) {
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    result.min_val = parser.field<double>("min_val", 0);
-    result.max_val = parser.field<double>("max_val", 1);
     result.units = parser.field<std::string>("units", "RPM");
     result.decoding_type = parser.field<std::string>("decoding_type", "X4");
     result.pulses_per_rev = parser.field<std::uint32_t>("pulses_per_rev", 24);
     result.terminal_a = parser.field<std::string>("terminal_a", "");
     result.terminal_b = parser.field<std::string>("terminal_b", "");
+    result.range = parser.field<::x::spatial::ClosedBounds>(
+        "range",
+        ::x::spatial::ClosedBounds{.lower = 0, .upper = 1}
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -2011,13 +1858,12 @@ inline x::json::json CIVelocityAngularChannel::to_json() const {
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
     j["units"] = this->units;
     j["decoding_type"] = this->decoding_type;
     j["pulses_per_rev"] = this->pulses_per_rev;
     j["terminal_a"] = this->terminal_a;
     j["terminal_b"] = this->terminal_b;
+    j["range"] = this->range.to_json();
     j["type"] = this->type;
     return j;
 }
@@ -2092,10 +1938,12 @@ inline CIDutyCycleChannel CIDutyCycleChannel::parse(x::json::Parser parser) {
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    result.min_val = parser.field<double>("min_val", 2);
-    result.max_val = parser.field<double>("max_val", 10000);
     result.active_edge = parser.field<std::string>("active_edge", "Rising");
     result.terminal = parser.field<std::string>("terminal", "");
+    result.range = parser.field<::x::spatial::ClosedBounds>(
+        "range",
+        ::x::spatial::ClosedBounds{.lower = 2, .upper = 10000}
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -2107,10 +1955,9 @@ inline x::json::json CIDutyCycleChannel::to_json() const {
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    j["min_val"] = this->min_val;
-    j["max_val"] = this->max_val;
     j["active_edge"] = this->active_edge;
     j["terminal"] = this->terminal;
+    j["range"] = this->range.to_json();
     j["type"] = this->type;
     return j;
 }
@@ -2250,9 +2097,9 @@ inline AIChannel parse_ai_channel(x::json::Parser parser) {
     if (discriminator == "ai_pressure_bridge_polynomial")
         return AIPressureBridgePolynomialChannel::parse(parser);
     if (discriminator == "ai_thermistor_iex")
-        return AIThermistorIexChannel::parse(parser);
+        return AIThermistorIExChannel::parse(parser);
     if (discriminator == "ai_thermistor_vex")
-        return AIThermistorVexChannel::parse(parser);
+        return AIThermistorVExChannel::parse(parser);
     if (discriminator == "ai_torque_bridge_polynomial")
         return AITorqueBridgePolynomialChannel::parse(parser);
     if (discriminator == "ai_voltage_rms") return AIVoltageRMSChannel::parse(parser);
