@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, opcua, type rack, type Synnax } from "@synnaxlabs/client";
-import { patch } from "@synnaxlabs/x";
+import type { channel, opcua, rack, Synnax } from "@synnaxlabs/client";
+import { caseconv } from "@synnaxlabs/x";
 
 import { type Properties, SCHEMAS } from "@/feature/opcua/device/types";
 import { FLAGS } from "@/flags";
@@ -87,60 +87,60 @@ const retrieveTyped = async (client: Synnax, key: string): Promise<Target> => {
   return { key, name: server.name, rack: server.rack, bindings: toBindings(server) };
 };
 
-/** The read of each node and field. */
-const readsOf = ({ read }: Bindings): Map<string, Bound> =>
-  new Map(
-    [
-      ...Object.entries(read.channels).map(([node, channel]) => ({
-        node,
-        field: "",
-        channel,
-      })),
-      ...read.fields.map(({ nodeId, field, channel }) => ({
-        node: nodeId,
-        field,
-        channel,
-      })),
-    ].map((b) => [JSON.stringify([b.node, b.field]), b]),
-  );
+/** The read of each channel. */
+const readsOf = ({ read }: Bindings): Map<channel.Key, Bound> =>
+  new Map([
+    ...Object.entries(read.channels).map(([node, channel]): [channel.Key, Bound] => [
+      channel,
+      { node, field: "", channel },
+    ]),
+    ...read.fields.map(({ nodeId, field, channel }): [channel.Key, Bound] => [
+      channel,
+      { node: nodeId, field, channel },
+    ]),
+  ]);
 
-/** The write of each node. */
-const writesOf = ({ write }: Bindings): Map<string, Bound> =>
+/** The write of each channel. */
+const writesOf = ({ write }: Bindings): Map<channel.Key, Bound> =>
   new Map(
     Object.entries(write.channels).map(([node, channel]) => [
-      node,
+      channel,
       { node, field: "", channel },
     ]),
   );
 
 interface Changes {
-  /** The bindings that after holds and before does not. */
+  /** The bindings of the channels that after binds and before does not. */
   bound: Bound[];
-  /** The channels whose bindings before holds and after does not. */
+  /** The channels that before binds and after does not. */
   unbound: channel.Key[];
 }
 
-const changes = (before: Map<string, Bound>, after: Map<string, Bound>): Changes => ({
-  bound: [...after]
-    .filter(([k, b]) => before.get(k)?.channel !== b.channel)
-    .map(([, b]) => b),
-  unbound: [...before]
-    .filter(([k, b]) => after.get(k)?.channel !== b.channel)
-    .map(([, b]) => b.channel),
+// The Core and the scan task rewrite the node ID of a binding, so a binding compares by
+// its channel.
+const changes = (
+  before: Map<channel.Key, Bound>,
+  after: Map<channel.Key, Bound>,
+): Changes => ({
+  bound: [...after.values()].filter(({ channel }) => !before.has(channel)),
+  unbound: [...before.keys()].filter((ch) => !after.has(ch)),
 });
 
 /** Names its namespace by index, so only the scan task can resolve it. */
 const isUnresolved = ({ node }: { node: string }): boolean =>
   /^ns=(?!0;)\d+;/i.test(node);
 
-const toUnresolvedRead = (read: opcua.server.Read): opcua.server.Unresolved => ({
-  ...read,
-  kind: "read",
+const remove = (list: string, ch: channel.Key): opcua.server.Action => ({
+  type: "remove",
+  remove: { path: [list], key: String(ch), guards: [] },
 });
 
-const toUnresolvedWrite = (write: opcua.server.Write): opcua.server.Unresolved => ({
-  ...write,
-  kind: "write",
+const insert = (
+  list: string,
+  value: opcua.server.Read | opcua.server.Write | opcua.server.Unresolved,
+): opcua.server.Action => ({
+  type: "insert",
+  insert: { path: [list], value, guards: [] },
 });
 
 const writeTyped = async (
@@ -151,50 +151,107 @@ const writeTyped = async (
 ): Promise<void> => {
   const reads = changes(readsOf(before), readsOf(after));
   const writes = changes(writesOf(before), writesOf(after));
-  const replaced = new Set([
-    ...reads.unbound,
-    ...writes.unbound,
-    ...reads.bound.map(({ channel }) => channel),
-    ...writes.bound.map(({ channel }) => channel),
-  ]);
-  if (replaced.size === 0) return;
-  const stored = await client.opcua.servers.retrieve({ key });
+  const boundReads = reads.bound.map(({ channel }) => channel);
   const indexes = new Map(
-    (await client.channels.retrieve(reads.bound.map(({ channel }) => channel))).map(
+    (boundReads.length === 0 ? [] : await client.channels.retrieve(boundReads)).map(
       (ch) => [ch.key, ch.isIndex ? ch.key : ch.index],
     ),
   );
-  const newReads = reads.bound.map((b): opcua.server.Read => ({
-    ...b,
-    key: String(b.channel),
-    index: indexes.get(b.channel) ?? 0,
-  }));
-  const newWrites = writes.bound.map(({ node, channel }): opcua.server.Write => ({
-    key: String(channel),
-    node,
-    channel,
-  }));
-  const kept = ({ channel }: { channel: channel.Key }) => !replaced.has(channel);
-  const next: opcua.server.Server = {
-    ...stored,
-    reads: [...stored.reads.filter(kept), ...newReads.filter((b) => !isUnresolved(b))],
-    writes: [
-      ...stored.writes.filter(kept),
-      ...newWrites.filter((b) => !isUnresolved(b)),
-    ],
-    unresolved: [
-      ...stored.unresolved.filter(kept),
-      ...newReads.filter(isUnresolved).map(toUnresolvedRead),
-      ...newWrites.filter(isUnresolved).map(toUnresolvedWrite),
-    ],
-  };
-  const schema = opcua.server.serverZ;
-  await client.opcua.servers.dispatch(
-    key,
-    patch
-      .diff(schema, stored, next)
-      .map((a) => patch.camelToSnake(a, { schema, data: stored })),
+  const actions = [
+    ...reads.unbound.flatMap((ch) => [remove("reads", ch), remove("unresolved", ch)]),
+    ...writes.unbound.flatMap((ch) => [remove("writes", ch), remove("unresolved", ch)]),
+    ...reads.bound.map((b) => {
+      const read = { ...b, key: String(b.channel), index: indexes.get(b.channel) ?? 0 };
+      return isUnresolved(read)
+        ? insert("unresolved", { ...read, kind: "read" })
+        : insert("reads", read);
+    }),
+    ...writes.bound.map(({ node, channel }) => {
+      const write = { key: String(channel), node, channel };
+      return isUnresolved(write)
+        ? insert("unresolved", { ...write, kind: "write" })
+        : insert("writes", write);
+    }),
+  ];
+  if (actions.length > 0) await client.opcua.servers.dispatch(key, actions);
+};
+
+/** A task channel that reads a node, or a member of the node's structure value. */
+export interface ReadSource {
+  nodeId: string;
+  field: string;
+  /** The channel that the task holds for the source, or zero for none. */
+  channel: channel.Key;
+}
+
+const findField = ({ read }: Bindings, { nodeId, field }: ReadSource) =>
+  read.fields.find((f) => f.nodeId === nodeId && f.field === field);
+
+/**
+ * @returns the channel that the bindings bind to the source, or zero for none. The
+ * channel of the source wins while the bindings hold it, as the Core and the scan task
+ * can rewrite the node ID of a binding.
+ */
+export const readChannel = (bindings: Bindings, source: ReadSource): channel.Key => {
+  const { read } = bindings;
+  if (source.channel !== 0 && readsOf(bindings).has(source.channel))
+    return source.channel;
+  if (source.field !== "") return findField(bindings, source)?.channel ?? 0;
+  return (
+    read.channels[source.nodeId] ??
+    read.channels[caseconv.snakeToCamel(source.nodeId)] ??
+    0
   );
+};
+
+/** Binds the channel to the source in place, in place of the channel of the source. */
+export const bindRead = (bindings: Bindings, source: ReadSource, key: channel.Key) => {
+  const { read } = bindings;
+  const { nodeId, field, channel } = source;
+  Object.entries(read.channels).forEach(([node, ch]) => {
+    if (ch === channel) delete read.channels[node];
+  });
+  read.fields = read.fields.filter((f) => f.channel !== channel);
+  if (field === "") {
+    read.channels[nodeId] = key;
+    return;
+  }
+  const existing = findField(bindings, source);
+  if (existing != null) existing.channel = key;
+  else read.fields.push({ nodeId, field, channel: key });
+};
+
+/** A task channel that commands a node. */
+export interface WriteSource {
+  nodeId: string;
+  /** The command channel that the task holds for the node, or zero for none. */
+  cmdChannel: channel.Key;
+}
+
+/**
+ * @returns the command channel that the bindings bind to the source, or zero for none.
+ * The channel of the source wins while the bindings hold it, as the Core and the scan
+ * task can rewrite the node ID of a binding.
+ */
+export const commandChannel = (
+  bindings: Bindings,
+  { nodeId, cmdChannel }: WriteSource,
+): channel.Key => {
+  const { channels } = bindings.write;
+  if (cmdChannel !== 0 && writesOf(bindings).has(cmdChannel)) return cmdChannel;
+  return channels[nodeId] ?? channels[caseconv.snakeToCamel(nodeId)] ?? 0;
+};
+
+/** Binds the channel to the source in place, in place of the channel of the source. */
+export const bindCommand = (
+  { write }: Bindings,
+  { nodeId, cmdChannel }: WriteSource,
+  key: channel.Key,
+) => {
+  Object.entries(write.channels).forEach(([node, ch]) => {
+    if (ch === cmdChannel) delete write.channels[node];
+  });
+  write.channels[nodeId] = key;
 };
 
 /**
@@ -207,9 +264,9 @@ export const retrieveTarget = FLAGS.typedOPCUAServers ? retrieveTyped : retrieve
 /**
  * Writes the bindings that changed from before to after, and keeps the bindings that
  * another write stored since before. Writes the typed server table when
- * `typedOPCUAServers` is on. There, a binding whose node ID names its namespace by
- * index waits in the unresolved list for the scan task, and a write to the same list
- * that lands between the retrieve and the set is lost, as the set replaces the list.
+ * `typedOPCUAServers` is on. There, a binding compares by its channel, and a binding
+ * whose node ID names its namespace by index waits in the unresolved list for the scan
+ * task.
  * @throws {NotFoundError} if the server does not exist.
  */
 export const writeBindings = FLAGS.typedOPCUAServers ? writeTyped : writeGeneric;

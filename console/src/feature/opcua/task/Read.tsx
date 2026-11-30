@@ -14,7 +14,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select as PSelect } from "@synnaxlabs/lyra/select";
-import { caseconv, DataType, deep, errors, primitive } from "@synnaxlabs/x";
+import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { Device } from "@/feature/opcua/device";
@@ -34,33 +34,6 @@ import { CSS } from "@/platform/css";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
-
-type ChannelSource = Pick<ReadChannel, "nodeId" | "field">;
-
-const findField = (props: Device.Bindings, { nodeId, field }: ChannelSource) =>
-  props.read.fields.find((f) => f.nodeId === nodeId && f.field === field);
-
-const getChannel = (props: Device.Bindings, source: ChannelSource) =>
-  source.field === ""
-    ? (props.read.channels[source.nodeId] ??
-      props.read.channels[caseconv.snakeToCamel(source.nodeId)] ??
-      0)
-    : (findField(props, source)?.channel ?? 0);
-
-const setChannel = (
-  props: Device.Bindings,
-  source: ChannelSource,
-  key: channel.Key,
-) => {
-  const { nodeId, field } = source;
-  if (field === "") {
-    props.read.channels[nodeId] = key;
-    return;
-  }
-  const existing = findField(props, source);
-  if (existing != null) existing.channel = key;
-  else props.read.fields.push({ nodeId, field, channel: key });
-};
 
 const IsIndexItem = ({ path }: ExtraItemProps<ReadChannel>): ReactElement => {
   const dataType = PForm.useFieldValue(path.dataType, { optional: true });
@@ -137,7 +110,7 @@ const getChannelKeyAndID: ChannelKeyAndIDGetter<ReadChannel> = ({ channel, key }
 });
 
 const resolve = (device: Device.Device, ch: ReadChannel) => ({
-  channel: getChannel(device.properties, ch),
+  channel: Device.readChannel(device.properties, ch),
 });
 
 const TaskForm: FC = createForm<ReadChannel>({
@@ -166,7 +139,7 @@ const determineIndexChannel = async ({
 }: DetermineIndexChannelParams): Promise<channel.Key> => {
   const indexChannelInTaskConfig = config.channels.find(({ isIndex }) => isIndex);
   if (indexChannelInTaskConfig) {
-    const existingIndex = getChannel(target.bindings, indexChannelInTaskConfig);
+    const existingIndex = Device.readChannel(target.bindings, indexChannelInTaskConfig);
     if (existingIndex)
       try {
         const { isIndex, key, name } = await client.channels.retrieve(existingIndex);
@@ -176,7 +149,7 @@ const determineIndexChannel = async ({
           );
         if (!target.bindings.read.indexes.includes(key))
           target.bindings.read.indexes.push(key);
-        setChannel(target.bindings, indexChannelInTaskConfig, key);
+        Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
         return key;
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
@@ -187,13 +160,13 @@ const determineIndexChannel = async ({
       isIndex: true,
     });
     target.bindings.read.indexes.push(key);
-    setChannel(target.bindings, indexChannelInTaskConfig, key);
+    Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
     return key;
   }
 
   // if one of the channels already exists, just use that channels index channel.
   for (const ch of config.channels) {
-    const existingChannelKey = getChannel(target.bindings, ch);
+    const existingChannelKey = Device.readChannel(target.bindings, ch);
     if (existingChannelKey)
       try {
         const { index } = await client.channels.retrieve(existingChannelKey);
@@ -232,7 +205,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
 
   const toCreate: ReadChannel[] = [];
   for (const ch of config.channels) {
-    const exKey = getChannel(target.bindings, ch);
+    const exKey = Device.readChannel(target.bindings, ch);
     if (!exKey) {
       toCreate.push(ch);
       continue;
@@ -258,11 +231,13 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
         index,
       })),
     );
-    channels.forEach(({ key }, i) => setChannel(target.bindings, toCreate[i], key));
+    channels.forEach(({ key }, i) =>
+      Device.bindRead(target.bindings, toCreate[i], key),
+    );
   }
   config.channels = config.channels.map((c) => ({
     ...c,
-    channel: getChannel(target.bindings, c),
+    channel: Device.readChannel(target.bindings, c),
   }));
   await Device.writeBindings(client, target.key, before, target.bindings);
   return [config, target.rack];

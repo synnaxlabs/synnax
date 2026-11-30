@@ -158,4 +158,92 @@ describe("OPCUA.Device bindings with typed servers", async () => {
     expect(dispatch).not.toHaveBeenCalled();
     dispatch.mockRestore();
   });
+
+  it("should find a read whose node the Core rewrote by its channel", async () => {
+    const server = await create();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
+    const index = await createChannel(true);
+    const ch = await createChannel(false, index);
+    const source = { nodeId: "ns=0;I=2258", field: "", channel: 0 };
+    const after = deep.copy(bindings);
+    OPCUA.Device.bindRead(after, source, ch);
+    await OPCUA.Device.writeBindings(client, server.key, bindings, after);
+    const reread = await OPCUA.Device.retrieveTarget(client, server.key);
+    expect(reread.bindings.read.channels).toEqual({ "i=2258": ch });
+    const held = { ...source, channel: ch };
+    expect(OPCUA.Device.readChannel(reread.bindings, held)).toBe(ch);
+    const rebound = deep.copy(reread.bindings);
+    OPCUA.Device.bindRead(rebound, held, ch);
+    const dispatch = vi.spyOn(client.opcua.servers, "dispatch");
+    await OPCUA.Device.writeBindings(client, server.key, reread.bindings, rebound);
+    expect(dispatch).not.toHaveBeenCalled();
+    dispatch.mockRestore();
+  });
+
+  it("should replace a read that the scan task resolved", async () => {
+    const server = await create();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
+    const index = await createChannel(true);
+    const [old, next] = await Promise.all(
+      [0, 1].map(() => createChannel(false, index)),
+    );
+    const source = { nodeId: "ns=2;s=Tag", field: "", channel: 0 };
+    const parked = deep.copy(bindings);
+    OPCUA.Device.bindRead(parked, source, old);
+    await OPCUA.Device.writeBindings(client, server.key, bindings, parked);
+    const resolved = "nsu=urn:bench;s=Tag";
+    await client.opcua.servers.dispatch(server.key, [
+      {
+        type: "remove",
+        remove: { path: ["unresolved"], key: String(old), guards: [] },
+      },
+      {
+        type: "insert",
+        insert: {
+          path: ["reads"],
+          value: { key: String(old), node: resolved, field: "", index, channel: old },
+          guards: [],
+        },
+      },
+    ]);
+    const reread = await OPCUA.Device.retrieveTarget(client, server.key);
+    const held = { ...source, channel: old };
+    expect(OPCUA.Device.readChannel(reread.bindings, held)).toBe(old);
+    const after = deep.copy(reread.bindings);
+    OPCUA.Device.bindRead(after, held, next);
+    await OPCUA.Device.writeBindings(client, server.key, reread.bindings, after);
+    const stored = await client.opcua.servers.retrieve({ key: server.key });
+    expect(stored.reads).toEqual([]);
+    expect(stored.unresolved).toEqual([
+      {
+        kind: "read",
+        key: String(next),
+        node: "ns=2;s=Tag",
+        field: "",
+        index,
+        channel: next,
+      },
+    ]);
+  });
+
+  it("should find and replace a command by its channel", async () => {
+    const server = await create();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
+    const [old, next] = await Promise.all(
+      [0, 1].map(async () => await createChannel(false, await createChannel(true))),
+    );
+    const source = { nodeId: "ns=0;I=85", cmdChannel: 0 };
+    const first = deep.copy(bindings);
+    OPCUA.Device.bindCommand(first, source, old);
+    await OPCUA.Device.writeBindings(client, server.key, bindings, first);
+    const reread = await OPCUA.Device.retrieveTarget(client, server.key);
+    expect(reread.bindings.write.channels).toEqual({ "i=85": old });
+    const held = { ...source, cmdChannel: old };
+    expect(OPCUA.Device.commandChannel(reread.bindings, held)).toBe(old);
+    const after = deep.copy(reread.bindings);
+    OPCUA.Device.bindCommand(after, held, next);
+    await OPCUA.Device.writeBindings(client, server.key, reread.bindings, after);
+    const { writes } = await client.opcua.servers.retrieve({ key: server.key });
+    expect(writes).toEqual([{ key: String(next), node: "i=85", channel: next }]);
+  });
 });

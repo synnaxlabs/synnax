@@ -12,7 +12,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
-import { caseconv, deep, errors, primitive } from "@synnaxlabs/x";
+import { deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/opcua/device";
@@ -75,11 +75,8 @@ const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
 
 const contextMenuItems = Component.renderProp(ContextMenuItem);
 
-const getChannelByNodeID = (props: Device.Bindings, nodeId: string) =>
-  props.write.channels[nodeId] ?? props.write.channels[caseconv.snakeToCamel(nodeId)];
-
-const resolve = (device: Device.Device, { nodeId }: WriteChannel) => ({
-  cmdChannel: getChannelByNodeID(device.properties, nodeId) ?? 0,
+const resolve = (device: Device.Device, ch: WriteChannel) => ({
+  cmdChannel: Device.commandChannel(device.properties, ch),
 });
 
 const TaskForm: FC = createForm<WriteChannel>({
@@ -99,7 +96,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   try {
     const commandsToCreate: WriteChannel[] = [];
     for (const channel of config.channels) {
-      const key = getChannelByNodeID(target.bindings, channel.nodeId);
+      const key = Device.commandChannel(target.bindings, channel);
       if (!key) {
         commandsToCreate.push(channel);
         continue;
@@ -135,14 +132,13 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           index: commandIndexes[i].key,
         })),
       );
-      commands.forEach(({ key }, i) => {
-        const nodeID = commandsToCreate[i].nodeId;
-        target.bindings.write.channels[nodeID] = key;
-      });
+      commands.forEach(({ key }, i) =>
+        Device.bindCommand(target.bindings, commandsToCreate[i], key),
+      );
     }
     config.channels = config.channels.map((c) => ({
       ...c,
-      cmdChannel: getChannelByNodeID(target.bindings, c.nodeId),
+      cmdChannel: Device.commandChannel(target.bindings, c),
     }));
   } finally {
     await Device.writeBindings(client, target.key, before, target.bindings);
