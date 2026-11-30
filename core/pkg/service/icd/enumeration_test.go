@@ -28,18 +28,30 @@ var _ = Describe("Enumeration", func() {
 		Expect(enums.NewWriter(tx).CreateMany(ctx, created)).To(Succeed())
 		return created[0]
 	}
-	// linked returns an ICD with one float field that links the enumeration with key
-	// and has words for entries.
-	linked := func(key enumeration.Key, entries ...string) icd.ICD {
+	// states returns states that link the enumeration with key and have words for
+	// entries.
+	states := func(key enumeration.Key, entries ...string) *icd.States {
 		words := make([]icd.Word, len(entries))
 		for i, e := range entries {
 			words[i] = icd.Word{Text: "W" + e, Entry: e}
 		}
-		field := icd.JSONField{Variant: icd.FloatJSONField{
-			JSONBaseField: icd.JSONBaseField{Name: "v", Scale: 1, Pointer: "/v"},
-			States:        &icd.States{Enumeration: key, Words: words},
-		}}
-		return icd.ICD{Name: "Plant", Messages: []icd.Message{jsonMessage(field)}}
+		return &icd.States{Enumeration: key, Words: words}
+	}
+	base := icd.JSONBaseField{Name: "v", Scale: 1, Pointer: "/v"}
+	// float returns a float field with st.
+	float := func(st *icd.States) icd.JSONField {
+		return icd.JSONField{
+			Variant: icd.FloatJSONField{JSONBaseField: base, States: st},
+		}
+	}
+	// plant returns an ICD with one JSON message that holds fields.
+	plant := func(fields ...icd.JSONField) icd.ICD {
+		return icd.ICD{Name: "Plant", Messages: []icd.Message{jsonMessage(fields...)}}
+	}
+	// linked returns an ICD with one float field that links the enumeration with key
+	// and has words for entries.
+	linked := func(key enumeration.Key, entries ...string) icd.ICD {
+		return plant(float(states(key, entries...)))
 	}
 	BeforeEach(func(ctx SpecContext) {
 		valve = create(ctx, enumeration.Enumeration{
@@ -65,8 +77,54 @@ var _ = Describe("Enumeration", func() {
 		ic := linked(valve.Key, "closed", "stuck")
 		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(`enumeration "Valve" has no entry "stuck"`)),
+			MatchError(`messages.0.payload.fields.0.states.enumeration: enumeration `+
+				`"Valve" has no entry "stuck": validation error`),
 		))
+	})
+
+	DescribeTable("Should check the words of each kind of JSON field",
+		func(ctx SpecContext, field func(*icd.States) icd.JSONField) {
+			ok := plant(field(states(valve.Key, "open")))
+			Expect(svc.NewWriter(tx).Create(ctx, &ok)).To(Succeed())
+			bad := plant(field(states(valve.Key, "stuck")))
+			Expect(svc.NewWriter(tx).Create(ctx, &bad)).
+				To(MatchError(ContainSubstring(`has no entry "stuck"`)))
+		},
+		Entry("float", float),
+		Entry("integer", func(st *icd.States) icd.JSONField {
+			return icd.JSONField{
+				Variant: icd.IntegerJSONField{JSONBaseField: base, States: st},
+			}
+		}),
+		Entry("unsigned", func(st *icd.States) icd.JSONField {
+			return icd.JSONField{
+				Variant: icd.UnsignedJSONField{JSONBaseField: base, States: st},
+			}
+		}),
+		Entry("boolean", func(st *icd.States) icd.JSONField {
+			return icd.JSONField{
+				Variant: icd.BooleanJSONField{JSONBaseField: base, States: st},
+			}
+		}),
+	)
+
+	It("Should check the words of every field that links one enumeration", func(
+		ctx SpecContext,
+	) {
+		ic := plant(float(states(valve.Key, "open")), float(states(valve.Key, "stuck")))
+		Expect(svc.NewWriter(tx).Create(ctx, &ic)).
+			To(MatchError(ContainSubstring(`has no entry "stuck"`)))
+	})
+
+	It("Should check each enumeration against only its own fields' words", func(
+		ctx SpecContext,
+	) {
+		pump := create(ctx, enumeration.Enumeration{
+			Name:    "Pump",
+			Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
+		})
+		ic := plant(float(states(valve.Key, "open")), float(states(pump.Key, "on")))
+		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
 	})
 
 	It("Should refuse a field that links an enumeration that does not exist", func(
