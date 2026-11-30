@@ -119,7 +119,6 @@ func extractSemanticTokens(content string) []uint32 {
 	return lsp.EncodeSemanticTokens(tokens)
 }
 
-// followedBy reports whether the token after tokens[i] has type typ.
 func utf16Len(s string) uint32 {
 	var n int
 	for _, r := range s {
@@ -128,6 +127,7 @@ func utf16Len(s string) uint32 {
 	return uint32(n)
 }
 
+// followedBy reports whether the token after tokens[i] has type typ.
 func followedBy(tokens []antlr.Token, i, typ int) bool {
 	return i+1 < len(tokens) && tokens[i+1].GetTokenType() == typ
 }
