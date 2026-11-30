@@ -449,4 +449,48 @@ var _ = Describe("Time of clocks at different rates", func() {
 		Expect(iter.Error()).To(MatchError(ErrFault))
 		Expect(iter.Close()).To(MatchError(ErrFault))
 	})
+
+	It("Should keep the error of a failed time read until a seek or SetBounds", func(
+		ctx SpecContext,
+	) {
+		failing := &atomic.Pointer[string]{}
+		dist := openStored(ctx, cesium.WithFS(readHookFS{
+			FS: xfs.NewMem(),
+			onRead: func(dir string, n int) error {
+				if d := failing.Load(); d != nil && *d == dir &&
+					n > int(telem.TimestampT.Density()) {
+					return ErrFault
+				}
+				return nil
+			},
+		}))
+		index, data := clocked(ctx, dist, "kept", 20, telem.Second)
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:   channel.Keys{data.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		dir := index.Key().String()
+		// failRead runs read while the time read fails, then clears the fault.
+		failRead := func(read func(telem.TimeSpan) bool) {
+			GinkgoHelper()
+			failing.Store(&dir)
+			Expect(read(5 * telem.Second)).To(BeFalse())
+			failing.Store(nil)
+		}
+		Expect(iter.SeekFirst()).To(BeTrue())
+		failRead(iter.Next)
+		Expect(iter.Next(5 * telem.Second)).To(BeFalse())
+		Expect(iter.SeekLast()).To(BeTrue())
+		failRead(iter.Prev)
+		Expect(iter.Prev(5 * telem.Second)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(ErrFault))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Next(5 * telem.Second)).To(BeTrue())
+		Expect(iter.Value().Get(index.Key()).Len()).To(Equal(int64(5)))
+		failRead(iter.Next)
+		Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+	})
 })
