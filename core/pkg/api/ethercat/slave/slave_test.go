@@ -10,6 +10,7 @@
 package slave_test
 
 import (
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -294,7 +295,73 @@ var _ = Describe("Service", func() {
 				},
 				"order: a search sorts by relevance: validation error",
 			),
+			Entry(
+				"that sorts by an unknown field",
+				apislave.RetrieveRequest{
+					Order: &apislave.Order{Field: "color"},
+				},
+				`order.field: "color" is not a field to sort by: validation error`,
+			),
 		)
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []slave.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				named := func(name string) slave.Key {
+					GinkgoHelper()
+					return createSlave(ctx, func(r *slave.Slave) {
+						r.Name = prefix + name
+					}).Key
+				}
+				beta := named("beta")
+				alpha := named("Alpha")
+				gamma := named("gamma")
+				byName = []slave.Key{alpha, beta, gamma}
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apislave.Order) []slave.Key {
+				GinkgoHelper()
+				var (
+					keys  []slave.Key
+					after *apislave.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apislave.RetrieveRequest{
+							Where: &slave.Where{Name: &filter.String{
+								In: []string{prefix + "beta", prefix + "Alpha", prefix + "gamma"},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Slaves) == 0 {
+						return keys
+					}
+					last := res.Slaves[len(res.Slaves)-1]
+					keys = append(keys, last.Key)
+					after = &apislave.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			It("Should page by name, ignoring case", func(ctx SpecContext) {
+				order := apislave.Order{Field: apislave.OrderFieldName}
+				Expect(page(ctx, order)).To(Equal(byName))
+			})
+
+			It("Should page by name in descending order", func(ctx SpecContext) {
+				order := apislave.Order{Field: apislave.OrderFieldName, Descending: true}
+				desc := slices.Clone(byName)
+				slices.Reverse(desc)
+				Expect(page(ctx, order)).To(Equal(desc))
+			})
+		})
 
 		It("Should reject a named slave when retrieve is not granted", func(
 			ctx SpecContext,
