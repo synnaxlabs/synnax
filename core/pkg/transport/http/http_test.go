@@ -169,11 +169,6 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ni/device/retrieve",
 			),
 			Entry(
-				"unary NI device update",
-				http.MethodPost,
-				"/api/v1/ni/device/update",
-			),
-			Entry(
 				"unary NI device dispatch",
 				http.MethodPost,
 				"/api/v1/ni/device/dispatch",
@@ -192,11 +187,6 @@ var _ = Describe("HTTP", func() {
 				"unary NI chassis retrieve",
 				http.MethodPost,
 				"/api/v1/ni/chassis/retrieve",
-			),
-			Entry(
-				"unary NI chassis update",
-				http.MethodPost,
-				"/api/v1/ni/chassis/update",
 			),
 			Entry(
 				"unary NI chassis dispatch",
@@ -463,6 +453,8 @@ var _ = Describe("HTTP", func() {
 			Entry("status set by key or name", "/status/set-by-key-or-name"),
 			Entry("secret resolve", "/secret/resolve"),
 			Entry("certificate refresh", "/certificate/refresh"),
+			Entry("NI device update", "/ni/device/update"),
+			Entry("NI chassis update", "/ni/chassis/update"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

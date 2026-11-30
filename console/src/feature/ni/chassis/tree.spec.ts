@@ -65,10 +65,10 @@ describe("NI chassis tree item", async () => {
       where: { name: { eq: name } },
     });
     const renamed = uniqueName("renamed");
-    await createTestClient().ni.chassis.update(chassis.key, {
-      group: "configuration",
-      name: renamed,
-    });
+    await createTestClient().ni.chassis.dispatch(
+      chassis.key,
+      ni.chassis.set({ path: ["name"], value: renamed }),
+    );
     await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
   });
 

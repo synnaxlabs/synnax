@@ -42,12 +42,6 @@ type (
 		device.RetrieveResponse,
 		*pb.RetrieveResponse,
 	]
-	updateServer = grpc.UnaryServer[
-		device.UpdateRequest,
-		*UpdateRequest,
-		device.UpdateResponse,
-		*UpdateResponse,
-	]
 	dispatchServer = grpc.UnaryServer[
 		device.DispatchRequest,
 		*DispatchRequest,
@@ -67,8 +61,6 @@ type (
 	createResponseTranslator   struct{}
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
-	updateRequestTranslator    struct{}
-	updateResponseTranslator   struct{}
 	dispatchRequestTranslator  struct{}
 	deleteRequestTranslator    struct{}
 )
@@ -78,8 +70,6 @@ var (
 	_ grpc.ForwardTranslator[device.CreateResponse, *CreateResponse]        = createResponseTranslator{}
 	_ grpc.BackwardTranslator[device.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
 	_ grpc.ForwardTranslator[device.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[device.UpdateRequest, *UpdateRequest]         = updateRequestTranslator{}
-	_ grpc.ForwardTranslator[device.UpdateResponse, *UpdateResponse]        = updateResponseTranslator{}
 	_ grpc.BackwardTranslator[device.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
 )
 
@@ -117,32 +107,6 @@ func (retrieveResponseTranslator) Forward(
 	res device.RetrieveResponse,
 ) (*pb.RetrieveResponse, error) {
 	return pb.RetrieveResponseToPB(res)
-}
-
-func (updateRequestTranslator) Backward(
-	_ context.Context,
-	req *UpdateRequest,
-) (device.UpdateRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return device.UpdateRequest{}, err
-	}
-	update, err := devicepb.UpdateFromPB(req.Update)
-	if err != nil {
-		return device.UpdateRequest{}, err
-	}
-	return device.UpdateRequest{Key: key, Update: update}, nil
-}
-
-func (updateResponseTranslator) Forward(
-	_ context.Context,
-	res device.UpdateResponse,
-) (*UpdateResponse, error) {
-	stored, err := devicepb.DeviceToPB(res.Device)
-	if err != nil {
-		return nil, err
-	}
-	return &UpdateResponse{Device: stored}, nil
 }
 
 func (deleteRequestTranslator) Backward(
@@ -202,13 +166,6 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.NIDeviceRetrieve = retrieve
-	update := &updateServer{
-		RequestTranslator:  updateRequestTranslator{},
-		ResponseTranslator: updateResponseTranslator{},
-		ServiceDesc:        &NIDeviceUpdateService_ServiceDesc,
-		Errors:             errs,
-	}
-	t.NIDeviceUpdate = update
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
 		ResponseTranslator: grpc.DropTranslator[device.DispatchResponse]{},
@@ -223,5 +180,5 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.NIDeviceDelete = del
-	return grpc.CompoundBindableTransport{create, retrieve, update, dispatch, del}
+	return grpc.CompoundBindableTransport{create, retrieve, dispatch, del}
 }
