@@ -12,7 +12,12 @@ import { type record, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { AccessDeniedError, MissingCredentialsError, NotFoundError } from "@/index";
+import {
+  AccessDeniedError,
+  InvalidTokenError,
+  MissingCredentialsError,
+  NotFoundError,
+} from "@/index";
 import { query } from "@/query";
 
 const noopError = (_: Error) => {};
@@ -1968,6 +1973,7 @@ describe("delete rollback", () => {
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
+    ["runs after its session ended", () => new InvalidTokenError()],
   ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {
