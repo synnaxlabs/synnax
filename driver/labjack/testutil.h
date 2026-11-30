@@ -10,7 +10,6 @@
 #pragma once
 
 #include <cstdint>
-#include <random>
 #include <string>
 #include <variant>
 
@@ -21,8 +20,8 @@
 #include "x/cpp/testutil/testutil.h"
 
 namespace driver::labjack {
-/// @brief creates a LabJack device of the model on the rack, with a serial number that
-/// no other test device has.
+/// @brief creates a LabJack device of the model on the rack. The serial number is the
+/// rack key, so each call needs a fresh rack.
 /// @returns the key that a task config names the device by.
 inline std::string create_task_device(
     const synnax::Synnax &client,
@@ -30,14 +29,13 @@ inline std::string create_task_device(
     const std::string &model = synnax::labjack::device::MODEL_T_7
 ) {
     namespace lj = synnax::labjack::device;
-    static std::mt19937 gen{std::random_device{}()};
     lj::Ports ports = lj::T7Ports{};
     if (model == lj::MODEL_T_4) ports = lj::T4Ports{};
     if (model == lj::MODEL_T_8) ports = lj::T8Ports{};
     lj::Device dev{
         .rack = rack,
         .name = "my_device",
-        .serial = std::uniform_int_distribution<std::uint32_t>{1, 4'000'000'000}(gen),
+        .serial = rack,
         .connection = lj::CONNECTION_USB,
         .model = model,
         .ports = ports,

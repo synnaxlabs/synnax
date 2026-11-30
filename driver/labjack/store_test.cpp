@@ -197,9 +197,9 @@ TEST(RetrieveTaskDevice, RejectsKeysThatAreNotSerials) {
 
 /// @brief it should report a serial number that no device has as not found.
 TEST(RetrieveTaskDevice, ReportsMissingSerial) {
-    const auto client = new_test_client();
+    const auto env = create_env();
     ASSERT_OCCURRED_AS_P(
-        retrieve_task_device(client, std::to_string(new_serial())),
+        retrieve_task_device(*env.client, std::to_string(env.serial)),
         x::errors::NOT_FOUND
     );
 }
@@ -209,7 +209,7 @@ TEST(RetrieveTaskDevice, PicksMostRecentlyReportedDevice) {
     auto env = create_env();
     synnax::rack::Rack other{.name = "labjack_task_device_rack"};
     ASSERT_NIL(env.client->racks.create(other));
-    const auto serial = new_serial();
+    const auto serial = env.serial;
     auto older = found_device(env.rack.key, serial);
     auto newer = found_device(other.key, serial);
     ASSERT_NIL(env.client->labjack.devices.create(older));
