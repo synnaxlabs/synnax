@@ -13,6 +13,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ethercat/ethercat.h"
@@ -441,6 +442,7 @@ TEST_F(EtherCATWriteTest, FactoryStartsAWriteTaskAtItsExecutionRate) {
     ASSERT_NE(write_task, nullptr);
     synnax::task::Command start{.task = task.key, .type = "start", .key = "start_cmd"};
     write_task->exec(start, this->cancel);
+    x::defer::defer stop_task([&] { write_task->stop(false); });
     ASSERT_EVENTUALLY_EQ_F(
         [&] {
             const auto sent = this->ctx->snapshot();
@@ -464,8 +466,6 @@ TEST_F(EtherCATWriteTest, FactoryStartsAWriteTaskAtItsExecutionRate) {
     ASSERT_TRUE(messages == every || messages == latest) << messages.size();
     EXPECT_EQ(statuses[statuses.size() - 2].variant, synnax::status::VARIANT_LOADING);
     EXPECT_EQ(this->mock_master->plan().period, x::telem::MILLISECOND * 4);
-    synnax::task::Command stop{.task = task.key, .type = "stop"};
-    write_task->exec(stop, this->cancel);
 }
 
 /// @brief it should reject a write task whose channels are all disabled.

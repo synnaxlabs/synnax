@@ -82,11 +82,13 @@ describe("OPC UA server", async () => {
         }),
       ).rejects.toSatisfy(ValidationError.matches);
     });
-    it("should replace a server whose key exists", async () => {
+    it("should refuse a server whose key exists", async () => {
       const s = await create();
-      await client.opcua.servers.create({ ...s, name: "Replaced" });
+      const created = client.opcua.servers.create({ ...s, name: "Replaced" });
+      await expect(created).rejects.toThrow(ValidationError);
+      await expect(created).rejects.toThrow("already exists");
       const retrieved = await client.opcua.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Replaced");
+      expect(retrieved.name).toBe(s.name);
     });
   });
 
@@ -112,7 +114,7 @@ describe("OPC UA server", async () => {
       expect(client.opcua.servers.watch(key).getCached()).toBeUndefined();
     });
 
-    it("should restore the previous server when a replace fails", async () => {
+    it("should restore the previous server when a create fails", async () => {
       const s = await create();
       await expect(
         client.opcua.servers.create(
@@ -255,6 +257,70 @@ describe("OPC UA server", async () => {
     });
   });
 
+  describe("dispatch", () => {
+    it("should keep edits to different fields from separate dispatches", async () => {
+      const s = await create();
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({ path: ["name"], value: "Renamed" }),
+      );
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({
+          path: ["connection", "endpoint"],
+          value: "opc.tcp://other:4840",
+        }),
+      );
+      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.connection.endpoint).toBe("opc.tcp://other:4840");
+      expect(retrieved.rack).toBe(s.rack);
+    });
+
+    it("should throw a NotFoundError for a missing server", async () => {
+      await expect(
+        client.opcua.servers.dispatch(
+          uuid.create(),
+          opcua.server.set({ path: ["name"], value: "Missing" }),
+        ),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should throw a ValidationError for an invalid value", async () => {
+      const s = await create();
+      await expect(
+        client.opcua.servers.dispatch(
+          s.key,
+          opcua.server.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
+
+    it("should restore the cached server when a dispatch fails", async () => {
+      const s = await create();
+      await expect(
+        client.opcua.servers.dispatch(
+          s.key,
+          opcua.server.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(expectLive(client.opcua.servers.watch(s.key).getCached()).name).toBe(
+        s.name,
+      );
+    });
+
+    it("should throw before sending a set of the key", async () => {
+      const s = await create();
+      await expect(
+        client.opcua.servers.dispatch(s.key, [
+          opcua.server.set({ path: ["name"], value: "Unsent" }),
+          opcua.server.set({ path: ["key"], value: uuid.create() }),
+        ]),
+      ).rejects.toThrow('no editable field at "key"');
+      expect((await client.opcua.servers.retrieve({ key: s.key })).name).toBe(s.name);
+    });
+  });
+
   describe("delete", () => {
     it("should delete the server", async () => {
       const s = await create();
@@ -274,6 +340,29 @@ describe("OPC UA server", async () => {
       const stop = other.opcua.servers.onSet((server) => seen.push(server.name));
       await client.opcua.servers.update(s.key, rename(s, "Streamed"));
       await expect.poll(() => seen).toContain("Streamed");
+      stop();
+    });
+
+    it("should receive a dispatch from another client", async () => {
+      const s = await create();
+      await other.opcua.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.opcua.servers.onSet((server) => seen.push(server.name));
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({ path: ["name"], value: "Dispatched" }),
+      );
+      await expect.poll(() => seen).toContain("Dispatched");
+      stop();
+    });
+
+    it("should cache a server another client creates", async () => {
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.opcua.servers.onSet((server) => seen.push(server.key));
+      const s = await create();
+      await expect.poll(() => seen).toContain(s.key);
       stop();
     });
 
