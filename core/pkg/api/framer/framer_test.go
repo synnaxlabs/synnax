@@ -765,6 +765,22 @@ var _ = Describe("Framer", func() {
 			Expect(holderName(ctx, session)).To(Equal("Bench rack (Driver)"))
 		})
 
+		It("Should refuse an unnamed subject whose session names no principal", func(
+			ctx SpecContext,
+		) {
+			index := createIndex(ctx)
+			client, server := newStreams(ctx)
+			Expect(client.Send(apiframer.WriterRequest{
+				Config: apiframer.WriterConfig{Keys: channel.Keys{index.Key()}},
+			})).To(Succeed())
+			session := auth.Session{
+				Subject:    resource.ID{Type: "rack", Key: "1"},
+				Credential: uuid.New(),
+			}
+			Expect(apiSvc.Write(sessionCtx(ctx, session), server)).
+				To(MatchError(ContainSubstring("name: required")))
+		})
+
 		It("Should acknowledge a commit", func(ctx SpecContext) {
 			index := createIndex(ctx)
 			client, server := newStreams(ctx)
