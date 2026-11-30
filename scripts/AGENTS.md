@@ -47,6 +47,13 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   module or test code use. It runs Knip in production mode, then traces each finding. An
   export that only other modules' tests use is allowed only in a test utility directory
   (`testutil`, `test`, or `mock`).
+- `uv run --project scripts scripts/check_dead_code_go.py` — runs the pinned `deadcode`
+  in each Go module for Linux, Windows, and macOS, and reports the functions that no
+  main package or test of any module reaches on any of them. It skips the `driver` and
+  `console` tags, so a helper that only their files call belongs in those files. It
+  fails on a finding that `.github/dead-code-go.json` does not list, and on a listed
+  function that is no longer dead. Remove a new finding; after you remove listed code,
+  `--write` updates the list. The `dead-code-go` CI job runs it.
 - `uv run --project scripts scripts/check_dead_code_py.py` — runs the pinned `vulture`
   with a minimum confidence of 80 over the uv workspace members. It fails on a finding
   that `.github/dead-code-py.json` does not list, and on a listed finding that is gone.

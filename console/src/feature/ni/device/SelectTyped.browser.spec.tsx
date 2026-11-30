@@ -47,7 +47,7 @@ const renderSelect = async (onConfigure: (key: string) => void) =>
 
 describe("NI.Device.TYPED_SOURCE", async () => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
-  const create = async (identifier: string) =>
+  const create = async (identifier?: string) =>
     await client.ni.devices.create({
       rack: rack.key,
       name: uniqueName("ni_dev"),
@@ -57,7 +57,7 @@ describe("NI.Device.TYPED_SOURCE", async () => {
     });
 
   it("should set the rack and open the configure form for a device without an identifier", async () => {
-    const dev = await create("");
+    const dev = await create();
     const onConfigure = vi.fn();
     await renderSelect(onConfigure);
     fireEvent.click(await findDialogTrigger());

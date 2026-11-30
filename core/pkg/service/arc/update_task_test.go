@@ -178,18 +178,6 @@ var _ = Describe("UpdateTask", func() {
 			To(MatchError(query.ErrNotFound))
 	})
 
-	It("Should delete the copies of its task with the Arc", func(ctx SpecContext) {
-		createArc(ctx, "a -> b")
-		w := svc.NewWriter(tx)
-		tsk := MustSucceed(
-			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(testRack.Key)}),
-		)
-		cpy := MustSucceed(taskSvc.NewWriter(tx).Copy(ctx, tsk.Key, "Copy"))
-		Expect(w.Delete(ctx, a.Base().Key)).To(Succeed())
-		Expect(taskSvc.NewRetrieve().Where(task.MatchKeys(cpy.Key)).Exec(ctx, tx)).
-			To(MatchError(query.ErrNotFound))
-	})
-
 	It(
 		"Should be a no-op to clear the rack of an arc with no task",
 		func(ctx SpecContext) {

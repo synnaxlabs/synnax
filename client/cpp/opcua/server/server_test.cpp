@@ -54,9 +54,11 @@ TEST(Server, RoundTrips) {
     security.server_trust = trust;
     server.connection.security = security;
     server.reads.push_back(
-        Read{.node = "nsu=urn:plc;s=Temp", .index = 3, .channel = 4}
+        Read{.key = "4", .node = "nsu=urn:plc;s=Temp", .index = 3, .channel = 4}
     );
-    server.writes.push_back(Write{.node = "nsu=urn:plc;s=Valve", .channel = 5});
+    server.writes.push_back(
+        Write{.key = "5", .node = "nsu=urn:plc;s=Valve", .channel = 5}
+    );
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());

@@ -153,7 +153,7 @@ export const analogInputPortZ = z.object({
    * negative is the port that a differential channel on this port uses as its negative
    * input. Absent when the port has no pair.
    */
-  negative: z.uint32().optional(),
+  negative: zod.uint16.optional(),
 });
 export interface AnalogInputPort extends z.infer<typeof analogInputPortZ> {}
 
@@ -234,10 +234,10 @@ export const hardwareZ = z.object({
     .array()
     .default(() => []),
   /**
-   * aiMinRate is the lowest analog input sample rate. 0 means that the device has no
+   * aiMinRate is the lowest analog input sample rate. Absent when the device has no
    * minimum.
    */
-  aiMinRate: z.number().min(0).default(0),
+  aiMinRate: z.number().gt(0).optional(),
   /**
    * aiMaxSingleChannelRate is the highest analog input sample rate of one channel.
    * Absent when the device does not support the attribute.
@@ -325,10 +325,7 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** device is the key of the device. */
   device: keyZ,
-  /**
-   * connected is true while the Driver confirms that it can reach the device. A device
-   * whose state is unknown is not connected.
-   */
+  /** connected is true when the latest Driver scan found the device. */
   connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
@@ -349,10 +346,10 @@ export const configurationZ = z.object({
   /** name is a human-readable name for the device. */
   name: z.string().min(1, "Name is required"),
   /**
-   * identifier is the prefix of the device's channel names. The device is unconfigured
-   * while it is empty.
+   * identifier is the prefix of the device's channel names. Absent while the device is
+   * unconfigured.
    */
-  identifier: z.string().default(""),
+  identifier: z.string().optional(),
   /** analogInput are the channels of the analog input ports. */
   analogInput: analogInputPortsZ.prefault({}),
   /** analogOutput maps an analog output port number to its channels. */
@@ -474,10 +471,10 @@ export const deviceZ = z.object({
    */
   hardware: hardwareZ.optional(),
   /**
-   * identifier is the prefix of the device's channel names. The device is unconfigured
-   * while it is empty.
+   * identifier is the prefix of the device's channel names. Absent while the device is
+   * unconfigured.
    */
-  identifier: z.string().default(""),
+  identifier: z.string().optional(),
   /** analogInput are the channels of the analog input ports. */
   analogInput: analogInputPortsZ.prefault({}),
   /** analogOutput maps an analog output port number to its channels. */
