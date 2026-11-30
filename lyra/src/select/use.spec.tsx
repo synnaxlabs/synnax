@@ -132,6 +132,13 @@ describe("useSelect", () => {
         act(() => result.current.onSelect("1"));
         expect(result.current.value).toEqual(["1"]);
       });
+
+      it("should not clear the selection when clear() is called", () => {
+        const { result } = renderMultiple({ allowNone: false });
+        act(() => result.current.onSelect("1"));
+        act(() => result.current.clear());
+        expect(result.current.value).toEqual(["1"]);
+      });
     });
     describe("replaceOnSingle", () => {
       it("should replace the selection when you click a new item", () => {

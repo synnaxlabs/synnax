@@ -9,5 +9,7 @@
 
 export * from "@/feature/serial/device/commands";
 export * from "@/feature/serial/device/network";
+export * from "@/feature/serial/device/queries";
+export * from "@/feature/serial/device/Select";
 export * from "@/feature/serial/device/types";
 export * from "@/feature/serial/device/useConnectModal";

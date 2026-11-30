@@ -10,7 +10,7 @@
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -82,11 +82,13 @@ describe("NI device", async () => {
         .toContain(d.key);
     });
 
-    it("should replace a device whose key exists", async () => {
+    it("should refuse a device whose key exists", async () => {
       const d = await create();
-      await client.ni.devices.create({ ...d, name: "Replaced" });
+      const created = client.ni.devices.create({ ...d, name: "Replaced" });
+      await expect(created).rejects.toThrow(ValidationError);
+      await expect(created).rejects.toThrow("already exists");
       const retrieved = await client.ni.devices.retrieve({ key: d.key });
-      expect(retrieved.name).toBe("Replaced");
+      expect(retrieved.name).toBe(d.name);
     });
   });
 
@@ -124,7 +126,7 @@ describe("NI device", async () => {
       expect(client.ni.devices.watch(d.key ?? "").getCached()).toBeUndefined();
     });
 
-    it("should restore the previous device when a replace fails", async () => {
+    it("should restore the previous device when a create fails", async () => {
       const d = await create();
       await expect(
         client.ni.devices.create({ ...d, name: "Replacement" }, { onOptimistic: fail }),

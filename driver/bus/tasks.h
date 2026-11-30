@@ -10,6 +10,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -159,6 +160,7 @@ public:
 /// Its source shares the connection that acquire gives with the other tasks on the
 /// device.
 /// @param cfg the options of the task.
+/// @param positions the position in the task of each of entries, which errors name.
 /// @param readers holds the device for the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
 /// error of icd::Receiver::create, and the error of Readers::claim.
@@ -167,6 +169,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<std::size_t> &positions,
     const std::string &device,
     Acquire acquire,
     Readers &readers
@@ -186,11 +189,11 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
 );
 
 /// @brief configures a read task whose config is a Config, on a device whose properties
-/// are Properties.
+/// are Properties, with its enabled entries.
 /// @param readers holds the device for the task.
 /// @param acquire gives the Acquire of the connection to the device.
-/// @returns VALIDATION when the config names no device or no entry, the error of the
-/// retrieve of the device, and the error of configure_entries.
+/// @returns VALIDATION when the config names no device or no enabled entry, the error
+/// of the retrieve of the device, and the error of configure_entries.
 template<typename Config, typename Properties>
 std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     const std::shared_ptr<task::Context> &ctx,
@@ -201,8 +204,15 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     x::json::Parser parser(task.config);
     const auto cfg = Config::parse(parser);
     if (cfg.device.empty()) parser.field_err("device", "this field is required");
-    if (cfg.entries.empty())
-        parser.field_err("entries", "at least one entry is required");
+    std::vector<synnax::icd::ReadEntry> entries;
+    std::vector<std::size_t> positions;
+    for (std::size_t i = 0; i < cfg.entries.size(); i++) {
+        if (cfg.entries[i].disabled) continue;
+        entries.push_back(cfg.entries[i]);
+        positions.push_back(i);
+    }
+    if (entries.empty())
+        parser.field_err("entries", "at least one entry must be enabled");
     if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
     auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
     if (err) return {common::ConfigureResult{}, err};
@@ -210,7 +220,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
         ctx,
         task,
         cfg,
-        cfg.entries,
+        entries,
+        positions,
         dev.key,
         acquire(dev),
         readers
