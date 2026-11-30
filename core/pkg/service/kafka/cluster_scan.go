@@ -142,10 +142,10 @@ func checkClientCertificate(
 	g grant.Grant,
 ) error {
 	t, ok := c.Transport.Variant.(cluster.TLSTransport)
-	if !ok || t.TLS.ClientCertificate == nil {
+	if !ok || t.ClientCertificate == nil {
 		return nil
 	}
-	key := *t.TLS.ClientCertificate
+	key := *t.ClientCertificate
 	var cert certificate.Certificate
 	if err := certs.NewRetrieve().
 		Where(certificate.MatchKeys(key)).
