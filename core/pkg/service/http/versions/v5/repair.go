@@ -106,7 +106,7 @@ func repairMigration[E gorp.Entry[uuid.UUID]](
 	)
 }
 
-// ReadRepairMigration repairs the requests of each stored read config.
+// ReadRepairMigration repairs the requests and the rate of each stored read config.
 var ReadRepairMigration = repairMigration("v64_http_read_repair_rows", RepairReadConfig)
 
 // WriteRepairMigration repairs the requests of each stored write config.
