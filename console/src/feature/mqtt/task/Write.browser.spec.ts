@@ -1567,6 +1567,33 @@ describe("MQTT Write form", () => {
       });
     });
 
+    it.each([
+      [
+        "timestamp",
+        createField("time", "timestamp", { timeFormat: "unix_ms" }),
+        { type: "now" },
+        "Now",
+      ],
+      ["UUID", createField("station", "uuid"), { type: "random" }, "Random"],
+    ] as const)(
+      "should give an optional %s field the default that a send generates",
+      async (_, field, generated, label) => {
+        const { target, ic, message } = await createFormatTarget([
+          createField("setpoint", "float"),
+          field,
+        ]);
+        await renderWrite([target]);
+        await fieldGroup(field.name);
+        fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+        await waitFor(async () =>
+          expect((await retrieveFields(ic, message))[1]).toMatchObject({
+            default: generated,
+          }),
+        );
+        expect(await screen.findByText(label)).toBeTruthy();
+      },
+    );
+
     it("should rename a field in its ICD from its pane", async () => {
       const setpoint = createField("setpoint", "float");
       const { target, ic, message } = await createFormatTarget([setpoint]);
