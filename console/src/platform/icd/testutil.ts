@@ -1,0 +1,208 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { icd, type resource, type Synnax } from "@synnaxlabs/client";
+import { createTestClientWithPolicy } from "@synnaxlabs/client/testutil";
+import { type payload, uuid } from "@synnaxlabs/x";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { onTestFinished } from "vitest";
+
+import { Session } from "@/session";
+import { documentIn } from "@/session/window/testutil";
+import { findDialogTriggerByText } from "@/testutil";
+
+/**
+ * @returns an ICD key that the Core lists before random keys. The Core compares keys
+ * from the last byte to the first, and these keys differ only in their first bytes.
+ * Give an ICD at this key no messages: other specs expect none ahead of theirs.
+ */
+export const createFirstKey = (): icd.Key =>
+  `${uuid.create().slice(0, 19)}8000-000000000000`;
+
+/** @returns an ICD key that the Core lists after each key that ends in six 0 bytes. */
+export const createSecondKey = (): icd.Key =>
+  `${uuid.create().slice(0, 19)}8000-000000000001`;
+
+/**
+ * Opens the message format field that shows current, searches for an ICD name, and
+ * waits for the search to answer. Until then the list shows its first page, and the
+ * answer replaces those rows, so a row found there can be detached by the next read.
+ * @returns the dialog.
+ */
+export const searchMessageFormats = async (current: string, icdName: string) => {
+  fireEvent.click(await findDialogTriggerByText(current));
+  const dialogs = await screen.findAllByRole("dialog");
+  const dialog = within(dialogs[dialogs.length - 1]);
+  fireEvent.change(await dialog.findByPlaceholderText("Search message formats..."), {
+    target: { value: icdName },
+  });
+  await waitFor(() => {
+    const options = within(dialog.getByRole("listbox")).queryAllByRole("option");
+    if (
+      options.length === 0 ||
+      options.some((o) => o.textContent?.includes(icdName) !== true)
+    )
+      throw new Error(`the search for ${icdName} has not answered`);
+  });
+  return dialog;
+};
+
+/** Picks the message next of the ICD named icdName in the field that shows current. */
+export const pickMessageFormat = async (
+  current: string,
+  next: string,
+  icdName: string,
+): Promise<void> => {
+  const dialog = await searchMessageFormats(current, icdName);
+  const option = await waitFor(() => {
+    const options = within(dialog.getByRole("listbox")).queryAllByRole("option");
+    const match = options.find((o) => within(o).queryByText(next) != null);
+    if (match == null) throw new Error(`no ${next} of ${icdName}`);
+    return match;
+  });
+  fireEvent.click(option);
+};
+
+/**
+ * Opens the message format field that shows current, and clicks its create item named
+ * text, such as "New text message".
+ */
+export const pickNewMessage = async (current: string, text: string): Promise<void> => {
+  fireEvent.click(await findDialogTriggerByText(current));
+  const dialogs = await screen.findAllByRole("dialog");
+  const dialog = within(dialogs[dialogs.length - 1]);
+  fireEvent.click(await dialog.findByRole("option", { name: text }));
+};
+
+/** A message of an ICD. */
+interface MessageRef {
+  icd: icd.Key;
+  message: icd.MessageKey;
+}
+
+const fieldsPath = (message: icd.MessageKey): string[] => [
+  "messages",
+  message,
+  "payload",
+  "fields",
+];
+
+/** Gives a field a new kind, in the ICD. after names the field it then follows. */
+export const retype = async (
+  client: Synnax,
+  { icd: key, message }: MessageRef,
+  field: icd.JSONField,
+  kind: payload.Kind,
+  after?: icd.FieldKey,
+): Promise<void> => {
+  const path = fieldsPath(message);
+  await client.icds.dispatch(key, [
+    icd.remove({ path, key: field.key }),
+    icd.insert({ path, value: { ...field, type: kind }, after }),
+  ]);
+};
+
+/** Replaces the field of a message that has the key of field, in the ICD. */
+export const setField = async (
+  client: Synnax,
+  { icd: key, message }: MessageRef,
+  field: icd.JSONField,
+): Promise<void> => {
+  await client.icds.dispatch(
+    key,
+    icd.set({ path: [...fieldsPath(message), field.key], value: field }),
+  );
+};
+
+/** Removes a field of a message, in the ICD. */
+export const removeField = async (
+  client: Synnax,
+  { icd: key, message }: MessageRef,
+  field: icd.JSONField,
+): Promise<void> => {
+  await client.icds.dispatch(
+    key,
+    icd.remove({ path: fieldsPath(message), key: field.key }),
+  );
+};
+
+/** @returns the messages that the editor of the ICD selects in the store. */
+export const selectedIn = (
+  store: { getState: () => Session.State },
+  key: icd.Key,
+): icd.MessageKey[] | undefined =>
+  documentIn(store.getState()[Session.ICD.SLICE_NAME], key)?.selected;
+
+/** @returns the field that the editor of the ICD focuses next, in the store. */
+export const focusedIn = (
+  store: { getState: () => Session.State },
+  key: icd.Key,
+): icd.FieldKey | undefined =>
+  documentIn(store.getState()[Session.ICD.SLICE_NAME], key)?.focused;
+
+/** @returns whether the store marks the ICD as just created, in the main window. */
+export const createdIn = (
+  store: { getState: () => Session.State },
+  key: icd.Key,
+): boolean | undefined =>
+  documentIn(store.getState()[Session.ICD.SLICE_NAME], key)?.created;
+
+/** @returns the title of the group of the field picker that note marks. */
+export const titleOf = (note: HTMLElement): string =>
+  note.parentElement?.firstChild?.textContent ?? "";
+
+/** @returns whether the field picker fades value, the name of one of its values. */
+export const isDimmed = (value: HTMLElement): boolean =>
+  value.closest(".console--dimmed") != null;
+
+/** @returns a client with the policies of the Owner role, which reads ICDs only. */
+export const createICDReaderClient = async (client: Synnax): Promise<Synnax> => {
+  const owner = (await client.access.roles.retrieve({})).find(
+    ({ name }) => name === "Owner",
+  );
+  assertDefined(owner, "no built-in role named Owner");
+  const policies = await client.access.policies.retrieve({ roles: [owner.key] });
+  const isICD = ({ type }: resource.ID) => type === icd.TYPE_RESOURCE_ID.type;
+  const reader = await createTestClientWithPolicy(client, [
+    ...policies.map(({ objects, actions }) => ({
+      name: uniqueName("policy"),
+      objects: objects.filter((o) => !isICD(o)),
+      actions,
+    })),
+    {
+      name: uniqueName("policy"),
+      objects: [icd.TYPE_RESOURCE_ID],
+      actions: ["retrieve"],
+    },
+  ]);
+  onTestFinished(async () => await reader.close());
+  return reader;
+};
+
+/** @returns an entry that reads each field of a new message of payload in a new ICD. */
+export const createEntry = async (
+  client: Synnax,
+  payload: icd.Payload,
+  rest: Partial<icd.ReadEntry> = {},
+): Promise<icd.ReadEntry> => {
+  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const format = await client.icds.create({
+    name: uniqueName("icd"),
+    messages: [message],
+  });
+  const bindings = payload.fields.map(({ key }) =>
+    icd.readBindingZ.parse({ field: key }),
+  );
+  return icd.readEntryZ.parse({
+    ...rest,
+    icd: format.key,
+    messages: [{ message: message.key, bindings }],
+  });
+};

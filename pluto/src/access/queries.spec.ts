@@ -10,8 +10,10 @@
 import {
   access,
   channel,
+  device,
   framer,
   InvalidCredentialsError,
+  label,
   query,
   ranger,
   type resource,
@@ -21,14 +23,18 @@ import {
 import {
   createTestClient,
   createTestClientWithPolicy,
+  createTestUser,
 } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Access } from "@/access";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil/Synnax";
+import {
+  createAsyncSynnaxWrapper,
+  createSynnaxWrapper,
+  renderHookSuspended,
+} from "@/testutil";
 
 const cachedPoliciesOf = (c: Synnax): access.policy.Policy[] => {
   const u = c.users.current.watch().getCached();
@@ -123,11 +129,10 @@ describe("Access Queries", () => {
         objects: [ranger.TYPE_RESOURCE_ID, ...baseObjects],
         actions: ["retrieve"],
       });
-      await client.users.create({
-        username,
-        password: "test",
-        name: "test test",
+      await createTestUser(client, {
         role: r.key,
+        username,
+        name: "test test",
       });
       const userClient = createTestClient({ username, password: "test" });
       const { result } = renderHook(
@@ -166,11 +171,10 @@ describe("Access Queries", () => {
           objects: [ranger.TYPE_RESOURCE_ID],
           actions: ["retrieve"],
         });
-        await client.users.create({
-          username,
-          password: "test",
-          name: "test test",
+        await createTestUser(client, {
           role: role.key,
+          username,
+          name: "test test",
         });
       });
 
@@ -444,6 +448,52 @@ describe("Access Queries", () => {
       );
       await waitFor(() => {
         expect(result.current).toBe(false);
+      });
+    });
+  });
+
+  describe("useUpdatable", () => {
+    it("should keep only the resources the user can update, as the grants change", async () => {
+      const username = id.create();
+      const r = await client.access.roles.create({
+        name: id.create(),
+        description: "test",
+      });
+      await client.access.policies.create({
+        role: r.key,
+        name: id.create(),
+        objects: [ranger.TYPE_RESOURCE_ID, ...baseObjects],
+        actions: ["retrieve", "update"],
+      });
+      const labels = await client.access.policies.create({
+        role: r.key,
+        name: id.create(),
+        objects: [label.TYPE_RESOURCE_ID],
+        actions: ["retrieve", "update"],
+      });
+      await createTestUser(client, {
+        role: r.key,
+        username,
+        name: "test test",
+      });
+      const userClient = createTestClient({ username, password: "test" });
+      const ids = [
+        ranger.TYPE_RESOURCE_ID,
+        label.TYPE_RESOURCE_ID,
+        device.TYPE_RESOURCE_ID,
+      ];
+      const { result } = renderHook(() => Access.useUpdatable(ids), {
+        wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
+      });
+      await waitFor(() => {
+        expect(result.current).toEqual([
+          ranger.TYPE_RESOURCE_ID,
+          label.TYPE_RESOURCE_ID,
+        ]);
+      });
+      await client.access.policies.delete(labels.key);
+      await waitFor(() => {
+        expect(result.current).toEqual([ranger.TYPE_RESOURCE_ID]);
       });
     });
   });

@@ -1492,7 +1492,7 @@ describe("TimeSpan", () => {
     });
   });
 
-  const TRUNCATE_TESTS = [
+  const TRUNCATE_TESTS: Array<[TimeSpan, TimeSpan, TimeSpan]> = [
     [TimeSpan.days(1).add(TimeSpan.nanoseconds(50)), TimeSpan.DAY, TimeSpan.days(1)],
     [TimeSpan.hours(1).add(TimeSpan.minutes(30)), TimeSpan.HOUR, TimeSpan.hours(1)],
     [
@@ -1517,7 +1517,7 @@ describe("TimeSpan", () => {
     });
   });
 
-  const REMAINDER_TESTS = [
+  const REMAINDER_TESTS: Array<[TimeSpan, TimeSpan, TimeSpan]> = [
     [
       TimeSpan.days(1).add(TimeSpan.nanoseconds(50)),
       TimeSpan.DAY,
@@ -1532,7 +1532,7 @@ describe("TimeSpan", () => {
     });
   });
 
-  const TO_STRING_TESTS = [
+  const TO_STRING_TESTS: Array<[TimeSpan, string]> = [
     [TimeSpan.nanoseconds(1), "1ns"],
     [TimeSpan.microseconds(1), "1μs"],
     [TimeSpan.milliseconds(1), "1ms"],
@@ -1836,6 +1836,8 @@ describe("TimeSpan", () => {
 
 describe("Rate", () => {
   test("construct", () => expect(new Rate(1).equals(1)).toBe(true));
+
+  test("toString", () => expect(new Rate(5).toString()).toEqual("5 Hz"));
 
   test("period", () => expect(new Rate(1).period.equals(TimeSpan.SECOND)).toBe(true));
 
@@ -2394,6 +2396,39 @@ describe("Density", () => {
 });
 
 describe("DataType", () => {
+  describe("code", () => {
+    const CODES: Array<[DataType, number]> = [
+      [DataType.UINT8, 1],
+      [DataType.UINT16, 2],
+      [DataType.UINT32, 3],
+      [DataType.UINT64, 4],
+      [DataType.INT8, 5],
+      [DataType.INT16, 6],
+      [DataType.INT32, 7],
+      [DataType.INT64, 8],
+      [DataType.FLOAT32, 9],
+      [DataType.FLOAT64, 10],
+      [DataType.TIMESTAMP, 11],
+      [DataType.UUID, 12],
+      [DataType.STRING, 13],
+      [DataType.BYTES, 14],
+      [DataType.JSON, 15],
+      [DataType.BOOLEAN, 16],
+    ];
+    CODES.forEach(([dt, code]) =>
+      it(`should map ${dt.toString()} to code ${code} and back`, () => {
+        expect(dt.code).toEqual(code);
+        expect(DataType.fromCode(code)?.equals(dt)).toBe(true);
+      }),
+    );
+    it("should give the unknown code to a data type with no code", () => {
+      expect(new DataType("custom").code).toEqual(0);
+    });
+    it("should give no data type to a code with no data type", () => {
+      [0, 17, 255].forEach((code) => expect(DataType.fromCode(code)).toBeUndefined());
+    });
+  });
+
   describe("isVariable", () => {
     it("should return true if the data type has a variable length", () => {
       expect(DataType.INT32.isVariable).toBe(false);
@@ -2418,7 +2453,7 @@ describe("DataType", () => {
       expect(dt.toString()).toBe("int32");
     });
 
-    [
+    const tests: Array<[CrudeDataType, DataType]> = [
       [new Int32Array(), DataType.INT32],
       [new Int8Array(), DataType.INT8],
       [new Uint8Array(), DataType.UINT8],
@@ -2430,7 +2465,8 @@ describe("DataType", () => {
       [new Float64Array(), DataType.FLOAT64],
       [new BigInt64Array(), DataType.INT64],
       [new BigUint64Array(), DataType.UINT64],
-    ].forEach(([array, expected]) => {
+    ];
+    tests.forEach(([array, expected]) => {
       test(`construct from ${array.constructor.name} to ${expected.toString()}`, () => {
         const dt = new DataType(array);
         expect(dt.toString()).toBe(expected.toString());
@@ -2545,7 +2581,7 @@ describe("DataType", () => {
     });
 
     it("satisfies primitive.isHashable", () => {
-      expect(primitive.isHashable(DataType.UNKNOWN)).toBe(true);
+      expect(primitive.isHashable(DataType.FLOAT32)).toBe(true);
     });
   });
 });
@@ -2567,7 +2603,7 @@ describe("Size", () => {
       expect(size.valueOf()).toBe(1024);
     });
   });
-  const TO_STRING_TESTS = [
+  const TO_STRING_TESTS: Array<[Size, string]> = [
     [Size.bytes(1), "1B"],
     [Size.kilobytes(1), "1KB"],
     [Size.megabytes(1), "1MB"],
@@ -2582,7 +2618,7 @@ describe("Size", () => {
     });
   });
 
-  const TRUNCATE_TESTS = [
+  const TRUNCATE_TESTS: Array<[Size, Size, Size]> = [
     [Size.bytes(1).add(Size.kilobytes(1)), Size.KILOBYTE, Size.kilobytes(1)],
     [Size.megabytes(100).add(Size.kilobytes(500)), Size.MEGABYTE, Size.megabytes(100)],
     [

@@ -20,6 +20,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -27,6 +28,15 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
+/// @brief returns a scan config that scans at rate.
+synnax::task::ScanConfig
+scan_config(const x::telem::Rate rate, const bool disabled = false) {
+    synnax::task::ScanConfig cfg;
+    cfg.rate = rate;
+    cfg.disabled = disabled;
+    return cfg;
+}
+
 TEST(MergeDeviceProperties, ScannedOverridesRemote) {
     const x::json::json remote = {{"key1", "remote_value"}, {"key2", "only_remote"}};
     const x::json::json scanned = {{"key1", "scanned_value"}, {"key3", "only_scanned"}};
@@ -236,6 +246,10 @@ public:
     std::vector<std::vector<synnax::device::Status>> propagated_statuses;
     std::shared_ptr<pipeline::testutil::StreamerFactory> streamer_factory;
     std::vector<synnax::channel::Channel> signal_channels;
+    /// @brief the channel names that each retrieve_channels call asked for.
+    std::vector<std::vector<std::string>> requested_channels;
+    /// @brief the channel keys of each streamer that open_streamer opened.
+    std::vector<std::vector<synnax::channel::Key>> streamed_channels;
     /// @brief the errors that successive create_devices calls return.
     std::vector<x::errors::Error> create_errors;
     size_t create_count = 0;
@@ -320,6 +334,7 @@ public:
 
     std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
     open_streamer(synnax::framer::StreamerConfig config) override {
+        this->streamed_channels.push_back(config.channels);
         if (this->signals)
             return {std::make_unique<QueueStreamer>(this->signals), x::errors::NIL};
         if (streamer_factory) return streamer_factory->open_streamer(config);
@@ -328,6 +343,7 @@ public:
 
     std::pair<std::vector<synnax::channel::Channel>, x::errors::Error>
     retrieve_channels(const std::vector<std::string> &names) override {
+        this->requested_channels.push_back(names);
         return {signal_channels, x::errors::NIL};
     }
 };
@@ -380,6 +396,20 @@ public:
         exec_commands.push_back(cmd);
         return exec_return_value;
     }
+
+    std::atomic<size_t> device_sets = 0;
+    std::atomic<size_t> signals = 0;
+
+    void on_device_set(const synnax::device::Device &) override { this->device_sets++; }
+
+    void
+    on_signal(const synnax::channel::Channel &, const x::telem::Series &) override {
+        this->signals++;
+    }
+
+    [[nodiscard]] size_t device_set_count() const { return this->device_sets.load(); }
+
+    [[nodiscard]] size_t signal_count() const { return this->signals.load(); }
 };
 
 /// @brief it should scan and create new devices in the cluster.
@@ -414,14 +444,14 @@ TEST(TestScanTask, testSingleScan) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -468,14 +498,14 @@ TEST(TestScanTask, TestNoRecreateOnExistingRemote) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -538,14 +568,14 @@ TEST(TestScanTask, TestTakeOverWhenRackChanges) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -607,14 +637,14 @@ TEST(TestScanTask, TestUpdateWhenLocationChanges) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -680,7 +710,7 @@ TEST(TestScanTask, TestUpdateWhenModelChanges) {
         ctx,
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -743,7 +773,7 @@ TEST(TestScanTask, TestRetryFailedUpdate) {
         ctx,
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -789,7 +819,7 @@ TEST(TestScanTask, TestRetryFailedCreate) {
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -833,7 +863,7 @@ TEST(TestScanTask, TestNoStatusForAFailedCreate) {
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -881,7 +911,7 @@ TEST(TestScanTask, TestTakeOverDeviceOnOtherRack) {
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -937,7 +967,7 @@ TEST(TestScanTask, TestRetryFailedTakeOver) {
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -988,7 +1018,7 @@ TEST(TestScanTask, TestRecreateDeviceMissingFromCore) {
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -1065,11 +1095,12 @@ TEST(TestScanTask, TestUserEditDuringFailedUpdate) {
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 50,
+        scan_config(x::telem::HERTZ * 50),
         std::move(cluster_api)
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 4);
     scan_task.stop();
     EXPECT_EQ(cluster_api_ptr->dispatch_attempts, 2);
@@ -1134,11 +1165,12 @@ TEST(TestScanTask, TestDeleteDuringFailedUpdate) {
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 50,
+        scan_config(x::telem::HERTZ * 50),
         std::move(cluster_api)
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 4);
     scan_task.stop();
     EXPECT_EQ(cluster_api_ptr->dispatch_attempts, 1);
@@ -1188,14 +1220,14 @@ TEST(TestScanTask, TestNoUpdateWhenLocationSame) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -1241,14 +1273,14 @@ TEST(TestScanTask, TestDeduplicateKeepsLastNewSlot) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -1294,14 +1326,14 @@ TEST(TestScanTask, TestDeduplicateKeepsLastOldSlot) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -1360,14 +1392,14 @@ TEST(TestScanTask, TestDeduplicateOnUpdate) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -1430,14 +1462,14 @@ TEST(TestScanTask, TestStatePropagation) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -1503,7 +1535,7 @@ TEST(TestScanTask, DisconnectedDeviceWithoutStatus) {
         std::make_shared<task::MockContext>(nullptr),
         synnax::task::Task{},
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -1542,14 +1574,14 @@ TEST(TestScanTask, testCustomCommandDelegation) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -1608,7 +1640,7 @@ inline std::unique_ptr<ScanTask> new_test_task(
         ctx,
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 }
@@ -1630,14 +1662,112 @@ TEST(TestScanTask, testRunningTransitions) {
     const auto scan_task = new_test_task(ctx, task);
 
     scan_task->start();
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    EXPECT_TRUE(ctx->statuses[0].details.running);
-    EXPECT_EQ(ctx->statuses[0].message, "Started scan task");
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_TRUE(ctx->snapshot()[0].details.running);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started scan task");
 
     scan_task->stop(false);
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    EXPECT_FALSE(ctx->statuses[1].details.running);
-    EXPECT_EQ(ctx->statuses[1].message, "Stopped scan task");
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    EXPECT_FALSE(ctx->snapshot()[1].details.running);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Stopped scan task");
+}
+
+/// @brief it should refuse a start while disabled, and answer it with a status that
+/// names the state.
+TEST(TestScanTask, testDisabledRefusesStart) {
+    x::breaker::Breaker cancel;
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto task = new_test_task_record();
+    ScanTask scan_task(
+        std::make_unique<MockScanner>(
+            std::vector<std::vector<synnax::device::Device>>{},
+            std::vector<x::errors::Error>{},
+            std::vector<x::errors::Error>{},
+            std::vector<x::errors::Error>{}
+        ),
+        ctx,
+        task,
+        x::breaker::Config{},
+        scan_config(x::telem::HERTZ * 1, true),
+        std::make_unique<MockClusterAPI>(
+            std::make_shared<std::vector<synnax::device::Device>>(),
+            std::make_shared<std::vector<synnax::device::Device>>()
+        )
+    );
+    synnax::task::Command cmd{
+        .task = task.key,
+        .type = synnax::task::START_CMD_TYPE,
+        .key = "start_1",
+    };
+    scan_task.exec(cmd, cancel);
+    EXPECT_FALSE(scan_task.running());
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto s = ctx->snapshot()[0];
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_DISABLED);
+    EXPECT_EQ(s.message, "Scanner disabled");
+    EXPECT_EQ(s.description, "Enable the scanner to scan for devices.");
+    EXPECT_FALSE(s.details.running);
+    EXPECT_EQ(s.details.cmd, "start_1");
+}
+
+/// @brief it should answer a stop and a refused start with the disabled status after a
+/// manual scan sent a status of its own.
+TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
+    x::breaker::Breaker cancel;
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto task = new_test_task_record();
+    auto scanner = std::make_unique<MockScanner>(
+        std::vector<std::vector<synnax::device::Device>>{},
+        std::vector{x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open")},
+        std::vector<x::errors::Error>{},
+        std::vector<x::errors::Error>{}
+    );
+    scanner->data = {x::json::json::object_t{{"filtered", x::json::json::array()}}};
+    ScanTask scan_task(
+        std::move(scanner),
+        ctx,
+        task,
+        x::breaker::Config{},
+        scan_config(x::telem::HERTZ * 1, true),
+        std::make_unique<MockClusterAPI>(
+            std::make_shared<std::vector<synnax::device::Device>>(),
+            std::make_shared<std::vector<synnax::device::Device>>()
+        )
+    );
+    synnax::task::Command scan{
+        .task = task.key,
+        .type = SCAN_CMD_TYPE,
+        .key = "scan_1",
+    };
+    scan_task.exec(scan, cancel);
+    synnax::task::Command stop{
+        .task = task.key,
+        .type = synnax::task::STOP_CMD_TYPE,
+        .key = "stop_1",
+    };
+    scan_task.exec(stop, cancel);
+    synnax::task::Command start{
+        .task = task.key,
+        .type = synnax::task::START_CMD_TYPE,
+        .key = "start_1",
+    };
+    scan_task.exec(start, cancel);
+    EXPECT_FALSE(scan_task.running());
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 3);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(statuses[0].details.data.has_value());
+    for (std::size_t i = 1; i < statuses.size(); i++) {
+        const auto &s = statuses[i];
+        EXPECT_EQ(s.variant, synnax::status::VARIANT_DISABLED);
+        EXPECT_EQ(s.message, "Scanner disabled");
+        EXPECT_EQ(s.description, "Enable the scanner to scan for devices.");
+        EXPECT_FALSE(s.details.data.has_value());
+        EXPECT_FALSE(s.details.running);
+    }
+    EXPECT_EQ(statuses[1].details.cmd, "stop_1");
+    EXPECT_EQ(statuses[2].details.cmd, "start_1");
 }
 
 /// @brief it should come up on a second start after the first one failed. run() exits
@@ -1657,12 +1787,13 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     };
     cancel.start();
     scan_task->exec(cmd, cancel);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     cancel.stop();
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to start scan task");
-    EXPECT_EQ(ctx->statuses[0].description, "scanner unavailable");
-    EXPECT_FALSE(ctx->statuses[0].details.running);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to start scan task");
+    EXPECT_EQ(ctx->snapshot()[0].description, "scanner unavailable");
+    EXPECT_FALSE(ctx->snapshot()[0].details.running);
     // The thread is over once run() returns, so the pipeline must report stopped.
     ASSERT_EVENTUALLY_FALSE(scan_task->running());
 
@@ -1674,12 +1805,11 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     cancel.start();
     scan_task->exec(retry, cancel);
     cancel.stop();
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[1].message, "Started scan task");
-    EXPECT_TRUE(ctx->statuses[1].details.running);
-    EXPECT_EQ(ctx->statuses[1].details.cmd, "start_2");
-    scan_task->stop(false);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Started scan task");
+    EXPECT_TRUE(ctx->snapshot()[1].details.running);
+    EXPECT_EQ(ctx->snapshot()[1].details.cmd, "start_2");
 }
 
 /// @brief it should answer a start on an already-running task with its current
@@ -1690,7 +1820,8 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
 
     synnax::task::Command cmd{
         .task = task.key,
@@ -1702,15 +1833,14 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     scan_task->exec(cmd, cancel);
     cancel.stop();
 
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto ack = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto ack = ctx->snapshot()[1];
     EXPECT_EQ(ack.details.cmd, "start_again");
     EXPECT_TRUE(ack.details.running);
     EXPECT_EQ(ack.details.config_hash, "hash-1");
     // The status object outlives every write, so its timestamp has to be refreshed
     // rather than kept from construction.
     EXPECT_GE(ack.time, before);
-    scan_task->stop(false);
 }
 
 /// @brief it should answer a stop on a task that never started, using the variant
@@ -1730,8 +1860,8 @@ TEST(TestScanTask, testStopOnStoppedTaskAcknowledges) {
     scan_task->exec(cmd, cancel);
     cancel.stop();
 
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto ack = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto ack = ctx->snapshot()[0];
     EXPECT_EQ(ack.details.cmd, "stop_1");
     EXPECT_FALSE(ack.details.running);
     EXPECT_EQ(ack.variant, synnax::status::VARIANT_SUCCESS);
@@ -1754,8 +1884,8 @@ TEST(TestScanTask, testUnknownCommandAnswersWithError) {
     scan_task->exec(cmd, cancel);
     cancel.stop();
 
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto ack = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto ack = ctx->snapshot()[0];
     EXPECT_EQ(ack.details.cmd, "unknown_1");
     EXPECT_EQ(ack.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(ack.message, "Failed to execute command");
@@ -1777,15 +1907,15 @@ TEST(TestScanTask, testScanWarningDoesNotClaimCommand) {
     };
     cancel.start();
     scan_task->exec(cmd, cancel);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     cancel.stop();
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[0].details.cmd, "start_cmd");
-    const auto warning = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[0].details.cmd, "start_cmd");
+    const auto warning = ctx->snapshot()[1];
     EXPECT_EQ(warning.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(warning.details.cmd, driver::task::NO_COMMAND);
     EXPECT_TRUE(warning.details.running);
-    scan_task->stop(false);
 }
 
 /// @brief it should move a device under its new parent when the parent changes.
@@ -1825,14 +1955,14 @@ TEST(TestScanTask, TestUpdateWhenParentDeviceChanges) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -1891,14 +2021,14 @@ TEST(TestScanTask, TestNoUpdateWhenParentDeviceSame) {
     task.name = "Test Scan Task";
 
     x::breaker::Config breaker_config;
-    x::telem::Rate scan_rate = x::telem::HERTZ * 1;
+    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
 
     ScanTask scan_task(
         std::move(scanner),
         ctx,
         task,
         breaker_config,
-        scan_rate,
+        scan_cfg,
         std::move(cluster_api)
     );
 
@@ -1949,7 +2079,7 @@ TEST(TestScanTask, TestNoUpdateWhenScannerOmitsParent) {
         ctx,
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -2001,7 +2131,7 @@ TEST(TestScanTask, TestUpdateKeepsStoredParent) {
         ctx,
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -2123,17 +2253,16 @@ TEST(TestScanTask, testSignalMonitoringAddsDevicesToContext) {
         ctx,
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
 
     // Wait for signal thread to process and device to appear in ctx.devices
     ASSERT_EVENTUALLY_GE(scanner_ptr->device_count(), 1);
     EXPECT_TRUE(scanner_ptr->has_device("signaled-device"));
-
-    scan_task.stop();
 }
 
 /// @brief it should remove devices from context when device delete signal arrives.
@@ -2145,22 +2274,6 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
     synnax::channel::Channel device_delete_ch;
     device_delete_ch.key = 101;
     device_delete_ch.name = synnax::device::DELETE_CHANNEL;
-
-    // Create the frame with device key on the device_delete channel
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame signal_frame(1);
-    signal_frame.emplace(
-        device_delete_ch.key,
-        x::telem::Series(std::string("device-to-delete"))
-    );
-    reads->push_back(std::move(signal_frame));
-
-    auto streamer_factory = std::make_shared<pipeline::testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(std::vector{
-            pipeline::testutil::StreamerConfig{reads, nullptr, x::errors::NIL}
-        })
-    );
 
     // Pre-populate remote devices so init() loads them into dev_states
     synnax::device::Device existing_dev;
@@ -2177,7 +2290,8 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
         remote_devices,
         created_devices
     );
-    cluster_api->streamer_factory = std::move(streamer_factory);
+    auto *cluster_api_ptr = cluster_api.get();
+    cluster_api->signals = std::make_shared<SignalQueue>();
     cluster_api->signal_channels = {device_set_ch, device_delete_ch};
 
     ScannerConfig cfg{.make = "test_make", .log_prefix = "[test] "};
@@ -2196,16 +2310,24 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
         ctx,
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 50),
         std::move(cluster_api)
     );
 
     scan_task.start();
-
-    // Wait for signal thread to process and device to be removed
-    ASSERT_EVENTUALLY_FALSE(scanner_ptr->has_device("device-to-delete"));
-
-    scan_task.stop();
+    x::defer::defer stop([&] { scan_task.stop(); });
+    ASSERT_EVENTUALLY_TRUE(scanner_ptr->has_device("device-to-delete"));
+    x::telem::Frame signal_frame(1);
+    signal_frame.emplace(
+        device_delete_ch.key,
+        x::telem::Series(std::string("device-to-delete"))
+    );
+    cluster_api_ptr->signals->send(std::move(signal_frame));
+    // A scan in progress during the delete can still hold the device, so check the
+    // second scan after it.
+    const auto scans = cluster_api_ptr->scans.load();
+    ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), scans + 2);
+    EXPECT_FALSE(scanner_ptr->has_device("device-to-delete"));
 }
 
 /// @brief it should filter devices by make and not add mismatched devices.
@@ -2266,7 +2388,7 @@ TEST(TestScanTask, testSignalMonitoringFiltersByMake) {
         ctx,
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::move(cluster_api)
     );
 
@@ -2298,7 +2420,7 @@ TEST(TestScanTask, PartialScanKeepsDevices) {
         std::make_shared<task::MockContext>(nullptr),
         new_test_task_record(),
         x::breaker::Config{},
-        x::telem::HERTZ * 1,
+        scan_config(x::telem::HERTZ * 1),
         std::make_unique<MockClusterAPI>(
             std::make_shared<std::vector<synnax::device::Device>>(),
             created
@@ -2306,7 +2428,7 @@ TEST(TestScanTask, PartialScanKeepsDevices) {
     );
     const auto err = scan_task.scan().err;
     ASSERT_OCCURRED_AS(err, PARTIAL_SCAN_ERROR);
-    EXPECT_EQ(err.data, "eth1: cannot open");
+    EXPECT_EQ(err.data(), "eth1: cannot open");
     ASSERT_EQ(created->size(), 1);
     EXPECT_EQ(created->at(0).key, "device1");
 }
@@ -2322,18 +2444,19 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
         {partial, partial}
     );
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         3,
         std::chrono::seconds(4),
         std::chrono::milliseconds(1)
     );
     scan_task->stop(false);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(ctx->statuses[1].message, "Failed to scan for devices");
-    EXPECT_EQ(ctx->statuses[1].description, "eth1: cannot open");
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[2].message, "Scan task running");
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Failed to scan for devices");
+    EXPECT_EQ(ctx->snapshot()[1].description, "eth1: cannot open");
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[2].message, "Scan task running");
 }
 
 /// @brief it should send the data of the scanner with a scan warning, and warn again
@@ -2351,17 +2474,18 @@ TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
         {first, first, second}
     );
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         3,
         std::chrono::seconds(4),
         std::chrono::milliseconds(1)
     );
     scan_task->stop(false);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(ctx->statuses[1].details.data, first);
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(ctx->statuses[2].details.data, second);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[1].details.data, first);
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[2].details.data, second);
 }
 
 /// @brief it should send the scan warning again after the scanner answers a command
@@ -2372,7 +2496,8 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const auto scan_task = new_test_task(ctx, task, {partial, partial, partial});
     scan_task->start();
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     synnax::task::Command cmd{
         .task = task.key,
         .type = ANSWERED_CMD_TYPE,
@@ -2381,15 +2506,15 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
     x::breaker::Breaker cancel;
     scan_task->exec(cmd, cancel);
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         4,
         std::chrono::seconds(4),
         std::chrono::milliseconds(1)
     );
     scan_task->stop(false);
-    EXPECT_EQ(ctx->statuses[2].message, "Answered");
-    EXPECT_EQ(ctx->statuses[3].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(ctx->statuses[3].description, "eth1: cannot open");
+    EXPECT_EQ(ctx->snapshot()[2].message, "Answered");
+    EXPECT_EQ(ctx->snapshot()[3].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[3].description, "eth1: cannot open");
 }
 /// @brief it should send the running status again after the scanner answers a command
 /// with its own status.
@@ -2398,7 +2523,8 @@ TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     synnax::task::Command cmd{
         .task = task.key,
         .type = ANSWERED_CMD_TYPE,
@@ -2407,14 +2533,192 @@ TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
     x::breaker::Breaker cancel;
     scan_task->exec(cmd, cancel);
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         3,
         std::chrono::seconds(4),
         std::chrono::milliseconds(1)
     );
     scan_task->stop(false);
-    EXPECT_EQ(ctx->statuses[1].message, "Answered");
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[2].message, "Scan task running");
+    EXPECT_EQ(ctx->snapshot()[1].message, "Answered");
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[2].message, "Scan task running");
+}
+
+/// @brief a scanner that keeps its own resources and records the signals it gets.
+class SignalRecordingScanner final : public Scanner {
+public:
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::vector<std::string>>> received;
+
+    [[nodiscard]] ScannerConfig config() const override {
+        return ScannerConfig{.log_prefix = "[test] ", .signals = {"sy_thing_set"}};
+    }
+
+    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
+    scan(const ScannerContext &) override {
+        return {{}, x::errors::NIL};
+    }
+
+    void on_signal(
+        const synnax::channel::Channel &ch,
+        const x::telem::Series &series
+    ) override {
+        std::lock_guard lock(this->mu);
+        this->received.emplace_back(ch.name, series.strings());
+    }
+};
+
+/// @brief it should pass the frames of a channel that the scanner names to on_signal,
+/// and keep no devices for a scanner without a make.
+TEST(TestScanTask, PassesScannerSignalsToScanner) {
+    synnax::channel::Channel thing_set;
+    thing_set.key = 100;
+    thing_set.name = "sy_thing_set";
+    synnax::device::Device stored;
+    stored.key = "device1";
+    stored.rack = 1;
+    const auto remote = std::make_shared<std::vector<synnax::device::Device>>(
+        std::vector{stored}
+    );
+    auto cluster_api = std::make_unique<MockClusterAPI>(
+        remote,
+        std::make_shared<std::vector<synnax::device::Device>>()
+    );
+    auto *cluster_api_ptr = cluster_api.get();
+    cluster_api->signal_channels = {thing_set};
+    cluster_api->signals = std::make_shared<SignalQueue>();
+    auto scanner = std::make_unique<SignalRecordingScanner>();
+    auto *scanner_ptr = scanner.get();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "Test Scan Task";
+    ScanTask scan_task(
+        std::move(scanner),
+        ctx,
+        task,
+        x::breaker::Config{},
+        scan_config(x::telem::HERTZ * 50),
+        std::move(cluster_api)
+    );
+    scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
+    x::telem::Frame frame(1);
+    frame.emplace(thing_set.key, x::telem::Series(std::string(R"({"key":"a"})")));
+    cluster_api_ptr->signals->send(std::move(frame));
+    ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 2);
+    scan_task.stop();
+    std::lock_guard lock(scanner_ptr->mu);
+    ASSERT_EQ(scanner_ptr->received.size(), 1);
+    EXPECT_EQ(scanner_ptr->received[0].first, "sy_thing_set");
+    EXPECT_EQ(
+        scanner_ptr->received[0].second,
+        std::vector<std::string>{R"({"key":"a"})"}
+    );
+    for (const auto &statuses: cluster_api_ptr->propagated_statuses)
+        EXPECT_TRUE(statuses.empty());
+    ASSERT_EQ(cluster_api_ptr->requested_channels.size(), 1);
+    EXPECT_EQ(
+        cluster_api_ptr->requested_channels[0],
+        std::vector<std::string>{"sy_thing_set"}
+    );
+    ASSERT_EQ(cluster_api_ptr->streamed_channels.size(), 1);
+    EXPECT_EQ(
+        cluster_api_ptr->streamed_channels[0],
+        std::vector<synnax::channel::Key>{thing_set.key}
+    );
+}
+
+/// @brief a scanner that keeps its own resources and names no signals.
+class SilentScanner final : public Scanner {
+public:
+    [[nodiscard]] ScannerConfig config() const override {
+        return ScannerConfig{.log_prefix = "[test] "};
+    }
+
+    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
+    scan(const ScannerContext &) override {
+        return {{}, x::errors::NIL};
+    }
+};
+
+/// @brief it should open no signal stream for a scanner without a make or signals.
+TEST(TestScanTask, OpensNoStreamWithoutSignals) {
+    auto cluster_api = std::make_unique<MockClusterAPI>(
+        std::make_shared<std::vector<synnax::device::Device>>(),
+        std::make_shared<std::vector<synnax::device::Device>>()
+    );
+    auto *cluster_api_ptr = cluster_api.get();
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "Test Scan Task";
+    ScanTask scan_task(
+        std::make_unique<SilentScanner>(),
+        std::make_shared<task::MockContext>(nullptr),
+        task,
+        x::breaker::Config{},
+        scan_config(x::telem::HERTZ * 50),
+        std::move(cluster_api)
+    );
+    scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
+    ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 2);
+    scan_task.stop();
+    EXPECT_TRUE(cluster_api_ptr->requested_channels.empty());
+    EXPECT_TRUE(cluster_api_ptr->streamed_channels.empty());
+}
+
+/// @brief it should pass legacy device signals to the device table and scanner
+/// signals to on_signal for a scanner with a make and signals.
+TEST(TestScanTask, RoutesLegacyAndScannerSignals) {
+    synnax::channel::Channel set_ch;
+    set_ch.key = 100;
+    set_ch.name = synnax::device::SET_CHANNEL;
+    synnax::channel::Channel thing_set;
+    thing_set.key = 102;
+    thing_set.name = "sy_thing_set";
+    synnax::device::Device signaled;
+    signaled.key = "device1";
+    signaled.rack = 1;
+    signaled.make = "test_make";
+    signaled.name = "Device 1";
+    signaled.model = "test_model";
+    signaled.location = "dev1";
+    auto cluster_api = std::make_unique<MockClusterAPI>(
+        std::make_shared<std::vector<synnax::device::Device>>(std::vector{signaled}),
+        std::make_shared<std::vector<synnax::device::Device>>()
+    );
+    auto *cluster_api_ptr = cluster_api.get();
+    cluster_api->signal_channels = {set_ch, thing_set};
+    cluster_api->signals = std::make_shared<SignalQueue>();
+    ScannerConfig cfg{
+        .make = "test_make",
+        .log_prefix = "[test] ",
+        .signals = {"sy_thing_set"},
+    };
+    auto scanner = std::make_unique<MockScannerWithSignals>(cfg);
+    auto *scanner_ptr = scanner.get();
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "Test Scan Task";
+    ScanTask scan_task(
+        std::move(scanner),
+        std::make_shared<task::MockContext>(nullptr),
+        task,
+        x::breaker::Config{},
+        scan_config(x::telem::HERTZ * 50),
+        std::move(cluster_api)
+    );
+    scan_task.start();
+    x::telem::Frame frame(2);
+    frame.emplace(set_ch.key, x::telem::Series(signaled.to_json().dump()));
+    frame.emplace(thing_set.key, x::telem::Series(std::string(R"({"key":"a"})")));
+    cluster_api_ptr->signals->send(std::move(frame));
+    scan_task.stop();
+    EXPECT_EQ(scanner_ptr->device_set_count(), 1);
+    EXPECT_EQ(scanner_ptr->signal_count(), 1);
 }
 }

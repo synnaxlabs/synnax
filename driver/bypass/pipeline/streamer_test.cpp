@@ -11,6 +11,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/bypass/pipeline/streamer.h"
@@ -220,6 +221,7 @@ TEST(StreamerTest, ControlPipelineWritesLocalFramesWhileCoreIsUnreachable) {
     auto sink = std::make_shared<::driver::pipeline::testutil::Sink>();
     ::driver::pipeline::Control control(factory, {.channels = {1}}, sink, TEST_BREAKER);
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->opens.load(), 1);
     bus->publish(float_frame(1));
     bus->publish(float_frame(2));

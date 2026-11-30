@@ -205,6 +205,7 @@ func (t frameStreamerRequestTranslator) Backward(
 		ThrottleRate:     telem.Rate(msg.ThrottleRateHz),
 		ExcludeGroups:    msg.ExcludeGroups,
 		AckRequested:     msg.AckRequested,
+		MissedRequested:  msg.MissedRequested,
 	}
 	if len(rq.Keys) > 0 {
 		if err := t.codec.Update(ctx, rq.Keys); err != nil {
@@ -219,17 +220,22 @@ func (t frameStreamerResponseTranslator) Forward(
 	msg framer.StreamerResponse,
 ) (*StreamerResponse, error) {
 	if t.codec.Initialized() {
+		res := &StreamerResponse{Ack: msg.Ack, Missed: msg.Missed}
+		if msg.Frame.Empty() {
+			return res, nil
+		}
 		buf, err := t.codec.Encode(ctx, msg.Frame)
 		if err != nil {
 			return nil, err
 		}
-		return &StreamerResponse{Buffer: buf, Ack: msg.Ack}, nil
+		res.Buffer = buf
+		return res, nil
 	}
 	frm, err := telempb.FrameToPB(msg.Frame.Frame)
 	if err != nil {
 		return nil, err
 	}
-	return &StreamerResponse{Frame: frm, Ack: msg.Ack}, nil
+	return &StreamerResponse{Frame: frm, Ack: msg.Ack, Missed: msg.Missed}, nil
 }
 
 func (frameDeleteRequestTranslator) Backward(

@@ -8,14 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { certificate } from "@/certificate";
+import { device } from "@/device";
 import { NotFoundError, PathError, ValidationError } from "@/index";
+import { query } from "@/query";
 import { rack } from "@/rack";
 import {
   CERTIFICATE,
   createTestClient,
+  expectLive,
+  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -127,19 +131,37 @@ describe("Certificate", () => {
       );
     });
 
+    it("should refuse to add a private key to a certificate saved without one", async () => {
+      const client = createTestClient();
+      const c = await client.certificates.set({
+        name: "Keyless",
+        source: "stored",
+        pem: PEM,
+      });
+      assert(c.source === "stored");
+      const replace = client.certificates.set({ ...c, privateKeyPem: PRIVATE_KEY });
+      await expect(replace).rejects.toThrow(PathError);
+      await expect(replace).rejects.toThrow(
+        "private_key_pem: must be empty for a certificate saved without a private key",
+      );
+    });
+
     it("should create a file certificate", async () => {
       const client = createTestClient();
+      const r = await client.racks.create({ name: "File certificate" });
       const c = await client.certificates.set({
         name: "On disk",
         source: "file",
         certificatePath: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
+        rack: r.key,
       });
       expect(c).toMatchObject({
         name: "On disk",
         source: "file",
         certificatePath: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
+        rack: r.key,
       });
     });
   });
@@ -147,9 +169,15 @@ describe("Certificate", () => {
   describe("retrieve", () => {
     it("should retrieve certificates by key", async () => {
       const client = createTestClient();
+      const r = await client.racks.create({ name: "Retrieve" });
       const created = await client.certificates.set([
         { name: "Retrieve 1", source: "stored", pem: PEM },
-        { name: "Retrieve 2", source: "file", certificatePath: "/tmp/a.crt" },
+        {
+          name: "Retrieve 2",
+          source: "file",
+          certificatePath: "/tmp/a.crt",
+          rack: r.key,
+        },
       ]);
       const keys = created.map((c) => c.key);
       const retrieved = await createTestClient().certificates.retrieve(keys);
@@ -159,17 +187,169 @@ describe("Certificate", () => {
       );
     });
 
+    it("should retrieve the current uses past the cache", async () => {
+      const client = createTestClient();
+      const c = await client.certificates.set({
+        name: "Server",
+        source: "stored",
+        pem: PEM,
+      });
+      const r = await client.racks.create({ name: "Uses" });
+      const dev = await client.devices.create({
+        key: id.create(),
+        rack: r.key,
+        location: "opc.tcp://localhost:4840",
+        make: "opc",
+        model: "OPC UA",
+        name: "Uses server",
+        properties: { connection: { serverCertificate: c.key } },
+      });
+      const withUses = await client.certificates.retrieve({
+        key: c.key,
+        includeUses: true,
+      });
+      expect(withUses.uses).toEqual([device.resourceID(dev.key)]);
+      const cached = client.certificates.watch(c.key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.uses).toBeUndefined();
+      await client.devices.delete(dev.key);
+      const after = await client.certificates.retrieve({
+        key: c.key,
+        includeUses: true,
+      });
+      expect(after.uses).toEqual([]);
+    });
+
     it("should leave out a key that no certificate has in a filter", async () => {
       const client = createTestClient();
+      const r = await client.racks.create({ name: "Kept" });
       const c = await client.certificates.set({
         name: "Kept",
         source: "file",
         certificatePath: "/tmp/kept.crt",
+        rack: r.key,
       });
       const retrieved = await createTestClient().certificates.retrieve({
         key: [c.key, uuid.create()],
       });
       expect(retrieved.map((r) => r.key)).toEqual([c.key]);
+    });
+
+    it("should retrieve the file certificates of a rack", async () => {
+      const client = createTestClient();
+      const [r, other] = await Promise.all([
+        client.racks.create({ name: "Filtered" }),
+        client.racks.create({ name: "Other" }),
+      ]);
+      const [kept] = await client.certificates.set([
+        { name: "On rack", source: "file", certificatePath: "/a.crt", rack: r.key },
+        {
+          name: "On other rack",
+          source: "file",
+          certificatePath: "/b.crt",
+          rack: other.key,
+        },
+        { name: "Stored", source: "stored", pem: PEM },
+      ]);
+      expect(
+        await createTestClient().certificates.retrieve({ racks: [r.key] }),
+      ).toEqual([kept]);
+    });
+
+    it("should add a file certificate of a watched rack to the watch", async () => {
+      const client = createTestClient();
+      const [r, other] = await Promise.all([
+        client.racks.create({ name: "Watched" }),
+        client.racks.create({ name: "Unwatched" }),
+      ]);
+      const list = client.certificates.watch({ racks: [r.key] });
+      const off = list.onChange(() => {});
+      try {
+        expect((await list.retrieve()).records).toEqual([]);
+        const [added] = await client.certificates.set([
+          { name: "Watched", source: "file", certificatePath: "/a.crt", rack: r.key },
+          {
+            name: "Unwatched",
+            source: "file",
+            certificatePath: "/b.crt",
+            rack: other.key,
+          },
+        ]);
+        await vi.waitFor(() =>
+          expect(expectLive(list.getCached()).records).toEqual([added]),
+        );
+      } finally {
+        off();
+      }
+    });
+
+    it("should retrieve the certificates with or without a private key", async () => {
+      const client = createTestClient();
+      const r = await client.racks.create({ name: "Keyed" });
+      const created = await client.certificates.set([
+        { name: "Keyed", source: "stored", pem: PEM, privateKeyPem: PRIVATE_KEY },
+        { name: "Bare", source: "stored", pem: PEM },
+        {
+          name: "Keyed file",
+          source: "file",
+          certificatePath: "/a.crt",
+          privateKeyFile: "client.pem",
+          rack: r.key,
+        },
+        { name: "Bare file", source: "file", certificatePath: "/b.crt", rack: r.key },
+      ]);
+      const key = created.map((c) => c.key);
+      const retrieve = async (keyed: boolean) =>
+        new Set(
+          (await createTestClient().certificates.retrieve({ key, keyed })).map(
+            (c) => c.key,
+          ),
+        );
+      expect(await retrieve(true)).toEqual(new Set([key[0], key[2]]));
+      expect(await retrieve(false)).toEqual(new Set([key[1], key[3]]));
+    });
+
+    it("should add a certificate with a private key to a watch of keyed ones", async () => {
+      const client = createTestClient();
+      const r = await client.racks.create({ name: "Watched keyed" });
+      const key = [uuid.create(), uuid.create(), uuid.create(), uuid.create()];
+      const list = client.certificates.watch({ key, keyed: true });
+      const off = list.onChange(() => {});
+      try {
+        expect((await list.retrieve()).records).toEqual([]);
+        await client.certificates.set([
+          {
+            key: key[0],
+            name: "Keyed",
+            source: "stored",
+            pem: PEM,
+            privateKeyPem: PRIVATE_KEY,
+          },
+          { key: key[1], name: "Bare", source: "stored", pem: PEM },
+          {
+            key: key[2],
+            name: "Keyed file",
+            source: "file",
+            certificatePath: "/a.crt",
+            privateKeyFile: "client.pem",
+            rack: r.key,
+          },
+          {
+            key: key[3],
+            name: "Bare file",
+            source: "file",
+            certificatePath: "/b.crt",
+            rack: r.key,
+          },
+        ]);
+        await vi.waitFor(() =>
+          expect(
+            new Set(expectLive(list.getCached()).records.map((c) => c.key)),
+          ).toEqual(new Set([key[0], key[2]])),
+        );
+      } finally {
+        off();
+      }
     });
 
     it("should search for certificates by name", async () => {
@@ -180,9 +360,9 @@ describe("Certificate", () => {
         source: "stored",
         pem: PEM,
       });
-      await expect
-        .poll(async () => await client.certificates.retrieve({ searchTerm: name }))
-        .toContainEqual(created);
+      expect(await client.certificates.retrieve({ searchTerm: name })).toContainEqual(
+        created,
+      );
     });
 
     it("should retrieve a certificate by name", async () => {
@@ -265,7 +445,7 @@ describe("Certificate", () => {
           certificate.set({ path: ["pem"], value: "x" }),
         ),
       ).rejects.toThrow('no editable field at "pem"');
-      expect(send).not.toHaveBeenCalled();
+      expect(requestsTo(send, "/certificate/dispatch")).toEqual([]);
     });
   });
 
@@ -340,9 +520,16 @@ describe("Certificate", () => {
         privateKeyPem: PRIVATE_KEY,
       });
       assert(c.source === "stored" && c.privateKey != null);
+      const t = await client.tasks.create({
+        name: "Grant scanner",
+        type: "sift_scan",
+        rack: r.key,
+        config: { rate: 1 },
+      });
       const grant = await client.secrets.grant({
         subject: rack.resourceID(r.key),
         secrets: [c.privateKey],
+        command: { task: t.key, type: "test_connection" },
       });
       expect(grant).toHaveLength(36);
     });

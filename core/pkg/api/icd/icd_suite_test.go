@@ -28,11 +28,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func TestAPIICD(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API ICD Suite", SuiteConfig())
 }
 
@@ -46,7 +50,7 @@ var (
 	create     freighter.UnaryHandler[apiicd.CreateRequest, apiicd.CreateResponse]
 	retrieve   freighter.UnaryHandler[apiicd.RetrieveRequest, apiicd.RetrieveResponse]
 	check      freighter.UnaryHandler[apiicd.CheckRequest, apiicd.CheckResponse]
-	dispatch   freighter.UnaryHandler[apiicd.DispatchRequest, struct{}]
+	dispatch   freighter.UnaryHandler[apiicd.DispatchRequest, apiicd.DispatchResponse]
 	importFile freighter.UnaryHandler[apiicd.ImportRequest, apiicd.ImportResponse]
 	del        freighter.UnaryHandler[apiicd.DeleteRequest, struct{}]
 )
@@ -56,7 +60,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
-	apiSvc := MustSucceed(apiicd.NewService(apiicd.ServiceConfig{ICD: svc.ICD}))
+	apiSvc := MustSucceed(apiicd.NewService(apiicd.ServiceConfig{
+		ICD:    svc.ICD,
+		Errors: errors.NewCodec(validate.ErrorProvider()),
+	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		DB:   db,
 		RBAC: svc.RBAC,

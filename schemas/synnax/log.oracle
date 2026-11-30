@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
-import "schemas/x/color"
 import "schemas/x/filter"
 import "schemas/x/notation"
 import "schemas/x/patch"
@@ -43,9 +43,10 @@ ChannelEntry struct {
         @ref on_delete     detach
         @validate required
     }
-    color            color.Color?      {
+    color            color.Ref?        {
         @doc value """
-            is the display color for the channel. Absent uses the text color of the log.
+            is the display color for the channel, a named color or a fixed color. Absent
+            uses the text color of the log.
         """
     }
     notation         notation.Notation = "standard" {
@@ -89,8 +90,8 @@ Log struct {
         @doc value "are the channels displayed in this log."
     }
     timestamp_precision  uint8 = 0 {
-        @doc value    "is the precision of displayed timestamps (0-3)."
-        @validate max 3
+        @doc value    "is the precision of displayed timestamps (0-9)."
+        @validate max 9
     }
     channel_names_hidden bool = false {
         @doc value "is true when channel names are hidden."
@@ -153,11 +154,12 @@ Log struct {
 
     action SetChannelColor {
         channel channel.Key
-        color   color.Color?
+        color   color.Ref?
 
         @doc value """
-            sets the display color of the entry identified by channel. Absent resets it
-            to the text color of the log. No-op when no entry references the channel.
+            sets the display color of the entry identified by channel, a named color or
+            a fixed color. Absent resets it to the text color of the log. No-op when no
+            entry references the channel.
         """
     }
 
@@ -227,7 +229,7 @@ Log struct {
     action SetTimestampPrecision {
         timestamp_precision uint8
 
-        @doc value "sets the precision of displayed timestamps (0-3)."
+        @doc value "sets the precision of displayed timestamps (0-9)."
     }
 
     action SetChannelNamesHidden {
@@ -271,6 +273,7 @@ Log struct {
         is a visualization that shows the samples of its channels as text, one line per
         sample, in time order.
     """
+    @go entry
     @go imex
     @go marshal
     @go migrate

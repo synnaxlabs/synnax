@@ -11,10 +11,10 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
-import { type deep } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { deep } from "@synnaxlabs/x";
+import type { FC } from "react";
 
-import { useFromConfig } from "@/feature/ni/device/queries";
+import { Device } from "@/feature/ni/device";
 import { createTypeFields } from "@/feature/ni/task/createTypeFields";
 import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
@@ -107,9 +107,9 @@ export interface AOChannelFormProps {
 const TypeFields = createTypeFields<AOChannel>(CHANNEL_FORMS);
 
 export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) => {
-  const device = useFromConfig();
+  const device = Device.useViewFromConfig();
   const port = Form.useFieldValue(path.port);
-  const entry = device?.properties.hardware?.analogOutputs.find((p) => p.port === port);
+  const entry = device?.hardware?.analogOutputs.find((p) => p.port === port);
   const types = allowedTypes(AO_CHANNEL_TYPES, type, entry);
   return (
     <Form.Sections>
@@ -125,7 +125,7 @@ export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) 
       <Form.Section title="Signal">
         <SelectAOChannelTypeField
           path={path}
-          hardware={device?.properties.hardware}
+          hardware={device?.hardware}
           inputProps={{ children: channelTypeItems(types) }}
         />
         <TypeFields type={type} path={path} />

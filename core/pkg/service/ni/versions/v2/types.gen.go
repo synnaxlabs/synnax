@@ -1085,6 +1085,14 @@ func (m *MinMaxVal) DefaultGroups() {
 	}
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MinMaxVal) Validate() error {
+	v := validate.New("MinMaxVal")
+	v.Ternary("min_val", !(m.MinVal < m.MaxVal), "Minimum value must be less than maximum value")
+	return v.Error()
+}
+
 // Terminal configures the terminal wiring of an analog input channel.
 type Terminal struct {
 	// TerminalConfig selects the terminal configuration (RSE, NRSE, Diff, ...).
@@ -1384,10 +1392,10 @@ const (
 	// AIPressureBridgePolynomialChannelType reads pressure from a bridge with
 	// polynomial calibration.
 	AIPressureBridgePolynomialChannelType AIChannelType = "ai_pressure_bridge_polynomial"
-	// AIThermistorIexChannelType reads temperature from a current-excited thermistor.
-	AIThermistorIexChannelType AIChannelType = "ai_thermistor_iex"
-	// AIThermistorVexChannelType reads temperature from a voltage-excited thermistor.
-	AIThermistorVexChannelType AIChannelType = "ai_thermistor_vex"
+	// AIThermistorIExChannelType reads temperature from a current-excited thermistor.
+	AIThermistorIExChannelType AIChannelType = "ai_thermistor_iex"
+	// AIThermistorVExChannelType reads temperature from a voltage-excited thermistor.
+	AIThermistorVExChannelType AIChannelType = "ai_thermistor_vex"
 	// AITorqueBridgePolynomialChannelType reads torque from a bridge with polynomial
 	// calibration.
 	AITorqueBridgePolynomialChannelType AIChannelType = "ai_torque_bridge_polynomial"
@@ -1438,6 +1446,7 @@ func (a *AIVoltageChannel) DefaultGroups() {
 // schema constraints.
 func (a AIVoltageChannel) Validate() error {
 	v := validate.New("AIVoltageChannel")
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -1490,6 +1499,7 @@ func (a AIAccelChannel) Validate() error {
 	v := validate.New("AIAccelChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -1538,6 +1548,7 @@ func (a *AIBridgeChannel) DefaultGroups() {
 func (a AIBridgeChannel) Validate() error {
 	v := validate.New("AIBridgeChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -1587,6 +1598,7 @@ func (a *AICurrentChannel) DefaultGroups() {
 func (a AICurrentChannel) Validate() error {
 	v := validate.New("AICurrentChannel")
 	v.Ternaryf("shunt_resistor_loc", !a.ShuntResistorLoc.IsValid(), "invalid shunt_resistor_loc: %v", a.ShuntResistorLoc)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -1640,6 +1652,7 @@ func (a AIForceBridgeTableChannel) Validate() error {
 	v := validate.New("AIForceBridgeTableChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.Table.Validate)
@@ -1697,6 +1710,7 @@ func (a AIForceBridgeTwoPointLinChannel) Validate() error {
 	v := validate.New("AIForceBridgeTwoPointLinChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.TwoPointLin.Validate)
@@ -1751,6 +1765,7 @@ func (a AIForceIEPEChannel) Validate() error {
 	v := validate.New("AIForceIEPEChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -1836,6 +1851,7 @@ func (a AIPressureBridgeTableChannel) Validate() error {
 	v := validate.New("AIPressureBridgeTableChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.Table.Validate)
@@ -1893,6 +1909,7 @@ func (a AIPressureBridgeTwoPointLinChannel) Validate() error {
 	v := validate.New("AIPressureBridgeTwoPointLinChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.TwoPointLin.Validate)
@@ -1938,6 +1955,7 @@ func (a *AIResistanceChannel) DefaultGroups() {
 // schema constraints.
 func (a AIResistanceChannel) Validate() error {
 	v := validate.New("AIResistanceChannel")
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -1952,8 +1970,8 @@ type AIRTDChannel struct {
 	CurrentExcitation
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
-	// RtdType selects the RTD resistance-temperature curve.
-	RtdType RTDType `json:"rtd_type" msgpack:"rtd_type"`
+	// RTDType selects the RTD resistance-temperature curve.
+	RTDType RTDType `json:"rtd_type" msgpack:"rtd_type"`
 	// R0 is the sensor resistance at 0 degrees Celsius, in Ohms.
 	R0 float64 `json:"r0" msgpack:"r0"`
 }
@@ -1974,7 +1992,7 @@ func (a *AIRTDChannel) SetUngroupedDefaults() {
 	a.Resistance.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
 	a.Units = TemperatureUnitsDegC
-	a.RtdType = RTDTypePt3750
+	a.RTDType = RTDTypePt3750
 }
 
 // DefaultGroups sets the defaults of each default group whose members are all zero, in
@@ -1989,7 +2007,8 @@ func (a *AIRTDChannel) DefaultGroups() {
 func (a AIRTDChannel) Validate() error {
 	v := validate.New("AIRTDChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("rtd_type", !a.RtdType.IsValid(), "invalid rtd_type: %v", a.RtdType)
+	v.Ternaryf("rtd_type", !a.RTDType.IsValid(), "invalid rtd_type: %v", a.RTDType)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
 	return v.Error()
@@ -2045,6 +2064,7 @@ func (a *AIStrainGaugeChannel) DefaultGroups() {
 func (a AIStrainGaugeChannel) Validate() error {
 	v := validate.New("AIStrainGaugeChannel")
 	v.Ternaryf("strain_config", !a.StrainConfig.IsValid(), "invalid strain_config: %v", a.StrainConfig)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -2089,8 +2109,8 @@ type AIThermocoupleChannel struct {
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 	// ThermocoupleType selects the thermocouple alloy type.
 	ThermocoupleType ThermocoupleType `json:"thermocouple_type" msgpack:"thermocouple_type"`
-	// Cjc is the cold-junction compensation applied to the reading.
-	Cjc CJC `json:"cjc" msgpack:"cjc"`
+	// CJC is the cold-junction compensation applied to the reading.
+	CJC CJC `json:"cjc" msgpack:"cjc"`
 }
 
 func (AIThermocoupleChannel) isAIChannelVariant() {}
@@ -2108,7 +2128,7 @@ func (a *AIThermocoupleChannel) SetUngroupedDefaults() {
 	a.MinMaxVal.SetUngroupedDefaults()
 	a.Units = TemperatureUnitsDegC
 	a.ThermocoupleType = ThermocoupleTypeJ
-	a.Cjc.Variant = BuiltInCJC{}
+	a.CJC.Variant = BuiltInCJC{}
 }
 
 // DefaultGroups sets the defaults of each default group whose members are all zero, in
@@ -2124,7 +2144,8 @@ func (a AIThermocoupleChannel) Validate() error {
 	v := validate.New("AIThermocoupleChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("thermocouple_type", !a.ThermocoupleType.IsValid(), "invalid thermocouple_type: %v", a.ThermocoupleType)
-	v.Exec(func() error { return validate.PathedError(a.Cjc.Validate(), "cjc") })
+	v.Exec(a.MinMaxVal.Validate)
+	v.Exec(func() error { return validate.PathedError(a.CJC.Validate(), "cjc") })
 	return v.Error()
 }
 
@@ -2176,6 +2197,7 @@ func (a AITorqueBridgeTableChannel) Validate() error {
 	v := validate.New("AITorqueBridgeTableChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.Table.Validate)
@@ -2233,6 +2255,7 @@ func (a AITorqueBridgeTwoPointLinChannel) Validate() error {
 	v := validate.New("AITorqueBridgeTwoPointLinChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.TwoPointLin.Validate)
@@ -2287,6 +2310,7 @@ func (a AIVelocityIEPEChannel) Validate() error {
 	v := validate.New("AIVelocityIEPEChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -2344,6 +2368,7 @@ func (a AIAccel4WireDCVoltageChannel) Validate() error {
 	v := validate.New("AIAccel4WireDCVoltageChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -2395,6 +2420,7 @@ func (a AIAccelChargeChannel) Validate() error {
 	v := validate.New("AIAccelChargeChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -2440,6 +2466,7 @@ func (a *AIChargeChannel) DefaultGroups() {
 func (a AIChargeChannel) Validate() error {
 	v := validate.New("AIChargeChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -2488,6 +2515,7 @@ func (a *AICurrentRMSChannel) DefaultGroups() {
 func (a AICurrentRMSChannel) Validate() error {
 	v := validate.New("AICurrentRMSChannel")
 	v.Ternaryf("shunt_resistor_loc", !a.ShuntResistorLoc.IsValid(), "invalid shunt_resistor_loc: %v", a.ShuntResistorLoc)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -2541,6 +2569,7 @@ func (a AIForceBridgePolynomialChannel) Validate() error {
 	v := validate.New("AIForceBridgePolynomialChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.BridgePolynomial.Validate)
@@ -2586,6 +2615,7 @@ func (a *AIFreqVoltageChannel) DefaultGroups() {
 // schema constraints.
 func (a AIFreqVoltageChannel) Validate() error {
 	v := validate.New("AIFreqVoltageChannel")
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
@@ -2639,6 +2669,7 @@ func (a AIPressureBridgePolynomialChannel) Validate() error {
 	v := validate.New("AIPressureBridgePolynomialChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.BridgePolynomial.Validate)
@@ -2646,8 +2677,8 @@ func (a AIPressureBridgePolynomialChannel) Validate() error {
 	return v.Error()
 }
 
-// AIThermistorIexChannel reads temperature from a current-excited thermistor.
-type AIThermistorIexChannel struct {
+// AIThermistorIExChannel reads temperature from a current-excited thermistor.
+type AIThermistorIExChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Resistance
@@ -2662,18 +2693,18 @@ type AIThermistorIexChannel struct {
 	C float64 `json:"c" msgpack:"c"`
 }
 
-func (AIThermistorIexChannel) isAIChannelVariant() {}
+func (AIThermistorIExChannel) isAIChannelVariant() {}
 
 // SetDefaults sets every field outside a default group to its schema default. Each
 // default group takes its defaults only when all of its members are zero.
-func (a *AIThermistorIexChannel) SetDefaults() {
+func (a *AIThermistorIExChannel) SetDefaults() {
 	a.SetUngroupedDefaults()
 	a.DefaultGroups()
 }
 
 // SetUngroupedDefaults sets every field that has a schema default outside a default
 // group to that default.
-func (a *AIThermistorIexChannel) SetUngroupedDefaults() {
+func (a *AIThermistorIExChannel) SetUngroupedDefaults() {
 	a.MinMaxVal.SetUngroupedDefaults()
 	a.Resistance.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
@@ -2683,22 +2714,23 @@ func (a *AIThermistorIexChannel) SetUngroupedDefaults() {
 // DefaultGroups sets the defaults of each default group whose members are all zero, in
 // this type and in the types it embeds or holds. A group with a non-zero member keeps
 // its values.
-func (a *AIThermistorIexChannel) DefaultGroups() {
+func (a *AIThermistorIExChannel) DefaultGroups() {
 	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (a AIThermistorIexChannel) Validate() error {
-	v := validate.New("AIThermistorIexChannel")
+func (a AIThermistorIExChannel) Validate() error {
+	v := validate.New("AIThermistorIExChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
 	return v.Error()
 }
 
-// AIThermistorVexChannel reads temperature from a voltage-excited thermistor.
-type AIThermistorVexChannel struct {
+// AIThermistorVExChannel reads temperature from a voltage-excited thermistor.
+type AIThermistorVExChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Resistance
@@ -2715,18 +2747,18 @@ type AIThermistorVexChannel struct {
 	R1 float64 `json:"r1" msgpack:"r1"`
 }
 
-func (AIThermistorVexChannel) isAIChannelVariant() {}
+func (AIThermistorVExChannel) isAIChannelVariant() {}
 
 // SetDefaults sets every field outside a default group to its schema default. Each
 // default group takes its defaults only when all of its members are zero.
-func (a *AIThermistorVexChannel) SetDefaults() {
+func (a *AIThermistorVExChannel) SetDefaults() {
 	a.SetUngroupedDefaults()
 	a.DefaultGroups()
 }
 
 // SetUngroupedDefaults sets every field that has a schema default outside a default
 // group to that default.
-func (a *AIThermistorVexChannel) SetUngroupedDefaults() {
+func (a *AIThermistorVExChannel) SetUngroupedDefaults() {
 	a.MinMaxVal.SetUngroupedDefaults()
 	a.Resistance.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
@@ -2736,15 +2768,16 @@ func (a *AIThermistorVexChannel) SetUngroupedDefaults() {
 // DefaultGroups sets the defaults of each default group whose members are all zero, in
 // this type and in the types it embeds or holds. A group with a non-zero member keeps
 // its values.
-func (a *AIThermistorVexChannel) DefaultGroups() {
+func (a *AIThermistorVExChannel) DefaultGroups() {
 	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (a AIThermistorVexChannel) Validate() error {
-	v := validate.New("AIThermistorVexChannel")
+func (a AIThermistorVExChannel) Validate() error {
+	v := validate.New("AIThermistorVExChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	return v.Error()
@@ -2799,6 +2832,7 @@ func (a AITorqueBridgePolynomialChannel) Validate() error {
 	v := validate.New("AITorqueBridgePolynomialChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.BridgePolynomial.Validate)
@@ -2842,6 +2876,7 @@ func (a *AIVoltageRMSChannel) DefaultGroups() {
 // schema constraints.
 func (a AIVoltageRMSChannel) Validate() error {
 	v := validate.New("AIVoltageRMSChannel")
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
@@ -2892,6 +2927,7 @@ func (a *AIVoltageWithExcitChannel) DefaultGroups() {
 func (a AIVoltageWithExcitChannel) Validate() error {
 	v := validate.New("AIVoltageWithExcitChannel")
 	v.Ternaryf("bridge_config", !a.BridgeConfig.IsValid(), "invalid bridge_config: %v", a.BridgeConfig)
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
 	v.Exec(a.CustomScale.Validate)
@@ -3034,16 +3070,16 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type AIChannelType `json:"type"`
 			AIPressureBridgePolynomialChannel
 		}{Type: AIPressureBridgePolynomialChannelType, AIPressureBridgePolynomialChannel: v})
-	case AIThermistorIexChannel:
+	case AIThermistorIExChannel:
 		return json.MarshalEncode(enc, struct {
 			Type AIChannelType `json:"type"`
-			AIThermistorIexChannel
-		}{Type: AIThermistorIexChannelType, AIThermistorIexChannel: v})
-	case AIThermistorVexChannel:
+			AIThermistorIExChannel
+		}{Type: AIThermistorIExChannelType, AIThermistorIExChannel: v})
+	case AIThermistorVExChannel:
 		return json.MarshalEncode(enc, struct {
 			Type AIChannelType `json:"type"`
-			AIThermistorVexChannel
-		}{Type: AIThermistorVexChannelType, AIThermistorVexChannel: v})
+			AIThermistorVExChannel
+		}{Type: AIThermistorVExChannelType, AIThermistorVExChannel: v})
 	case AITorqueBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
 			Type AIChannelType `json:"type"`
@@ -3357,28 +3393,28 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIPressureBridgePolynomialChannel.DefaultGroups()
 		u.Variant = v.AIPressureBridgePolynomialChannel
-	case AIThermistorIexChannelType:
+	case AIThermistorIExChannelType:
 		var v struct {
 			Type AIChannelType `json:"type"`
-			AIThermistorIexChannel
+			AIThermistorIExChannel
 		}
-		v.AIThermistorIexChannel.SetUngroupedDefaults()
+		v.AIThermistorIExChannel.SetUngroupedDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIThermistorIexChannel.DefaultGroups()
-		u.Variant = v.AIThermistorIexChannel
-	case AIThermistorVexChannelType:
+		v.AIThermistorIExChannel.DefaultGroups()
+		u.Variant = v.AIThermistorIExChannel
+	case AIThermistorVExChannelType:
 		var v struct {
 			Type AIChannelType `json:"type"`
-			AIThermistorVexChannel
+			AIThermistorVExChannel
 		}
-		v.AIThermistorVexChannel.SetUngroupedDefaults()
+		v.AIThermistorVExChannel.SetUngroupedDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIThermistorVexChannel.DefaultGroups()
-		u.Variant = v.AIThermistorVexChannel
+		v.AIThermistorVExChannel.DefaultGroups()
+		u.Variant = v.AIThermistorVExChannel
 	case AITorqueBridgePolynomialChannelType:
 		var v struct {
 			Type AIChannelType `json:"type"`
@@ -3475,10 +3511,10 @@ func (u AIChannel) Type() AIChannelType {
 		return AIFreqVoltageChannelType
 	case AIPressureBridgePolynomialChannel:
 		return AIPressureBridgePolynomialChannelType
-	case AIThermistorIexChannel:
-		return AIThermistorIexChannelType
-	case AIThermistorVexChannel:
-		return AIThermistorVexChannelType
+	case AIThermistorIExChannel:
+		return AIThermistorIExChannelType
+	case AIThermistorVExChannel:
+		return AIThermistorVExChannelType
 	case AITorqueBridgePolynomialChannel:
 		return AITorqueBridgePolynomialChannelType
 	case AIVoltageRMSChannel:
@@ -3545,9 +3581,9 @@ func (u AIChannel) Validate() error {
 		v.Exec(variant.Validate)
 	case AIPressureBridgePolynomialChannel:
 		v.Exec(variant.Validate)
-	case AIThermistorIexChannel:
+	case AIThermistorIExChannel:
 		v.Exec(variant.Validate)
-	case AIThermistorVexChannel:
+	case AIThermistorVExChannel:
 		v.Exec(variant.Validate)
 	case AITorqueBridgePolynomialChannel:
 		v.Exec(variant.Validate)
@@ -3722,8 +3758,8 @@ func (c CILinearVelocityUnits) IsValid() bool {
 type CIAngularVelocityUnits string
 
 const (
-	// CIAngularVelocityUnitsRpm is revolutions per minute.
-	CIAngularVelocityUnitsRpm CIAngularVelocityUnits = "RPM"
+	// CIAngularVelocityUnitsRPM is revolutions per minute.
+	CIAngularVelocityUnitsRPM CIAngularVelocityUnits = "RPM"
 	// CIAngularVelocityUnitsRadiansPerSecond is radians per second.
 	CIAngularVelocityUnitsRadiansPerSecond CIAngularVelocityUnits = "Radians/s"
 	// CIAngularVelocityUnitsDegreesPerSecond is degrees per second.
@@ -3734,7 +3770,7 @@ const (
 // values.
 func (c CIAngularVelocityUnits) IsValid() bool {
 	switch c {
-	case CIAngularVelocityUnitsRpm, CIAngularVelocityUnitsRadiansPerSecond, CIAngularVelocityUnitsDegreesPerSecond:
+	case CIAngularVelocityUnitsRPM, CIAngularVelocityUnitsRadiansPerSecond, CIAngularVelocityUnitsDegreesPerSecond:
 		return true
 	default:
 		return false
@@ -3945,6 +3981,7 @@ func (c CIFrequencyChannel) Validate() error {
 	v.Ternaryf("edge", !c.Edge.IsValid(), "invalid edge: %v", c.Edge)
 	v.Ternaryf("meas_method", !c.MeasMethod.IsValid(), "invalid meas_method: %v", c.MeasMethod)
 	v.Exec(c.CustomScale.Validate)
+	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
 
@@ -4037,6 +4074,7 @@ func (c CIPeriodChannel) Validate() error {
 	v.Ternaryf("starting_edge", !c.StartingEdge.IsValid(), "invalid starting_edge: %v", c.StartingEdge)
 	v.Ternaryf("meas_method", !c.MeasMethod.IsValid(), "invalid meas_method: %v", c.MeasMethod)
 	v.Exec(c.CustomScale.Validate)
+	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
 
@@ -4089,6 +4127,7 @@ func (c CIPulseWidthChannel) Validate() error {
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("starting_edge", !c.StartingEdge.IsValid(), "invalid starting_edge: %v", c.StartingEdge)
 	v.Exec(c.CustomScale.Validate)
+	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
 
@@ -4137,6 +4176,7 @@ func (c CISemiPeriodChannel) Validate() error {
 	v := validate.New("CISemiPeriodChannel")
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Exec(c.CustomScale.Validate)
+	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
 
@@ -4195,6 +4235,7 @@ func (c CITwoEdgeSepChannel) Validate() error {
 	v.Ternaryf("first_edge", !c.FirstEdge.IsValid(), "invalid first_edge: %v", c.FirstEdge)
 	v.Ternaryf("second_edge", !c.SecondEdge.IsValid(), "invalid second_edge: %v", c.SecondEdge)
 	v.Exec(c.CustomScale.Validate)
+	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
 
@@ -4251,6 +4292,7 @@ func (c CIVelocityLinearChannel) Validate() error {
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
 	v.Exec(c.CustomScale.Validate)
+	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
 
@@ -4285,7 +4327,7 @@ func (c *CIVelocityAngularChannel) SetDefaults() {
 func (c *CIVelocityAngularChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetUngroupedDefaults()
-	c.Units = CIAngularVelocityUnitsRpm
+	c.Units = CIAngularVelocityUnitsRPM
 	c.DecodingType = CIDecodingTypeX4
 	c.PulsesPerRev = 24
 }
@@ -4307,6 +4349,7 @@ func (c CIVelocityAngularChannel) Validate() error {
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
 	v.Exec(c.CustomScale.Validate)
+	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
 
@@ -4437,6 +4480,7 @@ func (c CIDutyCycleChannel) Validate() error {
 	v := validate.New("CIDutyCycleChannel")
 	v.Ternaryf("active_edge", !c.ActiveEdge.IsValid(), "invalid active_edge: %v", c.ActiveEdge)
 	v.Exec(c.CustomScale.Validate)
+	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
 
@@ -4884,6 +4928,7 @@ func (a *AOCurrentChannel) DefaultGroups() {
 // schema constraints.
 func (a AOCurrentChannel) Validate() error {
 	v := validate.New("AOCurrentChannel")
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
@@ -4950,6 +4995,7 @@ func (a *AOVoltageChannel) DefaultGroups() {
 // schema constraints.
 func (a AOVoltageChannel) Validate() error {
 	v := validate.New("AOVoltageChannel")
+	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }

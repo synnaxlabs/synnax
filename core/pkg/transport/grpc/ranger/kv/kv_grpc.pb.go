@@ -29,99 +29,99 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	KVGetService_Exec_FullMethodName = "/grpc.kv.KVGetService/Exec"
+	KVRetrieveService_Exec_FullMethodName = "/grpc.kv.KVRetrieveService/Exec"
 )
 
-// KVGetServiceClient is the client API for KVGetService service.
+// KVRetrieveServiceClient is the client API for KVRetrieveService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type KVGetServiceClient interface {
-	Exec(ctx context.Context, in *GetRequest, opts ...grpc.CallOption) (*GetResponse, error)
+type KVRetrieveServiceClient interface {
+	Exec(ctx context.Context, in *RetrieveRequest, opts ...grpc.CallOption) (*RetrieveResponse, error)
 }
 
-type kVGetServiceClient struct {
+type kVRetrieveServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewKVGetServiceClient(cc grpc.ClientConnInterface) KVGetServiceClient {
-	return &kVGetServiceClient{cc}
+func NewKVRetrieveServiceClient(cc grpc.ClientConnInterface) KVRetrieveServiceClient {
+	return &kVRetrieveServiceClient{cc}
 }
 
-func (c *kVGetServiceClient) Exec(ctx context.Context, in *GetRequest, opts ...grpc.CallOption) (*GetResponse, error) {
+func (c *kVRetrieveServiceClient) Exec(ctx context.Context, in *RetrieveRequest, opts ...grpc.CallOption) (*RetrieveResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(GetResponse)
-	err := c.cc.Invoke(ctx, KVGetService_Exec_FullMethodName, in, out, cOpts...)
+	out := new(RetrieveResponse)
+	err := c.cc.Invoke(ctx, KVRetrieveService_Exec_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// KVGetServiceServer is the server API for KVGetService service.
-// All implementations should embed UnimplementedKVGetServiceServer
+// KVRetrieveServiceServer is the server API for KVRetrieveService service.
+// All implementations should embed UnimplementedKVRetrieveServiceServer
 // for forward compatibility.
-type KVGetServiceServer interface {
-	Exec(context.Context, *GetRequest) (*GetResponse, error)
+type KVRetrieveServiceServer interface {
+	Exec(context.Context, *RetrieveRequest) (*RetrieveResponse, error)
 }
 
-// UnimplementedKVGetServiceServer should be embedded to have
+// UnimplementedKVRetrieveServiceServer should be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedKVGetServiceServer struct{}
+type UnimplementedKVRetrieveServiceServer struct{}
 
-func (UnimplementedKVGetServiceServer) Exec(context.Context, *GetRequest) (*GetResponse, error) {
+func (UnimplementedKVRetrieveServiceServer) Exec(context.Context, *RetrieveRequest) (*RetrieveResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
-func (UnimplementedKVGetServiceServer) testEmbeddedByValue() {}
+func (UnimplementedKVRetrieveServiceServer) testEmbeddedByValue() {}
 
-// UnsafeKVGetServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to KVGetServiceServer will
+// UnsafeKVRetrieveServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to KVRetrieveServiceServer will
 // result in compilation errors.
-type UnsafeKVGetServiceServer interface {
-	mustEmbedUnimplementedKVGetServiceServer()
+type UnsafeKVRetrieveServiceServer interface {
+	mustEmbedUnimplementedKVRetrieveServiceServer()
 }
 
-func RegisterKVGetServiceServer(s grpc.ServiceRegistrar, srv KVGetServiceServer) {
-	// If the following call panics, it indicates UnimplementedKVGetServiceServer was
+func RegisterKVRetrieveServiceServer(s grpc.ServiceRegistrar, srv KVRetrieveServiceServer) {
+	// If the following call panics, it indicates UnimplementedKVRetrieveServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&KVGetService_ServiceDesc, srv)
+	s.RegisterService(&KVRetrieveService_ServiceDesc, srv)
 }
 
-func _KVGetService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(GetRequest)
+func _KVRetrieveService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RetrieveRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(KVGetServiceServer).Exec(ctx, in)
+		return srv.(KVRetrieveServiceServer).Exec(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: KVGetService_Exec_FullMethodName,
+		FullMethod: KVRetrieveService_Exec_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(KVGetServiceServer).Exec(ctx, req.(*GetRequest))
+		return srv.(KVRetrieveServiceServer).Exec(ctx, req.(*RetrieveRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// KVGetService_ServiceDesc is the grpc.ServiceDesc for KVGetService service.
+// KVRetrieveService_ServiceDesc is the grpc.ServiceDesc for KVRetrieveService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var KVGetService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.kv.KVGetService",
-	HandlerType: (*KVGetServiceServer)(nil),
+var KVRetrieveService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.kv.KVRetrieveService",
+	HandlerType: (*KVRetrieveServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Exec",
-			Handler:    _KVGetService_Exec_Handler,
+			Handler:    _KVRetrieveService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -129,99 +129,99 @@ var KVGetService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	KVSetService_Exec_FullMethodName = "/grpc.kv.KVSetService/Exec"
+	KVCreateService_Exec_FullMethodName = "/grpc.kv.KVCreateService/Exec"
 )
 
-// KVSetServiceClient is the client API for KVSetService service.
+// KVCreateServiceClient is the client API for KVCreateService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type KVSetServiceClient interface {
-	Exec(ctx context.Context, in *SetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+type KVCreateServiceClient interface {
+	Exec(ctx context.Context, in *CreateRequest, opts ...grpc.CallOption) (*CreateResponse, error)
 }
 
-type kVSetServiceClient struct {
+type kVCreateServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewKVSetServiceClient(cc grpc.ClientConnInterface) KVSetServiceClient {
-	return &kVSetServiceClient{cc}
+func NewKVCreateServiceClient(cc grpc.ClientConnInterface) KVCreateServiceClient {
+	return &kVCreateServiceClient{cc}
 }
 
-func (c *kVSetServiceClient) Exec(ctx context.Context, in *SetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+func (c *kVCreateServiceClient) Exec(ctx context.Context, in *CreateRequest, opts ...grpc.CallOption) (*CreateResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(emptypb.Empty)
-	err := c.cc.Invoke(ctx, KVSetService_Exec_FullMethodName, in, out, cOpts...)
+	out := new(CreateResponse)
+	err := c.cc.Invoke(ctx, KVCreateService_Exec_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// KVSetServiceServer is the server API for KVSetService service.
-// All implementations should embed UnimplementedKVSetServiceServer
+// KVCreateServiceServer is the server API for KVCreateService service.
+// All implementations should embed UnimplementedKVCreateServiceServer
 // for forward compatibility.
-type KVSetServiceServer interface {
-	Exec(context.Context, *SetRequest) (*emptypb.Empty, error)
+type KVCreateServiceServer interface {
+	Exec(context.Context, *CreateRequest) (*CreateResponse, error)
 }
 
-// UnimplementedKVSetServiceServer should be embedded to have
+// UnimplementedKVCreateServiceServer should be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedKVSetServiceServer struct{}
+type UnimplementedKVCreateServiceServer struct{}
 
-func (UnimplementedKVSetServiceServer) Exec(context.Context, *SetRequest) (*emptypb.Empty, error) {
+func (UnimplementedKVCreateServiceServer) Exec(context.Context, *CreateRequest) (*CreateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
-func (UnimplementedKVSetServiceServer) testEmbeddedByValue() {}
+func (UnimplementedKVCreateServiceServer) testEmbeddedByValue() {}
 
-// UnsafeKVSetServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to KVSetServiceServer will
+// UnsafeKVCreateServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to KVCreateServiceServer will
 // result in compilation errors.
-type UnsafeKVSetServiceServer interface {
-	mustEmbedUnimplementedKVSetServiceServer()
+type UnsafeKVCreateServiceServer interface {
+	mustEmbedUnimplementedKVCreateServiceServer()
 }
 
-func RegisterKVSetServiceServer(s grpc.ServiceRegistrar, srv KVSetServiceServer) {
-	// If the following call panics, it indicates UnimplementedKVSetServiceServer was
+func RegisterKVCreateServiceServer(s grpc.ServiceRegistrar, srv KVCreateServiceServer) {
+	// If the following call panics, it indicates UnimplementedKVCreateServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&KVSetService_ServiceDesc, srv)
+	s.RegisterService(&KVCreateService_ServiceDesc, srv)
 }
 
-func _KVSetService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(SetRequest)
+func _KVCreateService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(KVSetServiceServer).Exec(ctx, in)
+		return srv.(KVCreateServiceServer).Exec(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: KVSetService_Exec_FullMethodName,
+		FullMethod: KVCreateService_Exec_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(KVSetServiceServer).Exec(ctx, req.(*SetRequest))
+		return srv.(KVCreateServiceServer).Exec(ctx, req.(*CreateRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// KVSetService_ServiceDesc is the grpc.ServiceDesc for KVSetService service.
+// KVCreateService_ServiceDesc is the grpc.ServiceDesc for KVCreateService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var KVSetService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.kv.KVSetService",
-	HandlerType: (*KVSetServiceServer)(nil),
+var KVCreateService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.kv.KVCreateService",
+	HandlerType: (*KVCreateServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Exec",
-			Handler:    _KVSetService_Exec_Handler,
+			Handler:    _KVCreateService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -128,7 +128,7 @@ class EtherCATSettings(TestCase):
     def setup(self) -> None:
         self.originals = {}
         self.tasks = []
-        self.stg = _find_standalone(prepare_bus(self.client))
+        self.stg = _find_standalone(prepare_bus(self))
         self.log(f"Using the 6xSTG at position {self.stg.properties['position']}")
 
     def run(self) -> None:

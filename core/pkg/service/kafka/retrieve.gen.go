@@ -12,10 +12,13 @@
 package kafka
 
 import (
+	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 )
 
@@ -39,28 +42,112 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					e.Device = ""
 				}
 			},
+			Retarget: func(e *ReadConfig, to map[device.Key]device.Key) {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
+				}
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, icd.Key]{
+			Name:     "topics.records.icd",
+			Table:    "icd",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *ReadConfig) []icd.Key {
+				var targets []icd.Key
+				for _, v1 := range e.Topics {
+					for _, v2 := range v1.Records {
+						targets = append(targets, v2.ICD)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t icd.Key) []string {
+				for i7, v8 := range e.Topics {
+					for i9, v10 := range v8.Records {
+						if v10.ICD == t {
+							return []string{"topics", strconv.Itoa(i7), "records", strconv.Itoa(i9), "icd"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t icd.Key) {
+				for i3 := range e.Topics {
+					e.Topics[i3].Records = slices.DeleteFunc(e.Topics[i3].Records, func(v4 ReadRecord) bool {
+						if v4.ICD == t {
+							return true
+						}
+						return false
+					})
+				}
+			},
+			Retarget: func(e *ReadConfig, to map[icd.Key]icd.Key) {
+				for i5 := range e.Topics {
+					for i6 := range e.Topics[i5].Records {
+						if t, ok := to[e.Topics[i5].Records[i6].ICD]; ok {
+							e.Topics[i5].Records[i6].ICD = t
+						}
+					}
+				}
+			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
-			Name:     "records.fields.channel",
+			Name:     "topics.records.messages.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *ReadConfig) []channel.Key {
 				var targets []channel.Key
-				for _, v1 := range e.Records {
-					for _, v2 := range v1.Fields {
-						if v2.Channel != 0 {
-							targets = append(targets, v2.Channel)
+				for _, v1 := range e.Topics {
+					for _, v2 := range v1.Records {
+						for _, v3 := range v2.Messages {
+							for _, v4 := range v3.Bindings {
+								if v4.Channel != 0 {
+									targets = append(targets, v4.Channel)
+								}
+							}
 						}
 					}
 				}
 				return targets
 			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i13, v14 := range e.Topics {
+					for i15, v16 := range v14.Records {
+						for i17, v18 := range v16.Messages {
+							for i19, v20 := range v18.Bindings {
+								if v20.Channel == t {
+									return []string{"topics", strconv.Itoa(i13), "records", strconv.Itoa(i15), "messages", strconv.Itoa(i17), "bindings", strconv.Itoa(i19), "channel"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *ReadConfig, t channel.Key) {
-				for i3 := range e.Records {
-					for i4 := range e.Records[i3].Fields {
-						if e.Records[i3].Fields[i4].Channel == t {
-							e.Records[i3].Fields[i4].Channel = 0
+				for i5 := range e.Topics {
+					for i6 := range e.Topics[i5].Records {
+						for i7 := range e.Topics[i5].Records[i6].Messages {
+							for i8 := range e.Topics[i5].Records[i6].Messages[i7].Bindings {
+								if e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Channel == t {
+									e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Channel = 0
+								}
+							}
+						}
+					}
+				}
+			},
+			Retarget: func(e *ReadConfig, to map[channel.Key]channel.Key) {
+				for i9 := range e.Topics {
+					for i10 := range e.Topics[i9].Records {
+						for i11 := range e.Topics[i9].Records[i10].Messages {
+							for i12 := range e.Topics[i9].Records[i10].Messages[i11].Bindings {
+								if t, ok := to[e.Topics[i9].Records[i10].Messages[i11].Bindings[i12].Channel]; ok {
+									e.Topics[i9].Records[i10].Messages[i11].Bindings[i12].Channel = t
+								}
+							}
 						}
 					}
 				}
@@ -89,25 +176,148 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					e.Device = ""
 				}
 			},
+			Retarget: func(e *WriteConfig, to map[device.Key]device.Key) {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
+				}
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, icd.Key]{
+			Name:     "targets.icd",
+			Table:    "icd",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *WriteConfig) []icd.Key {
+				var targets []icd.Key
+				for _, v1 := range e.Targets {
+					targets = append(targets, v1.ICD)
+				}
+				return targets
+			},
+			Locate: func(e *WriteConfig, t icd.Key) []string {
+				for i4, v5 := range e.Targets {
+					if v5.ICD == t {
+						return []string{"targets", strconv.Itoa(i4), "icd"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *WriteConfig, t icd.Key) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v2 WriteTarget) bool {
+					if v2.ICD == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(e *WriteConfig, to map[icd.Key]icd.Key) {
+				for i3 := range e.Targets {
+					if t, ok := to[e.Targets[i3].ICD]; ok {
+						e.Targets[i3].ICD = t
+					}
+				}
+			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
-			Name:     "channels.channel",
+			Name:     "targets.message.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *WriteConfig) []channel.Key {
 				var targets []channel.Key
-				for _, v1 := range e.Channels {
-					if v1.Channel != 0 {
-						targets = append(targets, v1.Channel)
+				for _, v1 := range e.Targets {
+					for _, v2 := range v1.Message.Bindings {
+						switch v3 := v2.Variant.(type) {
+						case icd.ChannelWriteBinding:
+							if v3.Channel != 0 {
+								targets = append(targets, v3.Channel)
+							}
+						}
 					}
 				}
 				return targets
 			},
+			Locate: func(e *WriteConfig, t channel.Key) []string {
+				for i10, v11 := range e.Targets {
+					for i12, v13 := range v11.Message.Bindings {
+						switch v14 := v13.Variant.(type) {
+						case icd.ChannelWriteBinding:
+							if v14.Channel == t {
+								return []string{"targets", strconv.Itoa(i10), "message", "bindings", strconv.Itoa(i12), "channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *WriteConfig, t channel.Key) {
-				for i2 := range e.Channels {
-					if e.Channels[i2].Channel == t {
-						e.Channels[i2].Channel = 0
+				for i4 := range e.Targets {
+					for i5 := range e.Targets[i4].Message.Bindings {
+						switch v6 := e.Targets[i4].Message.Bindings[i5].Variant.(type) {
+						case icd.ChannelWriteBinding:
+							if v6.Channel == t {
+								v6.Channel = 0
+							}
+							e.Targets[i4].Message.Bindings[i5].Variant = v6
+						}
+					}
+				}
+			},
+			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+				for i7 := range e.Targets {
+					for i8 := range e.Targets[i7].Message.Bindings {
+						switch v9 := e.Targets[i7].Message.Bindings[i8].Variant.(type) {
+						case icd.ChannelWriteBinding:
+							if t, ok := to[v9.Channel]; ok {
+								v9.Channel = t
+							}
+							e.Targets[i7].Message.Bindings[i8].Variant = v9
+						}
+					}
+				}
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
+			Name:     "inline.channels.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *WriteConfig) []channel.Key {
+				var targets []channel.Key
+				if e.Inline != nil {
+					for _, v1 := range e.Inline.Channels {
+						if v1.Channel != 0 {
+							targets = append(targets, v1.Channel)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *WriteConfig, t channel.Key) []string {
+				if e.Inline != nil {
+					for i4, v5 := range e.Inline.Channels {
+						if v5.Channel == t {
+							return []string{"inline", "channels", strconv.Itoa(i4), "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *WriteConfig, t channel.Key) {
+				if e.Inline != nil {
+					for i2 := range e.Inline.Channels {
+						if e.Inline.Channels[i2].Channel == t {
+							e.Inline.Channels[i2].Channel = 0
+						}
+					}
+				}
+			},
+			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+				if e.Inline != nil {
+					for i3 := range e.Inline.Channels {
+						if t, ok := to[e.Inline.Channels[i3].Channel]; ok {
+							e.Inline.Channels[i3].Channel = t
+						}
 					}
 				}
 			},

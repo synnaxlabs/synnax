@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -20,9 +22,11 @@
 #include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "nlohmann/json.hpp"
 
+#include "x/cpp/base64/base64.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/indirect.h"
 /// @brief general utilities for parsing configurations.
@@ -343,7 +347,8 @@ public:
     }
 
     /// @brief pulls the value at the given path like field, and also accumulates an
-    /// error when the value is the zero value of T, such as an empty string or 0.
+    /// error when the value is the zero value of T, such as an empty string, an empty
+    /// vector, or 0.
     /// @param path The JSON path to the field.
     /// @returns The value at the given path, or a default-constructed T if not found.
     template<typename T>
@@ -354,7 +359,12 @@ public:
         const auto before = this->errors == nullptr ? 0 : this->errors->size();
         T value = get<T>(path, iter);
         const bool parsed = this->errors == nullptr || this->errors->size() == before;
-        if (parsed && value == T()) field_err(path, "This field is required");
+        bool zero = false;
+        if constexpr (requires { value.empty(); })
+            zero = value.empty();
+        else
+            zero = value == T();
+        if (parsed && zero) field_err(path, "This field is required");
         return value;
     }
 
@@ -520,7 +530,7 @@ public:
     /// @param path The JSON path to the field.
     /// @param err The error whose data will be used.
     void field_err(const std::string &path, const errors::Error &err) const {
-        this->field_err(path, err.data);
+        this->field_err(path, err.data());
     }
 
     /// @brief binds a new error to the field at the given path.
@@ -528,7 +538,19 @@ public:
     /// @param message The error message to bind.
     void field_err(const std::string &path, const std::string &message) const {
         if (this->noop || this->errors == nullptr) return;
-        this->errors->push_back({{"path", path_prefix + path}, {"message", message}});
+        auto full_path = path_prefix + path;
+        // A child's own path is its prefix without the separator.
+        if (path.empty() && full_path.ends_with('.')) full_path.pop_back();
+        this->errors->push_back({{"path", full_path}, {"message", message}});
+    }
+
+    /// @returns true if an error is bound to the field at the given path.
+    [[nodiscard]] bool field_has_err(const std::string &path) const {
+        if (this->errors == nullptr) return false;
+        const auto full_path = path_prefix + path;
+        return std::ranges::any_of(*this->errors, [&](const json &err) {
+            return err["path"] == full_path;
+        });
     }
 
     /// @returns true if the parser has accumulated no errors, false otherwise.
@@ -634,6 +656,17 @@ T Parser::parse_value(const std::string &path, const json &j) {
             map_result[map_key] = parse_value<V>(child_path, value);
         }
         return map_result;
+    } else if constexpr (std::is_same_v<T, std::vector<std::uint8_t>>) {
+        if (!j.is_string()) {
+            field_err(path, "expected a base64 string");
+            return T();
+        }
+        const auto [decoded, err] = base64::decode_strict(j.get<std::string>());
+        if (err) {
+            field_err(path, "expected padded, canonical base64");
+            return T();
+        }
+        return T(decoded.begin(), decoded.end());
     } else if constexpr (is_vector_v<T>) {
         using U = is_vector<T>::value_type;
         if (!j.is_array()) {
@@ -708,11 +741,14 @@ template<typename T>
 inline constexpr bool has_to_json_v = has_to_json<T>::value;
 
 /// @brief Converts a value to JSON. A value with a to_json() method has it called, a
-/// std::monostate becomes null, and any other value is assigned directly.
+/// std::monostate becomes null, bytes become standard, padded base64, and any other
+/// value is assigned directly.
 template<typename T>
 json to_json(const T &value) {
     if constexpr (std::is_same_v<T, std::monostate>)
         return nullptr;
+    else if constexpr (std::is_same_v<T, std::vector<std::uint8_t>>)
+        return base64::encode(std::string(value.begin(), value.end()));
     else if constexpr (has_to_json_v<T>)
         return value.to_json();
     else

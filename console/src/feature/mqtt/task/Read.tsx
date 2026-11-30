@@ -9,35 +9,47 @@
 
 import "@/feature/mqtt/task/Form.css";
 
-import { channel, DisconnectedError, icd, mqtt, type Synnax } from "@synnaxlabs/client";
+import {
+  type channel,
+  DisconnectedError,
+  icd,
+  mqtt,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Tree } from "@synnaxlabs/lyra/tree";
+import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { DataType, deep, map, payload, primitive } from "@synnaxlabs/x";
 import {
-  DataType,
-  deep,
-  errors,
-  map,
-  type payload,
-  primitive,
-  unique,
-  uuid,
-} from "@synnaxlabs/x";
-import { type Dispatch, type FC, type SetStateAction, useRef, useState } from "react";
+  createContext,
+  type Dispatch,
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  type RefObject,
+  type SetStateAction,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 
-import { use } from "@/feature/mqtt/device/queries";
-import { Select as SelectDevice, useNoneSelected } from "@/feature/mqtt/device/Select";
-import { type Device, MAKE, SCHEMAS } from "@/feature/mqtt/device/types";
-import { useConnectModal } from "@/feature/mqtt/device/useConnectModal";
-import { createDiscoverModal, type Kind } from "@/feature/mqtt/task/discover/Discover";
+import { Device } from "@/feature/mqtt/device";
+import type { Kind } from "@/feature/mqtt/task/discover/Discover";
+import { createDiscoverModal } from "@/feature/mqtt/task/discover/modal";
+import {
+  groupOf,
+  type ShapePick,
+  type TopicPick,
+} from "@/feature/mqtt/task/discover/Topics";
 import { createSparkplugEntry, namePrefix } from "@/feature/mqtt/task/entries";
-import { EntryLabel } from "@/feature/mqtt/task/EntryLabel";
-import { type Leaf } from "@/feature/mqtt/task/leaves";
+import { describeMissing, EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
+import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
 import {
   sparkplugChannelName,
@@ -46,22 +58,21 @@ import {
 import { SparkplugTagFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import {
   deployReadConfigZ,
+  type HeldEntry,
+  type HeldMessage,
   type PlainReadEntry,
   READ_SCHEMAS,
-  READ_TYPE,
   type ReadEntry,
   type ReadSchemas,
   type SparkplugReadEntry,
 } from "@/feature/mqtt/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
-import { type Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
-
-const DEFAULT_NAME = "MQTT read task";
 
 const plainPath = (key: string) =>
   deep.variant(root.config.entries[key], "type", "plain");
@@ -72,19 +83,7 @@ interface Format {
   form: ICD.FormatForm;
 }
 
-/** The channels a device stores for the topics it reads, by topic. */
-type Stored = Device["properties"]["read"];
-
-/** The field kind that a browsed sample of each JSON type starts as. */
-const SAMPLE_KINDS = {
-  number: "float",
-  boolean: "boolean",
-  string: "string",
-} as const satisfies Record<payload.JSONType, payload.Kind>;
-
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/telemetry" } as const;
-// A topic added by name has no topic yet, so its details open on the topic.
-const EMPTY_TOPIC_INPUT_PROPS = { ...TOPIC_INPUT_PROPS, autoFocus: true } as const;
 
 /** @returns the messages of the entries' ICDs, reading the open one from its form. */
 const readMessages = async (
@@ -105,8 +104,18 @@ interface Draft {
   type: "plain";
   topic: string;
   fields: icd.JSONField[];
-  /** The keys of the fields that the task reads. */
-  bound: string[];
+  /** The key of the field in fields that indexes a new message. */
+  index?: icd.FieldKey;
+  /**
+   * The pointer of the field that each document of a new message holds. Absent when the
+   * message reads every document of the topic.
+   */
+  present?: string;
+  /**
+   * The position, in the reads of the entry of a held topic, of the message that the
+   * draft extends. Absent for a new message.
+   */
+  read?: number;
 }
 
 /** What the discovery dialog adds: topics to read and Sparkplug B tags. */
@@ -114,190 +123,139 @@ type Addition = Draft | SparkplugReadEntry;
 
 const isDraft = (addition: Addition): addition is Draft => addition.type === "plain";
 
-const createDraft = (topic: string, leaves: Leaf[] = []): Draft => {
-  const names = ICD.fieldNames(leaves.map(({ pointer }) => pointer));
-  const fields = leaves.map((leaf, i) =>
-    icd.jsonFieldZ.parse({
-      name: names[i],
-      pointer: leaf.pointer,
-      type: SAMPLE_KINDS[leaf.type],
-    }),
+/** @param index - The pointer of the leaf that indexes the message. */
+const createDraft = (
+  topic: string,
+  leaves: Leaf[] = [],
+  index?: string,
+  present?: string,
+): Draft => {
+  const fields = ICD.createReadFields(leaves);
+  return {
+    type: "plain",
+    topic,
+    fields,
+    index: fields.find(({ pointer }) => pointer === index)?.key,
+    present,
+  };
+};
+
+/** @returns the leaves of a pick, with its index. */
+const pickedLeaves = ({ shape, pointers, index }: ShapePick): Leaf[] =>
+  shape.leaves.filter((l) => pointers.has(l.pointer) || l.pointer === index);
+
+/**
+ * @returns the drafts of the picks of a topic. The picks of the shapes whose documents
+ * the Core gives one held message make one draft that extends it. Each other picked
+ * shape gets a new message.
+ */
+const draftsOf = (topic: string, pick: TopicPick): Draft[] => {
+  const { added, extended } = groupOf(pick);
+  const drafts = added.map((p) =>
+    createDraft(topic, pickedLeaves(p), p.index, p.shape.present),
   );
-  // A disabled leaf would mix a variable-length channel among fixed ones.
-  const bound = fields.filter((_, i) => !leaves[i].disabled).map(({ key }) => key);
-  return { type: "plain", topic, fields, bound };
+  for (const [read, picks] of extended) {
+    const leaves = ICD.mergeFields(picks.flatMap(pickedLeaves));
+    const index = picks.find((p) => p.index != null)?.index;
+    drafts.push({ ...createDraft(topic, leaves, index), read });
+  }
+  return drafts;
 };
 
 const DISCOVER_KIND: Kind<Addition> = {
   title: "Add data",
   hint: "Select the values to read. Each one becomes a field of the message format.",
+  tagHint: "Select the tags to read. Each one becomes a channel.",
   noun: "field",
   tagNoun: "tag",
+  indexed: true,
   create: ({ topics, tags }) => [
-    ...[...topics].map(([topic, { leaves, pointers }]) =>
-      createDraft(
-        topic,
-        leaves.filter((l) => pointers.has(l.pointer)),
-      ),
-    ),
+    ...[...topics].flatMap(([topic, pick]) => draftsOf(topic, pick)),
     ...[...tags.values()].map((t) => createSparkplugEntry(t)),
   ],
-  createTopic: (topic) => createDraft(topic),
+  // A topic that the task reads keeps its first message.
+  createTopic: (topic) => ({ ...createDraft(topic), read: 0 }),
   createTag: () => createSparkplugEntry(),
 };
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
 
+/** @returns the channels that the bindings and tags of entries write. */
+const writtenChannels = (entries: ReadEntry[]): Set<channel.Key> =>
+  ICD.writtenChannels(
+    entries.filter(isPlain),
+    entries.filter((e): e is SparkplugReadEntry => !isPlain(e)).map((t) => t.channel),
+  );
+
 /**
- * @returns the channels that the bindings and tags of the enabled entries write. The
- * Core skips disabled entries.
+ * @returns where the device stores the channels of the messages of entry. An older
+ * Console stored the channels of a topic under the bare topic.
  */
-const writtenChannels = (entries: ReadEntry[]): Set<channel.Key> => {
-  const written = new Set(
+const storedSource = ({
+  topic,
+  messages,
+}: Pick<PlainReadEntry, "topic" | "messages">): ICD.Stored.Source => ({
+  key: topic,
+  legacy: topic,
+  messages,
+});
+
+/**
+ * @returns stored with the channels that an older Console stored under the topic of
+ * entries split among the messages that read the topic.
+ */
+const splitStored = (
+  stored: Record<string, Task.ReadChannelProps>,
+  entries: ReadEntry[],
+): Record<string, Task.ReadChannelProps> =>
+  ICD.Stored.split(
+    stored,
     entries
-      .filter(({ disabled }) => !disabled)
-      .flatMap((e) =>
-        isPlain(e)
-          ? e.messages.flatMap(({ bindings }) => bindings.map((b) => b.channel))
-          : [e.channel],
-      ),
+      .filter(isPlain)
+      .map((entry) => ({ ...storedSource(entry), disabled: entry.disabled })),
   );
-  written.delete(0);
-  return written;
-};
 
-/** @returns the key of the device properties that store the channels of a message. */
-const storedKey = (topic: string, message: icd.MessageKey): string =>
-  `${topic}#${message}`;
-
-/**
- * @returns the channels that the device stores for read r of the entry. An older
- * Console stored the channels of a topic under the bare topic. They belong to the
- * message that binds one of them, or else to the first message.
- */
-const storedOf = (
-  stored: Stored,
-  { topic, messages }: Pick<PlainReadEntry, "topic" | "messages">,
-  r: number,
-): Stored[string] | undefined => {
-  const own = stored[storedKey(topic, messages[r].message)];
-  if (own != null) return own;
-  const legacy = stored[topic];
-  if (legacy == null) return undefined;
-  const channels = new Set([legacy.index, ...Object.values(legacy.channels)]);
-  channels.delete(0);
-  const owner = messages.findIndex(({ bindings }) =>
-    bindings.some(({ channel }) => channels.has(channel)),
-  );
-  return Math.max(owner, 0) === r ? legacy : undefined;
-};
-
-/**
- * @returns the channel that the device stores for each pointer under any message of the
- * topic. The channels of the message itself come first.
- */
-const topicChannels = (
-  stored: Stored,
-  topic: string,
-  message: icd.MessageKey,
-): Record<string, channel.Key> => {
-  const channels: Record<string, channel.Key> = {};
-  for (const [key, props] of Object.entries(stored))
-    if (key === topic || key.startsWith(`${topic}#`))
-      Object.assign(channels, props.channels);
-  return { ...channels, ...stored[storedKey(topic, message)]?.channels };
-};
-
-/**
- * The prefix of the names of the channels that deploying creates for a message. A
- * message after the first adds its name to the prefix of the topic.
- */
-const messagePrefix = (
-  deviceName: string,
-  topic: string,
-  read: number,
-  name: string,
-): string => {
-  const prefix = namePrefix(deviceName, topic);
-  return read === 0 ? prefix : `${prefix}_${channel.escapeInvalidName(name)}`;
-};
-
-/**
- * @returns the bindings of fields, each to the channel stored for its pointer. A field
- * whose stored channel is in written gets no channel, as the Core refuses a channel
- * that two bindings write. Adds the channels it binds to written.
- */
-const bindingsOf = (
-  stored: Record<string, channel.Key>,
-  fields: Pick<icd.JSONField, "key" | "pointer">[],
-  written: Set<channel.Key>,
-): icd.ReadBinding[] =>
-  fields.map(({ key: field, pointer }) => {
-    const ch = stored[pointer] ?? 0;
-    if (written.has(ch)) return icd.readBindingZ.parse({ field });
-    if (ch !== 0) written.add(ch);
-    return icd.readBindingZ.parse({ field, channel: ch });
-  });
-
-/** Inserts entries into the lists of one ICD. */
-type Inserter = Pick<ICD.FormatForm, "insert">;
-
-/**
- * Appends each field whose pointer the message lacks.
- * @returns the fields it appends.
- */
-const appendFields = (
-  to: Inserter,
-  message: icd.Message,
-  fields: icd.JSONField[],
-): icd.JSONField[] => {
-  const held = ICD.jsonFields(message);
-  const pointers = new Set(held.map(({ pointer }) => pointer));
-  const added = fields.filter(({ pointer }) => !pointers.has(pointer));
-  const names = ICD.fieldNames(
-    added.map(({ pointer }) => pointer),
-    held.map(({ name }) => name),
-  );
-  const appended = added.map((field, i) => ({ ...field, name: names[i] }));
-  let after = held.at(-1)?.key;
-  for (const field of appended) {
-    to.insert(ICD.fieldsPath(message.key), field, after);
-    after = field.key;
-  }
-  return appended;
-};
-
-/**
- * @returns a message for the fields of a topic, named after the topic. A name that a
- * message in taken holds gets a number, such as `plant/oven 2`.
- */
+/** @returns a message for the fields of a draft, named after its topic and kind. */
 const createMessage = (
-  topic: string,
-  fields: icd.JSONField[],
+  { topic, fields, present }: Draft,
   taken: icd.Message[],
 ): icd.Message => {
-  const names = new Set(taken.map(({ name }) => name));
-  const base = topic === "" ? "Untitled" : topic;
-  let name = base;
-  for (let n = 2; names.has(name); n++) name = `${base} ${n}`;
-  return { key: uuid.create(), name, payload: { format: "json", fields } };
+  const message = ICD.createMessage(ICD.kindName(topic, present), fields, taken);
+  if (present == null) return message;
+  const match: icd.JSONMatch = { type: "present", pointer: present };
+  return { ...message, payload: { format: "json", fields, match } };
 };
 
-const entryOf = (
+type Read = Pick<icd.ReadMessage, "message" | "index" | "bindings">;
+
+/** @returns an entry for each topic of reads, which reads its messages in order. */
+const entriesOf = (
   icdKey: icd.Key,
-  topic: string,
-  read: Pick<icd.ReadMessage, "message" | "bindings">,
-): PlainReadEntry =>
-  mqtt.plainReadEntryZ.parse({ type: "plain", icd: icdKey, topic, messages: [read] });
+  reads: [topic: string, Read][],
+): PlainReadEntry[] => {
+  const byTopic = new Map<string, Read[]>();
+  for (const [topic, read] of reads)
+    map.getOrInsert(byTopic, topic, () => []).push(read);
+  return [...byTopic].map(([topic, messages]) =>
+    mqtt.plainReadEntryZ.parse({ type: "plain", icd: icdKey, topic, messages }),
+  );
+};
 
 interface AddTopicsResult {
   /** The entries of the topics that the task does not read yet. */
   added: PlainReadEntry[];
   /**
-   * The bindings that each held entry gains, by entry key. An entry whose message is
-   * gone reads the new one.
+   * The bindings that each held entry gains, by entry key. A read with no position is a
+   * new message that the entry reads after its others. An entry whose message is gone
+   * reads the new one. An entry whose message had no fields gains the index.
    */
-  held: { key: string; message?: icd.MessageKey; bindings: icd.ReadBinding[] }[];
+  held: {
+    key: string;
+    read?: number;
+    message?: icd.MessageKey;
+    index?: icd.FieldKey;
+    bindings: icd.ReadBinding[];
+  }[];
 }
 
 /** @returns the bindings of the fields of a draft that the message reads. */
@@ -307,9 +265,6 @@ type Bind = (
   message: icd.MessageKey,
 ) => icd.ReadBinding[];
 
-/** @returns the name of the ICD of a task named name. */
-const icdName = (name: string): string => (name.trim() === "" ? DEFAULT_NAME : name);
-
 /** Creates an ICD with a message for each draft, and the entries that read them. */
 const createICD = async (
   client: Synnax,
@@ -318,16 +273,63 @@ const createICD = async (
   bind: Bind,
 ): Promise<AddTopicsResult> => {
   const messages: icd.Message[] = [];
-  for (const { topic, fields } of drafts)
-    messages.push(createMessage(topic, fields, messages));
+  for (const draft of drafts) messages.push(createMessage(draft, messages));
   const { key } = await client.icds.create({ name, messages });
-  const added = drafts.map((d, i) =>
-    entryOf(key, d.topic, {
-      message: messages[i].key,
-      bindings: bind(d, d.fields, messages[i].key),
-    }),
+  const added = entriesOf(
+    key,
+    drafts.map((d, i) => [
+      d.topic,
+      {
+        message: messages[i].key,
+        index: d.index,
+        bindings: bind(d, d.fields, messages[i].key),
+      },
+    ]),
   );
   return { added, held: [] };
+};
+
+/** Where a draft goes: a held message it extends, or an ICD for its new message. */
+interface Destination {
+  /** The entry that reads the topic of the draft, if any. */
+  entry?: PlainReadEntry;
+  icd: icd.Key;
+  /** The held message that the draft appends fields to. Absent for a new message. */
+  extended?: icd.Message;
+}
+
+/** @param home - The ICD that takes the messages of new topics. */
+const destinationOf = (
+  draft: Draft,
+  entries: PlainReadEntry[],
+  messages: ICD.Messages,
+  home: icd.Key,
+): Destination => {
+  const entry = entries.find((e) => e.topic === draft.topic);
+  const extended =
+    entry == null || draft.read == null
+      ? undefined
+      : ICD.messageOf(messages, entry, draft.read);
+  return { entry, icd: entry?.icd ?? home, extended };
+};
+
+/**
+ * @returns the edits that addTopics makes to ICDs for drafts. With no home, the add
+ * makes a new ICD, so it edits none.
+ */
+const editsOf = (
+  drafts: Draft[],
+  entries: PlainReadEntry[],
+  messages: ICD.Messages,
+  home?: icd.Key,
+): ICD.Edit[] => {
+  if (home == null) return [];
+  return drafts.flatMap((draft): ICD.Edit[] => {
+    const { icd: key, extended } = destinationOf(draft, entries, messages, home);
+    if (extended == null) return [{ icd: key }];
+    // A topic added by name that the task reads adds no fields.
+    return draft.fields.length === 0 ? [] : [{ icd: key, appendsTo: extended.key }];
+  });
 };
 
 interface AddTopicsParams {
@@ -354,106 +356,81 @@ const addTopics = async ({
 }: AddTopicsParams): Promise<AddTopicsResult> => {
   const messages = await readMessages(client, format, entries);
   const actions = new Map<icd.Key, icd.Action[]>();
-  const inserterOf = (key: icd.Key): Inserter => {
+  const inserterOf = (key: icd.Key): ICD.Inserter => {
     if (key === format.key) return format.form;
-    const pending = map.getOrInsert(actions, key, () => []);
-    return {
-      insert: (path, value, after) =>
-        pending.push(icd.insert({ path: String(path).split("."), value, after })),
-    };
+    return ICD.actionInserter(map.getOrInsert(actions, key, () => []));
   };
   const result: AddTopicsResult = { added: [], held: [] };
+  const reads: [topic: string, Read][] = [];
   format.form.batch(() => {
     for (const draft of drafts) {
-      const entry = entries.find((e) => e.topic === draft.topic);
-      const key = entry?.icd ?? format.key;
-      const message = entry == null ? undefined : ICD.messageOf(messages, entry, 0);
-      if (entry != null && message != null) {
-        const appended = appendFields(inserterOf(key), message, draft.fields);
+      const {
+        entry,
+        icd: key,
+        extended,
+      } = destinationOf(draft, entries, messages, format.key);
+      const { read } = draft;
+      if (entry != null && extended != null) {
+        const appended = ICD.appendFields(inserterOf(key), extended, draft.fields);
         result.held.push({
           key: entry.key,
-          bindings: bind(draft, appended, message.key),
+          read,
+          index: draft.index,
+          bindings: bind(draft, appended, extended.key),
         });
         continue;
       }
       const prior = messages.get(key) ?? [];
-      const created = createMessage(draft.topic, draft.fields, prior);
+      const created = createMessage(draft, prior);
       inserterOf(key).insert(PICD.formPath.messages, created, prior.at(-1)?.key);
       messages.set(key, [...prior, created]);
       const bindings = bind(draft, draft.fields, created.key);
       if (entry == null)
-        result.added.push(
-          entryOf(key, draft.topic, { message: created.key, bindings }),
-        );
-      else result.held.push({ key: entry.key, message: created.key, bindings });
+        reads.push([
+          draft.topic,
+          { message: created.key, index: draft.index, bindings },
+        ]);
+      else
+        result.held.push({
+          key: entry.key,
+          read,
+          message: created.key,
+          index: draft.index,
+          bindings,
+        });
     }
   });
+  result.added = entriesOf(format.key, reads);
   for (const [key, pending] of actions) await client.icds.dispatch(key, pending);
   return result;
 };
 
-/** @returns the prefix of the channel names of a message, current with its name. */
-const usePrefix = (
-  deviceName: string,
-  path: deep.Path<PlainReadEntry>,
-  read: number,
-): string => {
-  const formats = ICD.useFormats();
-  const topic = PForm.useFieldValue(path.topic);
-  const icdKey = PForm.useFieldValue(path.icd);
-  const message = PForm.useFieldValue(path.messages[read].message);
-  const name = PForm.useFieldValue(PICD.formPath.messages[message].name, {
-    optional: true,
-    ctx: formats.get(icdKey),
-  });
-  return messagePrefix(deviceName, topic, read, name ?? "");
-};
-
-/** @returns the messages of each open ICD, by ICD key. */
-const messagesOf = (formats: ICD.Formats): ICD.Messages =>
-  new Map([...formats].map(([key, form]) => [key, form.value().messages]));
-
-const EntryItem = (props: Tree.ItemRenderProps<string>) => {
-  const path = root.config.entries[props.itemKey];
-  const type = PForm.useFieldValue(path.type, { optional: true });
-  const disabled = PForm.useFieldValue(path.disabled, { optional: true }) === true;
-  if (type == null) return null;
-  return (
-    <Task.Views.TreeGroupItem
-      {...props}
-      label={<EntryLabel path={path} />}
-      channel={
-        type === "sparkplug"
-          ? deep.variant(path, "type", "sparkplug").channel
-          : undefined
-      }
-      off={disabled}
-    >
-      <Task.EnabledCheckbox path={path.disabled} />
-    </Task.Views.TreeGroupItem>
-  );
-};
+const SourceItem = (props: Tree.ItemRenderProps<string>) => (
+  <EntryItem {...props} path={root.config.entries[props.itemKey]} />
+);
 
 /** @returns the props that the panels of a message of a topic share. */
 const useMessageProps = (
-  device: Device,
+  device: Device.Device,
   path: deep.Path<PlainReadEntry>,
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
   const topic = PForm.useFieldValue(path.topic);
   const messages = PForm.useFieldValue(path.messages);
-  const prefix = usePrefix(device.name, path, read);
+  const entries = PForm.useFieldValue(root.config.entries);
+  const prefix = namePrefix(device.name, topic);
   return {
     path,
     read,
     prefix,
     indexChannel:
-      storedOf(device.properties.read, { topic, messages }, read)?.index ?? 0,
+      ICD.Stored.of(
+        splitStored(device.properties.read, entries),
+        storedSource({ topic, messages }),
+        read,
+      )?.index ?? 0,
     sourceLabel: "Arrival time",
-    missingDescription:
-      read === 0
-        ? "The ICD has no message for this topic. Add data to make one."
-        : "The ICD no longer has this message. Remove it from the topic.",
+    missingDescription: describeMissing(read),
   };
 };
 
@@ -462,7 +439,7 @@ interface MessagePanelProps {
   /** The index of the message in the topic's reads. */
   read: number;
   format: ICD.FormatForm;
-  device: Device;
+  device: Device.Device;
 }
 
 const MessageSections = ({ device, path, read, format }: MessagePanelProps) => {
@@ -472,6 +449,7 @@ const MessageSections = ({ device, path, read, format }: MessagePanelProps) => {
 
 interface MessageDetailsProps extends MessagePanelProps {
   onAddField: () => void;
+  bindDisabled: boolean;
 }
 
 const MessageDetails = ({
@@ -480,6 +458,7 @@ const MessageDetails = ({
   read,
   format,
   onAddField,
+  bindDisabled,
 }: MessageDetailsProps) => {
   const props = useMessageProps(device, path, read);
   return (
@@ -487,7 +466,9 @@ const MessageDetails = ({
       {...props}
       format={format}
       matchTitle="Documents"
+      anyLabel="Any document"
       onAddField={onAddField}
+      addFieldDisabled={bindDisabled}
     />
   );
 };
@@ -497,18 +478,24 @@ interface FieldDetailsProps extends MessagePanelProps {
 }
 
 const FieldDetails = ({ device, ...rest }: FieldDetailsProps) => {
-  const prefix = usePrefix(device.name, rest.path, rest.read);
+  const topic = PForm.useFieldValue(rest.path.topic);
+  const prefix = namePrefix(device.name, topic);
   return <ICD.FieldDetails {...rest} prefix={prefix} />;
 };
 
 interface TopicDetailsProps {
   path: deep.Path<PlainReadEntry>;
   format: ICD.FormatForm;
-  device: Device;
+  device: Device.Device;
   /** Adds a field to the message of a topic that reads one. */
   onAddField: () => void;
   /** Adds a message to the topic, for documents that its messages do not cover. */
   onAddMessage: () => void;
+  /** Makes a topic that reads one message read a message of any ICD. */
+  onFormatChange: (icdKey: icd.Key, message: icd.Message) => void;
+  /** Makes the topic read a new message of the format with no fields. */
+  onFormatCreate: (format: payload.Format) => void;
+  bindDisabled: boolean;
 }
 
 /**
@@ -521,14 +508,19 @@ const TopicDetails: FC<TopicDetailsProps> = ({
   device,
   onAddField,
   onAddMessage,
+  onFormatChange,
+  onFormatCreate,
+  bindDisabled,
 }) => {
   const isPreview = Task.useIsPreview();
   const topic = PForm.useFieldValue(path.topic);
   const reads = PForm.useFieldValue(path.messages);
-  const encoding = PForm.useFieldValue(
-    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
+  const icdKey = PForm.useFieldValue(path.icd);
+  const read = PForm.useFieldValue(
+    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload,
     { optional: true, ctx: format },
   );
+  const encoding = read?.format;
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -537,7 +529,9 @@ const TopicDetails: FC<TopicDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding === "json" && <ICD.AddField onClick={onAddField} />}
+                {encoding != null && (
+                  <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
+                )}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
                   <Icon.Add />
                   Add message
@@ -550,8 +544,19 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             path={path.topic}
             label="Topic"
             padHelpText={false}
-            inputProps={topic === "" ? EMPTY_TOPIC_INPUT_PROPS : TOPIC_INPUT_PROPS}
+            inputProps={TOPIC_INPUT_PROPS}
           />
+          {reads.length === 1 && (
+            <ICD.MessageFormatField
+              icdKey={icdKey}
+              message={reads[0].message}
+              onChange={onFormatChange}
+              formats={payload.FORMATS}
+              onCreate={onFormatCreate}
+              disabled={bindDisabled}
+              preview={isPreview}
+            />
+          )}
           <QoSField path={path.qos} />
           <PForm.CheckboxField
             path={path.retainedIgnored}
@@ -559,6 +564,16 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             padHelpText={false}
           />
         </PForm.Section>
+        {topic !== "" && read != null && read.format !== "json" && (
+          <ICD.LastPayload
+            key={device.key}
+            payload={read}
+            source={topic}
+            pendingMessage={Device.LISTENING}
+            emptyMessage={`No message on ${topic} in ${Device.BROWSE_DURATION.seconds} seconds.`}
+            sample={(client) => Device.sampleTopic(client, device, topic)}
+          />
+        )}
         {reads.length === 1 && (
           <MessageSections path={path} read={0} format={format} device={device} />
         )}
@@ -570,13 +585,29 @@ const TopicDetails: FC<TopicDetailsProps> = ({
 // A Sparkplug B DateTime tag reads into a timestamp channel.
 const SPARKPLUG_HIDDEN_DATA_TYPES = [DataType.UUID, DataType.JSON, DataType.BYTES];
 
+/** @returns the field of a tag, which reads whole into one channel at pointer "". */
+const tagField = (
+  deviceName: string,
+  entry: SparkplugReadEntry,
+): Task.ReadChannelField => ({
+  key: entry.key,
+  pointer: "",
+  channel: entry.channel,
+  name: primitive.isNonZero(entry.name)
+    ? entry.name
+    : sparkplugChannelName(deviceName, entry),
+  dataType: entry.dataType,
+});
+
 interface TagDetailsProps {
   path: deep.Path<SparkplugReadEntry>;
-  deviceName: string;
+  device: Device.Device;
 }
 
-const TagDetails: FC<TagDetailsProps> = ({ path, deviceName }) => {
+const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entry = PForm.useFieldValue(path);
+  const plan = useContext(TagPlansContext).get(entry.key);
+  const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -587,7 +618,8 @@ const TagDetails: FC<TagDetailsProps> = ({ path, deviceName }) => {
           <Task.ChannelNameField
             channel={entry.channel}
             namePath={path.name}
-            defaultName={sparkplugChannelName(deviceName, entry)}
+            defaultName={planned ?? sparkplugChannelName(device.name, entry)}
+            plannedName={planned}
             skipped={entry.disabled}
           />
           <Task.Payload.DataTypeField
@@ -614,12 +646,14 @@ const nextMessageName = (entry: PlainReadEntry, taken: icd.Message[]): string =>
 };
 
 interface EntriesProps {
-  device: Device;
+  device: Device.Device;
   /** The key of each selected tree item. */
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
   onExpand: Dispatch<SetStateAction<string[]>>;
+  /** The key of each message that the task made. */
+  made: RefObject<Set<string>>;
 }
 
 /** The entries of the task as a tree, beside the details of the selected item. */
@@ -629,6 +663,7 @@ const Entries: FC<EntriesProps> = ({
   onSelect,
   expanded,
   onExpand,
+  made,
 }) => {
   const client = PSynnax.use();
   const ctx = PForm.useContext();
@@ -638,76 +673,126 @@ const Entries: FC<EntriesProps> = ({
   const { push } = PForm.useFieldList(root.config.entries);
   const entries = PForm.useFieldValue(root.config.entries);
   const stored = device.properties.read;
-  const { tree, handleSelect, contextMenu, renderItem, current, addField, addMessage } =
-    ICD.Tree.use({
-      sources: root.config.entries,
-      sourceOf: (e) => (isPlain(e) ? e : null),
-      pathOf: plainPath,
-      SourceItem: EntryItem,
-      // Starting reuses the channel that the device stores for the field's pointer,
-      // unless another field reads it.
-      bindingOf: (entry, read, field) => {
-        const channels = storedOf(
-          stored,
-          ctx.get(plainPath(entry)).value,
-          read,
-        )?.channels;
-        const written = writtenChannels(ctx.get(root.config.entries).value);
-        return bindingsOf(channels ?? {}, [field], written)[0];
-      },
-      messageName: (entry, held) =>
-        nextMessageName(ctx.get(plainPath(entry)).value, held),
-      selected,
-      onSelect,
-      expanded,
-      onExpand,
+  const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
+  const {
+    tree,
+    handleSelect,
+    contextMenu,
+    renderItem,
+    current,
+    addField,
+    addMessage,
+    setMessage,
+    setNewMessage,
+  } = ICD.Tree.use({
+    sources: root.config.entries,
+    sourceOf: (e) => (isPlain(e) ? e : null),
+    pathOf: plainPath,
+    SourceItem,
+    missingDescription: describeMissing,
+    // Starting reuses the channel that the device stores for the field's pointer,
+    // unless another field reads it. A topic that reads one message also reuses the
+    // channels of its earlier messages, so a new message format keeps its channels.
+    bindDisabled,
+    bindingOf: (key, read, field) => {
+      const entry = ctx.get(plainPath(key)).value;
+      const all = ctx.get(root.config.entries).value;
+      const held = splitStored(stored, all);
+      const channels =
+        entry.messages.length === 1
+          ? ICD.Stored.channels(held, storedSource(entry), entry.messages[0].message)
+          : (ICD.Stored.of(held, storedSource(entry), read)?.channels ?? {});
+      const written = writtenChannels(all);
+      return ICD.Stored.bindingsOf(channels, [field], written, dataTypes)[0];
+    },
+    messageName: (entry, held) =>
+      nextMessageName(ctx.get(plainPath(entry)).value, held),
+    made,
+    selected,
+    onSelect,
+    expanded,
+    onExpand,
+  });
+  const home = ICD.mostRead(entries.filter(isPlain));
+  const format = home == null ? undefined : formats.get(home);
+  const addDisabledReason = (additions: Addition[]): string | undefined =>
+    ICD.addDisabledReason({
+      client,
+      formats,
+      edits: editsOf(
+        additions.filter(isDraft),
+        entries.filter(isPlain),
+        ICD.messagesOf(formats),
+        home,
+      ),
     });
-  const first = entries.find(isPlain);
-  const format = first == null ? undefined : formats.get(first.icd);
 
-  // Adds run one at a time, so a second click cannot make a second ICD.
-  const adding = useRef(false);
   const add = async () => {
     if (client == null) throw new DisconnectedError();
     const plain = entries.filter(isPlain);
-    const messages = messagesOf(formats);
-    const held = entries.map((e): Addition =>
-      isPlain(e)
-        ? {
-            ...createDraft(e.topic),
-            fields: ICD.jsonFields(ICD.messageOf(messages, e, 0)),
-          }
-        : e,
-    );
-    const additions = await discover({ device, entries: held });
+    const messages = ICD.messagesOf(formats);
+    const held = entries.map((e): HeldEntry => {
+      if (!isPlain(e)) return e;
+      return {
+        type: "plain",
+        topic: e.topic,
+        messages: e.messages.map((_, r): HeldMessage => {
+          const message = ICD.messageOf(messages, e, r);
+          const match =
+            message?.payload.format === "json" ? message.payload.match : undefined;
+          return { name: message?.name ?? "", match, fields: ICD.jsonFields(message) };
+        }),
+      };
+    });
+    const additions = await discover({ device, entries: held, addDisabledReason });
     if (additions == null || additions.length === 0) return;
     const drafts = additions.filter(isDraft);
     const tags = additions.filter((a): a is SparkplugReadEntry => !isDraft(a));
     const written = writtenChannels(entries);
-    const bind: Bind = ({ topic, bound }, fields, message) =>
-      bindingsOf(
-        topicChannels(stored, topic, message),
-        fields.filter(({ key }) => bound.includes(key)),
+    const split = splitStored(stored, entries);
+    const bind: Bind = ({ topic }, fields, message) => {
+      const entry = plain.find((e) => e.topic === topic) ?? { topic, messages: [] };
+      return ICD.Stored.bindingsOf(
+        ICD.Stored.channels(split, storedSource(entry), message),
+        fields,
         written,
+        dataTypes,
       );
+    };
     const { added, held: grown } =
       drafts.length === 0
         ? { added: [], held: [] }
-        : first == null || format == null
-          ? await createICD(client, icdName(ctx.get(root.name).value), drafts, bind)
+        : home == null || format == null
+          ? await createICD(client, device.name, drafts, bind)
           : await addTopics({
               client,
-              format: { key: first.icd, form: format },
+              format: { key: home, form: format },
               entries: plain,
               drafts,
               bind,
             });
     push([...added, ...tags]);
-    grown.forEach(({ key, message, bindings }) => {
-      const read = plainPath(key).messages[0];
+    for (const { messages } of added)
+      for (const { message } of messages) made.current.add(message);
+    for (const { message } of grown) if (message != null) made.current.add(message);
+    grown.forEach(({ key, read: position, message, index, bindings }) => {
+      const reads = plainPath(key).messages;
+      if (position == null) {
+        const added = icd.readMessageZ.parse({ message, index, bindings });
+        return ctx.set(reads, [...ctx.get(reads).value, added]);
+      }
+      const read = reads[position];
       // The index and bindings of a deleted message name fields it no longer has.
-      if (message != null) ctx.set(read, icd.readMessageZ.parse({ message, bindings }));
-      else ctx.set(read.bindings, [...ctx.get(read.bindings).value, ...bindings]);
+      if (message != null)
+        ctx.set(read, icd.readMessageZ.parse({ message, index, bindings }));
+      else {
+        const { value } = ctx.get(read);
+        ctx.set(read, {
+          ...value,
+          index: index ?? value.index,
+          bindings: [...value.bindings, ...bindings],
+        });
+      }
     });
     const firstAddition = additions[0];
     const firstKey = isDraft(firstAddition)
@@ -720,18 +805,10 @@ const Entries: FC<EntriesProps> = ({
     onSelect([firstKey]);
     tree.expand(firstKey);
   };
-  const handleAdd = () =>
-    handleError(async () => {
-      if (adding.current) return;
-      adding.current = true;
-      try {
-        await add();
-      } catch (e) {
-        adding.current = false;
-        throw errors.fromUnknown(e);
-      }
-      adding.current = false;
-    }, "Failed to add data");
+  // Adds run one at a time, so a second click cannot make a second ICD.
+  const addExclusive = useExclusiveCallback(add);
+  const handleAdd = () => handleError(addExclusive, "Failed to add data");
+  const isPreview = Task.useIsPreview();
 
   const entry =
     current == null ? undefined : entries.find(({ key }) => key === current.source);
@@ -777,6 +854,7 @@ const Entries: FC<EntriesProps> = ({
         format={entryFormat}
         device={device}
         onAddField={() => addField(entry.key, current.read)}
+        bindDisabled={bindDisabled}
       />
     );
   } else if (entry != null) {
@@ -787,7 +865,7 @@ const Entries: FC<EntriesProps> = ({
         <TagDetails
           key={entry.key}
           path={deep.variant(root.config.entries[entry.key], "type", "sparkplug")}
-          deviceName={device.name}
+          device={device}
         />
       );
     else if (entryFormat != null)
@@ -799,6 +877,9 @@ const Entries: FC<EntriesProps> = ({
           device={device}
           onAddField={() => addField(entry.key, 0)}
           onAddMessage={() => addMessage(entry.key)}
+          onFormatChange={(icdKey, message) => setMessage(entry.key, icdKey, message)}
+          onFormatCreate={(format) => setNewMessage(entry.key, format)}
+          bindDisabled={bindDisabled}
         />
       );
   }
@@ -813,6 +894,7 @@ const Entries: FC<EntriesProps> = ({
           emptyMessage="No entries"
           addLabel="Add data"
           onAdd={handleAdd}
+          addDisabled={bindDisabled}
         >
           {renderItem}
         </Task.Views.TreeList>
@@ -821,20 +903,101 @@ const Entries: FC<EntriesProps> = ({
       title={title ?? undefined}
     >
       {details ?? (
-        <Flex.Box y grow align="center" justify="center">
-          <Text.Text status="disabled">Add data to read a topic or a tag</Text.Text>
-        </Flex.Box>
+        <Empty.Action
+          grow
+          message="No entry selected"
+          action={isPreview || bindDisabled ? undefined : "Add data"}
+          onClick={handleAdd}
+        />
       )}
     </Task.Views.Panes>
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device>) => {
+/** The plan of each enabled tag, by entry key. */
+const TagPlansContext = createContext<
+  ReadonlyMap<string, Task.ReadChannelPlan | undefined>
+>(new Map());
+TagPlansContext.displayName = "MQTT.TagPlansContext";
+
+/** The plan of a message or a tag, in the plan of the whole task. */
+type SourcePlan =
+  | { type: "message"; plan: ICD.MessagePlan }
+  | { type: "tag"; plan: Task.ReadChannelPlan };
+
+interface PlansProps extends PropsWithChildren {
+  device: Device.Device;
+}
+
+/**
+ * Plans the channels of every message and tag that the task reads, together and as
+ * deploying plans them, for the tree and the panes.
+ */
+const Plans = ({ device, children }: PlansProps): ReactElement => {
+  const entries = PForm.useFieldValue(root.config.entries);
+  const messages = ICD.useMessages();
+  const enabled = entries.filter(({ disabled }) => !disabled);
+  const bound = enabled.filter(isPlain).flatMap((source) =>
+    source.messages.flatMap((read, r) => {
+      const message = ICD.messageOf(messages, source, r);
+      if (message == null) return [];
+      const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
+      return [{ source, read: r, message, fields }];
+    }),
+  );
+  const tags = enabled.filter((e) => e.type === "sparkplug");
+  const stored = splitStored(device.properties.read, entries);
+  const sources = [
+    ...bound.map((b) => ({
+      key: b.source.key,
+      position: b.read,
+      topic: b.source.topic,
+      read: b.source.messages[b.read],
+      message: b.message,
+      prefix: namePrefix(device.name, b.source.topic),
+      props: ICD.Stored.of(stored, storedSource(b.source), b.read),
+    })),
+    ...tags.map((entry) => ({
+      entry,
+      name: device.name,
+      props: device.properties.read[sparkplugPropertiesKey(entry)],
+    })),
+  ];
+  const plans = Task.useChannelPlans<SourcePlan>(sources, (planner) => {
+    const plan = planRead(planner, device, bound, tags, entries);
+    return [
+      ...plan.messages.map((p): SourcePlan => ({ type: "message", plan: p })),
+      ...plan.tags.map((p): SourcePlan => ({ type: "tag", plan: p })),
+    ];
+  });
+  const reads = bound.map(({ source, read }, i): ICD.PlannedRead => {
+    const p = plans[i];
+    return {
+      path: plainPath(source.key),
+      read,
+      plan: p?.type === "message" ? p.plan : undefined,
+    };
+  });
+  const tagPlans = new Map(
+    tags.map((entry, i) => {
+      const p = plans[bound.length + i];
+      return [entry.key, p?.type === "tag" ? p.plan : undefined];
+    }),
+  );
+  return (
+    <ICD.Plans plans={reads}>
+      <TagPlansContext value={tagPlans}>{children}</TagPlansContext>
+    </ICD.Plans>
+  );
+};
+
+const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
   const entries = PForm.useFieldValue(root.config.entries);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
     ICD.Tree.initialExpanded(entries),
   );
+  const made = useRef(new Set<string>());
   const plain = entries.filter(isPlain);
   const resolve = (entry: ReadEntry) => {
     if (entry.type !== "sparkplug") return {};
@@ -842,119 +1005,119 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device>) => {
     return { channel: stored?.channels[""] ?? 0 };
   };
   const body = (
-    <>
+    <Plans device={device}>
       <Entries
         device={device}
         selected={selected}
         onSelect={setSelected}
         expanded={expanded}
         onExpand={setExpanded}
+        made={made}
       />
       {plain.flatMap(({ key, messages }) =>
         messages.map(({ message }, read) => (
           <ICD.SuitRead key={`${key}/${message}`} path={plainPath(key)} read={read} />
         )),
       )}
-    </>
+    </Plans>
   );
   return (
     <>
-      {unique.unique(plain.map((e) => e.icd)).reduceRight(
-        (child, key) => (
-          <ICD.WithFormat key={key} icdKey={key}>
-            {child}
-          </ICD.WithFormat>
-        ),
-        body,
-      )}
+      <ICD.WithFormats icdKeys={plain.map((e) => e.icd)}>{body}</ICD.WithFormats>
       <Task.BindChannels path={root.config.entries} resolve={resolve} />
     </>
   );
 };
 
-const Properties = () => <SelectDevice />;
+const Properties = () => <Device.Select />;
 
 const Form = PlatformDevice.wrapTaskForm({
-  use,
-  useConfigure: useConnectModal,
-  useNoneSelected,
+  use: Device.use,
+  useConfigure: Device.useConnectModal,
+  useNoneSelected: Device.useNoneSelected,
   Content,
 });
 
-const getInitialValues: Task.GetInitialValues<ReadSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = READ_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  return { name: DEFAULT_NAME, type: READ_TYPE, config: cfg };
+/** The channels that deploying gives the messages and tags that a task reads. */
+interface ReadPlan {
+  /** The plan of each message, in the order that planRead takes them. */
+  messages: ICD.MessagePlan[];
+  /** The plan of each tag, in the order that planRead takes them. */
+  tags: Task.ReadChannelPlan[];
+}
+
+/**
+ * Plans the channels of each message and then each tag, in deploy order with one
+ * planner. A message plans with the channels that entries bind and that earlier
+ * messages keep, so it leaves a stored channel that another binding writes. Changes no
+ * argument.
+ */
+const planRead = (
+  planner: Task.Planner,
+  dev: Pick<Device.Device, "name" | "properties">,
+  bound: ICD.BoundMessage<PlainReadEntry>[],
+  tags: SparkplugReadEntry[],
+  entries: ReadEntry[],
+): ReadPlan => {
+  const stored = splitStored(dev.properties.read, entries);
+  const messages = ICD.planMessages(
+    planner,
+    bound,
+    writtenChannels(entries),
+    (b) => namePrefix(dev.name, b.source.topic),
+    (b) => ICD.Stored.of(stored, storedSource(b.source), b.read),
+  );
+  const plans = tags.map((entry) => {
+    const field = tagField(dev.name, entry);
+    return Task.planReadChannels({
+      planner,
+      props: dev.properties.read[sparkplugPropertiesKey(entry)],
+      fields: [field],
+      namePrefix: field.name,
+      indexKey: "",
+    });
+  });
+  return { messages, tags: plans };
 };
 
-/** Gives a tag a channel: the one it has, the one the device stores, or a new one. */
-const configureTag = async (
+/** Gives a tag its channel, as plan plans it. */
+const applyTag = async (
   client: Synnax,
-  dev: Device,
+  dev: Device.Device,
   entry: SparkplugReadEntry,
+  plan: Task.ReadChannelPlan,
 ): Promise<void> => {
-  const name = primitive.isNonZero(entry.name)
-    ? entry.name
-    : sparkplugChannelName(dev.name, entry);
-  // A tag reads whole into one channel, as the field at the empty pointer.
-  const field = {
-    key: entry.key,
-    pointer: "",
-    channel: entry.channel,
-    name,
-    dataType: entry.dataType,
-  };
-  await Task.configureReadChannels({
-    client,
-    stored: { read: dev.properties.read, key: sparkplugPropertiesKey(entry) },
-    fields: [field],
-    namePrefix: name,
-    indexKey: "",
+  const field = tagField(dev.name, entry);
+  await Task.applyReadChannels(client, plan, [field], {
+    read: dev.properties.read,
+    key: sparkplugPropertiesKey(entry),
   });
   entry.channel = field.channel;
 };
 
 /**
- * Gives each field that a message reads a channel: the one it has, the one the device
- * stores for its pointer unless written holds it, or a new one of the binding's data
- * type. Adds the channels it binds to written.
+ * Gives each field that a message reads its channel, as plan plans it, and stores the
+ * channels under the message.
  */
-const configureMessage = async (
+const applyMessage = async (
   client: Synnax,
-  dev: Device,
+  dev: Device.Device,
   bound: ICD.BoundMessage<PlainReadEntry>,
-  written: Set<channel.Key>,
+  plan: ICD.MessagePlan,
 ): Promise<void> => {
-  const { source: entry, read: r, message, fields } = bound;
-  const read = entry.messages[r];
-  const propertiesKey = storedKey(entry.topic, read.message);
-  const props = storedOf(dev.properties.read, entry, r);
-  if (props != null && dev.properties.read[propertiesKey] == null) {
-    dev.properties.read[propertiesKey] = props;
-    delete dev.properties.read[entry.topic];
-  }
-  const stored = props?.channels ?? {};
-  // A field with no channel takes the one the device stores for its pointer, unless
-  // another binding writes it.
-  for (const f of fields) {
-    const ch = read.bindings.find(({ field }) => field === f.key)?.channel ?? 0;
-    if (ch === 0 && written.has(stored[f.pointer])) delete stored[f.pointer];
-  }
-  const channels = await ICD.configureMessage(
-    client,
-    bound,
-    messagePrefix(dev.name, entry.topic, r, message.name),
-    { read: dev.properties.read, key: propertiesKey },
-  );
-  channels.forEach((ch) => written.add(ch));
+  const { source: entry, read: r } = bound;
+  await ICD.applyMessage(client, bound, plan, {
+    read: dev.properties.read,
+    key: ICD.Stored.key(entry.topic, entry.messages[r].message),
+  });
 };
 
 /** Gives each field and tag that an enabled entry reads a channel, and binds it. */
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  const dev = await client.devices.retrieve({ key: config.device, schemas: SCHEMAS });
+  const dev = await client.devices.retrieve({
+    key: config.device,
+    schemas: Device.SCHEMAS,
+  });
   const enabled = config.entries.filter(({ disabled }) => !disabled);
   const topics = enabled.filter(isPlain);
   const messages = await ICD.retrieveMessages(
@@ -969,12 +1132,19 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   );
   const before = deep.copy(dev.properties);
   try {
-    const written = writtenChannels(config.entries);
-    for (const message of bound) await configureMessage(client, dev, message, written);
-    for (const entry of enabled)
-      if (entry.type === "sparkplug") await configureTag(client, dev, entry);
+    // Each entry gets its share of the channels stored under its topic, even when it is
+    // disabled or a create below fails.
+    dev.properties.read = splitStored(dev.properties.read, config.entries);
+    const tags = enabled.filter((e) => e.type === "sparkplug");
+    const plan = await Task.planChannels(client, (planner) =>
+      planRead(planner, dev, bound, tags, config.entries),
+    );
+    for (const [i, message] of bound.entries())
+      await applyMessage(client, dev, message, plan.messages[i]);
+    for (const [i, entry] of tags.entries())
+      await applyTag(client, dev, entry, plan.tags[i]);
   } finally {
-    await PlatformDevice.setProperties(client, dev, before, SCHEMAS);
+    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
   }
   return [config, dev.rack];
 };
@@ -987,16 +1157,3 @@ export const Read = Task.wrapForm({
   type: "mqtt_read",
   onConfigure,
 });
-
-export const useCreateRead = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const ReadSelectable: Selector.Selectable = {
-  type: READ_TYPE,
-  title: DEFAULT_NAME,
-  label: "Read",
-  icon: <Icon.Logo.MQTT />,
-  useOnSelect: useCreateRead,
-};

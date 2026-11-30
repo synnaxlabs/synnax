@@ -111,7 +111,7 @@ public:
             .ir = static_cast<const ir::IR &>(this->program),
             .channels = digests
         };
-        this->node_state = std::make_shared<state::State>(
+        auto [opened_state, open_err] = state::State::open(
             state_cfg,
             this->channel_state,
             str_st,
@@ -119,6 +119,8 @@ public:
             var_st,
             errors::noop_handler
         );
+        if (open_err) throw std::runtime_error(open_err.message());
+        this->node_state = std::move(opened_state);
 
         auto time_mod = std::make_shared<stl::time::Module>(
             str_st,

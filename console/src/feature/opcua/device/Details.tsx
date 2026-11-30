@@ -30,17 +30,17 @@ import {
   useState,
 } from "react";
 
-import { commandTimeout } from "@/feature/opcua/device/commandTimeout";
+import { readNodeTimeout } from "@/feature/opcua/device/commandTimeout";
 import { createHaulItem, HAUL_TYPE } from "@/feature/opcua/device/haul";
 import { HaulPreview } from "@/feature/opcua/device/HaulPreview";
-import { executeScanCommand } from "@/feature/opcua/device/scanCommand";
-import { type Device } from "@/feature/opcua/device/types";
 import {
   type NodeDetails,
   nodeDetailsZ,
   nodeIdentity,
   READ_NODE_COMMAND_TYPE,
-} from "@/feature/opcua/task/types";
+} from "@/feature/opcua/device/scan";
+import { executeScanCommand } from "@/feature/opcua/device/scanCommand";
+import type { Device } from "@/feature/opcua/device/types";
 import { CSS } from "@/platform/css";
 
 interface DetailsProps {
@@ -138,7 +138,11 @@ const Reading = ({
   return (
     <Flex.Box y gap="small">
       {shown?.text != null && (
-        <Text.Text variant="code" color={11} className={CSS.BE("opc-details", "value")}>
+        <Text.Text
+          variant="numeric"
+          color={11}
+          className={CSS.BE("opc-details", "value")}
+        >
           {shown.text}
         </Text.Text>
       )}
@@ -148,7 +152,7 @@ const Reading = ({
             <Description.Item key={path}>
               <Description.Label>{path}</Description.Label>
               <Description.Value
-                variant="code"
+                variant="numeric"
                 color={11}
                 className={CSS.BE("opc-details", "value")}
               >
@@ -174,6 +178,7 @@ const Reading = ({
             <Text.Text
               level="small"
               color={9}
+              variant="numeric"
               className={CSS.BE("opc-details", "time")}
             >
               {new TimeStamp(time).toString("dateTime", "local")}
@@ -230,12 +235,12 @@ export const Details = ({
       // and a selection that changes meanwhile is never read.
       await reading.current;
       if (signal.aborted) return;
-      const { rack, properties } = deviceRef.current;
+      const { key, rack, properties } = deviceRef.current;
       const read = executeScanCommand(client, rack, {
         type: READ_NODE_COMMAND_TYPE,
-        args: { connection: properties.connection, node_id: nodeId, field },
+        args: { device: key, node_id: nodeId, field },
         schema: nodeDetailsZ,
-        timeout: commandTimeout(properties.connection),
+        timeout: readNodeTimeout(properties.connection),
       });
       reading.current = read.catch(() => undefined);
       let next: State;
@@ -278,10 +283,10 @@ export const Details = ({
             value={details.nodeClass === "Variable" ? access(details) : undefined}
           />
           <Row label="Sampling" value={sampling(details.minimumSamplingInterval)} />
-          <Row label="Node ID" value={details.node.nodeId} variant="code">
+          <Row label="Node ID" value={details.node.nodeId}>
             {breakAfterSeparators(details.node.nodeId)}
           </Row>
-          <Row label="Field" value={details.node.field} variant="code">
+          <Row label="Field" value={details.node.field}>
             {breakAfterSeparators(details.node.field)}
           </Row>
           <Row

@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
-  type color,
   type CrudeTimeRange,
   deep,
   type destructor,
@@ -21,8 +20,9 @@ import {
 import { z } from "zod";
 
 import { actions } from "@/actions";
-import { type framer } from "@/framer";
-import { type label } from "@/label";
+import type { color } from "@/color";
+import type { framer } from "@/framer";
+import type { label } from "@/label";
 import { query } from "@/query";
 import { createOf, encode, parentOf, reduceAll } from "@/ranger/actions";
 import {
@@ -33,8 +33,7 @@ import {
   set,
 } from "@/ranger/actions.gen";
 import { kv } from "@/ranger/kv";
-import { Client as KVClient } from "@/ranger/kv/client";
-import { type Name, type Params } from "@/ranger/payload";
+import type { Name, Params } from "@/ranger/payload";
 import {
   type Key,
   keyZ,
@@ -55,8 +54,8 @@ import {
   shortcutZ,
 } from "@/ranger/where.gen";
 import { Writer } from "@/ranger/writer";
-import { type resource } from "@/resource";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import type { resource } from "@/resource";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_range_action_set";
 export const DELETE_CHANNEL_NAME = "sy_range_delete";
@@ -99,7 +98,7 @@ const createTables = (
 
 interface RangeConstructionOptions {
   frameClient: framer.Client;
-  kv: KVClient;
+  kv: kv.Client;
   labelClient: label.Client;
   rangeClient: Client;
 }
@@ -111,9 +110,9 @@ interface RangeConstructionOptions {
 export class Range {
   key: string;
   name: string;
-  readonly kv: KVClient;
+  readonly kv: kv.Client;
   readonly timeRange: TimeRange;
-  readonly color?: color.Color;
+  readonly color?: color.Ref;
   /** The key of the range this range is nested in. */
   readonly parent?: Key;
   /** The keys of the labels attached to the range. */
@@ -408,7 +407,7 @@ export class Client extends query.Retriever<
   }
 
   private markParent(key: Key): void {
-    this.store.set(key, (p) =>
+    this.store.mirrorSet(key, (p) =>
       p == null || p.hasChildren
         ? p
         : this.sugarOne({ ...p.payload, hasChildren: true }),
@@ -417,8 +416,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached range and sends them to the Core. Paths and values
-   * take the camelCase form of the cached range. Returns false without side effects
-   * when the range is not cached.
+   * take the camelCase form of the cached range.
+   * @throws {NotCachedError} if the range is not cached, before any change.
    * @throws {Error} if the range cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the cached range drops the actions.
    */
@@ -426,7 +425,10 @@ export class Client extends query.Retriever<
     return await this.dispatcher.dispatch(key, array.toArray(actions));
   }
 
-  /** Stages actions that commit atomically as one dispatch. */
+  /**
+   * Stages actions that commit atomically as one dispatch.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key): actions.Transaction<Action> {
     return this.dispatcher.transaction(key);
   }
@@ -443,11 +445,11 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  async retrieve(params: Key | Name | OneParams): Promise<Range>;
-  async retrieve(
+  override async retrieve(params: Key | Name | OneParams): Promise<Range>;
+  override async retrieve(
     params: Name[] | CrudeTimeRange | query.RequestInput<typeof retrieveMultiParamsZ>,
   ): Promise<Range[]>;
-  async retrieve(
+  override async retrieve(
     params:
       | Key
       | Name
@@ -486,15 +488,20 @@ export class Client extends query.Retriever<
     });
   }
 
-  private createKVClient(key: Key): KVClient {
-    return new KVClient(key, this.cfg.unary, this.kvPairs);
+  private createKVClient(key: Key): kv.Client {
+    return new kv.Client(key, this.cfg.unary, this.kvPairs);
   }
 
   private async fetchSingle(key: Key): Promise<Range> {
     const cached = this.store.get(key);
     if (cached != null) return cached;
     const ranges = await this.store.retrieve([key]);
-    checkForMultipleOrNoResults("range", { where: { key: { eq: key } } }, ranges, true);
+    util.checkForMultipleOrNoResults(
+      "range",
+      { where: { key: { eq: key } } },
+      ranges,
+      true,
+    );
     return ranges[0];
   }
 
@@ -517,7 +524,7 @@ export class Client extends query.Retriever<
     return result;
   }
 
-  getKV(range: Key): KVClient {
+  getKV(range: Key): kv.Client {
     return this.createKVClient(range);
   }
 

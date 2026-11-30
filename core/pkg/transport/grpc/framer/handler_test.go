@@ -28,7 +28,9 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -169,7 +171,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 			Expect(
 				write.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
 		It("Should decode a protobuf frame", func(ctx SpecContext) {
@@ -189,7 +191,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 			Expect(
 				write.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](4, 5, 6)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](4, 5, 6)))
 		})
 
 		It("Should fail to receive a buffer that does not decode", func(
@@ -209,7 +211,10 @@ var _ = Describe("gRPC Framer Transport", func() {
 					Buffer:  []byte{0x01, 0x02},
 				},
 			)
-			Eventually(errs).Should(Receive(MatchError(io.ErrUnexpectedEOF)))
+			Eventually(errs).Should(Receive(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("remote sent a frame that ends early")),
+			)))
 		})
 
 		It("Should fail to receive an open command for a missing channel", func(
@@ -280,7 +285,20 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(fr.KeysSlice())).To(Equal(keys))
 			Expect(
 				fr.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int64](10, 20, 30)))
+			).To(MatchSeriesData(telem.NewSeriesV[int64](10, 20, 30)))
+		})
+
+		It("Should send an empty frame with no buffer", func(ctx SpecContext) {
+			keys := createVirtualChannel(ctx, telem.Int64T)
+			serve(transport.FrameStreamer, 1, framer.StreamerResponse{Ack: true})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.StreamerRequest{Keys: keys.Uint32()},
+			)[0]
+			Expect(res.Ack).To(BeTrue())
+			Expect(res.Buffer).To(BeEmpty())
+			Expect(res.Frame).To(BeNil())
 		})
 
 		It("Should keep the codec when a later request names no keys", func(
@@ -302,7 +320,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			fr := MustSucceed(newClientCodec(ctx, keys).Decode(res.Buffer))
 			Expect(
 				fr.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)))
 		})
 
 		It("Should send a protobuf frame before a request names keys", func(
@@ -325,7 +343,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(fr.KeysSlice()).To(Equal([]channel.Key(keys)))
 			Expect(
 				fr.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
+			).To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
 		})
 
 		It("Should receive a request for an ack", func(ctx SpecContext) {
@@ -340,6 +358,18 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(req.AckRequested).To(BeTrue())
 		})
 
+		It("Should receive a request for missed markers", func(ctx SpecContext) {
+			requests, _ := serve(transport.FrameStreamer, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.StreamerRequest{MissedRequested: true},
+			)
+			var req framer.StreamerRequest
+			Eventually(requests).Should(Receive(&req))
+			Expect(req.MissedRequested).To(BeTrue())
+		})
+
 		DescribeTable(
 			"Should send an ack",
 			func(ctx SpecContext, keyed bool) {
@@ -350,6 +380,21 @@ var _ = Describe("gRPC Framer Transport", func() {
 				serve(transport.FrameStreamer, 1, framer.StreamerResponse{Ack: true})
 				res := exchange(MustSucceed(client.Exec(ctx)), 1, &req)[0]
 				Expect(res.Ack).To(BeTrue())
+			},
+			Entry("through the protobuf frame", false),
+			Entry("through the codec", true),
+		)
+
+		DescribeTable(
+			"Should send a missed marker",
+			func(ctx SpecContext, keyed bool) {
+				var req grpcframer.StreamerRequest
+				if keyed {
+					req.Keys = createVirtualChannel(ctx, telem.Int64T).Uint32()
+				}
+				serve(transport.FrameStreamer, 1, framer.StreamerResponse{Missed: true})
+				res := exchange(MustSucceed(client.Exec(ctx)), 1, &req)[0]
+				Expect(res.Missed).To(BeTrue())
 			},
 			Entry("through the protobuf frame", false),
 			Entry("through the codec", true),
@@ -395,7 +440,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(fr.KeysSlice())).To(Equal(keys))
 			Expect(
 				fr.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
 		It("Should send an ack without a buffer", func(ctx SpecContext) {
@@ -454,7 +499,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(fr.KeysSlice()).To(Equal([]channel.Key(keys)))
 			Expect(
 				fr.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](4, 5, 6)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](4, 5, 6)))
 		})
 	})
 

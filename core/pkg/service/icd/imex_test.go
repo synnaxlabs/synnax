@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("ImEx", func() {
@@ -39,13 +38,9 @@ var _ = Describe("ImEx", func() {
 		}
 		// Export reads only committed ICDs, and the suite's open transaction holds the
 		// write lock of its DB, so the spec commits to a DB of its own.
-		exportDB := DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(exportDB.Run)
+		exportDB := openDB()
 		registry := imex.NewService()
-		exportSvc := MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   exportDB,
-			ImEx: registry,
-		}))
+		exportSvc := openService(ctx, exportDB, registry)
 		Expect(exportDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return exportSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
@@ -61,11 +56,7 @@ var _ = Describe("ImEx", func() {
 		Expect(id.Type).To(Equal(resource.TypeICD))
 		key := MustSucceed(uuid.Parse(id.Key))
 		Expect(key).ToNot(Equal(ic.Key))
-		var res icd.ICD
-		Expect(exportSvc.NewRetrieve().
-			Where(icd.MatchKeys(key)).
-			Entry(&res).
-			Exec(ctx, exportDB)).To(Succeed())
+		res := retrieveICD(ctx, exportSvc, exportDB, key)
 		Expect(res.Name).To(Equal("Exported"))
 		Expect(res.Messages).To(HaveExactElements(SatisfyAll(
 			HaveField("Key", ic.Messages[0].Key),

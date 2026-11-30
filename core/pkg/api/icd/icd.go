@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -28,17 +29,18 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Errors encodes the problems that a check finds.
+	//
+	// [REQUIRED]
+	Errors *errors.Codec
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the ICD API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ICD = override.Nil(c.ICD, other.ICD)
+	c.Errors = override.Nil(c.Errors, other.Errors)
 	return c
 }
 
@@ -46,21 +48,23 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.icd")
 	v.NotNil("icd", c.ICD)
+	v.NotNil("errors", c.Errors)
 	return v.Error()
 }
 
 // Service is the API for interface control documents.
 type Service struct {
 	internal *icd.Service
+	errors   *errors.Codec
 }
 
 // NewService creates the ICD API service.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{internal: cfg.ICD}, nil
+	return &Service{internal: cfg.ICD, errors: cfg.Errors}, nil
 }
 
 type (
@@ -69,13 +73,13 @@ type (
 )
 
 type CreateRequest struct {
-	ICDs []ICD `json:"icds" msgpack:"icds"`
+	ICDs []ICD `json:"icds"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type CreateResponse struct {
-	ICDs []ICD `json:"icds" msgpack:"icds"`
+	ICDs []ICD `json:"icds"`
 }
 
 // Create creates the given ICDs in tx. It refuses an ICD whose key exists.
@@ -97,16 +101,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[icd.Key, icd.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[icd.Action]
+
 // Dispatch applies the action sequence to the target ICD in tx. Subscribers to the ICD
 // action channel receive the sequence after tx commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[icd.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -138,11 +148,12 @@ func (s *Service) Retrieve(
 }
 
 type CheckRequest struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 type CheckResponse struct {
-	Problems validate.Problems `json:"problems" msgpack:"problems"`
+	// Problems holds each problem as an encoded validate.PathError.
+	Problems []errors.Payload `json:"problems"`
 }
 
 // Check returns every problem in an ICD without storing it. The subject needs retrieve
@@ -155,31 +166,47 @@ func (s *Service) Check(
 	if err := snap.Enforce(req.ICD.ResourceID()); err != nil {
 		return CheckResponse{}, err
 	}
-	return CheckResponse{Problems: icd.Check(req.ICD)}, nil
+	problems := icd.Check(req.ICD)
+	res := CheckResponse{Problems: make([]errors.Payload, len(problems))}
+	for i, p := range problems {
+		res.Problems[i] = s.errors.Encode(p, false)
+	}
+	return res, nil
 }
 
 type ImportRequest struct {
-	Key    Key              `json:"key"    msgpack:"key"`
-	Format icd.ImportFormat `json:"format" msgpack:"format"`
-	Data   []byte           `json:"data"   msgpack:"data"`
+	// Key is the ICD to import into. With Name, it is the key of the new ICD.
+	Key Key `json:"key"`
+	// Name, when not empty, creates an ICD with this name and imports into it in the
+	// same transaction, so a bad file leaves no ICD.
+	Name   string           `json:"name"`
+	Format icd.ImportFormat `json:"format"`
+	Data   []byte           `json:"data"`
 	// DispatchKey is stamped onto the create broadcast so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type ImportResponse struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 // Import replaces the messages of an ICD in tx with those parsed from a DBC file or a
-// field table.
+// field table. With a name, it creates the ICD that holds them.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	req ImportRequest,
 ) (ImportResponse, error) {
-	ic, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Import(ctx, req.Key, req.Format, req.Data)
+	var (
+		w   = s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+		ic  ICD
+		err error
+	)
+	if req.Name == "" {
+		ic, err = w.Import(ctx, req.Key, req.Format, req.Data)
+	} else {
+		ic, err = w.ImportNew(ctx, req.Key, req.Name, req.Format, req.Data)
+	}
 	if err != nil {
 		return ImportResponse{}, err
 	}
@@ -187,7 +214,7 @@ func (s *Service) Import(
 }
 
 type DeleteRequest struct {
-	Keys []Key `json:"keys" msgpack:"keys"`
+	Keys []Key `json:"keys"`
 }
 
 // Delete deletes the ICDs with the given keys in tx. A key that matches no ICD is

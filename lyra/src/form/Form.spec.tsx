@@ -7,18 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { compare, deep, type record, TimeSpan } from "@synnaxlabs/x";
+import { compare, deep, type record } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Form } from "@/form";
-import { createLocalStore } from "@/form/store";
+import { createLocalStore } from "@/form/testutil";
 import { Input } from "@/input";
-import { loadLanguage } from "@/input/time/suggest";
-import { mockBoundingClientRect } from "@/testutil/dom";
 
 const basicFormSchema = z
   .object({
@@ -245,6 +243,16 @@ describe("Form", () => {
           message: "Not John",
         });
       });
+      it("should word a check's issue that has no message by the field it checks", () => {
+        const { result } = renderHook(useBasicForm);
+        act(() => {
+          result.current.addCheck(path.age, z.number().lt(18));
+        });
+        expect(result.current.get(path.age).status).toMatchObject({
+          variant: "error",
+          message: "Age must be less than 18",
+        });
+      });
       it("should not make the form invalid", () => {
         const { result } = renderHook(useBasicForm);
         act(() => {
@@ -432,6 +440,20 @@ describe("Form", () => {
       );
       expect(result.current.focus(path.nested.ssn)).toBe(true);
       expect(handler).toHaveBeenCalledExactlyOnceWith("nested.ssn");
+    });
+    it("should not run a handler above the path when the call is exact", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      expect(
+        result.current.focus(path.nested.ssn, { optional: true, exact: true }),
+      ).toBe(false);
+      expect(handler).not.toHaveBeenCalled();
     });
     it("should take focus at a field that shows the path", () => {
       const withField = ({ children }: PropsWithChildren): ReactElement => (
@@ -930,70 +952,6 @@ describe("Form", () => {
       fireEvent.blur(input);
       // we're executing an async parse so we need to wait for the error to show up
       expect(c.findByText("You must be at least 5 years old.")).toBeTruthy();
-    });
-  });
-
-  describe("TimeSpanField", () => {
-    beforeAll(loadLanguage);
-    beforeAll(() => {
-      Element.prototype.getBoundingClientRect = mockBoundingClientRect(0, 0, 100, 100);
-    });
-    const spanSchema = z.object({
-      timeoutMs: z.number(),
-      keepAlive: z.number().optional(),
-    });
-    const span = deep.path<z.infer<typeof spanSchema>>();
-    const SpanForm = (props: PropsWithChildren): ReactElement => {
-      const methods = Form.use<typeof spanSchema>({
-        values: { timeoutMs: 1500, keepAlive: 30 },
-        schema: spanSchema,
-      });
-      return <Form.Form<typeof spanSchema> {...methods}>{props.children}</Form.Form>;
-    };
-    const edit = (input: HTMLElement, value: string): void => {
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value } });
-      fireEvent.blur(input);
-    };
-
-    it("should show and store the number in its unit", () => {
-      const c = render(
-        <Form.TimeSpanField path={span.timeoutMs} unit={TimeSpan.MILLISECOND} />,
-        { wrapper: SpanForm },
-      );
-      const input = c.getByDisplayValue("1s 500ms");
-      edit(input, "250");
-      expect(c.getByDisplayValue("250ms")).toBeTruthy();
-    });
-
-    it("should name the bound a span crosses", () => {
-      const c = render(
-        <Form.TimeSpanField
-          path={span.timeoutMs}
-          label="Timeout"
-          unit={TimeSpan.MILLISECOND}
-          bounds={{ upper: TimeSpan.MINUTE }}
-        />,
-        { wrapper: SpanForm },
-      );
-      const input = c.getByDisplayValue("1s 500ms");
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value: "5min" } });
-      expect(c.getByText("Timeout must be 1min or less")).toBeTruthy();
-    });
-
-    it("should store undefined when an emptiable field is emptied", () => {
-      const c = render(
-        <Form.TimeSpanField
-          path={span.keepAlive}
-          unit={TimeSpan.SECOND}
-          emptiable
-          inputProps={{ placeholder: "30s" }}
-        />,
-        { wrapper: SpanForm },
-      );
-      edit(c.getByDisplayValue("30s"), "");
-      expect(c.getByPlaceholderText("30s")).toHaveProperty("value", "");
     });
   });
 

@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/unsafe"
 )
 
@@ -129,12 +130,23 @@ const variableLengthPrefixSize = 4
 
 // MarshalVariableSample wraps a single variable-length sample with a uint32 LE length
 // prefix. This is useful for code that accumulates samples into a Series.Data buffer
-// incrementally rather than using NewSeriesV.
+// incrementally rather than using NewSeriesV. It panics on a sample of 4 GiB or more.
 func MarshalVariableSample(sample []byte) []byte {
-	b := make([]byte, variableLengthPrefixSize+len(sample))
+	b := make([]byte, variableLengthPrefixSize+variableLength(len(sample)))
 	ByteOrder.PutUint32(b, uint32(len(sample)))
 	copy(b[variableLengthPrefixSize:], sample)
 	return b
+}
+
+// variableLength returns n. It panics when n does not fit the uint32 length prefix.
+func variableLength(n int) int {
+	if uint64(n) > math.MaxUint32 {
+		panic(fmt.Sprintf(
+			"telem: a variable sample of %d bytes does not fit the 32-bit length prefix",
+			n,
+		))
+	}
+	return n
 }
 
 // UnmarshalVariableSample returns the variable-length sample at the start of data and
@@ -154,7 +166,7 @@ func UnmarshalVariableSample(data []byte) (sample []byte, n int) {
 func marshalVariable[T VariableSample](data []T) []byte {
 	total := lo.SumBy(
 		data,
-		func(v T) int64 { return int64(len(v)) + variableLengthPrefixSize },
+		func(v T) int { return variableLength(len(v)) + variableLengthPrefixSize },
 	)
 	b := make([]byte, total)
 	offset := 0
@@ -303,8 +315,6 @@ func NewSeriesFromAny(value any, dt DataType) Series {
 		return NewSeriesV(castToBytes(value))
 	case JSONT:
 		return lo.Must(NewJSONSeriesV(value))
-	case UnknownT:
-		fallthrough
 	default:
 		panic(fmt.Sprintf("unsupported data type %s", dt))
 	}
@@ -369,8 +379,10 @@ func castToString(value any) string {
 		TimeStamp,
 		TimeSpan:
 		return fmt.Sprintf("%d", v)
-	case float32, float64:
-		return fmt.Sprintf("%g", v)
+	case float32:
+		return xstrconv.FormatFloat(float64(v), 32)
+	case float64:
+		return xstrconv.FormatFloat(v, 64)
 	case string:
 		return v
 	default:

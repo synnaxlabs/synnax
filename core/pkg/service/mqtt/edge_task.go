@@ -82,20 +82,33 @@ func newPublishedTag(
 	if cfg.CommandChannel == 0 {
 		return t, declared, nil
 	}
+	cmd, ok := channels[cfg.CommandChannel]
+	if !ok {
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %d does not exist", cfg.Name, cfg.CommandChannel,
+		)
+	}
 	command, err := newReadTag(SparkplugReadEntry{
 		Group:    node.Group,
 		EdgeNode: node.EdgeNode,
 		Tag:      cfg.Name,
 		Channel:  cfg.CommandChannel,
-	}, channels)
+	}, cmd.Index(), cmd.DataType)
 	if err != nil {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(err, "command channel")
+	}
+	if cmd.IsIndex {
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %s is an index channel", cfg.Name, cmd.Name,
+		)
 	}
 	if !sparkplug.Compatible(command.dataType, sparkplugType) {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %s of type %s cannot take values of %s",
-			cfg.Name, channels[cfg.CommandChannel].Name, command.dataType,
+			cfg.Name, cmd.Name, command.dataType,
 			sparkplugType,
 		)
 	}
@@ -212,7 +225,7 @@ var _ driver.Writer = (*edgeSession)(nil)
 // Open implements driver.Sink. It connects with the current properties of the broker
 // device, and returns after the first connection attempt. It returns an error when the
 // edge node cannot take those properties.
-func (n *edgeNode) Open(ctx context.Context) (driver.Writer, error) {
+func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, error) {
 	e := &edgeSession{
 		edgeNode: n,
 		commands: make(chan sparkplug.Command, commandBacklog),

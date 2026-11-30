@@ -131,6 +131,15 @@ var _ = Describe("Fit", func() {
 		Expect(truncated).To(BeTrue())
 	})
 
+	It("Should keep the items of a list up to the first that does not fit", func() {
+		item := strings.Repeat("x", 600<<10)
+		kept, truncated := MustSucceed2(
+			driver.Fit(nil, [][]string{{item + "a", item + "b", "c"}}),
+		)
+		Expect(kept).To(Equal([][]string{{item + "a"}}))
+		Expect(truncated).To(BeTrue())
+	})
+
 	It("Should leave room for the rest of the answer", func() {
 		item := strings.Repeat("x", 300<<10)
 		rest := map[string]string{"shapes": strings.Repeat("y", 600<<10)}
@@ -171,11 +180,11 @@ var _ = Describe("ScanTask", func() {
 
 	open := func(interval time.Duration) *driver.ScanTask {
 		GinkgoHelper()
-		st := MustSucceed(driver.NewScanTask(driver.ScanTaskConfig{
-			Scanner: scanner,
-			DB:      db, Status: statusSvc,
-			Device:             deviceSvc,
-			Make:               deviceMake,
+		st := MustSucceed(driver.NewScanTask(driver.DeviceScanTaskConfig{
+			Scanner:            scanner,
+			DB:                 db,
+			Status:             statusSvc,
+			Resources:          driver.DeviceResources(deviceSvc, deviceMake, rackKey),
 			ReachableMessage:   "Broker connected",
 			UnreachableMessage: "Failed to reach broker",
 			Task:               t,
@@ -220,16 +229,36 @@ var _ = Describe("ScanTask", func() {
 	}
 
 	Describe("NewScanTask", func() {
-		It("Should reject a configuration with no make", func() {
-			Expect(driver.NewScanTask(driver.ScanTaskConfig{
-				Scanner: scanner,
-				DB:      db, Status: statusSvc,
-				Device:             deviceSvc,
-				ReachableMessage:   "Broker connected",
-				UnreachableMessage: "Failed to reach broker",
-				Task:               t,
-			})).Error().To(MatchError(ContainSubstring("make")))
-		})
+		type deviceResources = driver.Resources[
+			device.Key,
+			device.Device,
+			device.StatusDetails,
+		]
+		DescribeTable("Should reject a configuration with a missing resource function",
+			func(field string, unset func(*deviceResources)) {
+				res := driver.DeviceResources(deviceSvc, deviceMake, rackKey)
+				unset(&res)
+				Expect(driver.NewScanTask(driver.DeviceScanTaskConfig{
+					Scanner:            scanner,
+					DB:                 db,
+					Status:             statusSvc,
+					Resources:          res,
+					ReachableMessage:   "Broker connected",
+					UnreachableMessage: "Failed to reach broker",
+					Task:               t,
+				})).Error().To(MatchError(ContainSubstring(field)))
+			},
+			Entry("observe", "resources.observe",
+				func(r *deviceResources) { r.Observe = nil }),
+			Entry("retrieve", "resources.retrieve",
+				func(r *deviceResources) { r.Retrieve = nil }),
+			Entry("owns", "resources.owns", func(r *deviceResources) { r.Owns = nil }),
+			Entry("name", "resources.name", func(r *deviceResources) { r.Name = nil }),
+			Entry("details", "resources.details",
+				func(r *deviceResources) { r.Details = nil }),
+			Entry("connected", "resources.connected",
+				func(r *deviceResources) { r.Connected = nil }),
+		)
 	})
 
 	Describe("Device checks", func() {
@@ -442,7 +471,8 @@ var _ = Describe("ScanTask", func() {
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
-					g.Expect(stat.Message).To(Equal("broker refused the subscription"))
+					g.Expect(stat.Description).
+						To(Equal("broker refused the subscription"))
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-3"))
 				}).Should(Succeed())
 			},
@@ -544,7 +574,7 @@ var _ = Describe("ScanTask", func() {
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
-					g.Expect(stat.Message).To(Equal("context deadline exceeded"))
+					g.Expect(stat.Description).To(Equal("context deadline exceeded"))
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-9"))
 				}).Should(Succeed())
 			},

@@ -36,8 +36,8 @@ var _ = Describe("Handler", func() {
 		transport.NIDeviceUpdate.BindHandler(func(
 			context.Context,
 			device.UpdateRequest,
-		) (struct{}, error) {
-			return struct{}{}, nil
+		) (device.UpdateResponse, error) {
+			return device.UpdateResponse{}, nil
 		})
 		transport.NIDeviceDelete.BindHandler(func(
 			context.Context,
@@ -56,7 +56,7 @@ var _ = Describe("Handler", func() {
 		) (device.CreateResponse, error) {
 			received = req
 			req.Devices[0].Key = key
-			return device.CreateResponse(req), nil
+			return device.CreateResponse{Devices: req.Devices}, nil
 		})
 		dev := svcdevice.Device{
 			Rack:         rack.NewKey(1, 2),
@@ -104,9 +104,15 @@ var _ = Describe("Handler", func() {
 		transport.NIDeviceUpdate.BindHandler(func(
 			_ context.Context,
 			req device.UpdateRequest,
-		) (struct{}, error) {
+		) (device.UpdateResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return device.UpdateResponse{Device: svcdevice.Device{
+				Key:          req.Key,
+				Rack:         rack.NewKey(1, 2),
+				Name:         "Stored",
+				ResourceName: "{GUID}",
+				Model:        "NI 9205",
+			}}, nil
 		})
 		update := svcdevice.Update{Variant: svcdevice.IdentityUpdate{
 			Identity: svcdevice.Identity{
@@ -117,12 +123,58 @@ var _ = Describe("Handler", func() {
 			},
 		}}
 		pbUpdate := MustSucceed(devicepb.UpdateToPB(update))
-		MustSucceed(grpcdevice.NewNIDeviceUpdateServiceClient(conn).Exec(
+		res := MustSucceed(grpcdevice.NewNIDeviceUpdateServiceClient(conn).Exec(
 			ctx,
 			&grpcdevice.UpdateRequest{Key: key.String(), Update: pbUpdate},
 		))
 		Expect(received.Key).To(Equal(key))
 		Expect(received.Update).To(Equal(update))
+		Expect(res.Device.Key).To(Equal(key.String()))
+		Expect(res.Device.Name).To(Equal("Stored"))
+	})
+
+	It("Should dispatch actions to a device", func(ctx SpecContext) {
+		key := uuid.New()
+		var received device.DispatchRequest
+		transport.NIDeviceDispatch.BindHandler(func(
+			_ context.Context,
+			req device.DispatchRequest,
+		) (device.DispatchResponse, error) {
+			received = req
+			return device.DispatchResponse{}, nil
+		})
+		MustSucceed(grpcdevice.NewNIDeviceDispatchServiceClient(conn).Exec(
+			ctx,
+			&grpcdevice.DispatchRequest{
+				Key:         key.String(),
+				DispatchKey: "dk",
+				Actions: [][]byte{
+					[]byte(`{"type":"set","set":{"path":["name"],"value":"Renamed"}}`),
+				},
+			},
+		))
+		Expect(received.Key).To(Equal(key))
+		Expect(received.DispatchKey).To(Equal("dk"))
+		Expect(received.Actions).To(HaveLen(1))
+		Expect(received.Actions[0].Set.Path).To(Equal([]string{"name"}))
+	})
+
+	It("Should refuse a dispatch with an action that does not decode", func(
+		ctx SpecContext,
+	) {
+		transport.NIDeviceDispatch.BindHandler(func(
+			context.Context,
+			device.DispatchRequest,
+		) (device.DispatchResponse, error) {
+			return device.DispatchResponse{}, nil
+		})
+		Expect(grpcdevice.NewNIDeviceDispatchServiceClient(conn).Exec(
+			ctx,
+			&grpcdevice.DispatchRequest{
+				Key:     uuid.New().String(),
+				Actions: [][]byte{[]byte("{")},
+			},
+		)).Error().To(MatchError(ContainSubstring(`"path":["actions","0"]`)))
 	})
 
 	It("Should delete devices by key", func(ctx SpecContext) {
@@ -162,7 +214,7 @@ var _ = Describe("Handler", func() {
 				req device.CreateRequest,
 			) (device.CreateResponse, error) {
 				req.Devices[0].Status = &svcdevice.Status{Variant: "bogus"}
-				return device.CreateResponse(req), nil
+				return device.CreateResponse{Devices: req.Devices}, nil
 			})
 			pbDev := MustSucceed(devicepb.DeviceToPB(svcdevice.Device{Key: uuid.New()}))
 			Expect(grpcdevice.NewNIDeviceCreateServiceClient(conn).Exec(

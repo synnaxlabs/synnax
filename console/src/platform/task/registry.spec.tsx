@@ -9,7 +9,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { renderHook } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Task } from "@/platform/task";
@@ -18,6 +18,7 @@ const registry: Task.Registry = {
   getIcon: () => <Icon.Task />,
   parseType: (type: string) => type.replace("ni_", ""),
   getPlotChannels: () => undefined,
+  getIntegration: () => undefined,
 };
 
 const wrapper = ({ children }: PropsWithChildren): ReactElement => (

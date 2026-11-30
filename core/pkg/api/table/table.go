@@ -30,11 +30,7 @@ type ServiceConfig struct {
 	Table *table.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the table API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -54,7 +50,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -65,13 +61,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Tables []table.Table `json:"tables" msgpack:"tables"`
+		Tables []table.Table `json:"tables"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Tables []table.Table `json:"tables" msgpack:"tables"`
+		Tables []table.Table `json:"tables"`
 	}
 )
 
@@ -145,7 +141,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []table.Key `json:"keys" msgpack:"keys"`
+	Keys []table.Key `json:"keys"`
 }
 
 // Delete deletes the tables with the given keys. A key that matches no table is

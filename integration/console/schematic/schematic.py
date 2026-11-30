@@ -19,6 +19,7 @@ from console.page import ConsolePage, PageType
 from console.schematic.symbol import (
     Properties,
     Symbol,
+    edit_toggle,
 )
 from x.control import Authority
 from x.spatial import AngularDirection, OuterLocation
@@ -320,7 +321,7 @@ class Schematic(ConsolePage):
 
         An edge must be selected first (see select_edge).
         """
-        return self.layout.get_dropdown_value("Variant")
+        return self.layout.get_dropdown_value("Type")
 
     def set_edge_variant(self, variant: str) -> None:
         """Set the variant of the currently selected edge via the properties panel.
@@ -331,7 +332,7 @@ class Schematic(ConsolePage):
         """
         self.layout.show_visualization_toolbar()
         self.page.get_by_text("Properties", exact=True).first.click()
-        self.layout.click_btn("Variant")
+        self.layout.click_btn("Type")
         self.layout.select_from_dropdown(variant, exact=True)
 
     def get_edge_count(self) -> int:
@@ -344,7 +345,7 @@ class Schematic(ConsolePage):
 
         Symbols must be selected first (see select).
         """
-        return self.page.locator(".console-schematic__symbol .lyra-text").first
+        return self.page.locator(".console-schematic__symbol-name")
 
     def change_symbol(self, name: str) -> None:
         """Change the selected symbols to the named symbol from the symbols tab.
@@ -443,10 +444,15 @@ class Schematic(ConsolePage):
             sy.sleep(0.1)  # Wait for Core update
 
     def fit_view(self) -> None:
-        """Fit the schematic view to its contents."""
+        """Fit the schematic view to its contents. The button also toggles fit view on
+        resize, so a second click restores that setting."""
         fit = self.page.get_by_role("button", name="Fit view to contents", exact=True)
-        if fit.count() > 0:
-            fit.click()
+        pressed = fit.get_attribute("aria-pressed")
+        flipped = "false" if pressed == "true" else "true"
+        fit.click()
+        expect(fit).to_have_attribute("aria-pressed", flipped)
+        fit.click()
+        expect(fit).to_have_attribute("aria-pressed", pressed or "false")
 
     def get_edit_status(self) -> bool:
         """Get whether edit is currently enabled for this schematic."""
@@ -455,7 +461,7 @@ class Schematic(ConsolePage):
 
     def enable_edit(self) -> None:
         """Enable edit for the schematic if not already enabled."""
-        enable = self.page.get_by_role("button", name="Enable editing", exact=True)
+        enable = edit_toggle(self.page, "Enable editing")
         if enable.count() > 0:
             enable.click()
             self.page.get_by_role(
@@ -468,7 +474,7 @@ class Schematic(ConsolePage):
         disable = self.page.get_by_role("button", name="Disable editing", exact=True)
         if disable.count() > 0:
             disable.click()
-            self.page.get_by_role("button", name="Enable editing", exact=True).wait_for(
+            edit_toggle(self.page, "Enable editing").wait_for(
                 state="visible", timeout=2000
             )
         sy.sleep(0.1)

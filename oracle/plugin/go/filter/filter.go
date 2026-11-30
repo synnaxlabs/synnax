@@ -144,8 +144,11 @@ type lineData struct {
 	Operators []string
 	// Scalar is true when Func takes one value, so an `in` ORs one call per value.
 	Scalar bool
-	// Field is the selector that reads the target field, for members no matcher covers.
-	Field string
+	// Value reads the target field from an entry e, for members no matcher covers.
+	Value string
+	// Guard is the condition, joined by &&, that e holds the target field before Value
+	// reads it. It is empty when every entry holds the field.
+	Guard string
 	// Pointer is true when a typed line's value is a pointer.
 	Pointer bool
 	// Variadic is true when a typed line's value is a slice passed as variadic values.
@@ -226,6 +229,11 @@ func generateFile(
 	funcs := set.New(lo.Map(matchers, func(m matcher.Matcher, _ int) string {
 		return m.Func
 	})...).Add("MatchKeys", "MatchWhere")
+	for _, m := range matchers {
+		if m.Optional {
+			funcs.Add(m.HasFunc())
+		}
+	}
 	if hasSearch(target, table) {
 		funcs.Add("MatchSearch")
 	}
@@ -399,7 +407,7 @@ func bareLine(
 	ld.Operators = lo.FilterMap(
 		opForm.Fields,
 		func(f resolution.Field, _ int) (string, bool) {
-			return naming.ToPascalCase(f.Name), f.Optional
+			return naming.GetFieldName(f), f.Optional
 		},
 	)
 	if err := checkMembers(where, line, op, ld.Members); err != nil {
@@ -416,7 +424,7 @@ func bareLine(
 	}
 	ld.Func = m.Func
 	ld.Scalar = m.Kind.Scalar()
-	ld.Field = m.Access
+	ld.Value, ld.Guard = m.Value(), m.Guard()
 	return ld, nil
 }
 
@@ -706,7 +714,7 @@ func MatchWhere{{.TypeParams}}(w Where) (Filter{{.TypeArgs}}, error) {
 				_ Retrieve{{$.TypeArgs}},
 				e *{{$.Target}},
 			) (bool, error) {
-				return match(e.{{.Field}}), nil
+				return {{.Guard}}match({{.Value}}), nil
 			}))
 		}
 {{- else}}
@@ -766,7 +774,7 @@ func MatchWhere{{.TypeParams}}(w Where) (Filter{{.TypeArgs}}, error) {
 				_ Retrieve{{$.TypeArgs}},
 				e *{{$.Target}},
 			) (bool, error) {
-				return e.{{$line.Field}} {{.Op}} v, nil
+				return {{$line.Guard}}{{$line.Value}} {{.Op}} v, nil
 			}))
 		}
 {{- end}}

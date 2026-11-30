@@ -168,4 +168,35 @@ inline x::json::json Bounds::to_json() const {
     return j;
 }
 
+inline Endpoints Endpoints::parse(x::json::Parser parser) {
+    return Endpoints{
+        .lower = parser.field<double>("lower"),
+        .upper = parser.field<double>("upper"),
+    };
+}
+
+inline x::json::json Endpoints::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["lower"] = this->lower;
+    j["upper"] = this->upper;
+    return j;
+}
+
+inline ClosedBounds ClosedBounds::parse(x::json::Parser parser) {
+    ClosedBounds result{
+        .lower = parser.field<double>("lower"),
+        .upper = parser.field<double>("upper"),
+    };
+    if (!(result.lower < result.upper))
+        parser.field_err("lower", "must be less than upper");
+    return result;
+}
+
+inline x::json::json ClosedBounds::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["lower"] = this->lower;
+    j["upper"] = this->upper;
+    return j;
+}
+
 }

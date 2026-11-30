@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -59,7 +60,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(1))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
 		It("Should encode and decode multiple channels", func(ctx SpecContext) {
@@ -85,13 +86,13 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(3))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2)))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(1),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[float32](1.1, 2.2)))
+			).To(MatchSeriesData(telem.NewSeriesV[float32](1.1, 2.2)))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(2),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[uint64](100, 200)))
+			).To(MatchSeriesData(telem.NewSeriesV[uint64](100, 200)))
 		})
 
 		It("Should encode and decode open command", func(ctx SpecContext) {
@@ -115,7 +116,10 @@ var _ = Describe("FramerCodec", func() {
 			v := framer.NewCodec(ctx, cdec)
 			req := framer.WriterRequest{
 				Command: apiframer.WriterCommandOpen,
-				Config:  apiframer.WriterConfig{Keys: keys},
+				Config: apiframer.WriterConfig{
+					Keys:           keys,
+					ControlSubject: testSubject,
+				},
 			}
 			msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}
 			encoded := MustSucceed(v.Encode(msg))
@@ -231,7 +235,10 @@ var _ = Describe("FramerCodec", func() {
 			}
 			send(framer.WriterRequest{
 				Command: apiframer.WriterCommandOpen,
-				Config:  apiframer.WriterConfig{Keys: channel.Keys{ch.Key()}},
+				Config: apiframer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					ControlSubject: testSubject,
+				},
 			})
 			Eventually(received).Should(Receive(BeNil()))
 			fits := int(router.StreamMessageSizeLimit() - codec.SeriesOverhead)
@@ -351,12 +358,40 @@ var _ = Describe("FramerCodec", func() {
 				var resDecoded http.WSMessage[framer.StreamerResponse]
 				Expect(v.Decode(resEncoded, &resDecoded)).To(Succeed())
 				Expect(resDecoded.Payload.Frame.SeriesAt(0)).
-					To(telem.MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
+					To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
 			},
 		)
 	})
 
 	Describe("Frame Stream Response", func() {
+		It("Should JSON-encode a missed marker", func(ctx SpecContext) {
+			v := framer.NewCodec(
+				ctx,
+				codec.NewStatic(channel.Keys{1}, []telem.DataType{"int32"}),
+			)
+			msg := http.WSMessage[framer.StreamerResponse]{
+				Type: "data",
+				Payload: framer.StreamerResponse{
+					Missed: true,
+					MissedRanges: map[channel.Key]telem.TimeRange{
+						1: {Start: 10, End: 20},
+					},
+				},
+			}
+			encoded := MustSucceed(v.Encode(msg))
+			Expect(encoded[0]).To(Equal(uint8(254)))
+			Expect(string(encoded)).To(ContainSubstring(
+				`"missed_ranges":{"1":{"start":"10","end":"20"}}`,
+			))
+			var resMsg http.WSMessage[framer.StreamerResponse]
+			Expect(v.Decode(encoded, &resMsg)).To(Succeed())
+			Expect(resMsg.Payload.Missed).To(BeTrue())
+			Expect(resMsg.Payload.MissedRanges).To(Equal(
+				map[channel.Key]telem.TimeRange{1: {Start: 10, End: 20}},
+			))
+			Expect(resMsg.Payload.Frame.Empty()).To(BeTrue())
+		})
+
 		It("Should encode and decode single channel int32", func(ctx SpecContext) {
 			keys := channel.Keys{1}
 			v := framer.NewCodec(
@@ -379,7 +414,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(1))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
 		It("Should encode and decode multiple channels", func(ctx SpecContext) {
@@ -402,10 +437,10 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(2))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV(1.5, 2.5, 3.5)))
+			).To(MatchSeriesData(telem.NewSeriesV(1.5, 2.5, 3.5)))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(1),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int64](1000, 2000, 3000)))
+			).To(MatchSeriesData(telem.NewSeriesV[int64](1000, 2000, 3000)))
 		})
 		It("Should encode and decode empty frame", func(ctx SpecContext) {
 			v := framer.NewCodec(ctx, codec.NewStatic(
@@ -538,7 +573,7 @@ var _ = Describe("FramerCodec", func() {
 				Expect(resMsg.Payload.Frame.KeysSlice()).To(Equal([]channel.Key{1}))
 				Expect(
 					resMsg.Payload.Frame.SeriesAt(0),
-				).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+				).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 			},
 		)
 
@@ -648,7 +683,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.SeqNum).To(Equal(0))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 	})
 
@@ -764,7 +799,7 @@ var _ = Describe("FramerCodec", func() {
 				Expect(v.Decode(encoded, &dec)).To(Succeed())
 				Expect(
 					dec.Payload.Frame.SeriesAt(0),
-				).To(telem.MatchSeriesData(telem.NewSeriesV[int32](7, 8)))
+				).To(MatchSeriesData(telem.NewSeriesV[int32](7, 8)))
 			},
 		)
 
@@ -798,8 +833,9 @@ var _ = Describe("FramerCodec", func() {
 				req := framer.WriterRequest{
 					Command: apiframer.WriterCommandSetAuthority,
 					Config: apiframer.WriterConfig{
-						Keys:        channel.Keys{1},
-						Authorities: []uint32{255},
+						Keys:           channel.Keys{1},
+						Authorities:    []uint32{255},
+						ControlSubject: testSubject,
 					},
 				}
 				msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}

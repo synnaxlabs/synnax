@@ -80,6 +80,68 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		)
 	})
 
+	It("Should generate Validate asserting int enum membership", func() {
+		source := `
+			@go output "core/pkg/service/x"
+
+			Size enum {
+				one = 1
+				four = 4
+			}
+
+			Cfg struct {
+				size Size = one
+			}
+
+			Shape union on type {
+				first { size Size? }
+			}
+		`
+		resp := MustGenerate(source, "x", loader, goPlugin)
+		ExpectContent(resp, "types.gen.go").ToBeValidGoSource().ToContain(
+			`v.Ternaryf("size", !c.Size.IsValid(), "invalid size: %v", c.Size)`,
+			"func (f FirstShape) Validate() error {",
+			`v.Ternaryf("size", !f.Size.IsValid(), "invalid size: %v", *f.Size)`,
+		)
+	})
+
+	It("Should fill an int enum default whose value is not 0", func() {
+		source := `
+			@go output "core/pkg/service/x"
+
+			Size enum {
+				one = 1
+				four = 4
+			}
+
+			Cfg struct {
+				size Size = one
+			}
+		`
+		resp := MustGenerate(source, "x", loader, goPlugin)
+		ExpectContent(resp, "types.gen.go").ToBeValidGoSource().ToContain(
+			"func (c *Cfg) SetDefaults() {",
+			"c.Size = SizeOne",
+		)
+	})
+
+	It("Should not fill an int enum default whose value is 0", func() {
+		source := `
+			@go output "core/pkg/service/x"
+
+			Priority enum {
+				high = 1
+				low = 0
+			}
+
+			Cfg struct {
+				priority Priority = low
+			}
+		`
+		resp := MustGenerate(source, "x", loader, goPlugin)
+		ExpectContent(resp, "types.gen.go").ToNotContain("SetDefaults")
+	})
+
 	It(
 		"Should not generate SetDefaults when every default equals the zero value",
 		func() {
@@ -516,14 +578,14 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		)
 
 		It(
-			"Should keep a defaulted type parameter at its default in an array default",
+			"Should give a defaulted type parameter its default in an array default",
 			func() {
 				source := `
 				@go output "core/pkg/service/x"
 
 				Box struct<T extends int64 = int32> { value T? }
 
-				Cfg struct { boxes Box<int64>[] = [{ value = 7 }] }
+				Cfg struct { boxes Box[] = [{ value = 7 }] }
 			`
 				resp := MustGenerate(source, "x", loader, goPlugin)
 				ExpectContent(resp, "types.gen.go").ToContain(
@@ -673,6 +735,150 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					ToNotContain("n.Child.SetDefaults()")
 			},
 		)
+
+		It("Should recurse into the elements of a distinct slice", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Level enum {
+					h1 = "h1"
+				}
+
+				Param struct {
+					level Level
+				}
+
+				Params Param[]
+
+				Props struct {
+					inputs Params
+				}
+
+				Node struct extends Props {
+					name string
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (p Props) Validate() error {",
+				"for i := range p.Inputs {",
+				"p.Inputs[i].Validate()",
+				"v.Exec(n.Props.Validate)",
+			)
+		})
+
+		It("Should check the keys and values of a distinct map", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Port enum {
+					ain0 = "AIN0"
+				}
+
+				Level enum {
+					h1 = "h1"
+				}
+
+				Param struct {
+					level Level
+				}
+
+				Ports map<Port, uint32>
+
+				ParamsByName map<string, Param>
+
+				Holder struct {
+					ports  Ports
+					params ParamsByName
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToBeValidGoSource().ToContain(
+				"func (h Holder) Validate() error {",
+				"for key := range h.Ports {",
+				`v.Ternaryf("ports", !key.IsValid(), "invalid ports key: %v", key)`,
+				`validate.PathedError(value.Validate(), "params", key)`,
+			)
+		})
+
+		It("Should turn each kind of map key into a string path segment", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Port enum {
+					ain0 = "AIN0"
+				}
+
+				Slot enum {
+					first = 1
+				}
+
+				Name string
+
+				Ident uuid
+
+				Big uint64
+
+				PortAlias Port
+
+				Param struct {
+					level float64 {
+						@validate gt 0
+					}
+				}
+
+				Holder struct {
+					by_port map<Port, Param>
+					by_slot map<Slot, Param>
+					by_name map<Name, Param>
+					by_index map<uint16, Param>
+					by_key map<uuid, Param>
+					by_ident map<Ident, Param>
+					by_big map<Big, Param>
+					by_port_alias map<PortAlias, Param>
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToBeValidGoSource().ToContain(
+				`"strconv"`,
+				`validate.PathedError(value.Validate(), "by_port", string(key))`,
+				`validate.PathedError(value.Validate(), "by_slot", `+
+					`strconv.FormatInt(int64(key), 10))`,
+				`validate.PathedError(value.Validate(), "by_name", string(key))`,
+				`validate.PathedError(value.Validate(), "by_index", `+
+					`strconv.FormatUint(uint64(key), 10))`,
+				`validate.PathedError(value.Validate(), "by_key", key.String())`,
+				`validate.PathedError(value.Validate(), "by_ident", `+
+					`uuid.UUID(key).String())`,
+				`validate.PathedError(value.Validate(), "by_big", `+
+					`strconv.FormatUint(uint64(key), 10))`,
+				`validate.PathedError(value.Validate(), "by_port_alias", string(key))`,
+			)
+		})
+
+		It("Should not recurse into a distinct struct, which has no methods", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Level enum {
+					h1 = "h1"
+				}
+
+				Param struct {
+					level Level
+				}
+
+				Wrapped Param
+
+				Holder struct {
+					wrapped Wrapped
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToContain("type Wrapped Param").
+				ToNotContain("Wrapped.Validate", "func (h Holder) Validate")
+		})
 	})
 
 	Describe("@validate constraints", func() {
@@ -756,6 +962,29 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			},
 		)
 
+		It("Should emit NotEmptySlice for a required list", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Broker struct {
+					host string
+				}
+
+				Cfg struct {
+					brokers Broker[] {
+						@validate required
+					}
+					tags string[]? {
+						@validate required
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToContain(`v.NotEmptySlice("brokers", c.Brokers)`).
+				ToNotContain(`NotEmptySlice("tags"`)
+		})
+
 		It("Should apply the rules of a field's alias type", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -815,6 +1044,347 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			ExpectContent(resp, "types.gen.go").ToContain(
 				`v.Finite("value", c.Value)`,
 				"if c.Limit != nil {\n\tv.Finite(\"limit\", *c.Limit)",
+			)
+		})
+
+		It("Should check that a field is less than another field", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Range struct {
+					min float64 {
+						@go validate lt max
+					}
+					max float64
+					low int32 {
+						@go validate lt high "low must be below high"
+					}
+					high int32
+					lower uint32 {
+						@go validate lt upper
+					}
+					upper uint32 {
+						@go name "UpperBound"
+					}
+				}
+
+				Holder struct extends Range {
+					name string
+				}
+
+				Shape union on kind {
+					ranged extends Range {
+						label string
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.Ternary("min", !(r.Min < r.Max), "must be less than max")`,
+				`v.Ternary("low", !(r.Low < r.High), "low must be below high")`,
+				`v.Ternary("lower", !(r.Lower < r.UpperBound), "must be less than upper")`,
+				`v.Exec(h.Range.Validate)`,
+				`v.Exec(r.Range.Validate)`,
+			)
+		})
+
+		It("Should check an lt rule in a struct whose type parameters have defaults",
+			func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Range struct<T extends numeric = float64> {
+						lower T {
+							@go validate lt upper
+						}
+						upper T
+					}
+
+					Holder struct {
+						range Range
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"Lower float64",
+					`v.Ternary("lower", !(r.Lower < r.Upper), "must be less than upper")`,
+					`h.Range.Validate()`,
+				)
+			},
+		)
+
+		It("Should check a rule on a field typed by a defaulted type parameter",
+			func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Range struct<T extends numeric = float64> {
+						lower T {
+							@validate min 0
+						}
+					}
+
+					Holder struct {
+						range Range
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"func (r Range) Validate() error {",
+					`v.GreaterThanEq("lower", r.Lower, 0)`,
+					`h.Range.Validate()`,
+				)
+			},
+		)
+
+		It("Should fill the defaults of a struct whose type parameters have defaults",
+			func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Range struct<T extends numeric = float64> {
+						lower T = 1
+						upper T = 2 {
+							@default group "ends"
+						}
+						floor T = 0 {
+							@default group "ends"
+						}
+					}
+
+					Holder struct {
+						range Range
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"h.Range.SetUngroupedDefaults()",
+					"h.Range.DefaultGroups()",
+				)
+			},
+		)
+
+		It("Should leave the lt check of a restated default to the embedded struct",
+			func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Range struct {
+						min float64 {
+							@go validate lt max
+						}
+						max float64
+					}
+
+					Shape union on kind {
+						tuned extends Range {
+							min float64 = 2
+						}
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				content := string(resp.Files[0].Content)
+				Expect(strings.Count(content, `v.Ternary("min"`)).To(Equal(1))
+				ExpectContent(
+					resp,
+					"types.gen.go",
+				).ToContain(`v.Exec(t.Range.Validate)`)
+			},
+		)
+
+		It("Should check that a string matches a pattern", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Device struct {
+					identifier string {
+						@go validate pattern "^$|^[a-z]+$" "lowercase only"
+					}
+					name string {
+						@go validate pattern "^[A-Z]"
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`"regexp"`,
+				"var validatePattern0 = regexp.MustCompile(\"^$|^[a-z]+$\")",
+				"var validatePattern1 = regexp.MustCompile(\"^[A-Z]\")",
+				"v.Ternary(\"identifier\", "+
+					"!validatePattern0.MatchString(string(d.Identifier)), "+
+					"\"lowercase only\")",
+				"v.Ternary(\"name\", "+
+					"!validatePattern1.MatchString(string(d.Name)), "+
+					"\"must match ^[A-Z]\")",
+			)
+		})
+
+		It("Should check a portable @validate pattern", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Device struct {
+					identifier string {
+						@validate pattern "^[a-z]+$" "lowercase only"
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var validatePattern0 = regexp.MustCompile(\"^[a-z]+$\")",
+				"v.Ternary(\"identifier\", "+
+					"!validatePattern0.MatchString(string(d.Identifier)), "+
+					"\"lowercase only\")",
+			)
+		})
+
+		It("Should check the @validate pattern of a field's type", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Host = string { @validate pattern "^[a-z]+$" }
+
+				Device struct {
+					host Host
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var validatePattern0 = regexp.MustCompile(\"^[a-z]+$\")",
+				"v.Ternary(\"host\", "+
+					"!validatePattern0.MatchString(string(d.Host)), "+
+					"\"must match ^[a-z]+$\")",
+			)
+		})
+
+		It("Should check the pattern of an optional string only when present", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Device struct {
+					identifier string? {
+						@go validate pattern "^[a-z]+$" "lowercase only"
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"if d.Identifier != nil {",
+				"v.Ternary(\"identifier\", "+
+					"!validatePattern0.MatchString(string(*d.Identifier)), "+
+					"\"lowercase only\")",
+			)
+		})
+
+		It("Should check a pattern in an inline variant once per regex", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Base struct {
+					name string {
+						@go validate pattern "^[a-z]+$"
+					}
+				}
+
+				Restated struct extends Base {
+					name string = "a"
+				}
+
+				Own struct extends Base {
+					name string = "a" {
+						@go validate pattern "^[A-Z]+$"
+					}
+				}
+
+				Shape union on kind {
+					labeled {
+						label string {
+							@go validate pattern "^[a-z]+$"
+						}
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(strings.Count(content, "regexp.MustCompile(")).To(Equal(2))
+			Expect(strings.Count(content, `v.Ternary("name"`)).To(Equal(2))
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"!validatePattern1.MatchString(string(o.Name))",
+				"!validatePattern0.MatchString(string(l.Label))",
+				"v.Exec(r.Base.Validate)",
+			)
+		})
+
+		It("Should leave a restated nested default to the embedded struct", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Bounds struct {
+					lower float64 {
+						@go validate lt upper
+					}
+					upper float64
+				}
+
+				Range struct {
+					bounds Bounds = { lower = 0, upper = 1 }
+				}
+
+				Shape union on kind {
+					tuned extends Range {
+						bounds = { lower = 2, upper = 3 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(strings.Count(content, "Bounds.Validate()")).To(Equal(1))
+			ExpectContent(resp, "types.gen.go").ToContain(`v.Exec(t.Range.Validate)`)
+		})
+
+		It("Should leave a restated field's portable pattern to its parent", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Base struct {
+					name string {
+						@validate pattern "^[a-z]+$"
+					}
+				}
+
+				Restated struct extends Base {
+					name string = "a"
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(strings.Count(content, "regexp.MustCompile(")).To(Equal(1))
+			Expect(strings.Count(content, `v.Ternary("name"`)).To(Equal(1))
+			ExpectContent(resp, "types.gen.go").ToContain("v.Exec(r.Base.Validate)")
+		})
+
+		It("Should check a restated field's own lt rule", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Range struct {
+					min float64 {
+						@go validate lt max
+					}
+					max float64
+				}
+
+				Child struct extends Range {
+					min float64 {
+						@go validate lt limit
+					}
+					limit float64
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.Ternary("min", !(c.Min < c.Limit), "must be less than limit")`,
+				`v.Exec(c.Range.Validate)`,
 			)
 		})
 
@@ -1035,6 +1605,134 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					`v.MinLength("name", c.Name, 2)`,
 					`v.MaxLength("name", c.Name, 64)`,
 					`v.MaxLength("alias", *c.Alias, 64)`,
+				)
+			},
+		)
+
+		It("Should check a byte bound and a unique key in Validate", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Read struct {
+					node    string { @validate max_bytes 4096 }
+					channel uint32
+				}
+
+				Cfg struct {
+					reads Read[] { @validate unique channel }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.MaxBytes("node", r.Node, 4096)`,
+				`v.Unique("reads", "channel", len(c.Reads), func(i int) any { return c.Reads[i].Channel })`,
+			)
+		})
+
+		It("Should check a list length and increasing items in Validate", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Point struct {
+					x float64
+				}
+
+				Cfg struct {
+					points Point[] {
+						@validate min_length 2
+						@validate increasing x
+					}
+					coeffs float64[] {
+						@validate min_length 1
+						@validate increasing
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.MinItems("points", c.Points, 2)`,
+				`v.Increasing("points", "x", len(c.Points), func(i int) bool { return c.Points[i-1].X < c.Points[i].X })`,
+				`v.NotEmptySlice("coeffs", c.Coeffs)`,
+				`v.Increasing("coeffs", "", len(c.Coeffs), func(i int) bool { return c.Coeffs[i-1] < c.Coeffs[i] })`,
+			)
+		})
+
+		It("Should check each unique rule of a list", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Read struct {
+					key     string
+					channel uint32
+				}
+
+				Cfg struct {
+					reads Read[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.Unique("reads", "channel", len(c.Reads), func(i int) any { return c.Reads[i].Channel })`,
+				`v.Unique("reads", "key", len(c.Reads), func(i int) any { return c.Reads[i].Key })`,
+			)
+		})
+
+		It("Should check a multiple_of step for each kind of number", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Span int64
+
+				Cfg struct {
+					count int32 { @validate multiple_of 4 }
+					keep_alive Span { @validate multiple_of 1000 }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.MultipleOf("count", c.Count, 4)`,
+				`v.MultipleOf("keep_alive", c.KeepAlive, 1000)`,
+			)
+		})
+
+		It(
+			"Should check a bytes min length with the byte counting validator method",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					data bytes {
+						@validate min_length 1
+					}
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").
+					ToContain(`v.MinBytes("data", c.Data, 1)`).
+					ToNotContain("v.MinLength", "v.NotEmptyString")
+			},
+		)
+
+		It(
+			"Should check an optional bytes field without dereferencing it",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					data bytes? {
+						@validate min_length 1
+					}
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`if c.Data != nil {`,
+					`v.MinBytes("data", c.Data, 1)`,
 				)
 			},
 		)
@@ -1308,7 +2006,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				resp := MustGenerate(source, "x", loader, goPlugin)
 				ExpectContent(resp, "types.gen.go").ToContain(
 					"func (i *Item) SetDefaults() {",
-					"i.Cjc.Variant = ConstValCJC{}",
+					"i.CJC.Variant = ConstValCJC{}",
 				)
 			},
 		)
@@ -1331,7 +2029,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				resp := MustGenerate(withVariantDefault, "x", loader, goPlugin)
 				ExpectContent(resp, "types.gen.go").ToContain(
 					"func (c *ConstValCJC) SetDefaults() {\n\tc.Val = 25\n}",
-					"v0 := ConstValCJC{}\n\t\tv0.SetDefaults()\n\t\ti.Cjc.Variant = v0",
+					"v0 := ConstValCJC{}\n\t\tv0.SetDefaults()\n\t\ti.CJC.Variant = v0",
 				)
 			},
 		)
@@ -1353,7 +2051,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			ExpectContent(resp, "types.gen.go").ToContain(
 				"v0 := ConstValCJC{}",
 				"v0.Val = 5",
-				"i.Cjc.Variant = v0",
+				"i.CJC.Variant = v0",
 			)
 		})
 
@@ -1499,7 +2197,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					"func (c *Cfg) SetDefaults() {",
 					"v0 := ConstValCJC{}",
 					"v0.Val = 5",
-					"c.Item.Cjc.Variant = v0",
+					"c.Item.CJC.Variant = v0",
 				)
 			},
 		)

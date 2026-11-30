@@ -11,6 +11,7 @@ package chassis
 
 import (
 	"context"
+	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -20,7 +21,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ni/chassis/pb"
 	svcchassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	chassispb "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/pb"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -40,7 +43,13 @@ type (
 	updateServer = grpc.UnaryServer[
 		chassis.UpdateRequest,
 		*UpdateRequest,
-		struct{},
+		chassis.UpdateResponse,
+		*UpdateResponse,
+	]
+	dispatchServer = grpc.UnaryServer[
+		chassis.DispatchRequest,
+		*DispatchRequest,
+		chassis.DispatchResponse,
 		*emptypb.Empty,
 	]
 	deleteServer = grpc.UnaryServer[
@@ -57,6 +66,8 @@ type (
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
 	updateRequestTranslator    struct{}
+	updateResponseTranslator   struct{}
+	dispatchRequestTranslator  struct{}
 	deleteRequestTranslator    struct{}
 )
 
@@ -66,6 +77,7 @@ var (
 	_ grpc.BackwardTranslator[chassis.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
 	_ grpc.ForwardTranslator[chassis.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
 	_ grpc.BackwardTranslator[chassis.UpdateRequest, *UpdateRequest]         = updateRequestTranslator{}
+	_ grpc.ForwardTranslator[chassis.UpdateResponse, *UpdateResponse]        = updateResponseTranslator{}
 	_ grpc.BackwardTranslator[chassis.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
 )
 
@@ -120,6 +132,17 @@ func (updateRequestTranslator) Backward(
 	return chassis.UpdateRequest{Key: key, Update: update}, nil
 }
 
+func (updateResponseTranslator) Forward(
+	_ context.Context,
+	res chassis.UpdateResponse,
+) (*UpdateResponse, error) {
+	stored, err := chassispb.ChassisToPB(res.Chassis)
+	if err != nil {
+		return nil, err
+	}
+	return &UpdateResponse{Chassis: stored}, nil
+}
+
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
@@ -131,6 +154,34 @@ func (deleteRequestTranslator) Backward(
 		return chassis.DeleteRequest{}, err
 	}
 	return chassis.DeleteRequest{Keys: keys}, nil
+}
+
+func (dispatchRequestTranslator) Backward(
+	_ context.Context,
+	req *DispatchRequest,
+) (chassis.DispatchRequest, error) {
+	key, err := uuid.Parse(req.Key)
+	if err != nil {
+		return chassis.DispatchRequest{}, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, err.Error()),
+			"key",
+		)
+	}
+	acts := make([]svcchassis.Action, len(req.Actions))
+	for i, b := range req.Actions {
+		if err := json.Codec.Decode(b, &acts[i]); err != nil {
+			return chassis.DispatchRequest{}, validate.PathedError(
+				errors.Wrap(validate.ErrValidation, err.Error()),
+				"actions",
+				strconv.Itoa(i),
+			)
+		}
+	}
+	return chassis.DispatchRequest{
+		Key:         key,
+		DispatchKey: req.DispatchKey,
+		Actions:     acts,
+	}, nil
 }
 
 // New binds the NI chassis routes to t and returns their gRPC transport.
@@ -151,11 +202,18 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.NIChassisRetrieve = retrieve
 	update := &updateServer{
 		RequestTranslator:  updateRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
+		ResponseTranslator: updateResponseTranslator{},
 		ServiceDesc:        &NIChassisUpdateService_ServiceDesc,
 		Errors:             errs,
 	}
 	t.NIChassisUpdate = update
+	dispatch := &dispatchServer{
+		RequestTranslator:  dispatchRequestTranslator{},
+		ResponseTranslator: grpc.DropTranslator[chassis.DispatchResponse]{},
+		ServiceDesc:        &NIChassisDispatchService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.NIChassisDispatch = dispatch
 	del := &deleteServer{
 		RequestTranslator:  deleteRequestTranslator{},
 		ResponseTranslator: grpc.EmptyTranslator{},
@@ -163,5 +221,5 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.NIChassisDelete = del
-	return grpc.CompoundBindableTransport{create, retrieve, update, del}
+	return grpc.CompoundBindableTransport{create, retrieve, update, dispatch, del}
 }

@@ -34,11 +34,7 @@ type ServiceConfig struct {
 	Control *control.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the control API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -60,7 +56,7 @@ type Service struct {
 
 // NewService creates a new control API service using the provided configuration(s).
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -71,14 +67,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type RetrieveRequest struct {
 	// Keys are the channels to read control state for. Leave empty to read the state of
 	// every controlled channel in the cluster.
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 }
 
 // RetrieveResponse is a response to a RetrieveRequest.
 type RetrieveResponse struct {
 	// States holds one entry per controlled channel. Channels that no subject controls
 	// are absent.
-	States []State `json:"states" msgpack:"states"`
+	States []State `json:"states"`
 }
 
 var _ bind.Named = RetrieveRequest{}

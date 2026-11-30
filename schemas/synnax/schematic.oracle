@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/color"
+import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/symbol"
@@ -105,13 +107,13 @@ Segment struct {
 }
 
 SegmentedEdgeConfig struct {
-    stroke_color color.Color? {
-        @doc value "is the stroke color of the edge."
+    stroke_color color.Ref?   {
+        @doc value "is the stroke color of the edge, a named color or a fixed color."
     }
     segments     Segment[]    {
         @doc value """
-            is the ordered list of orthogonal runs that trace the connector path from
-            the source handle to the target handle.
+            is a path dragged before bends existed, as orthogonal runs from the source
+            handle to the target handle. It draws only when bends is empty.
         """
     }
     stroke_width uint8 = 2 {
@@ -119,19 +121,58 @@ SegmentedEdgeConfig struct {
         @validate max 20
         @validate min 1
     }
+    bends        spatial.XY[] {
+        @doc value """
+            are the corners of a path a person drew, in order, in schematic space. The
+            legs from each handle to its nearest corner are routed. Empty means the edge
+            follows segments, or the router draws the whole edge when segments is empty
+            too.
+        """
+    }
+    label        EdgeLabel = {} {
+        @doc value "is the text written along the edge."
+    }
 
     @doc value  "is the configuration shared by every segmented edge variant."
     @go marshal
 }
 
 EdgeConfig union on variant {
-    pipe      SegmentedEdgeConfig
-    electric  SegmentedEdgeConfig
-    secondary SegmentedEdgeConfig
-    jacketed  SegmentedEdgeConfig
-    hydraulic SegmentedEdgeConfig
-    pneumatic SegmentedEdgeConfig
-    data      SegmentedEdgeConfig
+    pipe       SegmentedEdgeConfig {
+        @doc value "is the configuration for pipe edges."
+    }
+    electric   SegmentedEdgeConfig {
+        @doc value "is the configuration for electrical edges."
+    }
+    jacketed   SegmentedEdgeConfig {
+        @doc value "is the configuration for jacketed edges."
+    }
+    hydraulic  SegmentedEdgeConfig {
+        @doc value "is the configuration for hydraulic edges."
+    }
+    pneumatic  SegmentedEdgeConfig {
+        @doc value "is the configuration for pneumatic edges."
+    }
+    data       SegmentedEdgeConfig {
+        @doc value "is the configuration for data edges."
+    }
+    connection SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for connection edges, the thin plain lines that join an
+            instrument to the process it measures.
+        """
+    }
+    hose       SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for hose edges, flexible lines that carry fluid.
+        """
+    }
+    capillary  SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for capillary edges, the filled tubes that join a
+            remote seal or thermal bulb to its instrument.
+        """
+    }
 
     @doc value  """
         is the configuration of one edge. The variant selects the visual style of the
@@ -261,125 +302,13 @@ ControlStateConfig struct {
     @go marshal
 }
 
-ToggleConfig struct extends LabeledConfig, ScaledConfig, StalenessConfig {
-    state_channel   channel.Key = 0 {
-        @doc value """
-            is the channel whose value drives the symbol's active state, or 0 when none
-            does.
-        """
-    }
-    command_channel channel.Key = 0 {
-        @doc value """
-            is the channel actuation commands are written to, or 0 when the symbol
-            writes to none.
-        """
-    }
-    control         ControlStateConfig = {} {
-        @doc value "is the control state display configuration."
-    }
-    on_click_delay  telem.TimeSpan = 0 {
-        @doc value    "is the debounce delay applied to clicks."
-        @ts type      telem.NumericTimeSpan
-        @validate max 2147483647000000
-        @validate min 0
-    }
-
-    @doc value  """
-        is the base configuration for symbols actuated through a boolean telemetry pair.
-    """
-    @go marshal
-}
-
-StaticSymbolConfig struct extends LabeledConfig, ScaledConfig {
-    stroke_color color.Color? {
-        @doc value "is the stroke color of the symbol."
-    }
-
-    @doc value  "is the configuration for non-interactive labeled symbols."
-    @go marshal
-}
-
-ToggleSymbolConfig struct extends ToggleConfig {
-    stroke_color color.Color? {
-        @doc value """
-            is the stroke color of the symbol, which also fills it while it is active.
-        """
-    }
-
-    @doc value  "is the configuration for telemetry-actuated toggle symbols."
-    @go marshal
-}
-
-DummyToggleSymbolConfig struct extends LabeledConfig, ScaledConfig {
-    enabled      bool = false {
-        @doc value "indicates whether the symbol renders in its active state."
-    }
-    clickable    bool = false {
-        @doc value "indicates whether clicking the symbol toggles its state."
-    }
-    stroke_color color.Color? {
-        @doc value """
-            is the stroke color of the symbol, which also fills it while it is active.
-        """
-    }
-
-    @doc value  """
-        is the configuration for symbols that toggle their appearance from local state
-        without binding to telemetry.
-    """
-    @go marshal
-}
-
-StateMapping struct {
-    key   string       {
-        @doc value "is the unique identifier for the mapping entry."
-    }
-    name  string       {
-        @doc value "is the display name for this state."
-    }
-    value float64      {
-        @doc value "is the channel value this state corresponds to."
-    }
-    color color.Color? {
-        @doc value "is the display color associated with this state."
-    }
-
-    @doc value  "maps a numeric channel value to a named, colored state."
-    @go marshal
-}
-
 NodeConfig union on variant {
-    cap                                StaticSymbolConfig
-    filter                             StaticSymbolConfig
-    flow_straightener                  StaticSymbolConfig
-    heater_element                     StaticSymbolConfig
-    iso_cap                            StaticSymbolConfig
-    iso_filter                         StaticSymbolConfig
-    nozzle                             StaticSymbolConfig
-    orifice                            StaticSymbolConfig
-    orifice_plate                      StaticSymbolConfig
-    strainer                           StaticSymbolConfig
-    strainer_cone                      StaticSymbolConfig
-    thruster                           ToggleSymbolConfig
-    vent                               StaticSymbolConfig
-    flowmeter_general                  StaticSymbolConfig
-    flowmeter_electromagnetic          StaticSymbolConfig
-    flowmeter_variable_area            StaticSymbolConfig
-    flowmeter_coriolis                 StaticSymbolConfig
-    flowmeter_nozzle                   StaticSymbolConfig
-    flowmeter_venturi                  StaticSymbolConfig
-    flowmeter_ring_piston              StaticSymbolConfig
-    flowmeter_positive_displacement    StaticSymbolConfig
-    flowmeter_turbine                  StaticSymbolConfig
-    flowmeter_pulse                    StaticSymbolConfig
-    flowmeter_float_sensor             StaticSymbolConfig
-    flowmeter_orifice                  StaticSymbolConfig
     box extends LabeledConfig {
-        stroke_color  color.Color?       {
-            @doc value "is the border color of the box."
+        stroke_color  color.Ref?         {
+            @doc value "is the border color of the box, a named color or a fixed color."
         }
-        fill_color    color.Color?       {
-            @doc value "is the fill color of the box."
+        fill_color    color.Ref?         {
+            @doc value "is the fill color of the box, a named color or a fixed color."
         }
         dimensions    spatial.Dimensions = { width = 125, height = 200 } {
             @doc value "is the rendered size of the box in pixels."
@@ -415,8 +344,11 @@ NodeConfig union on variant {
         mode            ButtonMode = ButtonModeFire {
             @doc value "is the actuation behavior of the button."
         }
-        fill_color      color.Color?       {
-            @doc value "is the fill color of the button, which its border follows."
+        fill_color      color.Ref?         {
+            @doc value """
+                is the fill color of the button, which its border follows, a named color
+                or a fixed color.
+            """
         }
         control         ControlStateConfig = {} {
             @doc value "is the control state display configuration."
@@ -429,13 +361,17 @@ NodeConfig union on variant {
             @doc value    "is the radius of the circle in pixels."
             @validate min 1
         }
-        stroke_color color.Color? {
-            @doc value "is the border color of the circle."
+        stroke_color color.Ref? {
+            @doc value """
+                is the border color of the circle, a named color or a fixed color.
+            """
         }
-        fill_color   color.Color? {
-            @doc value "is the fill color of the circle."
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill color of the circle, a named color or a fixed color.
+            """
         }
-        stroke_width uint8?       {
+        stroke_width uint8?     {
             @doc value    "is the border stroke width in pixels. Absent draws 2."
             @validate max 20
         }
@@ -446,10 +382,10 @@ NodeConfig union on variant {
         position     spatial.XY = { x = 0, y = 0 } {
             @doc value "is the offset of the gauge contents within the symbol."
         }
-        stroke_color color.Color?       {
-            @doc value "is the color of the gauge arc."
+        stroke_color color.Ref?         {
+            @doc value "is the color of the gauge arc, a named color or a fixed color."
         }
-        bounds       spatial.Bounds = { lower = 0, upper = 100 } {
+        bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
             @doc value "is the numeric range displayed by the gauge."
         }
         bar_width    uint16 = 10 {
@@ -493,9 +429,10 @@ NodeConfig union on variant {
                 content.
             """
         }
-        fill_color      color.Color?       {
+        fill_color      color.Ref?         {
             @doc value """
-                is the fill color of the Set button, which the input border follows.
+                is the fill color of the Set button, which the input border follows, a
+                named color or a fixed color.
             """
         }
         disabled        bool = false {
@@ -519,28 +456,11 @@ NodeConfig union on variant {
 
         @doc value "is the configuration for free-form input symbols."
     }
-    light extends LabeledConfig, ScaledConfig, StalenessConfig {
-        channel      channel.Key = 0 {
-            @doc value """
-                is the channel whose value drives the light's on state, or 0 when none
-                does.
-            """
-        }
-        threshold    spatial.Bounds? {
-            @doc value "is the value range within which the light is considered on."
-        }
-        stroke_color color.Color?    {
-            @doc value "is the outline color of the light."
-        }
-        on_color     color.Color?    {
-            @doc value "is the fill color of the light while it is on."
-        }
-
-        @doc value "is the configuration for indicator light symbols."
-    }
     line {
-        stroke_color color.Color? {
-            @doc value "is the stroke color of the line."
+        stroke_color color.Ref? {
+            @doc value """
+                is the stroke color of the line, a named color or a fixed color.
+            """
         }
         start        spatial.XY = { x = 0, y = 0 } {
             @doc value "is the first endpoint, offset from the node position."
@@ -560,10 +480,10 @@ NodeConfig union on variant {
         orientation                      spatial.OuterLocation = spatial.OuterLocationRight {
             @doc value "is the direction the reference arrow points."
         }
-        fill_color                       color.Color?          {
+        fill_color                       color.Ref?            {
             @doc value """
-                is the fill color of a linked reference. An unlinked reference draws its
-                outline in this color.
+                is the fill color of a linked reference, a named color or a fixed color.
+                An unlinked reference draws its outline in this color.
             """
         }
         page                             Page = { type = PageTypeSchematic, key = "" } {
@@ -592,13 +512,17 @@ NodeConfig union on variant {
         border_radius uint16 = 0 {
             @doc value "is the corner radius of the polygon in pixels."
         }
-        stroke_color  color.Color? {
-            @doc value "is the border color of the polygon."
+        stroke_color  color.Ref? {
+            @doc value """
+                is the border color of the polygon, a named color or a fixed color.
+            """
         }
-        fill_color    color.Color? {
-            @doc value "is the fill color of the polygon."
+        fill_color    color.Ref? {
+            @doc value """
+                is the fill color of the polygon, a named color or a fixed color.
+            """
         }
-        stroke_width  uint8?       {
+        stroke_width  uint8?     {
             @doc value    "is the border stroke width in pixels. Absent draws 2."
             @validate max 20
         }
@@ -621,19 +545,22 @@ NodeConfig union on variant {
                 does.
             """
         }
-        fill_color      color.Color?       {
+        fill_color      color.Ref?         {
             @doc value """
-                is the fill color of the Set button, which the select border follows.
+                is the fill color of the Set button, which the select border follows, a
+                named color or a fixed color.
             """
+        }
+        enumeration     enumeration.Key?   {
+            @doc value     "is the enumeration whose entries the select offers."
+            @ref kind      use
+            @ref on_delete restrict
         }
         inline_size     uint16 = 100 {
             @doc value    """
                 is the width of the field in pixels, not counting the Set button.
             """
             @validate min 1
-        }
-        options         StateMapping[] = [] {
-            @doc value "is the set of selectable states."
         }
         disabled        bool = false {
             @doc value "indicates whether the select rejects interaction."
@@ -691,9 +618,10 @@ NodeConfig union on variant {
                 content.
             """
         }
-        fill_color      color.Color?       {
+        fill_color      color.Ref?         {
             @doc value """
-                is the fill color of the Set button, which the setpoint border follows.
+                is the fill color of the Set button, which the setpoint border follows,
+                a named color or a fixed color.
             """
         }
         units           string = "" {
@@ -727,15 +655,19 @@ NodeConfig union on variant {
                 does.
             """
         }
-        stroke_color color.Color?   {
-            @doc value "is the border color of the indicator."
+        stroke_color color.Ref?       {
+            @doc value """
+                is the border color of the indicator, a named color or a fixed color.
+            """
+        }
+        enumeration  enumeration.Key? {
+            @doc value     "is the enumeration whose entries the indicator shows."
+            @ref kind      use
+            @ref on_delete restrict
         }
         inline_size  uint16 = 100 {
             @doc value    "is the inline size of the indicator in pixels."
             @validate min 1
-        }
-        options      StateMapping[] = [] {
-            @doc value "is the set of displayable states."
         }
         size         ComponentSize = ComponentSizeMedium {
             @doc value "is the rendered size preset of the indicator."
@@ -744,11 +676,15 @@ NodeConfig union on variant {
         @doc value "is the configuration for multi-state indicator symbols."
     }
     string_display extends LabeledConfig, StalenessConfig {
-        stroke_color color.Color? {
-            @doc value "is the border color of the display."
+        stroke_color color.Ref?  {
+            @doc value """
+                is the border color of the display, a named color or a fixed color.
+            """
         }
-        text_color   color.Color? {
-            @doc value "is the color of the displayed text."
+        text_color   color.Ref?  {
+            @doc value """
+                is the color of the displayed text, a named color or a fixed color.
+            """
         }
         tooltip      string[] = [] {
             @doc value "is the list of tooltip lines shown on hover."
@@ -769,10 +705,9 @@ NodeConfig union on variant {
 
         @doc value "is the configuration for live string display symbols."
     }
-    switch                             ToggleSymbolConfig
     text_box extends LabeledConfig {
-        text_color        color.Color?  {
-            @doc value "is the text color."
+        text_color        color.Ref?    {
+            @doc value "is the text color, a named color or a fixed color."
         }
         inline_size       uint16 = 75 {
             @doc value    "is the rendered inline size of the text box in pixels."
@@ -797,16 +732,21 @@ NodeConfig union on variant {
         position     spatial.XY = { x = 0, y = 0 } {
             @doc value "is the offset of the value contents within the symbol."
         }
-        stroke_color color.Color?       {
-            @doc value "is the color of the value's border and units divider."
-        }
-        text_color   color.Color?       {
-            @doc value "is the color of the displayed value."
-        }
-        fill_color   color.Color?       {
+        stroke_color color.Ref?         {
             @doc value """
-                is the fill behind the value where no redline band paints. When absent
-                the value paints no fill.
+                is the color of the value's border and units divider, a named color or a
+                fixed color.
+            """
+        }
+        text_color   color.Ref?         {
+            @doc value """
+                is the color of the displayed value, a named color or a fixed color.
+            """
+        }
+        fill_color   color.Ref?         {
+            @doc value """
+                is the fill behind the value where no redline band paints, a named color
+                or a fixed color. When absent the value paints no fill.
             """
         }
         tooltip      string[] = [] {
@@ -834,68 +774,6 @@ NodeConfig union on variant {
 
         @doc value "is the configuration for live telemetry value symbols."
     }
-    agitator                           ToggleSymbolConfig
-    cross_beam_agitator                ToggleSymbolConfig
-    flat_blade_agitator                ToggleSymbolConfig
-    heat_exchanger_general             StaticSymbolConfig
-    heat_exchanger_m                   StaticSymbolConfig
-    heat_exchanger_straight_tube       StaticSymbolConfig
-    helical_agitator                   ToggleSymbolConfig
-    paddle_agitator                    ToggleSymbolConfig
-    propeller_agitator                 ToggleSymbolConfig
-    rotary_mixer                       ToggleSymbolConfig
-    static_mixer                       StaticSymbolConfig
-    cavity_pump                        ToggleSymbolConfig
-    centrifugal_compressor             ToggleSymbolConfig
-    compressor                         ToggleSymbolConfig
-    diaphragm_pump                     ToggleSymbolConfig
-    ejection_pump                      ToggleSymbolConfig
-    ejector_compressor                 ToggleSymbolConfig
-    liquid_ring_compressor             ToggleSymbolConfig
-    piston_pump                        ToggleSymbolConfig
-    pump                               ToggleSymbolConfig
-    roller_vane_compressor             ToggleSymbolConfig
-    screw_pump                         ToggleSymbolConfig
-    turbo_compressor                   ToggleSymbolConfig
-    vacuum_pump                        ToggleSymbolConfig
-    burst_disc                         StaticSymbolConfig
-    flame_arrestor                     StaticSymbolConfig
-    flame_arrestor_detonation          StaticSymbolConfig
-    flame_arrestor_explosion           StaticSymbolConfig
-    flame_arrestor_fire_res            StaticSymbolConfig
-    flame_arrestor_fire_res_detonation StaticSymbolConfig
-    iso_burst_disc                     StaticSymbolConfig
-    angled_valve                       ToggleSymbolConfig
-    angled_relief_valve                DummyToggleSymbolConfig
-    angled_spring_loaded_relief_valve  DummyToggleSymbolConfig
-    ball_valve                         ToggleSymbolConfig
-    breather_valve                     DummyToggleSymbolConfig
-    butterfly_valve_one                ToggleSymbolConfig
-    butterfly_valve_two                ToggleSymbolConfig
-    check_valve                        StaticSymbolConfig
-    check_valve_with_arrow             StaticSymbolConfig
-    electric_regulator                 StaticSymbolConfig
-    electric_regulator_motorized       StaticSymbolConfig
-    four_way_valve                     ToggleSymbolConfig
-    gate_valve                         ToggleSymbolConfig
-    iso_check_valve                    StaticSymbolConfig
-    manual_valve                       DummyToggleSymbolConfig
-    needle_valve                       DummyToggleSymbolConfig
-    regulator                          StaticSymbolConfig
-    regulator_manual                   StaticSymbolConfig
-    relief_valve                       DummyToggleSymbolConfig
-    solenoid_valve extends ToggleSymbolConfig {
-        normally_open bool = false {
-            @doc value "indicates whether the valve is open when unpowered."
-        }
-
-        @doc value "is the configuration for solenoid valve symbols."
-    }
-    spring_loaded_relief_valve         DummyToggleSymbolConfig
-    three_way_valve                    ToggleSymbolConfig
-    three_way_ball_valve               ToggleSymbolConfig
-    valve                              ToggleSymbolConfig
-    cross_junction                     StaticSymbolConfig
     cylinder extends LabeledConfig, ScaledConfig {
         dimensions    spatial.Dimensions = { width = 66, height = 181 } {
             @doc value "is the rendered size of the cylinder in pixels."
@@ -903,11 +781,15 @@ NodeConfig union on variant {
         border_radius border.Radius?     {
             @doc value "is the corner radius of the cylinder."
         }
-        stroke_color  color.Color?       {
-            @doc value "is the border color of the cylinder."
+        stroke_color  color.Ref?         {
+            @doc value """
+                is the border color of the cylinder, a named color or a fixed color.
+            """
         }
-        fill_color    color.Color?       {
-            @doc value "is the fill color of the cylinder."
+        fill_color    color.Ref?         {
+            @doc value """
+                is the fill color of the cylinder, a named color or a fixed color.
+            """
         }
 
         @doc value "is the configuration for cylinder vessel symbols."
@@ -918,11 +800,15 @@ NodeConfig union on variant {
         position      spatial.XY = { x = 0, y = 0 } {
             @doc value "is the offset of the tank contents within the symbol."
         }
-        stroke_color  color.Color?          {
-            @doc value "is the color of the tank's wall."
+        stroke_color  color.Ref?            {
+            @doc value """
+                is the color of the tank's wall, a named color or a fixed color.
+            """
         }
-        fill_color    color.Color?          {
-            @doc value "is the fill color of the tank body."
+        fill_color    color.Ref?            {
+            @doc value """
+                is the fill color of the tank body, a named color or a fixed color.
+            """
         }
         dimensions    spatial.Dimensions = { width = 125, height = 200 } {
             @doc value "is the rendered size of the tank in pixels."
@@ -944,33 +830,6 @@ NodeConfig union on variant {
 
         @doc value "is the configuration for tank vessel symbols."
     }
-    t_junction                         StaticSymbolConfig
-    custom_actuator extends ToggleConfig {
-        spec_key        string         {
-            @doc value "is the key of the custom symbol spec this instance renders."
-        }
-        state_overrides symbol.State[] = [] {
-            @doc value """
-                contains per-instance overrides of the spec's visual states, matched to
-                the spec's states by key.
-            """
-        }
-
-        @doc value "is the configuration for user-defined actuator symbols."
-    }
-    custom_static extends LabeledConfig, ScaledConfig {
-        spec_key        string         {
-            @doc value "is the key of the custom symbol spec this instance renders."
-        }
-        state_overrides symbol.State[] = [] {
-            @doc value """
-                contains per-instance overrides of the spec's visual states, matched to
-                the spec's states by key.
-            """
-        }
-
-        @doc value "is the configuration for user-defined static symbols."
-    }
     group_box {
         locked bool = false {
             @doc value "pins the group and its members in place."
@@ -980,6 +839,37 @@ NodeConfig union on variant {
             is the configuration for a group box, the symbol that bounds a set of
             grouped symbols. Groups nest: a member may itself be a group.
         """
+    }
+    symbol extends LabeledConfig, ScaledConfig, StalenessConfig {
+        spec            symbol.Ref          {
+            @doc value "is the symbol that the node draws."
+        }
+        color           color.Ref?          {
+            @doc value "is the color that node paint reads."
+        }
+        disabled        bool = false {
+            @doc value "is true when the node takes no clicks."
+        }
+        motion_disabled bool = false {
+            @doc value "is true when the node draws no motion."
+        }
+        on_click_delay  telem.TimeSpan = 0 {
+            @doc value    "is the debounce delay applied to clicks."
+            @ts type      telem.NumericTimeSpan
+            @validate max 2147483647000000
+            @validate min 0
+        }
+        states          StateBinding[] = [] {
+            @doc value "are how the node reads the states of its symbol."
+        }
+        commands        CommandBinding[] = [] {
+            @doc value "are the channels of the commands that have no state."
+        }
+        control         ControlStateConfig? {
+            @doc value "is the control state display configuration."
+        }
+
+        @doc value "is the configuration for a node that draws a symbol."
     }
 
     @doc value  """
@@ -1108,6 +998,7 @@ Schematic struct {
         flows, and process diagrams. Schematics support interactive symbols, connection
         handles, and dynamic state visualization.
     """
+    @go entry
     @go imex
     @go marshal
     @go migrate
@@ -1132,19 +1023,22 @@ Where filter Schematic {
 }
 
 ScaleIndicatorConfig struct extends NumericTelemConfig, StalenessConfig {
-    bounds       spatial.Bounds = { lower = 0, upper = 100 } {
+    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
         @doc value "is the numeric range the indicator maps onto its extent."
     }
-    level_color  color.Color?          {
+    level_color  color.Ref?            {
         @doc value """
-            is the color of the filled portion, the caret, and the value readout border.
+            is the color of the filled portion, the caret, and the value readout border,
+            a named color or a fixed color.
         """
     }
-    axis_color   color.Color?          {
-        @doc value "is the color of the axis and its ticks."
+    axis_color   color.Ref?            {
+        @doc value """
+            is the color of the axis and its ticks, a named color or a fixed color.
+        """
     }
-    text_color   color.Color?          {
-        @doc value "is the color of the tick labels."
+    text_color   color.Ref?            {
+        @doc value "is the color of the tick labels, a named color or a fixed color."
     }
     units        string = "" {
         @doc value "is the unit suffix displayed after each tick label."
@@ -1205,14 +1099,11 @@ Page struct {
 }
 
 StalenessConfig struct {
-    staleness_timeout telem.TimeSpan = 5000000000 {
+    staleness_timeout telem.TimeSpan = 5s {
         @doc value    "is the span after which the value is considered stale."
         @ts type      telem.NumericTimeSpan
         @validate max 9007199254740991
         @validate min 1000000000
-    }
-    staleness_color   color.Color?   {
-        @doc value "is the color applied when the value is stale."
     }
 
     @doc value  """
@@ -1255,5 +1146,122 @@ ScaledConfig struct {
     }
 
     @doc value  "is the base configuration for any symbol drawn at a scale multiplier."
+    @go marshal
+}
+
+FormatConfig struct {
+    units     string?            {
+        @doc value "is the unit suffix shown after the value. Absent shows none."
+    }
+    precision uint8?             {
+        @doc value    """
+            is the number of decimal places shown, from 0 to 17. Absent shows 2.
+        """
+        @validate max 17
+    }
+    notation  notation.Notation? {
+        @doc value "is the notation of the value. Absent shows standard notation."
+    }
+
+    @doc value  "is how a node shows a number."
+    @go marshal
+}
+
+StateBinding struct extends FormatConfig {
+    key         string                {
+        @doc value "is the key of the state of the symbol that the binding sets."
+    }
+    source      Source?               {
+        @doc value "is where the state reads its value, or nowhere."
+    }
+    enumeration enumeration.Key?      {
+        @doc value     "replaces the enumeration of the state."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    match       symbol.Matcher?       {
+        @doc value "replaces the match of the state."
+    }
+    bounds      spatial.ClosedBounds? {
+        @doc value "replaces the bounds of a number state."
+    }
+    default     float64?              {
+        @doc value "replaces the default of the state."
+    }
+
+    @doc value  "is how one node reads one state of its symbol."
+    @go marshal
+}
+
+Source union on type {
+    channel {
+        key     channel.Key? {
+            @doc value "is the channel that the state reads."
+        }
+        command channel.Key? {
+            @doc value "is the channel that the commands of the state write to."
+        }
+
+        @doc value "reads a channel."
+    }
+    local {
+        value float64 {
+            @doc value "is the value that the state reads and its commands write."
+        }
+
+        @doc value "holds a value in the node."
+    }
+
+    @doc value  "is where a state reads its value."
+    @go marshal
+}
+
+CommandBinding struct {
+    key     string      {
+        @doc value "is the key of the command of the symbol."
+    }
+    channel channel.Key {
+        @doc value "is the channel that the command writes to."
+    }
+
+    @doc value  "is the channel of a command that has no state."
+    @go marshal
+}
+
+EdgeLabel struct {
+    text      string = "" {
+        @doc value "is the text of the label. Empty shows no label."
+    }
+    level     text.Level = text.LevelSmall {
+        @doc value "is the typography level, and so the size, of the label text."
+    }
+    positions EdgeLabelPosition[] = [] {
+        @doc value """
+            are the copies of the label that a person placed. Empty places one copy
+            automatically.
+        """
+    }
+
+    @doc value  "is the text written along an edge."
+    @go marshal
+}
+
+EdgeLabelPosition struct {
+    along float64 {
+        @doc value    """
+            is where the copy sits along the edge, from 0 at the source to 1 at the
+            target.
+        """
+        @validate max 1
+        @validate min 0
+    }
+    below bool = false {
+        @doc value """
+            is true when the copy sits below the edge as its text reads, which is the
+            right side of a vertical edge.
+        """
+    }
+
+    @doc value  "is where one copy of an edge's label sits."
     @go marshal
 }

@@ -9,22 +9,22 @@
 
 import "@/platform/task/views/ListChannelItem.css";
 
-import { type channel } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, type ReactNode } from "react";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
 import { ChannelName } from "@/platform/task/ChannelName";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
-import { useHoveredRef, useIsHovered } from "@/platform/task/port/Hovered";
+import { Port } from "@/platform/task/port";
 import { TareButton } from "@/platform/task/TareButton";
-import { type Channel } from "@/platform/task/types";
+import type { Channel } from "@/platform/task/types";
 
 /** The channel column that follows a task's own columns. */
 export const LIST_CHANNEL_COLUMNS: List.Column[] = [
@@ -94,8 +94,8 @@ export const ListChannelItem = ({
 }: ListChannelItemProps): ReactElement => {
   const item = deep.widen(path);
   const disabled = Form.useFieldValue(item.disabled, { optional: true });
-  const linked = useIsHovered(rest.itemKey);
-  const hoveredRef = useHoveredRef(rest.itemKey);
+  const linked = Port.useIsHovered(rest.itemKey);
+  const hoveredRef = Port.useHoveredRef(rest.itemKey);
   const flow = <Icon.Arrow.Right className={CSS.BE("list-channel-item", "flow")} />;
   const enabled = <EnabledCheckbox path={item.disabled} />;
   let channels: ReactNode;

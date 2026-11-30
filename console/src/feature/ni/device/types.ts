@@ -18,6 +18,15 @@ export const MAKE = "NI";
 export const INTEGRATION_KEY = "ni";
 export const makeZ = z.literal(MAKE);
 
+// A Driver before v0.63 writes an aiMinRate of 0 for a device with no minimum.
+const hardwareZ = z.preprocess(
+  (hw) =>
+    z.object({ aiMinRate: z.literal(0) }).safeParse(hw).success
+      ? { ...z.record(z.string(), z.unknown()).parse(hw), aiMinRate: undefined }
+      : hw,
+  ni.device.hardwareZ,
+);
+
 export const propertiesZ = z.object({
   identifier: Device.identifierZ.catch(""),
   analogInput: z
@@ -50,7 +59,7 @@ export const propertiesZ = z.object({
       channels: z.record(z.string(), Device.commandStatePairZ).default(() => ({})),
     })
     .default(() => ({ stateIndex: 0, channels: {} })),
-  hardware: ni.hardwareZ.optional(),
+  hardware: hardwareZ.optional(),
 });
 export type Properties = z.infer<typeof propertiesZ>;
 

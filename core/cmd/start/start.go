@@ -32,6 +32,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -59,16 +61,20 @@ type CoreConfig struct {
 	alamos.Instrumentation
 	dataPath             string
 	secretsKeyFile       string
+	secretsDir           string
 	licenseKey           string
 	rootCredentials      auth.Credentials
 	listeners            listener.Configs
 	disabledIntegrations []string
+	authMethods          []auth.Method
+	oidcProviders        []oidc.Provider
 	enabledIntegrations  []string
 	certFactoryConfig    cert.FactoryConfig
 	taskShutdownTimeout  time.Duration
 	taskPollInterval     time.Duration
 	taskOpTimeout        time.Duration
 	slowConsumerTimeout  time.Duration
+	streamPartSize       int
 	sessionIdleTimeout   time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
@@ -79,8 +85,14 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		certFactoryConfig: cert.DefaultFactoryConfig(),
-		// a Core installed before the flag existed starts without it
+		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
+		streamPartSize:     defaultStreamPartSize,
+		authMethods: []auth.Method{
+			auth.MethodPassword,
+			auth.MethodAPIKey,
+			auth.MethodOIDC,
+		},
 	}
 }
 
@@ -113,9 +125,19 @@ func (c CoreConfig) Validate() error {
 	}
 	v.NotEmptyString("data_path", c.dataPath)
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
+	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
+	v.NotEmptySlice("auth_methods", c.authMethods)
+	for _, m := range c.authMethods {
+		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
+	}
+	v.Ternary(
+		"auth_methods",
+		c.driverEnabled() && !lo.Contains(c.authMethods, auth.MethodAPIKey),
+		"must include api_key while the embedded Driver is on",
+	)
 	v.Exec(c.rootCredentials.Validate)
 	v.NonZero("task_op_timeout", c.taskOpTimeout)
 	v.NonZero("task_poll_interval", c.taskPollInterval)
@@ -148,10 +170,12 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.secretsKey != secret.EncryptionKey{},
 		),
 		secretsKeyFile: override.String(c.secretsKeyFile, other.secretsKeyFile),
+		secretsDir:     override.String(c.secretsDir, other.secretsDir),
 		slowConsumerTimeout: override.Numeric(
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
 		),
+		streamPartSize:  override.Numeric(c.streamPartSize, other.streamPartSize),
 		rootCredentials: override.Zero(c.rootCredentials, other.rootCredentials),
 		sessionIdleTimeout: override.Numeric(
 			c.sessionIdleTimeout,
@@ -162,6 +186,13 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.updateBackupDisabled,
 			other.updateBackupDisabled,
 		),
+		// An explicit empty list is kept so that Validate rejects it.
+		authMethods: override.If(
+			c.authMethods,
+			other.authMethods,
+			other.authMethods != nil,
+		),
+		oidcProviders: override.Slice(c.oidcProviders, other.oidcProviders),
 		taskOpTimeout: override.Numeric(c.taskOpTimeout, other.taskOpTimeout),
 		taskPollInterval: override.Numeric(
 			c.taskPollInterval,
@@ -209,8 +240,9 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFileName))
 }
 
-// storageStopTimeout bounds the wait for the storage layer to stop at shutdown.
-const storageStopTimeout = 20 * time.Second
+// stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for
+// each Run to return and for each Close.
+const stopTimeout = 20 * time.Second
 
 // BootupCore contains the most important Core startup logic. It does and should not
 // read any variables from viper, and instead should be called with  fully configured
@@ -251,8 +283,7 @@ func BootupCore(
 	DisablePermissionBits()
 
 	var (
-		closer       xio.MultiCloser
-		storageLayer *storage.Layer
+		closer xio.MultiCloser
 		// update is the update of the data that this start did not commit yet.
 		update    *storage.Update
 		lifetimes = lifetime.NewStack()
@@ -268,21 +299,16 @@ func BootupCore(
 	}
 	defer func() {
 		err = errors.Combine(err, closer.Close())
-		if storageLayer == nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(root, storageStopTimeout)
+		ctx, cancel := context.WithTimeout(root, stopTimeout)
 		defer cancel()
 		stopErr := lifetimes.Stop(ctx)
 		// A failed run is the cause of the errors it leads to, so it comes first.
 		err = errors.Combine(stopErr, err)
-		// The storage layer may still run, so it stays open, and the next start undoes
+		// A storage layer that did not close stays as it is, and the next start undoes
 		// the update.
-		if errors.Is(stopErr, context.DeadlineExceeded) {
-			return
-		}
-		err = errors.Combine(err, storageLayer.Close())
-		if update != nil && (err != nil || stop.Err() != nil) {
+		if update != nil &&
+			lifetimes.Closed("storage") &&
+			(err != nil || stop.Err() != nil) {
 			err = update.Undo(stop, errors.Combine(err, stop.Err()))
 		}
 	}()
@@ -293,6 +319,39 @@ func BootupCore(
 	})
 	if !ok(err, nil) {
 		return errors.Mark(err, validate.ErrValidation)
+	}
+
+	if cfg.secretsDir != "" {
+		if cfg.secretsDir, err = filepath.Abs(cfg.secretsDir); !ok(err, nil) {
+			return errors.Wrap(err, "failed to resolve secrets folder")
+		}
+	}
+
+	listeners, err := cfg.listeners.Resolve(
+		securityProvider,
+		cfg.certFactoryConfig,
+		*cfg.insecure,
+		cfg.driverEnabled(),
+	)
+	if !ok(err, nil) {
+		return err
+	}
+	serverListeners := make([]server.Listener, len(listeners))
+	var presented []certificate.Listener
+	for i, l := range listeners {
+		serverListeners[i] = l.Listener
+		if l.Source != nil {
+			presented = append(
+				presented,
+				certificate.Listener{Address: l.Address, Source: l.Source},
+			)
+		}
+	}
+	var ca *cert.Loader
+	if !*cfg.insecure {
+		if ca, err = cert.NewLoader(cfg.certFactoryConfig.LoaderConfig); !ok(err, nil) {
+			return err
+		}
 	}
 
 	cacheDir, err := os.UserCacheDir()
@@ -306,15 +365,22 @@ func BootupCore(
 	}
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
-	if storageLayer, err = storage.OpenLayer(stop, storage.LayerConfig{
+	var storageLife context.Context
+	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
 		Instrumentation:      cfg.Child("storage"),
 		InMemory:             cfg.memBacked,
 		Dirname:              cfg.dataPath,
 		Version:              vsn,
 		UpdateBackupDisabled: cfg.updateBackupDisabled,
-	}); err == nil {
+	})
+	if err == nil {
 		update = storageLayer.Update
-		lifetimes.Go(root, "storage", storageLayer.Run)
+		storageLife = lifetimes.Go(
+			root,
+			"storage",
+			storageLayer.Run,
+			storageLayer.Close,
+		)
 	}
 	if !ok(err, nil) {
 		return err
@@ -325,7 +391,16 @@ func BootupCore(
 		AdvertiseAddress: cfg.listeners.AdvertiseAddress(),
 		Storage:          storageLayer,
 	})
-	if !ok(err, distributionLayer) {
+	var distributionLife context.Context
+	if err == nil {
+		distributionLife = lifetimes.Go(
+			storageLife,
+			"distribution",
+			distributionLayer.Run,
+			distributionLayer.Close,
+		)
+	}
+	if !ok(err, nil) {
 		return err
 	}
 
@@ -338,10 +413,14 @@ func BootupCore(
 		Instrumentation:    cfg.Child("service"),
 		Distribution:       distributionLayer,
 		Security:           securityProvider,
+		CA:                 ca,
+		Listeners:          presented,
 		Storage:            storageLayer,
 		RootCredentials:    cfg.rootCredentials,
 		FIPS:               cfg.fips,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
+		AuthMethods:        cfg.authMethods,
+		OIDCProviders:      cfg.oidcProviders,
 		License: license.ServiceConfig{
 			Key:      cfg.licenseKey,
 			Version:  version.Get(),
@@ -349,9 +428,13 @@ func BootupCore(
 		},
 		ValidateChannelNames:   cfg.validateChannelNames,
 		SecretsKey:             secretsKey,
+		SecretsDir:             cfg.secretsDir,
 		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
 	})
-	if !ok(err, serviceLayer) {
+	if err == nil {
+		lifetimes.Go(distributionLife, "service", serviceLayer.Run, serviceLayer.Close)
+	}
+	if !ok(err, nil) {
 		return err
 	}
 
@@ -388,6 +471,7 @@ func BootupCore(
 		Instrumentation:     cfg.Instrumentation,
 		Errors:              errs,
 		StreamWriteDeadline: cfg.slowConsumerTimeout,
+		StreamPartSize:      cfg.streamPartSize,
 	}); !ok(err, nil) {
 		return err
 	}
@@ -407,17 +491,7 @@ func BootupCore(
 		return err
 	}
 
-	serverListeners, err := cfg.listeners.Resolve(
-		securityProvider,
-		cfg.certFactoryConfig,
-		*cfg.insecure,
-		cfg.driverEnabled(),
-	)
-	if !ok(err, nil) {
-		return err
-	}
-
-	if rootServer, err := server.Serve(
+	rootServer, err := server.Serve(
 		server.Config{
 			Branches: []server.Branch{
 				&server.SecureHTTPBranch{
@@ -431,9 +505,11 @@ func BootupCore(
 			Instrumentation: cfg.Child("server"),
 			Security:        server.SecurityConfig{Insecure: cfg.insecure},
 		},
-	); !ok(err, rootServer) {
+	)
+	if !ok(err, rootServer) {
 		return err
 	}
+	advertised := rootServer.Addresses()[cfg.listeners.AdvertiseIndex()]
 
 	// The embedded Driver dials the advertised listener, which does not always serve
 	// the node certificate.
@@ -458,11 +534,12 @@ func BootupCore(
 				cfg.disabledIntegrations,
 			),
 			Instrumentation:     cfg.Child("driver"),
-			Address:             cfg.listeners.AdvertiseAddress(),
+			Address:             advertised,
 			RackKey:             serviceLayer.Rack.EmbeddedKey,
 			Keys:                serviceLayer.APIKey,
 			DB:                  distributionLayer.DB,
 			KeyDirname:          lo.Ternary(*cfg.memBacked, "", cfg.dataPath),
+			SecretsDir:          cfg.secretsDir,
 			Debug:               cfg.debug,
 			TrustAnchorsPEM:     driverTrustAnchors,
 			ParentDirname:       workDir,
@@ -478,14 +555,14 @@ func BootupCore(
 
 	cfg.L.Infof(
 		"\033[32mSynnax is running and available at %v \033[0m",
-		cfg.listeners.AdvertiseAddress(),
+		advertised,
 	)
 	if !covered {
 		scheme := "https"
 		if *cfg.insecure {
 			scheme = "http"
 		}
-		console := scheme + "://" + string(cfg.listeners.AdvertiseAddress())
+		console := scheme + "://" + string(advertised)
 		if len(licenseInfo.Fingerprint) == 0 {
 			cfg.L.Warn(fmt.Sprintf(
 				"no active license on this Core, and it reports no network hardware "+

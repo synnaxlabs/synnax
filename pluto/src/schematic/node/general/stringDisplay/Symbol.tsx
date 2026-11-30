@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type schematic } from "@synnaxlabs/client";
-import { type ReactElement } from "react";
+import type { schematic } from "@synnaxlabs/client";
+import type { ReactElement } from "react";
 
+import { Color } from "@/color";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
-import { Primitive } from "@/schematic/node/common/primitive";
-import { StringDisplay } from "@/schematic/node/general/stringDisplay/Primitive";
-import { type NodeProps } from "@/schematic/node/spec";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
+import { Primitive } from "@/schematic/node/general/stringDisplay/primitive";
+import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { StringValue as BaseStringValue } from "@/vis/stringValue";
 
@@ -27,7 +29,6 @@ export const Symbol = ({
     label,
     channel,
     stalenessTimeout,
-    stalenessColor,
     strokeColor,
     textColor,
     level,
@@ -35,14 +36,14 @@ export const Symbol = ({
     orientation,
   },
 }: NodeProps<schematic.StringDisplayNodeConfig>): ReactElement => {
-  const content = Primitive.useCanvasBox<HTMLDivElement>(position);
-  BaseStringValue.use({
+  const resolve = Color.useResolve();
+  const content = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
+  const { stale } = BaseStringValue.use({
     aetherKey: nodeKey,
     box: content.box,
     telem: telem.streamChannelStringValue({ channel }),
     level,
-    color: textColor,
-    stalenessColor,
+    color: resolve(textColor),
     stalenessTimeout,
   });
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
@@ -51,8 +52,9 @@ export const Symbol = ({
   return (
     <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false} {...resize}>
       <Label.Label config={label} onChange={onConfigChange} />
-      <StringDisplay
-        strokeColor={strokeColor}
+      <Indicator.Slot stale={stale} />
+      <Primitive.StringDisplay
+        strokeColor={resolve(strokeColor)}
         level={level}
         inlineSize={inlineSize}
         orientation={orientation}

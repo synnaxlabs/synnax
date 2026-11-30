@@ -22,6 +22,7 @@ import (
 	cppnaming "github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
+	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/internal/telem"
 	"github.com/synnaxlabs/oracle/resolution"
 )
@@ -51,7 +52,7 @@ func (r Renderer) Literal(
 	case resolution.ValueKindInt:
 		return r.wrapDistinct(typeRef, strconv.FormatInt(val.IntValue, 10))
 	case resolution.ValueKindFloat:
-		return r.wrapDistinct(typeRef, fmt.Sprintf("%f", val.FloatValue))
+		return r.wrapDistinct(typeRef, literal.Float(val.FloatValue))
 	case resolution.ValueKindBool:
 		return strconv.FormatBool(val.BoolValue)
 	case resolution.ValueKindIdent:
@@ -102,11 +103,7 @@ func (r Renderer) Literal(
 func (r Renderer) EnumVariant(ev validation.EnumVariant) string {
 	ref := fmt.Sprintf("%s::%s", ev.Type.Name, lo.PascalCase(ev.Variant.Name))
 	if form, ok := ev.Type.Form.(resolution.EnumForm); ok && !form.IsIntEnum {
-		ref = fmt.Sprintf(
-			"%s_%s",
-			cppnaming.ScreamingSnake(ev.Type.Name),
-			cppnaming.ScreamingSnake(ev.Variant.Name),
-		)
+		ref = cppnaming.EnumConstant(ev.Type.Name, ev.Variant.Name)
 	}
 	if ev.Type.FilePath != r.FilePath {
 		targetOutputPath := enum.FindOutputPath(ev.Type, r.Table, "cpp")

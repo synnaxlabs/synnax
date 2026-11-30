@@ -30,11 +30,7 @@ type ServiceConfig struct {
 	View *view.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the view API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -54,7 +50,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +64,13 @@ type (
 )
 
 type CreateRequest struct {
-	Views []View `json:"views" msgpack:"views"`
+	Views []View `json:"views"`
+	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type CreateResponse struct {
-	Views []View `json:"views" msgpack:"views"`
+	Views []View `json:"views"`
 }
 
 // Create creates the views. It returns an error wrapping validate.ErrValidation when a
@@ -82,10 +80,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Views); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Views); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Views: req.Views}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single view. DispatchKey is
@@ -93,16 +93,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[view.Key, view.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[view.Action]
+
 // Dispatch applies the action sequence to the target view atomically. Subscribers to
 // the view action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[view.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -134,7 +140,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []view.Key `json:"keys" msgpack:"keys"`
+	Keys []view.Key `json:"keys"`
 }
 
 // Delete deletes the views with the given keys. A key that matches no view is ignored.

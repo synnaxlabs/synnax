@@ -11,10 +11,9 @@ import operator
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from fractions import Fraction
 
-import dateutil
 import numpy as np
 import pandas as pd
 import pytest
@@ -27,7 +26,7 @@ from x.testutil import untyped
 
 _now = sy.TimeStamp.now()
 
-EST = dateutil.tz.gettz("EST")
+EST = timezone(timedelta(hours=-5), "EST")
 
 _COMPARISONS = (
     operator.eq,
@@ -743,6 +742,11 @@ class TestRate:
         """Should return the number of samples"""
         assert sy.Rate(1.0).sample_count(5 * sy.TimeSpan.SECOND) == 5
 
+    def test_sample_count_exact(self) -> None:
+        """Should not lose a sample to float rounding."""
+        assert sy.Rate(100).sample_count(290 * sy.TimeSpan.MILLISECOND) == 29
+        assert sy.Rate(200).sample_count(145 * sy.TimeSpan.MILLISECOND) == 29
+
     def test_byte_size(self) -> None:
         """Should return the number of bytes in the given span"""
         assert (
@@ -867,6 +871,11 @@ class TestDataType:
     def test_construction(self, crude: sy.CrudeDataType, expected: sy.DataType) -> None:
         assert sy.DataType(crude) == expected
 
+    def test_empty_string(self) -> None:
+        """Should refuse an empty string, which names no data type."""
+        with pytest.raises(ValueError, match="'' is not a valid data type"):
+            sy.DataType("")
+
     @pytest.mark.parametrize(
         "crude",
         [np.float16, np.dtype(np.float16), np.float16(1), [np.float16(1)]],
@@ -924,7 +933,6 @@ class TestDataType:
     def test_all(self) -> None:
         """ALL should contain every data type exactly once."""
         assert set(sy.DataType.ALL) == {
-            sy.DataType.UNKNOWN,
             sy.DataType.UINT8,
             sy.DataType.UINT16,
             sy.DataType.UINT32,
@@ -1367,3 +1375,41 @@ class TestTimeProperties:
         tr = sy.TimeRange(0, 10)
         with pytest.raises(ValidationError):
             sy.TimeRange.__setattr__(tr, "end", sy.TimeStamp(20))
+
+
+class TestDataTypeCode:
+    @pytest.mark.parametrize(
+        ("data_type", "code"),
+        [
+            (sy.DataType.UINT8, 1),
+            (sy.DataType.UINT16, 2),
+            (sy.DataType.UINT32, 3),
+            (sy.DataType.UINT64, 4),
+            (sy.DataType.INT8, 5),
+            (sy.DataType.INT16, 6),
+            (sy.DataType.INT32, 7),
+            (sy.DataType.INT64, 8),
+            (sy.DataType.FLOAT32, 9),
+            (sy.DataType.FLOAT64, 10),
+            (sy.DataType.TIMESTAMP, 11),
+            (sy.DataType.UUID, 12),
+            (sy.DataType.STRING, 13),
+            (sy.DataType.BYTES, 14),
+            (sy.DataType.JSON, 15),
+            (sy.DataType.BOOLEAN, 16),
+        ],
+    )
+    def test_code_round_trip(self, data_type: sy.DataType, code: int) -> None:
+        """Should map each data type to its code and back"""
+        assert sy.code_of(data_type) == code
+        assert sy.data_type_of(code) == data_type
+
+    @pytest.mark.parametrize("data_type", sy.DataType.ALL)
+    def test_every_data_type_has_a_code(self, data_type: sy.DataType) -> None:
+        """Should give every data type a code that maps back to it"""
+        assert sy.data_type_of(sy.code_of(data_type)) == data_type
+
+    def test_code_with_no_data_type(self) -> None:
+        """Should map a code with no data type to None"""
+        for code in (0, 17, 255):
+            assert sy.data_type_of(code) is None

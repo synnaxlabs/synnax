@@ -47,6 +47,19 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   module or test code use. It runs Knip in production mode, then traces each finding. An
   export that only other modules' tests use is allowed only in a test utility directory
   (`testutil`, `test`, or `mock`).
+- `uv run --project scripts scripts/check_dead_code_go.py` — runs the pinned `deadcode`
+  in each Go module for Linux, Windows, and macOS, and reports the functions that no
+  main package or test of any module reaches on any of them. It skips the `driver` and
+  `console` tags, so a helper that only their files call belongs in those files. It
+  fails on a finding that `.github/dead-code-go.json` does not list, and on a listed
+  function that is no longer dead. Remove a new finding; after you remove listed code,
+  `--write` updates the list. The `dead-code-go` CI job runs it.
+- `uv run --project scripts scripts/check_dead_code_py.py` — runs the pinned `vulture`
+  with a minimum confidence of 80 over the uv workspace members. It fails on a finding
+  that `.github/dead-code-py.json` does not list, and on a listed finding that is gone.
+  Line numbers do not count. Remove a new finding, or prefix an argument that a
+  signature needs with an underscore; after you remove listed code, `--write` updates
+  the list. The `dead-code-py` CI job runs it.
 - `pack_ts.sh <package> <dir>` — builds and packs `@synnaxlabs/<package>` and its Synnax
   dependencies, then installs it in a new project in `<dir>`.
   `check_declarations_ts.sh <package> <dir>` then runs `tsc` on that project with
@@ -118,19 +131,19 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 
 ## Sanitizers (`sanitizers/`)
 
-`asan_suppressions.txt`, `lsan_suppressions.txt`, `ubsan_suppressions.txt` — suppression
-lists for ASan/LSan/UBSan runs against the C++ driver. Add an entry here instead of
-disabling a sanitizer wholesale.
+`lsan_suppressions.txt` — leak suppressions for the `--config=asan-leak` C++ tests in
+CI. Add an entry here instead of turning LeakSanitizer off.
 
 ## Runner fleet (`runners/`)
 
 The controller for the self-hosted CI runners, deployed to the `Sandbox-Windows` EC2
 instance. `controller.py` polls GitHub and EC2, writes fleet state to the Synnax Core on
 that box, and runs the scaler; `dispatch.py` turns the scaler's commands into EC2 starts
-and stops. The scaler drains a runner with `<runner>_gh_cmd` first. Once GitHub shows
-the runner offline, the scaler deletes its registration, then stops its instance; the
-GitHub App needs administration write for the delete. Its own uv project and CI job. A
-pool in `pools.py` must use the label the workflows request (`windows-test-bot`, not
+and stops. The scaler deletes a runner's registration, then drains it with
+`<runner>_gh_cmd`, so GitHub cannot give a job to a runner that is stopping. Once the
+runner is offline, the scaler deletes the registration again, then stops its instance;
+the GitHub App needs administration write for the delete. Its own uv project and CI job.
+A pool in `pools.py` must use the label the workflows request (`windows-test-bot`, not
 `windows-latest`), or its jobs never start an instance.
 
 The agent deploy also installs `start-runner.sh` and `start-runner.ps1`. On each start

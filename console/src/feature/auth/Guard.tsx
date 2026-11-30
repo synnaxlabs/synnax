@@ -7,10 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type PropsWithChildren, type ReactNode } from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 
-import { Login } from "@/feature/auth/Login";
+import { Login, useCompleteBrowserLogin } from "@/feature/auth/Login";
+import { Core } from "@/platform/core";
 import { Session } from "@/session";
 
-export const Guard = ({ children }: PropsWithChildren): ReactNode =>
-  Session.Core.useSelectIsAnySelected() ? children : <Login />;
+const CompleteBrowserLogin = (): null => {
+  useCompleteBrowserLogin();
+  return null;
+};
+
+export const Guard = ({ children }: PropsWithChildren): ReactNode => {
+  const core = Session.Core.useSelectSelected();
+  return (
+    <>
+      <CompleteBrowserLogin />
+      {core != null && Core.hasLogin(core) ? children : <Login />}
+    </>
+  );
+};

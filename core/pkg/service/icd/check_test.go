@@ -22,27 +22,151 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
+	"github.com/synnaxlabs/x/payload"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
+// problem is a problem that Check finds, with its path dotted.
+type problem struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// problemsOf returns the problems that icd.Check finds in ic. Each must wrap
+// validate.ErrValidation.
+func problemsOf(ic icd.ICD) []problem {
+	GinkgoHelper()
+	return lo.Map(icd.Check(ic), func(p validate.PathError, _ int) problem {
+		Expect(p).To(MatchError(validate.ErrValidation))
+		return problem{Path: strings.Join(p.Path, "."), Message: p.Err.Error()}
+	})
+}
+
+// withTags returns an ICD with one text message whose tagged fields a, b, and so on
+// have the given tags.
+func withTags(tags ...string) icd.ICD {
+	fields := lo.Map(tags, func(tag string, i int) icd.TextField {
+		return icd.TextField{Variant: icd.TaggedTextField{
+			BaseField: icd.BaseField{Name: string(rune('a' + i)), Scale: 1},
+			Tag:       tag,
+		}}
+	})
+	return icd.ICD{Name: "L", Messages: []icd.Message{textMessage("M", fields...)}}
+}
+
 // checkFixture is one ICD from testdata/fixtures. An invalid fixture lists the exact
 // problems Check must find, and says whether the Driver's codec also rejects it.
 type checkFixture struct {
-	Description  string            `json:"description"`
-	CodecRejects bool              `json:"codec_rejects"`
-	Problems     validate.Problems `json:"problems"`
-	ICD          icd.ICD           `json:"icd"`
+	Description  string    `json:"description"`
+	CodecRejects bool      `json:"codec_rejects"`
+	Problems     []problem `json:"problems"`
+	ICD          icd.ICD   `json:"icd"`
 }
 
 var checkFixtures = os.DirFS("testdata/fixtures")
 
-func checkFixtureEntries(kind string) []TableEntry {
+// checkFixtureEntries returns an entry for each fixture of kind that keep accepts.
+func checkFixtureEntries(kind string, keep func(checkFixture) bool) []TableEntry {
 	GinkgoHelper()
-	paths := MustSucceed(fs.Glob(checkFixtures, kind+"/*.json"))
+	paths := lo.Filter(
+		MustSucceed(fs.Glob(checkFixtures, kind+"/*.json")),
+		func(path string, _ int) bool { return keep(loadCheckFixture(path)) },
+	)
 	return lo.Map(paths, func(path string, _ int) TableEntry {
 		name := strings.TrimSuffix(strings.TrimPrefix(path, kind+"/"), ".json")
 		return Entry(name, path)
+	})
+}
+
+// kindTypes holds, for each field kind, the data type of a channel that takes the field
+// unscaled.
+var kindTypes = map[payload.Kind]telem.DataType{
+	payload.KindFloat:     telem.Float64T,
+	payload.KindInteger:   telem.Int64T,
+	payload.KindUnsigned:  telem.Uint64T,
+	payload.KindBoolean:   telem.BooleanT,
+	payload.KindString:    telem.StringT,
+	payload.KindTimestamp: telem.TimestampT,
+	payload.KindJSON:      telem.JSONT,
+	payload.KindUUID:      telem.UUIDT,
+	payload.KindBytes:     telem.BytesT,
+}
+
+// codecRejects reports whether the Go codec rejects the JSON, text, or binary messages
+// of ic under the binding it refuses least: each field binds to the data type of its
+// kind, or to float64 when it scales or is text.
+func codecRejects(ic icd.ICD) bool {
+	var (
+		jsonMessages   []codec.JSONMessage
+		textMessages   []codec.TextMessage
+		binaryMessages []codec.BinaryMessage
+	)
+	for _, m := range ic.Messages {
+		switch p := m.Payload.Variant.(type) {
+		case icd.JSONPayload:
+			bindings := lo.Map(p.Fields, func(f icd.JSONField, _ int) codec.Binding {
+				b, dt := f.Base(), kindTypes[f.Type()]
+				if b.Scale != 1 || b.Offset != 0 {
+					dt = telem.Float64T
+				}
+				return codec.Binding{Field: b.Key, DataType: dt}
+			})
+			jsonMessages = append(jsonMessages, codec.JSONMessage{
+				Name: m.Name, Payload: p, Bindings: bindings,
+			})
+		case icd.TextPayload:
+			bindings := lo.Map(p.Fields, func(f icd.TextField, _ int) codec.Binding {
+				return codec.Binding{Field: f.Base().Key, DataType: telem.Float64T}
+			})
+			textMessages = append(textMessages, codec.TextMessage{
+				Name: m.Name, Payload: p, Bindings: bindings,
+			})
+		case icd.BinaryPayload:
+			bindings := lo.Map(p.Fields, func(f icd.BinaryField, _ int) codec.Binding {
+				b, dt := f.Base(), kindTypes[payload.Kind(f.Kind())]
+				if b.Scale != 1 || b.Offset != 0 {
+					dt = telem.Float64T
+				}
+				return codec.Binding{Field: b.Key, DataType: dt}
+			})
+			binaryMessages = append(binaryMessages, codec.BinaryMessage{
+				Name: m.Name, Payload: p, Bindings: bindings,
+			})
+		}
+	}
+	if len(jsonMessages) > 0 {
+		if _, err := codec.NewJSON(jsonMessages); err != nil {
+			return true
+		}
+	}
+	if len(textMessages) > 0 {
+		if _, err := codec.NewText(textMessages); err != nil {
+			return true
+		}
+	}
+	if len(binaryMessages) > 0 {
+		if _, err := codec.NewBinary(binaryMessages); err != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func anyFixture(checkFixture) bool { return true }
+
+// hasGoCodec reports whether f holds no framing and no CAN identifier, since Go has no
+// framer and reads no CAN frames.
+func hasGoCodec(f checkFixture) bool {
+	return f.ICD.Framing == nil && !lo.SomeBy(f.ICD.Messages, func(m icd.Message) bool {
+		p, binary := m.Payload.Variant.(icd.BinaryPayload)
+		if !binary || p.Identifier == nil {
+			return false
+		}
+		_, can := p.Identifier.Variant.(icd.CANIdentifier)
+		return can
 	})
 }
 
@@ -59,17 +183,30 @@ var _ = Describe("Check", func() {
 	DescribeTable("Should find no problems in a valid fixture", func(path string) {
 		f := loadCheckFixture(path)
 		Expect(f.Problems).To(BeEmpty())
-		Expect(icd.Check(f.ICD)).To(BeEmpty())
-	}, checkFixtureEntries("valid"))
+		Expect(problemsOf(f.ICD)).To(BeEmpty())
+	}, checkFixtureEntries("valid", anyFixture))
 
 	DescribeTable(
 		"Should find exactly the problems an invalid fixture names",
 		func(path string) {
 			f := loadCheckFixture(path)
 			Expect(f.Problems).ToNot(BeEmpty())
-			Expect(icd.Check(f.ICD)).To(ConsistOf(f.Problems))
+			Expect(problemsOf(f.ICD)).To(ConsistOf(f.Problems))
 		},
-		checkFixtureEntries("invalid"),
+		checkFixtureEntries("invalid", anyFixture),
+	)
+
+	DescribeTable("Should build the Go codec of a valid fixture", func(path string) {
+		Expect(codecRejects(loadCheckFixture(path).ICD)).To(BeFalse())
+	}, checkFixtureEntries("valid", hasGoCodec))
+
+	DescribeTable(
+		"Should reject an invalid fixture in the Go codec when it says the codec rejects it",
+		func(path string) {
+			f := loadCheckFixture(path)
+			Expect(codecRejects(f.ICD)).To(Equal(f.CodecRejects))
+		},
+		checkFixtureEntries("invalid", hasGoCodec),
 	)
 
 	It("Should store a valid fixture", func(ctx SpecContext) {
@@ -84,41 +221,162 @@ var _ = Describe("Check", func() {
 	})
 
 	It("Should find every problem in an ICD, not only the first", func() {
-		mux := binaryField("mux", 0, 4)
-		mux.Key = uuid.New()
-		sig := binaryField("sig", 8, 8)
-		sig.Scale = 0
-		sig.Multiplexor = new(mux.Key)
-		sig.MultiplexValues = []int32{16}
+		muxKey := uuid.New()
+		mux := updateBase(binaryField("mux", 0, 4), func(b *icd.BinaryBaseField) {
+			b.Key = muxKey
+		})
+		sig := updateBase(binaryField("sig", 8, 8), func(b *icd.BinaryBaseField) {
+			b.Scale = 0
+			b.Multiplexor = new(muxKey)
+			b.MultiplexValues = []int32{16}
+		})
 		ic := icd.ICD{Messages: []icd.Message{
 			canMessage("M", 0x800, mux, sig),
 			binaryMessage("M"),
 		}}
-		Expect(icd.Check(ic)).To(ConsistOf(
-			validate.Problem{Path: "name", Message: "name is required"},
-			validate.Problem{
+		Expect(problemsOf(ic)).To(ConsistOf(
+			problem{Path: "name", Message: "name is required"},
+			problem{
 				Path:    "messages.0.payload.fields.1.scale",
-				Message: "scale must be finite and non-zero",
+				Message: "scale must be non-zero",
 			},
-			validate.Problem{
+			problem{
 				Path:    "messages.0.payload.fields.1.multiplex_values.0",
 				Message: `value 16 does not fit the multiplexor "mux"`,
 			},
-			validate.Problem{
+			problem{
 				Path:    "messages.0.payload.identifier.id",
 				Message: "id 0x800 exceeds the maximum 0x7FF",
 			},
-			validate.Problem{
+			problem{
 				Path:    "messages.1.name",
 				Message: `duplicate message name "M"`,
 			},
 		))
 	})
 
+	DescribeTable(
+		"Should refuse a tag that the Driver cannot match",
+		func(tag, message string) {
+			ic := icd.ICD{Name: "L", Messages: []icd.Message{
+				textMessage("M", icd.TextField{Variant: icd.TaggedTextField{
+					BaseField: icd.BaseField{Name: "temp", Scale: 1},
+					Tag:       tag,
+				}}),
+			}}
+			Expect(problemsOf(ic)).To(ConsistOf(problem{
+				Path:    "messages.0.payload.fields.0.tag",
+				Message: message,
+			}))
+		},
+		Entry(
+			"a tag that holds the delimiter",
+			"T,1",
+			`the tag contains the delimiter ","`,
+		),
+		Entry("a tag that starts with a space", " T", "the tag starts with whitespace"),
+		Entry("a tag that starts with a tab", "\tT", "the tag starts with whitespace"),
+		Entry(
+			"a tag that starts with a carriage return",
+			"\rT",
+			"the tag starts with whitespace",
+		),
+	)
+
+	DescribeTable(
+		"Should refuse a tag that the Driver cannot tell from another tag",
+		func(first, second string, field int, message string) {
+			Expect(problemsOf(withTags(first, second))).To(ConsistOf(problem{
+				Path:    fmt.Sprintf("messages.0.payload.fields.%d.tag", field),
+				Message: message,
+			}))
+		},
+		Entry("a tag and a digit", "T", "T1", 1,
+			`a value of field a after its tag "T" reads as this tag`),
+		Entry("a tag that ends in a digit and another digit", "CH1", "CH10", 1,
+			`a value of field a after its tag "CH1" reads as this tag`),
+		Entry("a tag and a minus sign", "T", "T-", 1,
+			`a value of field a after its tag "T" reads as this tag`),
+		Entry("a tag and a plus sign", "T", "T+", 1,
+			`a value of field a after its tag "T" reads as this tag`),
+		Entry("a tag and a point", "T", "T.", 1,
+			`a value of field a after its tag "T" reads as this tag`),
+		Entry("a tag and the start of an exponent", "T", "T1e+", 1,
+			`a value of field a after its tag "T" reads as this tag`),
+		Entry("a tag, a space, and a digit", "T", "T 5", 1,
+			`a value of field a after its tag "T" reads as this tag`),
+		Entry("a tag and a space", "T", "T ", 1,
+			`a value of field a after its tag "T" reads as this tag`),
+		Entry("the longer tag first", "T=1", "T=", 0,
+			`a value of field b after its tag "T=" reads as this tag`),
+		Entry("two equal tags", "T", "T", 1, `the tag "T" is also the tag of field a`),
+	)
+
+	DescribeTable(
+		"Should accept a tag that starts another tag with text no value starts with",
+		func(first, second string) {
+			Expect(problemsOf(withTags(first, second))).To(BeEmpty())
+		},
+		Entry("a tag and a letter", "T", "TE"),
+		Entry("a tag and an equals sign", "T", "T="),
+		Entry("the longer tag first", "TE", "T"),
+		Entry("a tag, a minus sign, and a letter", "T", "T-A"),
+		Entry("a tag, a point, and a letter", "T", "T.X"),
+		Entry("a tag, a plus sign, and a letter", "T", "T+Z"),
+		Entry("a tag, a digit, and a letter", "T", "T1A"),
+		Entry("a tag, a minus sign, and a word", "V", "V-SET"),
+		Entry("a tag and an exponent with no digit before it", "T", "T.e"),
+	)
+
+	It("Should refuse a tag that two shorter tags start only once", func() {
+		Expect(problemsOf(withTags("T", "T1", "T12"))).To(ConsistOf(
+			problem{
+				Path:    "messages.0.payload.fields.1.tag",
+				Message: `a value of field a after its tag "T" reads as this tag`,
+			},
+			problem{
+				Path:    "messages.0.payload.fields.2.tag",
+				Message: `a value of field a after its tag "T" reads as this tag`,
+			},
+		))
+	})
+
+	It(
+		"Should refuse an empty tag as missing, not as the start of another tag",
+		func() {
+			Expect(problemsOf(withTags("", "", "1"))).To(ConsistOf(
+				problem{
+					Path:    "messages.0.payload.fields.0.tag",
+					Message: "tag is required",
+				},
+				problem{
+					Path:    "messages.0.payload.fields.1.tag",
+					Message: "tag is required",
+				},
+			))
+		},
+	)
+
+	It("Should refuse an empty delimiter but not each tag in its message", func() {
+		ic := icd.ICD{Name: "L", Messages: []icd.Message{{
+			Name: "M",
+			Payload: icd.Payload{Variant: icd.TextPayload{
+				Fields: []icd.TextField{{Variant: icd.TaggedTextField{
+					BaseField: icd.BaseField{Name: "temp", Scale: 1},
+					Tag:       "T",
+				}}},
+			}},
+		}}}
+		Expect(problemsOf(ic)).To(ConsistOf(problem{
+			Path:    "messages.0.payload.delimiter",
+			Message: "delimiter is required",
+		}))
+	})
+
 	DescribeTable("Should require a format, encoding, or type",
 		func(ic icd.ICD, path, message string) {
-			Expect(icd.Check(ic)).To(ConsistOf(
-				validate.Problem{Path: path, Message: message},
+			Expect(problemsOf(ic)).To(ConsistOf(
+				problem{Path: path, Message: message},
 			))
 		},
 		Entry("message without a format",
@@ -157,6 +415,12 @@ var _ = Describe("Check", func() {
 			}}},
 			"messages.0.payload.match.type", "type is required",
 		),
+		Entry("binary field without a kind",
+			icd.ICD{Name: "L", Messages: []icd.Message{
+				binaryMessage("M", icd.BinaryField{}),
+			}},
+			"messages.0.payload.fields.0.kind", "kind is required",
+		),
 		Entry("identifier without a type",
 			icd.ICD{Name: "L", Messages: []icd.Message{updateBinary(
 				binaryMessage("M", binaryField("a", 0, 8)),
@@ -167,35 +431,112 @@ var _ = Describe("Check", func() {
 	)
 
 	DescribeTable("Should require finite numbers, which JSON cannot carry",
-		func(update func(*icd.BinaryField), path, message string) {
-			f := binaryField("a", 0, 8)
-			update(&f)
+		func(update func(*icd.BinaryBaseField), path, message string) {
+			f := updateBase(binaryField("a", 0, 8), update)
 			ic := icd.ICD{Name: "L", Messages: []icd.Message{
 				canMessage("M", 1, f),
 			}}
-			Expect(icd.Check(ic)).To(ConsistOf(
-				validate.Problem{
+			Expect(problemsOf(ic)).To(ConsistOf(
+				problem{
 					Path:    "messages.0.payload.fields.0." + path,
 					Message: message,
 				},
 			))
 		},
 		Entry("NaN scale",
-			func(f *icd.BinaryField) { f.Scale = math.NaN() },
-			"scale", "scale must be finite and non-zero",
+			func(f *icd.BinaryBaseField) { f.Scale = math.NaN() },
+			"scale", "scale must be finite",
 		),
 		Entry("infinite scale",
-			func(f *icd.BinaryField) { f.Scale = math.Inf(1) },
-			"scale", "scale must be finite and non-zero",
+			func(f *icd.BinaryBaseField) { f.Scale = math.Inf(1) },
+			"scale", "scale must be finite",
 		),
 		Entry("infinite offset",
-			func(f *icd.BinaryField) { f.Offset = math.Inf(-1) },
+			func(f *icd.BinaryBaseField) { f.Offset = math.Inf(-1) },
 			"offset", "offset must be finite",
 		),
 		Entry("NaN minimum",
-			func(f *icd.BinaryField) { f.Min = new(math.NaN()) },
+			func(f *icd.BinaryBaseField) { f.Min = new(math.NaN()) },
 			"min", "min must be finite",
 		),
+	)
+
+	DescribeTable("Should refuse a value outside the min and max of its field",
+		func(m icd.Message, path, message string) {
+			ic := icd.ICD{Name: "L", Messages: []icd.Message{m}}
+			Expect(problemsOf(ic)).To(ConsistOf(problem{
+				Path:    "messages.0.payload.fields.0." + path,
+				Message: message,
+			}))
+		},
+		Entry("a JSON default above the max",
+			jsonMessage(icd.JSONField{Variant: icd.FloatJSONField{
+				Name: "v", Scale: 1, Pointer: "/v",
+				Max: new(100.0), Default: new(payload.Float(120)),
+			}}),
+			"default", "default 120 is above the max 100",
+		),
+		Entry("a JSON enum value above the max",
+			jsonMessage(icd.JSONField{Variant: icd.UnsignedJSONField{
+				Name: "v", Scale: 1, Pointer: "/v", Max: new(10.0),
+				EnumValues: []payload.UnsignedEntry{{Label: "BOOST", Value: 20}},
+			}}),
+			"enum_values.0.value", "enum value 20 is above the max 10",
+		),
+		Entry("a JSON enum value below the min, which takes no scale",
+			jsonMessage(icd.JSONField{Variant: icd.FloatJSONField{
+				Name: "v", Scale: 10, Pointer: "/v", Min: new(0.0),
+				EnumValues: []payload.FloatEntry{{Label: "OFF", Value: -1}},
+			}}),
+			"enum_values.0.value", "enum value -1 is below the min 0",
+		),
+		Entry("a binary default above the max",
+			canMessage("M", 1, icd.BinaryField{Variant: icd.UnsignedBinaryField{
+				Name: "a", Scale: 1, BitLength: 8, ByteOrder: icd.ByteOrderLittleEndian,
+				Max: new(100.0), Default: new(payload.Unsigned(200)),
+			}}),
+			"default", "default 200 is above the max 100",
+		),
+		Entry("a text default below the min",
+			textMessage("M", icd.TextField{Variant: icd.TaggedTextField{
+				BaseField: icd.BaseField{Name: "temp", Scale: 1, Min: new(0.0)},
+				Tag:       "T",
+				Default:   new(payload.Float(-1)),
+			}}),
+			"default", "default -1 is below the min 0",
+		),
+	)
+
+	DescribeTable("Should accept a value at a limit of its field",
+		func(m icd.Message) {
+			ic := icd.ICD{Name: "L", Messages: []icd.Message{m}}
+			Expect(problemsOf(ic)).To(BeEmpty())
+		},
+		Entry("a JSON enum value at the max",
+			jsonMessage(icd.JSONField{Variant: icd.IntegerJSONField{
+				Name: "v", Scale: 1, Pointer: "/v", Max: new(10.0),
+				EnumValues: []payload.IntegerEntry{{Label: "HIGH", Value: 10}},
+			}}),
+		),
+		Entry("a binary default at the min",
+			canMessage("M", 1, icd.BinaryField{Variant: icd.IntegerBinaryField{
+				Name: "a", Scale: 1, BitLength: 8, ByteOrder: icd.ByteOrderLittleEndian,
+				Min: new(-5.0), Default: new(payload.Integer(-5)),
+			}}),
+		),
+	)
+
+	DescribeTable("Should accept every digit of a 64-bit unsigned default",
+		func(d payload.Unsigned) {
+			f := icd.BinaryField{Variant: icd.UnsignedBinaryField{
+				BinaryBaseField: binaryField("a", 0, 64).Base(),
+				Default:         new(d),
+			}}
+			ic := icd.ICD{Name: "L", Messages: []icd.Message{canMessage("M", 1, f)}}
+			Expect(icd.Check(ic)).To(BeEmpty())
+		},
+		Entry("the largest unsigned integer", payload.Unsigned(math.MaxUint64)),
+		Entry("an integer past a float64", payload.Unsigned(9007199254740993)),
 	)
 
 	It("Should not count messages and fields without keys as duplicates", func() {
@@ -203,114 +544,169 @@ var _ = Describe("Check", func() {
 			canMessage("A", 1, binaryField("a", 0, 8), binaryField("b", 8, 8)),
 			canMessage("B", 2, binaryField("a", 0, 8)),
 		}}
-		Expect(icd.Check(ic)).To(BeEmpty())
+		Expect(problemsOf(ic)).To(BeEmpty())
 	})
 
 	Describe("Overlapping fields", func() {
-		check := func(fields ...icd.BinaryField) validate.Problems {
-			return icd.Check(icd.ICD{Name: "L", Messages: []icd.Message{
+		check := func(fields ...icd.BinaryField) []problem {
+			return problemsOf(icd.ICD{Name: "L", Messages: []icd.Message{
 				canMessage("M", 1, fields...),
 			}})
 		}
-		overlapping := func(i int) validate.Problem {
-			return validate.Problem{
+		overlapping := func(i int) problem {
+			return problem{
 				Path:    fmt.Sprintf("messages.0.payload.fields.%d.start_bit", i),
 				Message: `field overlaps the bits of field "a"`,
 			}
 		}
 		bigEndian := func(f icd.BinaryField) icd.BinaryField {
-			f.ByteOrder = icd.ByteOrderBigEndian
-			return f
+			return updateBase(f, func(b *icd.BinaryBaseField) {
+				b.ByteOrder = icd.ByteOrderBigEndian
+			})
 		}
 		multiplexed := func(
 			f icd.BinaryField,
 			mux icd.BinaryField,
 			values ...int32,
 		) icd.BinaryField {
-			f.Multiplexor = new(mux.Key)
-			f.MultiplexValues = values
-			return f
+			return updateBase(f, func(b *icd.BinaryBaseField) {
+				b.Multiplexor = new(mux.Base().Key)
+				b.MultiplexValues = values
+			})
 		}
-		var mux icd.BinaryField
-		BeforeEach(func() {
-			mux = binaryField("mux", 0, 4)
-			mux.Key = uuid.New()
-		})
+		withKey := func(f icd.BinaryField) icd.BinaryField {
+			return updateBase(f, func(b *icd.BinaryBaseField) { b.Key = uuid.New() })
+		}
+		mux := withKey(binaryField("mux", 0, 4))
+		other := withKey(binaryField("other", 4, 4))
 
-		It("Should find two fields that read the same bits", func() {
-			Expect(check(binaryField("a", 0, 8), binaryField("b", 4, 8))).
-				To(ConsistOf(overlapping(1)))
-		})
-
-		It("Should report a field against the first field it overlaps", func() {
-			Expect(check(
-				binaryField("a", 0, 8),
+		DescribeTable("Should report a field that reads the bits of an earlier field",
+			func(i int, fields ...icd.BinaryField) {
+				Expect(check(fields...)).To(ConsistOf(overlapping(i)))
+			},
+			Entry("with some of the same bits", 1,
+				binaryField("a", 0, 8), binaryField("b", 4, 8),
+			),
+			Entry("against the first field it overlaps", 2,
+				binaryField("a", 0, 8), binaryField("b", 8, 8), binaryField("c", 4, 8),
+			),
+			Entry("with a different byte order", 1,
+				binaryField("a", 0, 8), bigEndian(binaryField("b", 7, 8)),
+			),
+			Entry("multiplexed, over a field that is always present", 2,
+				mux,
+				binaryField("a", 8, 8),
+				multiplexed(binaryField("b", 8, 8), mux, 0),
+			),
+			Entry("always present, over a multiplexed field", 2,
+				mux,
+				multiplexed(binaryField("a", 8, 8), mux, 0),
 				binaryField("b", 8, 8),
-				binaryField("c", 4, 8),
-			)).To(ConsistOf(overlapping(2)))
-		})
-
-		It("Should not find fields that only touch", func() {
-			Expect(check(binaryField("a", 0, 8), binaryField("b", 8, 8))).To(BeEmpty())
-		})
-
-		It("Should compare fields with different byte orders", func() {
-			Expect(check(binaryField("a", 0, 8), bigEndian(binaryField("b", 7, 8)))).
-				To(ConsistOf(overlapping(1)))
-			Expect(check(bigEndian(binaryField("a", 7, 16)), binaryField("b", 16, 8))).
-				To(BeEmpty())
-		})
-
-		It(
-			"Should find a multiplexed field over a field that is always present",
-			func() {
-				Expect(check(
-					mux,
-					binaryField("a", 8, 8),
-					multiplexed(binaryField("b", 8, 8), mux, 0),
-				)).To(ConsistOf(overlapping(2)))
-			},
-		)
-
-		It(
-			"Should find a field that is always present over a multiplexed field",
-			func() {
-				Expect(check(
-					mux,
-					multiplexed(binaryField("a", 8, 8), mux, 0),
-					binaryField("b", 8, 8),
-				)).To(ConsistOf(overlapping(2)))
-			},
-		)
-
-		It("Should find multiplexed fields that share a multiplex value", func() {
-			Expect(check(
+			),
+			Entry("multiplexed, sharing a multiplex value", 2,
 				mux,
 				multiplexed(binaryField("a", 8, 8), mux, 0, 1),
 				multiplexed(binaryField("b", 8, 8), mux, 1, 2),
-			)).To(ConsistOf(overlapping(2)))
-		})
-
-		It(
-			"Should not find multiplexed fields that are never present together",
-			func() {
-				Expect(check(
-					mux,
-					multiplexed(binaryField("a", 8, 8), mux, 0),
-					multiplexed(binaryField("b", 8, 8), mux, 1),
-				)).To(BeEmpty())
-			},
+			),
 		)
 
-		It("Should not compare fields under different multiplexors", func() {
-			other := binaryField("other", 4, 4)
-			other.Key = uuid.New()
-			Expect(check(
+		DescribeTable("Should not report fields that never read one bit in one frame",
+			func(fields ...icd.BinaryField) { Expect(check(fields...)).To(BeEmpty()) },
+			Entry("fields that only touch",
+				binaryField("a", 0, 8), binaryField("b", 8, 8),
+			),
+			Entry("fields with different byte orders that only touch",
+				bigEndian(binaryField("a", 7, 16)), binaryField("b", 16, 8),
+			),
+			Entry("multiplexed fields with no shared multiplex value",
+				mux,
+				multiplexed(binaryField("a", 8, 8), mux, 0),
+				multiplexed(binaryField("b", 8, 8), mux, 1),
+			),
+			Entry("fields under different multiplexors",
 				mux,
 				other,
 				multiplexed(binaryField("a", 8, 8), mux, 0),
 				multiplexed(binaryField("b", 8, 8), other, 0),
-			)).To(BeEmpty())
-		})
+			),
+		)
 	})
+})
+
+var _ = Describe("RawBits", func() {
+	integerField := func(bitLength uint8) icd.BinaryField {
+		return icd.BinaryField{Variant: icd.IntegerBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{BitLength: bitLength},
+		}}
+	}
+	unsignedField := func(bitLength uint8) icd.BinaryField {
+		return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{BitLength: bitLength},
+		}}
+	}
+	integer := func(v int64) icd.RawValue {
+		return icd.RawValue{Variant: icd.IntegerRawValue{Value: payload.Integer(v)}}
+	}
+	unsigned := func(v uint64) icd.RawValue {
+		return icd.RawValue{Variant: icd.UnsignedRawValue{Value: payload.Unsigned(v)}}
+	}
+
+	DescribeTable(
+		"Should give the 64-bit two's complement bits of a value of either variant",
+		func(f icd.BinaryField, v icd.RawValue, want uint64) {
+			bits, fits := icd.RawBits(f, v)
+			Expect(fits).To(BeTrue())
+			Expect(bits).To(Equal(want))
+		},
+		Entry("an unsigned value in an unsigned field", unsignedField(8), unsigned(255),
+			uint64(0xFF)),
+		Entry("an integer value in an unsigned field", unsignedField(8), integer(255),
+			uint64(0xFF)),
+		Entry("a negative value in a signed field", integerField(8), integer(-1),
+			uint64(math.MaxUint64)),
+		Entry("an unsigned value in a signed field", integerField(8), unsigned(127),
+			uint64(0x7F)),
+		Entry("2^31 in an unsigned 32-bit field", unsignedField(32),
+			unsigned(1<<31), uint64(1<<31)),
+		Entry("the highest value of an unsigned 64-bit field", unsignedField(64),
+			unsigned(math.MaxUint64), uint64(math.MaxUint64)),
+		Entry("the highest integer in an unsigned 63-bit field", unsignedField(63),
+			integer(math.MaxInt64), uint64(math.MaxInt64)),
+		Entry("the lowest value of a signed 64-bit field", integerField(64),
+			integer(math.MinInt64), uint64(1<<63)),
+	)
+
+	DescribeTable(
+		"Should give false for a value that the field cannot hold",
+		func(f icd.BinaryField, v icd.RawValue) {
+			_, fits := icd.RawBits(f, v)
+			Expect(fits).To(BeFalse())
+		},
+		Entry("above an unsigned field", unsignedField(8), unsigned(256)),
+		Entry("an integer above an unsigned field", unsignedField(8), integer(256)),
+		Entry("a negative value in an unsigned field", unsignedField(8), integer(-1)),
+		Entry("below a signed field", integerField(8), integer(-129)),
+		Entry("an unsigned value above a signed field", integerField(8), unsigned(128)),
+		Entry("2^63 in a signed 64-bit field", integerField(64), unsigned(1<<63)),
+	)
+})
+
+var _ = Describe("CheckScale", func() {
+	DescribeTable("Should refuse a zero scale", func(scale float64) {
+		Expect(icd.CheckScale(scale)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError("scale must be non-zero"),
+		))
+	},
+		Entry("zero", 0.0),
+		Entry("negative zero", math.Copysign(0, -1)),
+	)
+
+	DescribeTable("Should accept a non-zero scale", func(scale float64) {
+		Expect(icd.CheckScale(scale)).To(Succeed())
+	},
+		Entry("one", 1.0),
+		Entry("a negative scale", -0.5),
+		Entry("the smallest positive float", math.SmallestNonzeroFloat64),
+	)
 })

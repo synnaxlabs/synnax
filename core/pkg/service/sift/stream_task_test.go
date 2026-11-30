@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -289,7 +290,7 @@ var _ = Describe("Stream task", func() {
 		var l label.Label
 
 		BeforeEach(func(ctx SpecContext) {
-			l = label.Label{Name: "hotfire"}
+			l = label.Label{Name: "hotfire", Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return labelSvc.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())
@@ -527,7 +528,7 @@ var _ = Describe("Stream task", func() {
 
 		It("Should update the tags of a run when its range gets a label",
 			func(ctx SpecContext) {
-				cold := label.Label{Name: "cold"}
+				cold := label.Label{Name: "cold", Color: labelColor}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return labelSvc.NewWriter(tx).Create(ctx, &cold)
 				})).To(Succeed())
@@ -555,7 +556,7 @@ var _ = Describe("Stream task", func() {
 		// createCold creates a label that no task has.
 		createCold := func(ctx context.Context) label.Label {
 			GinkgoHelper()
-			cold := label.Label{Name: "cold"}
+			cold := label.Label{Name: "cold", Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return labelSvc.NewWriter(tx).Create(ctx, &cold)
 			})).To(Succeed())
@@ -789,8 +790,9 @@ var _ = Describe("Stream task", func() {
 			server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 			keys := channel.Keys{ch.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: stamps[0],
+				Keys:           keys,
+				Start:          stamps[0],
+				ControlSubject: testSubject,
 			}))
 			Expect(MustSucceed(w.Write(frame.NewMulti(
 				keys,
@@ -855,8 +857,9 @@ var _ = Describe("Stream task", func() {
 				Should(BeNumerically(">", streams))
 			keys := channel.Keys{other.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: first,
+				Keys:           keys,
+				Start:          first,
+				ControlSubject: testSubject,
 			}))
 			Expect(MustSucceed(w.Write(frame.NewMulti(
 				keys,
@@ -914,7 +917,9 @@ var _ = Describe("Stream task", func() {
 		))
 	})
 
-	It("Should fail when the device belongs to another rack", func(ctx SpecContext) {
+	It("Should fail to auto-start when the device is on another rack", func(
+		ctx SpecContext,
+	) {
 		other := rack.Rack{Name: "other"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
@@ -926,12 +931,15 @@ var _ = Describe("Stream task", func() {
 		})).To(Succeed())
 		t.Config = toJSON(streamConfig())
 		msg := "device " + dev.Name + " belongs to another rack"
-		Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(MatchError(msg))
+		Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
+			To(MatchError(msg))
 		Expect(taskStatus(ctx, t)).To(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Description", msg),
-			HaveField("Details.Cmd", "cmd-1"),
 		))
+		By("Leaving the start to the start command of a deploy")
+		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
+		Expect(dt.Stop(false)).To(Succeed())
 	})
 
 	DescribeTable("Should reject an invalid config",
@@ -947,3 +955,6 @@ var _ = Describe("Stream task", func() {
 		Entry("no channels", "channels", "channels"),
 	)
 })
+
+// labelColor is the color of the labels that the specs create.
+var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

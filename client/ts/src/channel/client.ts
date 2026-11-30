@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
   control,
@@ -23,7 +23,7 @@ import {
 import { z } from "zod";
 
 import { actions } from "@/actions";
-import { type batch } from "@/batch";
+import type { batch } from "@/batch";
 import {
   type Action,
   dispatchReqZ,
@@ -34,6 +34,7 @@ import {
 import {
   analyzeParams,
   isCalculated,
+  type New,
   type Params,
   type PrimitiveParams,
   singleWhere,
@@ -44,7 +45,6 @@ import {
   type Key,
   keyZ,
   type Name,
-  type New,
   type Operation,
   operationZ,
   type Payload,
@@ -64,18 +64,22 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/channel/where.gen";
-import { type Writer } from "@/channel/writer";
+import type { Writer } from "@/channel/writer";
 import { ValidationError } from "@/errors";
-import { type framer } from "@/framer";
+import type { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
-import { type resource } from "@/resource";
-import { type status } from "@/status";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import type { resource } from "@/resource";
+import type { status } from "@/status";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_channel_set";
 export const ACTION_CHANNEL_NAME = "sy_channel_action_set";
 export const DELETE_CHANNEL_NAME = "sy_channel_delete";
+
+// A compiled Zod schema generates code on its first parse, so the constructor shares
+// one schema instead of building one for each channel.
+const operationsZ = operationZ.array();
 
 interface CreateOptions {
   retrieveIfNameExists?: boolean;
@@ -158,7 +162,7 @@ export class Channel {
     this.internal = internal;
     this.virtual = virtual;
     this.expression = expression;
-    this.operations = zod.parse(operationZ.array(), operations, {
+    this.operations = zod.parse(operationsZ, operations, {
       label: "channel operations",
     });
     this.concurrency = concurrency;
@@ -483,7 +487,7 @@ export class Client extends query.Retriever<
    * const channel = await client.channels.retrieve(1);
    * ```
    */
-  async retrieve(
+  override async retrieve(
     params: Key | Name | RetrieveSingleParams | OneParams,
   ): Promise<Channel>;
 
@@ -495,11 +499,11 @@ export class Client extends query.Retriever<
    * name matches exactly. To match a pattern, pass `{ where: { name: { regex } } }`.
    * An empty array retrieves no channels. To retrieve every channel, pass `{}`.
    */
-  async retrieve(
+  override async retrieve(
     params: PrimitiveParams | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
   ): Promise<Channel[]>;
 
-  async retrieve(
+  override async retrieve(
     params:
       | PrimitiveParams
       | Payload[]
@@ -518,7 +522,7 @@ export class Client extends query.Retriever<
       variant === "keys" ? rawNormalized.filter((k) => k !== 0) : rawNormalized;
     if (normalized.length === 0) {
       if (isSingle)
-        checkForMultipleOrNoResults(
+        util.checkForMultipleOrNoResults(
           "channel",
           { where: singleWhere(rawNormalized[0]) },
           [],
@@ -532,7 +536,7 @@ export class Client extends query.Retriever<
       ? singleWhere(normalized[0])
       : shortcutZ.parse(normalized).where;
     const res = await super.retrieve({ where });
-    checkForMultipleOrNoResults("channel", { where }, res, isSingle);
+    util.checkForMultipleOrNoResults("channel", { where }, res, isSingle);
     return isSingle ? res[0] : res;
   }
 
@@ -666,7 +670,7 @@ export class Client extends query.Retriever<
       // Through the table, so concurrent misses coalesce into one request. A plot
       // panel resolves one channel per telemetry source, all in the same tick.
       const fetched = await this.store.retrieve([key]);
-      checkForMultipleOrNoResults(
+      util.checkForMultipleOrNoResults(
         "channel",
         { where: { key: { eq: key } } },
         fetched,

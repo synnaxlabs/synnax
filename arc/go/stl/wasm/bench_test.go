@@ -97,7 +97,10 @@ func newAffineBench(b *testing.B) affineBench {
 	if diagnostics != nil && !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}
-	s := node.New(a)
+	s, err := node.New(a)
+	if err != nil {
+		b.Fatalf("Failed to create program state: %v", err)
+	}
 	factory := newBenchModule(ctx, b, mod.WASM)
 	n, err := factory.Create(node.Config{
 		Node:    a.Nodes.Get("affine"),

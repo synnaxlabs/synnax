@@ -57,7 +57,7 @@ func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 	}
 	if valid {
 		AnalyzeComputedArgs(ctx, values)
-		expression.AnalyzeCall(ctx, noun, name, body.Type, args, nil, ctx.AST, "")
+		expression.AnalyzeCall(ctx, noun, name, body.Type, args, nil, ctx.AST, "", "")
 	}
 	return true
 }
@@ -68,20 +68,20 @@ func UsedBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	node antlr.ParserRuleContext,
 ) *symbol.Symbol {
-	var head, tail string
+	var name parser.Name
 	switch n := node.(type) {
 	case parser.IIdentifierContext:
-		head, tail = parser.IdentifierParts(n)
+		name = parser.IdentifierName(n)
 	case parser.IFunctionContext:
-		head, tail = parser.FunctionNameParts(n)
+		name.Head, name.Tail = parser.FunctionNameParts(n)
 	case parser.IExpressionContext:
-		head, tail = parser.ExpressionNameParts(n)
+		name = parser.ExpressionName(n)
 	}
-	if head == "" {
+	if name.Head == "" {
 		return nil
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
-	body, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	body, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
 	if err != nil || !body.IsTemplate() {
 		return nil
 	}
@@ -90,12 +90,12 @@ func UsedBody[T antlr.ParserRuleContext](
 
 // AnalyzeBodyName reports an item that is the name of a stage or sequence.
 func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
-	head, tail := parser.ExpressionNameParts(ctx.AST)
-	if head == "" {
+	n := parser.ExpressionName(ctx.AST)
+	if n.Head == "" {
 		return false
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
-	body, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	body, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
 	if err != nil ||
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
@@ -144,7 +144,7 @@ func AnalyzeInline(ctx context.Context[parser.IInlineBodyContext]) {
 	if id == nil {
 		return
 	}
-	name := parser.IdentifierName(id)
+	name := parser.IdentifierName(id).String()
 	if body := inlineTarget(ctx, id, name); body != nil && body.IsParameterized() {
 		ctx.Diagnostics.Add(needsCall(id, name))
 	}
@@ -157,15 +157,15 @@ func inlineTarget(
 	node antlr.ParserRuleContext,
 	name string,
 ) *symbol.Symbol {
-	var head, tail string
+	var target parser.Name
 	switch n := node.(type) {
 	case parser.IIdentifierContext:
-		head, tail = parser.IdentifierParts(n)
+		target = parser.IdentifierName(n)
 	case parser.IFunctionContext:
-		head, tail = parser.FunctionNameParts(n)
+		target.Head, target.Tail = parser.FunctionNameParts(n)
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
-	sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	sym, err := ctx.Scope.ResolveMember(ctx, target.Head, target.Tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, node))
 		return nil
@@ -253,11 +253,11 @@ func channelArgument(
 	ctx context.Context[parser.IFunctionContext],
 	expr parser.IExpressionContext,
 ) (channel, fixed bool) {
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return false, false
 	}
-	sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	sym, err := ctx.Scope.ResolveName(ctx, n)
 	if err != nil {
 		return false, false
 	}

@@ -9,7 +9,16 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Light, Schematic, Select, StateIndicator, Symbol
+from console.schematic import (
+    Light,
+    Schematic,
+    Select,
+    Setpoint,
+    StateIndicator,
+    Symbol,
+    Value,
+)
+from synnax import enumeration
 from x import random_name
 
 # The default stale timeout is 5 s, and the sweep reports a transition up to 1 s late.
@@ -17,11 +26,20 @@ STALE_WAIT = 15 * sy.TimeSpan.SECOND
 
 
 class StaleIndicator(ConsoleCase):
-    """Show the stale indicator on a light, a state indicator, and a select.
+    """Show the stale indicator on state symbols, a value, and a setpoint read-back.
 
-    Writes one sample to each state channel, waits past the stale timeout, and checks
-    that each symbol shows the stale indicator. A new sample clears it.
+    Writes one sample to each channel, waits past the stale timeout, and checks that
+    each symbol shows the stale indicator. A new sample clears it.
     """
+
+    states: enumeration.Enumeration | None = None
+
+    def teardown(self) -> None:
+        # The Core refuses to delete an enumeration that a schematic uses, so the
+        # schematic goes first.
+        super().teardown()
+        if self.states is not None:
+            self.client.enumerations.delete([self.states.key])
 
     def run(self) -> None:
         client = self.client
@@ -37,13 +55,26 @@ class StaleIndicator(ConsoleCase):
             data_type=sy.DataType.FLOAT64,
             index=index.key,
         )
+        value_ch = client.channels.create(
+            name=f"stale_value_{suffix}",
+            data_type=sy.DataType.FLOAT64,
+            index=index.key,
+        )
         command_ch = client.channels.create(
             name=f"stale_cmd_{suffix}", data_type=sy.DataType.FLOAT64, index=index.key
         )
-        options = [
-            sy.schematic.StateMapping(key="open", name="Open", value=1),
-            sy.schematic.StateMapping(key="closed", name="Closed", value=2),
-        ]
+        setpoint_ch = client.channels.create(
+            name=f"stale_sp_cmd_{suffix}",
+            data_type=sy.DataType.FLOAT64,
+            index=index.key,
+        )
+        self.states = client.enumerations.create(
+            name=f"stale_states_{suffix}",
+            entries=[
+                enumeration.Entry(key="open", name="Open", value=1),
+                enumeration.Entry(key="closed", name="Closed", value=2),
+            ],
+        )
 
         schematic = self.console.pages.create(Schematic, f"stale_indicator_{suffix}")
         self._cleanup_pages.append(schematic.page_name)
@@ -53,7 +84,9 @@ class StaleIndicator(ConsoleCase):
         light.move(delta_x=-250, delta_y=0)
         indicator = schematic.create_symbol(
             StateIndicator(
-                label="Stale State", channel_name=state_ch.name, options=options
+                label="Stale State",
+                channel_name=state_ch.name,
+                enumeration=self.states.name,
             )
         )
         select = schematic.create_symbol(
@@ -61,28 +94,39 @@ class StaleIndicator(ConsoleCase):
                 label="Stale Select",
                 channel_name=command_ch.name,
                 state_channel_name=state_ch.name,
-                options=options,
+                enumeration=self.states.name,
             )
         )
         select.move(delta_x=250, delta_y=0)
-        symbols: list[Symbol] = [light, indicator, select]
+        value = schematic.create_symbol(
+            Value(label="Stale Value", channel_name=value_ch.name)
+        )
+        value.move(delta_x=0, delta_y=200)
+        setpoint = schematic.create_symbol(
+            Setpoint(
+                label="Stale Setpoint",
+                channel_name=setpoint_ch.name,
+                state_channel_name=state_ch.name,
+            )
+        )
+        setpoint.move(delta_x=250, delta_y=200)
+        symbols: list[Symbol] = [light, indicator, select, value, setpoint]
 
-        self.log("Writing one sample to each state channel")
-        self._write(index.key, light_ch.key, state_ch.key)
+        channels = [light_ch.key, state_ch.key, value_ch.key]
+        self.log("Writing one sample to each channel")
+        self._write(index.key, channels)
         self.log("Waiting for each symbol to show the stale indicator")
         for symbol in symbols:
             self._assert_stale(symbol, True)
 
         self.log("Writing a new sample to clear the stale indicators")
-        self._write(index.key, light_ch.key, state_ch.key)
+        self._write(index.key, channels)
         for symbol in symbols:
             self._assert_stale(symbol, False)
 
-    def _write(self, index: int, light: int, state: int) -> None:
-        with self.client.open_writer(
-            sy.TimeStamp.now(), [index, light, state]
-        ) as writer:
-            writer.write({index: sy.TimeStamp.now(), light: 1, state: 1})
+    def _write(self, index: int, channels: list[int]) -> None:
+        with self.client.open_writer(sy.TimeStamp.now(), [index, *channels]) as writer:
+            writer.write({index: sy.TimeStamp.now(), **dict.fromkeys(channels, 1)})
 
     def _assert_stale(self, symbol: Symbol, stale: bool) -> None:
         indicator = symbol.stale_indicator

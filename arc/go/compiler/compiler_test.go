@@ -2404,6 +2404,9 @@ var _ = Describe("Compiler", func() {
 			Entry("u32", `{
 				return i64(u32(-1))
 			}`, float64(4294967295)),
+			Entry("u64", `{
+				return i64(u64(-1))
+			}`, float64(-1)),
 		)
 
 		DescribeTable("a stepped range loop should end at the bound of the type",
@@ -2869,6 +2872,21 @@ var _ = Describe("Compiler", func() {
 			`, api.EncodeI64(131071), int64(-1)),
 		)
 
+		DescribeTable("a negated literal should fit the minimum of its type",
+			narrowResult,
+			Entry("i16 declaration", `{
+				x i16 := -32768
+				return i64(x)
+			}`, float64(math.MinInt16)),
+			Entry("i8 cast", `{
+				return i64(i8(-128))
+			}`, float64(math.MinInt8)),
+			Entry("i8 operand", `{
+				n i8 := 1
+				return i64(-128 + n)
+			}`, float64(-127)),
+		)
+
 		DescribeTable("a float cast should saturate at the bounds of the target",
 			narrowResult,
 			Entry("f64 above the range to u8", `{
@@ -3142,6 +3160,44 @@ var _ = Describe("Compiler", func() {
 				t series f64 := s % 4.0
 				return t[0]
 			}`, 2.5),
+
+			// Series-scalar comparison
+			Entry("series-scalar greater than f64", `{
+				s series f64 := [1.0, 2.0, 3.0]
+				m := s > 2.0
+				return m[2]
+			}`, true),
+			Entry("series-scalar less or equal i64", `{
+				s series i64 := [1, 2, 3]
+				m := s <= 1
+				return m[1]
+			}`, false),
+			Entry("series-scalar equal i64", `{
+				s series i64 := [1, 2, 3]
+				m := s == 2
+				return m[1]
+			}`, true),
+			Entry("series-scalar not equal i64", `{
+				s series i64 := [1, 2, 3]
+				m := s != 2
+				return m[1]
+			}`, false),
+
+			Entry("scalar-series less than f64", `{
+				s series f64 := [1.0, 2.0, 3.0]
+				m := 2.0 < s
+				return m[2]
+			}`, true),
+			Entry("scalar-series less than f64 false", `{
+				s series f64 := [1.0, 2.0, 3.0]
+				m := 2.0 < s
+				return m[1]
+			}`, false),
+			Entry("scalar-series equal i64", `{
+				s series i64 := [1, 2, 3]
+				m := 2 == s
+				return m[1]
+			}`, true),
 
 			// Series-series arithmetic (f64)
 			Entry("series-series add f64", `{
@@ -4685,6 +4741,20 @@ var _ = Describe("Compiler", func() {
 				"d i64 ms := 1s\nother i64 min := 2min", int64(2), int64(120000)),
 			Entry("a float",
 				"d := 1.0bar\nother := 250.0kPa", float64(250), float64(2.5)),
+			Entry("a rate to its period",
+				"d := 1ns\nother := 10hz", int64(10), int64(100000000)),
+			Entry("a rate to a period that rounds up",
+				"d := 1ns\nother := 10hz", int64(60), int64(16666667)),
+			Entry("a rate to a period that rounds down",
+				"d := 1ns\nother := 10hz", int64(3), int64(333333333)),
+			Entry("a rate in a larger unit",
+				"d := 1us\nother := 1khz", int64(2), int64(500)),
+			Entry("a negative rate",
+				"d := 1ns\nother := 10hz", int64(-4), int64(-250000000)),
+			Entry("a rate of zero to the maximum time span",
+				"d := 1ns\nother := 10hz", int64(0), int64(math.MaxInt64)),
+			Entry("a float rate",
+				"d := 1.0s\nother := 1.0hz", float64(4), float64(0.25)),
 		)
 
 		DescribeTable("Should convert its input to the kind of its output",

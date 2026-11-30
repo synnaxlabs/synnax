@@ -15,12 +15,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	apiicd "github.com/synnaxlabs/synnax/pkg/api/icd"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -70,6 +72,68 @@ var _ = Describe("ICD", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createICD(ctx, "b")
+			a := createICD(ctx, "a")
+			u := createUser(ctx)
+			grantOn(
+				ctx,
+				u.ResourceID(),
+				access.ActionRetrieve,
+				b.ResourceID(),
+				a.ResourceID(),
+			)
+			byName := func(descending bool, after *apiicd.Cursor) []icd.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					AuthedCtx(ctx, u),
+					apiicd.RetrieveRequest{
+						Where: &icd.Where{
+							Key: &filter.Set[icd.Key]{In: []icd.Key{a.Key, b.Key}},
+						},
+						After: after,
+						Order: &apiicd.Order{
+							Field:      apiicd.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(res.ICDs, func(e icd.ICD, _ int) icd.Key { return e.Key })
+			}
+			Expect(byName(false, nil)).To(Equal([]icd.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]icd.Key{b.Key, a.Key}))
+			pastA := &apiicd.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]icd.Key{b.Key}))
+			pastB := &apiicd.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]icd.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apiicd.RetrieveRequest, message string) {
+				u := createUser(ctx)
+				Expect(retrieve(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apiicd.RetrieveRequest{
+					Order: &apiicd.Order{Field: apiicd.OrderFieldName},
+					After: &apiicd.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apiicd.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apiicd.Order{Field: apiicd.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should retrieve ICDs by key when retrieve is granted", func(
 			ctx SpecContext,
 		) {
@@ -115,9 +179,11 @@ var _ = Describe("ICD", func() {
 				AuthedCtx(ctx, u),
 				apiicd.CheckRequest{ICD: icd.ICD{}},
 			))
-			Expect(res.Problems).To(Equal(validate.Problems{
-				{Path: "name", Message: "name is required"},
-			}))
+			Expect(res.Problems).To(Equal([]errors.Payload{{
+				Type: "sy.validation.path",
+				Data: `{"error":{"type":"sy.validation","data":"name is required"},` +
+					`"path":["name"]}`,
+			}}))
 		})
 
 		It("Should return no problems for a valid ICD", func(ctx SpecContext) {
@@ -136,9 +202,9 @@ var _ = Describe("ICD", func() {
 			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ic.ResourceID())
 			ic.Name = ""
 			res := MustSucceed(check(AuthedCtx(ctx, u), apiicd.CheckRequest{ICD: ic}))
-			Expect(res.Problems).To(Equal(validate.Problems{
-				{Path: "name", Message: "name is required"},
-			}))
+			Expect(res.Problems).To(HaveLen(1))
+			Expect(errors.NewCodec(validate.ErrorProvider()).Decode(res.Problems[0])).
+				To(MatchError("name: name is required"))
 		})
 
 		It("Should reject a check of an ICD it cannot retrieve", func(ctx SpecContext) {
@@ -245,6 +311,65 @@ var _ = Describe("ICD", func() {
 			Expect(importFile(
 				AuthedCtx(ctx, createUser(ctx)),
 				apiicd.ImportRequest{Key: ic.Key, Format: icd.ImportFormatDBC},
+			)).Error().To(MatchError(access.ErrDenied))
+		})
+
+		It("Should import a file as a new ICD when create is granted", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+			key := uuid.New()
+			data := MustSucceed(os.ReadFile("../../service/icd/testdata/basic.dbc"))
+			res := MustSucceed(importFile(
+				AuthedCtx(ctx, u),
+				apiicd.ImportRequest{
+					Key:    key,
+					Name:   "Vehicle",
+					Format: icd.ImportFormatDBC,
+					Data:   data,
+				},
+			))
+			Expect(res.ICD.Key).To(Equal(key))
+			Expect(res.ICD.Name).To(Equal("Vehicle"))
+			Expect(res.ICD.Messages).ToNot(BeEmpty())
+			Expect(retrieveICD(ctx, key)).To(Equal(res.ICD))
+		})
+
+		It("Should leave no ICD when the file of a new ICD does not parse", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+			key := uuid.New()
+			Expect(importFile(
+				AuthedCtx(ctx, u),
+				apiicd.ImportRequest{
+					Key:    key,
+					Name:   "Broken",
+					Format: icd.ImportFormatCSV,
+					Data:   []byte("color\n"),
+				},
+			)).Error().To(MatchError(HavePrefix(`row 1: unknown column "color": `)))
+			var ic icd.ICD
+			Expect(svc.ICD.NewRetrieve().
+				Where(icd.MatchKeys(key)).
+				Entry(&ic).
+				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should reject an import as a new ICD when create is not granted", func(
+			ctx SpecContext,
+		) {
+			data := MustSucceed(os.ReadFile("../../service/icd/testdata/basic.dbc"))
+			Expect(importFile(
+				AuthedCtx(ctx, createUser(ctx)),
+				apiicd.ImportRequest{
+					Key:    uuid.New(),
+					Name:   "Locked",
+					Format: icd.ImportFormatDBC,
+					Data:   data,
+				},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 	})

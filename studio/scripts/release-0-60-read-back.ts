@@ -9,7 +9,7 @@
 
 import { type channel, schematic, type Synnax, TimeStamp } from "@synnaxlabs/client";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { type Page } from "playwright";
+import type { Page } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
@@ -109,7 +109,11 @@ const feed = (ch: Channels): schematic.New => ({
     {
       key: "reg",
       position: { x: 230, y: 160 },
-      config: { variant: "electric_regulator", scale: 1.6 },
+      config: {
+        variant: "symbol",
+        spec: { type: "builtin", name: "electric_regulator" },
+        scale: 1.6,
+      },
     },
     {
       key: "setpoint",

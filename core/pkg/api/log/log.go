@@ -30,11 +30,7 @@ type ServiceConfig struct {
 	Log *log.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the log API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -54,7 +50,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -65,13 +61,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Logs []log.Log `json:"logs" msgpack:"logs"`
+		Logs []log.Log `json:"logs"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Logs []log.Log `json:"logs" msgpack:"logs"`
+		Logs []log.Log `json:"logs"`
 	}
 )
 
@@ -144,7 +140,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []log.Key `json:"keys" msgpack:"keys"`
+	Keys []log.Key `json:"keys"`
 }
 
 // Delete deletes the logs with the given keys. A key that matches no log is

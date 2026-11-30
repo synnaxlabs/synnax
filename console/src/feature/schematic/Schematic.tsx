@@ -15,16 +15,17 @@ import {
   Schematic as Base,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
 import { Legend } from "@/feature/schematic/Legend";
-import { useHandleNodeClickAction } from "@/feature/schematic/navigate";
+import { Navigate } from "@/feature/schematic/navigate";
+import { SymbolMenuItems } from "@/feature/schematic/toolbar/selection";
 import { ContextMenu } from "@/platform/context-menu";
 import { Empty } from "@/platform/empty";
 import { Framer } from "@/platform/framer";
-import { type Panel } from "@/platform/panel";
+import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
@@ -78,7 +79,7 @@ const Internal = (): ReactElement => {
     if (isCurrentlyEditable) dispatch(Session.Nav.showBottom({}));
   };
 
-  const handleNodeClickAction = useHandleNodeClickAction(key);
+  const handleNodeClickAction = Navigate.useHandleNodeClick(key);
 
   const handleNodeClick = (_: React.MouseEvent, node: { id: string }) =>
     handleNodeClickAction(node.id, false);
@@ -88,6 +89,7 @@ const Internal = (): ReactElement => {
 
   const renderExtraMenuItems = (): ReactElement => (
     <>
+      {isCurrentlyEditable && <SymbolMenuItems />}
       {canEdit && <Diagram.Menu.ToggleEditItem />}
       {canCommand && <Control.Menu.ToggleItem />}
       <Menu.Divider />

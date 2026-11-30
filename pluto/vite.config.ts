@@ -9,8 +9,8 @@
 
 /// <reference types="vitest/config" />
 
+import { layers, lib, plutoLayers, testCore } from "@synnaxlabs/vite-plugin";
 import react from "@vitejs/plugin-react";
-import { layers, lib, plutoLayers } from "@synnaxlabs/vite-plugin";
 import { playwright } from "@vitest/browser-playwright";
 import path from "path";
 import { defineConfig, esmExternalRequirePlugin } from "vite";
@@ -37,6 +37,8 @@ export default defineConfig({
       external: [
         "vitest",
         /^@vitest\//,
+        // A bundled copy would ignore the Testing Library config of the spec runner.
+        /^@testing-library\//,
         "react-hook-form",
         /^zod(\/|$)/,
         "@synnaxlabs/x",
@@ -57,6 +59,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    provide: testCore(),
     // vscode-languageclient's "./browser" entry only resolves under the "browser"
     // exports condition, which Vitest's node-based resolver does not apply.
     alias: {
@@ -83,7 +86,25 @@ export default defineConfig({
           environment: "jsdom",
           setupFiles: ["src/testutil/setup.ts"],
           include: ["src/**/*.spec.{ts,tsx}"],
-          exclude: ["**/node_modules/**", "**/dist/**", "src/**/*.browser.spec.tsx"],
+          exclude: [
+            "**/node_modules/**",
+            "**/dist/**",
+            "src/**/*.browser.spec.{ts,tsx}",
+            "src/**/*.builtins.spec.{ts,tsx}",
+          ],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          // Every spec file shares the built-in records of one Core, so the specs that
+          // change them run one file at a time, after every other spec.
+          name: "builtins",
+          environment: "jsdom",
+          setupFiles: ["src/testutil/setup.ts"],
+          include: ["src/**/*.builtins.spec.{ts,tsx}"],
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
         },
       },
       {
@@ -97,7 +118,7 @@ export default defineConfig({
         test: {
           name: "browser",
           setupFiles: ["src/testutil/browser.ts"],
-          include: ["src/**/*.browser.spec.tsx"],
+          include: ["src/**/*.browser.spec.{ts,tsx}"],
           browser: {
             enabled: true,
             headless: true,
@@ -107,6 +128,12 @@ export default defineConfig({
               { browser: "chromium", name: "chromium" },
               { browser: "webkit", name: "webkit" },
             ],
+            commands: {
+              emulateReducedMotion: async ({ page }, reduced: boolean) =>
+                page.emulateMedia({
+                  reducedMotion: reduced ? "reduce" : "no-preference",
+                }),
+            },
           },
         },
       },

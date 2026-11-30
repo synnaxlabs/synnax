@@ -21,7 +21,7 @@
 #include "client/cpp/labjack/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::labjack {
@@ -219,7 +219,7 @@ inline ThermocoupleReadChannel ThermocoupleReadChannel::parse(x::json::Parser pa
     ThermocoupleReadChannel result;
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     result.port = parser.field<std::string>("port", "AIN0");
-    result.thermocouple_type = parser.field<std::string>("thermocouple_type", "K");
+    result.thermocouple_type = parser.field<ThermocoupleType>("thermocouple_type", "K");
     result.neg_chan = parser.field<std::optional<std::uint16_t>>("neg_chan");
     result.cjc_source = parser.field<std::string>("cjc_source", "TEMPERATURE_DEVICE_K");
     result.cjc_slope = parser.field<double>("cjc_slope", 1);

@@ -26,7 +26,7 @@ import {
   zod,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -36,7 +36,11 @@ const RESOURCE_NAME = "device";
 const PLURAL_RESOURCE_NAME = "devices";
 
 export const useSetSynchronizer = (
-  onSet: (device: Omit<device.Device, "status">) => void,
+  onSet: (
+    device: Omit<device.Device, "status">,
+    origin: query.SetOrigin,
+    added: boolean,
+  ) => void,
 ): void => {
   const client = Synnax.use();
   useEffect(() => client?.devices.onSet(onSet), [client]);

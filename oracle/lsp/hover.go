@@ -13,6 +13,7 @@ import (
 	"context"
 	"strings"
 
+	xlsp "github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
 )
 
@@ -55,8 +56,8 @@ var hoverDocs = map[string]string{
 	"@doc": "**@doc**\n\nDocumentation for the declaration.\n\nUse " +
 		"`@doc value \"...\"` on fields and declarations.",
 	"@validate": "**@validate**\n\nValidation constraints.\n\nExpressions: " +
-		"`required`, `skip`, `min_length`, `max_length`, `min`, `gt`, `max`, " +
-		"`pattern`",
+		"`required`, `skip`, `min_length`, `max_length`, `max_bytes`, `min`, " +
+		"`gt`, `max`, `multiple_of`, `pattern`, `finite`, `unique`",
 	"@filter": "**@filter**\n\nRetrieve requests can filter on this field.",
 	"@search": "**@search**\n\nRetrieve requests can search the text of this field.",
 	"@response": "**@response**\n\nSets the record type of a filter's retrieve " +
@@ -64,7 +65,7 @@ var hoverDocs = map[string]string{
 	"@include": "**@include**\n\nRetrieve requests can ask the Core to fill this " +
 		"field.",
 	"@index": "**@index**\n\nIndex configuration for the field.\n\n" +
-		"Expressions: `lookup`, `sorted`",
+		"Expressions: `lookup`, `sorted`, `unique`",
 	"@ref": "**@ref**\n\nThe field holds the keys of other resources.\n\n" +
 		"Expressions: `on_delete cascade|restrict|detach|inline` (required), " +
 		"`kind place|use` (required), `types` (required for resource IDs), " +
@@ -82,11 +83,21 @@ var hoverDocs = map[string]string{
 	"@cpp": "**@cpp**\n\nC++ output configuration.",
 	"@pb":  "**@pb**\n\nProtobuf output configuration.",
 
-	"required":   "**required**\n\nField must be set.",
-	"skip":       "**skip**\n\nSkip validation for this field.",
-	"min_length": "**min_length** *value*\n\nMinimum string length.",
+	"required": "**required**\n\nField must be set.",
+	"skip":     "**skip**\n\nSkip validation for this field.",
+	"min_length": "**min_length** *value*\n\nMinimum string length, or minimum " +
+		"number of items of a list.",
+	"increasing": "**increasing** *[field]*\n\nEach item of a list is greater than " +
+		"the item before it, compared by the named field of a struct item.",
 	"max_length": "**max_length** *value*\n\nMaximum string length.",
-	"pattern":    "**pattern** *\"regex\"*\n\nRegex pattern constraint.",
+	"max_bytes":  "**max_bytes** *value*\n\nMaximum UTF-8 byte length of a string.",
+	"multiple_of": "**multiple_of** *value*\n\nAn integer or a telem.TimeSpan must be " +
+		"a whole multiple of this positive step. A telem.TimeSpan step may be a " +
+		"duration, such as 1s.",
+	"unique": "**unique**\n\nOn `@validate unique field`: no two items of a list " +
+		"share the value of this field of the item. On `@index unique`: no two " +
+		"records hold the same value, and a record without a value holds none.",
+	"pattern": "**pattern** *\"regex\"*\n\nRegex pattern constraint.",
 	"use_input": "**use_input**\n\nUse `z.input` instead of `z.infer` for the " +
 		"generated TypeScript type.",
 	"name":   "**name** *\"TypeName\"*\n\nOverride the generated type name.",
@@ -129,7 +140,7 @@ func getWordAtPosition(content string, pos protocol.Position) string {
 		return ""
 	}
 	line := lines[pos.Line]
-	col := min(int(pos.Character), len(line))
+	col := xlsp.CharacterToByte(line, pos.Character)
 
 	start := col
 	for start > 0 && isWordChar(line[start-1]) {

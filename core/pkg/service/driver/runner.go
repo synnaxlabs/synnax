@@ -181,9 +181,9 @@ func (r *Runner) current() *activeRun {
 	return r.mu.active
 }
 
-// Start opens and starts a run, and answers cmdKey. A factory calls it with NoCommand
-// for a task that starts automatically. It returns an error when the run did not start
-// or its status was not written.
+// Start opens and starts a run, and answers cmdKey. A factory that starts a task on its
+// own passes the cmdKey of its ConfigureTask. It returns an error when the run did not
+// start or its status was not written.
 func (r *Runner) Start(ctx context.Context, cmdKey string) error {
 	return errors.Combine(r.start(ctx, cmdKey))
 }
@@ -312,7 +312,7 @@ func (r *Runner) Report(ctx context.Context, message string, err error) {
 	)
 	switch {
 	case err == nil:
-		sErr = r.status.ClearWarning(ctx)
+		sErr = r.status.clearWarning(ctx)
 	case errors.As(err, &w):
 		sErr = r.status.Warn(ctx, w.warning)
 	default:

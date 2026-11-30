@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from x import spatial
 
 """
 This example demonstrates how to configure and start a Counter Read Task on a National
@@ -18,7 +19,7 @@ detect National Instruments devices:
 https://docs.synnaxlabs.com/reference/hardware/ni/configure-device
 
 You'll also need to have either a Counter Input module or create a simulated device
-via the NI-MAX software.
+via the NI MAX software.
 """
 
 # We've logged in via the CLI, so there's no need to provide credentials here.
@@ -76,18 +77,16 @@ tsk = sy.ni.CounterReadTask(
             channel=ci_0_freq.key,
             # The counter port on the device (ctr0, ctr1, etc.)
             port=0,
-            # Minimum expected frequency value in Hz
-            min_val=1,
-            # Maximum expected frequency value in Hz
-            max_val=10000,
+            # Expected frequency range in Hz
+            range=spatial.ClosedBounds(lower=1, upper=10000),
             # Units of measurement (Hz, Seconds, or Ticks)
             units="Hz",
             # Edge to count on (Rising or Falling)
             edge="Rising",
             # Measurement method (LowFreq1Ctr, HighFreq2Ctr, or DynAvg)
             meas_method="LowFreq1Ctr",
-            # Measurement time in seconds
-            meas_time=0.001,
+            # Measurement time
+            meas_time=1 * sy.TimeSpan.MILLISECOND,
             # Divisor for internal timebase
             divisor=4,
         ),
@@ -106,7 +105,7 @@ tsk = sy.ni.CounterReadTask(
     ],
 )
 
-# This will create the task in Synnax and wait for the driver to validate that the
+# This will create the task in Synnax and wait for the Driver to validate that the
 # configuration is correct.
 client.tasks.configure(tsk)
 

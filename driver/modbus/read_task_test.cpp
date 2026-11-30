@@ -297,7 +297,7 @@ TEST_F(ModbusReadTest, testNoEnabledChannels) {
     const auto task_cfg = std::make_unique<ReadTaskConfig>(client, p);
     const auto err = p.error();
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_NE(err.data.find("at least one enabled channel"), std::string::npos);
+    EXPECT_NE(err.data().find("at least one enabled channel"), std::string::npos);
 }
 
 /// @brief it should read coil values from Modbus device.
@@ -387,6 +387,7 @@ TEST(ReadTask, testBasicReadTask) {
     );
 
     task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(tsk.key));
@@ -484,9 +485,10 @@ TEST(ReadTask, testStopInterruptsReadWaitingForTurn) {
     auto busy = ASSERT_NIL_P(devs->acquire(busy_cfg));
 
     task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(factory->writer_opens.load(std::memory_order_acquire), 1);
     slave.stall_next(2, std::chrono::milliseconds(3000));
-    std::thread slow([&] {
+    std::jthread slow([&] {
         uint16_t r = 0;
         ASSERT_NIL(busy->read_registers(device::HoldingRegister, 0, 1, &r));
     });
@@ -494,7 +496,6 @@ TEST(ReadTask, testStopInterruptsReadWaitingForTurn) {
     const auto stopping = std::chrono::steady_clock::now();
     task.stop("stop_cmd", true);
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
-    slow.join();
     ASSERT_EQ(ctx->statuses.size(), 2);
     const auto stop_state = ctx->statuses[1];
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
@@ -573,6 +574,7 @@ TEST(ReadTask, testStopEndsReadThatHoldsTurn) {
     );
 
     task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
     slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(3000));
     ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
@@ -667,6 +669,7 @@ TEST(ReadTask, testReconnectAfterServerRestart) {
     );
 
     task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_EVENTUALLY_GE(factory->writer_opens.load(std::memory_order_acquire), 1);
@@ -729,6 +732,7 @@ TEST_F(ModbusReadTest, testDiscreteInputRead) {
     );
 
     task.start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     task.stop("stop_cmd", true);
 
@@ -783,6 +787,7 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
     );
 
     task.start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     task.stop("stop_cmd", true);
 
@@ -863,6 +868,7 @@ void expect_pi_from_word_swapped_device(
         factory
     );
     task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
     task.stop("stop_cmd", true);
     ASSERT_FLOAT_EQ(factory->writes->at(0).at<float>(data_channel.key, 0), 3.14159274F);
@@ -959,6 +965,7 @@ TEST_F(ModbusReadTest, testMultiChannelRead) {
     );
 
     task.start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     task.stop("stop_cmd", true);
 
@@ -1052,6 +1059,7 @@ TEST_F(ModbusReadTest, testMultipleUint8InputRegisters) {
     );
 
     task.start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     task.stop("stop_cmd", true);
 
@@ -1120,6 +1128,7 @@ TEST_F(ModbusReadTest, testMultipleUint8HoldingRegisters) {
     );
 
     task.start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     task.stop("stop_cmd", true);
 
@@ -1185,6 +1194,7 @@ TEST_F(ModbusReadTest, testAutoStartTrue) {
 
     ASSERT_TRUE(ok);
     ASSERT_NE(configured_task, nullptr);
+    x::defer::defer stop([&] { configured_task->stop(false); });
 
     // Task should have auto-started - check that a start status was sent
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
@@ -1196,10 +1206,6 @@ TEST_F(ModbusReadTest, testAutoStartTrue) {
         }
     }
     ASSERT_TRUE(found_start);
-
-    // Stop the task to clean up
-    synnax::task::Command stop_cmd{.task = task.key, .type = "stop"};
-    configured_task->exec(stop_cmd, this->cancel);
 }
 
 /// Test that auto_start=false does NOT start the task automatically
@@ -1253,6 +1259,7 @@ TEST_F(ModbusReadTest, testAutoStartFalse) {
 
     ASSERT_TRUE(ok);
     ASSERT_NE(configured_task, nullptr);
+    x::defer::defer stop([&] { configured_task->stop(false); });
 
     // Task should NOT have auto-started. A successful configure writes no status, and
     // an auto-start would have written its start status before returning.
@@ -1272,10 +1279,6 @@ TEST_F(ModbusReadTest, testAutoStartFalse) {
         }
     }
     ASSERT_TRUE(found_start);
-
-    // Stop the task to clean up
-    synnax::task::Command stop_cmd{.task = task.key, .type = "stop"};
-    configured_task->exec(stop_cmd, this->cancel);
 }
 
 /// @brief it should hold each configured sample rate over time.
@@ -1321,6 +1324,7 @@ TEST_F(ModbusReadTest, testHoldsSampleRate) {
         );
 
         task.start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { task.stop("stop_cmd", true); });
         ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
         std::this_thread::sleep_for(RATE_SPAN.chrono());
         task.stop("stop_cmd", true);
@@ -1485,6 +1489,7 @@ TEST_F(ModbusReadTest, testStringAndBitRead) {
         mock_factory
     );
     task.start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 2);
     task.stop("stop_cmd", true);
 
@@ -1614,6 +1619,7 @@ TEST_F(ModbusReadTest, testKeepsReadingAfterDroppedConnection) {
         mock_factory
     );
     read_task.start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 2);
     slave.drop_connections();
     const auto after_drop = mock_factory->writes->size();

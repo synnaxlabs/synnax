@@ -168,6 +168,37 @@ var _ = Describe("Index Persist", Ordered, func() {
 				)
 			})
 
+			Describe("DB Persist", func() {
+				It("Should write the commits of an open writer to the index file", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+						Start:                    10 * telem.SecondTS,
+						EnableAutoCommit:         new(true),
+						AutoIndexPersistInterval: telem.Hour,
+					}))
+					MustSucceed(w.Write([]byte{10, 11}))
+					Expect(w.Commit(ctx, 11*telem.SecondTS+1, nil)).To(Succeed())
+					// persisted reads what a DB opened on the same files sees.
+					persisted := func() []byte {
+						GinkgoHelper()
+						probe := MustSucceed(domain.Open(domain.Config{
+							FS:              fs,
+							FileSize:        5 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						defer func() { Expect(probe.Close()).To(Succeed()) }()
+						return MustSucceed(
+							testutil.ReadDomain(ctx, probe, telem.TimeRangeMax),
+						)
+					}
+					Expect(persisted()).To(BeEmpty())
+					Expect(db.Persist()).To(Succeed())
+					Expect(persisted()).To(Equal([]byte{10, 11}))
+					Expect(w.Close()).To(Succeed())
+				})
+			})
+
 			Describe("Happy path", func() {
 				It("Should persist the index", func(ctx SpecContext) {
 					By("Writing some data")
@@ -205,18 +236,18 @@ var _ = Describe("Index Persist", Ordered, func() {
 					).To(Succeed())
 
 					By("Deleting some data")
-					Expect(db.Delete(
+					MustSucceed(db.Delete(
 						ctx,
 						(12 * telem.SecondTS).Range(15*telem.SecondTS),
 						fixedOffset(2),
 						fixedOffset(5),
-					)).To(Succeed())
-					Expect(db.Delete(
+					))
+					MustSucceed(db.Delete(
 						ctx,
 						(27 * telem.SecondTS).Range(30*telem.SecondTS),
 						fixedOffset(1),
 						fixedOffset(2),
-					)).To(Succeed())
+					))
 
 					By("Re-opening the database")
 					Expect(db.Close()).To(Succeed())
@@ -571,16 +602,6 @@ var _ = Describe("Index Persist", Ordered, func() {
 				It(
 					"Should keep a delete queued behind a failed write",
 					func(ctx SpecContext) {
-						prepared := make(chan struct{}, 1)
-						Expect(db.Close()).To(Succeed())
-						db = MustOpen(domain.Open(domain.Config{
-							FS:              hooked,
-							FileSize:        telem.Megabyte,
-							Instrumentation: PanicLogger(),
-							OnHistoryChange: func(context.Context, telem.TimeRange) {
-								prepared <- struct{}{}
-							},
-						}))
 						Expect(writeSecond(ctx, 1)).To(Succeed())
 						Expect(writeSecond(ctx, 2)).To(Succeed())
 						entered, release := failFirstWrite(ctx)
@@ -588,15 +609,30 @@ var _ = Describe("Index Persist", Ordered, func() {
 						go func() { failed <- writeSecond(ctx, 4) }()
 						Eventually(entered).Should(Receive())
 						deleted := make(chan error, 1)
+						// The start resolver is the last call into the spec before the
+						// delete takes the index lock and prepares its write. Nothing
+						// that the spec holds can stop the delete after it.
+						resolved := make(chan struct{})
+						start := func(
+							ctx context.Context,
+							domainStart, ts telem.TimeStamp,
+						) (telem.Size, telem.TimeStamp, error) {
+							close(resolved)
+							return fixedOffset(0)(ctx, domainStart, ts)
+						}
 						go func() {
-							deleted <- db.Delete(
+							_, err := db.Delete(
 								ctx,
 								(2 * telem.SecondTS).Range(3*telem.SecondTS),
-								fixedOffset(0),
+								start,
 								fixedOffset(0),
 							)
+							deleted <- err
 						}()
-						Eventually(prepared).Should(Receive())
+						Eventually(resolved).Should(BeClosed())
+						// The delete waits behind the failed write until release.
+						Consistently(deleted, 200*time.Millisecond).
+							ShouldNot(Receive())
 						release()
 						Eventually(failed).Should(Receive(MatchError(ErrFault)))
 						Eventually(deleted).Should(Receive(BeNil()))
@@ -665,7 +701,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						// second.
 						MustSucceed(w.Write([]byte{22, 23}))
 						Expect(w.Commit(ctx, 23*telem.SecondTS+1, nil)).To(Succeed())
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							telem.TimeRange{
 								Start: 32*telem.SecondTS + 1,
@@ -673,7 +709,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 							},
 							fixedOffset(3),
 							fixedOffset(5),
-						)).To(Succeed())
+						))
 						// Failing the persist of the writer's close leaves the index
 						// that the delete wrote.
 						hooked.writeAt = func([]byte) error { return ErrFault }
@@ -700,12 +736,12 @@ var _ = Describe("Index Persist", Ordered, func() {
 							)).To(Succeed())
 						}
 
-						Expect(db.Delete(
+						MustSucceed(db.Delete(
 							ctx,
 							(20 * telem.SecondTS).Range(32*telem.SecondTS),
 							fixedOffset(0),
 							fixedOffset(2),
-						)).To(Succeed())
+						))
 
 						expectDomains(
 							ctx,
@@ -718,4 +754,37 @@ var _ = Describe("Index Persist", Ordered, func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Writer Persist", func() {
+	It("Should write the index, so that a DB opened on the files sees each commit "+
+		"before it", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		open := func() *domain.DB {
+			GinkgoHelper()
+			return MustOpen(domain.Open(domain.Config{
+				FS:              fs,
+				Instrumentation: PanicLogger(),
+			}))
+		}
+		stored := func() []byte {
+			GinkgoHelper()
+			db := open()
+			defer func() { Expect(db.Close()).To(Succeed()) }()
+			return MustSucceed(testutil.ReadDomain(ctx, db, telem.TimeRangeMax))
+		}
+		db := open()
+		w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+			End:                      20 * telem.SecondTS,
+			EnableAutoCommit:         new(true),
+			AutoIndexPersistInterval: telem.Hour,
+		}))
+		Expect(w.SetStart(10 * telem.SecondTS)).To(Succeed())
+		MustSucceed(w.Write([]byte{1, 2}))
+		Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+		Expect(w.Persist()).To(Succeed())
+		Expect(stored()).To(Equal([]byte{1, 2}))
+		Expect(w.Close()).To(Succeed())
+		Expect(db.Close()).To(Succeed())
+	})
 })

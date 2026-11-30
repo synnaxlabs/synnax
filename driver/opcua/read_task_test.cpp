@@ -20,19 +20,24 @@
 #include "nlohmann/json.hpp"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/x509/testutil/testutil.h"
 
 #include "driver/opcua/opcua.h"
 #include "driver/opcua/read_task.h"
 #include "driver/opcua/testutil/server.h"
 #include "driver/opcua/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
+#include "driver/secret/testutil/testutil.h"
 
 namespace driver::opcua {
 /// @brief Allowed relative error of a task's achieved sample rate.
 constexpr double RATE_TOLERANCE = 0.10;
 /// @brief Wall time each rate runs for.
 const auto RATE_SPAN = 1 * x::telem::SECOND;
+/// @brief Sample rate of the array read tasks.
+const auto ARRAY_SAMPLE_RATE = x::telem::Rate(25);
 
 /// @brief Logs the rate a task held and checks it against the tolerance.
 void expect_rate(const double measured, const int rate_hz) {
@@ -53,6 +58,7 @@ protected:
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
     std::unique_ptr<testutil::Server> server;
     std::shared_ptr<connection::Pool> conn_pool;
+    std::shared_ptr<secret::Reader> reader;
     synnax::device::Device dev;
     synnax::channel::Channel index_channel;
     synnax::channel::Channel bool_channel;
@@ -263,6 +269,7 @@ protected:
         task_cfg_json = task_cfg;
 
         ctx = std::make_shared<task::MockContext>(client);
+        reader = std::make_shared<secret::Reader>(client, secret::Config{});
         mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
         conn_pool = std::make_shared<connection::Pool>(testutil::create_store());
 
@@ -279,6 +286,7 @@ protected:
         return std::make_unique<UnaryReadTaskSource>(
             ctx->client,
             conn_pool,
+            reader,
             std::move(cfg)
         );
     }
@@ -331,6 +339,27 @@ protected:
         };
     }
 
+    [[nodiscard]] x::json::json create_array_cfg() const {
+        return {
+            {"data_saving_disabled", false},
+            {"device", this->dev.key},
+            {"channels",
+             x::json::json::array(
+                 {{{"key", "NS=2;I=1"},
+                   {"name", "double_array_test"},
+                   {"node_name", "TestDoubleArray"},
+                   {"node_id", "NS=1;S=TestDoubleArray"},
+                   {"channel", this->double_channel.key},
+                   {"disabled", false},
+                   {"is_index", false},
+                   {"data_type", "float64"}}}
+             )},
+            {"sample_rate", ARRAY_SAMPLE_RATE.hz()},
+            {"sampling", {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}},
+            {"stream_rate", ARRAY_SAMPLE_RATE.hz()}
+        };
+    }
+
     std::unique_ptr<common::ReadTask> create_task() {
         auto p = x::json::Parser(task_cfg_json);
         auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
@@ -342,6 +371,7 @@ protected:
             std::make_unique<UnaryReadTaskSource>(
                 ctx->client,
                 conn_pool,
+                reader,
                 std::move(*cfg)
             ),
             mock_factory
@@ -354,6 +384,7 @@ TEST_F(TestReadTask, testBasicReadTask) {
     auto start = x::telem::TimeStamp::now();
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
@@ -754,6 +785,7 @@ TEST_F(TestReadTask, testReconnectUsesUpdatedDevice) {
 TEST_F(TestReadTask, testServerOutageWarns) {
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     server->stop();
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
@@ -851,6 +883,31 @@ TEST_F(TestReadTask, testUnboundDisabledChannel) {
     ASSERT_NIL(p.error());
     EXPECT_EQ(parsed->channels.size(), 1);
     EXPECT_EQ(parsed->channels[0]->synnax_key, this->float_channel.key);
+}
+
+/// @brief it should reject two nodes that read into one channel.
+TEST_F(TestReadTask, testDuplicateChannel) {
+    x::json::json cfg{
+        {"data_saving_disabled", false},
+        {"device", this->dev.key},
+        {"channels",
+         x::json::json::array(
+             {{{"key", "NS=2;I=1"},
+               {"node_id", "NS=1;S=TestFloat"},
+               {"channel", this->float_channel.key},
+               {"disabled", false}},
+              {{"key", "NS=2;I=2"},
+               {"node_id", "NS=1;S=TestDouble"},
+               {"channel", this->float_channel.key},
+               {"disabled", false}}}
+         )},
+        {"sample_rate", 50},
+        {"sampling", {{"type", "unary"}}},
+        {"stream_rate", 25}
+    };
+    auto p = x::json::Parser(cfg);
+    const auto parsed = std::make_unique<ReadTaskConfig>(ctx->client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
 /// @brief it should sample one value per node when the config has no sampling.
@@ -966,6 +1023,7 @@ TEST_F(TestReadTask, testStartUsesUpdatedDevice) {
         )}
     ));
     rt->start("start", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop", true);
     EXPECT_EQ(conn_pool->available_count(endpoint), 1);
@@ -990,7 +1048,10 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     conn_cfg.endpoint = "opc.tcp://localhost:4861";
     conn_cfg.security_mode = "SignAndEncrypt";
     conn_cfg.security_policy = "Basic256Sha256";
-    conn_cfg.server_certificate = server_id.certificate;
+    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
+        *ctx->client,
+        server_id.certificate.pem()
+    );
     ASSERT_NIL(ctx->client->devices.dispatch(
         task_cfg_json["device"].get<std::string>(),
         {synnax::device::set(
@@ -999,7 +1060,8 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
         )}
     ));
     auto p = x::json::Parser(task_cfg_json);
-    UnaryReadTaskSource source(ctx->client, conn_pool, ReadTaskConfig(ctx->client, p));
+    UnaryReadTaskSource
+        source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
@@ -1010,6 +1072,49 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     secured = std::make_unique<testutil::Server>(secured_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_NIL(source.read(breaker, fr).error);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should log in to the device's server with the password in its secret.
+TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
+    const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
+    auto secured_cfg = testutil::ServerConfig::create_default();
+    secured_cfg.port = 4862;
+    secured_cfg.identity = server_id;
+    secured_cfg.users = {{"user", x::x509::testutil::KEY}};
+    const auto secured = std::make_unique<testutil::Server>(secured_cfg);
+    secured->start();
+    ASSERT_TRUE(secured->wait_until_ready());
+    connection::Config conn_cfg;
+    conn_cfg.endpoint = "opc.tcp://localhost:4862";
+    conn_cfg.security_mode = "SignAndEncrypt";
+    conn_cfg.security_policy = "Basic256Sha256";
+    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
+        *ctx->client,
+        server_id.certificate.pem()
+    );
+    conn_cfg.username = "user";
+    conn_cfg.password_secret = secret::testutil::create_secret(*ctx->client);
+    ASSERT_NIL(ctx->client->devices.dispatch(
+        this->dev.key,
+        {synnax::device::set(
+            {.path = {"properties", "connection"},
+             .value = testutil::connection_json(conn_cfg)}
+        )}
+    ));
+    reader = std::make_shared<secret::Reader>(
+        std::make_shared<synnax::Synnax>(
+            rack_client_config(*ctx->client, this->dev.rack)
+        ),
+        secret::Config{.rack = this->dev.rack}
+    );
+    auto p = x::json::Parser(task_cfg_json);
+    UnaryReadTaskSource
+        source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
     ASSERT_NIL(source.read(breaker, fr).error);
     ASSERT_NIL(source.stop());
 }
@@ -1026,17 +1131,18 @@ TEST_F(TestReadTask, testConnectionPoolConcurrentTasks) {
     EXPECT_EQ(conn_pool->size(), 0);
 
     rt1->start("start1", this->cancel);
+    x::defer::defer stop([&] { rt1->stop("stop1", true); });
     EXPECT_EQ(conn_pool->size(), 1);
     EXPECT_EQ(conn_pool->available_count(endpoint), 0);
 
     rt2->start("start2", this->cancel);
+    x::defer::defer stop_rt2([&] { rt2->stop("stop2", true); });
     EXPECT_EQ(conn_pool->size(), 2);
     EXPECT_EQ(conn_pool->available_count(endpoint), 0);
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 2);
 
     rt1->stop("stop1", true);
-    rt2->stop("stop2", true);
 }
 
 /// @brief it should handle invalid data in array mode read.
@@ -1069,7 +1175,12 @@ TEST_F(TestReadTask, testInvalidDataHandlingInArrayMode) {
         task,
         ctx,
         x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(ctx->client, conn_pool, std::move(*cfg)),
+        std::make_unique<ArrayReadTaskSource>(
+            ctx->client,
+            conn_pool,
+            reader,
+            std::move(*cfg)
+        ),
         mock_factory
     );
 
@@ -1126,6 +1237,7 @@ TEST_F(TestReadTask, testMultipleChannelsWithMixedData) {
     // This exercises the loop in UnaryReadTaskSource::read that processes all channels
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1144,6 +1256,7 @@ TEST_F(TestReadTask, testBooleanChannelDataHandling) {
     // Test that boolean channels are properly read and converted to UINT8
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1160,6 +1273,7 @@ TEST_F(TestReadTask, testFloatChannelDataHandling) {
     // Test that float channels are properly read and written
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1176,6 +1290,7 @@ TEST_F(TestReadTask, testDoubleChannelDataHandling) {
     // Test that double channels are properly read and written
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1192,6 +1307,7 @@ TEST_F(TestReadTask, testIntegerChannelDataHandling) {
     // Test that integer channels (int8, int16, int32, int64) are properly read
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1216,6 +1332,7 @@ TEST_F(TestReadTask, testUnsignedIntegerChannelDataHandling) {
     // Test that unsigned integer channels (uint16, uint32, uint64) are properly read
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1265,7 +1382,12 @@ TEST_F(TestReadTask, testErrorAggregationInArrayMode) {
         task,
         ctx,
         x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(ctx->client, conn_pool, std::move(*cfg)),
+        std::make_unique<ArrayReadTaskSource>(
+            ctx->client,
+            conn_pool,
+            reader,
+            std::move(*cfg)
+        ),
         mock_factory
     );
 
@@ -1355,7 +1477,12 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
         task,
         ctx,
         x::breaker::default_config(task.name),
-        std::make_unique<UnaryReadTaskSource>(ctx->client, conn_pool, std::move(*cfg)),
+        std::make_unique<UnaryReadTaskSource>(
+            ctx->client,
+            conn_pool,
+            reader,
+            std::move(*cfg)
+        ),
         mock_factory
     );
 
@@ -1436,7 +1563,12 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
         task,
         ctx,
         x::breaker::default_config(task.name),
-        std::make_unique<UnaryReadTaskSource>(ctx->client, conn_pool, std::move(*cfg)),
+        std::make_unique<UnaryReadTaskSource>(
+            ctx->client,
+            conn_pool,
+            reader,
+            std::move(*cfg)
+        ),
         mock_factory
     );
 
@@ -1517,7 +1649,12 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
         task,
         ctx,
         x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(ctx->client, conn_pool, std::move(*cfg)),
+        std::make_unique<ArrayReadTaskSource>(
+            ctx->client,
+            conn_pool,
+            reader,
+            std::move(*cfg)
+        ),
         mock_factory
     );
 
@@ -1601,30 +1738,10 @@ TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
     ASSERT_TRUE(writer_cfg.enable_auto_commit);
 }
 
-/// @brief it should stamp array blocks with the interval they took to acquire, so
-/// the next run of the task does not open its writer inside data this run wrote.
+/// @brief it should stamp array samples in order, no more than one sample period apart
+/// within a block, and never ahead of the clock.
 TEST_F(TestReadTask, testArrayTimestampsTrailTheClock) {
-    constexpr int SAMPLE_RATE = 25;
-    x::json::json array_cfg{
-        {"data_saving_disabled", false},
-        {"device", this->dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"key", "NS=2;I=1"},
-               {"name", "double_array_test"},
-               {"node_name", "TestDoubleArray"},
-               {"node_id", "NS=1;S=TestDoubleArray"},
-               {"channel", this->double_channel.key},
-               {"disabled", false},
-               {"is_index", false},
-               {"data_type", "float64"}}}
-         )},
-        {"sample_rate", SAMPLE_RATE},
-        {"sampling", {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}},
-        {"stream_rate", SAMPLE_RATE}
-    };
-
-    auto p = x::json::Parser(array_cfg);
+    auto p = x::json::Parser(create_array_cfg());
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
     ASSERT_NIL(p.error());
 
@@ -1632,11 +1749,17 @@ TEST_F(TestReadTask, testArrayTimestampsTrailTheClock) {
         task,
         ctx,
         x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(ctx->client, conn_pool, std::move(*cfg)),
+        std::make_unique<ArrayReadTaskSource>(
+            ctx->client,
+            conn_pool,
+            reader,
+            std::move(*cfg)
+        ),
         mock_factory
     );
 
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         this->mock_factory->writes->size(),
         static_cast<size_t>(3),
@@ -1656,14 +1779,61 @@ TEST_F(TestReadTask, testArrayTimestampsTrailTheClock) {
     }
     ASSERT_GE(stamps.size(), 3 * testutil::DOUBLE_ARRAY_SIZE);
     EXPECT_LE(stamps.back(), stopped_at);
-    // A block that tiles the acquisition window holds its samples one period apart,
-    // including across the boundary into the next block. The stop cuts the block
-    // timer short, so the last block spans only the read that followed it.
-    const auto complete = stamps.size() - testutil::DOUBLE_ARRAY_SIZE;
-    const auto min_spacing = x::telem::Rate(SAMPLE_RATE).period() / 4;
-    for (size_t i = 1; i < complete; i++)
-        EXPECT_GE(stamps[i] - stamps[i - 1], min_spacing)
-            << "samples " << i - 1 << " and " << i;
+    for (size_t i = 1; i < stamps.size(); i++) {
+        EXPECT_GT(stamps[i], stamps[i - 1]) << "samples " << i - 1 << " and " << i;
+        if (i % testutil::DOUBLE_ARRAY_SIZE != 0) {
+            EXPECT_LE(stamps[i] - stamps[i - 1], ARRAY_SAMPLE_RATE.period())
+                << "samples " << i - 1 << " and " << i;
+        }
+    }
+}
+
+/// @brief it should not stamp a block that ends early before the start of the run.
+TEST_F(TestReadTask, testEarlyArrayBlockStartsAfterRunStart) {
+    auto p = x::json::Parser(create_array_cfg());
+    ArrayReadTaskSource
+        source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
+    ASSERT_NIL(p.error());
+    const auto started_at = x::telem::TimeStamp::now();
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    // A stopped breaker ends the block wait at once.
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source.read(breaker, fr).error);
+    ASSERT_NIL(source.stop());
+    EXPECT_GE(fr.at<x::telem::TimeStamp>(this->index_channel.key, 0), started_at);
+}
+
+/// @brief it should space the samples of a late block one sample period apart.
+TEST_F(TestReadTask, testLateArrayBlockKeepsSamplePeriod) {
+    auto p = x::json::Parser(create_array_cfg());
+    ArrayReadTaskSource
+        source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
+    ASSERT_NIL(p.error());
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source.read(breaker, fr).error);
+    const auto prev_last = fr.at<x::telem::TimeStamp>(
+        this->index_channel.key,
+        static_cast<int>(testutil::DOUBLE_ARRAY_SIZE - 1)
+    );
+    // Holding the loop for more than a full block makes the next read late.
+    std::this_thread::sleep_for(
+        (ARRAY_SAMPLE_RATE.period() * (testutil::DOUBLE_ARRAY_SIZE + 1)).chrono()
+    );
+    ASSERT_NIL(source.read(breaker, fr).error);
+    ASSERT_NIL(source.stop());
+    EXPECT_GT(fr.at<x::telem::TimeStamp>(this->index_channel.key, 0), prev_last);
+    for (size_t i = 1; i < testutil::DOUBLE_ARRAY_SIZE; i++)
+        EXPECT_EQ(
+            fr.at<x::telem::TimeStamp>(this->index_channel.key, static_cast<int>(i)) -
+                fr.at<x::telem::TimeStamp>(
+                    this->index_channel.key,
+                    static_cast<int>(i - 1)
+                ),
+            ARRAY_SAMPLE_RATE.period()
+        );
 }
 
 /// @brief it should hold each configured sample rate over time.
@@ -1675,6 +1845,7 @@ TEST_F(TestReadTask, testHoldsSampleRate) {
 
         const auto rt = create_task();
         rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
         ASSERT_EVENTUALLY_GE(this->mock_factory->writes->size(), 1);
         std::this_thread::sleep_for(RATE_SPAN.chrono());
         rt->stop("stop_cmd", true);

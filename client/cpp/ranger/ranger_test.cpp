@@ -242,7 +242,7 @@ TEST(RangerTests, testRetrieveOneWhereNotFound) {
     const auto name = std::to_string(gen_rand());
     const auto [_, err] = client.ranges.retrieve({.name = name}, x::filter::one);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data, "Found no range where name = \"" + name + "\"");
+    ASSERT_EQ(err.data(), "Found no range where name = \"" + name + "\"");
 }
 
 /// @brief it should name the search term in the error when no range matches it.
@@ -256,7 +256,7 @@ TEST(RangerTests, testRetrieveOneSearchTermNotFound) {
     );
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "Found no range matching \"" + name + "\" where name = \"" + name + "\""
     );
 }
@@ -287,7 +287,7 @@ TEST(RangerTests, testRetrieveRejectsPage) {
                   .second}) {
             ASSERT_MATCHES(err, x::errors::VALIDATION);
             ASSERT_EQ(
-                err.data,
+                err.data(),
                 "a query for one record takes no limit or cursor, since a page could "
                 "hide a second match"
             );
@@ -340,14 +340,26 @@ TEST(RangerTests, testRetrieveSearchTerm) {
     ASSERT_EVENTUALLY_EQ_F(only_match, true);
 }
 
-/// @brief it should set a key-value pair on the range.
-TEST(RangerTests, testSet) {
+/// @brief it should create a key-value pair on the range.
+TEST(RangerTests, testKVCreate) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
         "test",
         x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
     ));
-    ASSERT_NIL(range.kv.set("test", "test"));
+    ASSERT_NIL(range.kv.create("test", "test"));
+}
+
+/// @brief it should refuse to create a pair whose key exists.
+TEST(RangerTests, testKVCreateExisting) {
+    const auto client = new_test_client();
+    const auto range = ASSERT_NIL_P(client.ranges.create(
+        "test",
+        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
+    ));
+    ASSERT_NIL(range.kv.create("test", "a"));
+    ASSERT_OCCURRED_AS(range.kv.create("test", "b"), x::errors::VALIDATION);
+    ASSERT_EQ(ASSERT_NIL_P(range.kv.get("test")), "a");
 }
 
 /// @brief it should get a key-value pair on the range.
@@ -357,7 +369,7 @@ TEST(RangerTests, testGet) {
         "test",
         x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
     ));
-    ASSERT_NIL(range.kv.set("test", "test"));
+    ASSERT_NIL(range.kv.create("test", "test"));
     const auto val = ASSERT_NIL_P(range.kv.get("test"));
     ASSERT_EQ(val, "test");
 }
@@ -369,7 +381,7 @@ TEST(RangerTests, testGetFromRetrieved) {
         "test",
         x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
     ));
-    ASSERT_NIL(range.kv.set("test", "test"));
+    ASSERT_NIL(range.kv.create("test", "test"));
     const auto got = ASSERT_NIL_P(client.ranges.retrieve(range.key));
     const auto val = ASSERT_NIL_P(got.kv.get("test"));
     ASSERT_EQ(val, "test");
@@ -385,7 +397,7 @@ TEST(RangerTests, testKVDelete) {
             x::telem::TimeStamp(10 * x::telem::SECOND)
         )
     ));
-    ASSERT_NIL(range.kv.set("test", "test"));
+    ASSERT_NIL(range.kv.create("test", "test"));
     ASSERT_NIL(range.kv.del("test"));
     ASSERT_OCCURRED_AS_P(range.kv.get("test"), x::errors::NOT_FOUND);
 }
@@ -544,7 +556,7 @@ TEST(RangerTests, testStageProtoRoundTrip) {
     }
     const auto [_, err] = stage_to_pb("bogus");
     ASSERT_OCCURRED_AS(err, x::errors::Error("unrecognized Stage value: bogus"));
-    ASSERT_EQ(err.type, "unrecognized Stage value: bogus");
+    ASSERT_EQ(err.type(), "unrecognized Stage value: bogus");
 }
 
 /// @brief it should convert a range key to a resource ID

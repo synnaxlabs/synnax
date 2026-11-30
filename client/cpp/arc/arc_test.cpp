@@ -26,8 +26,7 @@ std::mt19937 gen_rand = random_generator("Arc Tests");
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::string random_arc_name(const std::string &prefix) {
-    std::uniform_int_distribution<> dis(10000, 99999);
-    return prefix + "_" + std::to_string(dis(gen_rand));
+    return prefix + "_" + std::to_string(gen_rand());
 }
 
 /// @brief it should create an Arc program and assign it a non-zero key.
@@ -116,7 +115,7 @@ TEST(TestArc, testRetrieveRejectsPage) {
               client.arcs.retrieve({.name = "arc"}, x::filter::one, options).second}) {
             ASSERT_MATCHES(err, x::errors::VALIDATION);
             ASSERT_EQ(
-                err.data,
+                err.data(),
                 "a query for one record takes no limit or cursor, since a page could "
                 "hide a second match"
             );
@@ -160,7 +159,7 @@ TEST(TestArc, testRetrieveOneWhereNotFound) {
     const auto name = random_arc_name("none_where");
     const auto [_, err] = client.arcs.retrieve({.name = name}, x::filter::one);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data, "Found no Arc where name = \"" + name + "\"");
+    ASSERT_EQ(err.data(), "Found no Arc where name = \"" + name + "\"");
 }
 
 /// @brief it should return an error when more than one Arc program matches a filter.

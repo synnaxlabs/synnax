@@ -1,11 +1,11 @@
 ---
 name: docs-refine
 description:
-  Process and hard rules for refining, rewriting, and upgrading one section of the
-  Synnax docs site (`site/docs`) page by page. Use when asked to work through, polish,
-  improve, restructure, or rewrite a docs section or page. Researches code facts, the
-  current pages, and prior art, then drives three user gates (section charter, page
-  brief, written page review), writes the pages, verifies every claim against source,
+  Process and rules for refining, rewriting, and upgrading one section of the Synnax
+  docs site (`site/docs`) page by page. Use when asked to work through, polish, improve,
+  restructure, or rewrite a docs section or page. Researches code facts, the current
+  pages, and prior art, then drives three user gates (section charter, page brief,
+  written page review), writes the pages, verifies every claim against source,
   re-records videos, and edits whatever the pages need.
 ---
 

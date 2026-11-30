@@ -133,6 +133,58 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It(
+			"Should reject check references without the tables they read",
+			func(ctx SpecContext) {
+				Expect(config.OpenService(
+					ctx,
+					config.ServiceConfig[arctask.Config]{
+						DB:          db,
+						Type:        testType,
+						Ladder:      arcversions.ConfigLadder,
+						SetEntryKey: (*arctask.Config).SetKey,
+						PatchEntry:  (*arctask.Config).Patch,
+						HashEntry:   (*arctask.Config).HashContent,
+						CheckReferences: func(
+							context.Context,
+							gorp.Snapshot,
+							*arctask.Config,
+						) error {
+							return nil
+						},
+					},
+				)).Error().To(MatchError(ContainSubstring(
+					"check_references: requires hashed_tables",
+				)))
+			},
+		)
+
+		It(
+			"Should reject detach references without the tables they read",
+			func(ctx SpecContext) {
+				Expect(config.OpenService(
+					ctx,
+					config.ServiceConfig[arctask.Config]{
+						DB:          db,
+						Type:        testType,
+						Ladder:      arcversions.ConfigLadder,
+						SetEntryKey: (*arctask.Config).SetKey,
+						PatchEntry:  (*arctask.Config).Patch,
+						HashEntry:   (*arctask.Config).HashContent,
+						DetachReferences: func(
+							context.Context,
+							gorp.Snapshot,
+							*arctask.Config,
+						) (bool, error) {
+							return false, nil
+						},
+					},
+				)).Error().To(MatchError(ContainSubstring(
+					"detach_references: requires hashed_tables",
+				)))
+			},
+		)
+
 		It("Should reject a config missing the ladder", func(ctx SpecContext) {
 			Expect(config.OpenService(
 				ctx,
@@ -587,29 +639,6 @@ var _ = Describe("Service", func() {
 			Expect(svc.Read(ctx, db, k1)).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(svc.Read(ctx, db, k2)).Error().
-				To(MatchError(query.ErrNotFound))
-		})
-	})
-
-	Describe("Copy", func() {
-		It("Should duplicate a record under a new key", func(ctx SpecContext) {
-			arcKey := uuid.New()
-			from := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
-				"arc_key": arcKey.String(),
-			}))
-			to := createTask(ctx)
-			Expect(svc.Copy(ctx, db, from, to)).To(Succeed())
-			data := MustSucceed(svc.Read(ctx, db, to))
-			Expect(data["key"]).To(Equal(to.String()))
-			Expect(data["arc_key"]).To(Equal(arcKey.String()))
-			original := MustSucceed(svc.Read(ctx, db, from))
-			Expect(original["key"]).To(Equal(from.String()))
-		})
-
-		It("Should return not found when the source is missing", func(
-			ctx SpecContext,
-		) {
-			Expect(svc.Copy(ctx, db, uuid.New(), uuid.New())).
 				To(MatchError(query.ErrNotFound))
 		})
 	})
@@ -1137,7 +1166,7 @@ var _ = Describe("With a detach reference", func() {
 		})
 	})
 
-	Describe("OnDetach", func() {
+	Describe("OnRewrite", func() {
 		var (
 			svc   *config.Service[arctask.Config]
 			tasks *tasktestutil.Tasks
@@ -1177,7 +1206,7 @@ var _ = Describe("With a detach reference", func() {
 					detached []uuid.UUID
 					arcKeys  []any
 				)
-				svc.OnDetach(func(ctx context.Context, tx gorp.Tx, k uuid.UUID) error {
+				svc.OnRewrite(func(ctx context.Context, tx gorp.Tx, k uuid.UUID) error {
 					detached = append(detached, k)
 					arcKeys = append(
 						arcKeys,
@@ -1192,7 +1221,7 @@ var _ = Describe("With a detach reference", func() {
 		)
 
 		It("Should fail the delete when the hook fails", func(ctx SpecContext) {
-			svc.OnDetach(func(context.Context, gorp.Tx, uuid.UUID) error {
+			svc.OnRewrite(func(context.Context, gorp.Tx, uuid.UUID) error {
 				return errors.New("hook failed")
 			})
 			Expect(deleteTarget(ctx, ldb)).To(MatchError("hook failed"))
@@ -1256,6 +1285,45 @@ var _ = Describe("With a detach reference", func() {
 						h.String(used.Name)
 						return nil
 					},
+					CheckReferences: func(
+						ctx context.Context,
+						snap gorp.Snapshot,
+						c *arctask.Config,
+					) error {
+						var used target
+						if err := targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, target](c.ArcKey)).
+							Entry(&used).
+							Exec(ctx, snap); err != nil {
+							return err
+						}
+						if used.Name == "broken" {
+							return errors.Wrap(
+								validate.ErrValidation,
+								"target is broken",
+							)
+						}
+						return nil
+					},
+					DetachReferences: func(
+						ctx context.Context,
+						snap gorp.Snapshot,
+						c *arctask.Config,
+					) (bool, error) {
+						var used target
+						if err := targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, target](c.ArcKey)).
+							Entry(&used).
+							Exec(ctx, snap); err != nil {
+							return false, err
+						}
+						if used.Name != "detach" ||
+							c.Performance == arctask.PerformanceHigh {
+							return false, nil
+						}
+						c.Performance = arctask.PerformanceHigh
+						return true, nil
+					},
 				},
 			))
 			tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
@@ -1267,10 +1335,6 @@ var _ = Describe("With a detach reference", func() {
 			key = MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
 				"arc_key": t.Key.String(),
 			}))
-		})
-
-		It("Should report the tables it hashes", func() {
-			Expect(svc.HashedTables()).To(Equal([]string{targetTable}))
 		})
 
 		It("Should cover the content of a used record in the hash", func(
@@ -1312,6 +1376,76 @@ var _ = Describe("With a detach reference", func() {
 			t.Name = "b"
 			Expect(targets.NewCreate().Entry(&t).Exec(ctx, ldb)).
 				To(MatchError("hook failed"))
+		})
+
+		Describe("Check", func() {
+			It("Should succeed when the record fits what it references", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.Check(ctx, ldb, key)).To(Succeed())
+			})
+
+			It("Should return the error of the check references hook", func(
+				ctx SpecContext,
+			) {
+				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				})
+				setTarget(ctx, "broken")
+				Expect(svc.Check(ctx, ldb, key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("target is broken")),
+				))
+			})
+
+			It("Should return not found for a key with no record", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.Check(ctx, ldb, uuid.New())).
+					To(MatchError(query.ErrNotFound))
+			})
+		})
+
+		Describe("Detach", func() {
+			// detach runs Detach on key in a transaction of its own.
+			detach := func(ctx context.Context, key uuid.UUID) (bool, error) {
+				var detached bool
+				err := ldb.WithTx(ctx, func(tx gorp.Tx) error {
+					var err error
+					detached, err = svc.Detach(ctx, tx, key)
+					return err
+				})
+				return detached, err
+			}
+			BeforeEach(func() {
+				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				})
+			})
+
+			It("Should store the record without the parts that the hook removes",
+				func(ctx SpecContext) {
+					setTarget(ctx, "detach")
+					Expect(detach(ctx, key)).To(BeTrue())
+					Expect(MustSucceed(svc.Read(ctx, ldb, key))).
+						To(HaveKeyWithValue("performance", "high"))
+				},
+			)
+
+			It("Should leave a record that the hook does not change", func(
+				ctx SpecContext,
+			) {
+				Expect(detach(ctx, key)).To(BeFalse())
+				Expect(MustSucceed(svc.Read(ctx, ldb, key))).
+					To(HaveKeyWithValue("performance", "auto"))
+			})
+
+			It("Should return not found for a key with no record", func(
+				ctx SpecContext,
+			) {
+				Expect(detach(ctx, uuid.New())).Error().
+					To(MatchError(query.ErrNotFound))
+			})
 		})
 	})
 

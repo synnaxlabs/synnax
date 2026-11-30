@@ -14,7 +14,7 @@ from console.task.mqtt import MQTTTask
 from console.task_page import TaskPage
 from synnax import mqtt
 from tests.console.task.task_case import ConsoleTaskCase
-from tests.driver.mqtt_task import CORE_RACK_NAME
+from tests.driver.simulator_case import CORE_RACK_NAME
 from tests.driver.task import assert_sample_counts_in_range, collect_samples
 
 _Source = (
@@ -67,7 +67,11 @@ class MQTTCase(ConsoleTaskCase):
             if isinstance(source, mqtt.PlainReadEntry):
                 keys.extend(b.channel for m in source.messages for b in m.bindings)
             elif isinstance(source, mqtt.PlainWriteTarget):
-                keys.append(source.channel.channel)
+                keys.extend(
+                    b.channel
+                    for b in source.message.bindings
+                    if isinstance(b, sy.icd.ChannelWriteBinding)
+                )
             else:
                 keys.append(source.channel)
         return [k for k in keys if k != 0]

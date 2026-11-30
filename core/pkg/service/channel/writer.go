@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -22,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -101,11 +104,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
+	acts = normalizeNameActions(acts)
 	next, err := Reduce(prev, acts...)
 	if err != nil {
-		return nil, err
-	}
-	if err = next.Validate(); err != nil {
 		return nil, err
 	}
 	if err = group.CheckMember(
@@ -131,6 +132,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 		next.DataType = result.ChanDataType
+	}
+	// Validate after the analysis, so an expression edit can repair a stored channel
+	// with no data type.
+	if err = next.Validate(); err != nil {
+		return nil, err
 	}
 	if next.Name != prev.Name {
 		if err = w.rename(ctx, Keys{key}, []string{next.Name}, false); err != nil {
@@ -237,6 +243,9 @@ func (w Writer) ChangeDataType(
 				)
 			}
 			c.DataType = dataType
+			if err := c.Validate(); err != nil {
+				return Channel{}, err
+			}
 			return c, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -264,14 +273,15 @@ func (w Writer) DeleteMany(ctx context.Context, keys []Key, allowInternal bool) 
 	return w.delete(ctx, keys, allowInternal)
 }
 
-// DeleteManyByNames deletes the channels with the given names. Unless allowInternal is
-// true, deleting any internal channel returns an error and no channels are deleted.
+// DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
+// allowInternal is true, deleting any internal channel returns an error and no channels
+// are deleted.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowInternal bool,
 ) error {
 	var res []Channel
 	if err := w.svc.newRetrieve().
-		Where(MatchNames(names...)).
+		Where(MatchNames(NormalizeNames(names)...)).
 		Entries(&res).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -346,6 +356,7 @@ func (w Writer) Rename(
 func (w Writer) RenameMany(
 	ctx context.Context, keys []Key, newNames []string, allowInternal bool,
 ) error {
+	newNames = NormalizeNames(newNames)
 	if err := w.rename(ctx, keys, newNames, allowInternal); err != nil {
 		return err
 	}
@@ -368,21 +379,25 @@ func (w Writer) create(
 	opts createOptions,
 ) error {
 	channels := *_channels
-	if err := w.validateCreate(ctx, channels, opts); err != nil {
+	if err := w.validateCreate(ctx, channels); err != nil {
 		return err
 	}
 	if err := w.prepareCreate(channels); err != nil {
 		return err
 	}
-	if err := w.resetStoredKeys(ctx, channels, opts); err != nil {
+	stored, err := w.resetStoredKeys(ctx, channels, opts)
+	if err != nil {
 		return err
 	}
 	// Reset channels that already exist by name to their stored records before index
 	// synthesis, so an existing calculated channel keeps its stored index.
 	if opts.retrieveIfNameExists {
-		if err := w.resetStoredNames(ctx, channels); err != nil {
+		if stored, err = w.resetStoredNames(ctx, channels, stored); err != nil {
 			return err
 		}
+	}
+	if err = checkCreatedNames(channels, stored, *w.svc.cfg.ValidateNames); err != nil {
+		return err
 	}
 	// Auto-create index channels for calculated channels that do not yet have one (both
 	// brand-new calculated channels and existing ones missing an index). Synthesis
@@ -420,14 +435,14 @@ func (w Writer) create(
 	return w.attachCreates(ctx, lo.Uniq(written))
 }
 
-// validateCreate validates each channel, its group, and the names of channels.
-func (w Writer) validateCreate(
-	ctx context.Context,
-	channels []Channel,
-	opts createOptions,
-) error {
+// validateCreate validates each channel and its group. checkCreatedNames checks the
+// names once the create knows which channels exist.
+func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 	for i, ch := range channels {
 		if err := ch.Validate(); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err := validateConcurrency(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := group.CheckMember(
@@ -440,17 +455,30 @@ func (w Writer) validateCreate(
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 	}
-	if !*w.svc.cfg.ValidateNames {
-		return nil
+	return nil
+}
+
+// checkCreatedNames puts the name of each channel that the create writes in NFC and
+// checks it against the name rule. A channel at a position in stored keeps the name of
+// its stored record, which a Core that ran with the old flag may have made. The name
+// index refuses a name that another channel holds when the create writes.
+func checkCreatedNames(
+	channels []Channel,
+	stored set.Set[int],
+	identifiers bool,
+) error {
+	for i := range channels {
+		if stored.Contains(i) {
+			continue
+		}
+		channels[i].Name = validate.NormalizeName(channels[i].Name)
+		if err := checkNameRule(channels[i].Name, identifiers); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i), "name")
+		}
 	}
-	skipExisting := opts.retrieveIfNameExists ||
-		opts.overwriteIfNameExistsAndDifferentProperties
-	return w.validateChannelNames(
-		ctx,
-		KeysFromChannels(channels),
-		Names(channels),
-		skipExisting,
-	)
+	// A repeat fails here on every Core, so a clash of the name index names one
+	// position.
+	return validateRepeatedNames(Names(channels))
 }
 
 // prepareCreate sets the leaseholder of each channel. A calculated channel is virtual
@@ -486,11 +514,12 @@ func (w Writer) resetStoredKeys(
 	ctx context.Context,
 	channels []Channel,
 	opts createOptions,
-) error {
+) (set.Set[int], error) {
+	var reset set.Set[int]
 	keys := KeysFromChannels(channels)
 	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.LocalKey() != 0 })
 	if len(keyed) == 0 {
-		return nil
+		return nil, nil
 	}
 	var stored []Channel
 	if err := w.svc.table.NewRetrieve().
@@ -498,38 +527,65 @@ func (w Writer) resetStoredKeys(
 		SkipMissingKeys().
 		Entries(&stored).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, err
 	}
 	keyPositions := positions(keys)
 	for _, c := range stored {
 		if !opts.retrieveIfNameExists {
-			return errors.Wrapf(
+			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"%s %s already exists",
 				tableName,
 				c.Key(),
 			)
 		}
-		channels[keyPositions[c.Key()][0]] = c
+		at := keyPositions[c.Key()][0]
+		channels[at] = c
+		reset = addPosition(reset, at)
 	}
-	return nil
+	return reset, nil
 }
 
-// resetStoredNames resets each channel whose name exists to its stored record.
-func (w Writer) resetStoredNames(ctx context.Context, channels []Channel) error {
-	names := Names(channels)
+// addPosition adds at to positions, making positions on first use, so a create that
+// resets no channel allocates no set.
+func addPosition(positions set.Set[int], at int) set.Set[int] {
+	if positions == nil {
+		positions = make(set.Set[int])
+	}
+	positions.Add(at)
+	return positions
+}
+
+// resetStoredNames resets each channel whose name exists to its stored record. Of
+// channels in two folders with the name, it takes the one with the highest key, which a
+// v0.62 Core retrieved and Arc binds the name to.
+func (w Writer) resetStoredNames(
+	ctx context.Context,
+	channels []Channel,
+	reset set.Set[int],
+) (set.Set[int], error) {
+	names := NormalizeNames(Names(channels))
 	var existing []Channel
 	if err := w.svc.newRetrieve().
 		Where(MatchNames(names...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, err
 	}
-	namePositions := positions(names)
+	last := make(map[string]Channel, len(existing))
 	for _, e := range existing {
-		channels[namePositions[e.Name][0]] = e
+		if prev, ok := last[e.Name]; !ok || e.Key() > prev.Key() {
+			last[e.Name] = e
+		}
 	}
-	return nil
+	at := positions(names)
+	for name, e := range last {
+		if i := at[name][0]; !reset.Contains(i) {
+			channels[i] = e
+			reset = addPosition(reset, i)
+		}
+	}
+	return reset, nil
 }
 
 // synthesizeIndexes returns a new index channel for each calculated channel without
@@ -734,6 +790,33 @@ func (w Writer) linkStoredIndexes(
 	return linked, nil
 }
 
+func validateConcurrency(ch Channel) error {
+	switch ch.Concurrency {
+	case control.ConcurrencyExclusive:
+		return nil
+	case control.ConcurrencyShared:
+		if ch.Virtual || ch.IsCalculated() {
+			return nil
+		}
+		return validate.PathedError(
+			errors.Wrap(
+				validate.ErrValidation,
+				"only virtual channels can have shared concurrency",
+			),
+			"concurrency",
+		)
+	default:
+		return validate.PathedError(
+			errors.Wrapf(
+				validate.ErrValidation,
+				"%d is not a valid concurrency",
+				ch.Concurrency,
+			),
+			"concurrency",
+		)
+	}
+}
+
 func sameGroup(a, b *group.Key) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -768,6 +851,9 @@ func (w Writer) allocateAndWrite(
 	newIndices []int,
 	minimal []channel.Channel,
 ) error {
+	if err := w.refuseTakenNames(ctx, channels, newIndices); err != nil {
+		return err
+	}
 	if err := w.checkLimit(channels, newIndices); err != nil {
 		return err
 	}
@@ -799,10 +885,13 @@ func (w Writer) allocateAndWrite(
 		Exclusive().
 		Entries(&toCreate).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		// A request repeats no name (validateRepeatedNames), so the name of a clash
+		// sits at one position.
+		return nameTaken(err, Names(channels))
 	}
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		if err := w.svc.cfg.Channel.Create(ctx, allocated); err != nil {
+		stored := channel.ToStorage(allocated)
+		if err := w.svc.cfg.TS.CreateChannel(ctx, stored...); err != nil {
 			return err
 		}
 		w.svc.mu.Lock()
@@ -810,6 +899,37 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Unlock()
 		return nil
 	})
+	return nil
+}
+
+// refuseTakenNames refuses a channel at newIndices in channels whose name another
+// channel holds, before any key is allocated, so that the create uses no key. The name
+// index stays the rule for every write path.
+func (w Writer) refuseTakenNames(
+	ctx context.Context,
+	channels []Channel,
+	newIndices []int,
+) error {
+	if len(newIndices) == 0 {
+		return nil
+	}
+	names := make([]string, len(newIndices))
+	for j, i := range newIndices {
+		names[j] = channels[i].Name
+	}
+	var holders []Channel
+	if err := w.svc.table.NewRetrieve().
+		Where(w.svc.names.Filter(names...)).
+		Entries(&holders).
+		Exec(ctx, w.tx); err != nil || len(holders) == 0 {
+		return err
+	}
+	taken := set.New(Names(holders)...)
+	for _, i := range newIndices {
+		if taken.Contains(channels[i].Name) {
+			return nameExists(channels[i].Name, i)
+		}
+	}
 	return nil
 }
 
@@ -864,66 +984,33 @@ func indexesFirst(a, b Channel) int {
 	}
 }
 
-// validateChannelNames rejects a create/rename request whose proposed names are not
-// identifiers, duplicate each other, or collide with an existing channel under a
-// different key. It leaves an empty name to Channel.Validate.
-func (w Writer) validateChannelNames(
-	ctx context.Context,
-	keys Keys,
-	names []string,
-	skipExisting bool,
-) error {
-	if err := validateNameSyntax(names); err != nil {
-		return err
-	}
-	if skipExisting {
+// checkNameRule returns a validation error when name breaks the name rule. A Core that
+// validates names takes identifiers only. Otherwise it takes any name but one that
+// holds a '.' or invalid UTF-8, which a path cannot hold. It leaves an empty name to
+// Channel.Validate.
+func checkNameRule(name string, identifiers bool) error {
+	switch {
+	case name == "":
 		return nil
-	}
-	var conflictingChannels []Channel
-	if err := w.svc.newRetrieve().
-		Where(MatchNames(names...)).
-		Entries(&conflictingChannels).
-		Exec(ctx, w.tx); err != nil {
-		return errors.Skip(err, query.ErrNotFound)
-	}
-	nameConflicts := make(map[string]int, len(conflictingChannels))
-	for i, ch := range conflictingChannels {
-		nameConflicts[ch.Name] = i
-	}
-	for i, name := range names {
-		conflictingIdx, conflict := nameConflicts[name]
-		if !conflict {
-			continue
-		}
-		existingCh := conflictingChannels[conflictingIdx]
-		if existingCh.Key() == keys[i] {
-			continue
-		}
-		return validate.PathedError(
-			errors.Wrapf(
-				validate.ErrValidation, "channel with name '%s' already exists", name,
-			),
-			fmt.Sprintf("[%d].name", i),
+	case identifiers && !validate.IsIdentifier(name):
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"channel name '%s' contains invalid characters. Only letters, digits, and "+
+				"underscores are allowed, and it cannot start with a digit",
+			name,
+		)
+	case !identifiers && (strings.ContainsRune(name, '.') || !utf8.ValidString(name)):
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"channel name '%s' cannot hold a '.' or invalid UTF-8",
+			name,
 		)
 	}
 	return nil
 }
 
-// validateNameSyntax rejects names that are not identifiers or that repeat. It
-// leaves an empty name to Channel.Validate.
-func validateNameSyntax(names []string) error {
-	for i, name := range names {
-		if name != "" && !validate.IsIdentifier(name) {
-			return validate.PathedError(
-				errors.Wrapf(
-					validate.ErrValidation,
-					"channel name '%s' contains invalid characters. Only letters, digits, and underscores are allowed, and it cannot start with a digit",
-					name,
-				),
-				fmt.Sprintf("[%d]", i), "name",
-			)
-		}
-	}
+// validateRepeatedNames rejects a request that names one channel name twice.
+func validateRepeatedNames(names []string) error {
 	namesSeen := make(set.Set[string], len(names))
 	for i, name := range names {
 		if namesSeen.Contains(name) {
@@ -939,6 +1026,36 @@ func validateNameSyntax(names []string) error {
 		namesSeen.Add(name)
 	}
 	return nil
+}
+
+// nameTaken returns err as a validation error at the position in names of the name
+// that clashes when err is a clash of the name index, and returns err unchanged
+// otherwise.
+func nameTaken(err error, names []string) error {
+	var clash gorp.UniqueError
+	if !errors.As(err, &clash) || clash.Space != nameSpace {
+		return err
+	}
+	name, _ := clash.Value.(string)
+	i := slices.Index(names, name)
+	if i < 0 {
+		return err
+	}
+	return nameExists(name, i)
+}
+
+// nameExists returns the validation error of a request that gives the channel at
+// position i a name that another channel holds.
+func nameExists(name string, i int) error {
+	return validate.PathedError(
+		errors.Wrapf(
+			validate.ErrValidation,
+			"channel with name '%v' already exists",
+			name,
+		),
+		strconv.Itoa(i),
+		"name",
+	)
 }
 
 func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error {
@@ -958,7 +1075,7 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 		return err
 	}
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		if err := w.svc.cfg.Channel.Delete(ctx, keys); err != nil {
+		if err := w.svc.deleteStorage(keys); err != nil {
 			return err
 		}
 		w.svc.mu.Lock()
@@ -969,6 +1086,7 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 	return nil
 }
 
+// rename renames the channels with keys to names, which must be in NFC.
 func (w Writer) rename(
 	ctx context.Context,
 	keys Keys,
@@ -981,14 +1099,15 @@ func (w Writer) rename(
 			"keys and names must be the same length",
 		)
 	}
-	if *w.svc.cfg.ValidateNames {
-		if err := w.validateChannelNames(ctx, keys, names, false); err != nil {
-			return err
-		}
+	if err := validateRepeatedNames(names); err != nil {
+		return err
 	}
-	renameMap := make(map[Key]string, len(keys))
+	if err := w.checkChainedRenames(ctx, keys, names); err != nil {
+		return err
+	}
+	at := make(map[Key]int, len(keys))
 	for i, key := range keys {
-		renameMap[key] = names[i]
+		at[key] = i
 	}
 	if err := w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
@@ -1001,14 +1120,23 @@ func (w Writer) rename(
 						c,
 					)
 			}
-			c.Name = renameMap[c.Key()]
+			// A stored name that the rule refuses stays writable while a rename keeps
+			// it, in any normal form.
+			i := at[c.Key()]
+			next := names[i]
+			if next != validate.NormalizeName(c.Name) {
+				if err := checkNameRule(next, *w.svc.cfg.ValidateNames); err != nil {
+					return Channel{}, validate.PathedError(err, strconv.Itoa(i), "name")
+				}
+			}
+			c.Name = next
 			if err := c.Validate(); err != nil {
 				return Channel{}, err
 			}
 			return c, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nameTaken(err, names)
 	}
 	for i, key := range keys {
 		w.svc.renames.Add(w.tx, rename{key: key, name: names[i]})
@@ -1018,6 +1146,33 @@ func (w Writer) rename(
 		gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
 			return w.renameStored(ctx, count)
 		})
+	}
+	return nil
+}
+
+// checkChainedRenames refuses a rename of a channel to the name that another channel of
+// the same request holds now. The rename writes one channel at a time, so without it
+// the outcome would depend on which channel has the lower key.
+func (w Writer) checkChainedRenames(
+	ctx context.Context,
+	keys Keys,
+	names []string,
+) error {
+	var renamed []Channel
+	if err := w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Channel](keys...)).
+		Entries(&renamed).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	held := make(map[string]Key, len(renamed))
+	for _, c := range renamed {
+		held[validate.NormalizeName(c.Name)] = c.Key()
+	}
+	for i, name := range names {
+		if k, ok := held[name]; ok && k != keys[i] {
+			return nameExists(name, i)
+		}
 	}
 	return nil
 }
@@ -1040,7 +1195,7 @@ func (w Writer) renameStored(ctx context.Context, count int) error {
 	for _, r := range renames {
 		names[r.key] = r.name
 	}
-	return w.svc.cfg.Channel.Rename(ctx, names)
+	return w.svc.RenameStorage(ctx, names)
 }
 
 // positions maps each value in vals to the positions that hold it, in ascending order.

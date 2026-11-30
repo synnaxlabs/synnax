@@ -100,10 +100,25 @@ type Reference[K Key, E Entry[K]] interface {
 	detachTarget(e *E, target Target) bool
 	// canDetach reports whether the reference has a Detach.
 	canDetach() bool
+	// retargetTargets moves e from each target that moves holds to the target it maps
+	// to.
+	retargetTargets(e *E, moves map[Target]Target)
 	// inlineTarget replaces target in e through the reference's Inline.
 	inlineTarget(ctx context.Context, tx Tx, e *E, target Target) error
-	// check validates the targets that e holds against tx, for a write of e to t.
-	check(ctx context.Context, tx Tx, t *Table[K, E], e *E) error
+	// check validates the targets that e holds against tx, for a write of e to t. It
+	// reports whether the index already holds those targets for e, with the changes of
+	// tx applied. With relations false, it leaves the unique and acyclic checks to
+	// checkRelations.
+	check(
+		ctx context.Context,
+		tx Tx,
+		t *Table[K, E],
+		e *E,
+		relations bool,
+	) (bool, error)
+	// checkRelations checks that e holds no target that another entry holds through a
+	// unique reference, and no cycle through an acyclic one.
+	checkRelations(ctx context.Context, tx Tx, t *Table[K, E], e *E) error
 	// links appends the links that e holds to out.
 	links(out []Link, e *E) []Link
 	// indexedLinks appends to out the links that the index holds for the entry with key
@@ -192,12 +207,19 @@ type RestrictError struct {
 	Holder Target
 	// Reference is the name of the reference through which Holder holds Target.
 	Reference string
+	// Field is the field of Target that a write would change. It is empty for a delete.
+	Field string
 }
 
 // Error implements error.
 func (e RestrictError) Error() string {
+	change := "delete"
+	if e.Field != "" {
+		change = "change the " + e.Field + " of"
+	}
 	return fmt.Sprintf(
-		"cannot delete %s %s because %s %s references it through %s: %s",
+		"cannot %s %s %s because %s %s references it through %s: %s",
+		change,
 		e.Target.Table,
 		e.Target.Key,
 		e.Holder.Table,
@@ -221,9 +243,16 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// [REQUIRED]
 	Table string
 	// Targets returns the keys of the targets that e holds, or nil when it holds none.
+	// It reads the stored entry and must not change it.
 	//
 	// [REQUIRED]
 	Targets func(e *E) []T
+	// Locate returns the path to the first place in e that holds target, one segment
+	// per field, index, or map key: ["targets", "0", "message", "bindings", "1",
+	// "channel"]. A target fails a check at every place that holds it, so the first
+	// place is a true answer. A write that fails on a target reports the path in place
+	// of Name. Leave it nil when e holds its targets in one field.
+	Locate func(e *E, target T) []string
 	// OnDelete is what happens to e when one of its targets is deleted.
 	//
 	// [REQUIRED]
@@ -233,6 +262,10 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	//
 	// [REQUIRED] when OnDelete is Detach.
 	Detach func(e *E, target T)
+	// Retarget moves e from each target whose key to holds to the target with the key
+	// that to maps it to, all at once. Without it, Table.Retarget fails when e holds a
+	// moved target.
+	Retarget func(e *E, to map[T]T)
 	// Inline replaces the target with key target in e with a value it reads from the
 	// target in tx. Gorp calls it before it deletes the target.
 	//
@@ -247,6 +280,10 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// Acyclic rejects a write that makes a chain of references within the table return
 	// to its start. Table must be the table the reference is registered on.
 	Acyclic bool
+	// Check returns an error when e may not hold target. A write of e calls it for each
+	// target that e holds after the write, and fails with its error at the path that
+	// Locate returns, or under Name when Locate is nil.
+	Check func(ctx context.Context, tx Tx, e *E, target T) error
 }
 
 // KeyReference is a Reference to the entries of one table, which holds each target as
@@ -271,8 +308,11 @@ func NewKeyReference[K Key, E Entry[K], T Key](
 		detachable:  cfg.Detach != nil,
 		inlinable:   cfg.Inline != nil,
 		targetsOf:   cfg.Targets,
+		locate:      cfg.Locate,
 		detach:      cfg.Detach,
+		retarget:    cfg.Retarget,
 		inline:      cfg.Inline,
+		checkTarget: cfg.Check,
 		format:      func(t T) Target { return Target{Table: table, Key: key.Format(t)} },
 		parse: func(target Target) (T, bool) {
 			if target.Table != table {
@@ -297,10 +337,14 @@ type TargetReferenceConfig[K Key, E Entry[K]] struct {
 	//
 	// [REQUIRED]
 	Tables []string
-	// Targets returns the targets that e holds, or nil when it holds none.
+	// Targets returns the targets that e holds, or nil when it holds none. It reads the
+	// stored entry and must not change it.
 	//
 	// [REQUIRED]
 	Targets func(e *E) []Target
+	// Locate returns the path to the first place in e that holds target. See
+	// KeyReferenceConfig.Locate.
+	Locate func(e *E, target Target) []string
 	// OnDelete is what happens to e when one of its targets is deleted. It cannot be
 	// Inline.
 	//
@@ -310,6 +354,9 @@ type TargetReferenceConfig[K Key, E Entry[K]] struct {
 	//
 	// [REQUIRED] when OnDelete is Detach.
 	Detach func(e *E, target Target)
+	// Retarget moves e from each target that to holds to the target that to maps it to,
+	// all at once. Without it, Table.Retarget fails when e holds a moved target.
+	Retarget func(e *E, to map[Target]Target)
 	// Kind is the kind of the link from e to each of its targets.
 	//
 	// [REQUIRED]
@@ -343,7 +390,9 @@ func NewTargetReference[K Key, E Entry[K]](
 		textKeys:    true,
 		detachable:  cfg.Detach != nil,
 		targetsOf:   cfg.Targets,
+		locate:      cfg.Locate,
 		detach:      cfg.Detach,
+		retarget:    cfg.Retarget,
 		format:      func(t Target) Target { return t },
 		parse:       func(t Target) (Target, bool) { return t, true },
 		store:       index.NewMulti[*txState, K, Target](),
@@ -353,9 +402,12 @@ func NewTargetReference[K Key, E Entry[K]](
 // reference is the engine of a Reference whose targets are values of type T.
 type reference[K Key, E Entry[K], T comparable] struct {
 	referenceSpec
-	targetsOf func(e *E) []T
-	detach    func(e *E, target T)
-	inline    func(ctx context.Context, tx Tx, e *E, target T) error
+	targetsOf   func(e *E) []T
+	locate      func(e *E, target T) []string
+	detach      func(e *E, target T)
+	retarget    func(e *E, to map[T]T)
+	inline      func(ctx context.Context, tx Tx, e *E, target T) error
+	checkTarget func(ctx context.Context, tx Tx, e *E, target T) error
 	// format returns the Target of t.
 	format func(t T) Target
 	// parse returns the value of target, or false when the reference cannot hold it.
@@ -374,20 +426,20 @@ func (r *reference[K, E, T]) bind(owner string, position int) {
 	r.owner, r.position = owner, position
 }
 
-func (r *reference[K, E, T]) populate() (func(E), func(error)) {
+func (r *reference[K, E, T]) populate() (func(*E), func(error)) {
 	insert, finish := r.store.Populate()
-	return func(entry E) { insert(entry.GorpKey(), r.targetsOf(&entry)) },
+	return func(entry *E) { insert((*entry).GorpKey(), r.targetsOf(entry)) },
 		func(err error) { finish(populateErr(r.name, err)) }
 }
 
-func (r *reference[K, E, T]) set(entry E) {
-	r.store.Set(entry.GorpKey(), r.targetsOf(&entry))
-}
-
-func (r *reference[K, E, T]) delete(key K) { r.store.Delete(key) }
-
-func (r *reference[K, E, T]) stageSet(tx Tx, entry E) {
-	r.store.Stage(tx.txIdentity(), entry.GorpKey(), r.targetsOf(&entry))
+func (r *reference[K, E, T]) stageSet(tx Tx, entry *E) {
+	k, held := (*entry).GorpKey(), r.targetsOf(entry)
+	// Transactions run one at a time, so no other one stages k between the check and
+	// the skip.
+	if r.store.Current(scopeOf(tx), k, held) {
+		return
+	}
+	r.store.Stage(tx.txIdentity(), k, held)
 }
 
 func (r *reference[K, E, T]) stageDelete(tx Tx, key K) {
@@ -434,6 +486,21 @@ func (r *reference[K, E, T]) detachTarget(e *E, target Target) bool {
 	return true
 }
 
+func (r *reference[K, E, T]) canRetarget() bool { return r.retarget != nil }
+
+func (r *reference[K, E, T]) retargetTargets(e *E, moves map[Target]Target) {
+	to := make(map[T]T, len(moves))
+	for from, target := range moves {
+		f, fromOK := r.parse(from)
+		t, toOK := r.parse(target)
+		if !fromOK || !toOK {
+			panic("[gorp] - Retarget got a target that its reference cannot parse")
+		}
+		to[f] = t
+	}
+	r.retarget(e, to)
+}
+
 func (r *reference[K, E, T]) inlineTarget(
 	ctx context.Context,
 	tx Tx,
@@ -471,6 +538,9 @@ func (r *reference[K, E, T]) Referenced(
 	in func(K) bool,
 	targets ...T,
 ) (set.Set[T], error) {
+	if err := checkOpen(snap); err != nil {
+		return nil, err
+	}
 	if err := r.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
 		return r.scanReferenced(ctx, snap, in, targets)
 	} else if err != nil {
@@ -614,16 +684,20 @@ func (r *reference[K, E, T]) check(
 	tx Tx,
 	t *Table[K, E],
 	e *E,
-) error {
-	held := r.targetsOf(e)
-	stored, known := r.store.Held(scopeOf(tx), (*e).GorpKey())
-	for _, v := range held {
-		if known && slices.Contains(stored, v) {
+	relations bool,
+) (bool, error) {
+	k, held := (*e).GorpKey(), r.targetsOf(e)
+	stored, known := r.store.Held(scopeOf(tx), k)
+	current := r.store.Current(scopeOf(tx), k, held)
+	for i, v := range held {
+		if current || (known && indexedAt(stored, i, v)) {
 			continue
 		}
 		target := r.format(v)
 		if r.textKeys && !slices.Contains(r.tables, target.Table) {
-			return r.fieldErr(
+			return false, r.targetErr(
+				e,
+				v,
 				"%s cannot reference %s %s",
 				t.name,
 				target.Table,
@@ -632,21 +706,54 @@ func (r *reference[K, E, T]) check(
 		}
 		table, err := t.db.registry.table(target.Table)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if r.textKeys && !table.canonical(target.Key) {
-			return r.fieldErr("%q is not a key of %s", target.Key, target.Table)
+			return false, r.targetErr(
+				e,
+				v,
+				"%q is not a key of %s",
+				target.Key,
+				target.Table,
+			)
 		}
 		ok, err := table.exists(ctx, tx, target.Key)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !ok {
-			return r.fieldErr("%s %s does not exist", target.Table, target.Key)
+			return false, r.targetErr(
+				e,
+				v,
+				"%s %s does not exist",
+				target.Table,
+				target.Key,
+			)
 		}
 	}
+	if r.checkTarget != nil {
+		for _, v := range held {
+			if err := r.checkTarget(ctx, tx, e, v); err != nil {
+				return false, r.atTarget(e, v, err)
+			}
+		}
+	}
+	if relations {
+		if err := r.checkRelations(ctx, tx, t, e); err != nil {
+			return false, err
+		}
+	}
+	return current, nil
+}
+
+func (r *reference[K, E, T]) checkRelations(
+	ctx context.Context,
+	tx Tx,
+	t *Table[K, E],
+	e *E,
+) error {
 	if r.unique {
-		if err := r.checkUnique(ctx, tx, t.name, e, held); err != nil {
+		if err := r.checkUnique(ctx, tx, t.name, e, r.targetsOf(e)); err != nil {
 			return err
 		}
 	}
@@ -654,6 +761,49 @@ func (r *reference[K, E, T]) check(
 		return r.checkAcyclic(ctx, tx, t, e)
 	}
 	return nil
+}
+
+// targetErr returns a validation error from format and args at the place in e that
+// holds target.
+func (r *reference[K, E, T]) targetErr(
+	e *E,
+	target T,
+	format string,
+	args ...any,
+) error {
+	return r.atTarget(e, target, errors.Wrapf(validate.ErrValidation, format, args...))
+}
+
+// atTarget returns err at the path that Locate returns for target, or at the name of
+// the reference when it has no Locate. It returns an error that is no validation error
+// when Locate finds no place in e that holds target.
+func (r *reference[K, E, T]) atTarget(e *E, target T, err error) error {
+	if r.locate == nil {
+		return validate.PathedError(err, r.name)
+	}
+	path := r.locate(e, target)
+	if path == nil {
+		t := r.format(target)
+		return errors.Newf(
+			"reference %s found no place that holds %s %s",
+			r.name,
+			t.Table,
+			t.Key,
+		)
+	}
+	return validate.PathedError(err, path...)
+}
+
+// indexedAt reports whether stored holds v, the target at position i of an entry. An
+// edit keeps most targets at their positions, or one away after an insert or a removal,
+// so it scans stored only for the targets that moved further.
+func indexedAt[T comparable](stored []T, i int, v T) bool {
+	for _, at := range [3]int{i, i + 1, i - 1} {
+		if at >= 0 && at < len(stored) && stored[at] == v {
+			return true
+		}
+	}
+	return slices.Contains(stored, v)
 }
 
 func (r *reference[K, E, T]) checkUnique(
@@ -672,7 +822,9 @@ func (r *reference[K, E, T]) checkUnique(
 		for _, h := range holders {
 			if h != self {
 				target := r.format(v)
-				return r.fieldErr(
+				return r.targetErr(
+					e,
+					v,
 					"%s %s already references %s %s",
 					table,
 					FormatKey(h),

@@ -14,7 +14,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
 
-vi.mock("@/session/runtime/runtime", async (importOriginal) => {
+vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
   return await mockRuntimeEngine(importOriginal, mocks);
 });
@@ -36,7 +36,7 @@ describe("Core.useLogout", () => {
     await client.connect();
     const session = client.auth.session;
     if (session == null) throw new Error("expected a session after connecting");
-    const core = createCore("Local", { password: "typed" });
+    const core = createCore("Local", { password: "typed", user: "Pat" });
     const { result, store } = await renderHookWithConsole(() => Core.useLogout(), {
       client,
       preloadedState: createCoreState([core], core.key),
@@ -45,10 +45,11 @@ describe("Core.useLogout", () => {
     const state = store.getState();
     expect(Session.Core.selectSelectedKey(state)).toBeUndefined();
     expect(Session.Core.selectState(state, core.key)?.password).toBe("");
+    expect(Session.Core.selectState(state, core.key)?.user).toBe("Pat");
     await waitFor(() => expect(client.auth.authenticated).toBe(false));
     await waitFor(() => expect(deleted).toEqual([{ account: keychainAccount(core) }]));
     const other = createTestClient();
-    const keys = (await other.auth.retrieveSessions()).map(({ key }) => key);
+    const keys = (await other.auth.sessions.retrieve()).map(({ key }) => key);
     expect(keys).not.toContain(session.key);
   });
 

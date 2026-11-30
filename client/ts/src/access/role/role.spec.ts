@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { type Action } from "@/access/action/types.gen";
+import type { access } from "@/access";
 import { role } from "@/access/role";
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/index";
@@ -36,6 +36,33 @@ describe("role", () => {
       expect(role.key).toBeDefined();
       expect(role.name).toBe("test");
       expect(role.description).toBe("test");
+    });
+
+    it("should send a rename made during the create after the create", async () => {
+      const key = uuid.create();
+      const fetch = globalThis.fetch;
+      const sending = Promise.withResolvers<void>();
+      // Holds the create back so the rename would reach the Core first.
+      const spy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+          if (typeof input === "string" && input.endsWith("/access/role/create")) {
+            sending.resolve();
+            await sleep.sleep(TimeSpan.milliseconds(200));
+          }
+          return await fetch(input, init);
+        });
+      try {
+        const created = client.access.roles.create({ key, name: "test" });
+        await sending.promise;
+        const renamed = client.access.roles.rename(key, "renamed");
+        await created;
+        await renamed;
+      } finally {
+        spy.mockRestore();
+      }
+      const stored = await createTestClient().access.roles.retrieve(key);
+      expect(stored.name).toBe("renamed");
     });
   });
 
@@ -81,12 +108,8 @@ describe("role", () => {
       const prefix = `searchable-role-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];
       await client.access.roles.create(names.map((name) => ({ name })));
-      await expect
-        .poll(async () => {
-          const results = await client.access.roles.retrieve({ searchTerm: prefix });
-          return results.map((r) => r.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.access.roles.retrieve({ searchTerm: prefix });
+      expect(results.map((r) => r.name).sort()).toEqual(names);
     });
   });
 
@@ -143,11 +166,7 @@ describe("role", () => {
 
     it("should refuse to delete a role that a user holds", async () => {
       const held = await client.access.roles.create({ name: `held-${id.create()}` });
-      const u = await client.users.create({
-        username: id.create(),
-        password: "test",
-        role: held.key,
-      });
+      const u = await client.users.create({ name: "test", role: held.key });
       await expect(client.access.roles.delete(held.key)).rejects.toThrow(
         new ValidationError(
           `cannot delete role ${held.name} because user ${u.name} ` +
@@ -168,7 +187,7 @@ describe("role", () => {
       const viewer = await createTestClientWithRole(client, "Viewer");
       await viewer.connect();
       const grantee = await viewer.users.current.retrieve();
-      const granted = async (action: Action) =>
+      const granted = async (action: access.Action) =>
         await viewer.access.granted.retrieve(grantee, {
           objects: channel.TYPE_RESOURCE_ID,
           action,

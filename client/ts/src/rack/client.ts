@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, deep, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type role } from "@/access/role";
+import type { role } from "@/access/role";
 import { actions } from "@/actions";
 import { group } from "@/group";
 import { query } from "@/query";
@@ -47,9 +47,9 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/rack/where.gen";
-import { type status } from "@/status";
-import { type task } from "@/task";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import type { status } from "@/status";
+import type { task } from "@/task";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_rack_action_set";
 export const DELETE_CHANNEL_NAME = "sy_rack_delete";
@@ -85,7 +85,7 @@ export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 type SingleQuery =
   { key: Key; includeStatus?: boolean } | { name: string; includeStatus?: boolean };
 
-const createReqZ = z.object({ racks: newZ.array() });
+const createReqZ = z.object({ racks: newZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ racks: payloadZ.array() });
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -245,12 +245,18 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(rack);
     const { store: statuses } = this.cfg.statuses;
     // A status streamed during the request is newer than the reply.
+    const racks = array.toArray(rack);
+    const keys = racks.flatMap(({ key }) => (key == null || key === 0 ? [] : [key]));
     const res = await statuses.track(async (since) => {
-      const res = await this.cfg.unary.send(
-        "/rack/create",
-        { racks: array.toArray(rack) },
-        createReqZ,
-        createResZ,
+      const res = await this.dispatcher.create(
+        keys,
+        async (dispatchKey) =>
+          await this.cfg.unary.send(
+            "/rack/create",
+            { racks, dispatchKey },
+            createReqZ,
+            createResZ,
+          ),
       );
       res.racks.forEach(({ status: st }) => {
         if (st != null) statuses.ingest(st, { since });
@@ -327,7 +333,7 @@ export class Client extends query.Retriever<
     // queries can be served from it.
     if ("key" in q && q.includeStatus !== true) {
       const racks = await this.store.retrieve([q.key]);
-      checkForMultipleOrNoResults(
+      util.checkForMultipleOrNoResults(
         "rack",
         { where: { key: { eq: q.key } } },
         racks,
@@ -337,7 +343,7 @@ export class Client extends query.Retriever<
     }
     const racks = await this.fetchThrough(q);
     const where = "key" in q ? { key: { eq: q.key } } : { name: { eq: q.name } };
-    checkForMultipleOrNoResults("rack", { where }, racks, true);
+    util.checkForMultipleOrNoResults("rack", { where }, racks, true);
     return this.sugar(racks[0]);
   }
 }

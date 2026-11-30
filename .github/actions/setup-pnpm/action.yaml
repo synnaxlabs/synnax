@@ -33,11 +33,24 @@ runs:
   steps:
     # pnpm/setup saves a new store under a unique key from every job, about 8 GB per
     # CI run, which evicts every other cache in the repository within minutes.
+    # pnpm resolves Node.js on every run, with no retry on its requests to nodejs.org
+    # and unofficial-builds.nodejs.org. A dropped connection fails the step at once.
     - name: Set up pnpm and Node.js
-      uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3
+      id: setup
+      continue-on-error: true
+      uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
       with:
         # Without the path, pnpm/setup finds no lockfile on Windows and skips the cache
         # that lets pnpm install reuse a past supply-chain check.
+        cache-dependency-path: pnpm-lock.yaml
+        dest: ${{ inputs.dest }}
+        install: false
+        runtime: ${{ inputs.node && format('node@{0}', inputs.node) || '' }}
+
+    - name: Retry setting up pnpm and Node.js
+      if: steps.setup.outcome == 'failure'
+      uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      with:
         cache-dependency-path: pnpm-lock.yaml
         dest: ${{ inputs.dest }}
         install: false
@@ -80,20 +93,20 @@ runs:
       shell: bash
       run: pnpm install --no-runtime
 
-    # The store is saved once per lockfile and branch. A merge group runs on a throwaway
-    # branch that no later run can read, so it never saves. Without an install the store
-    # is empty, so it never saves either.
+    # Only main saves the store, once per lockfile. A save on any other branch helps
+    # only reruns of that branch. An empty store, from a run without an install, never
+    # saves.
     - name: Prune the pnpm store
       if:
         inputs.cache == 'true' && inputs.install == 'true' &&
-        steps.cache.outputs.cache-hit != 'true' && github.event_name != 'merge_group'
+        steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
       shell: bash
       run: pnpm store prune
 
     - name: Save the pnpm store
       if:
         inputs.cache == 'true' && inputs.install == 'true' &&
-        steps.cache.outputs.cache-hit != 'true' && github.event_name != 'merge_group'
+        steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ steps.key.outputs.path }}

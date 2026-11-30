@@ -7,19 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
-import { type FormProps } from "@/schematic/node/spec";
+import { Orientation } from "@/schematic/node/common/orientation";
+import type { FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
+
+/** The name of the symbol. */
+export const NAME = "State indicator";
 
 const path = deep.path<schematic.StateIndicatorNodeConfig>();
 
@@ -39,24 +43,26 @@ const StateIndicatorTelemForm = (): ReactElement => {
             onChange={handleSourceChange}
           />
         </Input.Item>
+        <Form.EnumerationField
+          path={path.enumeration}
+          label={path.label.label}
+          symbolName={NAME}
+        />
       </Base.Section>
       <Base.Section title="Staleness">
-        <Staleness.Fields />
+        <Staleness.TimeoutField />
       </Base.Section>
     </Base.Sections>
   );
 };
 
 export const StateIndicatorForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs
-    tabs={["telemetry", "style", "options"]}
-    tab={tab}
-    onTabChange={onTabChange}
-  >
+  <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
     <Tabs.Content itemKey="style">
       <Base.Sections x>
         <Base.Section title="Label">
           <Label.Form path={path.label} />
+          <Orientation.Field path={path} hideInner label="Position" />
         </Base.Section>
         <Base.Section title="Appearance">
           <Form.ColorField path={path.strokeColor} label="Stroke" />
@@ -72,9 +78,6 @@ export const StateIndicatorForm = ({ tab, onTabChange }: FormProps): ReactElemen
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <StateIndicatorTelemForm />
-    </Tabs.Content>
-    <Tabs.Content itemKey="options">
-      <Form.StateMappingForm path={path.options} showColor />
     </Tabs.Content>
   </Properties.Tabs>
 );

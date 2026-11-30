@@ -41,11 +41,7 @@ type ServiceConfig struct {
 	Status *status.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the label API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -71,7 +67,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -87,15 +83,15 @@ type Label = label.Label
 // CreateRequest is a request to create a Label in the cluster.
 type CreateRequest struct {
 	// Labels are the labels to create.
-	Labels []Label `json:"labels" msgpack:"labels"`
+	Labels []Label `json:"labels"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 // CreateResponse is a response to a CreateRequest.
 type CreateResponse struct {
 	// Labels are the labels that were created.
-	Labels []Label `json:"labels" msgpack:"labels"`
+	Labels []Label `json:"labels"`
 }
 
 // Create creates the labels. It returns a validation error when a label with one of
@@ -118,16 +114,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[label.Key, label.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[label.Action]
+
 // Dispatch applies the action sequence to the target label atomically. Subscribers to
 // the label action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[label.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -159,7 +161,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []label.Key `json:"keys" msgpack:"keys"`
+	Keys []label.Key `json:"keys"`
 }
 
 // Delete deletes the labels with the given keys and removes them from every range and
@@ -174,9 +176,9 @@ func (s *Service) Delete(
 
 // AddRequest adds labels to the range or status that ID names.
 type AddRequest struct {
-	ID      resource.ID `json:"id"      msgpack:"id"`
-	Labels  []label.Key `json:"labels"  msgpack:"labels"`
-	Replace bool        `json:"replace" msgpack:"replace"`
+	ID      resource.ID `json:"id"`
+	Labels  []label.Key `json:"labels"`
+	Replace bool        `json:"replace"`
 }
 
 // Add adds the labels to the range or status that req.ID names, or replaces its labels
@@ -211,19 +213,22 @@ func (s *Service) Add(
 		resource.TypeRack, resource.TypeRangeAlias, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeTable,
 		resource.TypeTask, resource.TypeUser, resource.TypeView,
-		resource.TypeEthercatMaster, resource.TypeEthercatSlave,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
-		resource.TypeNiChassis, resource.TypeNiDevice, resource.TypeOpcuaServer,
+		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration:
+		resource.TypeSiftEnvironment,
+		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster:
 	}
 	return struct{}{}, unlabeled(req.ID)
 }
 
 // RemoveRequest removes labels from the range or status that ID names.
 type RemoveRequest struct {
-	ID     resource.ID `json:"id"     msgpack:"id"`
-	Labels []label.Key `json:"labels" msgpack:"labels"`
+	ID     resource.ID `json:"id"`
+	Labels []label.Key `json:"labels"`
 }
 
 // Remove removes the labels from the range or status that req.ID names. It returns a
@@ -250,11 +255,14 @@ func (s *Service) Remove(
 		resource.TypeRack, resource.TypeRangeAlias, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeTable,
 		resource.TypeTask, resource.TypeUser, resource.TypeView,
-		resource.TypeEthercatMaster, resource.TypeEthercatSlave,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
-		resource.TypeNiChassis, resource.TypeNiDevice, resource.TypeOpcuaServer,
+		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration:
+		resource.TypeSiftEnvironment,
+		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster:
 	}
 	return struct{}{}, unlabeled(req.ID)
 }

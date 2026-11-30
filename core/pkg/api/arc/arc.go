@@ -89,11 +89,7 @@ type ServiceConfig struct {
 	Stopper *task.Stopper
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the Arc API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -136,7 +132,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -154,13 +150,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Arcs []Arc `json:"arcs" msgpack:"arcs"`
+		Arcs []Arc `json:"arcs"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Arcs []Arc `json:"arcs" msgpack:"arcs"`
+		Arcs []Arc `json:"arcs"`
 	}
 )
 
@@ -181,7 +177,7 @@ func (s *Service) Create(
 }
 
 type DeleteRequest struct {
-	Keys []arc.Key `json:"keys" msgpack:"keys"`
+	Keys []arc.Key `json:"keys"`
 }
 
 // PrepareDelete stops the running tasks of the Arcs in req and waits for them to stop,
@@ -225,31 +221,37 @@ func (s *Service) Delete(
 // edits.
 type DispatchRequest = actions.DispatchRequest[arc.Key, arc.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[arc.Action]
+
 // Dispatch applies the action sequence to the arc in tx. Subscribers to the arc action
 // signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[arc.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type (
 	// UpdateTaskRequest changes the arc's task. A nil field stays as it is.
 	UpdateTaskRequest struct {
 		// Key is the key of the arc.
-		Key arc.Key `json:"key" msgpack:"key"`
+		Key arc.Key `json:"key"`
 		// Rack binds the arc to the rack. A zero rack unbinds it.
-		Rack *rack.Key `json:"rack,omitempty" msgpack:"rack,omitempty"`
+		Rack *rack.Key `json:"rack,omitempty"`
 		// Performance sets how closely the task's runtime holds timer deadlines.
-		Performance *arctask.Performance `json:"performance,omitempty" msgpack:"performance,omitempty"`
+		Performance *arctask.Performance `json:"performance,omitempty"`
 	}
 	// UpdateTaskResponse carries the arc's task, or a null Task after an unbind.
 	UpdateTaskResponse struct {
-		Task *task.Task `json:"task" msgpack:"task"`
+		Task *task.Task `json:"task"`
 	}
 )
 
@@ -542,9 +544,8 @@ func (s *Service) compileCalculations(
 			continue
 		}
 		err = g.Add(ctx, ch)
-		invalid := errors.As(err, new(*diagnostics.Diagnostics)) ||
-			errors.Is(err, graph.ErrCycle)
-		if err != nil && !invalid {
+		_, invalid := errors.AsType[*diagnostics.Diagnostics](err)
+		if err != nil && !invalid && !errors.Is(err, graph.ErrCycle) {
 			return nil, err
 		}
 	}

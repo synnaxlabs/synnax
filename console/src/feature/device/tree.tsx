@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/device/tree.css";
+import "@/platform/device/Row.css";
 
 import { device, query, type rack, status, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -16,7 +16,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Device } from "@synnaxlabs/pluto";
+import { Access, Device, Location, Status } from "@synnaxlabs/pluto";
 
 import { ContextMenuItems, getIcon, getIntegration } from "@/feature/device/make";
 import { ContextMenu } from "@/platform/context-menu";
@@ -60,14 +60,16 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const singleResource = ids.length === 1;
   const first = Tree.useResource(state, ids[0]);
-  const { data: selected } = Device.useResultMultiple(
-    ids.length === 0 ? null : { where: { key: { in: ids.map((id) => id.key) } } },
-  );
+  const { data: selected, variant } = Device.useResultMultiple({
+    where: { key: { in: ids.map((id) => id.key) } },
+  });
   const handleDelete = useDelete(props);
   const rename = useRename(props);
   const group = Group.useCreateFromSelection();
   const handleLink = Core.useCopyLinkToClipboard();
-  if (ids.length === 0) return null;
+  // The menu stays empty and hidden until the devices load, so it opens with the items
+  // of their integration instead of growing when they arrive.
+  if (variant === "loading") return null;
   const integration = getIntegration(sharedMake(selected, ids.length));
   const customMenuItems =
     integration == null ? null : (
@@ -142,14 +144,14 @@ const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProp
         />
         <Tree.MatchGroup id={resource.id} />
         {location !== "" && (
-          <Device.Location
+          <Location.Location
             value={location}
             format={integration?.location}
             className={CSS.B("device-location")}
           />
         )}
       </Flex.Box>
-      <Device.StatusIndicator status={devStatus} />
+      <Status.Indicator status={devStatus} />
     </PTree.Item>
   );
 };
@@ -200,6 +202,7 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
 
 const TreeItem = Tree.createItem({
   linkable: true,
+  typeName: "Device",
   children,
   haulPreview,
   ContextMenu: TreeContextMenu,

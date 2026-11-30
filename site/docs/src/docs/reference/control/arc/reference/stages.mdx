@@ -1,0 +1,104 @@
+---
+title: "Stages"
+description:
+  "Syntax of Arc stages: the declaration, what a stage body can contain, and transitions
+  to other stages and sequences."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A stage runs all of its items at the same time, while it is active. Newlines or commas
+separate the items. To learn what happens when a stage starts and stops, see
+[entering a stage](/reference/control/arc/execution-model#entering-a-stage).
+
+```text
+stage = "stage" name? ("(" params ")")? "{" item* "}"
+```
+
+```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt, tank_alarm" bodies="press, pressurize, hold, vent, abort, monitor"
+import time
+
+sequence press {
+    stage pressurize {
+        abort_cmd => abort
+        tank_pt > 500 => abort
+        true -> press_vlv_cmd
+        tank_pt > 300 => next
+    }
+    stage hold {
+        abort_cmd => abort
+        false -> press_vlv_cmd
+        time.wait(duration=30s) => next
+    }
+    stage vent {
+        true -> vent_vlv_cmd
+    }
+    stage abort {
+        false -> press_vlv_cmd
+        true -> vent_vlv_cmd
+    }
+}
+
+stage monitor(pressure chan f32, limit f32, alarm chan bool) {
+    pressure > limit -> alarm
+}
+
+start_cmd => press
+start_cmd => monitor(tank_pt, 450, tank_alarm)
+```
+
+<Divider.Divider x />
+
+## Stage body
+
+| Item                     | Example                                        |
+| ------------------------ | ---------------------------------------------- |
+| Flow                     | `tank_pt -> scale(k=6.895) -> tank_pt_kpa`     |
+| Transition               | `tank_pt > 500 => abort`                       |
+| Function call            | `monitor()`                                    |
+| Variable declaration     | `peak $= 0.0`                                  |
+| Assignment               | `target = 400.0`                               |
+| Inline stage or sequence | `inline watch(500)`, `inline sequence { ... }` |
+
+An inline stage or sequence runs while the stage runs. When more than one transition is
+true in the same cycle, the first one in the code wins. See
+[conditions and transitions](/reference/control/arc/execution-model#conditions-and-transitions).
+
+<Divider.Divider x />
+
+## Transitions
+
+| Transition | Effect                                                                    |
+| ---------- | ------------------------------------------------------------------------- |
+| `=> next`  | Moves to the next step of the sequence.                                   |
+| `=> name`  | Moves to the named step of the same sequence, also an earlier step.       |
+| `=> other` | Stops this sequence, then starts the top-level sequence or stage `other`. |
+
+A stage of a different sequence is not a valid target: `undefined symbol: name`.
+
+A transition to a top-level target stops the whole top-level sequence or stage that
+holds it, including all nested items. To run the target inside this stage, write
+`=> inline other`. The copy stops when this stage stops.
+
+<Divider.Divider x />
+
+## Top-level stages
+
+A named top-level stage runs only after a `=> name` starts it. A stage with no name at
+the top level is written `inline stage { }`. It runs for as long as the automation runs.
+A named top-level stage can take
+[parameters](/reference/control/arc/reference/flow#stage-and-sequence-parameters).
+
+```arc channels="tank_pt, alarm_cmd" bodies="alarm"
+func alarm() {
+    alarm_cmd = true
+}
+
+inline stage {
+    tank_pt > 500 => alarm()
+}
+```
+
+In a top-level stage, `=> next` ends the stage.

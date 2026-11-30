@@ -72,7 +72,7 @@ export const isAlphanumericKey = (key: Key): key is AlphanumericKey =>
 
 // The printable keys outside the alphanumeric set. Every other Key names an action
 // (Enter, Escape, the arrows) rather than a character.
-const PUNCTUATION_KEYS_SET = new Set<Key>(["Equal", "Minus", "Space"]);
+const PUNCTUATION_KEYS_SET = new Set<Key>(["Equal", "Minus", "Period", "Space"]);
 
 /** @returns whether pressing the key types a character. */
 export const isTextEntryKey = (key: Key): boolean =>
@@ -93,6 +93,7 @@ export const KEYS = [
   "Space",
   "Equal",
   "Minus",
+  "Period",
   "PageUp",
   "PageDown",
   "End",
@@ -390,7 +391,15 @@ export const compareModeConfigs = <K extends string | number | symbol>(
   if (a.defaultMode !== b.defaultMode) return false;
   const aKeys = record.keys(a.modes);
   if (aKeys.length !== record.keys(b.modes).length) return false;
-  return aKeys.every((k) => array.equalUnordered(a.modes[k], b.modes[k]));
+  return aKeys.every((k) => {
+    const aTriggers = a.modes[k];
+    const bTriggers = b.modes[k];
+    return (
+      bTriggers != null &&
+      aTriggers.length === bTriggers.length &&
+      aTriggers.every((t, i) => array.equalUnordered(t, bTriggers[i]))
+    );
+  });
 };
 
 /**

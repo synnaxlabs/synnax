@@ -21,8 +21,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -42,6 +42,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -55,6 +57,8 @@ var (
 	hookedKV    *hookkv.DB
 	db          *gorp.DB
 	rackService *rack.Service
+	// coreRack is the key of the rack that each Driver of the suite runs on.
+	coreRack    rack.Key
 	deviceSvc   *device.Service
 	taskService *task.Service
 	channelSvc  *channel.Service
@@ -64,6 +68,7 @@ var (
 
 func TestDriver(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Driver Suite", SuiteConfig())
 }
 
@@ -96,6 +101,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		// No Driver reports for the rack, so a check would overwrite task statuses.
 		HealthCheckInterval: telem.Hour,
 	}))
+	coreRack = MustSucceed(rackService.RetrieveOrCreateEmbedded(ctx, "Node 1")).Key
 	deviceSvc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     node.DB,
 		Status: statusSvc,
@@ -103,6 +109,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
+		TS:      node.Storage.TS,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
@@ -130,6 +137,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
 		DB:     node.DB,
 		Secret: secrets,
+		Rack:   secrettestutil.CoreRack,
 	}))
 	watched := MustOpen(taskconfig.OpenService(
 		ctx,
@@ -244,25 +252,12 @@ func (f *mockFactory) ConfigureTask(
 
 // writeConfigFailure writes the status a factory owes for a failed configure.
 func writeConfigFailure(ctx context.Context, t task.Task, cmdKey string, err error) {
-	GinkgoHelper()
 	// A configure that ran out of time can't write anything, and nothing is left
 	// waiting on it.
 	if ctx.Err() != nil {
 		return
 	}
-	details := task.NewStatusDetails(t, false)
-	details.Cmd = cmdKey
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return statusSvc.NewWriter(tx).Set(ctx, &task.Status{
-			Owner:       new(t.ResourceID()),
-			Name:        t.Name,
-			Time:        telem.Now(),
-			Variant:     status.VariantError,
-			Message:     "Failed to configure task",
-			Description: err.Error(),
-			Details:     details,
-		})
-	})).To(Succeed())
+	driver.ConfigReporter{DB: db, Status: statusSvc}.Report(ctx, t, cmdKey, err)
 }
 
 func (f *mockFactory) InitialTasks() []task.Task { return f.initialTasks }
@@ -289,3 +284,5 @@ func (t *mockTask) Stop(sendStatus bool) error {
 	}
 	return nil
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

@@ -1,6 +1,6 @@
-TypeScript development rules: @../docs/claude/toolchains/typescript.md
+TypeScript development rules: @../docs/agents/toolchains/typescript.md
 
-CSS rules: @../docs/claude/toolchains/css.md
+CSS rules: @../docs/agents/toolchains/css.md
 
 # Console application
 
@@ -95,13 +95,13 @@ machine reaches it through.
 Main window only, 250ms debounce. Every slice is declared in exactly one scope in
 `PERSIST_SCOPES`, alongside the schema its stored bytes are parsed through:
 
-| Scope       | Slices                                            |
-| ----------- | ------------------------------------------------- |
-| `global`    | account, core, color, theme                       |
-| `core`      | project, range, status                            |
-| `project`   | drift                                             |
-| `window`    | arc, lineplot, log, nav, panels, schematic, table |
-| `transient` | analytics, haul, link, persist — never written    |
+| Scope       | Slices                                              |
+| ----------- | --------------------------------------------------- |
+| `global`    | account, core, color, theme                         |
+| `core`      | fileBrowser, project, range, status                 |
+| `project`   | drift                                               |
+| `window`    | arc, lineplot, log, nav, panels, schematic, table   |
+| `transient` | analytics, haul, icd, link, persist — never written |
 
 `Persist.open` throws when a slice is in none of them, so a new slice forces a decision
 about its durability.
@@ -155,7 +155,7 @@ the slice keeps an entry for every window ever opened.
 
 Live-Core specs (Core, flux query paths, user badges, ...) connect to a real Core
 through the production query path, with no store-poking. See "Live-Core tests" in
-`docs/claude/testing.md`.
+`docs/agents/testing.md`.
 
 Window-keyed slice specs build their store with `createSliceStore` from
 `session/window/testutil.ts` — it adds the drift slice the selectors read the window

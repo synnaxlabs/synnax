@@ -9,40 +9,30 @@
 
 import { channel, NotFoundError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
 import { caseconv, deep, errors, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
-import { Select } from "@/feature/opcua/device/Select";
-import {
-  type Device,
-  MAKE,
-  type Properties as DeviceProperties,
-  SCHEMAS,
-} from "@/feature/opcua/device/types";
+import { Device } from "@/feature/opcua/device";
 import { type ChannelKeyAndIDGetter, createForm } from "@/feature/opcua/task/Form";
 import {
   deployWriteConfigZ,
-  type ScannedNode,
   WRITE_SCHEMAS,
-  WRITE_TYPE,
   type WriteChannel,
   type WriteSchemas,
 } from "@/feature/opcua/task/types";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
-import { type Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => <Select />;
+const Properties = () => <Device.Select />;
 
 // A write goes to a whole node, so a member of a structure is not a write channel.
-const convertNodeToChannel = (node: ScannedNode): WriteChannel | null =>
+const convertNodeToChannel = (node: Device.ScannedNode): WriteChannel | null =>
   node.field !== ""
     ? null
     : {
@@ -86,10 +76,10 @@ const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
 
 const contextMenuItems = Component.renderProp(ContextMenuItem);
 
-const getChannelByNodeID = (props: DeviceProperties, nodeId: string) =>
+const getChannelByNodeID = (props: Device.Properties, nodeId: string) =>
   props.write.channels[nodeId] ?? props.write.channels[caseconv.snakeToCamel(nodeId)];
 
-const resolve = (device: Device, { nodeId }: WriteChannel) => ({
+const resolve = (device: Device.Device, { nodeId }: WriteChannel) => ({
   cmdChannel: getChannelByNodeID(device.properties, nodeId) ?? 0,
 });
 
@@ -101,22 +91,13 @@ const TaskForm: FC = createForm<WriteChannel>({
   resolve,
 });
 
-const getInitialValues: Task.GetInitialValues<WriteSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = WRITE_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  return { name: "OPC UA write task", type: WRITE_TYPE, config: cfg };
-};
-
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
-    schemas: SCHEMAS,
+    schemas: Device.SCHEMAS,
   });
   const before = deep.copy(dev.properties);
   try {
@@ -168,7 +149,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       cmdChannel: getChannelByNodeID(dev.properties, c.nodeId),
     }));
   } finally {
-    await PlatformDevice.setProperties(client, dev, before, SCHEMAS);
+    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
   }
   return [config, dev.rack];
 };
@@ -181,16 +162,3 @@ export const Write = Task.wrapForm({
   type: "opc_write",
   onConfigure,
 });
-
-export const useCreateWrite = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const WriteSelectable: Selector.Selectable = {
-  type: WRITE_TYPE,
-  title: "OPC UA write task",
-  label: "Write",
-  icon: <Icon.Logo.OPCUA />,
-  useOnSelect: useCreateWrite,
-};

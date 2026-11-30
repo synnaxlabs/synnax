@@ -468,22 +468,15 @@ var _ = Describe("Sequence parameters", func() {
 			}))
 		}
 
-		It(
-			"Should reject a member of a sequence with parameters",
-			func(bCtx SpecContext) {
-				add(bCtx, withInputs(types.Sequence()))
+		DescribeTable("Should reject a member of a sequence",
+			func(bCtx SpecContext, t types.Type) {
+				add(bCtx, t)
 				Expect(root.ResolveMember(bCtx, "main", "vent")).Error().
 					To(MatchError("undefined symbol: main.vent"))
 			},
+			Entry("with parameters", withInputs(types.Sequence())),
+			Entry("with no parameters", types.Sequence()),
 		)
-
-		It("Should resolve a member of a sequence with no parameters", func(
-			bCtx SpecContext,
-		) {
-			add(bCtx, types.Sequence())
-			Expect(MustSucceed(root.ResolveMember(bCtx, "main", "vent")).Name).
-				To(Equal("vent"))
-		})
 
 		It("Should resolve a sequence with parameters by its bare name", func(
 			bCtx SpecContext,

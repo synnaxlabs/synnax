@@ -31,11 +31,7 @@ type ServiceConfig struct {
 	RBAC *rbac.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the role API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -55,7 +51,7 @@ type Service struct{ internal *rbac.Service }
 
 // NewService opens a Service. It returns an error if the configuration is invalid.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -67,11 +63,14 @@ const allowInternal = false
 type (
 	// CreateRequest holds the roles to create.
 	CreateRequest struct {
-		Roles []rbacrole.Role `json:"roles" msgpack:"roles"`
+		Roles []rbacrole.Role `json:"roles"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse holds the created roles.
 	CreateResponse struct {
-		Roles []rbacrole.Role `json:"roles" msgpack:"roles"`
+		Roles []rbacrole.Role `json:"roles"`
 	}
 )
 
@@ -82,11 +81,11 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.Role.NewWriter(tx, allowInternal)
+	w := s.internal.Role.NewWriter(tx, allowInternal).WithDispatchKey(req.DispatchKey)
 	if err := w.CreateMany(ctx, &req.Roles); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Roles: req.Roles}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single role. DispatchKey is
@@ -94,16 +93,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[rbacrole.Key, rbacrole.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[rbacrole.Action]
+
 // Dispatch applies the action sequence to the target role atomically. Subscribers to
 // the role action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.Role.NewWriter(tx, allowInternal).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[rbacrole.Action](
+		s.internal.Role.NewWriter(tx, allowInternal).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -136,7 +141,7 @@ func (s *Service) Retrieve(
 
 // DeleteRequest holds the keys of the roles to delete.
 type DeleteRequest struct {
-	Keys []rbacrole.Key `json:"keys" msgpack:"keys"`
+	Keys []rbacrole.Key `json:"keys"`
 }
 
 // Delete deletes the roles in the request and their policies.

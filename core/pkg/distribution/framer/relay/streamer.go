@@ -11,6 +11,7 @@ package relay
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync/atomic"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -29,11 +31,11 @@ type Streamer = confluence.Segment[Request, Response]
 
 type streamer struct {
 	confluence.AbstractLinear[Request, Response]
-	demands       confluence.Inlet[demand]
-	relay         *Relay
-	addr          address.Address
-	sendOpenAck   bool
-	excludeGroups []uint32
+	relay           *Relay
+	addr            address.Address
+	sendOpenAck     bool
+	missedRequested bool
+	excludeGroups   []uint32
 	// keys holds the streamer's channels. The relay's delta reads it to skip frames
 	// before they reach the streamer's buffer.
 	keys atomic.Pointer[set.Set[channel.Key]]
@@ -58,6 +60,11 @@ type StreamerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to empty.
 	ExcludeGroups []uint32
+	// MissedRequested asks for a Response with Missed set after the relay drops frames
+	// for the streamer.
+	//
+	// [OPTIONAL] - Defaults to false.
+	MissedRequested *bool
 }
 
 var _ config.Config[StreamerConfig] = StreamerConfig{}
@@ -67,6 +74,7 @@ func (c StreamerConfig) Override(other StreamerConfig) StreamerConfig {
 	c.Keys = override.Slice(c.Keys, other.Keys)
 	c.SendOpenAck = override.Nil(c.SendOpenAck, other.SendOpenAck)
 	c.ExcludeGroups = override.Slice(c.ExcludeGroups, other.ExcludeGroups)
+	c.MissedRequested = override.Nil(c.MissedRequested, other.MissedRequested)
 	return c
 }
 
@@ -74,6 +82,7 @@ func (c StreamerConfig) Override(other StreamerConfig) StreamerConfig {
 func (c StreamerConfig) Validate() error {
 	v := validate.New("streamer_config")
 	v.NotNil("send_open_ack", c.SendOpenAck)
+	v.NotNil("missed_requested", c.MissedRequested)
 	return v.Error()
 }
 
@@ -81,16 +90,19 @@ func (c StreamerConfig) Validate() error {
 // relay. Each subsequent StreamerConfig overrides the parameters specified in the
 // previous config. See the StreamerConfig struct for information on required fields.
 func (r *Relay) NewStreamer(cfgs ...StreamerConfig) (Streamer, error) {
-	cfg, err := config.New(StreamerConfig{SendOpenAck: new(false)}, cfgs...)
+	cfg, err := config.New(StreamerConfig{
+		SendOpenAck:     new(false),
+		MissedRequested: new(false),
+	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	s := &streamer{
-		sendOpenAck:   *cfg.SendOpenAck,
-		excludeGroups: cfg.ExcludeGroups,
-		addr:          address.Rand(),
-		demands:       r.demands,
-		relay:         r,
+		sendOpenAck:     *cfg.SendOpenAck,
+		missedRequested: *cfg.MissedRequested,
+		excludeGroups:   cfg.ExcludeGroups,
+		addr:            address.Rand(),
+		relay:           r,
 	}
 	s.setKeys(cfg.Keys)
 	return s, nil
@@ -120,11 +132,6 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
 	ctx.Go(func(ctx context.Context) error {
-		// A canceled request can outlive the relay, whose closed demands would panic.
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		s.demands.Acquire(1)
 		// We only set demands when we start the streamer, avoiding unnecessary overhead
 		// when the streamer is not in use. We also need to make sure we send these
 		// demands before we connect to the delta, otherwise, under extreme load we may
@@ -135,28 +142,62 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 		if s.sendOpenAck {
 			ack = make(chan struct{})
 		}
-		s.demands.Inlet() <- demand{addr: s.addr, keys: s.keys.Load().Slice(), ack: ack}
+		state := &demandState{}
+		if err := s.relay.sendDemand(ctx, demand{
+			addr:  s.addr,
+			keys:  s.keys.Load().Slice(),
+			ack:   ack,
+			state: state,
+		}); err != nil {
+			return err
+		}
 		// NOTE: BEYOND THIS POINT THERE IS AN INHERENT RISK OF DEADLOCKING THE RELAY.
 		// BE CAREFUL WHEN MAKING CHANGES TO THIS SECTION.
-		responses, disconnect := s.relay.connectToDelta(s.accepts)
+		sub, disconnect, err := s.relay.connectToDelta(
+			ctx,
+			s.accepts,
+			s.missedRequested,
+		)
+		if err != nil {
+			s.relay.removeDemand(s.addr, state)
+			return err
+		}
 		defer func() {
 			// Disconnect from the relay and drain the response channel. Important that
 			// we do this before updating our demands, otherwise we may deadlock.
 			disconnect()
-			// Tell the tapper that we are no longer requesting any channels.
-			s.demands.Inlet() <- demand{addr: s.addr, removed: true}
-			// If we add this in AttachClosables, it may not be closed at the end of if
-			// the caller does not use the confluence.CloseOutputInletsOnExit option, so
-			// we explicitly close it here.
-			s.demands.Close()
+			s.relay.removeDemand(s.addr, state)
 		}()
 		if s.sendOpenAck {
 			if err := s.awaitOpenAck(ctx, ack); err != nil {
 				return err
 			}
 		}
-		return s.forward(ctx, responses)
+		return s.forward(ctx, sub, state)
 	}, o.Signal...)
+}
+
+// sendMissed sends a missed marker for the drops whose buffered frames are among the
+// first received frames, with the missed ranges of the streamer's channels. It
+// returns whether drops remain that wait for later frames.
+func (s *streamer) sendMissed(
+	ctx context.Context,
+	sub *subscriber,
+	received uint64,
+) (bool, error) {
+	ranges, ok, pending := sub.takeMissed(received)
+	if !ok {
+		return pending, nil
+	}
+	keys := *s.keys.Load()
+	maps.DeleteFunc(ranges, func(k channel.Key, _ telem.TimeRange) bool {
+		return !keys.Contains(k)
+	})
+	return pending, signal.SendUnderContext(
+		ctx,
+		s.Out.Inlet(),
+		Response{Missed: true, MissedRanges: ranges},
+	)
 }
 
 // awaitOpenAck waits for the relay to confirm the opening demand, then signals
@@ -168,20 +209,41 @@ func (s *streamer) awaitOpenAck(ctx context.Context, ack chan struct{}) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-s.relay.stopped:
+		return errStopped
 	case <-ack:
 	}
 	return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{})
 }
 
 // forward applies key updates from the inlet and sends matching frames from responses
-// until the context is canceled or the inlet closes.
-func (s *streamer) forward(ctx context.Context, responses <-chan Response) error {
+// until the context is canceled or the inlet closes. After a value on missed, it sends
+// a missed marker once it has sent every frame buffered before the drop. It returns
+// errDropped when responses closes.
+func (s *streamer) forward(
+	ctx context.Context,
+	sub *subscriber,
+	state *demandState,
+) error {
+	responses, missed := sub.responses, sub.missed
 	// pendingAcks holds the ack channels of key updates the tapper has not applied
 	// yet. The tapper applies demands in order, so the head always closes first.
 	// Waiting here instead of blocking on the send keeps frames for live keys flowing
 	// while an update propagates.
 	var pendingAcks []chan struct{}
+	lost := false
+	// received counts the frames taken from responses. At the top of the loop, the
+	// streamer has forwarded all of them.
+	var received uint64
 	for {
+		// Checking missed here, not only in the select, sends a marker right after
+		// the frames due before it.
+		if lost || len(missed) > 0 {
+			var err error
+			if lost, err = s.sendMissed(ctx, sub, received); err != nil {
+				return err
+			}
+		}
 		var nextAck chan struct{}
 		if len(pendingAcks) > 0 {
 			nextAck = pendingAcks[0]
@@ -189,6 +251,8 @@ func (s *streamer) forward(ctx context.Context, responses <-chan Response) error
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-missed:
+			lost = true
 		case <-nextAck:
 			pendingAcks = pendingAcks[1:]
 			if err := signal.SendUnderContext(
@@ -206,15 +270,25 @@ func (s *streamer) forward(ctx context.Context, responses <-chan Response) error
 			// The keys must change before the demand, so the delta accepts frames for
 			// an added channel as soon as the relay taps it.
 			s.setKeys(req.Keys)
-			d := demand{addr: s.addr, keys: req.Keys}
+			d := demand{addr: s.addr, keys: req.Keys, state: state}
 			if req.AckRequested {
 				d.ack = make(chan struct{})
 				pendingAcks = append(pendingAcks, d.ack)
 			}
-			if err := signal.SendUnderContext(ctx, s.demands.Inlet(), d); err != nil {
+			if err := s.relay.sendDemand(ctx, d); err != nil {
 				return err
 			}
-		case r := <-responses:
+		case r, ok := <-responses:
+			if !ok {
+				// The select can take the closed responses before a pending signal.
+				if len(missed) > 0 {
+					if _, err := s.sendMissed(ctx, sub, received); err != nil {
+						return err
+					}
+				}
+				return errDropped
+			}
+			received++
 			// A frame buffered before a key update can hold channels the streamer no
 			// longer wants.
 			filtered := r.Frame.KeepKeys(*s.keys.Load())

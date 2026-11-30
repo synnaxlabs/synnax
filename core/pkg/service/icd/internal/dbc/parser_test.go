@@ -42,8 +42,7 @@ func FuzzParse(f *testing.F) {
 		if err == nil {
 			return
 		}
-		var perr *dbc.Error
-		if !errors.As(err, &perr) || defs != nil {
+		if _, ok := errors.AsType[*dbc.Error](err); !ok || defs != nil {
 			t.Fatalf("Parse returned %d definitions and error %v", len(defs), err)
 		}
 	})
@@ -221,8 +220,8 @@ BA_ "Format" BO_ 256 1;
 `)))
 		Expect(defs).To(HaveLen(10))
 		Expect(defs[3]).To(HaveField("EnumValues", []string{"Std", "FD"}))
-		Expect(defs[4]).To(HaveField("DefaultIntValue", int64(10)))
-		Expect(defs[5]).To(HaveField("DefaultStringValue", "Std"))
+		Expect(defs[4]).To(HaveField("IntValue", int64(10)))
+		Expect(defs[5]).To(HaveField("StringValue", "Std"))
 		Expect(defs[6]).To(HaveField("IntValue", int64(20)))
 		Expect(defs[7]).To(HaveField("FloatValue", 0.5))
 		Expect(defs[7]).To(HaveField("SignalName", dbc.Identifier("A")))

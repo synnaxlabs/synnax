@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,7 +40,7 @@ var _ = Describe("Metrics", func() {
 				DB:                 dist.DB,
 				HostKey:            dist.Identity.HostKey,
 				Storage:            dist.Storage,
-				CollectionInterval: 5 * time.Second,
+				CollectionInterval: 100 * time.Millisecond,
 			}))
 			Expect(svc.Close()).To(Succeed())
 		})
@@ -262,9 +263,59 @@ var _ = Describe("Metrics", func() {
 			Expect(svc.Close()).To(Succeed())
 		})
 	})
+	Describe("Run", func() {
+		var svc *metrics.Service
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Channel:            channelSvc,
+				Group:              groupSvc,
+				Framer:             framerSvc,
+				HostKey:            dist.Identity.HostKey,
+				DB:                 dist.DB,
+				Storage:            dist.Storage,
+				CollectionInterval: 10 * time.Millisecond,
+			}))
+		})
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			stop := StartRun(svc.Run)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+			stop()
+			Expect(svc.Close()).To(Succeed())
+		})
+		It("Should not close while Run runs", func() {
+			stop := StartRun(svc.Run)
+			Expect(svc.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+			stop()
+			Expect(svc.Close()).To(Succeed())
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
+		It("Should return nil when ctx ends before it starts", func(ctx SpecContext) {
+			runCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(svc.Run(runCtx)).To(Succeed())
+			Expect(svc.Close()).To(Succeed())
+		})
+	})
 	Describe("Writer Control Subject", func() {
-		It("Should name the writer after the host node", func(ctx SpecContext) {
-			MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+		var (
+			svc    *metrics.Service
+			holder string
+		)
+		holders := func() []string {
+			states := dist.Storage.TS.ControlStates()
+			names := make([]string, 0, len(states.Transfers))
+			for _, t := range states.Transfers {
+				names = append(names, t.To.Subject.Name)
+			}
+			return names
+		}
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Channel:            channelSvc,
 				Group:              groupSvc,
 				Framer:             framerSvc,
@@ -273,18 +324,18 @@ var _ = Describe("Metrics", func() {
 				Storage:            dist.Storage,
 				CollectionInterval: 100 * time.Millisecond,
 			}))
-			Eventually(func() []string {
-				states := dist.Storage.TS.ControlStates()
-				holders := make([]string, 0, len(states.Transfers))
-				for _, t := range states.Transfers {
-					if t.To != nil {
-						holders = append(holders, t.To.Subject.Name)
-					}
-				}
-				return holders
-			}).Should(ContainElement(fmt.Sprintf(
-				"Node %v Metrics Writer", dist.Identity.HostKey,
-			)))
+			holder = fmt.Sprintf("Node %v Metrics Writer", dist.Identity.HostKey)
+		})
+		It("Should name the writer after the host node", func() {
+			StartRun(svc.Run)
+			Eventually(holders).Should(ContainElement(holder))
+		})
+		It("Should hold control only while Run runs", func() {
+			Expect(holders()).ToNot(ContainElement(holder))
+			stop := StartRun(svc.Run)
+			Eventually(holders).Should(ContainElement(holder))
+			stop()
+			Expect(holders()).ToNot(ContainElement(holder))
 		})
 	})
 	Describe("Metric Collection", func() {
@@ -319,8 +370,9 @@ var _ = Describe("Metrics", func() {
 				)
 			})).To(Succeed())
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  []channel.Key{indexCh.Key(), dataCh.Key()},
+				Start:          telem.Now(),
+				Keys:           []channel.Key{indexCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			now := telem.Now()
 			fr := frame.NewUnary(indexCh.Key(), telem.NewSeriesV(now, now+telem.MillisecondTS, now+2*telem.MillisecondTS)).
@@ -328,7 +380,7 @@ var _ = Describe("Metrics", func() {
 			MustSucceed(w.Write(fr))
 			Expect(w.Close()).To(Succeed())
 
-			MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+			svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Channel:            channelSvc,
 				Group:              groupSvc,
 				DB:                 dist.DB,
@@ -337,6 +389,7 @@ var _ = Describe("Metrics", func() {
 				Storage:            dist.Storage,
 				CollectionInterval: 50 * time.Millisecond,
 			}))
+			StartRun(svc.Run)
 			var channels []channel.Channel
 			names := getNames(dist.Identity.HostKey)
 			Expect(channelSvc.NewRetrieve().
@@ -350,7 +403,7 @@ var _ = Describe("Metrics", func() {
 			}))
 			sCtx, cancel := signal.WithCancel(ctx)
 			DeferCleanup(cancel)
-			requests, responses = confluence.Attach(streamer)
+			requests, responses = confluencetestutil.Attach(streamer)
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		})
 		AfterEach(func() {

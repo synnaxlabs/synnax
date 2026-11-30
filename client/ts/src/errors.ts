@@ -36,7 +36,7 @@ export class PathError extends ValidationError.sub("path") {
     return new PathError(decoded.path, errors.decode(decoded.error) as Error);
   }
 
-  static matchExact(e: unknown): e is PathError {
+  static override matchExact(e: unknown): e is PathError {
     return (
       e != null &&
       typeof e === "object" &&
@@ -49,6 +49,12 @@ export class PathError extends ValidationError.sub("path") {
   }
 }
 
+/** Raised when a user already has an account of a provider linked. */
+export class ProviderLinkedError extends ValidationError.sub("provider_linked") {}
+
+/** Raised when a provider account is linked to another user. */
+export class AccountLinkedError extends ValidationError.sub("account_linked") {}
+
 /** AuthError is raised when an authentication error occurs. */
 export class AuthError extends SynnaxError.sub("auth") {}
 
@@ -57,6 +63,9 @@ export class InvalidCredentialsError extends AuthError.sub("invalid-credentials"
 
 /** Raised when a request or login has no credentials, API key, token, or cookie. */
 export class MissingCredentialsError extends AuthError.sub("missing_credentials") {}
+
+/** Raised when the client cannot load an API key, such as from Synnax Desktop. */
+export class APIKeyUnavailableError extends AuthError.sub("api_key_unavailable") {}
 
 /** InvalidTokenError is raised when an authentication token is invalid. */
 export class InvalidTokenError extends AuthError.sub("invalid_token") {}
@@ -127,6 +136,9 @@ export class DisconnectedError extends SynnaxError.sub("disconnected") {
 export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) || Timeout.matches(err) || DisconnectedError.matches(err);
 
+/** Raised when an edit targets a document that is not in the client's cache. */
+export class NotCachedError extends SynnaxError.sub("not_cached") {}
+
 /** Raised when time-series data is not contiguous. */
 export class ContiguityError extends SynnaxError.sub("contiguity") {}
 
@@ -152,6 +164,10 @@ const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
   if (payload.type.startsWith(ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
+    if (payload.type === ProviderLinkedError.TYPE)
+      return new ProviderLinkedError(payload.data);
+    if (payload.type === AccountLinkedError.TYPE)
+      return new AccountLinkedError(payload.data);
     return new ValidationError(payload.data);
   }
 
@@ -160,6 +176,8 @@ const decode = (payload: errors.Payload): Error | null => {
       return new InvalidCredentialsError(payload.data);
     if (payload.type.startsWith(MissingCredentialsError.TYPE))
       return new MissingCredentialsError(payload.data);
+    if (payload.type.startsWith(APIKeyUnavailableError.TYPE))
+      return new APIKeyUnavailableError(payload.data);
     if (payload.type.startsWith(InvalidTokenError.TYPE))
       return new InvalidTokenError(payload.data);
     if (payload.type.startsWith(ExpiredTokenError.TYPE))
@@ -189,6 +207,9 @@ const decode = (payload: errors.Payload): Error | null => {
       return new UnauthorizedError(payload.data);
     return new ControlError(payload.data);
   }
+
+  if (payload.type.startsWith(NotCachedError.TYPE))
+    return new NotCachedError(payload.data);
 
   if (payload.type.startsWith(RouteError.TYPE))
     return new RouteError(payload.data, payload.data);
@@ -228,8 +249,10 @@ export const errorsMiddleware: Middleware = async (ctx, next) => {
   try {
     return await next(ctx);
   } catch (err) {
-    if (err instanceof Unreachable)
-      err.message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
+    if (err instanceof Unreachable) {
+      const message = `Cannot reach Core at ${err.url.host}:${err.url.port}`;
+      err.message = err.hint == null ? message : `${message}. ${err.hint}`;
+    }
     throw errors.fromUnknown(err);
   }
 };

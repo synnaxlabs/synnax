@@ -16,6 +16,8 @@
 #include "core/pkg/transport/grpc/arc/arc.pb.h"
 #include "core/pkg/transport/grpc/auth/auth.grpc.pb.h"
 #include "core/pkg/transport/grpc/auth/auth.pb.h"
+#include "core/pkg/transport/grpc/certificate/certificate.grpc.pb.h"
+#include "core/pkg/transport/grpc/certificate/certificate.pb.h"
 #include "core/pkg/transport/grpc/channel/channel.grpc.pb.h"
 #include "core/pkg/transport/grpc/channel/channel.pb.h"
 #include "core/pkg/transport/grpc/connectivity/connectivity.grpc.pb.h"
@@ -24,14 +26,23 @@
 #include "core/pkg/transport/grpc/control/control.pb.h"
 #include "core/pkg/transport/grpc/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/device/device.pb.h"
+#include "core/pkg/transport/grpc/enumeration/enumeration.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
+#include "core/pkg/transport/grpc/icd/icd.grpc.pb.h"
+#include "core/pkg/transport/grpc/icd/icd.pb.h"
+#include "core/pkg/transport/grpc/ni/chassis/chassis.grpc.pb.h"
+#include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
+#include "core/pkg/transport/grpc/ni/device/device.grpc.pb.h"
+#include "core/pkg/transport/grpc/ni/device/device.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.grpc.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
 #include "core/pkg/transport/grpc/ranger/kv/kv.grpc.pb.h"
 #include "core/pkg/transport/grpc/ranger/kv/kv.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.grpc.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
+#include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
+#include "core/pkg/transport/grpc/secret/secret.pb.h"
 #include "core/pkg/transport/grpc/status/status.grpc.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "core/pkg/transport/grpc/task/task.grpc.pb.h"
@@ -60,18 +71,18 @@ Transport::Transport(
         grpc::auth::SessionDeleteRequest,
         google::protobuf::Empty,
         grpc::auth::AuthSessionDeleteService>>(pool, base_target);
-    this->auth_key_create = std::make_unique<freighter::grpc::UnaryClient<
-        grpc::auth::KeyCreateRequest,
-        grpc::auth::KeyCreateResponse,
-        grpc::auth::AuthKeyCreateService>>(pool, base_target);
-    this->auth_key_retrieve = std::make_unique<freighter::grpc::UnaryClient<
-        grpc::auth::KeyRetrieveRequest,
-        grpc::auth::KeyRetrieveResponse,
-        grpc::auth::AuthKeyRetrieveService>>(pool, base_target);
-    this->auth_key_delete = std::make_unique<freighter::grpc::UnaryClient<
-        grpc::auth::KeyDeleteRequest,
+    this->auth_api_key_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::auth::APIKeyCreateRequest,
+        grpc::auth::APIKeyCreateResponse,
+        grpc::auth::AuthAPIKeyCreateService>>(pool, base_target);
+    this->auth_api_key_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::auth::APIKeyRetrieveRequest,
+        grpc::auth::APIKeyRetrieveResponse,
+        grpc::auth::AuthAPIKeyRetrieveService>>(pool, base_target);
+    this->auth_api_key_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::auth::APIKeyDeleteRequest,
         google::protobuf::Empty,
-        grpc::auth::AuthKeyDeleteService>>(pool, base_target);
+        grpc::auth::AuthAPIKeyDeleteService>>(pool, base_target);
     this->frame_stream = std::make_unique<freighter::grpc::StreamClient<
         grpc::framer::StreamerRequest,
         grpc::framer::StreamerResponse,
@@ -104,14 +115,14 @@ Transport::Transport(
         grpc::kv::DeleteRequest,
         google::protobuf::Empty,
         grpc::kv::KVDeleteService>>(pool, base_target);
-    this->range_kv_get = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::GetRequest,
-        grpc::kv::GetResponse,
-        grpc::kv::KVGetService>>(pool, base_target);
-    this->range_kv_set = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::SetRequest,
-        google::protobuf::Empty,
-        grpc::kv::KVSetService>>(pool, base_target);
+    this->range_kv_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::kv::RetrieveRequest,
+        grpc::kv::RetrieveResponse,
+        grpc::kv::KVRetrieveService>>(pool, base_target);
+    this->range_kv_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::kv::CreateRequest,
+        grpc::kv::CreateResponse,
+        grpc::kv::KVCreateService>>(pool, base_target);
     this->rack_create_client = std::make_unique<freighter::grpc::UnaryClient<
         grpc::rack::CreateRequest,
         grpc::rack::CreateResponse,
@@ -160,6 +171,46 @@ Transport::Transport(
         grpc::device::DispatchRequest,
         google::protobuf::Empty,
         grpc::device::DeviceDispatchService>>(pool, base_target);
+    this->ni_device_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::CreateRequest,
+        grpc::ni_device::CreateResponse,
+        grpc::ni_device::NIDeviceCreateService>>(pool, base_target);
+    this->ni_device_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::ni_device::pb::RetrieveRequest,
+        ::api::ni_device::pb::RetrieveResponse,
+        grpc::ni_device::NIDeviceRetrieveService>>(pool, base_target);
+    this->ni_device_update = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::UpdateRequest,
+        grpc::ni_device::UpdateResponse,
+        grpc::ni_device::NIDeviceUpdateService>>(pool, base_target);
+    this->ni_device_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::ni_device::NIDeviceDispatchService>>(pool, base_target);
+    this->ni_device_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::ni_device::NIDeviceDeleteService>>(pool, base_target);
+    this->ni_chassis_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::CreateRequest,
+        grpc::ni_chassis::CreateResponse,
+        grpc::ni_chassis::NIChassisCreateService>>(pool, base_target);
+    this->ni_chassis_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::ni_chassis::pb::RetrieveRequest,
+        ::api::ni_chassis::pb::RetrieveResponse,
+        grpc::ni_chassis::NIChassisRetrieveService>>(pool, base_target);
+    this->ni_chassis_update = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::UpdateRequest,
+        grpc::ni_chassis::UpdateResponse,
+        grpc::ni_chassis::NIChassisUpdateService>>(pool, base_target);
+    this->ni_chassis_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::ni_chassis::NIChassisDispatchService>>(pool, base_target);
+    this->ni_chassis_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::ni_chassis::NIChassisDeleteService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -180,6 +231,30 @@ Transport::Transport(
         grpc::status::SetByKeyOrNameRequest,
         grpc::status::SetByKeyOrNameResponse,
         grpc::status::StatusSetByKeyOrNameService>>(pool, base_target);
+    this->secret_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::secret::pb::RetrieveRequest,
+        ::api::secret::pb::RetrieveResponse,
+        grpc::secret::SecretRetrieveService>>(pool, base_target);
+    this->secret_resolve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::secret::ResolveRequest,
+        grpc::secret::ResolveResponse,
+        grpc::secret::SecretResolveService>>(pool, base_target);
+    this->certificate_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::certificate::pb::RetrieveRequest,
+        ::api::certificate::pb::RetrieveResponse,
+        grpc::certificate::CertificateRetrieveService>>(pool, base_target);
+    this->certificate_set = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::SetRequest,
+        grpc::certificate::SetResponse,
+        grpc::certificate::CertificateSetService>>(pool, base_target);
+    this->certificate_refresh = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::RefreshRequest,
+        google::protobuf::Empty,
+        grpc::certificate::CertificateRefreshService>>(pool, base_target);
+    this->certificate_delete = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::certificate::CertificateDeleteService>>(pool, base_target);
     this->arc_create = std::make_shared<freighter::grpc::UnaryClient<
         grpc::arc::CreateRequest,
         grpc::arc::CreateResponse,
@@ -192,6 +267,18 @@ Transport::Transport(
         grpc::arc::DeleteRequest,
         google::protobuf::Empty,
         grpc::arc::ArcDeleteService>>(pool, base_target);
+    this->icd_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::icd::CreateRequest,
+        grpc::icd::CreateResponse,
+        grpc::icd::ICDCreateService>>(pool, base_target);
+    this->icd_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::icd::pb::RetrieveRequest,
+        ::api::icd::pb::RetrieveResponse,
+        grpc::icd::ICDRetrieveService>>(pool, base_target);
+    this->enumeration_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::enumeration::pb::RetrieveRequest,
+        ::api::enumeration::pb::RetrieveResponse,
+        grpc::enumeration::EnumerationRetrieveService>>(pool, base_target);
     this->connectivity_check = std::make_unique<freighter::grpc::UnaryClient<
         google::protobuf::Empty,
         grpc::connectivity::CheckResponse,
@@ -199,9 +286,9 @@ Transport::Transport(
 };
 
 void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
-    auth_key_create->use(mw);
-    auth_key_retrieve->use(mw);
-    auth_key_delete->use(mw);
+    auth_api_key_create->use(mw);
+    auth_api_key_retrieve->use(mw);
+    auth_api_key_delete->use(mw);
     frame_stream->use(mw);
     frame_write->use(mw);
     chan_create->use(mw);
@@ -210,8 +297,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     range_create->use(mw);
     range_dispatch->use(mw);
     range_kv_delete->use(mw);
-    range_kv_get->use(mw);
-    range_kv_set->use(mw);
+    range_kv_retrieve->use(mw);
+    range_kv_create->use(mw);
     rack_create_client->use(mw);
     rack_retrieve->use(mw);
     rack_delete->use(mw);
@@ -224,13 +311,32 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     device_retrieve->use(mw);
     device_delete->use(mw);
     device_dispatch->use(mw);
+    ni_device_create->use(mw);
+    ni_device_retrieve->use(mw);
+    ni_device_update->use(mw);
+    ni_device_dispatch->use(mw);
+    ni_device_delete->use(mw);
+    ni_chassis_create->use(mw);
+    ni_chassis_retrieve->use(mw);
+    ni_chassis_update->use(mw);
+    ni_chassis_dispatch->use(mw);
+    ni_chassis_delete->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);
     status_delete->use(mw);
     status_set_by_key_or_name->use(mw);
+    secret_retrieve->use(mw);
+    secret_resolve->use(mw);
+    certificate_retrieve->use(mw);
+    certificate_set->use(mw);
+    certificate_refresh->use(mw);
+    certificate_delete->use(mw);
     arc_create->use(mw);
     arc_retrieve->use(mw);
     arc_delete->use(mw);
+    icd_create->use(mw);
+    icd_retrieve->use(mw);
+    enumeration_retrieve->use(mw);
 }
 }

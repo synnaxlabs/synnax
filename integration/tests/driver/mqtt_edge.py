@@ -13,12 +13,12 @@ from examples.mqtt_sim import MQTTSim
 import synnax as sy
 from synnax import mqtt
 from tests.driver.mqtt_task import (
-    CORE_RACK_NAME,
     create_plain_entry,
+    create_plain_target,
     run_reader,
     write_until,
 )
-from tests.driver.simulator_case import SimulatorCase
+from tests.driver.simulator_case import CORE_RACK_NAME, SimulatorCase
 from tests.driver.task import WriteTaskCase, create_channel, create_index
 
 GROUP = "Plant"
@@ -137,11 +137,12 @@ class MQTTEdgeNode(SimulatorCase, WriteTaskCase[mqtt.EdgeTask]):
             name=f"{self.task_name} Command Sender",
             device=device.key,
             targets=[
-                mqtt.PlainWriteTarget(
+                create_plain_target(
+                    self.client,
                     topic=f"{MIRROR}/setpoint/set",
-                    channel=mqtt.ChannelField(
-                        pointer="", json_type="number", channel=set_ch.key
-                    ),
+                    bindings=[
+                        (sy.icd.FloatJSONField(name="setpoint", pointer=""), set_ch.key)
+                    ],
                 )
             ],
         )

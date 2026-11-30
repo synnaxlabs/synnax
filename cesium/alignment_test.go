@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/alignment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -164,7 +163,7 @@ var _ = Describe("Alignment", func() {
 								)
 							}
 							return stamps
-						case telem.UnknownT, telem.Uint8T, telem.Uint16T,
+						case telem.Uint8T, telem.Uint16T,
 							telem.Uint32T, telem.Uint64T, telem.Int8T, telem.Int16T,
 							telem.Float32T, telem.Float64T, telem.UUIDT, telem.BytesT,
 							telem.JSONT, telem.BooleanT:
@@ -181,17 +180,19 @@ var _ = Describe("Alignment", func() {
 					) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Start:    run.start,
+							Channels:       keys,
+							Start:          run.start,
+							ControlSubject: testSubject,
 						}))
 						for chunk := range slices.Chunk(run.stamps(), 3) {
 							s := make([]telem.Series, len(keys))
 							for i, k := range keys {
 								s[i] = series(k, chunk)
 							}
-							Expect(MustSucceed(
-								w.Write(telem.MultiFrame(keys, s)),
-							)).To(BeTrue())
+							MustSucceed(
+								w.Write(ctx, telem.MultiFrame(keys, s)),
+							)
+							MustSucceed(w.Commit(ctx))
 						}
 						Expect(w.Close()).To(Succeed())
 					}
@@ -476,8 +477,8 @@ var _ = Describe("Alignment", func() {
 
 var _ = Describe("NewAlignmentCounter", func() {
 	It("Should hand out leading domains after the zero leading alignment", func() {
-		c := cesium.NewAlignmentCounter()
-		Expect(c.Next()).To(Equal(alignment.Leading(1, 0)))
-		Expect(c.Next()).To(Equal(alignment.Leading(2, 0)))
+		c := telem.NewAlignmentCounter(telem.LeadingDomain)
+		Expect(c.Next()).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
+		Expect(c.Next()).To(Equal(telem.NewAlignment(telem.LeadingDomain+2, 0)))
 	})
 })

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, test, vi } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
@@ -31,7 +31,7 @@ const group = (): schematic.NodeConfig => nodeCfg({ variant: "group_box" });
 
 const node = (
   key: string,
-  config: schematic.NodeConfig = nodeCfg({ variant: "vent" }),
+  config: schematic.NodeConfig = nodeCfg({ variant: "box" }),
   position = { x: 0, y: 0 },
 ): schematic.Node => ({ key, position, zIndex: 0, config });
 
@@ -122,12 +122,11 @@ describe("Schematic", () => {
         name: "Schematic",
       });
       await client.projects.delete(proj.key);
-      await vi.waitFor(
-        async () =>
-          await expect(client.schematics.retrieve(v.key)).rejects.toThrow(
-            NotFoundError,
-          ),
-      );
+      await expect
+        .poll(
+          async () => await client.schematics.retrieve(v.key).catch((e: unknown) => e),
+        )
+        .toBeInstanceOf(NotFoundError);
     });
   });
 
@@ -201,24 +200,6 @@ describe("Schematic", () => {
         client.schematics.configsOf(s),
       );
       expect(client.schematics.configsOf(next)).not.toHaveProperty("n2");
-    });
-  });
-
-  describe("copy", () => {
-    test("copy one", async () => {
-      const proj = await client.projects.create({
-        name: "Schematic",
-      });
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "Schematic",
-      });
-      const schem2 = await client.schematics.copy({
-        key: schem.key,
-        name: "Schematic2",
-      });
-      expect(schem2.name).toEqual("Schematic2");
-      expect(schem2.key).not.toEqual(uuid.ZERO);
     });
   });
 
@@ -435,7 +416,7 @@ describe("Schematic", () => {
       await client.schematics.dispatch(schem.key, [
         schematic.setNode({ node: node("n1", base) }),
       ]);
-      const red = { strokeColor: "#ff0000" };
+      const red = { strokeColor: { type: "fixed", value: "#ff0000" } } as const;
       const replaced = { label: { label: "Replaced" } };
       await client.schematics.dispatch(
         schem.key,
@@ -455,7 +436,7 @@ describe("Schematic", () => {
 
     test("setChanged removes a field that next does not hold", async () => {
       const { schem } = await newProjectSchematic(client);
-      const base = tank({ strokeColor: "#ff0000" });
+      const base = tank({ strokeColor: { type: "fixed", value: "#ff0000" } });
       await client.schematics.dispatch(schem.key, [
         schematic.setNode({ node: node("n1", base) }),
       ]);
@@ -500,17 +481,26 @@ describe("Schematic", () => {
           node: {
             key: "valveNode_B2",
             position: { x: 0, y: 0 },
-            config: { variant: "valve", stateChannel: 12, commandChannel: 13 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "valve" },
+              states: [
+                { key: "active", source: { type: "channel", key: 12, command: 13 } },
+              ],
+            },
           },
         }),
       ]);
       const res = await client.schematics.retrieve({ key: schem.key });
       expect(res.nodes.map((n) => n.key)).toEqual(["valveNode_B2"]);
       const { config } = res.nodes[0];
-      expect(config.variant).toBe("valve");
-      if (config.variant !== "valve") return;
-      expect(config.stateChannel).toBe(12);
-      expect(config.commandChannel).toBe(13);
+      expect(config.variant).toBe("symbol");
+      if (config.variant !== "symbol") return;
+      expect(config.states[0].source).toEqual({
+        type: "channel",
+        key: 12,
+        command: 13,
+      });
     });
   });
 });

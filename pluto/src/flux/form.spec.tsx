@@ -7,20 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, query } from "@synnaxlabs/client";
+import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { type Form } from "@synnaxlabs/lyra/form";
+import type { Form } from "@synnaxlabs/lyra/form";
+import { Status } from "@synnaxlabs/lyra/status";
 import { color, deep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
-import { renderHookSuspended } from "@/testutil/render";
-import { createSynnaxWrapper } from "@/testutil/Synnax";
+import { createSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const formSchema = z.object({
   key: z.string(),
@@ -390,6 +390,241 @@ describe("useForm", () => {
       const fieldStatus = result.current.form.get(path.name).status;
       expect(fieldStatus.variant).toEqual("error");
       expect(fieldStatus.message).toEqual("Name is required");
+    });
+  });
+
+  describe("a save that fails to validate", () => {
+    // Holds the first save open, so a later save can queue behind it.
+    const renderInvalid = (autoSave = false) => {
+      const update = vi.fn();
+      const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
+      const { promise: held, resolve: release } = Promise.withResolvers<void>();
+      const { result } = renderHook(
+        () => ({
+          ...Flux.createForm<Params, typeof formSchema>({
+            initialValues: { key: "", name: "John Doe", age: 25 },
+            schema: formSchema,
+            name: "test",
+            update: async () => {
+              update();
+              enter();
+              await held;
+            },
+          })({ query: null, autoSave, autoSaveDebounce: 0 }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      const focused = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(path.name, focused);
+      });
+      return { result, update, focused, entered, release };
+    };
+
+    it("should ask the part that shows the first error to take focus", async () => {
+      const { result, update, focused } = renderInvalid();
+      act(() => result.current.form.set(path.name, ""));
+      expect(await result.current.saveAsync()).toBe(false);
+      expect(focused).toHaveBeenCalledWith("name");
+      expect(update).not.toHaveBeenCalled();
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should show the first error in a toast when no part takes focus", async () => {
+      const { result } = renderInvalid();
+      act(() => result.current.form.set(path.age, -1));
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update test", description: "Age must be positive" },
+        ]),
+      );
+    });
+
+    it("should not focus or toast when an autosave fails to validate", async () => {
+      const { result, update, focused } = renderInvalid(true);
+      act(() => result.current.form.set(path.name, ""));
+      await expectAlways(() => {
+        expect(focused).not.toHaveBeenCalled();
+        expect(result.current.notifications).toEqual([]);
+      });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("should focus the first error when a save joins a queued autosave", async () => {
+      const { result, focused, entered, release } = renderInvalid(true);
+      const running = result.current.saveAsync();
+      await entered;
+      // With no debounce, the edit queues its autosave behind the running save.
+      act(() => result.current.form.set(path.name, ""));
+      const joined = result.current.saveAsync();
+      await act(async () => release());
+      expect(await running).toBe(true);
+      expect(await joined).toBe(false);
+      expect(focused).toHaveBeenCalledWith("name");
+    });
+
+    it("should keep a queued save explicit when an autosave joins it", async () => {
+      const { result, focused, entered, release } = renderInvalid(true);
+      const running = result.current.saveAsync();
+      await entered;
+      const queued = result.current.saveAsync();
+      act(() => result.current.form.set(path.name, ""));
+      await act(async () => release());
+      expect(await running).toBe(true);
+      expect(await queued).toBe(false);
+      expect(focused).toHaveBeenCalledWith("name");
+    });
+  });
+
+  describe("a save that the Core refuses at one value", () => {
+    const refusedSchema = z.object({
+      key: z.string(),
+      config: z.object({ displayName: z.string() }),
+    });
+    const refused = deep.path<z.infer<typeof refusedSchema>>();
+
+    interface RefusedOptions {
+      autoSave?: boolean;
+      /** Holds the refused update open until it settles. */
+      held?: Promise<void>;
+    }
+
+    const renderRefused = async (
+      error: Error,
+      { autoSave = false, held }: RefusedOptions = {},
+    ) => {
+      const entered = Promise.withResolvers<void>();
+      const useForm = Flux.createForm<Params, typeof refusedSchema>({
+        initialValues: { key: "", config: { displayName: "" } },
+        schema: refusedSchema,
+        name: "test",
+        // Every record has one display name, so only a re-point tells them apart.
+        retrieve: async ({ query: { key } }) => ({
+          key: key as string,
+          config: { displayName: "Oven" },
+        }),
+        update: async () => {
+          entered.resolve();
+          await held;
+          throw error;
+        },
+      });
+      const { result, rerender } = await renderHookSuspended(
+        ({ key }: { key: string }) => ({
+          ...useForm({ query: { key }, autoSave, autoSaveDebounce: 0 }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper, initialProps: { key: "1" } },
+      );
+      const focused = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(refused.config.displayName, focused);
+      });
+      /** Starts an explicit save. act flushes the result that it sets. */
+      const save = () => {
+        let saving!: Promise<boolean>;
+        act(() => {
+          saving = result.current.saveAsync();
+        });
+        return {
+          entered: async () => await act(async () => await entered.promise),
+          settled: async () => {
+            let saved!: boolean;
+            await act(async () => {
+              saved = await saving;
+            });
+            return saved;
+          },
+        };
+      };
+      return { result, rerender, focused, save };
+    };
+
+    const unique = () =>
+      new PathError(["config", "display_name"], new ValidationError("must be unique"));
+
+    const expectToast = async (
+      result: { current: { notifications: unknown[] } },
+      description: string,
+    ) =>
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update test", description },
+        ]),
+      );
+
+    it("should put the error on the field of the value as a sentence and focus it", async () => {
+      const { result, focused, save } = await renderRefused(unique());
+      expect(await save().settled()).toBe(false);
+      expect(result.current.form.get(refused.config.displayName).status).toMatchObject({
+        variant: "error",
+        message: "Display name must be unique",
+      });
+      expect(focused).toHaveBeenCalledWith("config.displayName");
+      expect(result.current.variant).toBe("success");
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should show the error in a toast when only a part above the value takes focus", async () => {
+      const { result, save } = await renderRefused(
+        new PathError(["config", "owner"], new ValidationError("must exist")),
+      );
+      const above = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(refused.config, above);
+      });
+      expect(await save().settled()).toBe(false);
+      expect(result.current.variant).toBe("error");
+      await expectToast(result, "config.owner: must exist");
+      expect(above).not.toHaveBeenCalled();
+    });
+
+    it("should show the error in a toast when the value changes during the save", async () => {
+      const held = Promise.withResolvers<void>();
+      const { result, focused, save } = await renderRefused(unique(), {
+        held: held.promise,
+      });
+      const saving = save();
+      await saving.entered();
+      act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+      held.resolve();
+      expect(await saving.settled()).toBe(false);
+      await expectToast(result, "config.display_name: must be unique");
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("should show the error in a toast when the form re-points during the save", async () => {
+      const held = Promise.withResolvers<void>();
+      const { result, rerender, focused, save } = await renderRefused(unique(), {
+        held: held.promise,
+      });
+      const saving = save();
+      await saving.entered();
+      await act(async () => {
+        rerender({ key: "2" });
+      });
+      held.resolve();
+      expect(await saving.settled()).toBe(false);
+      await expectToast(result, "config.display_name: must be unique");
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("should leave the field alone when an autosave is refused", async () => {
+      const { result, focused } = await renderRefused(unique(), { autoSave: true });
+      act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+      await waitFor(() => expect(result.current.variant).toBe("error"));
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
     });
   });
 
@@ -889,7 +1124,7 @@ describe("useForm", () => {
     it("should correctly update the form data when the listener receives changes", async () => {
       const lbl = await client.labels.create({
         name: "Initial Name",
-        color: color.construct("#000000"),
+        color: { type: "fixed", value: color.construct("#000000") },
       });
 
       const initialValues = {
@@ -943,7 +1178,7 @@ describe("useForm", () => {
     it("should not mark form fields as touched when setting them view the listener", async () => {
       const lbl = await client.labels.create({
         name: "Initial Name",
-        color: color.construct("#000000"),
+        color: { type: "fixed", value: color.construct("#000000") },
       });
 
       const initialValues = {
@@ -1059,6 +1294,54 @@ describe("useForm", () => {
       });
       act(() => listenerSet(path.name, "Remote Name"));
       expect(result.current.form.value().name).toEqual("Remote Name");
+    });
+  });
+
+  describe("a remote reset during an unsaved edit", () => {
+    const INITIAL = { key: "1", name: "Initial Name", age: 25 };
+
+    const renderResetForm = async () => {
+      let listenerReset!: (values: z.infer<typeof formSchema>) => void;
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "1", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve: async () => INITIAL,
+        update: async () => {},
+        mountListeners: ({ reset }) => {
+          listenerReset = reset;
+          return () => {};
+        },
+      });
+      const { result } = await renderHookSuspended(
+        () => useForm({ query: { key: "1" } }),
+        { wrapper: Wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(path.name, "Edited Name"));
+      return {
+        result,
+        listenerReset: (values: z.infer<typeof formSchema>) => listenerReset(values),
+      };
+    };
+
+    it("should keep the edit touched when the reset leaves the values equal", async () => {
+      const { result, listenerReset } = await renderResetForm();
+      act(() => listenerReset({ ...INITIAL }));
+      expect(result.current.form.value().name).toEqual("Edited Name");
+      expect(result.current.form.get(path.name).touched).toBe(true);
+    });
+
+    it("should take the remote values as the baseline", async () => {
+      const { result, listenerReset } = await renderResetForm();
+      act(() => listenerReset({ ...INITIAL, age: 30 }));
+      expect(result.current.form.value()).toEqual({
+        key: "1",
+        name: "Edited Name",
+        age: 30,
+      });
+      act(() => result.current.form.set(path.name, "Initial Name"));
+      expect(result.current.form.get(path.name).touched).toBe(false);
     });
   });
 

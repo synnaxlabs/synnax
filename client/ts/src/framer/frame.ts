@@ -21,7 +21,7 @@ import {
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type channel } from "@/channel";
+import type { channel } from "@/channel";
 import { UnexpectedError, ValidationError } from "@/errors";
 
 type ColumnType = "key" | "name" | null;
@@ -119,9 +119,7 @@ export class Frame {
 
     if (isObject) {
       if ("keys" in columnsOrData && "series" in columnsOrData) {
-        const data_ = columnsOrData as Payload;
-        data_.series ??= [];
-        data_.keys ??= [];
+        const data_ = frameZ.parse(columnsOrData);
         const series = data_.series.map((a) => seriesFromPayload(a));
         validateMatchedColsAndSeries(data_.keys, series);
         this.columns = data_.keys.slice();
@@ -481,7 +479,7 @@ export interface CrudePayload extends z.input<typeof frameZ> {}
 
 /** Rebuilds a {@link Series} from its wire form. */
 export const seriesFromPayload = (series: SeriesPayload): Series => {
-  const { dataType, data, timeRange, alignment, alignmentMultiple } = series;
+  const { dataType, data, timeRange, alignment, alignmentMultiple, clock } = series;
   return new Series({
     data,
     dataType,
@@ -489,6 +487,7 @@ export const seriesFromPayload = (series: SeriesPayload): Series => {
     glBufferUsage: "static",
     alignment,
     alignmentMultiple,
+    clock,
   });
 };
 
@@ -498,8 +497,12 @@ export const seriesToPayload = (series: Series): SeriesPayload => {
   return {
     timeRange: series.timeRange,
     dataType: series.dataType,
-    data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+    data:
+      data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+        ? data.buffer
+        : data.slice().buffer,
     alignment: series.alignment,
     alignmentMultiple: series.alignmentMultiple,
+    clock: series.clock === 0 ? undefined : series.clock,
   };
 };

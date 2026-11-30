@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPICertificate(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Certificate Suite", SuiteConfig())
 }
 
@@ -50,7 +52,8 @@ var (
 		apicertificate.RetrieveResponse,
 	]
 	del      freighter.UnaryHandler[apicertificate.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apicertificate.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apicertificate.DispatchRequest, apicertificate.DispatchResponse]
+	refresh  freighter.UnaryHandler[apicertificate.RefreshRequest, struct{}]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -62,14 +65,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Certificate: svc.Certificate,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   node.DB,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		DB:    node.DB,
+		RBAC:  svc.RBAC,
+		Held:  apiauth.HeldTables(),
+		Owned: apicertificate.OwnedTables(),
 	}))
 	set = bind.Write(binder, apiSvc.Set)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	refresh = bind.WriteUnchecked(node.DB, apiSvc.Refresh)
 })
 
 // createUser creates a user whose role allows nothing.

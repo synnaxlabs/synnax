@@ -63,7 +63,10 @@ func (p *Plugin) Requires() []string { return []string{"ts/types"} }
 // Generate emits a where.gen.ts next to each filter definition with a TypeScript
 // output. A filter in a version file gets none.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
-	req = req.OmitFields("ts")
+	req, err := tstypes.Request(req)
+	if err != nil {
+		return nil, err
+	}
 	resp := &plugin.Response{}
 	for _, typ := range req.Resolutions.StructTypes() {
 		if typ.Filter == nil || output.IsOmitted(typ, "ts") {
@@ -160,6 +163,8 @@ type lineData struct {
 	Check string
 	// Field is the record field a bare line reads.
 	Field string
+	// Optional is true when the record field can be absent, which no operator matches.
+	Optional bool
 	// Regex is true when the line's operator has a regex, which only the Core checks.
 	Regex bool
 	// Input is the Zod schema that reads the line from a partial record.
@@ -211,7 +216,6 @@ func buildData(
 		fp: &tstypes.FieldProcessor{
 			Imports:    data.Manager,
 			Namespace:  where.Namespace,
-			FilePath:   where.FilePath,
 			OutputPath: outputPath,
 			Request:    req,
 		},
@@ -253,25 +257,13 @@ func buildData(
 	return data, nil
 }
 
-// cachedRecord returns the record type that the client cache holds for where, which
-// is the record that the retrieve response returns, and the fields of that record.
+// cachedRecord returns the record type that the client cache holds for where, and the
+// fields of that record.
 func cachedRecord(
 	where resolution.Type,
 	table *resolution.Table,
 ) (resolution.Type, []resolution.Field, error) {
-	response, ok := table.Get(where.Filter.Response)
-	if !ok {
-		return resolution.Type{}, nil, errors.New("has no derived retrieve response")
-	}
-	responseForm := resolution.MustForm[resolution.StructForm](response)
-	elem := responseForm.Fields[0].Type.TypeArgs[0]
-	record, _, ok := resolution.Dealias(elem, table)
-	if !ok {
-		return resolution.Type{}, nil, errors.Newf(
-			"unknown response type %s",
-			elem.Name,
-		)
-	}
+	record, fields := tstypes.CachedRecord(where, table)
 	// The matcher names the record with no type arguments, as the client cache does.
 	if tp, ok := lo.Find(
 		resolution.TypeParams(record.Form),
@@ -282,13 +274,6 @@ func cachedRecord(
 				"with no type arguments",
 			tp.Name,
 			record.Name,
-			record.Name,
-		)
-	}
-	fields, ok := resolution.RecordFields(record, table)
-	if !ok {
-		return resolution.Type{}, nil, errors.Newf(
-			"the response type %s must be a struct or a union",
 			record.Name,
 		)
 	}
@@ -398,6 +383,7 @@ func (b lineBuilder) bareLine(
 		)
 	}
 	ld.Field = tstypes.FieldName(recordField.Name)
+	ld.Optional = recordField.Optional
 	ld.Regex = lo.Contains(ms, "regex")
 	ld.Input = "filter." + inputs[op.QualifiedName]
 	if len(opRef.TypeArgs) == 1 {
@@ -538,7 +524,11 @@ export const matches = ({{ if .HasTyped }}lines: Lines, {{ end }}record: {{ .Rec
   if (where.not != null && matches({{ $lines }}record, where.not)) return false;
 {{- range .Lines }}
 {{- if .Check }}
+{{- if .Optional }}
+  if (where.{{ .Name }} != null && (record.{{ .Field }} == null || !filter.{{ .Check }}(where.{{ .Name }}, record.{{ .Field }}))) return false;
+{{- else }}
   if (where.{{ .Name }} != null && !filter.{{ .Check }}(where.{{ .Name }}, record.{{ .Field }})) return false;
+{{- end }}
 {{- else }}
   if (where.{{ .Name }} != null) {
     if (lines.{{ .Name }} == null) throw new Error("only the Core can check {{ .Name }}");

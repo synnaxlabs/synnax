@@ -13,6 +13,7 @@ import {
   type device,
   DisconnectedError,
   type rack,
+  status,
   type Synnax,
   task,
 } from "@synnaxlabs/client";
@@ -23,11 +24,12 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
 import { deep, narrow, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
+import { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
 import { Controls } from "@/platform/task/controls";
 import { Rack } from "@/platform/task/Rack";
@@ -107,6 +109,8 @@ const copyConfig = <T,>(config: T): T => {
   return copy;
 };
 
+const STILL_RUNS = "The task still runs its last deployed config.";
+
 export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   Properties?: FC<{}>;
   Form: FC<{}>;
@@ -165,6 +169,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   const Wrapped: FC<FormTabProps> = ({ taskKey }) => {
     const client = PSynnax.use();
     const handleError = Status.useErrorHandler();
+    const isShown = Panel.useGetIsShown();
     const { capture } = Analytics.use();
     const [nested] = useState(() => new Set<Flush>());
     const { form, flush } = useForm({
@@ -178,16 +183,38 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
 
     const deployChecked = useRef(false);
     const [configuring, setConfiguring] = useState(false);
+    const [failure, setFailure] = useState<Controls.DeployFailure>();
     // A Stop while a start configures cancels the start.
     const startCancelled = useRef(false);
 
+    // The footer shows a failed deploy, so it toasts only where no one sees the footer.
+    const toastUnlessShown = async (exc: unknown, heading: Status.Heading) => {
+      try {
+        if (await isShown(task.resourceID(taskKey))) return;
+      } catch (check) {
+        // The check only filters noise, so a failure whose check fails still toasts.
+        console.error(`failed to check if task ${taskKey} shows`, check);
+      }
+      handleError(exc, heading);
+    };
+
     const handleDeploy = async () => {
       startCancelled.current = false;
+      setFailure(undefined);
       setConfiguring(true);
       try {
         await deploy();
       } catch (e) {
-        handleError(e, "Failed to start task");
+        const { name, status: current } = form.value();
+        const running = current?.details.running === true;
+        const heading = {
+          name,
+          message: running ? "Failed to deploy changes" : "Failed to start task",
+        };
+        const failed = status.fromException(e, heading);
+        if (running) failed.description = `${STILL_RUNS} ${failed.description}`;
+        setFailure({ status: failed, taskStatusTime: current?.time });
+        void toastUnlessShown(e, heading);
       }
       setConfiguring(false);
     };
@@ -202,15 +229,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           deployChecked.current = true;
         }
         await form.validateAsync();
-        const first = form.getStatuses().find(({ variant }) => variant === "error");
-        if (first != null) {
-          // The part of the form that shows the error takes focus. With none, the toast
-          // shows it.
-          const target = first.key
-            ?.split(".")
-            .reduce<deep.Path<unknown>>((p, k) => p[k], deep.path<unknown>());
-          if (target == null || !form.focus(target, { optional: true }))
-            throw new Error(first.message);
+        // A check adds error statuses without failing validateAsync.
+        if (form.getStatuses().some(({ variant }) => variant === "error")) {
+          PForm.focusFirstError(form);
           return;
         }
         const { config, name, rack } = form.value();
@@ -283,6 +304,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
             {showControls && (
               <Controls.Controls
                 configuring={configuring}
+                failure={failure}
                 onDeploy={() => void handleDeploy()}
                 onStop={handleStop}
               />

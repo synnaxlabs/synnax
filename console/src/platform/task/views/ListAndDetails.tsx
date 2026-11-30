@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Component } from "@synnaxlabs/lyra/component";
+import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
@@ -15,7 +15,7 @@ import { useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { type Channel } from "@/platform/task/types";
+import type { Channel } from "@/platform/task/types";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 import {
   ChannelList,
@@ -35,7 +35,7 @@ export interface DetailsProps<C extends Channel> {
 
 export interface ListAndDetailsProps<C extends Channel> extends Pick<
   ChannelListProps<C>,
-  "tareable" | "listItem" | "contextMenuItems" | "path" | "resolve"
+  "tareable" | "listItem" | "contextMenuItems" | "path" | "resolve" | "bindingsOptional"
 > {
   details: Component.RenderProp<DetailsProps<C>>;
   /** Names the selected channel in the details header, typically by its port. */

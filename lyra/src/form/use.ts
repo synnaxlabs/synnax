@@ -9,22 +9,22 @@
 
 import { deep, type destructor, errors, map } from "@synnaxlabs/x";
 import { useLayoutEffect, useRef } from "react";
-import { type z } from "zod";
+import type { z } from "zod";
 
-import {
-  type BindFunc,
-  type ContextValue,
-  type GetFunc,
-  type InsertFunc,
-  type Listener,
-  type Mode,
-  type MoveFunc,
-  type RemoveFunc,
-  type SetFunc,
+import type {
+  BindFunc,
+  ContextValue,
+  GetFunc,
+  InsertFunc,
+  Listener,
+  Mode,
+  MoveFunc,
+  RemoveFunc,
+  SetFunc,
 } from "@/form/Context";
 import { type GetOptions, State } from "@/form/state";
 import { createLocalStore, type Store } from "@/form/store";
-import { useInitializerRef, useSyncedRef } from "@/hooks/ref";
+import { useInitializerRef, useSyncedRef } from "@/hooks";
 import { Status } from "@/status";
 
 export interface OnChangeParams<Z extends z.ZodType> {
@@ -78,11 +78,7 @@ export interface UseReturn<Z extends z.ZodType> extends ContextValue<Z> {}
 export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => {
   const { schema, mode = "normal", onChange, onHasTouched, store } = params;
   const ref = useInitializerRef<State<Z>>(
-    () =>
-      new State<Z>(
-        params.store !== undefined ? params.store : createLocalStore(params.values),
-        schema,
-      ),
+    () => new State<Z>(params.store ?? createLocalStore(params.values), schema),
   );
   const onChangeRef = useSyncedRef(onChange);
   const handleError = Status.useErrorHandler();
@@ -255,6 +251,7 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
       }
       // A status display shows only the status at its own path.
       if (n === parts.length && statusDisplaysRef.current.has(path)) return true;
+      if (opts?.exact === true) break;
     }
     if (opts?.optional === true) return false;
     throw new Error(`Field ${path} does not take focus`);

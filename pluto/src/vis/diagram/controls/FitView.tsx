@@ -11,12 +11,12 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { location } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Viewport as BaseViewport } from "@/viewport";
 import { diagram } from "@/vis/diagram/aether";
 import { useContext } from "@/vis/diagram/Context";
-import { useFitView } from "@/vis/diagram/useFitView";
+import { View } from "@/vis/diagram/view";
 
 const FIT_VIEW_TRIGGER = BaseViewport.ZOOM_DEFAULT_TRIGGERS.modes.zoomReset[0];
 
@@ -26,7 +26,7 @@ export interface FitViewProps extends Omit<
 > {}
 
 export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
-  const fitView = useFitView();
+  const fitView = View.useFit();
   const { fitViewOnResize, setFitViewOnResize } = useContext();
   return (
     <Button.Toggle
@@ -35,6 +35,7 @@ export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
         onClick?.(e);
       }}
       tooltip={tooltip}
+      aria-label="Fit view to contents"
       tooltipLocation={location.BOTTOM_LEFT}
       size="small"
       {...rest}

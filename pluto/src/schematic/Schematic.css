@@ -70,8 +70,56 @@
         border: var(--pluto-border-width) solid transparent !important;
     }
 
-    .react-flow__edges {
-        z-index: 6 !important;
+    /* A junction is only its tee grip, over the lines. The lines around it stay
+       pressable, and its own handles take no press. */
+    .react-flow__node:has(.pluto-tee) {
+        z-index: 7 !important;
+        pointer-events: none !important;
+        outline: none !important;
+
+        .react-flow__handle,
+        .react-flow__handle::before {
+            pointer-events: none !important;
+        }
+
+        .react-flow__handle::after {
+            display: none;
+        }
+
+        .pluto-symbol-primitive {
+            box-shadow: none !important;
+        }
+    }
+
+    .pluto-tee {
+        position: absolute;
+        width: 18px;
+        height: 18px;
+        translate: -50% -50%;
+        scale: calc(1 / var(--pluto-diagram-zoom, 1));
+        pointer-events: none;
+
+        &::after {
+            content: "";
+            position: absolute;
+            inset: 5px;
+            border-radius: 50%;
+        }
+    }
+
+    &.lyra--editable .pluto-tee {
+        pointer-events: all;
+        cursor: move;
+
+        &:hover::after {
+            background: var(--pluto-gray-l0);
+            border: 1px solid var(--pluto-primary-z);
+        }
+    }
+
+    &.lyra--editable .react-flow__node.selected .pluto-tee::after {
+        background: var(--pluto-primary-z);
+        border: 1px solid var(--pluto-primary-z);
     }
 
     &.lyra--editable {
@@ -80,6 +128,7 @@
         }
 
         & .pluto-symbol-primitive,
+        & .pluto-symbol__part--clickable,
         .pluto-control-chip {
             pointer-events: none;
         }
@@ -139,15 +188,26 @@
             .react-flow__handle:hover::after {
                 background: var(--pluto-primary-z);
             }
+
+            /* A press on a port that holds a pipe moves that pipe's end, so it looks
+               like the end grip of a selected pipe. */
+            .react-flow__handle.pluto-handle--occupied:hover::after {
+                background: var(--pluto-gray-l0);
+            }
         }
 
-        & .react-flow__container:has(.react-flow__connectionline) {
-            & .react-flow__handle::after {
+        & .react-flow__handle.pluto-handle--occupied {
+            cursor: move;
+        }
+
+        /* A port holds one pipe, so only free ports light up as targets. */
+        &.pluto-lines--connecting {
+            & .react-flow__handle:not(.pluto-handle--occupied)::after {
                 border-color: var(--pluto-primary-z);
                 background: var(--pluto-text-color);
             }
 
-            & .react-flow__handle:hover::after {
+            & .react-flow__handle:not(.pluto-handle--occupied):hover::after {
                 background: var(--pluto-primary-z);
             }
         }

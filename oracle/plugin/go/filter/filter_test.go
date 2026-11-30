@@ -192,6 +192,57 @@ var _ = Describe("Go Filter Plugin", func() {
 				ToNotContain(`"regexp"`, `/x/go/errors"`)
 		})
 
+		It("Should match only the entries that hold an optional field", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@go output "core/pkg/service/device"
+
+				Device struct {
+					key    uuid    { @key }
+					serial string?
+					count  int32?
+					@retrieve
+				}
+				Where filter Device {
+					serial
+					count
+					serial_set bool {
+						@go match MatchHasSerial
+					}
+				}
+			`, "device", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"fs = append(fs, MatchSerials(*l.Eq))",
+					"return e.Serial != nil && match(*e.Serial), nil",
+					"return e.Count != nil && *e.Count > v, nil",
+					"fs = append(fs, MatchHasSerial(*l))",
+				)
+		})
+
+		It("Should refuse a typed line that calls the presence matcher", func() {
+			req := MustGenerateRequest(`
+				import "schemas/x/filter"
+
+				@go output "core/pkg/service/device"
+
+				Device struct {
+					key    uuid    { @key }
+					serial string?
+					@retrieve
+				}
+				Where filter Device {
+					serial
+					has_serial bool
+				}
+			`, "device", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"typed line has_serial calls MatchHasSerial",
+			)))
+		})
+
 		It("Should match an in on a scalar text line through x/filter", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {

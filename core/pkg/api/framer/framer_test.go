@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -23,16 +25,23 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -78,7 +87,7 @@ var _ = Describe("Framer", func() {
 				apiframer.WriterRequest,
 				apiframer.WriterResponse,
 			]{request: apiframer.WriterRequest{Config: apiframer.WriterConfig{
-				ControlSubject: control.Subject{Key: "gone"},
+				ControlSubject: control.Subject{Key: "gone", Name: "gone"},
 				Keys:           keys,
 				Start:          telem.SecondTS,
 				Authorities:    []uint32{uint32(control.AuthorityAbsolute)},
@@ -88,6 +97,7 @@ var _ = Describe("Framer", func() {
 				Keys:              keys,
 				Authorities:       []control.Authority{control.AuthorityAbsolute},
 				ErrOnUnauthorized: new(true),
+				ControlSubject:    testSubject,
 			}))
 			Expect(w.Close()).To(Succeed())
 		})
@@ -119,15 +129,11 @@ var _ = Describe("Framer", func() {
 	}
 	createCalculated := func(ctx SpecContext, input channel.Channel) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
+		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Float32T,
 			Expression: fmt.Sprintf("return %s * 2", input.Name),
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
+		}))
 	}
 	// readerCtx returns a context whose subject may retrieve only the given channels.
 	readerCtx := func(
@@ -167,8 +173,9 @@ var _ = Describe("Framer", func() {
 		It("Should acknowledge an iterator command", func(ctx SpecContext) {
 			index := createIndex(ctx)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  channel.Keys{index.Key()},
+				Start:          telem.SecondTS,
+				Keys:           channel.Keys{index.Key()},
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewUnary(
 				index.Key(),
@@ -210,22 +217,20 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{index.Key(), data.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
 				telem.NewSeriesV[float32](1, 2, 3, 4),
 			}))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
-			calc := channel.Channel{
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf("return %s * 2", data.Name),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &calc)
-			})).To(Succeed())
+			}))
 			client, server := freightertestutil.NewStreams[
 				apiframer.IteratorRequest,
 				apiframer.IteratorResponse,
@@ -282,11 +287,11 @@ var _ = Describe("Framer", func() {
 			ctx SpecContext,
 		) {
 			res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:   channel.Keys{data.Key()},
-				Bounds: telem.TimeRangeMax,
+				Keys:       channel.Keys{data.Key()},
+				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			}))
 			iter := MustSucceed(
-				res.OpenIterator(ctx, channel.Keys{data.Key()}, res.Bounds),
+				res.OpenIterator(ctx, channel.Keys{data.Key()}, res.TimeRanges[0]),
 			)
 			Expect(iter.Close()).To(Succeed())
 			Expect(res.Channels).To(HaveLen(1))
@@ -298,10 +303,10 @@ var _ = Describe("Framer", func() {
 			ctx SpecContext,
 		) {
 			Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:     channel.Keys{data.Key()},
-				Bounds:   telem.TimeRangeMax,
-				Latest:   10,
-				Earliest: 10,
+				Keys:       channel.Keys{data.Key()},
+				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+				Latest:     10,
+				Earliest:   10,
 			})).Error().To(MatchError(validate.ErrValidation))
 		})
 
@@ -309,9 +314,9 @@ var _ = Describe("Framer", func() {
 			ctx SpecContext,
 		) {
 			Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:     channel.Keys{data.Key()},
-				Bounds:   telem.TimeRangeMax,
-				Earliest: 10,
+				Keys:       channel.Keys{data.Key()},
+				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+				Earliest:   10,
 				Reduction: telem.Reduction{
 					Variant: telem.LimitReduction{PointLimit: 10},
 				},
@@ -322,21 +327,177 @@ var _ = Describe("Framer", func() {
 			ctx SpecContext,
 		) {
 			Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:   channel.Keys{data.Key()},
-				Bounds: telem.TimeRangeMax,
-				Latest: 10,
+				Keys:       channel.Keys{data.Key()},
+				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+				Latest:     10,
 				Reduction: telem.Reduction{
 					Variant: telem.LimitReduction{PointLimit: 10},
 				},
 			})).Error().To(MatchError(validate.ErrValidation))
 		})
 
+		DescribeTable(
+			"Should sort the time ranges and merge those that overlap or touch",
+			func(ctx SpecContext, ranges, expected []telem.TimeRange) {
+				res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
+					Keys:       channel.Keys{data.Key()},
+					TimeRanges: ranges,
+				}))
+				Expect(res.TimeRanges).To(Equal(expected))
+			},
+			Entry(
+				"one range",
+				[]telem.TimeRange{telem.NewRangeSeconds(1, 2)},
+				[]telem.TimeRange{telem.NewRangeSeconds(1, 2)},
+			),
+			Entry(
+				"unsorted ranges",
+				[]telem.TimeRange{
+					telem.NewRangeSeconds(5, 6),
+					telem.NewRangeSeconds(1, 2),
+				},
+				[]telem.TimeRange{
+					telem.NewRangeSeconds(1, 2),
+					telem.NewRangeSeconds(5, 6),
+				},
+			),
+			Entry(
+				"overlapping ranges",
+				[]telem.TimeRange{
+					telem.NewRangeSeconds(3, 6),
+					telem.NewRangeSeconds(1, 4),
+				},
+				[]telem.TimeRange{telem.NewRangeSeconds(1, 6)},
+			),
+			Entry(
+				"touching ranges",
+				[]telem.TimeRange{
+					telem.NewRangeSeconds(1, 2),
+					telem.NewRangeSeconds(2, 3),
+				},
+				[]telem.TimeRange{telem.NewRangeSeconds(1, 3)},
+			),
+			Entry(
+				"a range inside another",
+				[]telem.TimeRange{
+					telem.NewRangeSeconds(1, 9),
+					telem.NewRangeSeconds(2, 3),
+					telem.NewRangeSeconds(10, 11),
+				},
+				[]telem.TimeRange{
+					telem.NewRangeSeconds(1, 9),
+					telem.NewRangeSeconds(10, 11),
+				},
+			),
+		)
+
+		It("Should take latest over ranges that merge into one", func(
+			ctx SpecContext,
+		) {
+			res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
+				Keys: channel.Keys{data.Key()},
+				TimeRanges: []telem.TimeRange{
+					telem.NewRangeSeconds(1, 3),
+					telem.NewRangeSeconds(2, 4),
+				},
+				Latest: 10,
+			}))
+			Expect(
+				res.TimeRanges,
+			).To(Equal([]telem.TimeRange{telem.NewRangeSeconds(1, 4)}))
+		})
+
+		DescribeTable(
+			"Should reject a read with invalid time ranges",
+			func(ctx SpecContext, req apiframer.ReadRequest, message string) {
+				req.Keys = channel.Keys{data.Key()}
+				Expect(apiSvc.Read(rootCtx(ctx), req)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry(
+				"no ranges",
+				apiframer.ReadRequest{},
+				"a read must take at least one time range",
+			),
+			Entry(
+				"a range that ends before it starts",
+				apiframer.ReadRequest{TimeRanges: []telem.TimeRange{
+					telem.NewRangeSeconds(1, 2),
+					telem.NewRangeSeconds(5, 4),
+				}},
+				"which ends before it starts",
+			),
+			Entry(
+				"latest over two ranges",
+				apiframer.ReadRequest{
+					TimeRanges: []telem.TimeRange{
+						telem.NewRangeSeconds(1, 2),
+						telem.NewRangeSeconds(3, 4),
+					},
+					Latest: 10,
+				},
+				"a read cannot take latest or earliest over more than one time range",
+			),
+			Entry(
+				"earliest over two ranges",
+				apiframer.ReadRequest{
+					TimeRanges: []telem.TimeRange{
+						telem.NewRangeSeconds(1, 2),
+						telem.NewRangeSeconds(3, 4),
+					},
+					Earliest: 10,
+				},
+				"a read cannot take latest or earliest over more than one time range",
+			),
+			Entry(
+				"a limit over two ranges",
+				apiframer.ReadRequest{
+					TimeRanges: []telem.TimeRange{
+						telem.NewRangeSeconds(1, 2),
+						telem.NewRangeSeconds(3, 4),
+					},
+					Reduction: telem.Reduction{
+						Variant: telem.LimitReduction{PointLimit: 10},
+					},
+				},
+				"a read cannot take a limit reduction over more than one time range",
+			),
+		)
+
+		DescribeTable(
+			"Should decode the time ranges of a JSON body",
+			func(body string, expected []telem.TimeRange) {
+				var req apiframer.ReadRequest
+				Expect(json.Codec.Decode([]byte(body), &req)).To(Succeed())
+				Expect(req.TimeRanges).To(Equal(expected))
+				Expect(req.Latest).To(BeEquivalentTo(3))
+			},
+			Entry(
+				"time_ranges",
+				`{"time_ranges":[{"start":5,"end":6},{"start":1,"end":2}],"latest":3}`,
+				[]telem.TimeRange{{Start: 5, End: 6}, {Start: 1, End: 2}},
+			),
+			Entry(
+				"bounds from a client that predates time_ranges",
+				`{"bounds":{"start":1,"end":2},"latest":3}`,
+				[]telem.TimeRange{{Start: 1, End: 2}},
+			),
+			Entry(
+				"both",
+				`{"time_ranges":[{"start":5,"end":6}],"bounds":{"start":1,"end":2},`+
+					`"latest":3}`,
+				[]telem.TimeRange{{Start: 5, End: 6}, {Start: 1, End: 2}},
+			),
+		)
+
 		It(
 			"Should pull in the index channels an indexes-included request left out",
 			func(ctx SpecContext) {
 				res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
 					Keys:               channel.Keys{data.Key()},
-					Bounds:             telem.TimeRangeMax,
+					TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
 					TimestampsIncluded: true,
 				}))
 				Expect(res.Indexes).To(HaveLen(1))
@@ -349,7 +510,7 @@ var _ = Describe("Framer", func() {
 		) {
 			res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
 				Keys:               channel.Keys{data.Key(), index.Key()},
-				Bounds:             telem.TimeRangeMax,
+				TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
 				TimestampsIncluded: true,
 			}))
 			Expect(res.Channels).To(HaveLen(2))
@@ -361,8 +522,9 @@ var _ = Describe("Framer", func() {
 		) {
 			keys := channel.Keys{index.Key(), data.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8),
@@ -374,13 +536,13 @@ var _ = Describe("Framer", func() {
 				PointLimit:  4,
 			}}
 			res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:      channel.Keys{data.Key()},
-				Bounds:    telem.TimeRangeMax,
-				Reduction: reduction,
+				Keys:       channel.Keys{data.Key()},
+				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+				Reduction:  reduction,
 			}))
 			Expect(res.Reduction).To(Equal(reduction))
 			iter := MustSucceed(
-				res.OpenIterator(ctx, channel.Keys{data.Key()}, res.Bounds),
+				res.OpenIterator(ctx, channel.Keys{data.Key()}, res.TimeRanges[0]),
 			)
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(apiframer.IteratorAutoSpan)).To(BeTrue())
@@ -388,13 +550,13 @@ var _ = Describe("Framer", func() {
 			Expect(iter.Close()).To(Succeed())
 			Expect(series).To(HaveLen(1))
 			Expect(series[0].AlignmentMultiple).To(BeEquivalentTo(2))
-			Expect(series[0]).To(telem.MatchSeriesDataV[float32](1, 3, 5, 7))
+			Expect(series[0]).To(MatchSeriesDataV[float32](1, 3, 5, 7))
 		})
 
 		It("Should return an error when a key has no channel", func(ctx SpecContext) {
 			Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:   channel.Keys{distchannel.NewKey(index.Leaseholder, 9999)},
-				Bounds: telem.TimeRangeMax,
+				Keys:       channel.Keys{distchannel.NewKey(index.Leaseholder, 9999)},
+				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			})).Error().To(MatchError(query.ErrNotFound))
 		})
 
@@ -410,7 +572,7 @@ var _ = Describe("Framer", func() {
 					subjectCtx(ctx, u.ResourceID()),
 					apiframer.ReadRequest{
 						Keys:               channel.Keys{data.Key()},
-						Bounds:             telem.TimeRangeMax,
+						TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
 						TimestampsIncluded: true,
 					},
 				)).Error().To(MatchError(access.ErrDenied))
@@ -426,8 +588,8 @@ var _ = Describe("Framer", func() {
 					res := MustSucceed(apiSvc.Read(
 						subjectCtx(ctx, u.ResourceID()),
 						apiframer.ReadRequest{
-							Keys:   channel.Keys{data.Key()},
-							Bounds: telem.TimeRangeMax,
+							Keys:       channel.Keys{data.Key()},
+							TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 						},
 					))
 					Expect(res.Indexes).To(BeEmpty())
@@ -445,7 +607,7 @@ var _ = Describe("Framer", func() {
 					subjectCtx(ctx, u.ResourceID()),
 					apiframer.ReadRequest{
 						Keys:               channel.Keys{data.Key()},
-						Bounds:             telem.TimeRangeMax,
+						TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
 						TimestampsIncluded: true,
 					},
 				))
@@ -457,8 +619,8 @@ var _ = Describe("Framer", func() {
 				func(ctx SpecContext) {
 					calc := createCalculated(ctx, data)
 					Expect(apiSvc.Read(readerCtx(ctx, calc), apiframer.ReadRequest{
-						Keys:   channel.Keys{calc.Key()},
-						Bounds: telem.TimeRangeMax,
+						Keys:       channel.Keys{calc.Key()},
+						TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 					})).Error().To(MatchError(access.ErrDenied))
 				},
 			)
@@ -484,7 +646,10 @@ var _ = Describe("Framer", func() {
 				Exec(ctx, db)).To(Succeed())
 			client, server := newStreams(ctx)
 			Expect(client.Send(apiframer.WriterRequest{
-				Config: apiframer.WriterConfig{Keys: channel.Keys{ch.Key()}},
+				Config: apiframer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					ControlSubject: testSubject,
+				},
 			})).To(Succeed())
 			Expect(apiSvc.Write(rootCtx(ctx), server)).To(MatchError(fmt.Sprintf(
 				"channel %d holds changes that only the Core writes: validation error",
@@ -507,12 +672,97 @@ var _ = Describe("Framer", func() {
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
 			Expect(client.Send(apiframer.WriterRequest{
-				Config: apiframer.WriterConfig{Keys: channel.Keys{c.Key()}},
+				Config: apiframer.WriterConfig{
+					Keys:           channel.Keys{c.Key()},
+					ControlSubject: testSubject,
+				},
 			})).To(Succeed())
 			Expect(client.Receive()).
 				To(HaveField("Command", svcframer.WriterCommandOpen))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+		})
+
+		// holderName opens a writer with no subject name under session, and returns the
+		// name of the subject that holds control of its channel.
+		holderName := func(ctx SpecContext, session auth.Session) string {
+			GinkgoHelper()
+			c := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			client, server := newStreams(ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Write(sessionCtx(ctx, session), server) }()
+			Expect(client.Send(apiframer.WriterRequest{
+				Config: apiframer.WriterConfig{Keys: channel.Keys{c.Key()}},
+			})).To(Succeed())
+			Expect(client.Receive()).
+				To(HaveField("Command", svcframer.WriterCommandOpen))
+			var name string
+			for _, t := range storageTS.ControlStates().Transfers {
+				if t.To.Resource == cesium.ChannelKey(c.Key()) {
+					name = t.To.Subject.Name
+				}
+			}
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			return name
+		}
+
+		It("Should name an unnamed subject after a user and its username", func(
+			ctx SpecContext,
+		) {
+			session := auth.Session{Subject: root.ResourceID(), Credential: uuid.New()}
+			Expect(holderName(ctx, session)).
+				To(Equal(root.Name + " (" + rootUsername + ")"))
+		})
+
+		It("Should name an unnamed subject after a user with no password", func(
+			ctx SpecContext,
+		) {
+			var u user.User
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				u, err = userSvc.NewWriter(tx).
+					Create(ctx, user.User{Name: "No password", Role: root.Role})
+				return err
+			})).To(Succeed())
+			session := auth.Session{Subject: u.ResourceID(), Credential: uuid.New()}
+			Expect(holderName(ctx, session)).To(Equal(u.Name))
+		})
+
+		It("Should name an unnamed subject after a user and its API key", func(
+			ctx SpecContext,
+		) {
+			var key apikey.APIKey
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				key, _, err = svc.APIKey.NewWriter(tx).
+					Create(ctx, root.ResourceID(), "Test stand", 0)
+				return err
+			})).To(Succeed())
+			session := auth.Session{Subject: root.ResourceID(), Credential: key.Key}
+			Expect(holderName(ctx, session)).To(Equal(root.Name + " (Test stand)"))
+		})
+
+		It("Should name an unnamed subject after a rack and its API key", func(
+			ctx SpecContext,
+		) {
+			r := rack.Rack{Name: "Bench rack"}
+			var key apikey.APIKey
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				if err = svc.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
+					return err
+				}
+				key, _, err = svc.APIKey.NewWriter(tx).
+					Create(ctx, r.ResourceID(), "Driver", 0)
+				return err
+			})).To(Succeed())
+			session := auth.Session{Subject: r.ResourceID(), Credential: key.Key}
+			Expect(holderName(ctx, session)).To(Equal("Bench rack (Driver)"))
 		})
 
 		It("Should acknowledge a commit", func(ctx SpecContext) {
@@ -522,8 +772,9 @@ var _ = Describe("Framer", func() {
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
 			Expect(client.Send(apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
-					Keys:  channel.Keys{index.Key()},
-					Start: telem.SecondTS,
+					Keys:           channel.Keys{index.Key()},
+					Start:          telem.SecondTS,
+					ControlSubject: testSubject,
 				},
 			})).To(Succeed())
 			Expect(client.Receive()).
@@ -570,8 +821,9 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{index.Key(), data.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
@@ -580,11 +832,15 @@ var _ = Describe("Framer", func() {
 			Expect(w.Close()).To(Succeed())
 			hasData := func() bool {
 				GinkgoHelper()
-				iter := MustOpen(framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
-					Keys:   keys,
-					Bounds: telem.TimeRangeMax,
-				}))
-				return iter.SeekFirst()
+				iter := MustSucceed(
+					framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
+						Keys:   keys,
+						Bounds: telem.TimeRangeMax,
+					}),
+				)
+				found := iter.SeekFirst()
+				Expect(iter.Close()).To(Succeed())
+				return found
 			}
 			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
 				Names:  []string{index.Name + ".*", data.Name + ".*"},
@@ -596,6 +852,47 @@ var _ = Describe("Framer", func() {
 				Bounds: telem.TimeRangeMax,
 			})).Error().ToNot(HaveOccurred())
 			Expect(hasData()).To(BeFalse())
+		})
+	})
+
+	Describe("Delete by a decomposed name", func() {
+		It("Should delete the data of the channel that holds the name in NFC", func(
+			ctx SpecContext,
+		) {
+			index := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &index)
+			})).To(Succeed())
+			// A Core with name validation off stored a name in NFC outside the rule.
+			stored := index
+			stored.Name = index.Name + "_\u00E9"
+			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, stored)).
+				To(Succeed())
+			name := index.Name + "_e\u0301"
+			keys := channel.Keys{index.Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+			}))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+				Names:  []string{name},
+				Bounds: telem.TimeRangeMax,
+			})).Error().ToNot(HaveOccurred())
+			iter := MustSucceed(framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
+				Keys:   keys,
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeFalse())
+			Expect(iter.Close()).To(Succeed())
 		})
 	})
 
@@ -633,13 +930,14 @@ var _ = Describe("Framer", func() {
 			return out
 		}
 		// open runs in each spec, since a BeforeEach's context ends with the
-		// BeforeEach.
-		open := func(ctx SpecContext) {
+		// BeforeEach. With an index, the record channel stores its samples on it.
+		open := func(ctx SpecContext, index channel.Channel) {
 			GinkgoHelper()
 			records = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.JSONT,
-				Virtual:  true,
+				Name:       UniqueChannelName(),
+				DataType:   telem.JSONT,
+				Virtual:    index.LocalKey == 0,
+				LocalIndex: index.LocalKey,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Channel.NewWriter(tx).Create(ctx, &records)
@@ -654,11 +952,15 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{records.Key(), other.Key()}
 			svc := MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-				DB:      db,
-				Framer:  framerSvc,
-				Channel: channelSvc,
-				RBAC:    rbacSvc,
-				Errors:  errors.NewCodec(),
+				DB:       db,
+				Framer:   framerSvc,
+				Channel:  channelSvc,
+				RBAC:     rbacSvc,
+				Errors:   errors.NewCodec(),
+				User:     userSvc,
+				APIKey:   svc.APIKey,
+				Password: svc.Password,
+				Rack:     svc.Rack,
 				Records: map[channel.Key]signals.Record{
 					records.Key(): {Of: func(sample []byte) (resource.ID, error) {
 						id, err := strconv.Unquote(string(sample))
@@ -686,9 +988,13 @@ var _ = Describe("Framer", func() {
 			})
 			Expect(client.Send(apiframer.StreamerRequest{Keys: keys})).To(Succeed())
 			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+			if index.LocalKey != 0 {
+				keys = append(keys, index.Key())
+			}
 			writer = MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			DeferCleanup(writer.Close)
 		}
@@ -696,7 +1002,7 @@ var _ = Describe("Framer", func() {
 		It(
 			"Should send only the samples that the subject can read",
 			func(ctx SpecContext) {
-				open(ctx)
+				open(ctx, channel.Channel{})
 				Expect(writer.Write(frame.NewUnary(
 					records.Key(), samples(denied, readable, denied),
 				))).To(BeTrue())
@@ -707,7 +1013,7 @@ var _ = Describe("Framer", func() {
 		It("Should send no frame when the subject can read none of its samples", func(
 			ctx SpecContext,
 		) {
-			open(ctx)
+			open(ctx, channel.Channel{})
 			Expect(writer.Write(frame.NewUnary(
 				records.Key(), samples(denied),
 			))).To(BeTrue())
@@ -717,8 +1023,31 @@ var _ = Describe("Framer", func() {
 			Expect(received()).To(Equal([]string{readable.String()}))
 		})
 
+		It("Should keep the clock of a series that it filters", func(ctx SpecContext) {
+			index := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &index)
+			})).To(Succeed())
+			open(ctx, index)
+			Expect(writer.Write(frame.NewMulti(
+				channel.Keys{index.Key(), records.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2),
+					samples(denied, readable),
+				},
+			))).To(BeTrue())
+			series := MustSucceed(client.Receive()).Frame.Get(records.Key()).Series
+			Expect(series).To(HaveLen(1))
+			Expect(series[0].Len()).To(BeEquivalentTo(1))
+			Expect(series[0].Clock).To(Equal(uint32(index.Key())))
+		})
+
 		It("Should keep the other channels of a frame", func(ctx SpecContext) {
-			open(ctx)
+			open(ctx, channel.Channel{})
 			Expect(writer.Write(frame.NewMulti(
 				channel.Keys{records.Key(), other.Key()},
 				[]telem.Series{samples(denied), telem.NewSeriesV[float32](1)},
@@ -731,7 +1060,7 @@ var _ = Describe("Framer", func() {
 		It(
 			"Should leave a frame with no record channel as it is",
 			func(ctx SpecContext) {
-				open(ctx)
+				open(ctx, channel.Channel{})
 				Expect(writer.Write(frame.NewUnary(
 					other.Key(), telem.NewSeriesV[float32](1, 2),
 				))).To(BeTrue())
@@ -816,8 +1145,9 @@ var _ = Describe("Framer", func() {
 					})).To(Succeed())
 					Expect(MustSucceed(streamer.Receive()).Ack).To(BeTrue())
 					w := MustOpen(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-						Start: telem.SecondTS,
-						Keys:  channel.Keys{second.Key()},
+						Start:          telem.SecondTS,
+						Keys:           channel.Keys{second.Key()},
+						ControlSubject: testSubject,
 					}))
 					Expect(w.Write(frame.NewUnary(
 						second.Key(), telem.NewSeriesV[float32](1),

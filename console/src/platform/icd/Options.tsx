@@ -9,18 +9,19 @@
 
 import "@/platform/icd/Options.css";
 
-import { type icd } from "@synnaxlabs/client";
+import type { icd } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, type TimeStamp } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { CONSTANT_ZERO_DEFAULTS, ZERO_DEFAULTS } from "@/platform/icd/default";
 import { EnumValues } from "@/platform/icd/EnumValues";
+import { ValueField } from "@/platform/icd/ValueField";
 
 /** A JSON field of a kind with a default and an enum mapping. */
 type Mappable =
@@ -30,40 +31,58 @@ type Mappable =
   | icd.StringJSONField
   | icd.BooleanJSONField;
 
-type Kind = Mappable["type"];
+type Type = icd.JSONField["type"];
 
-const ZERO_DEFAULTS: {
-  [K in Kind]: NonNullable<Extract<Mappable, { type: K }>["default"]>;
-} = {
-  float: 0,
-  integer: "0",
-  unsigned: "0",
-  string: "",
-  boolean: false,
+const MAPPABLE: Record<Mappable["type"], true> = {
+  float: true,
+  integer: true,
+  unsigned: true,
+  string: true,
+  boolean: true,
 };
 
-const isMappable = (field: icd.JSONField): field is Mappable =>
-  field.type in ZERO_DEFAULTS;
+const isMappable = (field: icd.JSONField): field is Mappable => field.type in MAPPABLE;
 
-/** A JSON field with a default that the Console shows. */
-type Defaulted = Mappable | icd.TimestampJSONField;
+/** A JSON field of a kind with a min and a max. */
+type Limited = icd.FloatJSONField | icd.IntegerJSONField | icd.UnsignedJSONField;
 
-/**
- * @returns whether the Console shows the default of the field. A timestamp field shows
- * one only when it has one, which the Console can remove but not set.
- */
-export const showsDefault = (field: icd.JSONField): field is Defaulted =>
-  isMappable(field) || (field.type === "timestamp" && field.default != null);
+const LIMITED: Record<Limited["type"], true> = {
+  float: true,
+  integer: true,
+  unsigned: true,
+};
 
-const formatDefault = (field: Defaulted): string | null => {
+const isLimited = (field: icd.JSONField): field is Limited => field.type in LIMITED;
+
+const TIMESTAMP_DEFAULTS: Record<icd.TimestampDefaultType, () => icd.TimestampDefault> =
+  {
+    now: () => ({ type: "now" }),
+    constant: () => ({
+      type: "constant",
+      value: TimeStamp.now().truncate(TimeSpan.SECOND),
+    }),
+  };
+
+const UUID_DEFAULTS: Record<icd.UUIDDefaultType, () => icd.UUIDDefault> = {
+  random: () => ({ type: "random" }),
+  constant: () => ({ type: "constant", value: uuid.create() }),
+};
+
+/** @returns the default of the field as text, or null when it has none. */
+export const formatDefault = (field: icd.JSONField): string | null => {
   if (field.default == null) return null;
   switch (field.type) {
     case "string":
+    case "bytes":
       return JSON.stringify(field.default);
     case "boolean":
       return field.default ? "True" : "False";
     case "timestamp":
-      return field.default.toString("dateTime", "local");
+      return field.default.type === "now"
+        ? "Now"
+        : field.default.value.toString("dateTime", "local");
+    case "uuid":
+      return field.default.type === "random" ? "Random" : field.default.value;
     default:
       return String(field.default);
   }
@@ -71,10 +90,11 @@ const formatDefault = (field: Defaulted): string | null => {
 
 /** @returns what the field's options set, or null when they set nothing. */
 const summarize = (field: icd.JSONField): string | null => {
-  if (!showsDefault(field)) return null;
   const parts: string[] = [];
   const shown = formatDefault(field);
   if (shown != null) parts.push(`Default ${shown}`);
+  if (field.min != null) parts.push(`Min ${field.min}`);
+  if (field.max != null) parts.push(`Max ${field.max}`);
   const count = isMappable(field) ? field.enumValues.length : 0;
   if (count > 0) parts.push(`${count} ${count === 1 ? "mapping" : "mappings"}`);
   return parts.length > 0 ? parts.join(", ") : null;
@@ -84,85 +104,141 @@ const OPTIONAL_INPUT_PROPS = {
   tooltip: "Write the default when the document has no value.",
 } as const;
 
-const BOOLEANS = { false: false, true: true } as const;
-
-type BooleanKey = keyof typeof BOOLEANS;
-
 interface DefaultProps {
   path: deep.Path<icd.JSONField>;
-  type: Defaulted["type"];
+  type: Type;
+  /** Whether the default must be constant, as for a field that a read fills. */
+  constant: boolean;
 }
 
+interface TimestampDefaultProps extends Pick<DefaultProps, "constant"> {
+  path: deep.Path<icd.TimestampDefault>;
+}
+
+/**
+ * Edits whether a timestamp default is now, and its time when it is constant. A default
+ * that must be constant shows only its time, unless it is now.
+ */
+const TimestampDefault = ({ path, constant }: TimestampDefaultProps): ReactElement => {
+  const { type } = Form.useFieldValue(path);
+  if (constant && type === "constant")
+    return (
+      <ValueField
+        type="timestamp"
+        path={deep.variant(path, "type", type).value}
+        label="Default"
+      />
+    );
+  return (
+    <>
+      <Form.Field<icd.TimestampDefault> path={path} label="Default" padHelpText={false}>
+        {({ value, onChange, preview }) => (
+          <Select.Buttons<icd.TimestampDefaultType>
+            value={value.type}
+            onChange={(next: icd.TimestampDefaultType) =>
+              onChange(TIMESTAMP_DEFAULTS[next]())
+            }
+            preview={preview}
+          >
+            <Select.Item<icd.TimestampDefaultType> itemKey="now">Now</Select.Item>
+            <Select.Item<icd.TimestampDefaultType> itemKey="constant">
+              Constant
+            </Select.Item>
+          </Select.Buttons>
+        )}
+      </Form.Field>
+      {type === "constant" && (
+        <ValueField type="timestamp" path={deep.variant(path, "type", type).value} />
+      )}
+    </>
+  );
+};
+
+interface UUIDDefaultProps extends Pick<DefaultProps, "constant"> {
+  path: deep.Path<icd.UUIDDefault>;
+}
+
+/**
+ * Edits whether a UUID default is random, and its UUID when it is constant. A default
+ * that must be constant shows only its UUID, unless it is random.
+ */
+const UUIDDefault = ({ path, constant }: UUIDDefaultProps): ReactElement => {
+  const { type } = Form.useFieldValue(path);
+  if (constant && type === "constant")
+    return (
+      <ValueField
+        type="uuid"
+        path={deep.variant(path, "type", type).value}
+        label="Default"
+      />
+    );
+  return (
+    <>
+      <Form.Field<icd.UUIDDefault> path={path} label="Default" padHelpText={false}>
+        {({ value, onChange, preview }) => (
+          <Select.Buttons<icd.UUIDDefaultType>
+            value={value.type}
+            onChange={(next: icd.UUIDDefaultType) => onChange(UUID_DEFAULTS[next]())}
+            preview={preview}
+          >
+            <Select.Item<icd.UUIDDefaultType> itemKey="random">Random</Select.Item>
+            <Select.Item<icd.UUIDDefaultType> itemKey="constant">Constant</Select.Item>
+          </Select.Buttons>
+        )}
+      </Form.Field>
+      {type === "constant" && (
+        <ValueField type="uuid" path={deep.variant(path, "type", type).value} />
+      )}
+    </>
+  );
+};
+
 /** Edits the default of the field's kind. */
-const Default = ({ path, type }: DefaultProps): ReactElement => {
-  switch (type) {
-    case "float":
-      return (
-        <Form.NumericField
-          path={deep.variant(path, "type", type).default}
-          label="Default"
-          padHelpText={false}
-          emptiable={false}
-        />
-      );
-    case "integer":
-    case "unsigned":
-    case "string":
-      return (
-        <Form.TextField
-          path={deep.variant(path, "type", type).default}
-          label="Default"
-          padHelpText={false}
-          emptiable={false}
-        />
-      );
-    case "boolean":
-      return (
-        <Form.Field<boolean>
-          path={deep.present(deep.variant(path, "type", type).default)}
-          label="Default"
-          padHelpText={false}
-        >
-          {({ value, onChange, preview }) => (
-            <Select.Buttons<BooleanKey>
-              value={String(value) as BooleanKey}
-              onChange={(key: BooleanKey) => onChange(BOOLEANS[key])}
-              preview={preview}
-            >
-              <Select.Item<BooleanKey> itemKey="false">False</Select.Item>
-              <Select.Item<BooleanKey> itemKey="true">True</Select.Item>
-            </Select.Buttons>
-          )}
-        </Form.Field>
-      );
-    case "timestamp":
-      return (
-        <Form.Field<TimeStamp>
-          path={deep.present(deep.variant(path, "type", type).default)}
-          label="Default"
-          padHelpText={false}
-        >
-          {({ value }) => (
-            <Text.Text>{value.toString("preciseDate", "local")}</Text.Text>
-          )}
-        </Form.Field>
-      );
-  }
+const Default = ({ path, type, constant }: DefaultProps): ReactElement => {
+  if (type === "timestamp")
+    return (
+      <TimestampDefault
+        path={deep.present(deep.variant(path, "type", type).default)}
+        constant={constant}
+      />
+    );
+  if (type === "uuid")
+    return (
+      <UUIDDefault
+        path={deep.present(deep.variant(path, "type", type).default)}
+        constant={constant}
+      />
+    );
+  return (
+    <ValueField
+      type={type}
+      path={deep.variant(path, "type", type).default}
+      label="Default"
+    />
+  );
 };
 
 export interface OptionalProps {
   path: deep.Path<icd.JSONField>;
-  field: Defaulted;
+  field: icd.JSONField;
+  /**
+   * The kind of task that uses the field. A read fills only from a constant default.
+   * Absent when tasks of both kinds can use it.
+   */
+  direction?: "read" | "write";
 }
 
-/** Edits whether a field is optional, and its default when it is. */
-export const Optional = ({ path, field }: OptionalProps): ReactElement => {
+/**
+ * Edits whether a field is optional, and its default when it is. An optional field
+ * starts with the zero of its type, which is constant unless only a write uses it.
+ */
+export const Optional = ({ path, field, direction }: OptionalProps): ReactElement => {
   const { set, remove, mode } = Form.useContext();
   const defaultPath = deep.variant(path, "type", field.type).default;
+  const zeros = direction === "write" ? ZERO_DEFAULTS : CONSTANT_ZERO_DEFAULTS;
   const handleOptional = (optional: boolean) => {
-    if (!optional) remove(defaultPath);
-    else if (isMappable(field)) set(defaultPath, ZERO_DEFAULTS[field.type]);
-    else throw new Error(`The default of ${field.name} cannot be set`);
+    if (optional) set(defaultPath, zeros[field.type]);
+    else remove(defaultPath);
   };
   return (
     <>
@@ -174,17 +250,55 @@ export const Optional = ({ path, field }: OptionalProps): ReactElement => {
           {...OPTIONAL_INPUT_PROPS}
         />
       </Input.Item>
-      {field.default != null && <Default path={path} type={field.type} />}
+      {field.default != null && (
+        <Default path={path} type={field.type} constant={direction === "read"} />
+      )}
     </>
   );
 };
 
+interface LimitProps {
+  path: deep.Target<number | undefined>;
+  label: string;
+}
+
+/** Edits a min or a max. Clearing it removes the limit. */
+const Limit = ({ path, label }: LimitProps): ReactElement => {
+  const { set, remove, mode } = Form.useContext();
+  const state = Form.useFieldState(path, { optional: true });
+  return (
+    <Input.Item
+      label={label}
+      padHelpText={false}
+      helpText={state?.status.message}
+      status={state?.status.variant}
+    >
+      <Input.Numeric
+        value={state?.value}
+        onChange={(v) => set(path, v)}
+        onClear={() => remove(path)}
+        placeholder="None"
+        aria-label={label}
+        preview={mode === "preview"}
+      />
+    </Input.Item>
+  );
+};
+
+/** Edits the min and max of a number field: the values that a write task accepts. */
+const Limits = ({ path, field }: OptionalProps): ReactElement | null =>
+  isLimited(field) ? (
+    <>
+      <Limit path={path.min} label="Min" />
+      <Limit path={path.max} label="Max" />
+    </>
+  ) : null;
+
 const OptionsForm = ({ path, field }: OptionalProps): ReactElement => (
   <Form.Sections>
     <Form.Section>
-      <Flex.Box x>
-        <Optional path={path} field={field} />
-      </Flex.Box>
+      <Optional path={path} field={field} />
+      <Limits path={path} field={field} />
       {isMappable(field) && <EnumValues path={path} label="Enum mapping" />}
     </Form.Section>
   </Form.Sections>
@@ -200,9 +314,9 @@ export interface OptionsProps extends Pick<
 }
 
 /**
- * A grid cell that sums up the default and the enum mapping of a JSON field, and opens
- * a dialog that edits them. A field with no options shows "None" and opens nothing, as
- * does a read-only field that sets neither.
+ * A grid cell that sums up the default, the min and max, and the enum mapping of a JSON
+ * field, and opens a dialog that edits them. A read-only field that sets none of them
+ * shows "None" and opens nothing.
  */
 export const Options = ({
   path,
@@ -212,7 +326,7 @@ export const Options = ({
   "aria-label": ariaLabel,
 }: OptionsProps): ReactElement => {
   const summary = summarize(field);
-  const opens = showsDefault(field) && (preview !== true || summary != null);
+  const opens = preview !== true || summary != null;
   return (
     <Dialog.Frame variant="floating">
       <Dialog.Trigger
@@ -232,11 +346,9 @@ export const Options = ({
           {summary ?? "None"}
         </Text.Text>
       </Dialog.Trigger>
-      {showsDefault(field) && (
-        <Dialog.Dialog className={CSS.BE("icd-options", "dialog")}>
-          <OptionsForm path={path} field={field} />
-        </Dialog.Dialog>
-      )}
+      <Dialog.Dialog className={CSS.BE("icd-options", "dialog")}>
+        <OptionsForm path={path} field={field} />
+      </Dialog.Dialog>
     </Dialog.Frame>
   );
 };

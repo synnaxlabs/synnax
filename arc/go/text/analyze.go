@@ -37,6 +37,10 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// triggerParam is the input of a call that a wire only activates. The `$` keeps it
+// apart from every parameter name a function can declare.
+const triggerParam = "$trigger"
+
 // keyGenerator produces globally unique IR node keys. It maintains a running
 // per-role counter so that successive channel reads, writes, or function
 // invocations with the same logical name receive distinct keys.
@@ -809,8 +813,7 @@ func readsChannel(
 		return true
 	}
 	for _, primary := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
-		head, tail := parser.PrimaryNameParts(primary)
-		sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+		sym, err := ctx.Scope.ResolveName(ctx, parser.PrimaryName(primary))
 		if err == nil && sym.Type.Kind == types.KindChan {
 			return true
 		}
@@ -823,11 +826,11 @@ func namedSymbol(
 	ctx acontext.Context[parser.IFunctionContext],
 	expr parser.IExpressionContext,
 ) *symbol.Symbol {
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return nil
 	}
-	sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	sym, err := ctx.Scope.ResolveName(ctx, n)
 	if err != nil || sym.Kind == symbol.KindConstant {
 		return nil
 	}
@@ -1014,8 +1017,8 @@ func analyzeIdentifierByRole(
 	shell *shellBuilder,
 	isFirst, isSink bool,
 ) (flowNodeResult, bool) {
-	name := parser.IdentifierName(ctx.AST)
-	sym, err := ctx.ResolveQualified(parser.IdentifierParts(ctx.AST))
+	name := parser.IdentifierName(ctx.AST).String()
+	sym, err := ctx.ResolveName(parser.IdentifierName(ctx.AST))
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return flowNodeResult{}, false
@@ -1489,7 +1492,7 @@ func lowerAssignment(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) ([]ir.Node, []ir.Edge, bool) {
-	sym, err := ctx.Scope.Resolve(ctx, ctx.AST.IDENTIFIER().GetText())
+	sym, err := ctx.Scope.ResolveName(ctx, parser.AssignmentName(ctx.AST))
 	if err != nil {
 		return nil, nil, true
 	}
@@ -1573,11 +1576,11 @@ func lowerAliasRebind(
 	if register == nil {
 		return nil, nil, true
 	}
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return nil, nil, true
 	}
-	rhs, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	rhs, err := ctx.Scope.ResolveName(ctx, n)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, nil, false
@@ -1882,7 +1885,7 @@ func analyzeFunctionNode(
 		return nodeResult{}, false
 	}
 	n.Inputs = inputs
-	inputParam := ir.DefaultInputParam
+	inputParam := triggerParam
 	if sym.Trigger.Target != "" {
 		inputParam = sym.Trigger.Target
 	}
@@ -1965,7 +1968,7 @@ func wireVarEdges[T antlr.ParserRuleContext](
 	for i, p := range n.Inputs {
 		// A lifted input carries the name its expression reads, such as m.doubled.
 		head, tail, _ := strings.Cut(p.Name, ".")
-		vsym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+		vsym, err := ctx.Scope.ResolveName(ctx, parser.Name{Head: head, Tail: tail})
 		if err != nil {
 			continue
 		}
@@ -2449,7 +2452,7 @@ func implicitTriggers[T antlr.ParserRuleContext](
 	head antlr.ParserRuleContext,
 ) ([]nodeResult, bool) {
 	var triggers []nodeResult
-	for _, chName := range headChannelReads(ctx, head) {
+	for _, chName := range headChannelReads(ctx, shell, head) {
 		chanSym, err := ctx.Scope.Resolve(ctx, chName)
 		if err != nil {
 			continue
@@ -2482,8 +2485,7 @@ func headVarReads[T antlr.ParserRuleContext](
 	var nodes []*ir.Node
 	for _, arg := range symbol.FunctionArguments(fn) {
 		for _, pe := range parser.CollectNamedPrimaries(arg.Expr, ctx.FmtStrings) {
-			head, tail := parser.PrimaryNameParts(pe)
-			sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+			sym, err := ctx.Scope.ResolveName(ctx, parser.PrimaryName(pe))
 			if err != nil || !isExprReadVar(sym) {
 				continue
 			}
@@ -2497,9 +2499,11 @@ func headVarReads[T antlr.ParserRuleContext](
 }
 
 // headChannelReads returns the channels a flow head reads, through its own
-// expression or through a call's computed inputs. A constant reads none.
+// expression, a call's computed inputs, or the body of the function it calls. A
+// constant reads none.
 func headChannelReads[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
+	shell *shellBuilder,
 	head antlr.ParserRuleContext,
 ) map[uint32]string {
 	root := ctx.Scope.Root()
@@ -2514,9 +2518,57 @@ func headChannelReads[T antlr.ParserRuleContext](
 	if !ok {
 		return reads
 	}
-	for _, arg := range symbol.FunctionArguments(fn) {
+	args := symbol.FunctionArguments(fn)
+	for _, arg := range args {
 		if synth, err := root.GetChildByParserRule(arg.Expr); err == nil {
 			maps.Copy(reads, synth.Channels.Read)
+		}
+	}
+	maps.Copy(reads, calleeChannelReads(ctx, shell, fn, args))
+	return reads
+}
+
+// calleeChannelReads returns the channels that the body of the function fn calls
+// reads. A read through a channel input resolves to the channel its argument names.
+func calleeChannelReads[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	shell *shellBuilder,
+	fn parser.IFunctionContext,
+	args []symbol.Argument,
+) map[uint32]string {
+	callee, err := ctx.ResolveQualified(parser.FunctionNameParts(fn))
+	if err != nil {
+		return nil
+	}
+	positional := slices.DeleteFunc(
+		slices.Clone(callee.Type.Inputs),
+		func(p types.Param) bool { return p.Name == callee.Trigger.Target },
+	)
+	exprs := make(map[string]parser.IExpressionContext, len(args))
+	for _, arg := range args {
+		if arg.Name != "" {
+			exprs[arg.Name] = arg.Expr
+		} else if arg.Index < len(positional) {
+			exprs[positional[arg.Index].Name] = arg.Expr
+		}
+	}
+	children := callee.Children()
+	reads := make(map[uint32]string, len(callee.Channels.Read))
+	for id, name := range callee.Channels.Read {
+		i := slices.IndexFunc(children, func(c *symbol.Symbol) bool {
+			return c.Kind == symbol.KindInput && uint32(c.ID) == id
+		})
+		if i < 0 {
+			reads[id] = name
+			continue
+		}
+		expr, ok := exprs[children[i].Name]
+		if !ok {
+			continue
+		}
+		argName := parser.GetExpressionText(expr)
+		if arg, err := ctx.Scope.Resolve(ctx, argName); err == nil {
+			reads[shell.channelKey(arg)] = argName
 		}
 	}
 	return reads
@@ -2527,8 +2579,7 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 	isLast := p.currentIndex == p.totalFlowNodes
 	isSink := isLast && flowNode.Identifier() != nil
 
-	// Inject implicit triggers for an expression as the first node. A function
-	// node only has a synthetic when its callee is WASM-only.
+	implicit := false
 	if p.currentIndex == 1 && p.prevNode == nil {
 		var head antlr.ParserRuleContext
 		if expr := flowNode.Expression(); expr != nil {
@@ -2539,6 +2590,7 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 		if head != nil && !p.injectImplicitTriggers(head) {
 			return false
 		}
+		implicit = p.prevNode != nil
 	}
 
 	isFirst := p.prevNode == nil
@@ -2547,6 +2599,10 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 	)
 	if !ok {
 		return false
+	}
+	// An implicit trigger activates the head and never feeds a declared trigger.
+	if implicit {
+		result.node.input.Param = triggerParam
 	}
 
 	if result.bodyScope != nil {
@@ -2572,7 +2628,7 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 		}
 		// A value written to a variable of another unit converts on the way.
 		if from, to := p.prevNode.Outputs[0].Type, node.node.Outputs; isSink &&
-			len(to) > 0 && types.UnitsConvertible(from.Unit, to[0].Type.Unit) {
+			len(to) > 0 && types.WriteConverts(from.Unit, to[0].Type.Unit) {
 			scale := buildScaleNode(from, to[0].Type, p.kg)
 			p.edges = append(p.edges, ir.Edge{
 				Source: p.prevOutput,
@@ -2814,9 +2870,7 @@ func (p *inputParser) parseAnonymous(
 		if pos >= len(exprs) {
 			break
 		}
-		value, typ, ok := p.parse(
-			exprs[pos], input[i].Type, fmt.Sprintf("position %d", pos),
-		)
+		value, typ, ok := p.parse(exprs[pos], input[i].Type, input[i].Name)
 		if !ok {
 			return false
 		}
@@ -2838,10 +2892,8 @@ func (p *inputParser) parse(
 	// Top-level literal variables cannot be reassigned, so they inline; so
 	// does any literal variable with no write sites in the source. Any
 	// other value variable stamps a var ref to its node instead.
-	if head, tail := parser.ExpressionNameParts(expr); head != "" {
-		if value, typ, ok, done := p.parseName(
-			expr, head, tail, paramType, paramName,
-		); done {
+	if n := parser.ExpressionName(expr); n.Head != "" {
+		if value, typ, ok, done := p.parseName(expr, n, paramType, paramName); done {
 			return value, typ, ok
 		}
 	}
@@ -2871,12 +2923,11 @@ func (p *inputParser) parse(
 // the expression falls through to the other input forms.
 func (p *inputParser) parseName(
 	expr parser.IExpressionContext,
-	head string,
-	tail string,
+	n parser.Name,
 	paramType types.Type,
 	paramName string,
 ) (value any, typ types.Type, ok, done bool) {
-	sym, err := p.ctx.Scope.ResolveMember(p.ctx, head, tail)
+	sym, err := p.ctx.Scope.ResolveName(p.ctx, n)
 	if err != nil {
 		return nil, paramType, false, false
 	}
@@ -2911,7 +2962,7 @@ func (p *inputParser) parseVariable(
 	paramType types.Type,
 ) (any, types.Type, bool) {
 	t, value := sym.Type.UnwrapChan(), varValue(sym)
-	convertible := types.UnitsConvertible(t.Unit, paramType.Unit)
+	convertible := types.WriteConverts(t.Unit, paramType.Unit)
 	check := convertible && rn != nil
 	// A value that is not finite is text, the same in each unit.
 	_, nonFinite := sym.DefaultValue.(string)
@@ -3561,7 +3612,8 @@ func analyzeSingleInvocation(
 		if !ok {
 			return nil, false
 		}
-		targets := []ir.Handle{result.input}
+		// An implicit trigger activates the call and never feeds a declared trigger.
+		targets := []ir.Handle{{Node: result.node.Key, Param: triggerParam}}
 		for _, arg := range result.args {
 			targets = append(targets, ir.Handle{
 				Node:  arg.Key,

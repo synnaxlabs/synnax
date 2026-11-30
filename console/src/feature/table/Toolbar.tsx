@@ -25,16 +25,16 @@ import {
   Staleness,
   Table,
 } from "@synnaxlabs/pluto";
-import { deep, type text, TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
-import { type z } from "zod";
+import { deep, type text } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
+import type { z } from "zod";
 
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Export } from "@/platform/export";
 import { MultiEdit } from "@/platform/multiedit";
-import { type Panel } from "@/platform/panel";
+import type { Panel } from "@/platform/panel";
 import { Toolbar as Base } from "@/platform/toolbar";
 import { Session } from "@/session";
 
@@ -269,14 +269,17 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
       </Form.Section>
       {selection.has("stalenessTimeout") && (
         <MultiEdit.StalenessSection
-          colors={selection.colors("stalenessColor", () =>
-            Staleness.resolveColor(undefined, theme),
-          )}
           timeout={selection.first("stalenessTimeout")}
-          unit={TimeSpan.SECOND}
-          onColorChange={(c) => selection.set("stalenessColor", c)}
           onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-        />
+        >
+          <MultiEdit.ColorField
+            label="Color"
+            values={selection.colors("stalenessColor", () =>
+              Staleness.resolveColor(undefined, theme),
+            )}
+            onChange={(c) => selection.set("stalenessColor", c)}
+          />
+        </MultiEdit.StalenessSection>
       )}
       {selection.has("precision") && (
         <MultiEdit.NumberFormatSection

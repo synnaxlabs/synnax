@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/framework"
 	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
+	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/internal/telem"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -331,16 +332,87 @@ func (p *Plugin) processStruct(
 	if len(typeParams) > 0 {
 		data.AddSystem("type_traits")
 	}
+	checked := fields
 	if resolver.CanUseInheritance(form, "cpp", data.table) {
 		serializer.HasExtends = true
 		serializer.ParentTypes = p.parentTypes(form, data)
 		fields = form.Fields
+		checked = resolution.OwnedFields(s, form, data.table)
 	}
 	serializer.Fields = make([]fieldData, 0, len(fields))
 	for _, field := range fields {
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
+	serializer.Checks = append(
+		lessThans(s, data.table),
+		patternChecks(checked, data)...,
+	)
 	return serializer, nil
+}
+
+// lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
+// inherited fields included.
+func lessThans(s resolution.Type, table *resolution.Table) []checkData {
+	fields, _ := resolution.RecordFields(s, table)
+	var checks []checkData
+	for _, f := range fields {
+		lt := validation.LessThan(f.Domains, "cpp")
+		if lt == nil {
+			continue
+		}
+		other, _ := lo.Find(fields, func(o resolution.Field) bool {
+			return o.Name == lt.Field
+		})
+		message := lt.Message
+		if message == "" {
+			message = "must be less than " + lt.Field
+		}
+		checks = append(checks, checkData{
+			Invalid: fmt.Sprintf(
+				"!(result.%s < result.%s)", memberName(f), memberName(other),
+			),
+			Key:     f.Name,
+			Message: strconv.Quote(message),
+		})
+	}
+	return checks
+}
+
+// patternChecks returns the checks of the @validate pattern rules on fields, which an
+// optional field passes when absent, and a field that failed to parse skips.
+func patternChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		rules := validation.FieldRules(f, data.table)
+		if rules.Pattern == nil {
+			continue
+		}
+		data.AddSystem("regex")
+		key := casing.FieldSnake(f.Name)
+		member := "result." + memberName(f)
+		patternVar := memberName(f) + "_pattern"
+		value := member
+		guard := fmt.Sprintf(`!parser.field_has_err("%s") && `, key)
+		if f.Optional {
+			value = "*" + member
+			guard = member + ".has_value() && " + guard
+		}
+		invalid := fmt.Sprintf(
+			"%s!std::regex_search(%s, %s)", guard, value, patternVar,
+		)
+		message := "must match " + *rules.Pattern
+		if rules.PatternMessage != nil {
+			message = *rules.PatternMessage
+		}
+		checks = append(checks, checkData{
+			Invalid:    invalid,
+			Key:        key,
+			Message:    strconv.Quote(message),
+			Pattern:    `R"re(` + *rules.Pattern + `)re"`,
+			PatternVar: patternVar,
+		})
+	}
+	return checks
 }
 
 // serializerTypeParams returns the type parameters of form that have no default.
@@ -373,7 +445,8 @@ func (p *Plugin) parentTypes(
 
 // objectMap returns the map type behind ref, whether its values are structs, and
 // whether to_json must build its JSON object by hand: nlohmann_json writes non-string
-// keys as an array of pairs and cannot reach the to_json member of a struct.
+// keys as an array of pairs, cannot reach the to_json member of a struct, and writes
+// bytes as an array instead of base64.
 func objectMap(
 	ref resolution.TypeRef,
 	table *resolution.Table,
@@ -390,7 +463,8 @@ func objectMap(
 	}
 	key := ref.TypeArgs[0]
 	return ref, isStruct, isStruct || key.IsTypeParam() ||
-		mapKeyBase(key, table) != "string"
+		mapKeyBase(key, table) != "string" ||
+		resolution.PrimitiveBase(ref.TypeArgs[1], table) == "bytes"
 }
 
 // mapKeyBase returns the primitive that a map key is written as. C++ holds a string
@@ -698,6 +772,9 @@ func (f fieldParser) vector(elemType string) string {
 		return f.plain(fmt.Sprintf("std::optional<std::vector<%s>>", elemType))
 	}
 	vec := fmt.Sprintf("std::vector<%s>", elemType)
+	if validation.NonEmpty(f.field) {
+		return fmt.Sprintf(`parser.required_field<%s>("%s")`, vec, f.jsonName)
+	}
 	return f.withFallback(vec, vec+"{}")
 }
 
@@ -737,15 +814,39 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 		_, parseFn := f.unionNames(union)
 		return fmt.Sprintf(
 			`[&] {
-        std::vector<%s> result;
+        std::vector<%s> result;%s
         if (parser.has("%s"))
-            parser.iter("%s", [&result](x::json::Parser& p) { result.push_back(%s(p)); });
+            parser.iter("%s", [&result](x::json::Parser& p) { result.push_back(%s(p)); });%s
         return result;
     }()`,
-			innerType, f.jsonName, f.jsonName, parseFn,
+			innerType, f.nonEmptyBefore(), f.jsonName, f.jsonName, parseFn,
+			f.nonEmptyCheck(),
 		)
 	}
 	return f.vector(innerType)
+}
+
+// nonEmptyBefore returns the statement that counts the parser's errors before a
+// required list parses, or "" for any other field.
+func (f fieldParser) nonEmptyBefore() string {
+	if !validation.NonEmpty(f.field) {
+		return ""
+	}
+	return `
+        const auto before = parser.errors == nullptr ? 0 : parser.errors->size();`
+}
+
+// nonEmptyCheck returns the statement that reports an empty result for a required
+// list, or "" for any other field. A value that is not an array has an error already.
+func (f fieldParser) nonEmptyCheck() string {
+	if !validation.NonEmpty(f.field) {
+		return ""
+	}
+	return fmt.Sprintf(`
+        if (result.empty() && (parser.errors == nullptr || parser.errors->size() == before))
+            parser.field_err("%s", "This field is required");`,
+		f.jsonName,
+	)
 }
 
 // named parses a field whose type resolves to an enum, struct, union, or struct alias.
@@ -970,8 +1071,11 @@ func toJSONExprForField(
 		telem.IsTimeSpan(typeRef, data.table, "cpp") {
 		return w.method("nanoseconds")
 	}
-	if resolution.PrimitiveBase(typeRef, data.table) == "uuid" {
+	switch resolution.PrimitiveBase(typeRef, data.table) {
+	case "uuid":
 		return w.method("to_json")
+	case "bytes":
+		return w.call("x::json::to_json")
 	}
 	return w.value()
 }
@@ -1028,6 +1132,8 @@ func (w fieldWriter) objectMap(mapRef resolution.TypeRef, isStruct bool) string 
 	value := "item"
 	if isStruct {
 		value = "item.to_json()"
+	} else if resolution.PrimitiveBase(mapRef.TypeArgs[1], w.data.table) == "bytes" {
+		value = "x::json::to_json(item)"
 	}
 	return w.guard(fmt.Sprintf(`{
         auto obj = x::json::json::object();
@@ -1064,6 +1170,9 @@ func (w fieldWriter) array(elemType resolution.TypeRef) string {
         for (const auto& item : %s) arr.push_back(item.to_json());
         j["%s"] = arr;
     }`, w.source(), w.jsonName))
+	}
+	if resolution.PrimitiveBase(elemType, w.data.table) == "bytes" {
+		return w.call("x::json::to_array")
 	}
 	elem, _, ok := resolution.Dealias(elemType, w.data.table)
 	if !ok {
@@ -1214,7 +1323,7 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(v.IntValue, 10)
 	case resolution.ValueKindFloat:
-		return fmt.Sprintf("%f", v.FloatValue)
+		return literal.Float(v.FloatValue)
 	case resolution.ValueKindBool:
 		return strconv.FormatBool(v.BoolValue)
 	case resolution.ValueKindStruct:
@@ -1308,6 +1417,19 @@ type serializerData struct {
 	ParentTypes    []parentTypeData
 	HasExtends     bool
 	IsGeneric      bool
+	// Checks holds the checks that parse runs on the parsed value.
+	Checks []checkData
+}
+
+// checkData is a parse check that reports Message on the JSON key Key when the C++
+// expression Invalid holds. A pattern check also declares the regex PatternVar from
+// the C++ literal Pattern.
+type checkData struct {
+	Invalid    string
+	Key        string
+	Message    string
+	Pattern    string
+	PatternVar string
 }
 
 type parentTypeData struct {

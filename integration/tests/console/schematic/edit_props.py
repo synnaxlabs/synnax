@@ -14,17 +14,19 @@ from console.schematic import Button, Properties, Schematic, Symbol, Value
 CHANNEL_NAME = "button_cmd"
 INDEX_NAME = "button_idx"
 
-# Display names of every schematic edge variant, mirroring the variant selector
-# dropdown (pluto SELECT_DATA in edge/common/segmented/Form.tsx). A name whose key
-# does not resolve in the edge registry crashes the schematic graph view, so this
-# list guards every option the user can pick.
+# Display names of every schematic edge variant, mirroring the items of SelectVariant in
+# Pluto's edge/common/segmented/Form.tsx. A name whose key does not resolve in the edge
+# registry crashes the schematic graph view, so this list guards every option the user
+# can pick.
 EDGE_VARIANTS = [
     "Pipe",
-    "Electrical",
-    "Secondary",
+    "Hose",
     "Jacketed",
-    "Hydraulic",
-    "Pneumatic",
+    "Connection",
+    "Capillary",
+    "Electric signal",
+    "Pneumatic signal",
+    "Hydraulic signal",
     "Data",
 ]
 
@@ -143,7 +145,6 @@ class EditProps(ConsoleCase):
             "notation": "standard",
             "precision": 2,
             "averaging_window": 1,
-            "stale_color": "",
             "stale_timeout": 5,
         }
         assert_symbol_properties(value, default_props)
@@ -154,7 +155,6 @@ class EditProps(ConsoleCase):
             "notation": "scientific",
             "precision": 4,
             "averaging_window": 4,
-            "stale_color": "#FF0000",
             "stale_timeout": 10,
         }
         value.set_properties(
@@ -162,7 +162,6 @@ class EditProps(ConsoleCase):
             notation="scientific",
             precision=4,
             averaging_window=4,
-            stale_color="#FF0000",
             stale_timeout=10,
         )
         assert_symbol_properties(value, expected_edited_props)
@@ -174,7 +173,6 @@ class EditProps(ConsoleCase):
             "notation": "engineering",
             "precision": 7,
             "averaging_window": 3,
-            "stale_color": "#00FF00",
             "stale_timeout": 15,
         }
         non_default_value = schematic.create_symbol(
@@ -184,7 +182,6 @@ class EditProps(ConsoleCase):
                 notation="engineering",
                 precision=7,
                 averaging_window=3,
-                stale_color="#00FF00",
                 stale_timeout=15,
             )
         )

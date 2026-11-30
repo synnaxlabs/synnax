@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -37,6 +38,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -44,8 +47,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
@@ -503,6 +506,57 @@ var _ = Describe("Retrieve", func() {
 		Expect(res.Tasks[0].Key).To(Equal(tsk.Key))
 	})
 
+	It("Should keep only the tasks whose config uses the given ICDs", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+			Type: resource.TypeTask,
+		})
+		createUsing := func(ic icd.ICD, r rack.Key) task.Task {
+			GinkgoHelper()
+			t := task.Task{
+				Type: kafka.WriteTaskType,
+				Rack: r,
+				Name: "Setpoints",
+				Config: msgpack.EncodedJSON{"targets": []any{map[string]any{
+					"key":     "plant",
+					"topic":   "plant",
+					"icd":     ic.Key.String(),
+					"message": map[string]any{"message": ic.Messages[0].Key.String()},
+				}}},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			return t
+		}
+		createICD := func() icd.ICD {
+			GinkgoHelper()
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{{
+				Key:     uuid.New(),
+				Name:    "Setpoint",
+				Payload: icd.Payload{Variant: icd.JSONPayload{}},
+			}}}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.ICD.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			return ic
+		}
+		used := createICD()
+		saved := createUsing(used, svc.Rack.EmbeddedKey)
+		draft := createUsing(used, 0)
+		createUsing(createICD(), svc.Rack.EmbeddedKey)
+		createTask(ctx)
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
+			Where: &task.Where{ICDs: []uuid.UUID{used.Key}},
+		}))
+		Expect(res.Tasks).To(ConsistOf(
+			HaveField("Key", saved.Key),
+			HaveField("Key", draft.Key),
+		))
+	})
+
 	It("Should treat a missing key as a non-match", func(ctx SpecContext) {
 		u := createUser(ctx)
 		t := createTask(ctx)
@@ -616,7 +670,7 @@ func streamCommands(ctx SpecContext) <-chan task.Command {
 		Keys:        channel.Keys{svc.Task.CommandChannelKey()},
 		SendOpenAck: true,
 	}))
-	requests, responses := confluence.Attach(streamer, 2)
+	requests, responses := confluencetestutil.Attach(streamer, 2)
 	sCtx, cancel := signal.Isolated()
 	shutdown := signal.NewHardShutdown(sCtx, cancel)
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -661,14 +715,14 @@ func stallWrites(ctx SpecContext) {
 	shutdown := signal.NewHardShutdown(sCtx, cancel)
 	const streamerCount = 16
 	var (
-		requests  = make([]confluence.Inlet[ts.StreamerRequest], streamerCount)
-		responses = make([]confluence.Outlet[ts.StreamerResponse], streamerCount)
+		requests  = make([]confluence.Inlet[cesium.StreamerRequest], streamerCount)
+		responses = make([]confluence.Outlet[cesium.StreamerResponse], streamerCount)
 	)
 	for i := range streamerCount {
-		streamer := MustSucceed(node.Storage.TS.NewStreamer(ts.StreamerConfig{
-			Channels: []ts.ChannelKey{ch.Key().StorageKey()},
+		streamer := MustSucceed(node.Storage.TS.NewStreamer(cesium.StreamerConfig{
+			Channels: []cesium.ChannelKey{uint32(ch.Key())},
 		}))
-		requests[i], responses[i] = confluence.Attach(streamer, 1)
+		requests[i], responses[i] = confluencetestutil.Attach(streamer, 1)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	}
 	var (
@@ -680,8 +734,9 @@ func stallWrites(ctx SpecContext) {
 		// Ginkgo cancels ctx when the spec ends, which is before the cleanup stops the
 		// writers.
 		w := MustSucceed(svc.Framer.OpenWriter(sCtx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		parked.Go(func() {
 			defer GinkgoRecover()
@@ -763,8 +818,9 @@ var _ = Describe("Delete", func() {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		commands := streamCommands(ctx)
 		driver := make(chan struct{})
@@ -957,71 +1013,6 @@ var _ = Describe("Delete", func() {
 			2,
 			func(_ SpecContext, t task.Task) resource.ID { return t.Rack.ResourceID() },
 		),
-	)
-})
-
-var _ = Describe("Copy", func() {
-	var (
-		u    user.User
-		t    task.Task
-		name string
-	)
-	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
-		t = createTask(ctx)
-		name = "Copy " + uuid.New().String()
-	})
-	// copyNeeds returns what a copy of t needs: retrieve on t, create on the copy and
-	// its status, and update on its rack.
-	copyNeeds := func() []need {
-		return []need{
-			{access.ActionRetrieve, t.ResourceID()},
-			{access.ActionCreate, resource.ID{Type: resource.TypeTask}},
-			{access.ActionCreate, resource.ID{Type: resource.TypeStatus}},
-			{access.ActionUpdate, t.Rack.ResourceID()},
-		}
-	}
-	copyAs := func(ctx SpecContext) (apitask.CopyResponse, error) {
-		return copyTask(AuthedCtx(ctx, u), apitask.CopyRequest{Key: t.Key, Name: name})
-	}
-	countCopies := func(ctx SpecContext) int {
-		GinkgoHelper()
-		return MustSucceed(svc.Task.NewRetrieve().
-			Where(task.MatchNames(name)).
-			Count(ctx, node.DB))
-	}
-	It("Should copy the task under a new key", func(ctx SpecContext) {
-		grantAll(ctx, u, copyNeeds()...)
-		res := MustSucceed(copyAs(ctx))
-		Expect(res.Task.Key).ToNot(Equal(t.Key))
-		Expect(retrieveTask(ctx, res.Task.Key).Name).To(Equal(name))
-	})
-
-	DescribeTable(
-		"Should refuse the copy and store nothing",
-		func(ctx SpecContext, refused int) {
-			needs := copyNeeds()
-			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, needs[refused].action, needs[refused].object))
-			Expect(countCopies(ctx)).To(BeZero())
-		},
-		Entry("without retrieve on the task", 0),
-		Entry("without update on its rack", 3),
-	)
-
-	It(
-		"Should refuse to copy a config naming a secret the subject cannot retrieve",
-		func(ctx SpecContext) {
-			t = createAlerts(ctx)
-			grantAll(ctx, u, copyNeeds()...)
-			rawKey, ok := t.Config["routing_key"].(string)
-			Expect(ok).To(BeTrue())
-			routingKey := uuid.MustParse(rawKey)
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, access.ActionRetrieve, secret.ResourceID(routingKey)))
-			Expect(countCopies(ctx)).To(BeZero())
-		},
 	)
 })
 

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/task/BindChannels";
-export * from "@/platform/task/BindReadChannels";
 export * from "@/platform/task/ChannelList";
 export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
@@ -35,6 +34,7 @@ export * from "@/platform/task/TableScaleForm";
 export * from "@/platform/task/TareButton";
 export * from "@/platform/task/types";
 export * from "@/platform/task/useChannelDeviceKeys";
+export * from "@/platform/task/useChannelPlans";
 export * from "@/platform/task/useCreate";
 export * from "@/platform/task/useDrifted";
 export * from "@/platform/task/useIsPreview";

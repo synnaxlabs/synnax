@@ -7,11 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type FileTransport,
-  type UnaryClient,
-  type UploadBody,
-} from "@synnaxlabs/freighter";
+import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
 import { array, type destructor, filter, record, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -57,7 +53,7 @@ const retrieveMultiParamsZ = z.union([
   ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-const createReqZ = z.object({ projects: projectZ.array() });
+const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
 
@@ -140,17 +136,24 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     const optimistic = array
       .toArray(projects)
       .map((p) => zod.parse(projectZ, p, { label: "project" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/project/create",
-          { projects: optimistic },
-          createReqZ,
-          createResZ,
-        ),
-    });
+    const rollbacks = [this.store.set(optimistic)];
+    // The create holds the dispatch queues before its first await, so a dispatch sent
+    // right after it waits for it.
+    const res = await this.dispatcher.create(
+      optimistic.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: () => opts.onOptimistic?.(optimistic),
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/project/create",
+              { projects: optimistic, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.projects);
     return isMany ? res.projects : res.projects[0];
   }

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -582,6 +583,7 @@ func (f *goFile) templateData(aliasOverrides map[string]string) *templateData {
 		AliasOverrides: aliasOverrides,
 	}
 	return &templateData{
+		patterns:   &[]patternVar{},
 		Package:    pkg,
 		OutputPath: f.outputPath,
 		Namespace:  namespace,
@@ -745,28 +747,22 @@ func processEnum(e resolution.Type) enumData {
 	values := make([]enumValueData, 0, len(form.Values))
 	for _, v := range form.Values {
 		values = append(values, enumValueData{
-			Name:     naming.ToPascalCase(v.Name),
+			Name:     naming.GetEnumValueName(v),
 			Doc:      doc.Get(v.Domains),
 			Value:    v.StringValue(),
 			IntValue: v.IntValue(),
 		})
 	}
-	startsAtOne := form.IsIntEnum && len(values) > 0 && values[0].IntValue == 1
-	if startsAtOne {
-		for i, v := range values {
-			if v.IntValue != int64(i+1) {
-				startsAtOne = false
-				break
-			}
-		}
+	ed := enumData{
+		Name:      name,
+		Doc:       doc.Get(e.Domains),
+		Values:    values,
+		IsIntEnum: form.IsIntEnum,
 	}
-	return enumData{
-		Name:        name,
-		Doc:         doc.Get(e.Domains),
-		Values:      values,
-		IsIntEnum:   form.IsIntEnum,
-		StartsAtOne: startsAtOne,
+	if form.IsIntEnum {
+		ed.Base = form.IntBase()
 	}
+	return ed
 }
 
 func processTypeDef(td resolution.Type, data *templateData) typeDefData {
@@ -831,12 +827,16 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 	if err := checkHeld(entry.Name, sd.IsGeneric, embeds, fields, data); err != nil {
 		return structData{}, err
 	}
+	siblings := resolution.UnifiedFields(entry, data.table)
+	parents := resolution.InheritedFields(form.Extends, data.table)
 	for _, field := range fields {
 		if !defaultOnly.Contains(field.Name) {
 			sd.Fields = append(sd.Fields, processField(field, data))
 		}
 		if genMethods {
-			addFieldMethods(&sd, field, defaultOnly.Contains(field.Name), data)
+			addFieldMethods(
+				&sd, field, siblings, restated(field, defaultOnly, parents), data,
+			)
 		}
 	}
 	if genMethods {
@@ -945,14 +945,17 @@ func embedExtends(
 	return embeds
 }
 
-// addFieldMethods adds the default fills and validation checks of field. defaultOnly
-// marks a field that only restates an inherited default.
+// addFieldMethods adds the default fills and validation checks of field. siblings are
+// the fields of field's struct. parent is the inherited field that field only restates
+// a default of, or nil.
 func addFieldMethods(
 	sd *structData,
 	field resolution.Field,
-	defaultOnly bool,
+	siblings []resolution.Field,
+	parent *resolution.Field,
 	data *templateData,
 ) {
+	defaultOnly := parent != nil
 	fd := data.forField(field)
 	if defaultGroupName(field) == "" {
 		fills := goDefaultFills(field, fd)
@@ -971,7 +974,14 @@ func addFieldMethods(
 		sd.ConstraintChecks,
 		goConstraintChecks(field, defaultOnly, fd)...,
 	)
-	if step, ok := goRecurseStep(field, fd, validateRule); ok {
+	if chk, ok := goLessThanCheck(field, siblings, parent); ok {
+		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
+	}
+	if chk, ok := goPatternCheck(field, parent, data); ok {
+		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
+	}
+	// The embedded parent already reaches a field that only restates its default.
+	if step, ok := goRecurseStep(field, fd, validateRule); ok && !defaultOnly {
 		sd.ValidateRecurse = append(sd.ValidateRecurse, step)
 	}
 }
@@ -989,9 +999,7 @@ func addMethodImports(sd *structData, data *templateData) {
 		len(sd.ValidateRecurse) > 0 {
 		data.AddExternal(validateImportPath)
 	}
-	if hasSliceRecurse(sd.ValidateRecurse) {
-		data.AddExternal(strconvImportPath)
-	}
+	addRecurseImports(sd.ValidateRecurse, data)
 }
 
 // validateToAny errors when @go to_any marks a struct that its ToAny method cannot
@@ -1205,6 +1213,34 @@ type templateData struct {
 	Namespace  string
 	repoRoot   string
 	Decls      []declData
+	// patterns holds one compiled regex for each distinct regex of the pattern checks.
+	// Copies of the data share it, since any of them can add a check.
+	patterns *[]patternVar
+}
+
+// Patterns returns the regex vars the file declares.
+func (d *templateData) Patterns() []patternVar { return *d.patterns }
+
+// patternVar is a package-level regex that pattern checks match against.
+type patternVar struct {
+	// Name is the Go name of the var.
+	Name string
+	// Literal is the quoted regex.
+	Literal string
+}
+
+// patternVar returns the name of the var that holds pattern, adding the var when the
+// file has none for it.
+func (d *templateData) patternVar(pattern string) string {
+	literal := strconv.Quote(pattern)
+	for _, p := range *d.patterns {
+		if p.Literal == literal {
+			return p.Name
+		}
+	}
+	name := "validatePattern" + strconv.Itoa(len(*d.patterns))
+	*d.patterns = append(*d.patterns, patternVar{Name: name, Literal: literal})
+	return name
 }
 
 // importAlias returns the import alias for a cross-package reference,
@@ -1356,11 +1392,12 @@ func (f fieldData) MsgpackTag() string {
 }
 
 type enumData struct {
-	Name        string
-	Doc         string
-	Values      []enumValueData
-	IsIntEnum   bool
-	StartsAtOne bool
+	Name      string
+	Doc       string
+	Values    []enumValueData
+	IsIntEnum bool
+	// Base is the Go underlying type of an integer enum.
+	Base string
 }
 
 // Receiver returns the single-letter, lowercased method receiver name for the enum type
@@ -1414,6 +1451,10 @@ import (
 {{- end}}
 )
 {{- end}}
+{{- range .Patterns}}
+
+var {{.Name}} = regexp.MustCompile({{.Literal}})
+{{- end}}
 {{- range .Decls}}
 {{- with .Alias}}
 {{- if .Doc}}
@@ -1460,9 +1501,9 @@ type {{.Name}}{{if .IsGeneric}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end
 {{formatDoc $enum.Name $enum.Doc}}
 {{- end}}
 {{- if $enum.IsIntEnum}}
-type {{$enum.Name}} uint8
+type {{$enum.Name}} {{$enum.Base}}
 
-{{"//"}}go:generate stringer -type={{$enum.Name}}
+{{"//"}}go:generate go tool stringer -type={{$enum.Name}}
 {{- if eq (len $enum.Values) 1}}
 {{- with index $enum.Values 0}}
 
@@ -1470,7 +1511,7 @@ type {{$enum.Name}} uint8
 
 {{formatDoc (printf "%s%s" $enum.Name .Name) .Doc}}
 {{- end}}
-const {{$enum.Name}}{{.Name}} {{$enum.Name}} = {{if $enum.StartsAtOne}}1{{else}}0{{end}}
+const {{$enum.Name}}{{.Name}} {{$enum.Name}} = {{.IntValue}}
 {{- end}}
 {{- else}}
 
@@ -1479,11 +1520,7 @@ const (
 {{- if $v.Doc}}
 	{{formatFieldDoc (printf "%s%s" $enum.Name $v.Name) $v.Doc | printf "%s"}}
 {{- end}}
-{{- if eq $i 0}}
-	{{$enum.Name}}{{$v.Name}} {{$enum.Name}} = iota{{if $enum.StartsAtOne}} + 1{{end}}
-{{- else}}
-	{{$enum.Name}}{{$v.Name}}
-{{- end}}
+	{{$enum.Name}}{{$v.Name}} {{$enum.Name}} = {{$v.IntValue}}
 {{- end}}
 )
 {{- end}}
@@ -1512,6 +1549,7 @@ const (
 {{- end}}
 )
 {{- end}}
+{{- end}}
 {{- if $enum.Values}}
 
 // IsValid reports whether {{$enum.Receiver}} is one of the defined {{$enum.Name}}
@@ -1524,7 +1562,6 @@ func ({{$enum.Receiver}} {{$enum.Name}}) IsValid() bool {
 		return false
 	}
 }
-{{- end}}
 {{- end}}
 {{- end}}
 {{- with .Struct}}
@@ -1649,12 +1686,24 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 {{- end}}
 {{- if eq .Kind "non_empty_string"}}
 	v.NotEmptyString("{{.FieldName}}", {{$val}})
+{{- else if eq .Kind "non_empty_slice"}}
+	v.NotEmptySlice("{{.FieldName}}", {{$val}})
 {{- else if eq .Kind "non_zero"}}
 	v.NonZero("{{.FieldName}}", {{$val}})
 {{- else if eq .Kind "min_len"}}
 	v.MinLength("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "max_len"}}
 	v.MaxLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_bytes"}}
+	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "max_bytes"}}
+	v.MaxBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_items"}}
+	v.MinItems("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "unique"}}
+	v.Unique("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
+{{- else if eq .Kind "increasing"}}
+	v.Increasing("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) bool { return {{$val}}[i-1]{{if .KeyGo}}.{{.KeyGo}}{{end}} < {{$val}}[i]{{if .KeyGo}}.{{.KeyGo}}{{end}} })
 {{- else if eq .Kind "ge"}}
 	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
@@ -1663,6 +1712,12 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	v.LessThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "finite"}}
 	v.Finite("{{.FieldName}}", {{$val}})
+{{- else if eq .Kind "multiple_of"}}
+	v.MultipleOf("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "lt"}}
+	v.Ternary("{{.FieldName}}", !({{$val}} < {{$s.Receiver}}.{{.Arg}}), {{.Message}})
+{{- else if eq .Kind "pattern"}}
+	v.Ternary("{{.FieldName}}", !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
 {{- end}}
 {{- if .Closes}}
 	}
@@ -1691,7 +1746,7 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	}
 {{- else if eq (printf "%s" .Kind) "map"}}
 	for key, value := range {{$s.Receiver}}.{{.GoName}} {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", key) })
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", {{.Key}}) })
 	}
 {{- end}}
 {{- end}}
@@ -1785,12 +1840,24 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 {{- end}}
 {{- if eq .Kind "non_empty_string"}}
 	v.NotEmptyString("{{.FieldName}}", {{$val}})
+{{- else if eq .Kind "non_empty_slice"}}
+	v.NotEmptySlice("{{.FieldName}}", {{$val}})
 {{- else if eq .Kind "non_zero"}}
 	v.NonZero("{{.FieldName}}", {{$val}})
 {{- else if eq .Kind "min_len"}}
 	v.MinLength("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "max_len"}}
 	v.MaxLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_bytes"}}
+	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "max_bytes"}}
+	v.MaxBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_items"}}
+	v.MinItems("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "unique"}}
+	v.Unique("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
+{{- else if eq .Kind "increasing"}}
+	v.Increasing("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) bool { return {{$val}}[i-1]{{if .KeyGo}}.{{.KeyGo}}{{end}} < {{$val}}[i]{{if .KeyGo}}.{{.KeyGo}}{{end}} })
 {{- else if eq .Kind "ge"}}
 	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
@@ -1799,6 +1866,12 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 	v.LessThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "finite"}}
 	v.Finite("{{.FieldName}}", {{$val}})
+{{- else if eq .Kind "multiple_of"}}
+	v.MultipleOf("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "lt"}}
+	v.Ternary("{{.FieldName}}", !({{$val}} < {{$vt.Receiver}}.{{.Arg}}), {{.Message}})
+{{- else if eq .Kind "pattern"}}
+	v.Ternary("{{.FieldName}}", !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
 {{- end}}
 {{- if .Closes}}
 	}
@@ -1827,7 +1900,7 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 	}
 {{- else if eq (printf "%s" .Kind) "map"}}
 	for key, value := range {{$vt.Receiver}}.{{.GoName}} {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", key) })
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", {{.Key}}) })
 	}
 {{- end}}
 {{- end}}
@@ -2034,3 +2107,18 @@ func ({{$r}} *{{.Name}}) SetDefaults() {
 {{- end}}
 `),
 )
+
+// restated returns the inherited field that field only restates a default of, or nil.
+func restated(
+	field resolution.Field,
+	defaultOnly set.Set[string],
+	parents map[string]resolution.Field,
+) *resolution.Field {
+	if !defaultOnly.Contains(field.Name) {
+		return nil
+	}
+	if parent, ok := parents[field.Name]; ok {
+		return &parent
+	}
+	return nil
+}

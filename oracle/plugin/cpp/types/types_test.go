@@ -966,7 +966,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					@cpp hand
 				}
 
-				GoStatus struct<Details?> extends Status<Details, Variant> {
+				GoStatus struct<Details?> extends Status<Details> {
 					variant Variant
 					-variant
 
@@ -1208,6 +1208,38 @@ var _ = Describe("C++ Types Plugin", func() {
 		)
 
 		It(
+			"Should give an int enum the smallest base that holds its members",
+			func() {
+				source := `
+				@cpp output "client/cpp/serial"
+
+				BaudRate enum {
+					baud_1200 = 1200
+					baud_19200 = 19200
+					baud_230400 = 230400
+				}
+
+				Offset enum {
+					back = -1
+					forward = 1
+				}
+
+				Connection struct {
+					baud_rate BaudRate = baud_19200
+					offset Offset = back
+				}
+			`
+				resp := MustGenerate(source, "serial", loader, cppPlugin)
+				ExpectContent(resp, "types.gen.h").
+					ToContain("enum class BaudRate : std::uint32_t {").
+					ToContain("Baud230400 = 230400,").
+					ToContain("enum class Offset : std::int8_t {").
+					ToContain("Back = -1,").
+					ToContain("BaudRate baud_rate = BaudRate::Baud19200;")
+			},
+		)
+
+		It(
 			"Should handle int enums with uint8_t underlying type",
 			func() {
 				source := `
@@ -1275,6 +1307,35 @@ var _ = Describe("C++ Types Plugin", func() {
 				Expect(content).To(ContainSubstring(`AXIS_KEY_Y_2 = "y2";`))
 			},
 		)
+
+		It("Should emit a narrowing enum as the kept members", func() {
+			source := `
+				@cpp output "client/cpp/modbus"
+
+				DataType enum {
+					float64 = "float64"
+					int16   = "int16"
+					json    = "json"
+				}
+
+				RegisterType enum of DataType {
+					int16
+				}
+
+				Register struct {
+					register_type RegisterType
+				}
+			`
+			table, diag := Analyze(source, "modbus", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+
+			resp := MustSucceed(
+				cppPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(`REGISTER_TYPE_INT_16 = "int16";`))
+			Expect(content).ToNot(ContainSubstring(`REGISTER_TYPE_JSON`))
+		})
 
 		It(
 			"Should use indirect for self-referential optional fields",
@@ -1616,6 +1677,45 @@ var _ = Describe("C++ Types Plugin", func() {
 						)
 				},
 			)
+
+			It("Should include cstdint for a standalone int enum", func() {
+				source := `
+					@cpp output "x/cpp/telem"
+
+					Code enum {
+						unknown = 0
+						uint8 = 1
+					}
+				`
+				resp := MustGenerate(source, "telem", loader, cppPlugin)
+
+				ExpectContent(resp, "types.gen.h").
+					ToContain(
+						"#include <cstdint>",
+						"enum class Code : std::uint8_t {",
+					)
+			})
+
+			It("Should add the headers that an enum's includes name", func() {
+				source := `
+					@cpp output "x/cpp/telem"
+
+					Code enum {
+						unknown = 0
+
+						@cpp includes "x/cpp/telem/telem.h"
+						@cpp system_includes "string"
+					}
+				`
+				resp := MustGenerate(source, "telem", loader, cppPlugin)
+
+				ExpectContent(resp, "types.gen.h").
+					ToContain(
+						"#include <string>",
+						`#include "x/cpp/telem/telem.h"`,
+						"enum class Code : std::uint8_t {",
+					)
+			})
 		})
 
 		Describe("Cross-namespace enum references", func() {
@@ -2498,6 +2598,27 @@ var _ = Describe("C++ Union Generation", func() {
 				)
 		},
 	)
+
+	It("Should escape an enum constant that a Windows SDK macro would expand", func() {
+		source := `
+			@cpp output "out"
+
+			Parity enum {
+				none = "none"
+				odd  = "odd"
+			}
+			Properties struct {
+				parity Parity = none
+			}
+		`
+		resp := MustGenerate(source, "serial", loader, cppPlugin)
+		ExpectContent(resp, "types.gen.h").
+			ToContain(
+				`constexpr const char* PARITY_NONE_ = "none";`,
+				`constexpr const char* PARITY_ODD_ = "odd";`,
+				`std::string parity = PARITY_NONE_;`,
+			)
+	})
 
 	It("Should include the header of a borrowed enum from another namespace", func() {
 		loader.Add("schemas/auth", `

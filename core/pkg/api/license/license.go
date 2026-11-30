@@ -43,11 +43,7 @@ type ServiceConfig struct {
 	License *license.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the license API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -73,7 +69,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -89,11 +85,11 @@ type (
 	RetrieveRequest  struct{}
 	RetrieveResponse = license.Info
 	ActivateRequest  struct {
-		Key string `json:"key" msgpack:"key"`
+		Key string `json:"key"`
 	}
 	ActivateResponse  = license.Info
 	DeactivateRequest struct {
-		Jti uuid.UUID `json:"jti" msgpack:"jti"`
+		Jti uuid.UUID `json:"jti"`
 	}
 	DeactivateResponse = license.Info
 )

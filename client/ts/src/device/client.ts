@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, deep, type destructor, filter, type record, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -43,8 +43,8 @@ import {
 } from "@/device/where.gen";
 import { group } from "@/group";
 import { query } from "@/query";
-import { type status } from "@/status";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import type { status } from "@/status";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_device_action_set";
 export const DELETE_CHANNEL_NAME = "sy_device_delete";
@@ -55,7 +55,7 @@ const createReqZ = <
   Model extends z.ZodType<string> = z.ZodString,
 >(
   schemas?: DeviceSchemas<Properties, Make, Model>,
-) => z.object({ devices: zod.toArray(deviceZ(schemas)) });
+) => z.object({ devices: zod.toArray(deviceZ(schemas)), dispatchKey: z.string() });
 
 const createResZ = <
   Properties extends z.ZodType<record.Unknown> = z.ZodType<record.Unknown>,
@@ -248,7 +248,7 @@ export class Client extends query.Retriever<
     );
   }
 
-  async retrieve<
+  override async retrieve<
     Properties extends z.ZodType<record.Unknown>,
     Make extends z.ZodType<string>,
     Model extends z.ZodType<string>,
@@ -257,9 +257,11 @@ export class Client extends query.Retriever<
       RetrieveSchemas<Properties, Make, Model>,
   ): Promise<Device<Properties, Make, Model>>;
 
-  async retrieve(params: Key | RetrieveSingleParams | OneParams): Promise<Device>;
+  override async retrieve(
+    params: Key | RetrieveSingleParams | OneParams,
+  ): Promise<Device>;
 
-  async retrieve<
+  override async retrieve<
     Properties extends z.ZodType<record.Unknown>,
     Make extends z.ZodType<string>,
     Model extends z.ZodType<string>,
@@ -268,11 +270,11 @@ export class Client extends query.Retriever<
       RetrieveSchemas<Properties, Make, Model>,
   ): Promise<Array<Device<Properties, Make, Model>>>;
 
-  async retrieve(
+  override async retrieve(
     params: Key[] | query.RequestInput<typeof retrieveMultiParamsZ>,
   ): Promise<Array<Device>>;
 
-  async retrieve(
+  override async retrieve(
     rawParams:
       | Key
       | Key[]
@@ -287,7 +289,7 @@ export class Client extends query.Retriever<
     if (schemas != null) {
       const request = retrieveParamsZ.parse(query.dropOne(rest));
       const devices = await this.fetchThrough(request, schemas);
-      checkForMultipleOrNoResults("device", request, devices, isSingle);
+      util.checkForMultipleOrNoResults("device", request, devices, isSingle);
       return isSingle ? devices[0] : devices;
     }
     if (isSingle) return await super.retrieve(rest);
@@ -341,17 +343,24 @@ export class Client extends query.Retriever<
     const { store: statuses } = this.cfg.statuses;
     // A status streamed during the request is newer than the reply.
     const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/device/create",
-            { devices: normalized },
-            createReqZ(schemas),
-            createResZ(schemas),
-          ),
-      });
+      // The create holds the dispatch queues before its first await, so a dispatch
+      // sent right after it waits for it.
+      const rollbacks = apply();
+      const res = await this.dispatcher.create(
+        normalized.map(({ key }) => key),
+        async (dispatchKey) =>
+          await query.optimistic({
+            rollbacks,
+            onOptimistic: opts.onOptimistic,
+            commit: async () =>
+              await this.cfg.unary.send(
+                "/device/create",
+                { devices: normalized, dispatchKey },
+                createReqZ(schemas),
+                createResZ(schemas),
+              ),
+          }),
+      );
       res.devices.forEach(({ status: st }) => {
         if (st != null) statuses.ingest(st, { since });
       });
@@ -394,10 +403,20 @@ export class Client extends query.Retriever<
     await this.dispatcher.send(key, array.toArray(actions));
   }
 
-  /** Subscribes to every device set delivered to the cache. Statuses excluded. */
-  onSet(handler: (device: Omit<Device, "status">) => void): destructor.Destructor {
+  /**
+   * Subscribes to every device set delivered to the cache, with where the set came
+   * from and whether the device is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (
+      device: Omit<Device, "status">,
+      origin: query.SetOrigin,
+      added: boolean,
+    ) => void,
+  ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 
@@ -457,7 +476,7 @@ export class Client extends query.Retriever<
     const devices = await this.store.retrieve([q.key], {
       refresh: q.includeStatus === true,
     });
-    checkForMultipleOrNoResults(
+    util.checkForMultipleOrNoResults(
       "device",
       { where: { key: { eq: q.key } } },
       devices,

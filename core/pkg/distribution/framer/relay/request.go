@@ -10,9 +10,10 @@
 package relay
 
 import (
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Request opens or updates a relay subscription, streaming live samples for the given
@@ -28,23 +29,32 @@ type Request struct {
 // Response carries a batch of live samples delivered to a relay subscriber.
 type Response struct {
 	// Frame holds the live samples for the subscribed channels.
-	Frame frame.Frame `json:"frame" msgpack:"frame"`
+	Frame frame.Frame `json:"frame"`
 	// Group identifies the control group that produced the frame, used to filter
 	// relayed frames (see relay ExcludeGroups).
-	Group uint32 `json:"group" msgpack:"group"`
+	Group uint32 `json:"group"`
 	// KeepAlive marks an empty response emitted on the wire so the client can detect a
 	// silently dead connection. The relay never sets it; the API layer's response
 	// sender does.
-	KeepAlive bool `json:"keep_alive" msgpack:"keep_alive"`
+	KeepAlive bool `json:"keep_alive"`
 	// Ack marks the empty response that answers a Request with AckRequested set. Acks
 	// arrive in the order of their requests.
-	Ack bool `json:"ack" msgpack:"ack"`
+	Ack bool `json:"ack"`
+	// Missed marks an empty response that a streamer opened with MissedRequested
+	// sends after the relay drops frames for it. The marker follows every frame
+	// buffered before the drops. Changes in the dropped frames never arrive, so a
+	// consumer that holds state from the stream must read it again.
+	Missed bool `json:"missed"`
+	// MissedRanges maps each channel with samples in the frames that a missed marker
+	// reports to the time range of those samples. A channel whose dropped samples carry
+	// no time range, such as a virtual channel, maps to the zero range.
+	MissedRanges map[channel.Key]telem.TimeRange `json:"missed_ranges,omitempty"`
 }
 
-func reqToStorage(req Request) ts.StreamerRequest {
-	return ts.StreamerRequest{Channels: req.Keys.Storage()}
+func reqToStorage(req Request) cesium.StreamerRequest {
+	return cesium.StreamerRequest{Channels: req.Keys.Uint32()}
 }
 
-func resFromStorage(res ts.StreamerResponse) Response {
+func resFromStorage(res cesium.StreamerResponse) Response {
 	return Response{Frame: frame.NewFromStorage(res.Frame), Group: res.Group}
 }

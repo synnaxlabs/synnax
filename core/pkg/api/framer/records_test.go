@@ -111,7 +111,7 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 	}
 	newLabel := func() label.Label {
-		return label.Label{Key: uuid.New(), Name: "change-channel"}
+		return label.Label{Key: uuid.New(), Name: "change-channel", Color: labelColor}
 	}
 	createColors := func(ctx SpecContext, named ...color.Named) {
 		GinkgoHelper()
@@ -308,9 +308,9 @@ var _ = Describe("Change channels", func() {
 				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).SetMany(
+						return svc.KV.NewWriter(tx).Create(
 							ctx,
-							pairs(readable, denied),
+							pairs(readable, denied)...,
 						)
 					})).To(Succeed())
 				}
@@ -323,9 +323,9 @@ var _ = Describe("Change channels", func() {
 				GinkgoHelper()
 				readable, denied := newRange(ctx), newRange(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.KV.NewWriter(tx).SetMany(
+					return svc.KV.NewWriter(tx).Create(
 						ctx,
-						pairs(readable, denied),
+						pairs(readable, denied)...,
 					)
 				})).To(Succeed())
 				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
@@ -479,3 +479,6 @@ var _ = Describe("Change channels", func() {
 		Expect(received()).To(Equal([]resource.ID{label.ResourceID(granted.Key)}))
 	})
 })
+
+// labelColor is the color of the labels that the specs create.
+var labelColor = color.Ref{Variant: color.FixedRef{}}

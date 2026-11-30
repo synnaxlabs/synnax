@@ -12,21 +12,9 @@ package v0
 import (
 	"uuid"
 
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/vmihailenco/msgpack/v5"
 )
-
-var _ gorp.Entry[Key] = User{}
-
-// ResourceID returns a unique identifier for the user for use within a resource
-// ontology.
-func (u User) ResourceID() resource.ID {
-	return resource.ID{Type: resource.TypeUser, Key: u.Key.String()}
-}
-
-// GorpKey implements gorp.Entry.
-func (u User) GorpKey() Key { return u.Key }
 
 // DecodeMsgpack implements msgpack.CustomDecoder, supporting both legacy uppercase
 // MessagePack field names (e.g. "Key", "Username") and new lowercase field names for
@@ -37,7 +25,7 @@ func (u *User) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(u)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(u)); err != nil {
 		return err
 	}
 	keyIsNil := u.Key == uuid.Nil()
@@ -47,7 +35,7 @@ func (u *User) DecodeMsgpack(dec *msgpack.Decoder) error {
 			Username string
 			Key      Key
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		if keyIsNil {

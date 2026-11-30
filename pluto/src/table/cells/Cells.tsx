@@ -12,11 +12,14 @@ import "@/table/cells/Cells.css";
 import { table } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
-import { type border, box, color, TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { type border, box, color } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
+import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Cell as Base } from "@/table/cells/Cell";
+import { Staleness } from "@/vis/staleness";
 import { Value as BaseValue } from "@/vis/value";
 
 export const textConfigZ = table.textCellConfigZ;
@@ -50,11 +53,14 @@ export const Text = ({
   fillColor,
   textColor,
 }: CellProps<TextConfig>): ReactElement => {
+  const resolve = Color.useResolve();
+  const fill = resolve(fillColor);
+  const text = resolve(textColor);
   const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
   const handleValueChange = (value: string) =>
     onChange({ variant: "text", value, level, weight, align, fillColor, textColor });
   const cellStyle = {
-    backgroundColor: color.cssString(fillColor),
+    backgroundColor: color.cssString(fill),
     width: box.width(b),
   };
   const editableStyle = { justifyContent: align };
@@ -76,7 +82,7 @@ export const Text = ({
         level={level}
         value={value}
         weight={weight}
-        color={textColor == null ? undefined : color.cssString(textColor)}
+        color={text == null ? undefined : color.cssString(text)}
         onChange={handleValueChange}
         style={editableStyle}
         allowDoubleClick={editable}
@@ -104,19 +110,21 @@ export const Value = ({
   selected,
   box: b,
   onSelect,
-  stalenessTimeout = 5,
+  stalenessTimeout,
   stalenessColor,
 }: CellProps<ValueConfig>) => {
+  const resolve = Color.useResolve();
+  const theme = Theming.use();
   const t = BaseValue.stringSource({ channel, rollingAverage, precision, notation });
-  const backgroundTelem = BaseValue.backgroundTelem(t, redline, fillColor);
+  const backgroundTelem = BaseValue.backgroundTelem(t, redline, resolve(fillColor));
   BaseValue.use({
     aetherKey: cellKey,
     box: b,
     telem: t,
     level,
-    color: textColor,
-    stalenessTimeout: TimeSpan.seconds(stalenessTimeout).nanoseconds,
-    stalenessColor,
+    color: resolve(textColor),
+    stalenessTimeout,
+    stalenessColor: Staleness.resolveColor(resolve(stalenessColor), theme),
     backgroundTelem,
     location: { x: "center", y: "center" },
     clip: true,

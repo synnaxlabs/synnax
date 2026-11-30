@@ -8,13 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type color,
   label,
   query as clientQuery,
   ranger,
   type Synnax as SynnaxClient,
 } from "@synnaxlabs/client";
 import {
-  color,
   type CrudeTimeRange,
   deep,
   destructor,
@@ -253,7 +253,7 @@ const ZERO_KV_PAIR_FORM_VALUES: z.infer<typeof kvPairFormSchema> = {
   range: "",
 };
 
-/** A form that sets a new metadata pair on a range when it saves. */
+/** A form that creates a metadata pair on a range when it saves. */
 export const useCreateKVPairForm = Flux.createForm<null, typeof kvPairFormSchema>({
   name: KV_RESOURCE_NAME,
   schema: kvPairFormSchema,
@@ -261,7 +261,7 @@ export const useCreateKVPairForm = Flux.createForm<null, typeof kvPairFormSchema
   update: async ({ client, value: getPair }) => {
     // The form holds the text as typed, so the schema trims it.
     const { key, value, range } = kvPairFormSchema.parse(getPair());
-    await client.ranges.getKV(range).set(key, value);
+    await client.ranges.getKV(range).create(key, value);
   },
 });
 
@@ -346,7 +346,7 @@ export const { useUpdate: useSetTimeRange } = Flux.createUpdate<SetTimeRangePara
 export interface SetColorParams {
   key: ranger.Key;
   /** The color of the range. Undefined clears it. */
-  color?: color.Color;
+  color?: color.Ref;
 }
 
 export const { useUpdate: useSetColor } = Flux.createUpdate<SetColorParams>({
@@ -356,7 +356,7 @@ export const { useUpdate: useSetColor } = Flux.createUpdate<SetColorParams>({
     const { key, color: value } = data;
     await client.ranges.dispatch(
       key,
-      ranger.set({ path: ["color"], value: value == null ? null : color.hex(value) }),
+      ranger.set({ path: ["color"], value: value ?? null }),
     );
     return data;
   },

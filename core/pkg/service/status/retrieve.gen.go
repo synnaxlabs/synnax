@@ -13,6 +13,7 @@ package status
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -52,15 +53,35 @@ func newIndexes() indexes {
 			Targets: func(e *Status[any]) []label.Key {
 				return e.Labels
 			},
+			Locate: func(e *Status[any], t label.Key) []string {
+				for i, v := range e.Labels {
+					if v == t {
+						return []string{"labels", strconv.Itoa(i)}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *Status[any], t label.Key) {
 				e.Labels = slices.DeleteFunc(e.Labels, func(v label.Key) bool {
 					return v == t
 				})
 			},
+			Retarget: func(e *Status[any], to map[label.Key]label.Key) {
+				e.Labels = gorp.RetargetEach(
+					e.Labels,
+					to,
+					func(k1 label.Key) label.Key {
+						return k1
+					},
+					func(k1 *label.Key, t label.Key) {
+						*k1 = t
+					},
+				)
+			},
 		}),
 		owner: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, Status[any]]{
 			Name:     "owner",
-			Tables:   []string{"rack", "task", "device", "channel", "arc", "ni_device", "ni_chassis", "certificate"},
+			Tables:   []string{"rack", "task", "device", "channel", "arc", "ni_device", "ni_chassis", "opcua_server", "labjack_device", "http_server", "ethercat_master", "ethercat_slave", "mqtt_broker", "sift_environment", "kafka_cluster", "modbus_server", "certificate"},
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
 			Unique:   true,
@@ -69,6 +90,13 @@ func newIndexes() indexes {
 					return nil
 				}
 				return []gorp.Target{resourceTarget(*e.Owner)}
+			},
+			Retarget: func(e *Status[any], to map[gorp.Target]gorp.Target) {
+				if e.Owner != nil {
+					if t, ok := to[gorp.Target{Table: string((*e.Owner).Type), Key: (*e.Owner).Key}]; ok {
+						e.Owner.Key = t.Key
+					}
+				}
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Status[any]](

@@ -11,7 +11,7 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { type record, strings, uuid, xy } from "@synnaxlabs/x";
 import { type ClipboardEvent, type RefObject, useRef } from "react";
 
-import { type ClipboardHandler } from "@/vis/diagram/Diagram";
+import type { ClipboardHandler } from "@/vis/diagram/Diagram";
 
 const VERSION = 2;
 
@@ -73,6 +73,8 @@ export interface PasteResult<
   edges: PastedEdge<E, C>[];
   /** remap maps copied node keys to their fresh replacements. */
   remap: Record<string, string>;
+  /** offset is how far the paste moved every copied position. */
+  offset: xy.XY;
 }
 
 /** SelectionKeys identifies clipboard items by key, split by kind. */
@@ -293,7 +295,7 @@ export const useClipboard = <N extends ClipboardNode, E extends ClipboardEdge, C
       });
     }
     if (nodes.length === 0 && edges.length === 0) return;
-    apply({ nodes, edges, remap });
+    apply({ nodes, edges, remap, offset });
   };
 
   return { onCopy, onCut, onPaste, copy, cut, paste };

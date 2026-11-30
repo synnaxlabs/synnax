@@ -30,3 +30,29 @@ export const maxLength = (max: number): z.core.$ZodCheck<string> =>
     (value) => codePoints(value) <= max,
     `must be at most ${max} characters long`,
   );
+
+/** @returns a check for `.check()` that rejects bytes with fewer than `min` bytes. */
+export const minBytes = (min: number): z.core.$ZodCheck<Uint8Array> =>
+  z.refine<Uint8Array>(
+    (value) => value.length >= min,
+    `must be at least ${min} bytes long`,
+  );
+
+/** @returns a check for `.check()` that rejects bytes with more than `max` bytes. */
+export const maxBytes = (max: number): z.core.$ZodCheck<Uint8Array> =>
+  z.refine<Uint8Array>(
+    (value) => value.length <= max,
+    `must be at most ${max} bytes long`,
+  );
+
+const encoder = new TextEncoder();
+
+/**
+ * @returns a check for `.check()` that rejects a string whose UTF-8 encoding holds more
+ * than `max` bytes.
+ */
+export const maxUTF8Bytes = (max: number): z.core.$ZodCheck<string> =>
+  z.refine<string>(
+    (value) => encoder.encode(value).length <= max,
+    `must be at most ${max} bytes long`,
+  );

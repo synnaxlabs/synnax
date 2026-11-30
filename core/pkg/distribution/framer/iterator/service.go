@@ -13,8 +13,8 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -74,7 +74,7 @@ type ServiceConfig struct {
 	// TS is the underlying storage layer time-series database for reading frames.
 	//
 	// [REQUIRED]
-	TS *ts.DB
+	TS *cesium.DB
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - defaults to noop instrumentation.
@@ -113,7 +113,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 // Open opens a new iterator for reading historical data from channels. If the returned
 // error is nil, the iterator must be closed after use. For information on configuration
-// parameters, see the IteratorConfig struct.
+// parameters, see the IteratorConfig struct. The iterator stops when ctx ends, so ctx
+// must outlive every use of it.
 //
 // The returned iterator uses a synchronous, method-based model. For a channel-based
 // iterator model, use NewStream.
@@ -122,9 +123,13 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(s.cfg.Instrumentation))
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(s.cfg.Instrumentation),
+	)
 	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
+	// One slot lets the stream read its next chunk while the caller takes the last.
+	res := confluence.NewStream[Response](1)
 	stream.InFrom(req)
 	stream.OutTo(res)
 	stream.Flow(

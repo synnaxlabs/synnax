@@ -113,6 +113,13 @@ var _ = Describe("SeriesFactory", func() {
 					telem.UUIDT,
 				),
 			)
+			Specify("uuid as its 16 bytes in order", func() {
+				id := uuid.MustParse("01020304-0506-0708-090a-0b0c0d0e0f10")
+				Expect(telem.NewSeriesV(id).Data).To(Equal([]byte{
+					0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b,
+					0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+				}))
+			})
 			Specify(
 				"bool",
 				newFixedSeriesRoundtripTest([]bool{true, false, true}, telem.BooleanT),
@@ -606,6 +613,24 @@ var _ = Describe("SeriesFactory", func() {
 			),
 			Entry("int → StringT", 42, telem.StringT, telem.NewSeriesV("42")),
 			Entry("float → StringT", 3.14, telem.StringT, telem.NewSeriesV("3.14")),
+			Entry(
+				"float32 → StringT",
+				float32(0.1),
+				telem.StringT,
+				telem.NewSeriesV("0.1"),
+			),
+			Entry(
+				"small float → StringT",
+				1e-7,
+				telem.StringT,
+				telem.NewSeriesV("1e-7"),
+			),
+			Entry(
+				"infinite float → StringT",
+				math.Inf(1),
+				telem.StringT,
+				telem.NewSeriesV("Infinity"),
+			),
 			Entry("uuid → StringT", id, telem.StringT, telem.NewSeriesV(id.String())),
 			// uuid
 			Entry("uuid → UUIDT", id, telem.UUIDT, telem.NewSeriesV(id)),
@@ -780,7 +805,12 @@ var _ = Describe("SeriesFactory", func() {
 				"cannot cast 3 bytes to uuid.UUID",
 			),
 			Entry("nil → Int64T", nil, telem.Int64T, "cannot cast <nil> to int64"),
-			Entry("int → unsupported", 42, telem.UnknownT, "unsupported data type"),
+			Entry(
+				"int → unsupported",
+				42,
+				telem.DataType("custom"),
+				"unsupported data type",
+			),
 			Entry(
 				"chan int → BytesT",
 				make(chan int),

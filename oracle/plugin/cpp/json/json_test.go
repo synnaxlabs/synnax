@@ -10,6 +10,8 @@
 package json_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/cpp/json"
@@ -81,6 +83,166 @@ var _ = Describe("C++ JSON Plugin", func() {
 					ToNotContain("is_same_v")
 			},
 		)
+
+		It("Should refuse a value that breaks an lt rule on parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Range struct {
+					lower float64 { @cpp validate lt upper }
+					upper float64
+				}
+
+				Band struct {
+					min float64 { @cpp validate lt max "min must be below max" }
+					max float64
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`Range result{`,
+				"if (!(result.lower < result.upper))\n"+
+					`        parser.field_err("lower", "must be less than upper");`,
+				`parser.field_err("min", "min must be below max");`,
+				"    return result;\n}",
+			)
+		})
+
+		It("Should refuse a value that breaks a pattern rule on parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Device struct {
+					name string { @validate pattern "^[a-z]+$" "lowercase only" }
+					tag  string? { @validate pattern "^t" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"#pragma GCC diagnostic ignored \"-Wmaybe-uninitialized\"\n"+
+					"#endif\n#include <regex>\n#if defined(__GNUC__)",
+				`Device result{`,
+				`static const std::regex name_pattern(R"re(^[a-z]+$)re");`,
+				`if (!parser.field_has_err("name") && `+
+					"!std::regex_search(result.name, name_pattern))\n"+
+					`        parser.field_err("name", "lowercase only");`,
+				"if (result.tag.has_value() && !parser.field_has_err(\"tag\") && "+
+					"!std::regex_search(*result.tag, tag_pattern))\n"+
+					`        parser.field_err("tag", "must match ^t");`,
+			)
+		})
+
+		It("Should check a pattern once, in the struct that declares it", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Base struct {
+					name string { @validate pattern "^b" }
+				}
+
+				Unit struct extends Base {
+					scale string { @validate pattern "^s" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			Expect(
+				strings.Count(content, "std::regex_search(result.name,"),
+			).To(Equal(1))
+			Expect(
+				strings.Count(content, "std::regex_search(result.scale,"),
+			).To(Equal(1))
+			_, unit, found := strings.Cut(content, "Unit::parse")
+			Expect(found).To(BeTrue())
+			Expect(unit).To(ContainSubstring("Base::parse(parser);"))
+			Expect(
+				unit,
+			).To(ContainSubstring(`parser.field_err("scale", "must match ^s");`))
+		})
+
+		It("Should check a pattern under its JSON key", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Node struct {
+					nodeKey string { @validate pattern "^n" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`!parser.field_has_err("node_key")`,
+				`parser.field_err("node_key", "must match ^n");`,
+			)
+		})
+
+		It("Should check a pattern on a field of an inline union variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Conn union on type {
+					tcp {
+						host string { @validate pattern "^h" }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`static const std::regex host_pattern(R"re(^h)re");`,
+				`parser.field_err("host", "must match ^h");`,
+			)
+		})
+
+		It("Should check an inherited generic field in the child", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Host = string { @validate pattern "^h" }
+
+				Tagged struct<T> {
+					value T
+				}
+
+				Device struct extends Tagged<Host> {
+					name string
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			_, device, found := strings.Cut(content, "Device::parse")
+			Expect(found).To(BeTrue())
+			Expect(device).To(ContainSubstring(
+				"!std::regex_search(result.value, value_pattern)",
+			))
+			Expect(strings.Count(content, "regex_search")).To(Equal(1))
+		})
+
+		It("Should check a pattern in a generic struct", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Tagged struct<T> {
+					tag   string { @validate pattern "^t" }
+					value T
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"Tagged<T> result{",
+				`static const std::regex tag_pattern(R"re(^t)re");`,
+				`parser.field_err("tag", "must match ^t");`,
+				"    return result;\n}",
+			)
+		})
 
 		Context("field-level omit", func() {
 			It("Should leave out a field omitted in cpp", func() {
@@ -499,6 +661,19 @@ var _ = Describe("C++ JSON Plugin", func() {
 					`parser.field<Ports>("ports", Ports{.index = 1, .rate = 2})`,
 				)
 			})
+			It("Should keep a small float fallback exact", func() {
+				source := `
+					@cpp output "out"
+
+					Task struct {
+						tolerance float64 = 0.0000001
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`parser.field<double>("tolerance", 1e-07)`,
+				)
+			})
 			It("Should fall back to an int enum variant", func() {
 				source := `
 					@cpp output "client/cpp/task"
@@ -733,6 +908,21 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should require a list with a positive min_length", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Table struct {
+						points float64[] @validate min_length 2
+						extra  float64[]
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`.points = parser.required_field<std::vector<double>>("points"),`,
+					`.extra = parser.field<std::vector<double>>("extra", std::vector<double>{}),`,
+				)
+			})
 			It(
 				"Should refuse the zero value of a required string or number",
 				func() {
@@ -768,6 +958,50 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should require a field typed by a defaulted type parameter", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Range struct<T extends numeric = float64> {
+						lower T @validate required
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(`.lower = parser.required_field<double>("lower"),`)
+			})
+			It("Should refuse an empty required list", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Broker struct {
+						host string
+					}
+					Plain struct { port uint16 }
+					Tls struct { host string }
+
+					Transport union on type {
+						plain Plain
+						tls   Tls
+					}
+
+					Cluster struct {
+						hosts      string[] @validate required
+						brokers    Broker[] @validate required
+						transports Transport[] @validate required
+						tags       string[]
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(
+						`.hosts = parser.required_field<std::vector<std::string>>("hosts"),`,
+						`.brokers = parser.required_field<std::vector<Broker>>("brokers"),`,
+						`const auto before = parser.errors == nullptr ? 0 : parser.errors->size();`,
+						`parser.field_err("transports", "This field is required");`,
+						`.tags = parser.field<std::vector<std::string>>("tags", std::vector<std::string>{}),`,
+					)
+			})
 			It(
 				"Should write the UUID keys of a map of scalars as strings",
 				func() {
@@ -1362,6 +1596,28 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+		})
+
+		Context("bytes", func() {
+			It("Should write each bytes value through x::json::to_json", func() {
+				source := `
+					@cpp output "client/cpp/types"
+
+					Entity struct {
+						data     bytes
+						maybe    bytes?
+						list     bytes[]
+						by_name  map<string, bytes>
+					}
+				`
+				resp := MustGenerate(source, "types", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`j["data"] = x::json::to_json(this->data);`,
+					`if (this->maybe.has_value()) j["maybe"] = x::json::to_json(*this->maybe);`,
+					`j["list"] = x::json::to_array(this->list);`,
+					`obj[key] = x::json::to_json(item);`,
+				)
+			})
 		})
 
 		Context("uuid detection through distinct and alias chains", func() {

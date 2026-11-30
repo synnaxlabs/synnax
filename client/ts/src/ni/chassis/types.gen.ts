@@ -16,28 +16,41 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 /** Identity holds the chassis fields that the scanner owns. */
 export const identityZ = z.object({
   /** rack is the key of the rack the chassis is connected to. */
-  rack: rack.keyZ.refine((v) => v !== 0, "rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** serial is the serial number of the chassis. Empty on simulated hardware. */
   serial: z.string().default(""),
   /**
    * resourceName is the NI-MAX resource name of the chassis, a GUID that survives
    * renames.
    */
-  resourceName: z.string().min(1, "resource_name is required"),
+  resourceName: z.string().min(1, "Resource name is required"),
   /** model is the product name of the chassis. */
-  model: z.string().min(1, "model is required"),
+  model: z.string().min(1, "Model is required"),
 });
 export interface Identity extends z.infer<typeof identityZ> {}
 
 /** Configuration holds the chassis fields that the user owns. */
 export const configurationZ = z.object({
   /** name is a human-readable name for the chassis. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
 });
 export interface Configuration extends z.infer<typeof configurationZ> {}
+
+/** Order is a sort of chassis. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort by key. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -129,6 +142,8 @@ export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 export const cursorZ = z.object({
   /** key is the key of the chassis at the position. */
   key: keyZ,
+  /** name is the name of the chassis at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -141,6 +156,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the chassis that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the chassis. An absent order sorts them by key. */
+  order: orderZ.optional(),
   /** after starts the chassis strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most chassis to return. */
@@ -157,16 +174,16 @@ export const chassisZ = z.object({
   /** rack is the key of the rack the chassis is connected to. */
   rack: rack.keyZ,
   /** name is a human-readable name for the chassis. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** serial is the serial number of the chassis. Empty on simulated hardware. */
   serial: z.string().default(""),
   /**
    * resourceName is the NI-MAX resource name of the chassis, a GUID that survives
    * renames.
    */
-  resourceName: z.string().min(1, "resource_name is required"),
+  resourceName: z.string().min(1, "Resource name is required"),
   /** model is the product name of the chassis. */
-  model: z.string().min(1, "model is required"),
+  model: z.string().min(1, "Model is required"),
   /** status is the current operational status of the chassis. */
   status: statusZ.optional(),
 });

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -283,7 +284,7 @@ var _ = Describe("Channel", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			rtState = rnode.New(analyzed)
+			rtState = MustSucceed(rnode.New(analyzed))
 		})
 
 		Describe("Source Creation", func() {
@@ -429,7 +430,7 @@ var _ = Describe("Channel", func() {
 				{Key: 12, DataType: telem.StringT, Index: 13},
 				{Key: 20, DataType: telem.Int32T, Index: 0},
 			})
-			progState = rnode.New(inter)
+			progState = MustSucceed(rnode.New(inter))
 			factory = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		})
 
@@ -459,14 +460,14 @@ var _ = Describe("Channel", func() {
 				Expect(outputChanged).To(BeTrue())
 				Expect(
 					*progState.Node("source").Output(0),
-				).To(telem.MatchSeries(telem.NewSeriesV[float32](1.5, 2.5, 3.5)))
+				).To(MatchSeries(telem.NewSeriesV[float32](1.5, 2.5, 3.5)))
 				Expect(
 					*progState.Node("source").OutputTime(0),
-				).To(telem.MatchSeries(telem.NewSeriesSecondsTSV(100, 101, 102)))
+				).To(MatchSeries(telem.NewSeriesSecondsTSV(100, 101, 102)))
 			})
 
 			It(
-				"Should keep the time range of a batch trimmed at entry",
+				"Should keep the time range and clock of a batch trimmed at entry",
 				func(ctx SpecContext) {
 					source := MustSucceed(factory.Create(rnode.Config{
 						Node: ir.Node{
@@ -484,8 +485,10 @@ var _ = Describe("Channel", func() {
 					}
 					data := telem.NewSeriesV[float32](1.5, 2.5, 3.5)
 					data.TimeRange = tr
+					data.Clock = 11
 					stamps := telem.NewSeriesSecondsTSV(100, 101, 102)
 					stamps.TimeRange = tr
+					stamps.Clock = 11
 					fr := telem.Frame[uint32]{}
 					fr = fr.Append(10, data)
 					fr = fr.Append(11, stamps)
@@ -500,6 +503,8 @@ var _ = Describe("Channel", func() {
 					Expect(out.Unmarshal[float32]()).To(Equal([]float32{2.5, 3.5}))
 					Expect(out.TimeRange).To(Equal(tr))
 					Expect(nodeState.OutputTime(0).TimeRange).To(Equal(tr))
+					Expect(out.Clock).To(Equal(uint32(11)))
+					Expect(nodeState.OutputTime(0).Clock).To(Equal(uint32(11)))
 				},
 			)
 
@@ -540,7 +545,7 @@ var _ = Describe("Channel", func() {
 						MarkChanged:   func(int) { outputCount++ },
 					})
 					Expect(outputCount).To(Equal(1))
-					Expect(*nodeState.Output(0)).To(telem.MatchSeries(d2))
+					Expect(*nodeState.Output(0)).To(MatchSeries(d2))
 				},
 			)
 
@@ -596,7 +601,7 @@ var _ = Describe("Channel", func() {
 				Expect(outputChanged).To(BeTrue())
 				Expect(
 					*progState.Node("source").Output(0),
-				).To(telem.MatchSeries(telem.NewSeriesV[int32](100, 200)))
+				).To(MatchSeries(telem.NewSeriesV[int32](100, 200)))
 				Expect(
 					progState.Node("source").OutputTime(0).DataType,
 				).To(Equal(telem.TimestampT))
@@ -749,9 +754,9 @@ var _ = Describe("Channel", func() {
 				)
 				Expect(outputCount).To(Equal(1))
 				o := nodeState.Output(0)
-				Expect(*o).To(telem.MatchSeries(d1))
+				Expect(*o).To(MatchSeries(d1))
 				ot := nodeState.OutputTime(0)
-				Expect(*ot).To(telem.MatchSeries(t1))
+				Expect(*ot).To(MatchSeries(t1))
 
 				source.Next(
 					rnode.Context{
@@ -762,9 +767,9 @@ var _ = Describe("Channel", func() {
 				)
 				Expect(outputCount).To(Equal(2))
 				o = nodeState.Output(0)
-				Expect(*o).To(telem.MatchSeries(d2))
+				Expect(*o).To(MatchSeries(d2))
 				ot = nodeState.OutputTime(0)
-				Expect(*ot).To(telem.MatchSeries(t2))
+				Expect(*ot).To(MatchSeries(t2))
 			})
 		})
 
@@ -898,7 +903,7 @@ var _ = Describe("Channel", func() {
 				mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 				analyzed2, diagnostics2 := graph.Analyze(ctx, g2, NewGraphRoot(nil))
 				Expect(diagnostics2.Ok()).To(BeTrue())
-				s2 := rnode.New(analyzed2)
+				s2 := MustSucceed(rnode.New(analyzed2))
 				channelState := channels.NewProgramState([]channels.Digest{
 					{Key: 30, DataType: telem.Float64T, Index: 31},
 				})
@@ -980,7 +985,7 @@ var _ = Describe("Channel", func() {
 				{Key: 30, DataType: telem.Float32T, Index: 31},
 				{Key: 40, DataType: telem.Float32T, Index: 0},
 			})
-			progState = rnode.New(inter)
+			progState = MustSucceed(rnode.New(inter))
 			factory = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		})
 
@@ -1396,7 +1401,7 @@ var _ = Describe("Channel", func() {
 					writeDataSeries(10, al(1), 42, 43)
 					Expect(firesOn(ctx, src)).To(BeTrue())
 					out := *progState.Node("s0").OutputTime(0)
-					Expect(out).To(telem.MatchSeriesDataV[telem.TimeStamp](200, 300))
+					Expect(out).To(MatchSeriesDataV[telem.TimeStamp](200, 300))
 					Expect(out.Alignment).To(Equal(al(1)))
 					Expect(emittedValue("s0")).To(Equal(float32(43)))
 				},
@@ -1409,7 +1414,7 @@ var _ = Describe("Channel", func() {
 					writeDataSeries(10, al(0), 42, 43)
 					Expect(firesOn(ctx, src)).To(BeTrue())
 					out := *progState.Node("s0").OutputTime(0)
-					Expect(out).To(telem.MatchSeriesDataV[telem.TimeStamp](100, 200))
+					Expect(out).To(MatchSeriesDataV[telem.TimeStamp](100, 200))
 					Expect(emittedTS("s0")).To(Equal(telem.TimeStamp(200)))
 				},
 			)
@@ -1539,7 +1544,7 @@ var _ = Describe("Channel", func() {
 			mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			progState = rnode.New(analyzed)
+			progState = MustSucceed(rnode.New(analyzed))
 			factory = mod
 		})
 
@@ -1593,11 +1598,11 @@ var _ = Describe("Channel", func() {
 				Expect(fr.Get(100).Series).To(HaveLen(1))
 				Expect(
 					fr.Get(100).Series[0],
-				).To(telem.MatchSeriesDataV[float32](7.7, 8.8))
+				).To(MatchSeriesDataV[float32](7.7, 8.8))
 				Expect(fr.Get(101).Series).To(HaveLen(1))
 				Expect(
 					fr.Get(101).Series[0],
-				).To(telem.MatchSeries(telem.NewSeriesSecondsTSV(500, 501)))
+				).To(MatchSeries(telem.NewSeriesSecondsTSV(500, 501)))
 			})
 			It(
 				"Should not rewrite consumed data when the stage re-enters",
@@ -1631,11 +1636,11 @@ var _ = Describe("Channel", func() {
 					Expect(flushed).To(BeTrue())
 					Expect(
 						fr.Get(100).Series[0],
-					).To(telem.MatchSeriesDataV[float32](7.7, 8.8))
+					).To(MatchSeriesDataV[float32](7.7, 8.8))
 					Expect(fr.Get(100).Series).To(HaveLen(1))
 					Expect(
 						fr.Get(101).Series[0],
-					).To(telem.MatchSeries(telem.NewSeriesSecondsTSV(500, 501)))
+					).To(MatchSeries(telem.NewSeriesSecondsTSV(500, 501)))
 					Expect(fr.Get(101).Series).To(HaveLen(1))
 				},
 			)
@@ -1744,7 +1749,7 @@ var _ = Describe("Channel", func() {
 				Expect(changed).To(BeTrue())
 				Expect(
 					fr1.Get(100).Series[0],
-				).To(telem.MatchSeries(telem.NewSeriesV[float32](1.0)))
+				).To(MatchSeries(telem.NewSeriesV[float32](1.0)))
 				*upstream.Output(0) = telem.NewSeriesV[float32](2.0)
 				*upstream.OutputTime(0) = telem.NewSeriesSecondsTSV(20)
 				upstream.MarkFresh(0)
@@ -1760,7 +1765,7 @@ var _ = Describe("Channel", func() {
 				Expect(changed).To(BeTrue())
 				Expect(
 					fr2.Get(100).Series[0],
-				).To(telem.MatchSeries(telem.NewSeriesV[float32](2.0)))
+				).To(MatchSeries(telem.NewSeriesV[float32](2.0)))
 			})
 		})
 	})
@@ -1814,7 +1819,7 @@ var _ = Describe("Channel", func() {
 				mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := rnode.New(analyzed)
+				s := MustSucceed(rnode.New(analyzed))
 				source := MustSucceed(mod.Create(rnode.Config{
 					Node: ir.Node{
 						Type: "on",
@@ -1859,10 +1864,10 @@ var _ = Describe("Channel", func() {
 				Expect(changed).To(BeTrue())
 				Expect(
 					outputFr.Get(3).Series[0],
-				).To(telem.MatchSeries(telem.NewSeriesV[int32](42, 99)))
+				).To(MatchSeries(telem.NewSeriesV[int32](42, 99)))
 				Expect(
 					outputFr.Get(4).Series[0],
-				).To(telem.MatchSeries(telem.NewSeriesSecondsTSV(10, 20)))
+				).To(MatchSeries(telem.NewSeriesSecondsTSV(10, 20)))
 			})
 		})
 		Describe("Multiple Channels", func() {
@@ -1940,7 +1945,7 @@ var _ = Describe("Channel", func() {
 					mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 					analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 					Expect(diagnostics.Ok()).To(BeTrue())
-					s := rnode.New(analyzed)
+					s := MustSucceed(rnode.New(analyzed))
 
 					factory := mod
 					source1 := MustSucceed(factory.Create(rnode.Config{
@@ -2023,10 +2028,10 @@ var _ = Describe("Channel", func() {
 					Expect(changed).To(BeTrue())
 					Expect(
 						outputFr.Get(30).Series[0],
-					).To(telem.MatchSeries(telem.NewSeriesV[float32](1.1, 2.2)))
+					).To(MatchSeries(telem.NewSeriesV[float32](1.1, 2.2)))
 					Expect(
 						outputFr.Get(40).Series[0],
-					).To(telem.MatchSeries(telem.NewSeriesV(3.3, 4.4)))
+					).To(MatchSeries(telem.NewSeriesV(3.3, 4.4)))
 				},
 			)
 		})
@@ -2084,7 +2089,7 @@ var _ = Describe("Source Rebind", func() {
 			{Key: 10, DataType: telem.Float32T},
 			{Key: 20, DataType: telem.Float32T},
 		})
-		progState = rnode.New(prog)
+		progState = MustSucceed(rnode.New(prog))
 		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		source = MustSucceed(factory.Create(rnode.Config{
 			Node: prog.Nodes[1], State: progState.Node("source"),
@@ -2184,7 +2189,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 			}}}
-			s := rnode.New(prog)
+			s := MustSucceed(rnode.New(prog))
 			factory := MustSucceed(channels.NewHost(ctx, nil, nil, nil))
 			cfg := rnode.Config{Node: prog.Nodes[0], State: s.Node("write")}
 			Expect(factory.Create(cfg)).Error().

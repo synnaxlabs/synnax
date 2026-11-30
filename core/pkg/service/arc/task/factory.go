@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package task implements the driver task and factory infrastructure for executing
+// Package task implements the Driver task and factory infrastructure for executing
 // compiled Arc programs. It is split out from arc/runtime so that arc/runtime (the core
 // the calculation compiler depends on) does not import the Arc service package, which
 // would otherwise form an import cycle once the Arc service depends on the
@@ -77,14 +77,20 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to runtime.DefaultLoopBudget.
 	LoopBudget int64
+	// StatusWindow is the least time between two statuses that show the active scopes
+	// of a task's program. Changes inside the window merge into the last one.
+	//
+	// [OPTIONAL] - Defaults to telem.Second.
+	StatusWindow telem.TimeSpan
 	alamos.Instrumentation
 }
 
 var (
 	_                    config.Config[FactoryConfig] = FactoryConfig{}
 	DefaultFactoryConfig                              = FactoryConfig{
-		Now:        telem.Now,
-		LoopBudget: runtime.DefaultLoopBudget,
+		Now:          telem.Now,
+		LoopBudget:   runtime.DefaultLoopBudget,
+		StatusWindow: telem.Second,
 	}
 )
 
@@ -98,6 +104,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.LoopBudget = override.Numeric(c.LoopBudget, other.LoopBudget)
+	c.StatusWindow = override.Numeric(c.StatusWindow, other.StatusWindow)
 	return c
 }
 
@@ -110,6 +117,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("get_program", c.GetProgram)
 	v.NotNil("ranger", c.Ranger)
 	v.Positive("loop_budget", c.LoopBudget)
+	v.Positive("status_window", c.StatusWindow)
 	return v.Error()
 }
 
@@ -164,9 +172,8 @@ func (f *factory) ConfigureTask(
 		status:     driver.NewStatusHandler(f.cfg.DB, f.cfg.Status, t),
 	}
 	// A successful configure writes no status: the start that follows it answers the
-	// command, and a "configured" status would answer it first with running false. An
-	// auto-start that fails must answer it too, since no start follows.
-	if cfg.AutoStart {
+	// command, and a "configured" status would answer it first with running false.
+	if cfg.AutoStart && cmdKey == driver.NoCommand {
 		if err := errors.Combine(arcTask.start(ctx, cmdKey)); err != nil {
 			return nil, err
 		}

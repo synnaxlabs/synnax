@@ -42,12 +42,14 @@ import {
   FaAlignLeft,
   FaAlignRight,
   FaApple,
+  FaAws,
   FaBezierCurve,
   FaCreativeCommonsZero,
   FaDocker,
   FaLinux,
   FaMicrophone,
   FaRegStar,
+  FaSalesforce,
   FaStar,
   FaStream,
   FaWindows,
@@ -79,7 +81,9 @@ import {
   LuBadgeCheck,
   LuChartColumn,
   LuChartNoAxesGantt,
+  LuFile,
   LuFileBadge,
+  LuFolder,
   LuGlobe,
   LuInfo,
   LuKeyRound,
@@ -112,6 +116,7 @@ import {
   MdComputer,
   MdContentCut,
   MdContentPaste,
+  MdContrast,
   MdDarkMode,
   MdDataArray,
   MdDataObject,
@@ -217,10 +222,21 @@ import {
 import { RxComponentBoolean, RxReset } from "react-icons/rx";
 import {
   SiApachekafka,
+  SiAuth0,
+  SiAuthelia,
+  SiAuthentik,
+  SiCloudflare,
   SiCplusplus,
+  SiFusionauth,
+  SiGitea,
+  SiGitlab,
+  SiKeycloak,
   SiMqtt,
   SiNodedotjs,
   SiNpm,
+  SiOkta,
+  SiOpenid,
+  SiOry,
   SiPagerduty,
   SiPnpm,
   SiPython,
@@ -228,6 +244,7 @@ import {
   SiYarn,
 } from "react-icons/si";
 import {
+  TbAngle,
   TbArrowAutofitWidth,
   TbArrowDown,
   TbArrowLeft,
@@ -271,10 +288,20 @@ import {
 
 import { CSS } from "@/css";
 import { Bridge } from "@/icon/Bridge";
+import { withBrandColor } from "@/icon/Colored";
 import { Device } from "@/icon/Device";
 import { EtherCAT } from "@/icon/EtherCAT";
 import { Fitting } from "@/icon/Fitting";
 import { type IconProps, type ReactElement, wrapSVGIcon } from "@/icon/Icon";
+import {
+  Duo,
+  Google,
+  JumpCloud,
+  Microsoft,
+  OneLogin,
+  PingIdentity,
+  Zitadel,
+} from "@/icon/Identity";
 import { LabJack } from "@/icon/LabJack";
 import { Modbus } from "@/icon/Modbus";
 import { New } from "@/icon/New";
@@ -401,6 +428,8 @@ export const Secret = wrapSVGIcon(LuSquareAsterisk, "secret");
 export const APIKey = wrapSVGIcon(LuKeyRound, "api-key");
 export const About = wrapSVGIcon(LuInfo, "about");
 export const Certificate = wrapSVGIcon(LuFileBadge, "certificate");
+export const File = wrapSVGIcon(LuFile, "file");
+export const Folder = wrapSVGIcon(LuFolder, "folder");
 export const Project = wrapSVGIcon(MdWorkspacesFilled, "project");
 export const Box = wrapSVGIcon(AiOutlineBorder, "box");
 export const Boxes = wrapSVGIcon(VscChromeRestore, "boxes");
@@ -416,21 +445,55 @@ export const QuestionMark = wrapSVGIcon(MdQuestionMark, "question-mark");
 export const Code = wrapSVGIcon(MdCode, "code");
 export const Menu = wrapSVGIcon(GiHamburgerMenu, "menu");
 export const Sidebar = wrapSVGIcon(TbLayoutSidebar, "sidebar");
+// Each color is the one the brand draws its logo in on that theme's background. Where a
+// brand gives no dark color, the dark one is its light color lifted to 4:1 contrast.
 export const Logo = {
   Apple: wrapSVGIcon(FaApple, "logo-apple"),
+  Auth0: wrapSVGIcon(SiAuth0, "logo-auth0"),
+  Authelia: withBrandColor(wrapSVGIcon(SiAuthelia, "logo-authelia"), {
+    light: "#3F51B4",
+    dark: "#6D86EE",
+  }),
+  Authentik: withBrandColor(wrapSVGIcon(SiAuthentik, "logo-authentik"), {
+    light: "#FD4B2D",
+  }),
+  AWS: withBrandColor(wrapSVGIcon(FaAws, "logo-aws"), "#FF9900"),
+  Cloudflare: withBrandColor(wrapSVGIcon(SiCloudflare, "logo-cloudflare"), "#F38020"),
   Docker: wrapSVGIcon(FaDocker, "logo-docker"),
+  Duo: withBrandColor(Duo, "#74BF4B"),
+  FusionAuth: withBrandColor(wrapSVGIcon(SiFusionauth, "logo-fusionauth"), "#F58320"),
+  Gitea: withBrandColor(wrapSVGIcon(SiGitea, "logo-gitea"), "#609926"),
   Github: wrapSVGIcon(AiFillGithub, "logo-github"),
-  LabJack,
-  LinkedIn: wrapSVGIcon(AiFillLinkedin, "logo-linkedin"),
+  GitLab: withBrandColor(wrapSVGIcon(SiGitlab, "logo-gitlab"), "#E24329"),
+  Google,
+  JumpCloud: withBrandColor(JumpCloud, { light: "#002B49" }),
+  Keycloak: withBrandColor(wrapSVGIcon(SiKeycloak, "logo-keycloak"), {
+    light: "#00B8E3",
+  }),
+  LabJack: withBrandColor(LabJack, { light: "#8D0200", dark: "#E26050" }),
+  LinkedIn: withBrandColor(wrapSVGIcon(AiFillLinkedin, "logo-linkedin"), {
+    light: "#0A66C2",
+  }),
   Linux: wrapSVGIcon(FaLinux, "logo-linux"),
+  Microsoft,
   Modbus,
-  MQTT: wrapSVGIcon(SiMqtt, "logo-mqtt"),
-  NI,
+  MQTT: withBrandColor(wrapSVGIcon(SiMqtt, "logo-mqtt"), { light: "#660066" }),
+  NI: withBrandColor(NI, "#03B585"),
+  Okta: wrapSVGIcon(SiOkta, "logo-okta"),
+  OneLogin,
+  OpenID: withBrandColor(wrapSVGIcon(SiOpenid, "logo-openid"), { light: "#F7931E" }),
+  Ory: wrapSVGIcon(SiOry, "logo-ory"),
   OPCUA,
   PagerDuty: wrapSVGIcon(SiPagerduty, "logo-pagerduty"),
+  PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
+  Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
   Sift,
-  Windows: wrapSVGIcon(FaWindows, "logo-windows"),
+  Windows: withBrandColor(wrapSVGIcon(FaWindows, "logo-windows"), {
+    light: "#0078D4",
+    dark: "#2F92F0",
+  }),
   EtherCAT,
+  Zitadel: withBrandColor(Zitadel, "#FF8F00"),
   // Crops the view box to the mark, which fills only a thin strip of the original.
   HTTP: wrapSVGIcon((props) => <MdHttp {...props} viewBox="1 9 22 6" />, "logo-http"),
   Kafka: wrapSVGIcon(SiApachekafka, "logo-kafka"),
@@ -476,6 +539,7 @@ export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
+export const Angle = wrapSVGIcon(TbAngle, "angle");
 export const Table = wrapSVGIcon(FiTable, "table");
 export const Insert = {
   Row: {
@@ -609,6 +673,7 @@ export const False = wrapSVGIcon(FaXmark, "false");
 export const KebabMenu = wrapSVGIcon(MdMoreVert, "kebab-menu");
 export const Annotation = wrapSVGIcon(MdComment, "annotation");
 export const Click = wrapSVGIcon(HiCursorClick, "click");
+export const Contrast = wrapSVGIcon(MdContrast, "contrast");
 export const DarkMode = wrapSVGIcon(MdDarkMode, "dark-mode");
 export const LightMode = wrapSVGIcon(MdLightMode, "light-mode");
 export const Safety = wrapSVGIcon(FaHelmetSafety, "safety");

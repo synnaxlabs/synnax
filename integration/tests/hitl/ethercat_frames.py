@@ -27,7 +27,7 @@ class _Read(TestCase):
     tsk: sy.ethercat.ReadTask | None = None
 
     def setup(self) -> None:
-        slaves = prepare_bus(self.client)
+        slaves = prepare_bus(self)
         self.tsk = create_read_task(
             self.client,
             [slaves[STGS[0]]],

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { policy } from "@/access/policy";
@@ -40,8 +40,7 @@ describe("policy", () => {
         { role: owner.key, name: "other", objects: [], actions: ["retrieve"] },
       ]);
       const u = await client.users.create({
-        username: id.create(),
-        password: "test",
+        name: "test",
         role: r.key,
       });
       const subjects = [user.resourceID(u.key)];
@@ -105,6 +104,39 @@ describe("policy", () => {
   });
 
   describe("rename", () => {
+    it("should send a rename made during the create after the create", async () => {
+      const key = uuid.create();
+      const fetch = globalThis.fetch;
+      const sending = Promise.withResolvers<void>();
+      // Holds the create back so the rename would reach the Core first.
+      const spy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+          if (typeof input === "string" && input.endsWith("/access/policy/create")) {
+            sending.resolve();
+            await sleep.sleep(TimeSpan.milliseconds(200));
+          }
+          return await fetch(input, init);
+        });
+      try {
+        const created = client.access.policies.create({
+          key,
+          role: owner.key,
+          name: `qry-${id.create()}`,
+          objects: [],
+          actions: ["retrieve"],
+        });
+        await sending.promise;
+        const renamed = client.access.policies.rename(key, "renamed");
+        await created;
+        await renamed;
+      } finally {
+        spy.mockRestore();
+      }
+      const stored = await createTestClient().access.policies.retrieve(key);
+      expect(stored.name).toBe("renamed");
+    });
+
     it("should rename the policy", async () => {
       const p = await createPolicy();
       const name = `renamed-${id.create()}`;
@@ -309,8 +341,7 @@ describe("cached reads", () => {
       const p = await createPolicy();
       const empty = await createEmptyRole(client);
       const u = await client.users.create({
-        username: id.create(),
-        password: "test",
+        name: "test",
         role: empty.key,
       });
       const subject = user.resourceID(u.key);

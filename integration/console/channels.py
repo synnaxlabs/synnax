@@ -94,7 +94,7 @@ class ChannelClient(ResourceClient):
         self,
         *,
         name: str,
-        data_type: sy.telem.CrudeDataType = sy.DataType.UNKNOWN,
+        data_type: sy.telem.CrudeDataType | None = None,
         is_index: bool = False,
         index: str = "",
         virtual: bool = False,
@@ -117,6 +117,8 @@ class ChannelClient(ResourceClient):
                 self._select_kind("Virtual")
             elif not index:
                 raise ValueError("Index must be provided if is_index is False")
+            if data_type is None:
+                raise ValueError("Data type must be provided if is_index is False")
             data_type_str = str(sy.DataType(data_type))
             self.layout.click_btn("Data type")
             self.layout.select_from_dropdown(
@@ -149,7 +151,7 @@ class ChannelClient(ResourceClient):
 
         for i, ch_config in enumerate(channels):
             name = ch_config["name"]
-            data_type = ch_config.get("data_type", sy.DataType.UNKNOWN)
+            data_type = ch_config.get("data_type")
             is_index = ch_config.get("is_index", False)
             index = ch_config.get("index", "")
             virtual = ch_config.get("virtual", False)
@@ -174,6 +176,10 @@ class ChannelClient(ResourceClient):
                 elif not index:
                     raise ValueError(
                         f"Index must be provided for non-index channel: {name}"
+                    )
+                if data_type is None:
+                    raise ValueError(
+                        f"Data type must be provided for non-index channel: {name}"
                     )
                 data_type_str = str(sy.DataType(data_type))
                 self.layout.click_btn("Data type")
@@ -229,16 +235,13 @@ class ChannelClient(ResourceClient):
         sy.sleep(0.2)
         self.layout.type_text(expression)
 
-        save_btn = self.layout.locator("button").filter(has_text="Save").first
-        if save_btn.count() == 0:
-            save_btn = self.layout.locator("button").filter(has_text="Create").first
-        click_past(save_btn)
+        modal = self.layout.locator(self.layout.MODAL_SELECTOR)
+        click_past(modal.locator("button").filter(has_text="Create"))
 
         try:
             name_input.wait_for(state="hidden", timeout=3000)
             return None
         except PlaywrightTimeoutError:
-            modal = self.layout.locator(self.layout.MODAL_SELECTOR)
             if modal.count() > 0:
                 modal_text = modal.inner_text()
                 if "Failed to update calculated channel" in modal_text:
@@ -271,7 +274,8 @@ class ChannelClient(ResourceClient):
         self.layout.sleep(50)
         self.layout.select_all_and_type(new_expression)
 
-        self.layout.locator("button").filter(has_text="Save").first.click()
+        modal = self.layout.locator(self.layout.MODAL_SELECTOR)
+        modal.locator("button").filter(has_text="Save").click()
         self.layout.wait_for_hidden(editor)
 
         self.hide_channels()

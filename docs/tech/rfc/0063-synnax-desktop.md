@@ -423,7 +423,9 @@ next start.
 `console/scripts/build_desktop.sh` makes a local build: it builds the Core from source
 into `binaries/`, then an unsigned app with no updater artifacts. With `--dev` it runs
 the app with hot reload. The Rust tests of the supervisor run in the `desktop-shell` job
-of `ci.yaml` on macOS, which compiles the Tauri shell with no extra system packages.
+of `ci.yaml`: on Linux and macOS for each pull request, and also on Windows in the
+nightly and release runs. The process tests in `supervisor/mod.rs` need `/bin/sh`, so
+they do not run on Windows.
 
 ## 6 Implementation phases
 
@@ -442,7 +444,7 @@ of `ci.yaml` on macOS, which compiles the Tauri shell with no extra system packa
 
 - Portal account login and the license that Desktop runs under. RFC 0062 defines both.
   The embedded Core refuses work until a license applies, and the license gate sits
-  outside the embedded Core guard in `app/window/Guard.tsx`.
+  outside the embedded Core guard in `app/window/guard/Guard.tsx`.
 - Access to the embedded Core from the Python client, an external Driver, or a browser.
 - A Linux build. The Console has no Linux bundle.
 - A move of data between Desktop and a standalone Core.

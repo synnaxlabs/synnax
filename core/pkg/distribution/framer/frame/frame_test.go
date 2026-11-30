@@ -12,12 +12,13 @@ package frame_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 )
 
 var _ = Describe("Frame", func() {
@@ -54,7 +55,7 @@ var _ = Describe("Frame", func() {
 				},
 			)
 			sf := f.ToStorage()
-			Expect(sf.KeysSlice()).To(Equal([]ts.ChannelKey{1, 2}))
+			Expect(sf.KeysSlice()).To(Equal([]cesium.ChannelKey{1, 2}))
 			Expect(sf.SeriesSlice()).To(Equal(f.SeriesSlice()))
 		})
 	})
@@ -254,7 +255,7 @@ var _ = Describe("Frame", func() {
 
 	Describe("NewFromStorage", func() {
 		It("Should create a new frame from its storage later representation", func() {
-			storageFrame := telem.UnaryFrame[ts.ChannelKey](
+			storageFrame := telem.UnaryFrame[cesium.ChannelKey](
 				1,
 				telem.NewSeriesV[float32](1, 2, 3, 4),
 			)
@@ -264,7 +265,7 @@ var _ = Describe("Frame", func() {
 			Expect(distFrame.KeysSlice()[0]).To(Equal(channel.Key(1)))
 			Expect(
 				distFrame.SeriesAt(0),
-			).To(telem.MatchSeries(telem.NewSeriesV[float32](1, 2, 3, 4)))
+			).To(MatchSeries(telem.NewSeriesV[float32](1, 2, 3, 4)))
 		})
 	})
 

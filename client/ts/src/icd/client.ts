@@ -7,11 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
-import { array, binary, caseconv, strings, zod } from "@synnaxlabs/x";
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import {
+  array,
+  binary,
+  caseconv,
+  type destructor,
+  errors,
+  uuid,
+  zod,
+} from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { actions } from "@/actions";
+import type { batch } from "@/batch";
+import { PathError, ValidationError } from "@/errors";
 import { createOf, encode, reduceAll } from "@/icd/actions";
 import {
   type Action,
@@ -53,41 +63,15 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 
 const createReqZ = z.object({ icds: icdZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ icds: icdZ.array() });
-/** One rule an ICD breaks. */
-export const problemZ = z.object({
-  /**
-   * The dotted location of the bad value, such as "messages.0.name", or empty for a
-   * problem with the whole ICD.
-   */
-  path: z.string(),
-  /** What is wrong. */
-  message: z.string(),
-});
-export interface Problem extends z.infer<typeof problemZ> {}
-
 const checkReqZ = z.object({ icd: icdZ });
-const checkResZ = z.object({ problems: problemZ.array() });
+const checkResZ = z.object({ problems: errors.payloadZ.array() });
 
-/**
- * Words an issue with a rule of the ICD schema as a sentence that names its field, as
- * the Core words the problems with its schema.
- */
-const issueMessage = (issue: z.core.$ZodIssue): string => {
-  const name = issue.path.findLast((p) => typeof p === "string") ?? "";
-  const field = strings.toSentence(name).toLowerCase();
-  if (issue.code === "too_small")
-    return issue.origin === "string"
-      ? `${field} is required`
-      : `${field} must be greater than or equal to ${issue.minimum}`;
-  if (issue.code === "too_big")
-    return `${field} must be less than or equal to ${issue.maximum}`;
-  return `${field} is not valid`;
-};
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
 const importReqZ = z.object({
   key: keyZ,
+  name: z.string(),
   format: importFormatZ,
   data: z.string(),
   dispatchKey: z.string(),
@@ -174,50 +158,115 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
   }
 
   /**
+   * Builds a request that creates the ICDs, as create does, for `client.batch.send`. A
+   * batch that holds it and dispatch requests creates and changes the ICDs in one
+   * transaction. Its cache write holds the ICDs.
+   * @throws {ValidationError} if an ICD has a bad shape.
+   */
+  createRequest(icds: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+    const parsed = array.toArray(icds).map((i) => zod.parse(icdZ, i, { label: "icd" }));
+    const req = this.dispatcher.createRequest(
+      "/icd/create",
+      parsed.map(({ key }) => key),
+      (dispatchKey) => ({ icds: parsed, dispatchKey }),
+    );
+    return {
+      ...req,
+      apply: () => {
+        const unset = this.store.set(parsed);
+        const untrack = req.apply();
+        return () => {
+          untrack();
+          unset();
+        };
+      },
+      applyResponse: (res) => {
+        req.applyResponse(res);
+        this.store.set(zod.parse(createResZ, res, { label: "create response" }).icds);
+      },
+    };
+  }
+
+  /**
+   * Builds a request that applies actions to the cached ICD, as dispatch does, for
+   * `client.batch.send`. Paths and values take the camelCase form of the cached ICD. No
+   * undo entry records the actions.
+   * @throws {NotCachedError} if the ICD is not cached.
+   */
+  dispatchRequest(
+    key: Key,
+    acts: Action | Action[],
+  ): batch.Request<actions.DispatchPayload<Key, Action>> {
+    return this.dispatcher.request(
+      "/icd/dispatch",
+      key,
+      this.dispatcher.encode(key, array.toArray(acts)),
+      dispatchResZ,
+    );
+  }
+
+  /**
    * Checks an ICD for problems, such as two fields that use the same bits. The Core
    * stores an ICD that has problems.
-   * @returns Every problem in the ICD, or an empty array when it has none. Each path is
-   * dotted and camel case, such as "messages.0.payload.fields.1.bitLength". An ICD that
-   * breaks a rule of its schema returns only those problems, as the Core cannot read
-   * it.
+   * @returns Every problem in the ICD as an error at the path of the bad value, or an
+   * empty array when it has none. Each path is camel case, such as ["messages", "0",
+   * "payload", "fields", "1", "bitLength"]. An ICD that breaks a rule of its schema
+   * returns only those problems, as the Core cannot read it.
    */
-  async check(icd: New): Promise<Problem[]> {
+  async check(icd: New): Promise<PathError[]> {
     const parsed = icdZ.safeParse(icd);
     if (!parsed.success)
-      return parsed.error.issues.map((issue) => ({
-        path: issue.path.join("."),
-        message: issueMessage(issue),
-      }));
+      return parsed.error.issues.map(
+        (issue) =>
+          new PathError(
+            issue.path.map(String),
+            new ValidationError(zod.issueMessage(issue)),
+          ),
+      );
     const res = await this.cfg.unary.send(
       "/icd/check",
       { icd: parsed.data },
       checkReqZ,
       checkResZ,
     );
-    return res.problems.map((p) => ({
-      ...p,
-      path: caseconv
-        .snakeToCamelPath(p.path.split("."), { schema: icdZ })
-        .path.join("."),
-    }));
+    return res.problems.map((payload) => {
+      const { path, error } = PathError.decode(payload);
+      return new PathError(
+        caseconv.snakeToCamelPath(path, { schema: icdZ }).path,
+        error,
+      );
+    });
   }
 
   /**
-   * Replaces the messages of an ICD with those parsed from an interface control
-   * document. Messages and fields that match by name keep their keys.
-   * @param key - The key of the ICD to import into.
+   * Imports the messages of an interface control document into an ICD.
+   * @param target - Either the key of an existing ICD, whose messages the import
+   * replaces, or `{ name }`, which creates an ICD with that name to hold the messages.
+   * In an existing ICD, messages and fields that match by name keep their keys. A
+   * document that fails to import creates no ICD.
    * @param data - The raw bytes of the document.
    * @param format - The file format of the document.
    * @returns The ICD as the Core stored it.
-   * @throws {ValidationError} if the format is unknown or the document is invalid.
+   * @throws {ValidationError} if the format is unknown, the document is invalid, or the
+   * name is empty.
    */
-  async import(key: Key, data: Uint8Array, format: ImportFormat): Promise<ICD> {
+  async import(
+    target: Key | { name: string },
+    data: Uint8Array,
+    format: ImportFormat,
+  ): Promise<ICD> {
+    if (typeof target !== "string" && target.name === "")
+      throw new ValidationError("name is required");
+    const { key, name } =
+      typeof target === "string"
+        ? { key: target, name: "" }
+        : { key: uuid.create(), name: target.name };
     const res = await this.dispatcher.create(
       [key],
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/icd/import",
-          { key, format, data: binary.encodeBase64(data), dispatchKey },
+          { key, name, format, data: binary.encodeBase64(data), dispatchKey },
           importReqZ,
           importResZ,
         ),
@@ -232,8 +281,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
 
   /**
    * Applies actions to the cached ICD and sends them to the Core. Paths and values take
-   * the camelCase form of the cached ICD. Returns false without side effects when the
-   * ICD is not cached.
+   * the camelCase form of the cached ICD.
+   * @throws {NotCachedError} if the ICD is not cached, before any change.
    * @throws {Error} if the ICD cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the cached ICD drops the actions.
    */
@@ -241,7 +290,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
     return await this.dispatcher.dispatch(key, array.toArray(actions));
   }
 
-  /** Stages actions that commit atomically as one dispatch. */
+  /**
+   * Stages actions that commit atomically as one dispatch.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key): actions.Transaction<Action> {
     return this.dispatcher.transaction(key);
   }
@@ -262,6 +314,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
         ),
     });
     drop();
+  }
+
+  /** Subscribes to every ICD delete delivered to the cache. */
+  onDelete(handler: (key: Key) => void): destructor.Destructor {
+    return this.store.subscribe((event) => {
+      if (event.variant === "delete") handler(event.key);
+    });
   }
 
   private async execRetrieve(req: RetrieveRequest): Promise<ICD[]> {

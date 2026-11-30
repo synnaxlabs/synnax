@@ -12,9 +12,7 @@ package telem_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -3906,68 +3904,66 @@ var _ = Describe("Frame", func() {
 	})
 
 	Describe("Encode + Decode", func() {
-		codecs := []encoding.Codec{json.Codec, msgpack.Codec}
-		for _, codec := range codecs {
-			It("Should encode and decode a frame", func() {
-				original := telem.MultiFrame(
-					[]int32{1, 2},
-					[]telem.Series{
-						telem.NewSeriesV[int64](1, 2),
-						telem.NewSeriesV[int64](3, 4),
-					},
-				)
-				buf := MustSucceed(codec.Encode(original))
-				var decoded telem.Frame[int32]
-				Expect(codec.Decode(buf, &decoded)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			})
-
-			It("Should respect masking", func() {
-				original := telem.MultiFrame(
-					[]int32{1, 2},
-					[]telem.Series{
-						telem.NewSeriesV[int64](1, 2),
-						telem.NewSeriesV[int64](3, 4),
-					},
-				).KeepKeys(set.New[int32](1))
-				buf := MustSucceed(codec.Encode(original))
-				var decoded telem.Frame[int32]
-				Expect(codec.Decode(buf, &decoded)).To(Succeed())
-				Expect(decoded).To(Equal(telem.UnaryFrame[int32](
-					1,
+		codec := json.Codec
+		It("Should encode and decode a frame", func() {
+			original := telem.MultiFrame(
+				[]int32{1, 2},
+				[]telem.Series{
 					telem.NewSeriesV[int64](1, 2),
-				)))
-			})
+					telem.NewSeriesV[int64](3, 4),
+				},
+			)
+			buf := MustSucceed(codec.Encode(original))
+			var decoded telem.Frame[int32]
+			Expect(codec.Decode(buf, &decoded)).To(Succeed())
+			Expect(decoded).To(Equal(original))
+		})
 
-			It("Should clear a mask left on the receiver", func() {
-				full := telem.MultiFrame(
-					[]int32{1, 2, 3},
-					[]telem.Series{
-						telem.NewSeriesV[int64](1),
-						telem.NewSeriesV[int64](2),
-						telem.NewSeriesV[int64](3),
-					},
-				)
-				// A receiver carrying a mask from an earlier value must not filter what
-				// it decodes next.
-				decoded := full.KeepKeys(set.New[int32](1))
-				Expect(decoded.Count()).To(Equal(1))
-				buf := MustSucceed(codec.Encode(full))
-				Expect(codec.Decode(buf, &decoded)).To(Succeed())
-				Expect(decoded.Count()).To(Equal(3))
-				Expect(decoded.KeysSlice()).To(Equal([]int32{1, 2, 3}))
-			})
+		It("Should respect masking", func() {
+			original := telem.MultiFrame(
+				[]int32{1, 2},
+				[]telem.Series{
+					telem.NewSeriesV[int64](1, 2),
+					telem.NewSeriesV[int64](3, 4),
+				},
+			).KeepKeys(set.New[int32](1))
+			buf := MustSucceed(codec.Encode(original))
+			var decoded telem.Frame[int32]
+			Expect(codec.Decode(buf, &decoded)).To(Succeed())
+			Expect(decoded).To(Equal(telem.UnaryFrame[int32](
+				1,
+				telem.NewSeriesV[int64](1, 2),
+			)))
+		})
 
-			It("Should encode and decode an empty frame", func() {
-				original := telem.Frame[int32]{}
-				buf := MustSucceed(codec.Encode(original))
-				var decoded telem.Frame[int32]
-				Expect(codec.Decode(buf, &decoded)).To(Succeed())
-				Expect(decoded.Empty()).To(BeTrue())
-				Expect(decoded.Count()).To(Equal(0))
-				Expect(decoded.Len()).To(Equal(int64(0)))
-			})
-		}
+		It("Should clear a mask left on the receiver", func() {
+			full := telem.MultiFrame(
+				[]int32{1, 2, 3},
+				[]telem.Series{
+					telem.NewSeriesV[int64](1),
+					telem.NewSeriesV[int64](2),
+					telem.NewSeriesV[int64](3),
+				},
+			)
+			// A receiver carrying a mask from an earlier value must not filter what
+			// it decodes next.
+			decoded := full.KeepKeys(set.New[int32](1))
+			Expect(decoded.Count()).To(Equal(1))
+			buf := MustSucceed(codec.Encode(full))
+			Expect(codec.Decode(buf, &decoded)).To(Succeed())
+			Expect(decoded.Count()).To(Equal(3))
+			Expect(decoded.KeysSlice()).To(Equal([]int32{1, 2, 3}))
+		})
+
+		It("Should encode and decode an empty frame", func() {
+			original := telem.Frame[int32]{}
+			buf := MustSucceed(codec.Encode(original))
+			var decoded telem.Frame[int32]
+			Expect(codec.Decode(buf, &decoded)).To(Succeed())
+			Expect(decoded.Empty()).To(BeTrue())
+			Expect(decoded.Count()).To(Equal(0))
+			Expect(decoded.Len()).To(Equal(int64(0)))
+		})
 	})
 
 	Describe("Len", func() {

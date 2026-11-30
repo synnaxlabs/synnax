@@ -18,10 +18,17 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { type aether } from "@synnaxlabs/pluto/ether";
+import type { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   type ComponentType,
   type FC,
@@ -29,6 +36,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
+import { beforeAll } from "vitest";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
@@ -39,6 +47,17 @@ import { Session } from "@/session";
 import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
 export const client = createTestClient();
+
+const TAB = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
+
+/** The lazily loaded toolbar of a schematic tab. */
+export const TabToolbar = TAB.Toolbar;
+
+/** Loads the lazy tab content and toolbar before the specs of a file run. */
+export const preloadTab = (): void =>
+  beforeAll(async () => {
+    await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
+  });
 
 let projectKey: string | undefined;
 
@@ -72,7 +91,7 @@ export const createPreloadedState = (
   },
 });
 
-// loadSchematic primes key's flux cache through the production retrieve path. The
+// loadSchematic primes key's Flux cache through the production retrieve path. The
 // single-hook bootstrap keeps the suspending useEnsure from being followed by
 // other hooks, a shape that trips a React 19 concurrent-replay error.
 const loadSchematic = async (
@@ -107,7 +126,7 @@ const mountCanvas = (): void => {
 export interface RenderSchematicOptions {
   schematic?: Partial<schematic.New>;
   sessionState?: Partial<Session.Schematic.State>;
-  /** Extra aether components merged over the default console test registry. */
+  /** Extra Aether components merged over the default Console test registry. */
   additionalRegistry?: aether.ComponentRegistry;
   /** The client the component renders against; defaults to the root client. */
   as?: Client;
@@ -121,7 +140,7 @@ export interface RenderSchematicOptions {
 /**
  * renderSchematic creates a schematic on the server, mounts Component inside the panel
  * and tab scopes of a seeded resource tab (the way the mosaic renders a tab) with the
- * schematic loaded into the flux cache and its Session state preloaded, and returns the
+ * schematic loaded into the Flux cache and its Session state preloaded, and returns the
  * render result plus the Redux store and schematic.
  */
 export const renderSchematic = async (
@@ -205,13 +224,37 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
 
 /**
  * Finds the action button inside the symbol-edit sidebar section header with the
- * given title (e.g. the add button of the "Colors" or "Handles" section).
+ * given title (e.g. the add button of the "Parts" or "Handles" section).
  */
 export const getEditSectionHeaderButton = (title: string): HTMLButtonElement => {
   const header = screen.getByText(title).closest("header");
   const button = header?.querySelector("button");
   assertDefined(button, `no button in section header ${title}`);
   return button;
+};
+
+/** Returns the inspector of the symbol editor. */
+export const getInspector = (): HTMLElement => {
+  const inspector = document.querySelector<HTMLElement>(".console-schematic-inspector");
+  assertDefined(inspector, "no symbol-edit inspector");
+  return inspector;
+};
+
+/** Returns the preview bar of the symbol editor. */
+export const getValueBar = (): HTMLElement => {
+  const bar = document.querySelector<HTMLElement>(".console-schematic__value-bar");
+  assertDefined(bar, "no symbol-edit preview bar");
+  return bar;
+};
+
+/** Returns the item in the symbol-edit part list that shows name. */
+export const getPartListItem = (name: string): HTMLElement => {
+  const item = screen
+    .getAllByText(name)
+    .map((el) => el.closest<HTMLElement>(".console-schematic-part-list-item"))
+    .find((el) => el != null);
+  assertDefined(item, `no part list item ${name}`);
+  return item;
 };
 
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
@@ -241,13 +284,11 @@ export const SYMBOL_FILE_DROP_PROMPT =
 const SYMBOL_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect id="body" width="10" height="10" fill="#ffffff"/></svg>';
 
-/** Builds a valid symbol wire payload for import fixtures. */
-export const createSymbolPayload = (name: string) => ({
+/** Builds a valid symbol payload. */
+export const createSymbolPayload = (name: string): schematic.symbol.New => ({
   name,
   data: {
-    svg: SYMBOL_SVG,
-    variant: "static",
-    states: [{ key: "base", name: "Base", regions: [] }],
+    drawing: { type: "svg", markup: SYMBOL_SVG },
     handles: [],
     previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
   },
@@ -256,8 +297,79 @@ export const createSymbolPayload = (name: string) => ({
 // A symbol file as main-era Consoles exported it: typeless camelCase symbolZ JSON
 // carrying the persisted version field the schema stamped by default.
 export const createLegacySymbolFile = (name: string): string =>
-  JSON.stringify({ version: 1, ...createSymbolPayload(name) });
+  JSON.stringify({
+    version: 1,
+    name,
+    data: {
+      svg: SYMBOL_SVG,
+      variant: "static",
+      states: [{ key: "base", name: "Base", regions: [] }],
+      handles: [],
+      previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
+    },
+  });
 
 /** Returns the names of the symbols in the group on the test Core. */
 export const symbolNames = async (key: group.Key): Promise<string[]> =>
   (await client.schematics.symbols.retrieve({ groups: [key] })).map((s) => s.name);
+
+/**
+ * Renders the toolbar of a new schematic that holds the nodes, keyed by node key, with
+ * every node selected and the properties tab open.
+ */
+export const renderSelected = async (configs: Record<string, schematic.NodeConfig>) => {
+  const keys = Object.keys(configs);
+  return await renderSchematic(TabToolbar, {
+    schematic: {
+      nodes: keys.map((key) => ({
+        key,
+        position: { x: 0, y: 0 },
+        config: configs[key],
+      })),
+    },
+    sessionState: {
+      editable: true,
+      selected: keys,
+      toolbar: {
+        selectedTab: "properties",
+        selectedSymbolGroup: "general",
+        changing: false,
+      },
+    },
+  });
+};
+
+/** Starts a symbol change, searches the symbols tab for the name, and picks it. */
+export const pickSymbol = async (name: string): Promise<void> => {
+  fireEvent.click(await screen.findByLabelText("Change symbol"));
+  const symbols = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(".console-schematic__symbols");
+    assertDefined(el);
+    return el;
+  });
+  fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
+    target: { value: name },
+  });
+  fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));
+};
+
+/** A bound active state, which every clickable built-in has. */
+export const ACTIVE_BINDING: schematic.StateBinding = {
+  key: "active",
+  source: { type: "channel", key: 12, command: 13 },
+};
+
+/** Creates the config of a node that draws the built-in valve, labeled "Valve". */
+export const createValveNode = (
+  input: Partial<PSchematic.Node.Input<"symbol">> = {},
+): schematic.NodeConfig =>
+  PSchematic.Node.createConfig({
+    variant: "symbol",
+    spec: { type: "builtin", name: "valve" },
+    label: { label: "Valve" },
+    ...input,
+  });
+
+/** Returns the node configs of the schematic on the test Core, by node key. */
+export const retrieveConfigs = async (key: string) =>
+  client.schematics.configsOf(await client.schematics.retrieve(key));

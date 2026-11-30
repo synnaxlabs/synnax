@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.kafka import cluster
+from synnax.kafka.types import ReadTask, WriteTask
 from synnax.kafka.types_gen import (
     SASL,
     Credentials,
@@ -14,16 +16,14 @@ from synnax.kafka.types_gen import (
     PlainSASL,
     Properties,
     ReadConfig,
-    ReadField,
     ReadRecord,
-    Record,
-    RecordKey,
+    ReadTopic,
     ScanConfig,
     ScramSha256SASL,
     ScramSha512SASL,
     StartOffset,
-    WriteChannel,
     WriteConfig,
+    WriteTarget,
 )
 
 __all__ = [
@@ -33,14 +33,15 @@ __all__ = [
     "PlainSASL",
     "Properties",
     "ReadConfig",
-    "ReadField",
     "ReadRecord",
-    "Record",
-    "RecordKey",
+    "ReadTask",
+    "ReadTopic",
     "ScanConfig",
     "ScramSha256SASL",
     "ScramSha512SASL",
     "StartOffset",
-    "WriteChannel",
     "WriteConfig",
+    "WriteTarget",
+    "WriteTask",
+    "cluster",
 ]

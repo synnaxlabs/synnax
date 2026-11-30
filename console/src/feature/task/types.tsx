@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type device, type task } from "@synnaxlabs/client";
+import type { channel, device, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { strings } from "@synnaxlabs/x";
 
@@ -20,8 +20,10 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
-import { type Task } from "@/platform/task";
+import { FLAGS } from "@/flags";
+import type { Task } from "@/platform/task";
 
 export const INTEGRATIONS: Task.Integration[] = [
   EtherCAT.Task.INTEGRATION,
@@ -34,6 +36,7 @@ export const INTEGRATIONS: Task.Integration[] = [
   OPCUA.Task.INTEGRATION,
   PagerDuty.Task.INTEGRATION,
   Sift.Task.INTEGRATION,
+  ...(FLAGS.bus ? [Serial.Task.INTEGRATION] : []),
 ];
 
 const PLOT_CHANNELS: Record<string, Task.PlotChannels> = Object.fromEntries(
@@ -48,11 +51,12 @@ const TASK_ICON = <Icon.Task />;
 export const getIcon = (type: string): Icon.ReactElement =>
   INTEGRATIONS.find(({ prefix }) => type.startsWith(prefix))?.icon ?? TASK_ICON;
 
+export const getIntegration = (type: string): Task.Integration | undefined =>
+  INTEGRATIONS.find(({ prefix }) => prefix === type.split("_")[0]);
+
 export const parseType = (type: string): string => {
   const [first, ...rest] = type.split("_");
-  const name =
-    INTEGRATIONS.find(({ prefix }) => prefix === first)?.name ??
-    strings.capitalize(first);
+  const name = getIntegration(type)?.name ?? strings.capitalize(first);
   return `${[name, ...rest].join(" ")} task`;
 };
 

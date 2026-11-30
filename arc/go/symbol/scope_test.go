@@ -663,8 +663,9 @@ var _ = Describe("Scope", func() {
 					symbol.Symbol{Name: "inner", Kind: symbol.KindBlock},
 				))
 				_, err := innerScope.Resolve(bCtx, "missing")
-				var undefinedErr *symbol.UndefinedSymbolError
-				Expect(errors.As(err, &undefinedErr)).To(BeTrue())
+				undefinedErr := MustBeOk(
+					errors.AsType[*symbol.UndefinedSymbolError](err),
+				)
 				Expect(undefinedErr.Name).To(Equal("missing"))
 			},
 		)
@@ -815,11 +816,46 @@ var _ = Describe("Scope", func() {
 					},
 				)
 
+				It(
+					"Should not resolve the tail lexically when the head is not a module",
+					func(bCtx SpecContext) {
+						root := symbol.NewRoot(nil, nil)
+						for _, name := range []string{"a", "b"} {
+							MustSucceed(root.Add(bCtx, symbol.Symbol{
+								Name: name,
+								Kind: symbol.KindVariable,
+								Type: types.F64(),
+							}))
+						}
+						Expect(root.ResolveMember(bCtx, "a", "b")).Error().
+							To(MatchError(ContainSubstring("undefined symbol: a.b")))
+					},
+				)
+
 				It("Should report an undefined head", func(bCtx SpecContext) {
 					alias := buildAlias(bCtx, buildSourceModule())
 					Expect(alias.Parent.ResolveMember(bCtx, "x", "f")).Error().
 						To(MatchError(ContainSubstring("undefined symbol: x")))
 				})
+			})
+
+			Describe("ResolveName", func() {
+				It("Should resolve a bare name like Resolve", func(bCtx SpecContext) {
+					alias := buildAlias(bCtx, buildSourceModule())
+					Expect(MustSucceed(
+						alias.Parent.ResolveName(bCtx, parser.Name{Head: "m"}),
+					)).To(BeIdenticalTo(alias))
+				})
+
+				It(
+					"Should resolve a qualified name as a member",
+					func(bCtx SpecContext) {
+						alias := buildAlias(bCtx, buildSourceModule())
+						n := parser.Name{Head: "m", Tail: "f"}
+						Expect(MustSucceed(alias.Parent.ResolveName(bCtx, n)).Name).
+							To(Equal("f"))
+					},
+				)
 			})
 		})
 

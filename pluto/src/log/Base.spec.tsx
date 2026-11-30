@@ -7,17 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Menu } from "@synnaxlabs/lyra/menu";
+import { log } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardUnavailable, stubCopyCommand } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { box } from "@synnaxlabs/x";
+import { box, color } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Base } from "@/log/Base";
-import { createSynnaxWrapper } from "@/testutil/Synnax";
+import { Log } from "@/log";
+import { log as aetherLog } from "@/log/aether";
+import { createAetherSetup, DEFAULT_STATE, initialStateOf } from "@/log/testutil";
+import { createSynnaxWrapper } from "@/testutil";
 
 // Partial Aether mock: only intercepts type "log" for controlling worker-computed
 // state (empty, scrolling, selectionStart, etc.). All other Aether consumers
@@ -48,43 +50,10 @@ const Wrapper: FC<PropsWithChildren> = ({ children }) => (
   </SynnaxWrapper>
 );
 
-const DEFAULT_STATE = {
-  region: { one: { x: 0, y: 0 }, two: { x: 400, y: 500 } },
-  wheelPos: 0,
-  scrolling: false,
-  resumedAt: 0,
-  empty: true,
-  visible: true,
-  channelNamesHidden: false,
-  timestampPrecision: 0,
-  channelNames: {},
-  channels: [],
-  telem: { type: "noop-log-source", props: {}, variant: "source", valueType: "log" },
-  font: "p",
-  color: "#00000000",
-  overshoot: { x: 0, y: 0 },
-  selectionStart: -1,
-  selectionEnd: -1,
-  visibleStart: 0,
-  computedLineHeight: 16,
-  rowEntries: [],
-};
+const setupAether = createAetherSetup(mockAetherUse);
 
-const LINES = [
-  { text: "<one>", color: "" },
-  { text: "two", color: "#ff0000" },
-];
-
-const setupAether = (overrides: Record<string, unknown> = {}, partial = false) => {
-  const setState = vi.fn();
-  const state = { ...DEFAULT_STATE, ...overrides };
-  const selection = vi.fn(async () => ({ lines: LINES, partial }));
-  mockAetherUse.mockReturnValue(["test-key", state, setState, { selection }]);
-  return { setState, state, selection };
-};
-
-const renderLog = (props: Record<string, unknown> = {}) =>
-  render(<Base {...props} />, { wrapper: Wrapper });
+const renderLog = (props: Partial<Log.BaseProps> = {}) =>
+  render(<Log.Base {...props} />, { wrapper: Wrapper });
 
 const getLogDiv = (container: HTMLElement): HTMLElement => {
   const div = container.querySelector(".pluto-log");
@@ -93,7 +62,7 @@ const getLogDiv = (container: HTMLElement): HTMLElement => {
 };
 
 const getAetherInitialState = (): Record<string, unknown> =>
-  mockAetherUse.mock.calls[0][0].initialState;
+  initialStateOf(mockAetherUse);
 
 // Simulates a worker-pushed state change, which reaches the main thread through
 // onAetherChange alone — local setState never fires it.
@@ -128,7 +97,7 @@ describe("log/Base", () => {
       const { rerender } = renderLog();
       expect(screen.getByLabelText("Loading")).toBeDefined();
       setupAether({ empty: false, loading: false });
-      rerender(<Base />);
+      rerender(<Log.Base />);
       expect(screen.queryByLabelText("Loading")).toBeNull();
     });
 
@@ -138,7 +107,7 @@ describe("log/Base", () => {
       expect(screen.getByLabelText("Loading entries")).toBeDefined();
       expect(screen.queryByLabelText("Loading")).toBeNull();
       setupAether({ empty: false, loading: true, blank: false });
-      rerender(<Base />);
+      rerender(<Log.Base />);
       expect(screen.queryByLabelText("Loading entries")).toBeNull();
       expect(screen.getByLabelText("Loading")).toBeDefined();
     });
@@ -147,6 +116,13 @@ describe("log/Base", () => {
       setupAether({ empty: false });
       renderLog({ children: <div data-testid="overlay" /> });
       expect(screen.getByTestId("overlay")).toBeDefined();
+    });
+
+    it("should give children the count of new lines", () => {
+      setupAether({ empty: false, newLines: 4 });
+      const Count = (): ReactElement => <span>{Log.useNewLines()} new</span>;
+      renderLog({ children: <Count /> });
+      expect(screen.getByText("4 new")).toBeDefined();
     });
 
     it("should not render children when empty", () => {
@@ -160,18 +136,28 @@ describe("log/Base", () => {
       expect(screen.getByTestId("custom-empty")).toBeDefined();
     });
 
-    it("should append the consumer's extra context menu items", async () => {
-      const { container } = renderLog({
-        extraContextMenuItems: <Menu.Item itemKey="extra">Extra</Menu.Item>,
-      });
-      fireEvent.contextMenu(getLogDiv(container));
-      expect(await screen.findByText("Extra")).toBeDefined();
-    });
-
     it("should apply className to the container div", () => {
       const { container } = renderLog({ className: "my-class" });
       const div = container.querySelector(".my-class");
       expect(div).not.toBeNull();
+    });
+  });
+
+  describe("channel colors", () => {
+    it("should send Aether the resolved color of each channel", () => {
+      setupAether();
+      renderLog({
+        channels: [
+          log.channelEntryZ.parse({
+            channel: 1,
+            color: { type: "fixed", value: "#ff0000" },
+          }),
+          log.channelEntryZ.parse({ channel: 2 }),
+        ],
+      });
+      expect(getAetherInitialState().channelColors).toEqual({
+        1: color.construct("#ff0000"),
+      });
     });
   });
 
@@ -377,15 +363,18 @@ describe("log/Base", () => {
       const logDiv = getLogDiv(container);
       fireEvent.mouseDown(logDiv, { button: 0, clientY: 50 });
       const callsAfterDown = setState.mock.calls.length;
-      fireEvent.mouseMove(logDiv, { clientY: 80 });
+      fireEvent.mouseMove(window, { clientY: 80, buttons: 1 });
       expect(setState.mock.calls.length).toBeGreaterThan(callsAfterDown);
     });
 
-    it("should handle mouse up events", () => {
-      setupAether({ empty: false, computedLineHeight: 16 });
+    it("should stop extending the selection on mouse up", () => {
+      const { setState } = setupAether({ empty: false, computedLineHeight: 16 });
       const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      fireEvent.mouseUp(logDiv);
+      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 50 });
+      fireEvent.mouseUp(window);
+      const callsAfterUp = setState.mock.calls.length;
+      fireEvent.mouseMove(window, { clientY: 80, buttons: 1 });
+      expect(setState.mock.calls.length).toBe(callsAfterUp);
     });
 
     it("should extend selection with shift+click", () => {
@@ -400,6 +389,130 @@ describe("log/Base", () => {
       const logDiv = getLogDiv(container);
       fireEvent.mouseDown(logDiv, { button: 0, clientY: 100, shiftKey: true });
       expect(setState).toHaveBeenCalled();
+    });
+  });
+
+  describe("drag past an edge", () => {
+    const ROWS = {
+      empty: false,
+      computedLineHeight: 16,
+      rowEntries: [10, 11, 12],
+      region: box.construct({ x: 0, y: 0 }, { x: 400, y: 500 }),
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const applyCalls = (
+      setState: ReturnType<typeof vi.fn>,
+      from: number,
+      state: Record<string, unknown>,
+    ): Record<string, unknown> =>
+      setState.mock.calls
+        .slice(from)
+        .reduce(
+          (s: Record<string, unknown>, [set]) =>
+            typeof set === "function" ? set(s) : set,
+          state,
+        );
+
+    const advanceFrames = (frames: number) => {
+      for (let i = 0; i < frames; i++)
+        act(() => {
+          vi.advanceTimersToNextFrame();
+        });
+    };
+
+    // Applies the state updates the log made from the drag on, in order.
+    const dragTo = (clientY: number, frames: number, props = {}) => {
+      const { setState, state } = setupAether(ROWS);
+      const { container } = renderLog(props);
+      const before = setState.mock.calls.length;
+      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
+      fireEvent.mouseMove(window, { clientY, buttons: 1 });
+      advanceFrames(frames);
+      return applyCalls(setState, before, state);
+    };
+
+    it("should scroll up and select the top row above the log", () => {
+      const state = dragTo(-50, 3);
+      expect(state.wheelPos).toBeGreaterThan(0);
+      expect(state.scrolling).toBe(true);
+      expect(state.selectionEnd).toBe(aetherLog.selectRow(0));
+    });
+
+    it("should pause the log when it scrolls up", () => {
+      const onHold = vi.fn();
+      dragTo(-50, 1, { onHold });
+      expect(onHold).toHaveBeenCalledWith(true);
+    });
+
+    it("should scroll down and select the bottom row below the log", () => {
+      const state = dragTo(550, 3);
+      expect(state.wheelPos).toBeLessThan(0);
+      expect(state.selectionEnd).toBe(aetherLog.selectRow(34));
+    });
+
+    it("should scroll faster the farther the pointer is past the edge", () => {
+      const near = dragTo(-10, 1).wheelPos;
+      const far = dragTo(-100, 1).wheelPos;
+      expect(far).toBeGreaterThan(Number(near));
+    });
+
+    it("should not scroll while the pointer is inside the log", () => {
+      const state = dragTo(100, 3);
+      expect(state.wheelPos).toBe(0);
+      expect(state.selectionEnd).toBe(aetherLog.selectRow(5));
+    });
+
+    it("should mark the log as selecting until mouse up", () => {
+      const { setState, state } = setupAether(ROWS);
+      const { container } = renderLog();
+      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
+      expect(applyCalls(setState, 0, state).selecting).toBe(true);
+      fireEvent.mouseUp(window);
+      expect(applyCalls(setState, 0, state).selecting).toBe(false);
+    });
+
+    it("should stop scrolling on mouse up", () => {
+      const { setState } = setupAether(ROWS);
+      const { container } = renderLog();
+      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
+      fireEvent.mouseMove(window, { clientY: -50, buttons: 1 });
+      fireEvent.mouseUp(window);
+      const callsAfterUp = setState.mock.calls.length;
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(setState.mock.calls.length).toBe(callsAfterUp);
+    });
+
+    it("should stop scrolling when a move arrives with no button held", () => {
+      const { setState } = setupAether(ROWS);
+      const { container } = renderLog();
+      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
+      fireEvent.mouseMove(window, { clientY: -50, buttons: 1 });
+      fireEvent.mouseMove(window, { clientY: -60, buttons: 0 });
+      const callsAfterRelease = setState.mock.calls.length;
+      advanceFrames(1);
+      fireEvent.mouseMove(window, { clientY: 80, buttons: 1 });
+      expect(setState.mock.calls.length).toBe(callsAfterRelease);
+    });
+
+    it("should stop scrolling when the window loses focus", () => {
+      const { setState } = setupAether(ROWS);
+      const { container } = renderLog();
+      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
+      fireEvent.mouseMove(window, { clientY: -50, buttons: 1 });
+      fireEvent.blur(window);
+      const callsAfterBlur = setState.mock.calls.length;
+      advanceFrames(1);
+      expect(setState.mock.calls.length).toBe(callsAfterBlur);
     });
   });
 
@@ -554,12 +667,10 @@ describe("log/Base", () => {
 
   describe("channel name resolution", () => {
     it("should pass channels to aether state", () => {
-      renderLog({ channels: [{ channel: 1 }, { channel: 2 }] });
+      const channels = [1, 2].map((channel) => log.channelEntryZ.parse({ channel }));
+      renderLog({ channels });
       expect(mockAetherUse).toHaveBeenCalled();
-      expect(getAetherInitialState().channels).toEqual([
-        { channel: 1 },
-        { channel: 2 },
-      ]);
+      expect(getAetherInitialState().channels).toEqual(channels);
     });
   });
 
@@ -580,42 +691,15 @@ describe("log/Base", () => {
     });
 
     it("should pass channels with configs to aether state", () => {
-      const channels = [{ channel: 1, color: "#ff0000" }, { channel: 2 }];
+      const channels = [
+        log.channelEntryZ.parse({
+          channel: 1,
+          color: { type: "fixed", value: "#ff0000" },
+        }),
+        log.channelEntryZ.parse({ channel: 2 }),
+      ];
       renderLog({ channels });
       expect(getAetherInitialState().channels).toEqual(channels);
-    });
-  });
-
-  describe("context menu", () => {
-    const openMenu = (container: HTMLElement): void => {
-      fireEvent.contextMenu(getLogDiv(container), { clientX: 10, clientY: 10 });
-    };
-
-    it("should run undo from the menu when the host supplies the handlers", async () => {
-      setupAether({ empty: false });
-      const undo = vi.fn();
-      const redo = vi.fn();
-      const { container } = renderLog({
-        undoRedo: { undo, redo, canUndo: true, canRedo: true },
-      });
-      openMenu(container);
-      // Both entries are asserted before the click, since selecting one closes the menu
-      // and takes the other out of the document with it.
-      expect(await screen.findByText("Undo")).toBeDefined();
-      expect(screen.getByText("Redo")).toBeDefined();
-      fireEvent.click(screen.getByText("Undo"));
-      expect(undo).toHaveBeenCalledTimes(1);
-      expect(redo).not.toHaveBeenCalled();
-    });
-
-    it("should omit undo and redo when the host supplies none", async () => {
-      setupAether({ empty: false });
-      const { container } = renderLog();
-      openMenu(container);
-      // Positive control: the menu opened, so the absence below is the missing prop
-      // rather than a menu that never rendered.
-      expect(await screen.findByText("Copy")).toBeDefined();
-      expect(screen.queryByText("Undo")).toBeNull();
     });
   });
 

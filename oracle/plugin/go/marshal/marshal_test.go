@@ -147,7 +147,7 @@ var _ = Describe("Go Marshal Plugin", func() {
 						reason string
 					}
 
-					Wrapper struct<D = record> {
+					Wrapper struct<D> {
 						details D
 
 						@go marshal
@@ -1354,6 +1354,57 @@ var _ = Describe("Union Codecs", func() {
 					"func (tc TankConfig) EncodeOrc(w *orc.Writer) error {",
 					"w.Float64(float64(tc.Width))",
 				)
+		},
+	)
+
+	It(
+		"Should not bind the variant of a union whose variants carry no payload",
+		func() {
+			source := `
+			@go output "core/pkg/test"
+			@go marshal
+
+			Transport union on type {
+				plaintext {}
+				tls {}
+			}
+
+			Test struct {
+				transport Transport
+			}
+		`
+			resp := MustGenerate(source, "test", loader, marshalPlugin)
+			ExpectContent(resp, "codec.gen.go").
+				ToBeValidGoSource().
+				ToContain("switch t.Variant.(type) {").
+				ToNotContain("switch v := t.Variant.(type) {")
+		},
+	)
+
+	It(
+		"Should not bind the variant when an inline field is left out of the codec",
+		func() {
+			source := `
+			@go output "core/pkg/test"
+			@go marshal
+
+			Transport union on type {
+				plaintext {}
+				tls {
+					cert string {
+						@go marshal omit
+					}
+				}
+			}
+
+			Test struct {
+				transport Transport
+			}
+		`
+			resp := MustGenerate(source, "test", loader, marshalPlugin)
+			ExpectContent(resp, "codec.gen.go").
+				ToContain("switch t.Variant.(type) {").
+				ToNotContain("switch v := t.Variant.(type) {")
 		},
 	)
 

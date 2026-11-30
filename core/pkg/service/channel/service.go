@@ -11,12 +11,12 @@ package channel
 
 import (
 	"context"
-	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -45,11 +45,14 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// Channel is the distribution-layer channel service the service drives to assign
-	// local keys and create, rename, and delete storage channels.
+	// Channel is the distribution-layer channel allocator, which assigns local keys.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// TS is the time-series database that holds the storage channels.
+	//
+	// [REQUIRED]
+	TS *cesium.DB
 	// DB is the metadata database backing the channel table.
 	//
 	// [REQUIRED]
@@ -67,7 +70,8 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Status *status.Service
 	// ValidateNames sets whether to validate channel names during creation and
-	// renaming.
+	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
+	// UTF-8.
 	//
 	// [OPTIONAL] - Defaults to true.
 	ValidateNames *bool
@@ -79,6 +83,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Validate() error {
 	v := validate.New("service.channel")
 	v.NotNil("channel", c.Channel)
+	v.NotNil("ts", c.TS)
 	v.NotNil("db", c.DB)
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("limit", c.Limit)
@@ -91,6 +96,7 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.TS = override.Nil(c.TS, other.TS)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.Limit = override.Nil(c.Limit, other.Limit)
@@ -100,15 +106,16 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 }
 
 // Service is the top-level channel service. It owns the channel metadata table,
-// retrieval, search integration, and the create/delete/rename orchestration, driving
-// the distribution-layer allocator for key assignment and storage. It also infers
-// DataTypes for calculated channels on write.
+// retrieval, search integration, and the create/delete/rename orchestration. It takes
+// keys from the distribution-layer allocator and creates, renames, and deletes the
+// storage channels. It also infers DataTypes for calculated channels on write.
 type Service struct {
 	cfg     ServiceConfig
 	db      *gorp.DB
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, Channel]
 	indexes indexes
+	names   *gorp.UniqueIndex[Key, Channel, string]
 	index   *gorp.KeyReference[Key, Channel, Key]
 	state   *actions.State[Key, Action]
 	// renames holds the renames of each transaction. The hook of the last one sends all
@@ -135,6 +142,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
+		names:   newNameIndex(),
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 		renames: gorp.NewAttachment[rename](),
@@ -145,10 +153,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:   cfg.DB,
 		Name: tableName,
 		Migrations: append(
-			slices.Clone(versions.Migrations),
+			versions.NewMigrations(
+				cfg.HostKey,
+				parser.Config{AllowDashedNames: !*cfg.ValidateNames},
+			),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		Indexes:         s.indexes.all(),
+		Indexes:         append(s.indexes.all(), s.names),
 		References:      append(s.indexes.references(), s.index),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
@@ -306,7 +317,7 @@ func calculationReads(
 		return nil, nil
 	}
 	result, err := analyzer.Analyze(ctx, ch)
-	if errors.As(err, new(*diagnostics.Diagnostics)) {
+	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
 		return nil, nil
 	}
 	if err != nil {

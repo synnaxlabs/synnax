@@ -27,6 +27,7 @@
 #include "absl/log/log.h"
 #include "open62541/plugin/accesscontrol_default.h"
 #include "open62541/plugin/certificategroup_default.h"
+#include "open62541/plugin/log_stdout.h"
 #include "open62541/server.h"
 #include "open62541/server_config_default.h"
 
@@ -361,6 +362,8 @@ struct ServerConfig {
     /// @brief the usernames and passwords that the server accepts besides anonymous
     /// logins. The server accepts a password only on an encrypted channel.
     std::vector<std::pair<std::string, std::string>> users;
+    /// @brief whether the server refuses anonymous logins.
+    bool anonymous_disabled = false;
 
     // Create default test nodes for comprehensive testing
     static ServerConfig create_default() {
@@ -921,7 +924,17 @@ private:
     }
 
     void serve() {
-        UA_Server *server = UA_Server_new();
+        UA_ServerConfig initial{};
+        // Info logs push test output past the Bazel limit, which hides failures.
+        initial.logging = UA_Log_Stdout_new(UA_LOGLEVEL_WARNING);
+        if (const auto status = UA_ServerConfig_setDefault(&initial);
+            status != UA_STATUSCODE_GOOD) {
+            LOG(WARNING) << "Mock OPC UA server failed to configure: "
+                         << UA_StatusCode_name(status);
+            UA_ServerConfig_clear(&initial);
+            return;
+        }
+        UA_Server *server = UA_Server_newWithConfig(&initial);
         auto *server_config = UA_Server_getConfig(server);
         if (cfg.identity.has_value()) {
             const auto bytes = [](const std::string &data) {
@@ -1006,7 +1019,7 @@ private:
             add_broken_node(server, structures.broken(), *cfg.broken);
         if (cfg.sensor.has_value())
             add_sensor_node(server, structures.sensor(), *cfg.sensor);
-        if (!cfg.users.empty()) {
+        if (!cfg.users.empty() || cfg.anonymous_disabled) {
             std::vector<UA_UsernamePasswordLogin> logins;
             logins.reserve(cfg.users.size());
             for (const auto &[username, password]: cfg.users)
@@ -1016,7 +1029,7 @@ private:
                 });
             UA_AccessControl_default(
                 server_config,
-                true,
+                !cfg.anonymous_disabled,
                 nullptr,
                 logins.size(),
                 logins.data()

@@ -43,6 +43,14 @@ message User {
   string key = 1;
 }
 
+service AuthMethodsService {
+  rpc Exec(google.protobuf.Empty) returns (MethodsResponse);
+}
+
+message MethodsResponse {
+  repeated string methods = 1;
+}
+
 service AuthSessionCreateService {
   rpc Exec(SessionCreateRequest) returns (SessionCreateResponse);
 }
@@ -59,16 +67,16 @@ service AuthSessionDeleteService {
   rpc Exec(SessionDeleteRequest) returns (google.protobuf.Empty);
 }
 
-service AuthKeyCreateService {
-  rpc Exec(KeyCreateRequest) returns (KeyCreateResponse);
+service AuthAPIKeyCreateService {
+  rpc Exec(APIKeyCreateRequest) returns (APIKeyCreateResponse);
 }
 
-service AuthKeyRetrieveService {
-  rpc Exec(KeyRetrieveRequest) returns (KeyRetrieveResponse);
+service AuthAPIKeyRetrieveService {
+  rpc Exec(APIKeyRetrieveRequest) returns (APIKeyRetrieveResponse);
 }
 
-service AuthKeyDeleteService {
-  rpc Exec(KeyDeleteRequest) returns (google.protobuf.Empty);
+service AuthAPIKeyDeleteService {
+  rpc Exec(APIKeyDeleteRequest) returns (google.protobuf.Empty);
 }
 
 // Proof is what a subject presents to log in. The method selects which fields apply.
@@ -77,6 +85,10 @@ message Proof {
   string username = 2;
   string password = 3;
   string key = 4;
+  string provider = 5;
+  string code = 6;
+  string verifier = 7;
+  string redirect_uri = 8;
 }
 
 // Subject names the user or rack a session belongs to.
@@ -125,26 +137,28 @@ message APIKey {
   Subject subject = 2;
   string name = 3;
   int64 created = 4;
+  int64 expires = 5;
 }
 
-message KeyCreateRequest {
+message APIKeyCreateRequest {
   Subject subject = 1;
   string name = 2;
+  int64 expires = 3;
 }
 
-message KeyCreateResponse {
+message APIKeyCreateResponse {
   string token = 1;
   APIKey key = 2;
 }
 
-message KeyRetrieveRequest {
+message APIKeyRetrieveRequest {
   repeated Subject subjects = 1;
 }
 
-message KeyRetrieveResponse {
+message APIKeyRetrieveResponse {
   repeated APIKey keys = 1;
 }
 
-message KeyDeleteRequest {
+message APIKeyDeleteRequest {
   repeated string keys = 1;
 }

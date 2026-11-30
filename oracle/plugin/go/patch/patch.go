@@ -264,12 +264,11 @@ func (c *collector) reachHash(ref resolution.TypeRef) error {
 	return nil
 }
 
-// wireFields returns the fields of t that have a JSON form.
+// wireFields returns the fields of t that have a JSON form. A field typed by a type
+// parameter with a default takes the default, as in the Go type.
 func wireFields(t resolution.Type, table *resolution.Table) []resolution.Field {
-	return slices.DeleteFunc(
-		slices.Clone(resolution.UnifiedFields(t, table)),
-		wireOmitted,
-	)
+	fields, _ := resolution.RecordFields(t, table)
+	return slices.DeleteFunc(fields, wireOmitted)
 }
 
 // markedFields returns the @patch fields of a struct.
@@ -465,38 +464,11 @@ func shapeOf(ref resolution.TypeRef, table *resolution.Table) (shape, error) {
 		}
 		return shapeOf(target, table)
 	case resolution.DistinctForm:
-		base := resolution.SubstituteTypeRef(
-			form.Base,
-			resolution.TypeArgMap(form.TypeParams, ref.TypeArgs),
-		)
-		sh, err := shapeOf(base, table)
-		if err != nil {
-			return shape{}, err
-		}
-		if sh.kind == shapeNested {
-			return shape{}, errors.Newf(
-				"%s: a distinct struct type has no generated methods",
-				typ.QualifiedName,
-			)
-		}
-		sh.converted = true
-		return sh, nil
+		return distinctShape(typ, form, ref, table)
 	case resolution.EnumForm:
 		return shape{kind: shapeEnum, intEnum: form.IsIntEnum}, nil
 	case resolution.StructForm:
-		if form.IsGeneric() {
-			return shape{}, errors.Newf(
-				"%s: content hashing does not support a generic struct",
-				typ.QualifiedName,
-			)
-		}
-		if omit.IsSkipped(typ, "go") {
-			return shape{}, errors.Newf(
-				"%s: content hashing does not support a hand-written struct",
-				typ.QualifiedName,
-			)
-		}
-		return shape{kind: shapeNested, typ: typ}, nil
+		return structShape(typ, form)
 	case resolution.UnionForm:
 		return shape{kind: shapeNested, typ: typ}, nil
 	default:
@@ -506,6 +478,49 @@ func shapeOf(ref resolution.TypeRef, table *resolution.Table) (shape, error) {
 			form,
 		)
 	}
+}
+
+// distinctShape returns the shape of the Go value of ref, a reference to the distinct
+// type typ.
+func distinctShape(
+	typ resolution.Type,
+	form resolution.DistinctForm,
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) (shape, error) {
+	base := resolution.SubstituteTypeRef(
+		form.Base,
+		resolution.TypeArgMap(form.TypeParams, ref.TypeArgs),
+	)
+	sh, err := shapeOf(base, table)
+	if err != nil {
+		return shape{}, err
+	}
+	if sh.kind == shapeNested {
+		return shape{}, errors.Newf(
+			"%s: a distinct struct type has no generated methods",
+			typ.QualifiedName,
+		)
+	}
+	sh.converted = true
+	return sh, nil
+}
+
+// structShape returns the shape of the Go value of the struct typ.
+func structShape(typ resolution.Type, form resolution.StructForm) (shape, error) {
+	if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
+		return shape{}, errors.Newf(
+			"%s: content hashing does not support a generic struct",
+			typ.QualifiedName,
+		)
+	}
+	if omit.IsSkipped(typ, "go") {
+		return shape{}, errors.Newf(
+			"%s: content hashing does not support a hand-written struct",
+			typ.QualifiedName,
+		)
+	}
+	return shape{kind: shapeNested, typ: typ}, nil
 }
 
 // hashable is the set of primitives that HashContent writes.
@@ -588,8 +603,11 @@ type fileData struct {
 
 // structData is the template view of a struct, or of a union variant.
 type structData struct {
-	GoName   string
-	Receiver string
+	GoName string
+	// TypeParams is the receiver type parameter list of a generic struct, such as
+	// "[Details]", or empty.
+	TypeParams string
+	Receiver   string
 	// Fields are the fields that Patch edits, or nil when the struct gets no Patch.
 	Fields  []fieldData
 	Patched bool
@@ -638,6 +656,7 @@ const (
 	kindOptionalStruct kind = "optionalStruct"
 	kindList           kind = "list"
 	kindEntryFields    kind = "entryFields"
+	kindValues         kind = "values"
 	kindAny            kind = "any"
 	kindOptionalAny    kind = "optionalAny"
 )
@@ -667,6 +686,7 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			if err != nil {
 				return nil, errors.Wrap(err, n.typ.QualifiedName)
 			}
+			sd.TypeParams = typeParams(n.typ)
 			data.Structs = append(data.Structs, sd)
 		}
 	}
@@ -810,11 +830,31 @@ func fieldKind(f resolution.Field, table *resolution.Table) kind {
 		}
 		return kindList
 	}
+	if stringList(f.Type, table) {
+		return kindValues
+	}
 	if f.Optional {
 		return kindOptionalValue
 	}
 	return kindValue
 }
+
+// stringList reports whether ref is a list whose entries have a JSON string form, so
+// paths name an entry by that string.
+func stringList(ref resolution.TypeRef, table *resolution.Table) bool {
+	if ref.Name != "Array" || ref.ArraySize != nil || len(ref.TypeArgs) != 1 {
+		return false
+	}
+	sh, err := shapeOf(ref.TypeArgs[0], table)
+	if err != nil {
+		return false
+	}
+	return (sh.kind == shapePrimitive && stringPrimitives.Contains(sh.primitive)) ||
+		(sh.kind == shapeEnum && !sh.intEnum)
+}
+
+// stringPrimitives is the set of primitives whose JSON form is a string.
+var stringPrimitives = set.New("string", "uuid")
 
 // defaulted reports whether a decode may set the field f to a value other than its
 // zero value before it reads its input. visited guards against recursive types.
@@ -848,8 +888,8 @@ func defaulted(
 }
 
 // zeroDefault reports whether the default v of a field of type ref leaves the Go zero
-// value. An ident default other than a union variant or a string enum member, such as
-// create or an integer enum member, sets nothing.
+// value. An ident default that is not a union variant or an enum member, such as
+// create, sets nothing, and so does an integer enum member with the value 0.
 func zeroDefault(
 	v resolution.ExpressionValue,
 	ref resolution.TypeRef,
@@ -865,7 +905,7 @@ func zeroDefault(
 			return true
 		}
 		form, _ := ev.Type.Form.(resolution.EnumForm)
-		return form.IsIntEnum
+		return form.IsIntEnum && ev.Variant.IntValue() == 0
 	case resolution.ValueKindString:
 		return v.StringValue == ""
 	case resolution.ValueKindInt:
@@ -1061,6 +1101,20 @@ func named(name string) func(resolution.Field) bool {
 	return func(f resolution.Field) bool { return f.Name == name }
 }
 
+// typeParams returns the receiver type parameter list of a generic struct, such as
+// "[Details]", or "" for a type that is not generic.
+func typeParams(typ resolution.Type) string {
+	params := resolution.NonDefaultedTypeParams(resolution.TypeParams(typ.Form))
+	if len(params) == 0 {
+		return ""
+	}
+	names := make([]string, len(params))
+	for i, tp := range params {
+		names[i] = tp.Name
+	}
+	return "[" + strings.Join(names, ", ") + "]"
+}
+
 // receiver returns the initials of goName, with a "v" suffix when they would shadow a
 // name that a generated method uses.
 func receiver(goName string) string {
@@ -1162,11 +1216,11 @@ func ({{$r}} *{{.GoName}}) HashContent(h *content.Hash) {
 {{- end}}
 {{define "struct"}}
 {{- $r := .Receiver}}
-{{- $t := .GoName}}
+{{- $t := printf "%s%s" .GoName .TypeParams}}
 {{- if .Patched}}
 
 // Patch applies the path action at c, which is not done, to the value.
-func ({{$r}} *{{.GoName}}) Patch(c patch.Cursor) error {
+func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 {{- range .Fields}}
 	case "{{.JSONName}}":
@@ -1196,6 +1250,8 @@ func ({{$r}} *{{.GoName}}) Patch(c patch.Cursor) error {
 		return patch.List(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "entryFields"}}
 		return patch.EntryFields(&{{$r}}.{{.Selector}}, c.Next())
+{{- else if eq .Kind "values"}}
+		return patch.Values(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "any"}}
 		return patch.Any(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "optionalAny"}}
@@ -1218,12 +1274,12 @@ func ({{$r}} *{{.GoName}}) Patch(c patch.Cursor) error {
 {{- if .Key}}
 
 // PatchKey returns the key that paths name the value by in a list.
-func ({{$r}} *{{.GoName}}) PatchKey() string { return {{.Key}} }
+func ({{$r}} *{{$t}}) PatchKey() string { return {{.Key}} }
 {{- end}}
 {{- if .Hashed}}
 
 // HashContent writes the content of the value to h, without its keys.
-func ({{$r}} *{{.GoName}}) HashContent(h *content.Hash) {
+func ({{$r}} *{{$t}}) HashContent(h *content.Hash) {
 {{- range .Hash}}
 	{{.}}
 {{- end}}

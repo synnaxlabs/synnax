@@ -83,7 +83,7 @@ var _ = Describe("StableFor", func() {
 		}
 		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics.Ok()).To(BeTrue())
-		s = node.New(analyzed)
+		s = MustSucceed(node.New(analyzed))
 	})
 
 	Describe("Factory.Create", func() {
@@ -643,7 +643,7 @@ var _ = Describe("StableFor", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				compound := node.CompoundFactory{stable.NewHost()}
 				irNode := analyzed.Nodes[1]
 				irNode.Type = "stable.for"
@@ -759,7 +759,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("stable")}
 			Expect(stable.NewHost().Create(cfg)).Error().
 				To(MatchError(node.ErrInputNotFound))
@@ -777,7 +777,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("stable")}
 			Expect(
 				stable.NewHost().Create(cfg),
@@ -839,7 +839,7 @@ var _ = Describe("Variable duration", func() {
 				Target: ir.Handle{Node: "stable", Param: ir.DefaultInputParam},
 			}},
 		}
-		s = node.New(prog)
+		s = MustSucceed(node.New(prog))
 		cfg = node.Config{Node: prog.Nodes.Get("stable"), State: s.Node("stable")}
 		setDuration = func(d telem.TimeSpan) {
 			*s.Node("v").Output(0) = telem.NewSeriesV(int64(d))
@@ -982,7 +982,7 @@ func newTypedState(ctx context.Context, t types.Type) *node.ProgramState {
 	}
 	analyzed, diags := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diags.Ok()).To(BeTrue())
-	return node.New(analyzed)
+	return MustSucceed(node.New(analyzed))
 }
 
 var _ = Describe("StableFor type preservation", func() {
@@ -1090,7 +1090,7 @@ var _ = Describe("Sample-time window", func() {
 				Target: ir.Handle{Node: "stable", Param: ir.DefaultInputParam},
 			}},
 		}
-		s = node.New(prog)
+		s = MustSucceed(node.New(prog))
 		n = MustSucceed(stable.NewHost().Create(node.Config{
 			Node: prog.Nodes.Get("stable"), State: s.Node("stable"),
 		}))

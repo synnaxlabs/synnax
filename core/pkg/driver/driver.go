@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -124,6 +125,9 @@ type Config struct {
 	// RestartHealthyUptime is the minimum run time after which an exit is treated as a
 	// healthy run rather than a crash loop, resetting the restart counter.
 	RestartHealthyUptime time.Duration `json:"-"`
+	// PipeRestartInterval is how long the Core waits before it restarts a reader of the
+	// Driver's output that panicked. Core-side only, not forwarded to the Driver.
+	PipeRestartInterval time.Duration `json:"-"`
 	// TaskOpTimeout sets the duration before reporting stuck task operations.
 	TaskOpTimeout time.Duration `json:"task_op_timeout"`
 	// TaskPollInterval sets the interval between task timeout checks.
@@ -136,12 +140,15 @@ type Config struct {
 	KeyDirname string `json:"-"`
 	// RackKey is the key of the rack that the Driver logs in as.
 	RackKey rack.Key `json:"rack_key"`
+	// SecretsDir is the absolute path of the secrets folder of the rack, which the
+	// Driver reads file secrets from. Empty for none.
+	SecretsDir string `json:"secrets_dir"`
 	// TaskWorkerCount sets the number of worker threads for task operations.
 	TaskWorkerCount uint8 `json:"task_worker_count"`
 }
 
 func (c Config) format(apiKey string) map[string]any {
-	return map[string]any{
+	formatted := map[string]any{
 		"connection": map[string]any{
 			"host":    c.Address.Host(),
 			"port":    c.Address.Port(),
@@ -162,6 +169,10 @@ func (c Config) format(apiKey string) map[string]any {
 		"integrations": c.Integrations,
 		"debug":        *c.Debug,
 	}
+	if c.SecretsDir != "" {
+		formatted["secrets_dir"] = c.SecretsDir
+	}
+	return formatted
 }
 
 // ErrNotLoaded marks the error of a Driver that exited before any of its processes
@@ -170,10 +181,12 @@ func (c Config) format(apiKey string) map[string]any {
 var ErrNotLoaded = errors.New("embedded Driver did not load")
 
 var (
-	_               config.Config[Config] = Config{}
-	AllIntegrations                       = []string{
+	_ config.Config[Config] = Config{}
+	// AllIntegrations are the integrations that the embedded Driver runs by default.
+	AllIntegrations = []string{
 		"arc",
 		"ethercat",
+		"file",
 		"http",
 		"labjack",
 		"modbus",
@@ -193,6 +206,7 @@ func defaultConfig() Config {
 		RestartBaseInterval:  2 * time.Second,
 		RestartMaxRetries:    100,
 		RestartHealthyUptime: time.Minute,
+		PipeRestartInterval:  time.Second,
 		TaskOpTimeout:        time.Second * 60,
 		TaskPollInterval:     time.Second * 1,
 		TaskShutdownTimeout:  time.Second * 30,
@@ -210,6 +224,7 @@ func (c Config) Override(other Config) Config {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.License = override.Nil(c.License, other.License)
 	c.KeyDirname = override.String(c.KeyDirname, other.KeyDirname)
+	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
 	c.Integrations = override.Slice(c.Integrations, other.Integrations)
 	c.Insecure = override.Nil(c.Insecure, other.Insecure)
 	c.TrustAnchorsPEM = override.Slice(c.TrustAnchorsPEM, other.TrustAnchorsPEM)
@@ -232,6 +247,9 @@ func (c Config) Override(other Config) Config {
 	c.RestartMaxRetries = override.Numeric(c.RestartMaxRetries, other.RestartMaxRetries)
 	c.RestartHealthyUptime = override.Numeric(
 		c.RestartHealthyUptime, other.RestartHealthyUptime,
+	)
+	c.PipeRestartInterval = override.Numeric(
+		c.PipeRestartInterval, other.PipeRestartInterval,
 	)
 	return c
 }
@@ -257,6 +275,12 @@ func (c Config) Validate() error {
 	v.NotEmptyString("binary_dirname", c.BinaryDirname)
 	v.NotNil("binary_fs", c.BinaryFS)
 	v.InBounds("task_worker_count", c.TaskWorkerCount, 1, 64)
+	v.Positive("pipe_restart_interval", c.PipeRestartInterval)
+	v.Ternary(
+		"secrets_dir",
+		c.SecretsDir != "" && !filepath.IsAbs(c.SecretsDir),
+		"must be an absolute path",
+	)
 	return v.Error()
 }
 
@@ -610,6 +634,7 @@ func (d *Driver) pipeOutput(
 			signal.WithKey(key),
 			signal.RecoverWithErrOnPanic(),
 			signal.WithRetryOnPanic(),
+			signal.WithBaseRetryInterval(d.cfg.PipeRestartInterval),
 		)
 	}
 	out.reads.Add(2)
@@ -710,6 +735,7 @@ func (d *Driver) resolveKey(ctx context.Context) (string, error) {
 			ctx,
 			d.cfg.RackKey.ResourceID(),
 			apiKeyName,
+			telem.TimeStampMax,
 		)
 		return err
 	}); err != nil {

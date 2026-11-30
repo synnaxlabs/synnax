@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -29,15 +30,34 @@ type registeredTable interface {
 	exists(ctx context.Context, snap Snapshot, k string) (bool, error)
 	// deleteKeys deletes the entries with the text keys keys as a cascade.
 	deleteKeys(ctx context.Context, tx Tx, keys []string) error
+	// release stages, in tx, the removal of the unique values of the entries with the
+	// text keys keys.
+	release(tx Tx, keys []string) error
 	// detach removes or inlines the targets of ops in the entry with the text key k and
 	// writes it back as a detach.
 	detach(ctx context.Context, tx Tx, k string, ops []detachOp) error
+	// retarget moves the entry with the text key k from each target that moves holds
+	// to the target it maps to, through the references at refs, and writes it back with
+	// a checked write. from is the first moved target that the entry holds.
+	retarget(
+		ctx context.Context,
+		tx Tx,
+		k string,
+		refs []int,
+		from Target,
+		moves map[Target]Target,
+	) error
+	// checkRelations runs the unique and acyclic checks of the references at refs
+	// on the entry with the text key k.
+	checkRelations(ctx context.Context, tx Tx, k string, refs []int) error
 	// watches reports whether the table runs a hook when an entry of the table named
 	// table that its entries hold is set.
 	watches(table string) bool
 	// targetSet runs the hook of the table for a set of an entry of the table named
 	// table, with the entry of the text key k.
 	targetSet(ctx context.Context, tx Tx, k, table string) error
+	// links returns the links that the entry with the text key k holds in snap.
+	links(ctx context.Context, snap Snapshot, k string) ([]Link, error)
 }
 
 // registeredReference is the part of a Reference that the delete walk reaches.
@@ -46,6 +66,7 @@ type registeredReference interface {
 	referenceName() string
 	index() int
 	onDeletePolicy() OnDelete
+	canRetarget() bool
 	linkKind() LinkKind
 	targetTables() []string
 	// dependents returns the text keys of the entries that hold target.
@@ -61,7 +82,7 @@ type detachOp struct {
 // registry holds the tables of a DB that take part in references, by name, and the
 // open tables that have indexes, by key prefix.
 type registry struct {
-	// mu guards tables, names, referencing, and indexed.
+	// mu guards tables, names, referencing, indexed, spaces, and watches.
 	mu     sync.RWMutex
 	tables map[string]registeredTable
 	// names maps a key prefix to the name of the registered table that stores under it.
@@ -70,6 +91,11 @@ type registry struct {
 	referencing map[string][]registeredReference
 	// indexed maps a key prefix to the open tables with indexes that store under it.
 	indexed map[string][]any
+	// spaces maps the name of a space of unique indexes to its *uniqueSpace.
+	spaces map[string]any
+	// watches caches the watchPlan of each table name. A change to tables or
+	// referencing clears it.
+	watches map[string]watchPlan
 }
 
 func newRegistry() *registry {
@@ -78,6 +104,8 @@ func newRegistry() *registry {
 		names:       make(map[string]string),
 		referencing: make(map[string][]registeredReference),
 		indexed:     make(map[string][]any),
+		spaces:      make(map[string]any),
+		watches:     make(map[string]watchPlan),
 	}
 }
 
@@ -128,6 +156,7 @@ func (r *registry) register(name string, prefix []byte, table registeredTable) e
 	}
 	r.tables[name] = table
 	r.names[string(prefix)] = name
+	clear(r.watches)
 	return nil
 }
 
@@ -149,11 +178,16 @@ func (r *registry) addReferences(refs []registeredReference) {
 			r.referencing[target] = append(r.referencing[target], ref)
 		}
 	}
+	clear(r.watches)
 }
 
-func (r *registry) unregister(name string, prefix []byte) {
+// unregister removes the table named name and its references from r, and calls leave
+// with the lock of r held.
+func (r *registry) unregister(name string, prefix []byte, leave func(*registry)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	leave(r)
+	clear(r.watches)
 	delete(r.tables, name)
 	delete(r.names, string(prefix))
 	for target, refs := range r.referencing {
@@ -188,14 +222,19 @@ func (r *registry) referencesTo(table string) []registeredReference {
 	return slices.Clone(r.referencing[table])
 }
 
-// dependents returns the entries that hold target through any registered reference.
+// dependents returns the entries that hold target through a registered reference that
+// keep accepts.
 func (r *registry) dependents(
 	ctx context.Context,
 	snap Snapshot,
 	target Target,
+	keep func(registeredReference) bool,
 ) ([]Target, error) {
 	var out []Target
 	for _, ref := range r.referencesTo(target.Table) {
+		if !keep(ref) {
+			continue
+		}
 		keys, err := ref.dependents(ctx, snap, target)
 		if err != nil {
 			return nil, err
@@ -207,45 +246,125 @@ func (r *registry) dependents(
 	return out, nil
 }
 
-// watchers returns the Use references to the table named table whose owner tables
-// watch it.
-func (r *registry) watchers(table string) []registeredReference {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	var out []registeredReference
-	for _, ref := range r.referencing[table] {
-		if ref.linkKind() != Use {
-			continue
-		}
-		if t, ok := r.tables[ref.ownerTable()]; ok && t.watches(table) {
-			out = append(out, ref)
-		}
-	}
-	return out
+// watchPlan is the part of a write's walk to the entries that watch it that depends
+// only on the tables and their references.
+type watchPlan struct {
+	// refs maps the name of a table to the Use references to it that lie on a chain of
+	// Use references from the written table to a table that watches it.
+	refs map[string][]registeredReference
+	// watching maps the name of each table that watches the written table to the table.
+	watching map[string]registeredTable
 }
 
-// targetSet runs the target hook of each entry that holds target through one of refs,
-// which watchers returns for the table of target.
+// watchPlan returns the watchPlan of a write to the table named table. Its refs are nil
+// when no table watches it through a chain of Use references.
+func (r *registry) watchPlan(table string) watchPlan {
+	r.mu.RLock()
+	p, ok := r.watches[table]
+	r.mu.RUnlock()
+	if ok {
+		return p
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok = r.watches[table]; !ok {
+		p = r.planWatch(table)
+		r.watches[table] = p
+	}
+	return p
+}
+
+// planWatch builds the watchPlan of a write to the table named table. The caller holds
+// the lock of r.
+func (r *registry) planWatch(table string) watchPlan {
+	type edge struct {
+		target string
+		ref    registeredReference
+	}
+	var edges []edge
+	reached := set.Set[string]{table: {}}
+	for frontier := []string{table}; len(frontier) > 0; {
+		var next []string
+		for _, target := range frontier {
+			for _, ref := range r.referencing[target] {
+				if ref.linkKind() != Use {
+					continue
+				}
+				edges = append(edges, edge{target: target, ref: ref})
+				if owner := ref.ownerTable(); !reached.Contains(owner) {
+					reached.Add(owner)
+					next = append(next, owner)
+				}
+			}
+		}
+		frontier = next
+	}
+	watching := make(map[string]registeredTable)
+	for t := range reached {
+		if rt, ok := r.tables[t]; ok && rt.watches(table) {
+			watching[t] = rt
+		}
+	}
+	if len(watching) == 0 {
+		return watchPlan{}
+	}
+	useful := set.New(slices.Collect(maps.Keys(watching))...)
+	for grew := true; grew; {
+		grew = false
+		for _, e := range edges {
+			if useful.Contains(e.ref.ownerTable()) && !useful.Contains(e.target) {
+				useful.Add(e.target)
+				grew = true
+			}
+		}
+	}
+	refs := make(map[string][]registeredReference)
+	for _, e := range edges {
+		if useful.Contains(e.ref.ownerTable()) {
+			refs[e.target] = append(refs[e.target], e.ref)
+		}
+	}
+	return watchPlan{refs: refs, watching: watching}
+}
+
+// targetSet runs the target hook of each entry that holds target through a chain of Use
+// references, when the table of the entry watches the table of target. p is the
+// watchPlan of the table of target. targetSet runs the hooks of the entries that hold
+// target directly first, then those one link further, and the hook of each entry once.
 func (r *registry) targetSet(
 	ctx context.Context,
 	tx Tx,
-	refs []registeredReference,
+	p watchPlan,
 	target Target,
 ) error {
-	for _, ref := range refs {
-		owner, err := r.table(ref.ownerTable())
-		if err != nil {
-			return err
+	seen := set.Set[Target]{target: {}}
+	for frontier := []Target{target}; len(frontier) > 0; {
+		var holders []Target
+		for _, t := range frontier {
+			for _, ref := range p.refs[t.Table] {
+				keys, err := ref.dependents(ctx, tx, t)
+				if err != nil {
+					return err
+				}
+				for _, k := range keys {
+					h := Target{Table: ref.ownerTable(), Key: k}
+					if !seen.Contains(h) {
+						seen.Add(h)
+						holders = append(holders, h)
+					}
+				}
+			}
 		}
-		keys, err := ref.dependents(ctx, tx, target)
-		if err != nil {
-			return err
-		}
-		for _, k := range keys {
-			if err = owner.targetSet(ctx, tx, k, target.Table); err != nil {
+		for _, h := range holders {
+			owner, ok := p.watching[h.Table]
+			if !ok {
+				continue
+			}
+			if err := owner.targetSet(ctx, tx, h.Key, target.Table); err != nil {
 				return err
 			}
 		}
+		frontier = holders
 	}
 	return nil
 }
@@ -454,8 +573,14 @@ func (w *planWalk) checkRestrictions() error {
 
 // apply carries out what p adds to the delete that the caller asked for: it detaches
 // first, then cascades, so each Inline reads a target that still exists. It leaves the
-// entries the caller asked to delete in place.
+// entries the caller asked to delete in place. Before the detaches, it releases the
+// unique values of every entry that p deletes, so a detached entry can take one.
 func (r *registry) apply(ctx context.Context, tx Tx, p *deletePlan) error {
+	if len(p.detaches) > 0 {
+		if err := r.release(tx, p); err != nil {
+			return err
+		}
+	}
 	for dep, ops := range p.detaches {
 		t, err := r.table(dep.Table)
 		if err != nil {
@@ -475,4 +600,26 @@ func (r *registry) apply(ctx context.Context, tx Tx, p *deletePlan) error {
 		}
 	}
 	return nil
+}
+
+// release stages, in tx, the removal of the unique values of every entry that p
+// deletes.
+func (r *registry) release(tx Tx, p *deletePlan) error {
+	if err := r.releaseKeys(tx, p.table, p.requested); err != nil {
+		return err
+	}
+	for name, keys := range p.cascades {
+		if err := r.releaseKeys(tx, name, keys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *registry) releaseKeys(tx Tx, table string, keys set.Set[string]) error {
+	t, err := r.table(table)
+	if err != nil {
+		return err
+	}
+	return t.release(tx, keys.Slice())
 }

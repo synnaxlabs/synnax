@@ -13,6 +13,7 @@ package mqtt
 
 import (
 	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -41,6 +42,11 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					e.Device = ""
 				}
 			},
+			Retarget: func(e *ReadConfig, to map[device.Key]device.Key) {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
+				}
+			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, icd.Key]{
 			Name:     "entries.icd",
@@ -57,6 +63,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				}
 				return targets
 			},
+			Locate: func(e *ReadConfig, t icd.Key) []string {
+				for i7, v8 := range e.Entries {
+					switch v9 := v8.Variant.(type) {
+					case PlainReadEntry:
+						if v9.ICD == t {
+							return []string{"entries", strconv.Itoa(i7), "icd"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *ReadConfig, t icd.Key) {
 				e.Entries = slices.DeleteFunc(e.Entries, func(v3 ReadEntry) bool {
 					switch v4 := v3.Variant.(type) {
@@ -67,6 +84,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 					return false
 				})
+			},
+			Retarget: func(e *ReadConfig, to map[icd.Key]icd.Key) {
+				for i5 := range e.Entries {
+					switch v6 := e.Entries[i5].Variant.(type) {
+					case PlainReadEntry:
+						if t, ok := to[v6.ICD]; ok {
+							v6.ICD = t
+						}
+						e.Entries[i5].Variant = v6
+					}
+				}
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
@@ -90,6 +118,21 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				}
 				return targets
 			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i13, v14 := range e.Entries {
+					switch v15 := v14.Variant.(type) {
+					case PlainReadEntry:
+						for i16, v17 := range v15.Messages {
+							for i18, v19 := range v17.Bindings {
+								if v19.Channel == t {
+									return []string{"entries", strconv.Itoa(i13), "messages", strconv.Itoa(i16), "bindings", strconv.Itoa(i18), "channel"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *ReadConfig, t channel.Key) {
 				for i5 := range e.Entries {
 					switch v6 := e.Entries[i5].Variant.(type) {
@@ -102,6 +145,21 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 							}
 						}
 						e.Entries[i5].Variant = v6
+					}
+				}
+			},
+			Retarget: func(e *ReadConfig, to map[channel.Key]channel.Key) {
+				for i9 := range e.Entries {
+					switch v10 := e.Entries[i9].Variant.(type) {
+					case PlainReadEntry:
+						for i11 := range v10.Messages {
+							for i12 := range v10.Messages[i11].Bindings {
+								if t, ok := to[v10.Messages[i11].Bindings[i12].Channel]; ok {
+									v10.Messages[i11].Bindings[i12].Channel = t
+								}
+							}
+						}
+						e.Entries[i9].Variant = v10
 					}
 				}
 			},
@@ -123,6 +181,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				}
 				return targets
 			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i7, v8 := range e.Entries {
+					switch v9 := v8.Variant.(type) {
+					case SparkplugReadEntry:
+						if v9.Channel == t {
+							return []string{"entries", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *ReadConfig, t channel.Key) {
 				for i3 := range e.Entries {
 					switch v4 := e.Entries[i3].Variant.(type) {
@@ -131,6 +200,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 							v4.Channel = 0
 						}
 						e.Entries[i3].Variant = v4
+					}
+				}
+			},
+			Retarget: func(e *ReadConfig, to map[channel.Key]channel.Key) {
+				for i5 := range e.Entries {
+					switch v6 := e.Entries[i5].Variant.(type) {
+					case SparkplugReadEntry:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Entries[i5].Variant = v6
 					}
 				}
 			},
@@ -158,9 +238,63 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					e.Device = ""
 				}
 			},
+			Retarget: func(e *WriteConfig, to map[device.Key]device.Key) {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
+				}
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, icd.Key]{
+			Name:     "targets.icd",
+			Table:    "icd",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *WriteConfig) []icd.Key {
+				var targets []icd.Key
+				for _, v1 := range e.Targets {
+					switch v2 := v1.Variant.(type) {
+					case PlainWriteTarget:
+						targets = append(targets, v2.ICD)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *WriteConfig, t icd.Key) []string {
+				for i7, v8 := range e.Targets {
+					switch v9 := v8.Variant.(type) {
+					case PlainWriteTarget:
+						if v9.ICD == t {
+							return []string{"targets", strconv.Itoa(i7), "icd"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *WriteConfig, t icd.Key) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v3 WriteTarget) bool {
+					switch v4 := v3.Variant.(type) {
+					case PlainWriteTarget:
+						if v4.ICD == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(e *WriteConfig, to map[icd.Key]icd.Key) {
+				for i5 := range e.Targets {
+					switch v6 := e.Targets[i5].Variant.(type) {
+					case PlainWriteTarget:
+						if t, ok := to[v6.ICD]; ok {
+							v6.ICD = t
+						}
+						e.Targets[i5].Variant = v6
+					}
+				}
+			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
-			Name:     "targets.channel.channel",
+			Name:     "targets.message.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
@@ -169,21 +303,65 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				for _, v1 := range e.Targets {
 					switch v2 := v1.Variant.(type) {
 					case PlainWriteTarget:
-						if v2.Channel.Channel != 0 {
-							targets = append(targets, v2.Channel.Channel)
+						for _, v3 := range v2.Message.Bindings {
+							switch v4 := v3.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v4.Channel != 0 {
+									targets = append(targets, v4.Channel)
+								}
+							}
 						}
 					}
 				}
 				return targets
 			},
-			Detach: func(e *WriteConfig, t channel.Key) {
-				for i3 := range e.Targets {
-					switch v4 := e.Targets[i3].Variant.(type) {
+			Locate: func(e *WriteConfig, t channel.Key) []string {
+				for i13, v14 := range e.Targets {
+					switch v15 := v14.Variant.(type) {
 					case PlainWriteTarget:
-						if v4.Channel.Channel == t {
-							v4.Channel.Channel = 0
+						for i16, v17 := range v15.Message.Bindings {
+							switch v18 := v17.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v18.Channel == t {
+									return []string{"targets", strconv.Itoa(i13), "message", "bindings", strconv.Itoa(i16), "channel"}
+								}
+							}
 						}
-						e.Targets[i3].Variant = v4
+					}
+				}
+				return nil
+			},
+			Detach: func(e *WriteConfig, t channel.Key) {
+				for i5 := range e.Targets {
+					switch v6 := e.Targets[i5].Variant.(type) {
+					case PlainWriteTarget:
+						for i7 := range v6.Message.Bindings {
+							switch v8 := v6.Message.Bindings[i7].Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v8.Channel == t {
+									v8.Channel = 0
+								}
+								v6.Message.Bindings[i7].Variant = v8
+							}
+						}
+						e.Targets[i5].Variant = v6
+					}
+				}
+			},
+			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+				for i9 := range e.Targets {
+					switch v10 := e.Targets[i9].Variant.(type) {
+					case PlainWriteTarget:
+						for i11 := range v10.Message.Bindings {
+							switch v12 := v10.Message.Bindings[i11].Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if t, ok := to[v12.Channel]; ok {
+									v12.Channel = t
+								}
+								v10.Message.Bindings[i11].Variant = v12
+							}
+						}
+						e.Targets[i9].Variant = v10
 					}
 				}
 			},
@@ -205,6 +383,17 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				}
 				return targets
 			},
+			Locate: func(e *WriteConfig, t channel.Key) []string {
+				for i7, v8 := range e.Targets {
+					switch v9 := v8.Variant.(type) {
+					case SparkplugWriteTarget:
+						if v9.Channel == t {
+							return []string{"targets", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *WriteConfig, t channel.Key) {
 				for i3 := range e.Targets {
 					switch v4 := e.Targets[i3].Variant.(type) {
@@ -213,6 +402,17 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 							v4.Channel = 0
 						}
 						e.Targets[i3].Variant = v4
+					}
+				}
+			},
+			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+				for i5 := range e.Targets {
+					switch v6 := e.Targets[i5].Variant.(type) {
+					case SparkplugWriteTarget:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Targets[i5].Variant = v6
 					}
 				}
 			},
@@ -240,6 +440,11 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 					e.Device = ""
 				}
 			},
+			Retarget: func(e *EdgeConfig, to map[device.Key]device.Key) {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
+				}
+			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, channel.Key]{
 			Name:     "tags.channel",
@@ -255,10 +460,25 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 				}
 				return targets
 			},
+			Locate: func(e *EdgeConfig, t channel.Key) []string {
+				for i4, v5 := range e.Tags {
+					if v5.Channel == t {
+						return []string{"tags", strconv.Itoa(i4), "channel"}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *EdgeConfig, t channel.Key) {
 				for i2 := range e.Tags {
 					if e.Tags[i2].Channel == t {
 						e.Tags[i2].Channel = 0
+					}
+				}
+			},
+			Retarget: func(e *EdgeConfig, to map[channel.Key]channel.Key) {
+				for i3 := range e.Tags {
+					if t, ok := to[e.Tags[i3].Channel]; ok {
+						e.Tags[i3].Channel = t
 					}
 				}
 			},
@@ -277,10 +497,25 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 				}
 				return targets
 			},
+			Locate: func(e *EdgeConfig, t channel.Key) []string {
+				for i4, v5 := range e.Tags {
+					if v5.CommandChannel == t {
+						return []string{"tags", strconv.Itoa(i4), "command_channel"}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *EdgeConfig, t channel.Key) {
 				for i2 := range e.Tags {
 					if e.Tags[i2].CommandChannel == t {
 						e.Tags[i2].CommandChannel = 0
+					}
+				}
+			},
+			Retarget: func(e *EdgeConfig, to map[channel.Key]channel.Key) {
+				for i3 := range e.Tags {
+					if t, ok := to[e.Tags[i3].CommandChannel]; ok {
+						e.Tags[i3].CommandChannel = t
 					}
 				}
 			},

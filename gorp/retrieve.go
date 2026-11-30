@@ -56,7 +56,7 @@ type Retrieve[K Key, E Entry[K]] struct {
 	// validators run after entries are collected; a non-nil return
 	// aborts Exec with that error.
 	validators []Validator[K, E]
-	// keyPrefix is the gorp key prefix for entry type E.
+	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
 	// missingKeysSkipped is true when Exec treats a key with no entry as a non-match.
 	missingKeysSkipped bool
@@ -251,9 +251,13 @@ func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 }
 
 // resolveFilter materializes the filter's deferred resolver against snap, merging
-// committed index state with any per-tx staged mutations. No-op when the filter has no
+// committed index state with any per-tx staged mutations. It fails with errTxEnded when
+// snap is a transaction that has ended, and does nothing more when the filter has no
 // resolver.
 func (r *Retrieve[K, E]) resolveFilter(ctx context.Context, snap Snapshot) error {
+	if err := checkOpen(snap); err != nil {
+		return err
+	}
 	if r.filter.resolve == nil {
 		return nil
 	}
@@ -290,7 +294,7 @@ func (r Retrieve[K, E]) Exists(ctx context.Context, snap Snapshot) (bool, error)
 		}
 		e := make([]E, 0, len(keys))
 		r.entries.bindMultiple(&e)
-		if _, err := r.execKeys(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+		if _, err := r.execKeys(ctx, snap); err != nil {
 			return false, err
 		}
 		if r.keysRequired() {
@@ -301,7 +305,7 @@ func (r Retrieve[K, E]) Exists(ctx context.Context, snap Snapshot) (bool, error)
 	e := make([]E, 0, 1)
 	r.entries.bindMultiple(&e)
 	r.limit = 1
-	if err := r.execFilter(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+	if err := r.execFilter(ctx, snap); err != nil {
 		return false, err
 	}
 	return len(e) > 0, nil
@@ -336,11 +340,7 @@ func (r Retrieve[K, E]) Count(
 	}
 	if r.HasFilterKeys() {
 		r.entries.bindMultiple(new(make([]E, 0, len(r.filter.keys.Keys()))))
-		if _, err := r.execKeys(
-			ctx,
-			snap,
-		); err != nil &&
-			!errors.Is(err, query.ErrNotFound) {
+		if _, err := r.execKeys(ctx, snap); err != nil {
 			return 0, err
 		}
 		return len(r.entries.All()), nil
@@ -638,7 +638,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 			continue
 		}
 		var e E
-		_, match, err := r.read(gorpCtx, reader, k, nil, &e)
+		_, match, err := r.read(gorpCtx, reader, k, r.prefix, &e)
 		if err != nil {
 			return err
 		}

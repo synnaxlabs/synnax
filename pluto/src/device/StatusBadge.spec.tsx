@@ -8,38 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { type device, status } from "@synnaxlabs/client";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { TimeSpan } from "@synnaxlabs/x";
-import { fireEvent, render, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/device";
-
-const BADGE_RECT = {
-  left: 100,
-  top: 100,
-  right: 200,
-  bottom: 120,
-  width: 100,
-  height: 20,
-  x: 100,
-  y: 100,
-  toJSON: () => ({}),
-} as DOMRect;
-
-const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
-    <Tooltip.Config delay={TimeSpan.milliseconds(1)}>{children}</Tooltip.Config>
-  </Triggers.Provider>
-);
 
 interface CreateStatusArgs {
   variant: status.Variant;
   message: string;
   connected: boolean;
-  description?: string;
 }
 
 const createStatus = ({ connected, ...rest }: CreateStatusArgs): device.Status =>
@@ -79,26 +56,18 @@ describe("StatusBadge", () => {
     expect(c.getByText("Disconnected").classList).toContain("lyra--status-warning");
   });
 
-  it("should say disconnected for a device without a status", () => {
+  it("should say unknown in gray for a device without a status", () => {
     const c = render(<Device.StatusBadge />);
-    expect(c.getByText("Disconnected").classList).toContain("lyra--status-disabled");
+    expect(c.getByText("Unknown").className).toBe("lyra-badge");
   });
 
-  it("should show the message and the description in its tooltip", async () => {
+  it("should say disconnected in gray for a device that no Driver has reached", () => {
     const s = createStatus({
-      variant: "error",
-      message: "Health check failed",
-      connected: true,
-      description: "The server returned 503.",
+      variant: "disabled",
+      message: "Device status unknown",
+      connected: false,
     });
-    const c = render(<Device.StatusBadge status={s} />, { wrapper: Wrapper });
-    const badge = c.getByText("Connected");
-    badge.getBoundingClientRect = () => BADGE_RECT;
-    fireEvent.pointerOver(badge, { pointerType: "mouse" });
-    await waitFor(() =>
-      expect(document.querySelector(".lyra-tooltip")?.textContent).toBe(
-        "Health check failedThe server returned 503.",
-      ),
-    );
+    const c = render(<Device.StatusBadge status={s} />);
+    expect(c.getByText("Disconnected").classList).toContain("lyra--status-disabled");
   });
 });

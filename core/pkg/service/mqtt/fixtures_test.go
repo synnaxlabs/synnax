@@ -242,6 +242,15 @@ func newTask(
 	return t
 }
 
+// boot configures t as the Driver does at boot, with no command, and stops the task at
+// the end of the spec.
+func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
+	GinkgoHelper()
+	configured := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+	DeferCleanup(func() { Expect(configured.Stop(false)).To(Succeed()) })
+	return configured
+}
+
 // configure configures t with a start command key and stops the task at the end of
 // the spec.
 func configure(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
@@ -345,8 +354,9 @@ func stream(ctx context.Context, keys channel.Keys) testStreamer {
 	})
 	// A streamer misses the frames written before it connects.
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{probe},
-		Start: telem.Now(),
+		Keys:           channel.Keys{probe},
+		Start:          telem.Now(),
+		ControlSubject: testSubject,
 	}))
 	Eventually(func(g Gomega) {
 		g.Expect(w.Write(frame.NewUnary(probe, telem.NewSeriesV[int64](1)))).

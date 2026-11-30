@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, http } from "@synnaxlabs/client";
-import { json, TimeSpan, zod } from "@synnaxlabs/x";
-import { z } from "zod/v4";
+import { channel, type device } from "@synnaxlabs/client";
+import { http, json, TimeSpan, zod } from "@synnaxlabs/x";
+import { z } from "zod";
 
 export const MAKE = "http";
 
@@ -97,10 +97,41 @@ export const queryParamsZ = http.queryParamZ.array().check(
   ),
 );
 
+/** Drops the rows with no name, which the Driver skipped, from a stored list. */
+const dropBlankRows =
+  (key: string) =>
+  (rows: unknown): unknown =>
+    Array.isArray(rows)
+      ? rows.filter(
+          (row) =>
+            typeof row !== "object" || row == null || Reflect.get(row, key) !== "",
+        )
+      : rows;
+
+/**
+ * Adds an issue to payload at the value of each header in headers that has none, as the
+ * Driver refuses one. path leads from the value of payload to headers.
+ */
+export const validateHeaders = (
+  payload: z.core.ParsePayload,
+  headers: http.Header[],
+  path: PropertyKey[] = [],
+) =>
+  headers.forEach(({ value }, i) => {
+    if (value === "")
+      payload.issues.push({
+        continue: true,
+        code: "custom",
+        input: payload.value,
+        message: "Value is required",
+        path: [...path, i, "value"],
+      });
+  });
+
 const sharedHealthCheckZ = z.object({
   path: z.string(),
-  headers: headersZ.optional(),
-  queryParams: queryParamsZ.optional(),
+  headers: z.preprocess(dropBlankRows("name"), headersZ).optional(),
+  queryParams: z.preprocess(dropBlankRows("parameter"), queryParamsZ).optional(),
 });
 
 const noValidateHealthCheckZ = sharedHealthCheckZ.extend({
@@ -222,6 +253,8 @@ const v1PropertiesZ = v0PropertiesZ
       .int()
       .positive("Max concurrent requests must be at least 1")
       .default(defaultMaxConcurrentRequests),
+    // Not in the form. Kept so that a value set by hand survives a save.
+    maxResponseSize: z.number().int().positive().optional(),
     healthCheck: z
       .preprocess(fillValidateResponse, healthCheckZ)
       .default(ZERO_HEALTH_CHECK),

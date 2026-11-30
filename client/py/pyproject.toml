@@ -23,6 +23,7 @@ dependencies = [
     "numpy>=2.5.5,<3",
     "pandas>=3.1.1,<4",
     "pydantic>=2.14.4,<3",
+    "truststore>=0.10.5,<1",
     "urllib3>=2.8.0,<3",
 ]
 
@@ -36,6 +37,7 @@ Repository = "https://github.com/synnaxlabs/synnax"
 [dependency-groups]
 dev = [
     "asyncua>=2.1.0,<3",
+    "confluent-kafka>=2.16.1,<3",
     "flask>=3.1.3,<4",
     "mypy>=2.4.1,<3",
     "ruff>=0.17.6,<1",
@@ -51,6 +53,7 @@ dev = [
     "protobuf>=7.36.2,<8",
     "types-protobuf>=7.35.1.20260906,<8",
     "nptdms>=1.14.0,<2",
+    "trustme>=1.2.1,<2",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -59,40 +62,25 @@ packages = ["synnax"]
 [tool.hatch.build.targets.sdist]
 exclude = ["examples"]
 
+[tool.hatch.build.hooks.version]
+path = "synnax/version.py"
+pattern = true
+
 [tool.ruff]
-line-length = 88
-target-version = "py313"
+extend = "../../pyproject.toml"
 extend-exclude = ["*_pb2.py", "*_pb2.pyi"]
 
 [tool.ruff.lint]
 preview = true
 explicit-preview-rules = true
-select = [
-    "F",
-    "I",
-    "B",
-    "DTZ",
-    "E501",
-    "E7",
-    "E9",
-    "PLE",
-    "PLR1722",
-    "PLW1514",
-    "UP",
-    "SIM",
-    "C4",
-    "RET",
-    "PIE",
-    "PERF",
-    "RUF",
-    "S110",
-    "PT",
-]
-ignore = ["UP040", "UP046", "UP047", "SIM105", "SIM115", "SIM117", "PT012", "RUF001"]
+extend-select = ["PLW1514"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["synnax", "alamos", "freighter", "x"]
-combine-as-imports = true
+
+# Tests block and poll the event loop on purpose.
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ASYNC"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -150,6 +138,7 @@ markers = [
     "internal: mark test as an internal test",
     "icd: mark test as an ICD test",
     "label: mark test as a label test",
+    "kafka: mark test as a kafka test",
     "labjack: mark test as a labjack test",
     "lineplot: mark test as a line plot test",
     "log: mark test as a log test",
@@ -169,13 +158,16 @@ markers = [
     "sequence: mark test as a sequence test",
     "schematic: mark test as a schematic test",
     "secret: mark test as a secret test",
+    "serial: mark test as a serial test",
     "series: mark test as a series test",
     "signals: mark test as a signals test",
     "status: mark test as a status test",
     "table: mark test as a table test",
     "task: mark test as a task test",
+    "tcp: mark test as a tcp test",
     "telem: mark test as a telem test",
     "timing: mark test as a timing test",
+    "udp: mark test as a udp test",
     "reader: mark test as a frame reader test",
     "writer: mark test as a frame writer test",
     "streamer: mark test as a frame streamer test",
@@ -190,5 +182,5 @@ omit = ["*/actions_gen.py", "*/types_gen.py"]
 patch = ["subprocess"]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.33.0,<2"]
 build-backend = "hatchling.build"

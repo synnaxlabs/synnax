@@ -15,7 +15,7 @@ import pydantic
 import pytest
 
 import synnax as sy
-from x import filter
+from x import control, filter
 from x.strings import random_name
 from x.telem import seconds_linspace
 from x.testutil import assert_eventually, untyped
@@ -250,6 +250,21 @@ class TestChannel:
         )
         res = client.channels.retrieve(channel.key)
         assert res.expression == "return 1 + 1"
+
+    def test_create_calculation_without_data_type(self, client: sy.Synnax) -> None:
+        """Should derive the data type of a calculated channel created without one."""
+        channel = client.channels.create(
+            name=channel_name(), expression="return 1.5 * 2.0"
+        )
+        assert channel.data_type == sy.DataType.FLOAT64
+        res = client.channels.retrieve(channel.key)
+        assert res.data_type == sy.DataType.FLOAT64
+
+    def test_create_index_without_data_type(self, client: sy.Synnax) -> None:
+        """Should default an index channel created without a data type to a
+        timestamp."""
+        channel = client.channels.create(name=channel_name(), is_index=True)
+        assert channel.data_type == sy.DataType.TIMESTAMP
 
     def test_set_expression(self, client: sy.Synnax) -> None:
         """Should set the expression of a calculated channel and infer its new data
@@ -1104,3 +1119,17 @@ class TestChannelGroup:
         assert client.channels.retrieve(ch.key).group == g.key
         client.channels.set_group(ch.key)
         assert client.channels.retrieve(ch.key).group is None
+
+
+class TestChannelPayload:
+    """Tests the conversion of a channel to its payload."""
+
+    def test_keeps_concurrency(self) -> None:
+        """Should keep the concurrency policy of the channel in its payload."""
+        ch = sy.Channel(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            concurrency=control.Concurrency.shared,
+        )
+        assert ch.to_payload().concurrency == control.Concurrency.shared
