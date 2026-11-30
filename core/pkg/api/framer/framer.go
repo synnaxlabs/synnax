@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -786,7 +787,7 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	// already been freed and cancel does nothing).
 	defer cancel()
 
-	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), stream)
+	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), auth.GetSession(ctx), stream)
 	if err != nil {
 		return err
 	}
@@ -853,6 +854,7 @@ func (s *Service) translateWriterResponse(
 func (s *Service) openWriter(
 	ctx context.Context,
 	subject resource.ID,
+	session svcauth.Session,
 	stream WriterStream,
 ) (framer.StreamWriter, error) {
 	req, err := stream.Receive()
@@ -870,7 +872,7 @@ func (s *Service) openWriter(
 		return nil, err
 	}
 	if req.Config.ControlSubject.Name == "" {
-		if req.Config.ControlSubject.Name, err = s.principalName(ctx); err != nil {
+		if req.Config.ControlSubject.Name, err = s.principalName(ctx, session); err != nil {
 			return nil, err
 		}
 	}
@@ -920,8 +922,10 @@ func release[I, O confluence.Value](seg confluence.Segment[I, O]) error {
 // request. The owner is the user or rack that holds the session's API key, and the
 // qualifier is the key's name. A session with no API key names its user and the
 // user's username. An empty qualifier leaves the owner alone.
-func (s *Service) principalName(ctx context.Context) (string, error) {
-	session := auth.GetSession(ctx)
+func (s *Service) principalName(
+	ctx context.Context,
+	session svcauth.Session,
+) (string, error) {
 	var name string
 	err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var key apikey.APIKey
