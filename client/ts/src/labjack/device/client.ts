@@ -194,9 +194,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the devices, or replaces the devices whose keys exist. The Core gives each
-   * new device an unknown status.
-   * @throws {ValidationError} if a device is invalid or its rack does not exist.
+   * Creates the devices. The Core gives each one an unknown status.
+   * @throws {ValidationError} if a device is invalid, its key exists, or its rack does
+   * not exist.
    */
   async create(device: New, opts?: query.WriteOptions): Promise<Device>;
   async create(devices: New[], opts?: query.WriteOptions): Promise<Device[]>;
@@ -207,24 +207,16 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(devices);
     const normalized = array.toArray(devices).map((d) => deviceZ.parse(d));
     const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/labjack/device/create",
-            { devices: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.devices.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
+    const res = await query.optimistic({
+      rollbacks: apply(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () =>
+        await this.cfg.unary.send(
+          "/labjack/device/create",
+          { devices: normalized },
+          createReqZ,
+          createResZ,
+        ),
     });
     this.store.set(res.devices.map(stripStatus));
     return isSingle ? res.devices[0] : res.devices;
@@ -261,10 +253,16 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  /** Subscribes to every device set delivered to the cache. Statuses excluded. */
-  onSet(handler: (device: Stored) => void): destructor.Destructor {
+  /**
+   * Subscribes to every device set delivered to the cache, with where the set came
+   * from and whether the device is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (device: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 

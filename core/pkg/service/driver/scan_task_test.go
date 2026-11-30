@@ -131,6 +131,15 @@ var _ = Describe("Fit", func() {
 		Expect(truncated).To(BeTrue())
 	})
 
+	It("Should keep the items of a list up to the first that does not fit", func() {
+		item := strings.Repeat("x", 600<<10)
+		kept, truncated := MustSucceed2(
+			driver.Fit(nil, [][]string{{item + "a", item + "b", "c"}}),
+		)
+		Expect(kept).To(Equal([][]string{{item + "a"}}))
+		Expect(truncated).To(BeTrue())
+	})
+
 	It("Should leave room for the rest of the answer", func() {
 		item := strings.Repeat("x", 300<<10)
 		rest := map[string]string{"shapes": strings.Repeat("y", 600<<10)}

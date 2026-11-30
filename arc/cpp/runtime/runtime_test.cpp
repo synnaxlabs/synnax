@@ -11,6 +11,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/testutil/testutil.h"
@@ -287,6 +288,7 @@ TEST(RuntimeLifecycleTest, LoopWatchCalled) {
         std::make_unique<testutil::MockLoop>()
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->watch_count.load(), 1);
     ASSERT_TRUE(runtime->stop());
 }
@@ -297,6 +299,7 @@ TEST(RuntimeLifecycleTest, LoopWaitCalled) {
         std::make_unique<testutil::MockLoop>()
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 1);
     ASSERT_TRUE(runtime->stop());
 }
@@ -577,6 +580,7 @@ TEST(RuntimeClockTest, ResumesAboveReservedStamps) {
         arc::runtime::errors::noop_handler
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node_ptr->cycles(), 2);
     ASSERT_TRUE(runtime->stop());
     std::lock_guard lock(node_ptr->mu);
@@ -589,6 +593,7 @@ TEST(RuntimeDeadlineTest, DueTimerFiresOnAnInputWake) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::TimeSpan(0));
     loop->wake_reason = loop::WakeReason::Input;
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node->timer_ticks.load(), 3);
     ASSERT_TRUE(runtime->stop());
 }
@@ -616,6 +621,7 @@ TEST(RuntimeDeadlineTest, NoDeadlineInputWakeIsNotATimerTick) {
     );
     loop->wake_reason = loop::WakeReason::Input;
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 5);
     ASSERT_TRUE(runtime->stop());
     EXPECT_EQ(node->timer_ticks.load(), 1);
@@ -628,6 +634,7 @@ TEST(RuntimeDeadlineTest, NoDeadlinePassesZeroTimeout) {
         x::telem::TimeSpan::max()
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
     ASSERT_TRUE(runtime->stop());
 
@@ -647,6 +654,7 @@ TEST(RuntimeDeadlineTest, FutureDeadlinePassesItsSpan) {
         x::telem::SECOND * 3
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
     ASSERT_TRUE(runtime->stop());
 
@@ -665,6 +673,7 @@ TEST(RuntimeDeadlineTest, TimeoutExcludesTheWorkOfTheCycle) {
         work
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 2);
     ASSERT_TRUE(runtime->stop());
 
@@ -679,6 +688,7 @@ TEST(RuntimeDeadlineTest, TimeoutExcludesTheWorkOfTheCycle) {
 TEST(RuntimeDeadlineTest, FutureDeadlinePassesDecreasingTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::SECOND * 10);
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
     ASSERT_TRUE(runtime->stop());
 
@@ -695,6 +705,7 @@ TEST(RuntimeDeadlineTest, FutureDeadlinePassesDecreasingTimeout) {
 TEST(RuntimeDeadlineTest, PastDeadlinePassesMinimalTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::TimeSpan(1));
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
     ASSERT_TRUE(runtime->stop());
 

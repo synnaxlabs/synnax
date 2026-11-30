@@ -441,6 +441,20 @@ describe("Form", () => {
       expect(result.current.focus(path.nested.ssn)).toBe(true);
       expect(handler).toHaveBeenCalledExactlyOnceWith("nested.ssn");
     });
+    it("should not run a handler above the path when the call is exact", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      expect(
+        result.current.focus(path.nested.ssn, { optional: true, exact: true }),
+      ).toBe(false);
+      expect(handler).not.toHaveBeenCalled();
+    });
     it("should take focus at a field that shows the path", () => {
       const withField = ({ children }: PropsWithChildren): ReactElement => (
         <FormContainer>

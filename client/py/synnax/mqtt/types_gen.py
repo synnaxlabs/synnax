@@ -174,7 +174,7 @@ ReadEntry = Annotated[
 
 
 class PlainWriteTarget(BaseWriteTarget):
-    """Publishes the JSON documents of one ICD message to one topic."""
+    """Publishes the JSON, text, or binary payloads of one ICD message to one topic."""
 
     type: Literal["plain"] = "plain"
     topic: str = ""
