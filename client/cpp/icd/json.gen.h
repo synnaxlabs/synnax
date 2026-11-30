@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -28,7 +29,7 @@
 namespace synnax::icd {
 
 inline BaseField BaseField::parse(x::json::Parser parser) {
-    return BaseField{
+    BaseField result{
         .key = parser.field<FieldKey>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .scale = parser.field<double>("scale", 1),
@@ -37,6 +38,17 @@ inline BaseField BaseField::parse(x::json::Parser parser) {
         .min = parser.field<std::optional<double>>("min"),
         .max = parser.field<std::optional<double>>("max"),
     };
+    if (!parser.field_has_err("scale") && !std::isfinite(result.scale))
+        parser.field_err("scale", "must be finite");
+    if (!parser.field_has_err("offset") && !std::isfinite(result.offset))
+        parser.field_err("offset", "must be finite");
+    if (result.min.has_value() && !parser.field_has_err("min") &&
+        !std::isfinite(*result.min))
+        parser.field_err("min", "must be finite");
+    if (result.max.has_value() && !parser.field_has_err("max") &&
+        !std::isfinite(*result.max))
+        parser.field_err("max", "must be finite");
+    return result;
 }
 
 inline x::json::json BaseField::to_json() const {
@@ -242,10 +254,15 @@ inline x::json::json WriteMessage::to_json() const {
 }
 
 inline Poll Poll::parse(x::json::Parser parser) {
-    return Poll{
+    Poll result{
         .query = parser.field<std::vector<std::uint8_t>>("query"),
         .rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(1)),
     };
+    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");
+    if (!parser.field_has_err("rate") && result.rate.hz() > 1000000000)
+        parser.field_err("rate", "must be less than or equal to 1000000000");
+    return result;
 }
 
 inline x::json::json Poll::to_json() const {
@@ -279,11 +296,15 @@ inline x::json::json ReadEntry::to_json() const {
 }
 
 inline WriteTarget WriteTarget::parse(x::json::Parser parser) {
-    return WriteTarget{
+    WriteTarget result{
         .icd = parser.field<Key>("icd"),
         .message = parser.field<WriteMessage>("message"),
         .period = parser.field<std::optional<::x::telem::TimeSpan>>("period"),
     };
+    if (result.period.has_value() && !parser.field_has_err("period") &&
+        result.period->nanoseconds() <= 0)
+        parser.field_err("period", "must be greater than 0s");
+    return result;
 }
 
 inline x::json::json WriteTarget::to_json() const {
@@ -305,6 +326,10 @@ inline BinaryBaseField BinaryBaseField::parse(x::json::Parser parser) {
         "multiplex_values",
         std::vector<std::int32_t>{}
     );
+    if (!parser.field_has_err("bit_length") && result.bit_length < 1)
+        parser.field_err("bit_length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("bit_length") && result.bit_length > 64)
+        parser.field_err("bit_length", "must be less than or equal to 64");
     return result;
 }
 

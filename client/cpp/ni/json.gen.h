@@ -299,7 +299,7 @@ inline x::json::json BaseAOChannel::to_json() const {
 }
 
 inline DIChannel DIChannel::parse(x::json::Parser parser) {
-    return DIChannel{
+    DIChannel result{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .name = parser.field<std::string>("name", ""),
         .disabled = parser.field<bool>("disabled", false),
@@ -310,6 +310,9 @@ inline DIChannel DIChannel::parse(x::json::Parser parser) {
         .port = parser.field<std::uint16_t>("port", 0),
         .line = parser.field<std::uint8_t>("line", 0),
     };
+    if (!parser.field_has_err("line") && result.line > 31)
+        parser.field_err("line", "must be less than or equal to 31");
+    return result;
 }
 
 inline x::json::json DIChannel::to_json() const {
@@ -324,7 +327,7 @@ inline x::json::json DIChannel::to_json() const {
 }
 
 inline DOChannel DOChannel::parse(x::json::Parser parser) {
-    return DOChannel{
+    DOChannel result{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .cmd_channel = parser.field<::synnax::channel::Key>(
@@ -340,6 +343,9 @@ inline DOChannel DOChannel::parse(x::json::Parser parser) {
         .port = parser.field<std::uint16_t>("port", 0),
         .line = parser.field<std::uint8_t>("line", 0),
     };
+    if (!parser.field_has_err("line") && result.line > 31)
+        parser.field_err("line", "must be less than or equal to 31");
+    return result;
 }
 
 inline x::json::json DOChannel::to_json() const {
@@ -422,6 +428,8 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
         "state_rate",
         ::x::telem::Rate(10)
     );
+    if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
+        parser.field_err("state_rate", "must be greater than 0");
     return result;
 }
 

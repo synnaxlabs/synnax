@@ -100,6 +100,20 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     result.ljm_scan_backlog_warn_on_count = parser.field<std::optional<std::uint32_t>>(
         "ljm_scan_backlog_warn_on_count"
     );
+    if (result.device_scan_backlog_warn_on_count.has_value() &&
+        !parser.field_has_err("device_scan_backlog_warn_on_count") &&
+        *result.device_scan_backlog_warn_on_count < 1)
+        parser.field_err(
+            "device_scan_backlog_warn_on_count",
+            "must be greater than or equal to 1"
+        );
+    if (result.ljm_scan_backlog_warn_on_count.has_value() &&
+        !parser.field_has_err("ljm_scan_backlog_warn_on_count") &&
+        *result.ljm_scan_backlog_warn_on_count < 1)
+        parser.field_err(
+            "ljm_scan_backlog_warn_on_count",
+            "must be greater than or equal to 1"
+        );
     return result;
 }
 
@@ -139,6 +153,8 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
+        parser.field_err("state_rate", "must be greater than 0");
     return result;
 }
 
@@ -162,6 +178,8 @@ inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
         result
     ) = ::synnax::task::ScanConfig::parse(parser);
     result.tcp_scan_multiplier = parser.field<std::uint32_t>("tcp_scan_multiplier", 10);
+    if (!parser.field_has_err("tcp_scan_multiplier") && result.tcp_scan_multiplier < 1)
+        parser.field_err("tcp_scan_multiplier", "must be greater than or equal to 1");
     return result;
 }
 

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/validation"
@@ -347,6 +348,7 @@ func (p *Plugin) processStruct(
 		lessThans(s, data.table),
 		patternChecks(checked, data)...,
 	)
+	serializer.Checks = append(serializer.Checks, numberChecks(checked, data)...)
 	return serializer, nil
 }
 
@@ -389,14 +391,8 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 		data.AddSystem("regex")
 		key := casing.FieldSnake(f.Name)
-		member := "result." + memberName(f)
+		value, guard := checkTarget(f)
 		patternVar := memberName(f) + "_pattern"
-		value := member
-		guard := fmt.Sprintf(`!parser.field_has_err("%s") && `, key)
-		if f.Optional {
-			value = "*" + member
-			guard = member + ".has_value() && " + guard
-		}
 		invalid := fmt.Sprintf(
 			"%s!std::regex_search(%s, %s)", guard, value, patternVar,
 		)
@@ -413,6 +409,98 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		})
 	}
 	return checks
+}
+
+// checkTarget returns the parsed value of f and the guard that skips its checks when f
+// failed to parse or, if optional, is absent.
+func checkTarget(f resolution.Field) (value, guard string) {
+	member := "result." + memberName(f)
+	value = member
+	guard = fmt.Sprintf(`!parser.field_has_err("%s") && `, casing.FieldSnake(f.Name))
+	if f.Optional {
+		value = "*" + member
+		guard = member + ".has_value() && " + guard
+	}
+	return value, guard
+}
+
+// numberChecks returns the checks of the min, gt, max, finite, and multiple_of rules on
+// the number fields of fields. A TimeSpan compares its nanoseconds and a Rate its
+// hertz.
+func numberChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		base := resolution.PrimitiveBase(f.Type, data.table)
+		if !resolution.IsNumberPrimitive(base) {
+			continue
+		}
+		rules := validation.FieldRules(f, data.table)
+		value, guard := checkTarget(f)
+		literal := numberLiteral
+		access := "result." + memberName(f) + "."
+		if f.Optional {
+			access = "result." + memberName(f) + "->"
+		}
+		switch {
+		case telem.IsTimeSpan(f.Type, data.table, "cpp"):
+			value = access + "nanoseconds()"
+			literal = spanLiteral
+		case telem.IsRate(f.Type, data.table, "cpp"):
+			value = access + "hz()"
+		}
+		add := func(invalid, message string) {
+			checks = append(checks, checkData{
+				Invalid: guard + invalid,
+				Key:     casing.FieldSnake(f.Name),
+				Message: strconv.Quote(message),
+			})
+		}
+		if rules.Min != nil {
+			add(
+				fmt.Sprintf("%s < %s", value, numberLiteral(rules.Min)),
+				"must be greater than or equal to "+literal(rules.Min),
+			)
+		}
+		if rules.GT != nil {
+			add(
+				fmt.Sprintf("%s <= %s", value, numberLiteral(rules.GT)),
+				"must be greater than "+literal(rules.GT),
+			)
+		}
+		if rules.Max != nil {
+			add(
+				fmt.Sprintf("%s > %s", value, numberLiteral(rules.Max)),
+				"must be less than or equal to "+literal(rules.Max),
+			)
+		}
+		if rules.Finite {
+			data.AddSystem("cmath")
+			add(fmt.Sprintf("!std::isfinite(%s)", value), "must be finite")
+		}
+		if rules.MultipleOf != nil {
+			step := numberLiteral(rules.MultipleOf)
+			invalid := fmt.Sprintf("%s %% %s != 0", value, step)
+			if base == "float32" || base == "float64" {
+				data.AddSystem("cmath")
+				invalid = fmt.Sprintf("std::fmod(%s, %s) != 0", value, step)
+			}
+			add(invalid, "must be a multiple of "+literal(rules.MultipleOf))
+		}
+	}
+	return checks
+}
+
+// numberLiteral renders n as a C++ literal.
+func numberLiteral(n *validation.Number) string {
+	if n.IsInt {
+		return strconv.FormatInt(n.Int, 10)
+	}
+	return strconv.FormatFloat(n.Float, 'g', -1, 64)
+}
+
+// spanLiteral renders n nanoseconds as a duration, such as 10ms.
+func spanLiteral(n *validation.Number) string {
+	return time.Duration(n.Int).String()
 }
 
 // serializerTypeParams returns the type parameters of form that have no default.

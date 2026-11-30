@@ -1493,6 +1493,56 @@ var _ = Describe("C++ JSON Plugin", func() {
 				},
 			)
 
+			It("Should check the number rules of each field", func() {
+				loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+
+					TimeSpan int64 {
+						@cpp hand
+					}
+
+					Rate float64 {
+						@cpp hand
+					}
+				`)
+				source := `
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						gain float64 {
+							@validate gt 0
+							@validate max 10
+							@validate finite
+						}
+						port uint32? @validate min 1
+						period telem.TimeSpan {
+							@validate min 1s
+							@validate multiple_of 1ms
+						}
+						rate telem.Rate @validate gt 0
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				ExpectContent(resp, "out/json.gen.h").ToContain(
+					"#include <cmath>",
+					`if (!parser.field_has_err("gain") && result.gain <= 0)
+        parser.field_err("gain", "must be greater than 0");`,
+					`if (!parser.field_has_err("gain") && result.gain > 10)
+        parser.field_err("gain", "must be less than or equal to 10");`,
+					`if (!parser.field_has_err("gain") && !std::isfinite(result.gain))
+        parser.field_err("gain", "must be finite");`,
+					`if (result.port.has_value() && !parser.field_has_err("port") && *result.port < 1)`,
+					`if (!parser.field_has_err("period") && result.period.nanoseconds() < 1000000000)
+        parser.field_err("period", "must be greater than or equal to 1s");`,
+					`if (!parser.field_has_err("period") && result.period.nanoseconds() % 1000000 != 0)
+        parser.field_err("period", "must be a multiple of 1ms");`,
+					`if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");`,
+				)
+			})
+
 			It(
 				"Should wrap distinct string defaults in their constructors",
 				func() {
