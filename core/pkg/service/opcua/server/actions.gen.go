@@ -12,6 +12,7 @@
 package server
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/union"
 )
@@ -19,6 +20,13 @@ import (
 const (
 	// ActionTypeCreate is the Type of an Action that carries CreatePayload.
 	ActionTypeCreate = "create"
+	// ActionTypePin is the Type of an Action that carries PinPayload.
+	ActionTypePin = "pin"
+	// ActionTypeDisableValidation is the Type of an Action that carries
+	// DisableValidationPayload.
+	ActionTypeDisableValidation = "disable_validation"
+	// ActionTypeResetTrust is the Type of an Action that carries ResetTrustPayload.
+	ActionTypeResetTrust = "reset_trust"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -33,6 +41,25 @@ const (
 // when a server is created; clients never dispatch it.
 type CreatePayload struct {
 	Server Server `json:"server" msgpack:"server"`
+}
+
+// PinPayload trusts only the given server certificate on a connection that trusts the
+// first certificate it receives. The Driver dispatches it with the endpoint and policy
+// that it connected with, and it fails when either differs.
+type PinPayload struct {
+	Endpoint    string          `json:"endpoint" msgpack:"endpoint"`
+	Policy      SecurityPolicy  `json:"policy" msgpack:"policy"`
+	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+}
+
+// DisableValidationPayload makes a secured connection accept any server certificate. It
+// fails when the connection is not secured.
+type DisableValidationPayload struct {
+}
+
+// ResetTrustPayload makes a secured connection trust the first certificate it receives
+// again. It fails when the connection is not secured.
+type ResetTrustPayload struct {
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -52,12 +79,15 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Server mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type              string                    `json:"type" msgpack:"type"`
+	Create            *CreatePayload            `json:"create,omitzero" msgpack:"create,omitempty"`
+	Pin               *PinPayload               `json:"pin,omitzero" msgpack:"pin,omitempty"`
+	DisableValidation *DisableValidationPayload `json:"disable_validation,omitzero" msgpack:"disable_validation,omitempty"`
+	ResetTrust        *ResetTrustPayload        `json:"reset_trust,omitzero" msgpack:"reset_trust,omitempty"`
+	Set               *SetPayload               `json:"set,omitzero" msgpack:"set,omitempty"`
+	Remove            *RemovePayload            `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert            *InsertPayload            `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move              *MovePayload              `json:"move,omitzero" msgpack:"move,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -73,6 +103,21 @@ func Reduce(state Server, actions ...Action) (Server, error) {
 				return Server{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Create.Handle(state)
+		case ActionTypePin:
+			if a.Pin == nil {
+				return Server{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.Pin.Handle(state)
+		case ActionTypeDisableValidation:
+			if a.DisableValidation == nil {
+				return Server{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.DisableValidation.Handle(state)
+		case ActionTypeResetTrust:
+			if a.ResetTrust == nil {
+				return Server{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.ResetTrust.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Server{}, union.MissingPayload(a.Type)
@@ -106,6 +151,21 @@ func Reduce(state Server, actions ...Action) (Server, error) {
 // NewCreateAction wraps a CreatePayload in an Action envelope.
 func NewCreateAction(p CreatePayload) Action {
 	return Action{Type: ActionTypeCreate, Create: &p}
+}
+
+// NewPinAction wraps a PinPayload in an Action envelope.
+func NewPinAction(p PinPayload) Action {
+	return Action{Type: ActionTypePin, Pin: &p}
+}
+
+// NewDisableValidationAction wraps a DisableValidationPayload in an Action envelope.
+func NewDisableValidationAction(p DisableValidationPayload) Action {
+	return Action{Type: ActionTypeDisableValidation, DisableValidation: &p}
+}
+
+// NewResetTrustAction wraps a ResetTrustPayload in an Action envelope.
+func NewResetTrustAction(p ResetTrustPayload) Action {
+	return Action{Type: ActionTypeResetTrust, ResetTrust: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

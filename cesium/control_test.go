@@ -1417,6 +1417,30 @@ var _ = Describe("Control", func() {
 						Expect(w2.Close()).To(Succeed())
 						Consistently(updates).ShouldNot(Receive())
 					})
+
+					It("Should name the subject of a one-shot write", func(
+						ctx SpecContext,
+					) {
+						k := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Name:     "Golden",
+							Key:      k,
+							Virtual:  true,
+							DataType: telem.Float64T,
+						})).To(Succeed())
+						updates, disconnect := observeControl(db)
+						defer disconnect()
+						Expect(db.WriteSeries(
+							ctx,
+							k,
+							0,
+							telem.NewSeriesV(1.0),
+						)).To(Succeed())
+						var acquire cesium.ControlUpdate
+						Eventually(updates).Should(Receive(&acquire))
+						Expect(acquire.Transfers).To(HaveLen(1))
+						Expect(acquire.Transfers[0].To.Subject.Name).To(Equal("write"))
+					})
 				})
 			})
 		})

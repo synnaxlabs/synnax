@@ -266,8 +266,8 @@ public:
             std::move(this->t.range_create),
             std::move(this->t.range_dispatch),
             ranger::kv::Client(
-                this->t.range_kv_get,
-                this->t.range_kv_set,
+                this->t.range_kv_retrieve,
+                this->t.range_kv_create,
                 this->t.range_kv_delete
             )
         ),

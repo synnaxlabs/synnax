@@ -1283,6 +1283,97 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 		})
 
+		It(
+			"Should accept a finite rule on a type parameter with a float default",
+			func() {
+				_, diag := Analyze(`
+				Range struct<T extends numeric = float64> {
+					lower T { @validate finite }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
+		DescribeTable(
+			"Should reject a restated field that loosens a parent rule",
+			func(typ, rule, own string) {
+				_, diag := Analyze(`
+					Base struct {
+						value `+typ+` { `+rule+` }
+					}
+					Child struct extends Base {
+						value `+typ+` { `+own+` }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"test.Child.value restates the",
+				))
+			},
+			Entry("min", "int32", "@validate min 5", "@validate min 1"),
+			Entry("gt", "int32", "@validate gt 5", "@validate gt 1"),
+			Entry("max", "int32", "@validate max 5", "@validate max 9"),
+			Entry(
+				"multiple_of",
+				"int32",
+				"@validate multiple_of 4",
+				"@validate multiple_of 6",
+			),
+			Entry(
+				"min_length",
+				"string",
+				"@validate min_length 4",
+				"@validate min_length 2",
+			),
+			Entry(
+				"max_bytes",
+				"string",
+				"@validate max_bytes 4",
+				"@validate max_bytes 8",
+			),
+			Entry(
+				"pattern",
+				"string",
+				`@validate pattern "^a$"`,
+				`@validate pattern "^b$"`,
+			),
+		)
+
+		It("Should reject a union variant that loosens a base rule", func() {
+			_, diag := Analyze(`
+				Base struct {
+					name string { @validate max_length 4 }
+				}
+				Choice union on type extends Base {
+					first {
+						name string { @validate max_length 8 }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("max_length rule of its parent"))
+		})
+
+		It(
+			"Should accept a restated field that tightens or keeps a parent rule",
+			func() {
+				_, diag := Analyze(`
+				Base struct {
+					value int32 { @validate min 1 }
+					step  int32 { @validate multiple_of 2 }
+					name  string { @validate required }
+				}
+				Child struct extends Base {
+					value int32 { @validate min 5 }
+					step  int32 { @validate multiple_of 4 }
+					name  string { @validate required }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
 		DescribeTable(
 			"Should reject a finite rule on a type that is not a float",
 			func(source, want string) {
@@ -1303,6 +1394,11 @@ Node union on variant {
 			Entry("a distinct integer", `
 				Count int32 { @validate finite }
 			`, "test.Count has a finite rule, but its type is not a float"),
+			Entry("a type parameter with an integer default", `
+				Range struct<T extends numeric = int32> {
+					lower T { @validate finite }
+				}
+			`, "test.Range.lower has a finite rule, but its type is not a float"),
 		)
 
 		DescribeTable(

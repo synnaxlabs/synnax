@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -97,23 +98,21 @@ func (s *Service) Create(
 	return CreateResponse(req), nil
 }
 
-// UpdateRequest carries one field group to write to a stored cluster.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update cluster.Update `json:"update" msgpack:"update"`
-	// Key selects the cluster to update.
-	Key cluster.Key `json:"key" msgpack:"key"`
-}
+// DispatchRequest carries an action sequence to apply to one cluster. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[cluster.Key, cluster.Action]
 
-// Update writes the field group of req to the cluster stored under req.Key, as
-// cluster.Writer.Apply does. It returns a validation error when the request carries no
-// group.
-func (s *Service) Update(
+// Dispatch applies the action sequence to the cluster atomically. Subscribers to
+// sy_kafka_cluster_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	req UpdateRequest,
+	req DispatchRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Cluster.NewWriter(tx).Apply(ctx, req.Key, req.Update)
+	return struct{}{}, s.cfg.Cluster.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
 }
 
 // DeleteRequest carries the keys of the clusters to delete.

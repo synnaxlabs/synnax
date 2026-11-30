@@ -1113,6 +1113,30 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			},
 		)
 
+		It("Should check a rule on a field typed by a defaulted type parameter",
+			func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Range struct<T extends numeric = float64> {
+						lower T {
+							@validate min 0
+						}
+					}
+
+					Holder struct {
+						range Range
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"func (r Range) Validate() error {",
+					`v.GreaterThanEq("lower", r.Lower, 0)`,
+					`h.Range.Validate()`,
+				)
+			},
+		)
+
 		It("Should fill the defaults of a struct whose type parameters have defaults",
 			func() {
 				source := `

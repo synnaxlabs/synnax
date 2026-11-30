@@ -148,8 +148,6 @@ type Transport struct {
 	// RangeDispatch applies path actions to a range.
 	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, ranger.DispatchResponse]
 	// KV
-	KVGet      freighter.UnaryServer[kv.GetRequest, kv.GetResponse]
-	KVSet      freighter.UnaryServer[kv.SetRequest, struct{}]
 	KVCreate   freighter.UnaryServer[kv.CreateRequest, kv.CreateResponse]
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
 	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
@@ -287,7 +285,6 @@ type Transport struct {
 	// OPC UA SERVER
 	OPCUAServerCreate   freighter.UnaryServer[server.CreateRequest, server.CreateResponse]
 	OPCUAServerRetrieve freighter.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]
-	OPCUAServerUpdate   freighter.UnaryServer[server.UpdateRequest, server.UpdateResponse]
 	OPCUAServerDispatch freighter.UnaryServer[server.DispatchRequest, server.DispatchResponse]
 	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
 
@@ -344,7 +341,8 @@ type Transport struct {
 		environment.RetrieveRequest,
 		environment.RetrieveResponse,
 	]
-	SiftEnvironmentDelete freighter.UnaryServer[environment.DeleteRequest, struct{}]
+	SiftEnvironmentDispatch freighter.UnaryServer[environment.DispatchRequest, struct{}]
+	SiftEnvironmentDelete   freighter.UnaryServer[environment.DeleteRequest, struct{}]
 
 	// KAFKA CLUSTER
 	KafkaClusterCreate freighter.UnaryServer[
@@ -355,8 +353,8 @@ type Transport struct {
 		kafkacluster.RetrieveRequest,
 		kafkacluster.RetrieveResponse,
 	]
-	KafkaClusterUpdate freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
-	KafkaClusterDelete freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
+	KafkaClusterDispatch freighter.UnaryServer[kafkacluster.DispatchRequest, struct{}]
+	KafkaClusterDelete   freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
 	// MODBUS SERVER
 	ModbusServerCreate freighter.UnaryServer[
@@ -592,8 +590,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.RangeDispatch,
 
 		// KV
-		t.KVGet,
-		t.KVSet,
 		t.KVCreate,
 		t.KVRetrieve,
 		t.KVDelete,
@@ -713,13 +709,12 @@ func (l *Layer) BindTo(t Transport) {
 		// OPC UA SERVER
 		t.OPCUAServerCreate,
 		t.OPCUAServerRetrieve,
-		t.OPCUAServerUpdate,
 		t.OPCUAServerDispatch,
 		t.OPCUAServerDelete,
 		// KAFKA CLUSTER
 		t.KafkaClusterCreate,
 		t.KafkaClusterRetrieve,
-		t.KafkaClusterUpdate,
+		t.KafkaClusterDispatch,
 		t.KafkaClusterDelete,
 
 		// MODBUS SERVER
@@ -761,6 +756,7 @@ func (l *Layer) BindTo(t Transport) {
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
 		t.SiftEnvironmentRetrieve,
+		t.SiftEnvironmentDispatch,
 		t.SiftEnvironmentDelete,
 
 		// ACCESS
@@ -934,8 +930,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
 
 	// KV
-	t.KVGet.BindHandler(bind.Read(l.binder, l.KV.Get))
-	t.KVSet.BindHandler(bind.Write(l.binder, l.KV.Set))
 	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
 	t.KVRetrieve.BindHandler(bind.Read(l.binder, l.KV.Retrieve))
 	t.KVDelete.BindHandler(bind.Write(l.binder, l.KV.Delete))
@@ -1065,13 +1059,12 @@ func (l *Layer) BindTo(t Transport) {
 	// OPC UA SERVER
 	t.OPCUAServerCreate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Create))
 	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
-	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
 	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 	// KAFKA CLUSTER
 	t.KafkaClusterCreate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Create))
 	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
-	t.KafkaClusterUpdate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Update))
+	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
 
 	// MODBUS SERVER
@@ -1120,6 +1113,9 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.SiftEnvironmentRetrieve.BindHandler(
 		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
+	)
+	t.SiftEnvironmentDispatch.BindHandler(
+		bind.Write(l.binder, l.SiftEnvironment.Dispatch),
 	)
 	t.SiftEnvironmentDelete.BindHandler(
 		bind.Write(l.binder, l.SiftEnvironment.Delete),
@@ -1267,6 +1263,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
+		User:            cfg.Service.User,
+		APIKey:          cfg.Service.APIKey,
+		Password:        cfg.Service.Password,
+		Rack:            cfg.Service.Rack,
 	}); err != nil {
 		return nil, err
 	}

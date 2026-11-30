@@ -360,6 +360,9 @@ struct with a hand-written Go JSON decoder, such as `color.Color`, declares
 `@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
 runs the decoder.
 
+A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
+insert or remove of one value keeps a concurrent edit of another value.
+
 `@patch` on a field of a list entry, such as `Node.config`, limits the paths into that
 entry to its `@patch` fields. A path that ends at the list or at one entry then fails,
 so only a declared action adds, removes, or replaces an entry. A struct with `@patch`

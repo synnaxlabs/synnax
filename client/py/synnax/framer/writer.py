@@ -62,7 +62,7 @@ CrudeWriterMode: TypeAlias = (
 
 class WriterConfig(BaseModel):
     authorities: list[int] = [Authority.ABSOLUTE]
-    control_subject: Subject = Subject(name="", key=str(uuid4()))
+    control_subject: Subject | None = None
     start: TimeStamp | None = None
     keys: list[channel.Key]
     mode: WriterMode = WriterMode.PERSIST_STREAM
