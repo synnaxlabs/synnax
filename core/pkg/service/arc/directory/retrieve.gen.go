@@ -61,12 +61,18 @@ func newIndexes() indexes {
 				}
 				return []Key{*e.Parent}
 			},
-			Retarget: func(e *Directory, to map[Key]Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Directory,
+				to map[Key]Key,
+			) error {
 				if e.Parent != nil {
 					if t, ok := to[*e.Parent]; ok {
 						*e.Parent = t
 					}
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Directory](

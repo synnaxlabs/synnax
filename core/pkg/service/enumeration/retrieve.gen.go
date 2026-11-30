@@ -90,7 +90,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Enumeration, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Enumeration,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Entries {
 					if e.Entries[i7].Color != nil {
 						switch v8 := e.Entries[i7].Color.Variant.(type) {
@@ -102,6 +107,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,

@@ -85,10 +85,16 @@ func newIndexes() indexes {
 			Targets: func(e *Device) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Device, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[rack.Key]rack.Key,
+			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
 				}
+				return nil
 			},
 		}),
 		chassis: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, chassis.Key]{
@@ -102,12 +108,18 @@ func newIndexes() indexes {
 				}
 				return []chassis.Key{*e.Chassis}
 			},
-			Retarget: func(e *Device, to map[chassis.Key]chassis.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[chassis.Key]chassis.Key,
+			) error {
 				if e.Chassis != nil {
 					if t, ok := to[*e.Chassis]; ok {
 						*e.Chassis = t
 					}
 				}
+				return nil
 			},
 		}),
 		analogInputIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -127,12 +139,18 @@ func newIndexes() indexes {
 					e.AnalogInput.Index = nil
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				if e.AnalogInput.Index != nil {
 					if t, ok := to[*e.AnalogInput.Index]; ok {
 						*e.AnalogInput.Index = t
 					}
 				}
+				return nil
 			},
 		}),
 		analogInputTemperature: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -152,12 +170,18 @@ func newIndexes() indexes {
 					e.AnalogInput.Temperature = nil
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				if e.AnalogInput.Temperature != nil {
 					if t, ok := to[*e.AnalogInput.Temperature]; ok {
 						*e.AnalogInput.Temperature = t
 					}
 				}
+				return nil
 			},
 		}),
 		analogInputChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -187,13 +211,19 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k4, v5 := range e.AnalogInput.Channels {
 					if t, ok := to[v5]; ok {
 						v5 = t
 						e.AnalogInput.Channels[k4] = v5
 					}
 				}
+				return nil
 			},
 		}),
 		analogOutputStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -226,7 +256,12 @@ func newIndexes() indexes {
 					e.AnalogOutput[k3] = v2
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k5, v4 := range e.AnalogOutput {
 					if v4.StateIndex != nil {
 						if t, ok := to[*v4.StateIndex]; ok {
@@ -235,6 +270,7 @@ func newIndexes() indexes {
 					}
 					e.AnalogOutput[k5] = v4
 				}
+				return nil
 			},
 		}),
 		analogOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -267,7 +303,12 @@ func newIndexes() indexes {
 					e.AnalogOutput[k3] = v2
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k5, v4 := range e.AnalogOutput {
 					if v4.Command != nil {
 						if t, ok := to[*v4.Command]; ok {
@@ -276,6 +317,7 @@ func newIndexes() indexes {
 					}
 					e.AnalogOutput[k5] = v4
 				}
+				return nil
 			},
 		}),
 		analogOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -308,7 +350,12 @@ func newIndexes() indexes {
 					e.AnalogOutput[k3] = v2
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k5, v4 := range e.AnalogOutput {
 					if v4.State != nil {
 						if t, ok := to[*v4.State]; ok {
@@ -317,6 +364,7 @@ func newIndexes() indexes {
 					}
 					e.AnalogOutput[k5] = v4
 				}
+				return nil
 			},
 		}),
 		counterInputIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -349,7 +397,12 @@ func newIndexes() indexes {
 					e.CounterInput[k3] = v2
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k5, v4 := range e.CounterInput {
 					if v4.Index != nil {
 						if t, ok := to[*v4.Index]; ok {
@@ -358,6 +411,7 @@ func newIndexes() indexes {
 					}
 					e.CounterInput[k5] = v4
 				}
+				return nil
 			},
 		}),
 		counterInputChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -390,7 +444,12 @@ func newIndexes() indexes {
 					e.CounterInput[k3] = v2
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k5, v4 := range e.CounterInput {
 					if v4.Channel != nil {
 						if t, ok := to[*v4.Channel]; ok {
@@ -399,6 +458,7 @@ func newIndexes() indexes {
 					}
 					e.CounterInput[k5] = v4
 				}
+				return nil
 			},
 		}),
 		digitalInputIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -431,7 +491,12 @@ func newIndexes() indexes {
 					e.DigitalInput[k3] = v2
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k5, v4 := range e.DigitalInput {
 					if v4.Index != nil {
 						if t, ok := to[*v4.Index]; ok {
@@ -440,6 +505,7 @@ func newIndexes() indexes {
 					}
 					e.DigitalInput[k5] = v4
 				}
+				return nil
 			},
 		}),
 		digitalInputLines: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -476,7 +542,12 @@ func newIndexes() indexes {
 					e.DigitalInput[k4] = v3
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k8, v7 := range e.DigitalInput {
 					for k9, v10 := range v7.Lines {
 						if t, ok := to[v10]; ok {
@@ -486,6 +557,7 @@ func newIndexes() indexes {
 					}
 					e.DigitalInput[k8] = v7
 				}
+				return nil
 			},
 		}),
 		digitalOutputStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -518,7 +590,12 @@ func newIndexes() indexes {
 					e.DigitalOutput[k3] = v2
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k5, v4 := range e.DigitalOutput {
 					if v4.StateIndex != nil {
 						if t, ok := to[*v4.StateIndex]; ok {
@@ -527,6 +604,7 @@ func newIndexes() indexes {
 					}
 					e.DigitalOutput[k5] = v4
 				}
+				return nil
 			},
 		}),
 		digitalOutputLinesCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -566,7 +644,12 @@ func newIndexes() indexes {
 					e.DigitalOutput[k4] = v3
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k8, v7 := range e.DigitalOutput {
 					for k10, v9 := range v7.Lines {
 						if v9.Command != nil {
@@ -578,6 +661,7 @@ func newIndexes() indexes {
 					}
 					e.DigitalOutput[k8] = v7
 				}
+				return nil
 			},
 		}),
 		digitalOutputLinesState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -617,7 +701,12 @@ func newIndexes() indexes {
 					e.DigitalOutput[k4] = v3
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				for k8, v7 := range e.DigitalOutput {
 					for k10, v9 := range v7.Lines {
 						if v9.State != nil {
@@ -629,6 +718,7 @@ func newIndexes() indexes {
 					}
 					e.DigitalOutput[k8] = v7
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Device](

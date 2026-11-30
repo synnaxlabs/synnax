@@ -12,6 +12,7 @@
 package status
 
 import (
+	"context"
 	"slices"
 	"strconv"
 
@@ -66,7 +67,12 @@ func newIndexes() indexes {
 					return v == t
 				})
 			},
-			Retarget: func(e *Status[any], to map[label.Key]label.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Status[any],
+				to map[label.Key]label.Key,
+			) error {
 				e.Labels = gorp.RetargetEach(
 					e.Labels,
 					to,
@@ -77,6 +83,7 @@ func newIndexes() indexes {
 						*k1 = t
 					},
 				)
+				return nil
 			},
 		}),
 		owner: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, Status[any]]{
@@ -91,12 +98,18 @@ func newIndexes() indexes {
 				}
 				return []gorp.Target{resourceTarget(*e.Owner)}
 			},
-			Retarget: func(e *Status[any], to map[gorp.Target]gorp.Target) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Status[any],
+				to map[gorp.Target]gorp.Target,
+			) error {
 				if e.Owner != nil {
 					if t, ok := to[gorp.Target{Table: string((*e.Owner).Type), Key: (*e.Owner).Key}]; ok {
 						e.Owner.Key = t.Key
 					}
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Status[any]](

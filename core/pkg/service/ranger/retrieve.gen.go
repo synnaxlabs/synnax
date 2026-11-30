@@ -80,7 +80,12 @@ func newIndexes() indexes {
 					return v == t
 				})
 			},
-			Retarget: func(e *Range, to map[label.Key]label.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Range,
+				to map[label.Key]label.Key,
+			) error {
 				e.Labels = gorp.RetargetEach(
 					e.Labels,
 					to,
@@ -91,6 +96,7 @@ func newIndexes() indexes {
 						*k1 = t
 					},
 				)
+				return nil
 			},
 		}),
 		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Range, Key]{
@@ -105,12 +111,18 @@ func newIndexes() indexes {
 				}
 				return []Key{*e.Parent}
 			},
-			Retarget: func(e *Range, to map[Key]Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Range,
+				to map[Key]Key,
+			) error {
 				if e.Parent != nil {
 					if t, ok := to[*e.Parent]; ok {
 						*e.Parent = t
 					}
 				}
+				return nil
 			},
 		}),
 		colorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Range, color.Key]{
@@ -135,7 +147,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Range, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Range,
+				to map[color.Key]color.Key,
+			) error {
 				if e.Color != nil {
 					switch v4 := e.Color.Variant.(type) {
 					case color.NamedRef:
@@ -145,6 +162,7 @@ func newIndexes() indexes {
 						e.Color.Variant = v4
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,

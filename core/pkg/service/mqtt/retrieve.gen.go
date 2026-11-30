@@ -12,6 +12,7 @@
 package mqtt
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"uuid"
@@ -42,10 +43,16 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *ReadConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, icd.Key]{
@@ -85,7 +92,12 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					return false
 				})
 			},
-			Retarget: func(e *ReadConfig, to map[icd.Key]icd.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[icd.Key]icd.Key,
+			) error {
 				for i5 := range e.Entries {
 					switch v6 := e.Entries[i5].Variant.(type) {
 					case PlainReadEntry:
@@ -95,6 +107,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.Entries[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
@@ -148,7 +161,12 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
-			Retarget: func(e *ReadConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i9 := range e.Entries {
 					switch v10 := e.Entries[i9].Variant.(type) {
 					case PlainReadEntry:
@@ -162,6 +180,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.Entries[i9].Variant = v10
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
@@ -203,7 +222,12 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
-			Retarget: func(e *ReadConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Entries {
 					switch v6 := e.Entries[i5].Variant.(type) {
 					case SparkplugReadEntry:
@@ -213,6 +237,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.Entries[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -238,10 +263,16 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *WriteConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, icd.Key]{
@@ -281,7 +312,12 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					return false
 				})
 			},
-			Retarget: func(e *WriteConfig, to map[icd.Key]icd.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[icd.Key]icd.Key,
+			) error {
 				for i5 := range e.Targets {
 					switch v6 := e.Targets[i5].Variant.(type) {
 					case PlainWriteTarget:
@@ -291,6 +327,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Targets[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
@@ -348,7 +385,12 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
-			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i9 := range e.Targets {
 					switch v10 := e.Targets[i9].Variant.(type) {
 					case PlainWriteTarget:
@@ -364,6 +406,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Targets[i9].Variant = v10
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
@@ -405,7 +448,12 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
-			Retarget: func(e *WriteConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Targets {
 					switch v6 := e.Targets[i5].Variant.(type) {
 					case SparkplugWriteTarget:
@@ -415,6 +463,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Targets[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -440,10 +489,16 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *EdgeConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *EdgeConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, channel.Key]{
@@ -475,12 +530,18 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 					}
 				}
 			},
-			Retarget: func(e *EdgeConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *EdgeConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Tags {
 					if t, ok := to[e.Tags[i3].Channel]; ok {
 						e.Tags[i3].Channel = t
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, channel.Key]{
@@ -512,12 +573,18 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 					}
 				}
 			},
-			Retarget: func(e *EdgeConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *EdgeConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Tags {
 					if t, ok := to[e.Tags[i3].CommandChannel]; ok {
 						e.Tags[i3].CommandChannel = t
 					}
 				}
+				return nil
 			},
 		}),
 	}

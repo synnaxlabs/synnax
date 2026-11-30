@@ -68,12 +68,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Table, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Table, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, project.Key]{
@@ -87,12 +93,18 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *Table, to map[project.Key]project.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[project.Key]project.Key,
+			) error {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
 					}
 				}
+				return nil
 			},
 		}),
 		rowsCellsConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, color.Key]{
@@ -173,7 +185,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i16 := range e.Rows {
 					for i17 := range e.Rows[i16].Cells {
 						switch v18 := e.Rows[i16].Cells[i17].Config.Variant.(type) {
@@ -202,6 +219,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -317,7 +335,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i16 := range e.Rows {
 					for i17 := range e.Rows[i16].Cells {
 						switch v18 := e.Rows[i16].Cells[i17].Config.Variant.(type) {
@@ -346,6 +369,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -438,7 +462,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Rows {
 					for i14 := range e.Rows[i13].Cells {
 						switch v15 := e.Rows[i13].Cells[i14].Config.Variant.(type) {
@@ -456,6 +485,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
