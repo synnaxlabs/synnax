@@ -60,7 +60,7 @@ var _ = Describe("Retrieve", func() {
 		res := MustSucceed(retrieve(
 			AuthedCtx(ctx, u),
 			apiranger.RetrieveRequest{Where: &ranger.Where{
-				Key: &filter.Set[apiranger.Key]{In: []apiranger.Key{r.Key, missing}},
+				Key: &filter.Set[ranger.Key]{In: []ranger.Key{r.Key, missing}},
 			}},
 		))
 		Expect(res.Ranges).To(HaveExactElements(HaveField("Key", r.Key)))
@@ -169,7 +169,7 @@ var _ = Describe("Retrieve", func() {
 		res := MustSucceed(retrieve(
 			AuthedCtx(ctx, u),
 			apiranger.RetrieveRequest{
-				Where: &ranger.Where{Key: &filter.Set[apiranger.Key]{Eq: &r.Key}},
+				Where: &ranger.Where{Key: &filter.Set[ranger.Key]{Eq: &r.Key}},
 				Limit: new(uint32(0)),
 			},
 		))
