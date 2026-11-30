@@ -32,6 +32,7 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/net"
@@ -128,10 +129,12 @@ var _ = Describe("Signals", Ordered, func() {
 		sets := openStreamer(ctx, "sy_http_server_set")
 		deletes := openStreamer(ctx, "sy_http_server_delete")
 		s := server.Server{
-			Key:     uuid.New(),
-			Rack:    rackSvc.EmbeddedKey,
-			Name:    "Boiler PLC",
-			Scheme:  server.Scheme{Variant: server.HTTPSScheme{}},
+			Key:  uuid.New(),
+			Rack: rackSvc.EmbeddedKey,
+			Name: "Boiler PLC",
+			Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}},
 			Address: net.Address{Host: "boiler.example.com"},
 			Auth:    server.Auth{Variant: server.NoneAuth{}},
 		}

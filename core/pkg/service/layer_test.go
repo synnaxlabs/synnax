@@ -94,6 +94,7 @@ import (
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -1569,10 +1570,12 @@ var _ = Describe("Resource search", Ordered, func() {
 
 	It("Should find HTTP servers by name", func(ctx SpecContext) {
 		s := httpserver.Server{
-			Key:     uuid.New(),
-			Rack:    layer.Rack.EmbeddedKey,
-			Name:    "Pump Gateway",
-			Scheme:  httpserver.Scheme{Variant: httpserver.HTTPSScheme{}},
+			Key:  uuid.New(),
+			Rack: layer.Rack.EmbeddedKey,
+			Name: "Pump Gateway",
+			Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}},
 			Address: net.Address{Host: "pump.example.com"},
 			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
 		}
