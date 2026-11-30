@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createHardware, createNIDevice } from "@/feature/ni/task/testutil";
-import { createTestDevice } from "@/platform/device/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
@@ -45,7 +44,7 @@ describe("NI.Task create", () => {
   });
 
   it("should create an analog write task on the given device", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createNIDevice(client);
     const tsk = await createWithHook(
       NI.Task.useCreateAnalogWrite,
       NI.Task.ANALOG_WRITE_SCHEMAS,
