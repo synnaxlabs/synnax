@@ -97,7 +97,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
   });
 
-  it("should read a timeout typed alone as milliseconds", async () => {
+  it("should read a timeout typed alone as seconds", async () => {
     const server = await createServer();
     const { result } = await renderModalOpener(
       HTTP.Server.useConnectModal,
@@ -105,11 +105,11 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
-    commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
+    commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "30");
     pressSaveTrigger();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
-    expect(stored.timeout).toBe(TimeSpan.milliseconds(500).nanoseconds);
+    expect(stored.timeout).toBe(TimeSpan.seconds(30).nanoseconds);
   });
 
   it("should keep a concurrent edit to another field", async () => {

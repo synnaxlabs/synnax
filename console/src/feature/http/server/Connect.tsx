@@ -24,6 +24,7 @@ import {
   INITIAL_VALUES,
   useForm,
 } from "@/feature/http/server/queries";
+import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 
@@ -35,6 +36,7 @@ const Connect = ({
   close,
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
+  const { capture } = Analytics.use();
   const {
     form,
     save,
@@ -43,7 +45,11 @@ const Connect = ({
   } = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => close(get(formPath.key).value),
+    afterSave: ({ get }) => {
+      if (deviceKey == null)
+        capture("device_connected", { integration: Device.INTEGRATION_KEY });
+      close(get(formPath.key).value);
+    },
   });
   const rack = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
@@ -119,7 +125,7 @@ const Connect = ({
                     <Input.TimeSpan
                       {...p}
                       inline
-                      unit={TimeSpan.MILLISECOND}
+                      unit={TimeSpan.SECOND}
                       precision={TimeSpan.NANOSECOND}
                       value={value}
                       onChange={onChange}
