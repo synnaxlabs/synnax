@@ -213,6 +213,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
         run: uv run ruff check .
 
+      # Fails on an import that pyproject.toml does not list, a listed dependency that
+      # nothing imports, and a dev dependency that shipped code imports.
+      - name: Check dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        run: uv run deptry .
+
       - name: Check docstrings
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
         run: uv run python "$GITHUB_WORKSPACE/scripts/check_docstrings_py.py"

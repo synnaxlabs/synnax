@@ -36,6 +36,7 @@ tc = "framework.test_conductor:main"
 
 [dependency-groups]
 dev = [
+    "deptry>=0.25.1,<1",
     "mypy>=2.4.1,<3",
     "pytest>=9.2.0,<10",
     "pytest-cov>=7.1.0,<8",
@@ -74,6 +75,22 @@ known-first-party = ["synnax", "alamos", "freighter", "x"]
 # Optional hooks with no-op defaults.
 "console/schematic/symbol.py" = ["B027"]
 "framework/test_case.py" = ["B027"]
+
+[tool.deptry]
+package_module_name_map = { synnax-freighter = "freighter", synnax-x = "x" }
+# tests holds the conductor's test cases, which use the runtime dependencies.
+# framework/tests holds the pytest suite, which uses the dev group.
+exclude = ["\\.venv", "framework/tests"]
+# The tests import the simulators in the client examples.
+known_first_party = ["examples"]
+# The client example simulators that the tests import use these.
+per_rule_ignores = { DEP002 = [
+    "asyncua",
+    "confluent-kafka",
+    "flask",
+    "protobuf",
+    "pymodbus",
+] }
 
 [tool.mypy]
 python_version = "3.13"
