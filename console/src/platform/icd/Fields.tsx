@@ -20,7 +20,7 @@ import { type ReactElement, type ReactNode, useRef, useState } from "react";
 import { CSS } from "@/platform/css";
 import { EnumValues } from "@/platform/icd/EnumValues";
 import { binaryOptionsOf, numberOptionsOf } from "@/platform/icd/number";
-import { Optional, Options } from "@/platform/icd/Options";
+import { Optional, type OptionalProps, Options } from "@/platform/icd/Options";
 
 type Field = icd.BinaryField | icd.TextField | icd.JSONField;
 type Encoding = "binary" | icd.TextFieldType | "json";
@@ -794,6 +794,8 @@ export interface JSONFieldProps {
   onNameChange?: (name: string) => void;
   /** A command channel fills the field, so the scale and offset convert in reverse. */
   commanded?: boolean;
+  /** The kind of task that uses the field, which sets the defaults it can take. */
+  direction: NonNullable<OptionalProps["direction"]>;
 }
 
 /**
@@ -806,6 +808,7 @@ export const JSONField = ({
   autoFocus = false,
   onNameChange,
   commanded = false,
+  direction,
 }: JSONFieldProps): ReactElement => {
   const { get, set, mode } = Form.useContext();
   const field = Form.useFieldValue(path);
@@ -838,7 +841,7 @@ export const JSONField = ({
         />
       </Input.Item>
       {isNumberKind(type) && <Conversion path={path} commanded={commanded} />}
-      <Optional path={path} field={field} />
+      <Optional path={path} field={field} direction={direction} />
       <EnumValues path={path} label="Enum mapping" />
     </Form.Section>
   );

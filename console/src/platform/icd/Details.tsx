@@ -220,6 +220,7 @@ const FIELD_SECTIONS: Record<
     <JSONField
       path={deep.variant(payload, "format", "json").fields[field]}
       actions={actions}
+      direction="read"
     />
   ),
   text: ({ payload, field, actions }) => (

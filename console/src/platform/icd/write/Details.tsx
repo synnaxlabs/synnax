@@ -180,6 +180,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           <JSONField
             path={fieldPath}
             commanded={binding?.type === "channel"}
+            direction="write"
             autoFocus={autoFocus}
             onNameChange={created ? handleRename : undefined}
             actions={
