@@ -64,13 +64,12 @@ class Client:
     def create(self, servers: list[Server]) -> list[Server]: ...
 
     def create(self, servers: Server | list[Server]) -> Server | list[Server]:
-        """Creates servers, or replaces the servers whose keys exist. The Core gives
-        each new server an unknown status.
+        """Creates servers. The Core gives each one an unknown status.
 
-        :param servers: The servers to create or replace.
+        :param servers: The servers to create.
         :returns: The stored servers, without their statuses.
-        :raises ValidationError: If a server is invalid, or if its rack, password, or
-            certificates do not exist.
+        :raises ValidationError: If a server is invalid or its key exists, or if its
+            rack, password, or certificates do not exist.
         """
         is_single = not isinstance(servers, list)
         req = _CreateRequest(servers=normalize(servers))
