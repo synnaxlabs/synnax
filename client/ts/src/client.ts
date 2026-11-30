@@ -42,6 +42,7 @@ import { framer } from "@/framer";
 import { group } from "@/group";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
+import { kafka } from "@/kafka";
 import { label } from "@/label";
 import { labjack } from "@/labjack";
 import { license } from "@/license";
@@ -242,7 +243,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: null,
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
-  kafka_cluster: null,
+  kafka_cluster: changes(
+    kafka.cluster.SET_CHANNEL_NAME,
+    kafka.cluster.DELETE_CHANNEL_NAME,
+  ),
   label: changes(label.ACTION_CHANNEL_NAME, label.DELETE_CHANNEL_NAME),
   labjack_device: changes(
     labjack.device.ACTION_CHANNEL_NAME,
@@ -316,6 +320,7 @@ export default class Synnax extends framer.Client {
   readonly racks: rack.Client;
   readonly devices: device.Client;
   readonly ethercat: ethercat.Client;
+  readonly kafka: kafka.Client;
   readonly labjack: labjack.Client;
   readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
@@ -556,6 +561,7 @@ export default class Synnax extends framer.Client {
       statuses: this.statuses,
     });
     this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
+    this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });

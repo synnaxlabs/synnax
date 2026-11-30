@@ -180,23 +180,12 @@ const DISCOVER_KIND: Kind<Addition> = {
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
 
-/**
- * @returns the channels that the bindings and tags of the enabled entries write. The
- * Core skips disabled entries.
- */
-const writtenChannels = (entries: ReadEntry[]): Set<channel.Key> => {
-  const written = new Set(
-    entries
-      .filter(({ disabled }) => !disabled)
-      .flatMap((e) =>
-        isPlain(e)
-          ? e.messages.flatMap(({ bindings }) => bindings.map((b) => b.channel))
-          : [e.channel],
-      ),
+/** @returns the channels that the bindings and tags of entries write. */
+const writtenChannels = (entries: ReadEntry[]): Set<channel.Key> =>
+  ICD.writtenChannels(
+    entries.filter(isPlain),
+    entries.filter((e): e is SparkplugReadEntry => !isPlain(e)).map((t) => t.channel),
   );
-  written.delete(0);
-  return written;
-};
 
 /**
  * @returns where the device stores the channels of the messages of entry. An older
@@ -1070,22 +1059,14 @@ const planRead = (
   tags: SparkplugReadEntry[],
   entries: ReadEntry[],
 ): ReadPlan => {
-  const kept = writtenChannels(entries);
   const stored = splitStored(dev.properties.read, entries);
-  const messages: ICD.MessagePlan[] = [];
-  for (const b of bound) {
-    const { source: entry, read: r } = b;
-    const plan = ICD.planMessage(
-      planner,
-      b,
-      namePrefix(dev.name, entry.topic),
-      ICD.Stored.of(stored, storedSource(entry), r),
-      kept,
-      bound,
-    );
-    ICD.keptChannels(plan).forEach((ch) => kept.add(ch));
-    messages.push(plan);
-  }
+  const messages = ICD.planMessages(
+    planner,
+    bound,
+    writtenChannels(entries),
+    (b) => namePrefix(dev.name, b.source.topic),
+    (b) => ICD.Stored.of(stored, storedSource(b.source), b.read),
+  );
   const plans = tags.map((entry) => {
     const field = tagField(dev.name, entry);
     return Task.planReadChannels({
