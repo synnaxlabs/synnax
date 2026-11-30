@@ -299,12 +299,14 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   try {
     if (shouldCreateIndex) {
       modified = true;
-      const [index] = await Device.createChannels(
-        client,
-        [{ name: `${identifier}_time`, dataType: "timestamp", isIndex: true }],
-        dev.properties,
-      );
+      const index = await client.channels.create({
+        name: `${identifier}_time`,
+        dataType: "timestamp",
+        isIndex: true,
+      });
       dev.properties.readIndex = index.key;
+      // A later refused write must not lose the index, or its name blocks the next one.
+      await Device.writeProperties(client, dev.key, before, dev.properties);
     }
     const toCreate: ReadChannel[] = [];
     for (const c of Task.firstPerPort(config.channels, portOf)) {
