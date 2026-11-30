@@ -2492,6 +2492,35 @@ describe("mirror", () => {
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
     });
 
+    it("should keep a key that a reconcile misses during a commit to it", async () => {
+      const table = newHeld();
+      const committed = table.commit(["k1"]);
+      await table.reconcile();
+      committed();
+      expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+    });
+
+    it("should keep a key that a fetch from before a commit ends misses", async () => {
+      let release: (docs: Doc[]) => void = () => {};
+      const table = new query.Table<string, Doc>({
+        onError: noopError,
+        fetch: async () => await new Promise<Doc[]>((resolve) => (release = resolve)),
+      });
+      table.set("k1", { key: "k1", name: "a" });
+      const reconciling = table.reconcile();
+      table.commit(["k1"])();
+      release([]);
+      await reconciling;
+      expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+    });
+
+    it("should remove a key that a reconcile misses after a commit to it", async () => {
+      const table = newHeld();
+      table.commit(["k1"])();
+      await table.reconcile();
+      expect(table.status("k1")).toBe("tombstoned");
+    });
+
     it("should apply a streamed set to a deleted key in a table with no fetch once the stream reopens", () => {
       const table = new query.Table<string, Doc>({ onError: noopError });
       table.set("k1", { key: "k1", name: "a" });

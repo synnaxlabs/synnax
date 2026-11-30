@@ -1049,6 +1049,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const dispatchKey = id.create();
     const held = this.hold(keys);
     const tracked = this.trackCreate(keys, dispatchKey);
+    const committed = this.docs.commit(keys);
     let res: T;
     try {
       res = await send(dispatchKey);
@@ -1059,6 +1060,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       // it refuses.
       this.drainAll(held);
       throw errors.fromUnknown(e);
+    } finally {
+      committed();
     }
     tracked.forEach((key) => this.accept(key, dispatchKey, []));
     this.drainAll(held);
@@ -1080,6 +1083,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     let applied = false;
     let held: Held<Key, State, Action>[] = [];
     let tracked: Key[] = [];
+    let committed = destructor.NOOP;
     return {
       endpoint,
       payload: payload(dispatchKey),
@@ -1089,13 +1093,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         applied = true;
         held = this.hold(keys);
         tracked = this.trackCreate(keys, dispatchKey);
+        committed = this.docs.commit(keys);
         return () => {
           applied = false;
+          committed();
           tracked.forEach((key) => this.discard(key, dispatchKey));
           this.drainAll(held);
         };
       },
       applyResponse: () => {
+        committed();
         tracked.forEach((key) => this.accept(key, dispatchKey, []));
         this.drainAll(held);
       },

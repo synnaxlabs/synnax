@@ -2081,6 +2081,21 @@ describe("actions.Controller", () => {
       expect(controller.hasPending("k")).toBe(false);
     });
 
+    it("keeps a doc that a reconcile misses during its create", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      const sent = controller.send("k", [set("a", 1)]);
+      await docs.reconcile();
+      created.resolve("created");
+      await done;
+      prime(docs, "k", { a: 0 });
+      await sent;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+      expect(controller.hasPending("k")).toBe(true);
+    });
+
     it("sends one dispatch at a time for a key passed twice", async () => {
       const sent: Array<PromiseWithResolvers<[]>> = [];
       const { docs, controller, send } = setupStore({
@@ -2139,6 +2154,23 @@ describe("actions.Controller", () => {
       const req = controller.createRequest("/c", ["k"], payload);
       await expect(createBatch().send([req])).rejects.toThrow("boom");
       expect(controller.hasPending("k")).toBe(false);
+    });
+
+    it("keeps a doc that a reconcile misses during the batch", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const committed = Promise.withResolvers<{ responses: unknown[] }>();
+      const commit = vi.fn();
+      commit.mockReturnValueOnce(committed.promise);
+      const client = new batch.Client({ send: commit, use: vi.fn() });
+      const done = client.send([controller.createRequest("/c", ["k"], payload)]);
+      const sent = controller.send("k", [set("a", 1)]);
+      await docs.reconcile();
+      committed.resolve({ responses: [{}] });
+      await done;
+      await sent;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+      expect(controller.hasPending("k")).toBe(true);
     });
 
     it("sends a dispatch made during the batch after the batch", async () => {

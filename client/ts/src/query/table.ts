@@ -285,6 +285,9 @@ export class Table<
   // The stamps of the fetches in flight, oldest first, since the write sequence only
   // grows.
   private readonly inFlight: Stamp[] = [];
+  // Counts the writes to each key that the Core has not answered. A fetch can read the
+  // Core before such a write commits, so it neither removes nor overwrites the key.
+  private readonly committing = new Map<Key, number>();
   private readonly holders = new Set<Holder<Key>>();
   private readonly meta = new Map<Key, Meta>();
   private touchSeq = 0;
@@ -617,7 +620,26 @@ export class Table<
     this.holders.forEach((holder) => holder.written?.(key));
   }
 
+  /**
+   * Marks a write to the keys that the Core commits, such as a create, as in flight.
+   * Until the returned destructor runs, no fetch removes or overwrites the keys. Run it
+   * once the Core answers: it counts as a write to each key that the table holds.
+   */
+  commit(keys: Key[]): destructor.Destructor {
+    keys.forEach((key) =>
+      this.committing.set(key, (this.committing.get(key) ?? 0) + 1),
+    );
+    return () =>
+      keys.forEach((key) => {
+        const left = (this.committing.get(key) ?? 0) - 1;
+        if (left > 0) this.committing.set(key, left);
+        else this.committing.delete(key);
+        this.stampWrite(key);
+      });
+  }
+
   private writtenSince(key: Key, since: Stamp): boolean {
+    if (this.committing.has(key)) return true;
     const stamp = this.writeStamps.get(key) ?? this.dropped.get(key) ?? 0;
     return this.resetSeq > since || stamp > since;
   }
