@@ -77,6 +77,7 @@ const (
 	Type_TYPE_MQTT_BROKER      Type = 38
 	Type_TYPE_KAFKA_CLUSTER    Type = 39
 	Type_TYPE_SIFT_ENVIRONMENT Type = 40
+	Type_TYPE_TCP_SERVER       Type = 41
 )
 
 // Enum value maps for Type.
@@ -123,6 +124,7 @@ var (
 		38: "TYPE_MQTT_BROKER",
 		39: "TYPE_KAFKA_CLUSTER",
 		40: "TYPE_SIFT_ENVIRONMENT",
+		41: "TYPE_TCP_SERVER",
 	}
 	Type_value = map[string]int32{
 		"TYPE_ARC":              0,
@@ -166,6 +168,7 @@ var (
 		"TYPE_MQTT_BROKER":      38,
 		"TYPE_KAFKA_CLUSTER":    39,
 		"TYPE_SIFT_ENVIRONMENT": 40,
+		"TYPE_TCP_SERVER":       41,
 	}
 )
 
@@ -266,7 +269,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"+core/pkg/service/resource/pb/resource.proto\x12\x13service.resource.pb\"E\n" +
 	"\x02ID\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.service.resource.pb.TypeR\x04type\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key*\x94\x06\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key*\xa9\x06\n" +
 	"\x04Type\x12\f\n" +
 	"\bTYPE_ARC\x10\x00\x12\x10\n" +
 	"\fTYPE_BUILTIN\x10\x01\x12\x10\n" +
@@ -315,7 +318,8 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\x10TYPE_ENUMERATION\x10%\x12\x14\n" +
 	"\x10TYPE_MQTT_BROKER\x10&\x12\x16\n" +
 	"\x12TYPE_KAFKA_CLUSTER\x10'\x12\x19\n" +
-	"\x15TYPE_SIFT_ENVIRONMENT\x10(B\xcc\x01\n" +
+	"\x15TYPE_SIFT_ENVIRONMENT\x10(\x12\x13\n" +
+	"\x0fTYPE_TCP_SERVER\x10)B\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 
 var (

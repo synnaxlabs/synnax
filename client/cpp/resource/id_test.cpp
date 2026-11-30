@@ -209,7 +209,8 @@ TEST(ResourceID, testProtoRoundTripTypedDevices) {
           TYPE_NI_CHASSIS,
           TYPE_NI_DEVICE,
           TYPE_OPCUA_SERVER,
-          TYPE_SIFT_ENVIRONMENT}) {
+          TYPE_SIFT_ENVIRONMENT,
+          TYPE_TCP_SERVER}) {
         const ID original{.type = type, .key = "key"};
         const auto pb = ASSERT_NIL_P(original.to_proto());
         const auto parsed = ASSERT_NIL_P(ID::from_proto(pb));

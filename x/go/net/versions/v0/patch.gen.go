@@ -24,3 +24,15 @@ func (a *Address) Patch(c patch.Cursor) error {
 		return c.UnknownField()
 	}
 }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (e *Endpoint) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "host":
+		return patch.Value(&e.Host, c.Next())
+	case "port":
+		return patch.Value(&e.Port, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}

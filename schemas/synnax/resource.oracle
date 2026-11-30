@@ -118,6 +118,9 @@ Type enum {
     sift_environment = "sift_environment" {
         @doc value "identifies a Sift environment."
     }
+    tcp_server       = "tcp_server" {
+        @doc value "identifies a TCP server."
+    }
 
     @doc value         "is the type of the resource."
     @pb legacy_numbers

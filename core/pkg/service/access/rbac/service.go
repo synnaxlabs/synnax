@@ -255,7 +255,8 @@ func (s *Service) roleOf(
 		resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
-		resource.TypeKafkaCluster:
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer:
 	}
 	return uuid.Nil(), errors.Wrapf(
 		validate.ErrValidation,

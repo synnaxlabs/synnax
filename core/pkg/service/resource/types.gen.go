@@ -93,6 +93,8 @@ const (
 	TypeKafkaCluster Type = versions.TypeKafkaCluster
 	// TypeSiftEnvironment identifies a Sift environment.
 	TypeSiftEnvironment Type = versions.TypeSiftEnvironment
+	// TypeTCPServer identifies a TCP server.
+	TypeTCPServer Type = versions.TypeTCPServer
 )
 
 // ID is a unique identifier for a Resource. An example:
