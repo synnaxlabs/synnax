@@ -849,7 +849,8 @@ export const createCache = (): Cache => ({
 });
 
 /** owes is true when the last pass left lines that might get better: lines a budget
- * kept, or kept lines beside a line that moved off. The next pass routes them. */
+ * kept, or kept lines beside a line that moved off. A pass without a budget routes
+ * them. */
 export const owes = (cache: Cache): boolean => cache.owed.size > 0;
 
 /** DRIFT is how far a measured box may drift, from rounding at another zoom, and still

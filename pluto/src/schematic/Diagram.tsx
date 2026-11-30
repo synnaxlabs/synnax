@@ -105,14 +105,14 @@ const EdgeJumpProvider = ({ children }: PropsWithChildren): ReactElement => {
       const target = Base.resolveEndpoint(targetNode.internals, edge.target.param);
       const cfg = configs.get(edge.key) as Edge.Config | undefined;
       if (source == null || target == null || cfg == null) return;
-      const segments = Edge.Segmented.build({
+      const segments = Edge.Segmented.connector.build({
         source,
         target,
         sourceBox: Base.internalNodeBox(sourceNode),
         targetBox: Base.internalNodeBox(targetNode),
         middleSegments: cfg.segments,
       });
-      const points = Edge.Segmented.segmentsToPoints(
+      const points = Edge.Segmented.connector.segmentsToPoints(
         source.position,
         segments,
         zoom,
