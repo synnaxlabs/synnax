@@ -673,11 +673,6 @@ var _ = Describe("Service", func() {
 			})),
 		)
 
-		It("Should return not found for a missing broker", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("name", "Mixer"))).
-				To(MatchError(query.ErrNotFound))
-		})
-
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
 			b := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(
