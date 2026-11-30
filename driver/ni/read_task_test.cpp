@@ -1559,7 +1559,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief Verify a task with no top-level device fails to parse when a channel names
+/// @brief it should fail to parse a task with no top-level device when a channel names
 /// no device.
 TEST(ReadTaskConfigTest, testCrossDeviceChannelWithoutDevice) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
