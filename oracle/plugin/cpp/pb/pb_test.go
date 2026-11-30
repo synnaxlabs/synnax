@@ -10,6 +10,7 @@
 package pb_test
 
 import (
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -209,8 +210,8 @@ var _ = Describe("C++ PB Plugin", func() {
 					"kind_set_to_proto(const ::x::filter::Set<std::string>& self) {",
 					"if (self.eq.has_value()) {\n        auto [v, err] = kind_to_pb(*self.eq);",
 					"if (pb.has_eq()) {\n        auto [v, err] = kind_from_pb(pb.eq());",
-					"if (self.eq.has_value()) pb.set_eq(static_cast<pb::Level>(*self.eq));",
-					"if (pb.has_eq()) cpp.eq = static_cast<Level>(pb.eq());",
+					"auto [v, err] = level_to_pb(*self.eq);",
+					"auto [v, err] = level_from_pb(pb.eq());",
 				)
 			},
 		)
@@ -660,7 +661,7 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 
 			It(
-				"Should return error for unrecognized int enum values",
+				"Should translate an int enum by name and refuse other values",
 				func() {
 					source := `
 					@cpp output "client/cpp/status"
@@ -676,10 +677,16 @@ var _ = Describe("C++ PB Plugin", func() {
 					}
 				`
 					resp := MustGenerate(source, "status", loader, pbPlugin)
-					content := MustContentOf(resp, "proto.gen.h")
-
-					// Int enum struct field backward conversion should check for errors
-					Expect(content).To(ContainSubstring("x::errors::Error"))
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"kind_to_pb(const Kind cpp) {",
+							"case Kind::Known: return {pb::KIND_KNOWN,",
+							"std::pair<Kind, x::errors::Error> kind_from_pb(",
+							"case pb::KIND_UNKNOWN: return {Kind::Unknown,",
+							"\"unrecognized Kind protobuf value\"",
+							"auto [v, err] = kind_from_pb(pb.kind());",
+						).
+						ToNotContain("static_cast<Kind>", "unordered_map")
 				},
 			)
 
@@ -850,6 +857,35 @@ var _ = Describe("C++ PB Plugin", func() {
 				Entry("a signed key", "items map<int16, string>",
 					"std::int16_t", "cpp.items[key] = v;"),
 			)
+
+			It("Should check a string enum map key on decode", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Port enum {
+						dio0 = "DIO0"
+						dio1 = "DIO1"
+					}
+
+					Alias = Port
+
+					Ports struct {
+						items   map<Port, uint32>
+						aliased map<Alias, uint32>
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				check := `if (auto key_err = x::pb::member(k, {"DIO0", "DIO1"}); key_err) return {{}, key_err};`
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					check,
+					"cpp.items[k] = v;",
+					"cpp.aliased[k] = v;",
+					"(*pb.mutable_items())[k] =",
+				)
+				Expect(strings.Count(MustContentOf(resp, "proto.gen.h"), check)).
+					To(Equal(2))
+			})
 
 			It("Should iterate and insert for map fields", func() {
 				source := `
@@ -1386,6 +1422,34 @@ var _ = Describe("C++ PB Plugin", func() {
 					ToContain("from_proto")
 			})
 
+			It("Should include the proto header of a cross-namespace int enum", func() {
+				loader.Add("schemas/control", `
+					@cpp output "x/cpp/control"
+					@pb output "x/go/control/pb"
+
+					Concurrency enum {
+						exclusive = 0
+						shared = 1
+					}
+				`)
+				source := `
+					import "schemas/control"
+
+					@cpp output "client/cpp/task"
+					@pb output "core/pkg/service/task/pb"
+
+					Task struct {
+						concurrency control.Concurrency
+					}
+				`
+				resp := MustGenerate(source, "task", loader, pbPlugin)
+				ExpectContent(resp, "task/proto.gen.h").ToContain(
+					`#include "x/cpp/control/proto.gen.h"`,
+					"::x::control::concurrency_to_pb(this->concurrency)",
+					"::x::control::concurrency_from_pb(pb.concurrency())",
+				)
+			})
+
 			It(
 				"Should include the base's proto header for cross-namespace extends",
 				func() {
@@ -1624,6 +1688,113 @@ var _ = Describe("C++ PB Plugin", func() {
 							// are hand-written next to the type.
 							`#include "x/cpp/telem/proto.gen.h"`,
 						)
+				},
+			)
+
+			It(
+				"Should include the declared header of a hand-written struct in a package with no JSON content",
+				func() {
+					loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+					@pb output "x/go/telem/pb"
+
+					TimeRange struct {
+						start uint64
+						end   uint64
+
+						@cpp hand
+						@cpp include "x/cpp/telem/telem.h"
+					}
+				`)
+
+					source := `
+					import "schemas/telem"
+
+					@cpp output "client/cpp/ranger"
+					@pb output "core/pkg/service/ranger/pb"
+
+					Range struct {
+						name       string
+						time_range telem.TimeRange
+					}
+				`
+					resp := MustGenerate(source, "ranger", loader, pbPlugin)
+
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(`#include "x/cpp/telem/telem.h"`).
+						ToNotContain(`#include "x/cpp/telem/types.gen.h"`)
+				},
+			)
+
+			DescribeTable(
+				"Should use a hand-written target's declared header in each conversion",
+				func(schema, field string) {
+					loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+					@pb output "x/go/telem/pb"
+					`+schema)
+					source := `
+					import "schemas/telem"
+
+					@cpp output "client/cpp/ranger"
+					@pb output "core/pkg/service/ranger/pb"
+
+					Range struct {
+						` + field + `
+					}
+				`
+					resp := MustGenerate(source, "ranger", loader, pbPlugin)
+
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(`#include "x/cpp/telem/telem.h"`).
+						ToNotContain(`#include "x/cpp/telem/types.gen.h"`)
+				},
+				Entry("an array", handTimeRange, "ranges telem.TimeRange[]"),
+				Entry(
+					"a named array",
+					handTimeRange+"\nTimeRanges = TimeRange[]",
+					"ranges telem.TimeRanges",
+				),
+				Entry(
+					"a map value",
+					handTimeRange,
+					"by_name map<string, telem.TimeRange>",
+				),
+				Entry(
+					"a nested array",
+					handTimeRange+"\nTimeRanges = TimeRange[]",
+					"grid telem.TimeRanges[]",
+				),
+				Entry("an enum array", handCode, "codes telem.Code[]"),
+				Entry("a union", handBound, "bound telem.Bound"),
+			)
+
+			It(
+				"Should keep a JSON package's json.gen.h for a hand-written target",
+				func() {
+					loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+					@pb output "x/go/telem/pb"
+					`+handTimeRange+`
+					Bounds struct {
+						lo float64
+						hi float64
+					}
+				`)
+					source := `
+					import "schemas/telem"
+
+					@cpp output "client/cpp/ranger"
+					@pb output "core/pkg/service/ranger/pb"
+
+					Range struct {
+						time_range telem.TimeRange
+					}
+				`
+					resp := MustGenerate(source, "ranger", loader, pbPlugin)
+
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(`#include "x/cpp/telem/json.gen.h"`)
 				},
 			)
 		})
@@ -2186,3 +2357,35 @@ var _ = Describe("C++ PB Plugin unions", func() {
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// handTimeRange is a hand-written struct that declares its header.
+const handTimeRange = `
+TimeRange struct {
+	start uint64
+	end   uint64
+
+	@cpp hand
+	@cpp include "x/cpp/telem/telem.h"
+}
+`
+
+// handCode is an int enum that declares its header.
+const handCode = `
+Code enum {
+	unknown = 0
+	one = 1
+
+	@cpp include "x/cpp/telem/telem.h"
+}
+`
+
+// handBound is a hand-written union that declares its header.
+const handBound = `
+Bound union on kind {
+	open {}
+	closed { at uint64 }
+
+	@cpp hand
+	@cpp include "x/cpp/telem/telem.h"
+}
+`

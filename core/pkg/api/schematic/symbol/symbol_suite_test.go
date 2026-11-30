@@ -35,13 +35,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAPISchematicSymbol(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Schematic Symbol Suite", SuiteConfig())
 }
 
@@ -59,7 +60,7 @@ var (
 		apisymbol.CreateRequest,
 		apisymbol.CreateResponse,
 	]
-	dispatch    freighter.UnaryHandler[apisymbol.DispatchRequest, struct{}]
+	dispatch    freighter.UnaryHandler[apisymbol.DispatchRequest, apisymbol.DispatchResponse]
 	del         freighter.UnaryHandler[apisymbol.DeleteRequest, struct{}]
 	deleteGroup freighter.UnaryHandler[apisymbol.DeleteGroupRequest, struct{}]
 	importGroup freighter.UnaryHandler[
@@ -112,7 +113,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration: MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{
 			DB: db,
 		})),
-		Actuators:     noActuators,
 		RemoveOrphans: noOrphans,
 	}))
 	apiSvc = MustSucceed(apisymbol.NewService(apisymbol.ServiceConfig{
@@ -165,8 +165,7 @@ func newSymbol(name string) symbol.Symbol {
 		symbol.Symbol{
 			Name: name,
 			Data: symbol.Spec{
-				Drawing: symbol.Drawing{Variant: symbol.SvgDrawing{Markup: "<svg/>"}},
-				Variant: "valve",
+				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
 			},
 		},
 	)
@@ -225,10 +224,6 @@ func grantUpdateOn(ctx SpecContext, subject resource.ID, objects ...resource.ID)
 func grantDeleteOn(ctx SpecContext, subject resource.ID, objects ...resource.ID) {
 	GinkgoHelper()
 	grantOn(ctx, subject, access.ActionDelete, objects...)
-}
-
-func noActuators(context.Context, gorp.Tx) (set.Set[symbol.Key], error) {
-	return nil, nil
 }
 
 func noOrphans(context.Context, gorp.Tx, symbol.Symbol) error { return nil }

@@ -61,7 +61,13 @@ func (s scanner) Check(ctx context.Context, dev device.Device) error {
 	if err != nil {
 		return err
 	}
-	return s.ping(ctx, props)
+	conn, err := connectionOf(props)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout.Duration())
+	defer cancel()
+	return ping(ctx, conn)
 }
 
 // Exec implements driver.Scanner.
@@ -75,17 +81,24 @@ func (s scanner) Exec(
 		if err := unmarshalArgs(cmd, &args); err != nil {
 			return nil, err
 		}
-		return nil, testConnection(ctx, args.Connection)
+		if err := validateProperties(args.Connection); err != nil {
+			return nil, settingsFailure(err)
+		}
+		conn, err := connectionOf(args.Connection)
+		if err != nil {
+			return nil, settingsFailure(err)
+		}
+		return nil, testConnection(ctx, conn)
 	case browseCommand:
 		var args browseArgs
 		if err := unmarshalArgs(cmd, &args); err != nil {
 			return nil, err
 		}
-		props, err := resolveProperties(ctx, s.db, s.device, args.Device)
+		conn, err := s.connection(ctx, args.Device)
 		if err != nil {
 			return nil, err
 		}
-		topics, err := browseTopics(ctx, props)
+		topics, err := browseTopics(ctx, conn)
 		if err != nil {
 			return nil, err
 		}
@@ -101,11 +114,11 @@ func (s scanner) Exec(
 		if err := unmarshalArgs(cmd, &args); err != nil {
 			return nil, err
 		}
-		props, err := resolveProperties(ctx, s.db, s.device, args.Device)
+		conn, err := s.connection(ctx, args.Device)
 		if err != nil {
 			return nil, err
 		}
-		res, err := sampleTopics(ctx, props, args)
+		res, err := sampleTopics(ctx, conn, args)
 		if err != nil {
 			return nil, err
 		}
@@ -122,10 +135,14 @@ func unmarshalArgs(cmd task.Command, args any) error {
 	return nil
 }
 
-func (s scanner) ping(ctx context.Context, props Properties) error {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout.Duration())
-	defer cancel()
-	return ping(ctx, props)
+// connection returns the connection of the cluster device with key. It returns a
+// driver.Failure when the device holds settings that cannot open a client.
+func (s scanner) connection(ctx context.Context, key device.Key) (connection, error) {
+	conn, err := resolveConnection(ctx, s.db, s.device, key)
+	if errors.Is(err, validate.ErrValidation) {
+		return connection{}, settingsFailure(err)
+	}
+	return conn, err
 }
 
 func validateScanConfig(cfg *ScanConfig) error {

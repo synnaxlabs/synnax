@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -38,8 +39,10 @@ struct Enum {
 struct Field {
     /// @brief data_type is the data type of the samples.
     telem::DataType data_type;
-    /// @brief time_format is how a timestamp sample is written in the document.
-    TimeFormat time_format = TimeFormat::ISO8601;
+    /// @brief time_format is the payload time format of a timestamp sample, such as
+    /// payload::TIME_FORMAT_UNIX_MS. A Decoder and an Encoder of a timestamp data type
+    /// need one.
+    std::string time_format;
     /// @brief type is the JSON type an Encoder writes a sample as. Timestamp samples
     /// take time_format instead.
     Type type = Type::Number;
@@ -48,9 +51,9 @@ struct Field {
     /// the first entry that matches it, whatever the type. Floats match by value, and a
     /// NaN entry matches any NaN.
     std::vector<Enum> enums;
-    /// @brief range is an integer data type, or UNKNOWN_T. When set, a Decoder rejects
-    /// a JSON number that range does not hold exactly, such as 1.5 or -1 for UINT64_T.
-    telem::DataType range = telem::UNKNOWN_T;
+    /// @brief range is an optional integer data type. When set, a Decoder rejects a
+    /// JSON number that range does not hold exactly, such as 1.5 or -1 for UINT64_T.
+    std::optional<telem::DataType> range;
 };
 
 /// @brief Decoder converts the JSON values of a Field into samples. It is not safe for
@@ -66,6 +69,7 @@ class Decoder {
     };
 
     Field field;
+    details::TimeFormat time_format = details::TimeFormat::ISO8601;
     std::vector<Label> labels;
     /// @brief text is scratch space for the decoded text of a JSON string.
     std::string text;
@@ -90,27 +94,33 @@ public:
 
     /// @brief creates a Decoder for field.
     /// @returns VALIDATION when no JSON value converts to the data type of field, an
-    /// enum value does not convert to it, or the range of field is not an integer data
-    /// type.
+    /// enum value does not convert to it, the range of field is not an integer data
+    /// type, or a timestamp field has no valid time format.
     static std::pair<Decoder, errors::Error> create(Field field);
 
     /// @brief appends the sample of raw, one valid JSON value, to dst. dst holds the
     /// data type of the field and has room for one more sample.
-    /// - A timestamp takes a string in ISO 8601 format, and a number or a string
-    ///   holding one in a Unix format.
+    /// - A timestamp takes a string in ISO 8601 format. A Unix format takes a number,
+    ///   or a string that C's strtod reads whole as one after trimming whitespace from
+    ///   each end, and drops what is below a nanosecond.
     /// - A string takes a string, or the label of an enum. Any other value writes its
     ///   JSON text, as for JSON. JSON takes any value, compacted but spelled as raw.
     /// - A UUID takes its string form.
     /// - Bytes take a string of standard, padded base64.
     /// - A numeric or boolean sample takes a number that it can hold exactly, a
-    ///   boolean as 0 or 1, or the label of an enum.
+    ///   boolean as 0 or 1, the label of an enum, or a string that C's strtod reads
+    ///   whole as such a number, after trimming whitespace from each end.
     /// @returns VALIDATION, appending nothing, when raw does not convert.
     errors::Error append(std::string_view raw, telem::Series &dst);
 
+    /// @brief returns true when raw, one valid JSON value, is a string that is the
+    /// label of an enum.
+    [[nodiscard]] bool labeled(std::string_view raw);
+
     /// @brief appends the sample of v to dst, as append does for a JSON number equal to
-    /// v.
-    /// @returns VALIDATION, appending nothing, when v is not finite, the data type is
-    /// not numeric, or v does not convert to it.
+    /// v. A float data type takes any float, NaN and infinity included.
+    /// @returns VALIDATION, appending nothing, when the data type is not numeric or v
+    /// does not convert to it.
     errors::Error append_float(double v, telem::Series &dst) const;
 };
 
@@ -125,6 +135,7 @@ class Encoder {
     };
 
     Field field;
+    details::TimeFormat time_format = details::TimeFormat::ISO8601;
     std::vector<Label> labels;
 
 public:
@@ -134,8 +145,12 @@ public:
     /// @brief creates an Encoder for field.
     /// @returns VALIDATION when no JSON value converts from the data type of field, the
     /// type of field cannot hold a sample of it, an enum value does not convert to it,
-    /// or an enum label is not valid UTF-8.
+    /// an enum label is not valid UTF-8, or a timestamp field has no valid time format.
     static std::pair<Encoder, errors::Error> create(Field field);
+
+    /// @brief returns the JSON text of the first enum label that v matches, or nullptr
+    /// when it matches none. v has the data type of the field, and a boolean is 0 or 1.
+    [[nodiscard]] const std::string *label(const telem::SampleValue &v) const;
 
     /// @brief appends JSON text to out: sample i of s, which holds the data type of the
     /// field.
@@ -149,4 +164,8 @@ public:
     [[nodiscard]] errors::Error
     append(const telem::Series &s, std::size_t i, std::string &out) const;
 };
+
+/// @brief reports whether text is one JSON value in which no object repeats a member
+/// name, as RFC 7493 requires.
+[[nodiscard]] bool valid(std::string_view text);
 }

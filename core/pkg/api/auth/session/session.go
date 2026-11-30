@@ -113,21 +113,21 @@ type User struct {
 	user.User
 	// Username is the login name of the user's password, or empty when the user has
 	// no password.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// FirstName is the user's name.
-	FirstName string `json:"first_name" msgpack:"first_name"`
+	FirstName string `json:"first_name"`
 	// LastName is always empty.
-	LastName string `json:"last_name" msgpack:"last_name"`
+	LastName string `json:"last_name"`
 }
 
 // LoginResponse is the session a password opened.
 type LoginResponse struct {
 	// User is the user the token is associated with.
-	User User `json:"user" msgpack:"user"`
+	User User `json:"user"`
 	// Token is the session token to send with every later request.
-	Token string `json:"token" msgpack:"token"`
+	Token string `json:"token"`
 	// ClusterInfo is the information about the cluster.
-	ClusterInfo apiauth.ClusterInfo `json:"cluster_info" msgpack:"cluster_info"`
+	ClusterInfo apiauth.ClusterInfo `json:"cluster_info"`
 }
 
 // LoginRequest logs a user in with a username and password.
@@ -168,20 +168,20 @@ func (s *Service) clusterInfo(start telem.TimeStamp) apiauth.ClusterInfo {
 // CreateRequest logs a subject in with a proof.
 type CreateRequest struct {
 	// Proof is what the subject presents. Its method selects the authenticator.
-	Proof auth.Proof `json:"proof" msgpack:"proof"`
+	Proof auth.Proof `json:"proof"`
 	// Cookie asks for the token in a cookie that page scripts cannot read, in place of
 	// the response body. A browser client sets it. Only the HTTP transport honors it.
-	Cookie bool `json:"cookie" msgpack:"cookie"`
+	Cookie bool `json:"cookie"`
 }
 
 // CreateResponse is the session a proof opened.
 type CreateResponse struct {
 	// Token is the session token to send with every later request.
-	Token string `json:"token" msgpack:"token"`
+	Token string `json:"token"`
 	// Session is the session the proof opened.
-	Session auth.Session `json:"session" msgpack:"session"`
+	Session auth.Session `json:"session"`
 	// User is the user record of the subject, when the subject is a user.
-	User *User `json:"user,omitempty" msgpack:"user,omitempty"`
+	User *User `json:"user,omitempty"`
 }
 
 // Create logs the subject in with the proof in req and returns the session, its token,
@@ -209,9 +209,9 @@ func (s *Service) Create(
 // it is.
 type RenewResponse struct {
 	// Session is the caller's session.
-	Session auth.Session `json:"session" msgpack:"session"`
+	Session auth.Session `json:"session"`
 	// User is the user record of the subject, when the subject is a user.
-	User *User `json:"user,omitempty" msgpack:"user,omitempty"`
+	User *User `json:"user,omitempty"`
 }
 
 // Renew reports activity on the caller's session and returns it. The middleware
@@ -262,13 +262,13 @@ func (s *Service) userOf(ctx context.Context, subject resource.ID) (*User, error
 // RetrieveRequest selects sessions to list.
 type RetrieveRequest struct {
 	// Subjects limits the result to these subjects' sessions. Empty means the caller.
-	Subjects []resource.ID `json:"subjects" msgpack:"subjects"`
+	Subjects []resource.ID `json:"subjects"`
 }
 
 // RetrieveResponse lists sessions.
 type RetrieveResponse struct {
 	// Sessions are the sessions that matched.
-	Sessions []auth.Session `json:"sessions" msgpack:"sessions"`
+	Sessions []auth.Session `json:"sessions"`
 }
 
 // Holders implements bind.Held.
@@ -298,7 +298,7 @@ func (s *Service) Retrieve(
 // DeleteRequest names sessions to end.
 type DeleteRequest struct {
 	// Keys are the sessions to end.
-	Keys []auth.SessionKey `json:"keys" msgpack:"keys"`
+	Keys []auth.SessionKey `json:"keys"`
 }
 
 // Delete ends the given sessions. Unknown keys are ignored. Ending the caller's own

@@ -126,6 +126,10 @@ on:
       nilinuxrt:
         type: boolean
         default: false
+      # Test builds skip link-time optimization, which takes most of a Driver build.
+      lto_disabled:
+        type: boolean
+        default: false
       use_simple_artifact_names:
         type: boolean
         default: false
@@ -416,13 +420,9 @@ jobs:
         run: .github/scripts/update_submodules.sh
 
       - name: Install deps on Ubuntu
-        # Dependencies should already be installed on the machine.
-        # This is nominally a no-op, but exists as a fallback and for documentation.
         if: matrix.os == 'ubuntu-build-bot'
         timeout-minutes: 10
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsystemd-dev autoconf automake libtool
+        run: .github/scripts/apt_install.sh libsystemd-dev autoconf automake libtool
 
       - name: Install deps on macOS
         if: startsWith(matrix.os, 'macos')
@@ -432,7 +432,7 @@ jobs:
         if: inputs.driver && (env.DRIVER_REF_RUN_ID == '' || inputs.nilinuxrt)
         uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
-          # Use S3 cache instead of github cache.
+          # Use S3 cache instead of GitHub cache.
           bazelisk-cache: false
           disk-cache: false
           repository-cache: false
@@ -442,11 +442,13 @@ jobs:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
           'windows-build-bot'
         shell: bash
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-windows-test' || 'opt-windows' }}
         run: |
           export MSYS_NO_PATHCONV=1
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
           scripts/run_bazel.sh build "${flags[@]}" \
-            ${{ !inputs.debug && '--config=opt-windows' || '--output_groups=+pdb_file' }} //driver
+            ${{ !inputs.debug && '--config=$OPT_CONFIG' || '--output_groups=+pdb_file' }} //driver
 
       - name: Upload Windows debug symbols
         if:
@@ -565,10 +567,12 @@ jobs:
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
           'ubuntu-build-bot'
+        env:
+          OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-unix-test' || 'opt-unix' }}
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" --config=opt-unix \
-            //driver
+          .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config="$OPT_CONFIG" //driver
           python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (Linux)
@@ -824,7 +828,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
-          # Don't use github cache. Local cache is faster.
+          # Don't use GitHub cache. Local cache is faster.
           cache: false
 
       # Merge queue caches are unreachable from later runs, so the queue never saves.

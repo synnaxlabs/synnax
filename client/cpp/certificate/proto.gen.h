@@ -19,8 +19,8 @@
 
 #include "client/cpp/certificate/json.gen.h"
 #include "client/cpp/certificate/types.gen.h"
+#include "client/cpp/resource/id.h"
 #include "client/cpp/resource/proto.gen.h"
-#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/secret/json.gen.h"
 #include "client/cpp/secret/proto.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -51,7 +51,7 @@ order_field_from_pb(::api::certificate::pb::OrderField pb) {
         case ::api::certificate::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 

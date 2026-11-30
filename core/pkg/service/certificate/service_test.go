@@ -65,6 +65,7 @@ type env struct {
 	secrets *secret.Service
 	status  *status.Service
 	svc     *certificate.Service
+	stop    func()
 	now     atomic.Int64
 }
 
@@ -80,8 +81,8 @@ func newEnv(
 }
 
 // newStore returns an env with the services that a certificate service needs, and no
-// certificate service.
-func newStore(ctx SpecContext) *env {
+// certificate service. Each of secretCfgs overrides the config of the secret service.
+func newStore(ctx SpecContext, secretCfgs ...secret.ServiceConfig) *env {
 	GinkgoHelper()
 	e := &env{}
 	e.now.Store(int64(telem.NewTimeStamp(start)))
@@ -98,18 +99,18 @@ func newStore(ctx SpecContext) *env {
 			Exec(ctx, e.db)).To(Succeed())
 	}
 	grants := MustOpen(grant.OpenService(ctx, grant.ServiceConfig{DB: e.db}))
-	e.secrets = MustOpen(secret.OpenService(ctx, secret.ServiceConfig{
+	e.secrets = MustOpen(secret.OpenService(ctx, append([]secret.ServiceConfig{{
 		DB:            e.db,
 		Grant:         grants,
 		Now:           e.clock,
 		EncryptionKey: secret.NewEncryptionKey(),
 		Rack:          coreRack,
-	}))
+	}}, secretCfgs...)...))
 	return e
 }
 
-// open opens the certificate service of e, which updates expiry statuses each interval.
-// Each of cfgs overrides the default config.
+// open opens and runs the certificate service of e, which updates expiry statuses each
+// interval. Each of cfgs overrides the default config.
 func (e *env) open(
 	ctx SpecContext,
 	interval telem.TimeSpan,
@@ -125,6 +126,7 @@ func (e *env) open(
 		ExpiryCheckInterval: interval,
 		Rack:                coreRack,
 	}}, cfgs...)...))
+	e.stop = StartRun(e.svc.Run)
 }
 
 func (e *env) clock() telem.TimeStamp { return telem.TimeStamp(e.now.Load()) }
@@ -258,8 +260,8 @@ func fileOf(c certificate.Certificate) certificate.FileCertificate {
 
 // listener stands in for a record that uses a certificate.
 type listener struct {
-	Key         string          `json:"key"         msgpack:"key"`
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Key         string          `json:"key"`
+	Certificate certificate.Key `json:"certificate"`
 }
 
 func (l listener) GorpKey() string { return l.Key }
@@ -412,6 +414,25 @@ var _ = Describe("Service", func() {
 				Rack:            coreRack,
 			},
 		}))
+	})
+
+	Describe("Run", func() {
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			e := newEnv(ctx, telem.Hour)
+			Expect(e.svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func(ctx SpecContext) {
+			e := newEnv(ctx, telem.Hour)
+			Expect(e.svc.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			e := newEnv(ctx, telem.Hour)
+			e.stop()
+			Expect(e.svc.Close()).To(Succeed())
+			Expect(e.svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
 	})
 
 	Describe("NewRetrieve", func() {

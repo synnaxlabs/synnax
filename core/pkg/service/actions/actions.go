@@ -42,17 +42,17 @@ func CoreOnlyError(what string) error {
 // foreign action interleaved.
 type Scoped[K comparable, A any] struct {
 	// Key identifies the entry the action sequence targets.
-	Key K `json:"key" msgpack:"key"`
+	Key K `json:"key"`
 	// DispatchKey is the client-generated batch identifier carried verbatim
 	// from the originating dispatch onto every echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 	// Seq is the number of the batch. A batch takes a higher number than every batch
 	// that an earlier commit or the same commit attached before it, so Seq rises for
 	// each Key. Numbers that an aborted transaction took are skipped.
-	Seq uint64 `json:"seq" msgpack:"seq"`
+	Seq uint64 `json:"seq"`
 	// Actions is the action sequence applied in order. Subscribers receive the
 	// sequence verbatim; reducing it is the consumer's responsibility.
-	Actions []A `json:"actions" msgpack:"actions"`
+	Actions []A `json:"actions"`
 }
 
 // DispatchRequest is the wire-format request body for the per-service dispatch
@@ -61,13 +61,13 @@ type Scoped[K comparable, A any] struct {
 // the Seq is server-assigned and therefore not part of the request.
 type DispatchRequest[K comparable, A any] struct {
 	// Key identifies the entry the action sequence targets.
-	Key K `json:"key" msgpack:"key"`
+	Key K `json:"key"`
 	// DispatchKey is a client-generated batch identifier. It is carried
 	// verbatim onto the resulting Scoped envelope so the originator can
 	// recognize its own echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 	// Actions is the action sequence to apply.
-	Actions []A `json:"actions" msgpack:"actions"`
+	Actions []A `json:"actions"`
 }
 
 // DispatchResponse is the wire-format response body for a dispatch endpoint whose
@@ -75,7 +75,16 @@ type DispatchRequest[K comparable, A any] struct {
 // computes.
 type DispatchResponse[A any] struct {
 	// Actions are the actions the Core added after the dispatched ones.
-	Actions []A `json:"actions" msgpack:"actions"`
+	Actions []A `json:"actions"`
+}
+
+// NoneAdded returns the response to a dispatch to which the Core added no actions. It
+// returns a zero response and err when err is not nil.
+func NoneAdded[A any](err error) (DispatchResponse[A], error) {
+	if err != nil {
+		return DispatchResponse[A]{}, err
+	}
+	return DispatchResponse[A]{Actions: []A{}}, nil
 }
 
 // State attaches the action batches of one service to the transactions that apply

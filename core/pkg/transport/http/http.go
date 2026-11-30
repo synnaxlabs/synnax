@@ -29,15 +29,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/control"
 	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
+	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	"github.com/synnaxlabs/synnax/pkg/api/rack"
@@ -47,6 +54,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
@@ -151,7 +159,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/user/retrieve",
 		),
-		UserDispatch: unary[user.DispatchRequest, struct{}](
+		UserDispatch: unary[user.DispatchRequest, user.DispatchResponse](
 			router,
 			"/api/v1"+api.PathUserDispatch,
 		),
@@ -257,7 +265,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathGroupDelete,
 		),
-		GroupDispatch: unary[group.DispatchRequest, struct{}](
+		GroupDispatch: unary[group.DispatchRequest, group.DispatchResponse](
 			router,
 			"/api/v1"+api.PathGroupDispatch,
 		),
@@ -293,8 +301,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// KV
-		KVGet:    unary[kv.GetRequest, kv.GetResponse](router, "/api/v1/range/kv/get"),
-		KVSet:    unary[kv.SetRequest, struct{}](router, "/api/v1/range/kv/set"),
+		KVGet: unary[kv.GetRequest, kv.GetResponse](router, "/api/v1/range/kv/get"),
+		KVSet: unary[kv.SetRequest, struct{}](router, "/api/v1/range/kv/set"),
+		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
+			router,
+			"/api/v1"+api.PathRangeKVCreate,
+		),
+		KVRetrieve: unary[kv.RetrieveRequest, kv.RetrieveResponse](
+			router,
+			"/api/v1/range/kv/retrieve",
+		),
 		KVDelete: unary[kv.DeleteRequest, struct{}](router, "/api/v1/range/kv/delete"),
 		KVDispatch: unary[kv.DispatchRequest, struct{}](
 			router,
@@ -314,7 +330,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/project/delete",
 		),
-		ProjectDispatch: unary[project.DispatchRequest, struct{}](
+		ProjectDispatch: unary[project.DispatchRequest, project.DispatchResponse](
 			router,
 			"/api/v1"+api.PathProjectDispatch,
 		),
@@ -364,7 +380,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/schematic/symbol/delete",
 		),
-		SchematicSymbolDispatch: unary[symbol.DispatchRequest, struct{}](
+		SchematicSymbolDispatch: unary[symbol.DispatchRequest, symbol.DispatchResponse](
 			router,
 			"/api/v1"+api.PathSchematicSymbolDispatch,
 		),
@@ -408,7 +424,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		// ICD
 		ICDCreate: unary[icd.CreateRequest, icd.CreateResponse](
 			router,
-			"/api/v1/icd/create",
+			"/api/v1"+api.PathICDCreate,
 		),
 		ICDRetrieve: unary[icd.RetrieveRequest, icd.RetrieveResponse](
 			router,
@@ -418,9 +434,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/icd/check",
 		),
-		ICDDispatch: unary[icd.DispatchRequest, struct{}](
+		ICDDispatch: unary[icd.DispatchRequest, icd.DispatchResponse](
 			router,
-			"/api/v1/icd/dispatch",
+			"/api/v1"+api.PathICDDispatch,
 		),
 		ICDImport: unary[icd.ImportRequest, icd.ImportResponse](
 			router,
@@ -497,7 +513,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathLabelRemove,
 		),
-		LabelDispatch: unary[label.DispatchRequest, struct{}](
+		LabelDispatch: unary[label.DispatchRequest, label.DispatchResponse](
 			router,
 			"/api/v1"+api.PathLabelDispatch,
 		),
@@ -515,7 +531,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathColorDelete,
 		),
-		ColorDispatch: unary[color.DispatchRequest, struct{}](
+		ColorDispatch: unary[color.DispatchRequest, color.DispatchResponse](
 			router,
 			"/api/v1"+api.PathColorDispatch,
 		),
@@ -528,7 +544,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EnumerationCreate: unary[
 			enumeration.CreateRequest,
 			enumeration.CreateResponse,
-		](router, "/api/v1/enumeration/create"),
+		](router, "/api/v1"+api.PathEnumerationCreate),
 		EnumerationRetrieve: unary[
 			enumeration.RetrieveRequest,
 			enumeration.RetrieveResponse,
@@ -537,7 +553,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathEnumerationDelete,
 		),
-		EnumerationDispatch: unary[enumeration.DispatchRequest, struct{}](
+		EnumerationDispatch: unary[enumeration.DispatchRequest, enumeration.DispatchResponse](
 			router,
 			"/api/v1"+api.PathEnumerationDispatch,
 		),
@@ -621,6 +637,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/update",
 		),
+		NIDeviceDispatch: unary[nidevice.DispatchRequest, struct{}](
+			router,
+			"/api/v1"+api.PathNIDeviceDispatch,
+		),
 		NIDeviceDelete: unary[nidevice.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ni/device/delete",
@@ -639,9 +659,161 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/chassis/update",
 		),
+		NIChassisDispatch: unary[nichassis.DispatchRequest, struct{}](
+			router,
+			"/api/v1"+api.PathNIChassisDispatch,
+		),
 		NIChassisDelete: unary[nichassis.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ni/chassis/delete",
+		),
+
+		// OPC UA SERVER
+		OPCUAServerCreate: unary[server.CreateRequest, server.CreateResponse](
+			router,
+			"/api/v1/opcua/server/create",
+		),
+		OPCUAServerRetrieve: unary[server.RetrieveRequest, server.RetrieveResponse](
+			router,
+			"/api/v1/opcua/server/retrieve",
+		),
+		OPCUAServerUpdate: unary[server.UpdateRequest, server.UpdateResponse](
+			router,
+			"/api/v1/opcua/server/update",
+		),
+		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
+			router,
+			"/api/v1"+api.PathOPCUAServerDispatch,
+		),
+		OPCUAServerDelete: unary[server.DeleteRequest, struct{}](
+			router,
+			"/api/v1/opcua/server/delete",
+		),
+		// HTTP SERVER
+		HTTPServerCreate: unary[
+			httpserver.CreateRequest,
+			httpserver.CreateResponse,
+		](router, "/api/v1/http/server/create"),
+		HTTPServerRetrieve: unary[
+			httpserver.RetrieveRequest,
+			httpserver.RetrieveResponse,
+		](router, "/api/v1/http/server/retrieve"),
+		HTTPServerUpdate: unary[httpserver.UpdateRequest, struct{}](
+			router,
+			"/api/v1/http/server/update",
+		),
+		HTTPServerDelete: unary[httpserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/http/server/delete",
+		),
+		// KAFKA CLUSTER
+		KafkaClusterCreate: unary[
+			kafkacluster.CreateRequest,
+			kafkacluster.CreateResponse,
+		](router, "/api/v1/kafka/cluster/create"),
+		KafkaClusterRetrieve: unary[
+			kafkacluster.RetrieveRequest,
+			kafkacluster.RetrieveResponse,
+		](router, "/api/v1/kafka/cluster/retrieve"),
+		KafkaClusterUpdate: unary[kafkacluster.UpdateRequest, struct{}](
+			router,
+			"/api/v1/kafka/cluster/update",
+		),
+		KafkaClusterDelete: unary[kafkacluster.DeleteRequest, struct{}](
+			router,
+			"/api/v1/kafka/cluster/delete",
+		),
+
+		// LABJACK DEVICE
+		LabJackDeviceCreate: unary[labjackdevice.CreateRequest, labjackdevice.CreateResponse](
+			router,
+			"/api/v1/labjack/device/create",
+		),
+		LabJackDeviceRetrieve: unary[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse](
+			router,
+			"/api/v1/labjack/device/retrieve",
+		),
+		LabJackDeviceDispatch: unary[labjackdevice.DispatchRequest, struct{}](
+			router,
+			"/api/v1"+api.PathLabJackDeviceDispatch,
+		),
+		LabJackDeviceDelete: unary[labjackdevice.DeleteRequest, struct{}](
+			router,
+			"/api/v1/labjack/device/delete",
+		),
+		// MQTT BROKER
+		MQTTBrokerCreate: unary[
+			mqttbroker.CreateRequest,
+			mqttbroker.CreateResponse,
+		](router, "/api/v1/mqtt/broker/create"),
+		MQTTBrokerRetrieve: unary[
+			mqttbroker.RetrieveRequest,
+			mqttbroker.RetrieveResponse,
+		](router, "/api/v1/mqtt/broker/retrieve"),
+		MQTTBrokerDispatch: unary[mqttbroker.DispatchRequest, struct{}](
+			router,
+			"/api/v1/mqtt/broker/dispatch",
+		),
+		MQTTBrokerDelete: unary[mqttbroker.DeleteRequest, struct{}](
+			router,
+			"/api/v1/mqtt/broker/delete",
+		),
+
+		// ETHERCAT MASTER
+		EtherCATMasterCreate: unary[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse](
+			router,
+			"/api/v1/ethercat/master/create",
+		),
+		EtherCATMasterRetrieve: unary[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse](
+			router,
+			"/api/v1/ethercat/master/retrieve",
+		),
+		EtherCATMasterUpdate: unary[ethercatmaster.UpdateRequest, struct{}](
+			router,
+			"/api/v1/ethercat/master/update",
+		),
+		EtherCATMasterDispatch: unary[ethercatmaster.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ethercat/master/dispatch",
+		),
+		EtherCATMasterDelete: unary[ethercatmaster.DeleteRequest, struct{}](
+			router,
+			"/api/v1/ethercat/master/delete",
+		),
+
+		// ETHERCAT SLAVE
+		EtherCATSlaveCreate: unary[ethercatslave.CreateRequest, ethercatslave.CreateResponse](
+			router,
+			"/api/v1/ethercat/slave/create",
+		),
+		EtherCATSlaveRetrieve: unary[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse](
+			router,
+			"/api/v1/ethercat/slave/retrieve",
+		),
+		EtherCATSlaveUpdate: unary[ethercatslave.UpdateRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/update",
+		),
+		EtherCATSlaveDispatch: unary[ethercatslave.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/dispatch",
+		),
+		EtherCATSlaveDelete: unary[ethercatslave.DeleteRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/delete",
+		),
+		// SIFT ENVIRONMENT
+		SiftEnvironmentCreate: unary[
+			environment.CreateRequest,
+			environment.CreateResponse,
+		](router, "/api/v1/sift/environment/create"),
+		SiftEnvironmentRetrieve: unary[
+			environment.RetrieveRequest,
+			environment.RetrieveResponse,
+		](router, "/api/v1/sift/environment/retrieve"),
+		SiftEnvironmentDelete: unary[environment.DeleteRequest, struct{}](
+			router,
+			"/api/v1/sift/environment/delete",
 		),
 
 		// ACCESS
@@ -669,11 +841,11 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/access/role/retrieve",
 		),
-		AccessDispatchPolicy: unary[policy.DispatchRequest, struct{}](
+		AccessDispatchPolicy: unary[policy.DispatchRequest, policy.DispatchResponse](
 			router,
 			"/api/v1"+api.PathPolicyDispatch,
 		),
-		AccessDispatchRole: unary[role.DispatchRequest, struct{}](
+		AccessDispatchRole: unary[role.DispatchRequest, role.DispatchResponse](
 			router,
 			"/api/v1"+api.PathRoleDispatch,
 		),
@@ -752,7 +924,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/view/delete",
 		),
-		ViewDispatch: unary[view.DispatchRequest, struct{}](
+		ViewDispatch: unary[view.DispatchRequest, view.DispatchResponse](
 			router,
 			"/api/v1"+api.PathViewDispatch,
 		),

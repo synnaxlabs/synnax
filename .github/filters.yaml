@@ -32,6 +32,7 @@ cpp: &cpp
   - .clang-format
   - .clang-format-ignore
   - .clang-tidy
+  - .github/scripts/apt_install.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -216,6 +217,9 @@ console: &console
   - *ts
   - *x_ts
   - console/**
+  # The data type and route specs read the Core's shared tables.
+  - core/pkg/service/icd/testdata/data_types.json
+  - core/pkg/service/icd/testdata/routes.json
 
 site_common: &site_common
   - *lyra
@@ -259,6 +263,7 @@ knip:
   - *arc_ts
   - *console
   - *ts
+  - oracle/format/typescript.mjs
   - oracle/lsp/extensions/vscode/**
   - scripts/check_exports_ts.py
   - site/common/**
@@ -288,6 +293,11 @@ client_py: &client_py
   - *py
   - *x_py
   - client/py/**
+
+dead_code_py:
+  - "**/*.py"
+  - .github/dead-code-py.json
+  - pyproject.toml
 
 exports_go:
   - *core
@@ -357,13 +367,9 @@ driver: &driver
   - *freighter_cpp
   - *x_cpp
   - core/pkg/service/icd/testdata/decode/**
+  - core/pkg/service/icd/testdata/encode/**
   - driver/**
   - vendor/**
-
-soem:
-  - *cpp
-  - vendor/open62541/codegen.bzl
-  - vendor/soem/**
 
 # Every path that changes a C++ CodeQL analysis.
 codeql_cpp:
@@ -485,6 +491,7 @@ runners:
 tls:
   - *client_py
   - *client_ts
+  - .github/workflows/build.core.cross.yaml
   - .github/workflows/test.tls.yaml
 
 console_deps:
@@ -509,6 +516,7 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_install.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml

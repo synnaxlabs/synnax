@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -27,9 +28,11 @@ import (
 // ServiceConfig is the configuration for the NI chassis API service.
 type ServiceConfig struct {
 	// Chassis stores and retrieves chassis.
+	//
 	// [REQUIRED]
 	Chassis *chassis.Service
 	// Status retrieves chassis statuses.
+	//
 	// [REQUIRED]
 	Status *status.Service
 }
@@ -67,15 +70,15 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the chassis to create or replace.
+	// CreateRequest carries the chassis to create.
 	CreateRequest struct {
 		// Chassis are the chassis to store. A nil key mints a new one.
-		Chassis []chassis.Chassis `json:"chassis" msgpack:"chassis"`
+		Chassis []chassis.Chassis `json:"chassis"`
 	}
 	// CreateResponse carries the created chassis with their keys.
 	CreateResponse struct {
 		// Chassis are the stored chassis, without their statuses.
-		Chassis []chassis.Chassis `json:"chassis" msgpack:"chassis"`
+		Chassis []chassis.Chassis `json:"chassis"`
 	}
 )
 
@@ -139,15 +142,15 @@ func (s *Service) Retrieve(
 // UpdateRequest names a chassis and the one field group to write to it.
 type UpdateRequest struct {
 	// Update is the field group to write.
-	Update chassis.Update `json:"update" msgpack:"update"`
+	Update chassis.Update `json:"update"`
 	// Key selects the chassis to update.
-	Key chassis.Key `json:"key" msgpack:"key"`
+	Key chassis.Key `json:"key"`
 }
 
 // UpdateResponse carries the chassis as stored after an update.
 type UpdateResponse struct {
 	// Chassis is the stored chassis, without its status.
-	Chassis chassis.Chassis `json:"chassis" msgpack:"chassis"`
+	Chassis chassis.Chassis `json:"chassis"`
 }
 
 // Update writes one field group to a chassis and keeps the other as stored. It returns
@@ -157,7 +160,8 @@ func (s *Service) Update(
 	tx gorp.Tx,
 	req UpdateRequest,
 ) (UpdateResponse, error) {
-	if err := s.cfg.Chassis.NewWriter(tx).Apply(ctx, req.Key, req.Update); err != nil {
+	if err := s.cfg.Chassis.NewWriter(tx).
+		ApplyUpdate(ctx, req.Key, req.Update); err != nil {
 		return UpdateResponse{}, err
 	}
 	var res UpdateResponse
@@ -168,10 +172,27 @@ func (s *Service) Update(
 	return res, err
 }
 
+// DispatchRequest carries an action sequence to apply to one chassis. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[chassis.Key, chassis.Action]
+
+// Dispatch applies the action sequence to the chassis atomically. Subscribers to
+// sy_ni_chassis_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Chassis.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
+}
+
 // DeleteRequest carries the keys of the chassis to delete.
 type DeleteRequest struct {
 	// Keys selects the chassis to delete.
-	Keys []chassis.Key `json:"keys" msgpack:"keys"`
+	Keys []chassis.Key `json:"keys"`
 }
 
 // Delete removes the given chassis with their modules and statuses.

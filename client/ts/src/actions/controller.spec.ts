@@ -1291,6 +1291,63 @@ describe("actions.Controller", () => {
       expect(controller.prepareUndo("k")).toBeNull();
     });
 
+    it("gives a foreign change the stream origin", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      controller.applyRemote("k", 1, "foreign-1", [set("a", 1)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "stream" }),
+      );
+    });
+
+    it("gives a foreign create the stream origin", () => {
+      const { docs, controller } = setupStore();
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      const doc = { values: { a: 0 } };
+      controller.applyRemote("k", 1, "foreign-1", [{ type: "create", doc }]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "stream" }),
+      );
+    });
+
+    it("gives a foreign change beside a dispatch the stream origin", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      controller.applyRemote("k", 1, "foreign-1", [set("b", 7)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "stream" }),
+      );
+    });
+
+    it("gives an echo with derived fields the local origin", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      controller.applyRemote("k", 1, send.mock.calls[0][2], [set("a", 1), set("b", 9)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "local" }),
+      );
+    });
+
+    it("gives a local dispatch the local origin", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const listener = vi.fn();
+      docs.subscribe(listener);
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ variant: "set", origin: "local" }),
+      );
+    });
+
     it("is a no-op when the doc is not cached", () => {
       const { docs, controller } = setupStore();
       controller.applyRemote("missing", 1, "foreign-1", [
@@ -1972,6 +2029,37 @@ describe("actions.Controller", () => {
       expect(docs.get("k")?.rules).toBe(rules);
     });
 
+    it("keeps a doc through a reconcile that runs before the create commits", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      await docs.reconcile();
+      created.resolve("created");
+      await done;
+      await dispatched;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+    });
+
+    it("keeps a doc when the create reply lands before a reconcile reply", async () => {
+      const fetched = Promise.withResolvers<Array<Doc & { key: string }>>();
+      const { docs, controller } = setupStore({
+        fetch: async () => await fetched.promise,
+      });
+      prime(docs, "k", { a: 0 });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      const reconciled = docs.reconcile();
+      created.resolve("created");
+      await done;
+      fetched.resolve([]);
+      await reconciled;
+      await dispatched;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+    });
+
     it("removes the pending create and rethrows when the send fails", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -2051,16 +2139,67 @@ describe("actions.Controller", () => {
     });
   });
 
-  describe("request", () => {
-    const resZ = z.object({ actions: z.custom<Action>().array() });
-    /** A batch client whose Core answers each send with the given added actions. */
-    const createBatch = (...added: Action[][]) => {
-      const send = vi.fn();
-      added.forEach((a) => send.mockResolvedValueOnce({ responses: [{ actions: a }] }));
-      send.mockRejectedValue(new Error("boom"));
-      return new batch.Client({ send, use: vi.fn() });
-    };
+  const resZ = z.object({ actions: z.custom<Action>().array() });
+  /** A batch client whose Core answers each send with the given added actions. */
+  const createBatch = (...added: Action[][]) => {
+    const send = vi.fn();
+    added.forEach((a) => send.mockResolvedValueOnce({ responses: [{ actions: a }] }));
+    send.mockRejectedValue(new Error("boom"));
+    return new batch.Client({ send, use: vi.fn() });
+  };
 
+  describe("createRequest", () => {
+    const payload = (dispatchKey: string) => ({ dispatchKey });
+
+    it("holds the create pending until its echo arrives", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      await createBatch([]).send([req]);
+      expect(controller.hasPending("k")).toBe(true);
+      controller.applyRemote("k", 1, req.payload.dispatchKey, [
+        { type: "create", doc: { values: { a: 0 } } },
+      ]);
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
+    it("keeps a doc through a reconcile that runs before the batch commits", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      req.apply();
+      await docs.reconcile();
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
+    it("removes the pending create when the batch fails", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      await expect(createBatch().send([req])).rejects.toThrow("boom");
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
+    it("sends a dispatch made during the batch after the batch", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const committed = Promise.withResolvers<{ responses: unknown[] }>();
+      const commit = vi.fn();
+      commit.mockReturnValueOnce(committed.promise);
+      const client = new batch.Client({ send: commit, use: vi.fn() });
+      const done = client.send([controller.createRequest("/c", ["k"], payload)]);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+      expect(send).not.toHaveBeenCalled();
+      committed.resolve({ responses: [{}] });
+      await done;
+      expect(await dispatched).toBe(true);
+      expect(send.mock.calls[0][1]).toEqual([set("a", 1)]);
+    });
+  });
+
+  describe("request", () => {
     it("does not revert a later batch when the echo of an earlier one arrives", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });

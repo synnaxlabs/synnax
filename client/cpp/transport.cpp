@@ -26,6 +26,7 @@
 #include "core/pkg/transport/grpc/control/control.pb.h"
 #include "core/pkg/transport/grpc/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/device/device.pb.h"
+#include "core/pkg/transport/grpc/enumeration/enumeration.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.grpc.pb.h"
@@ -182,6 +183,10 @@ Transport::Transport(
         grpc::ni_device::UpdateRequest,
         grpc::ni_device::UpdateResponse,
         grpc::ni_device::NIDeviceUpdateService>>(pool, base_target);
+    this->ni_device_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::ni_device::NIDeviceDispatchService>>(pool, base_target);
     this->ni_device_delete = std::make_unique<freighter::grpc::UnaryClient<
         grpc::ni_device::DeleteRequest,
         google::protobuf::Empty,
@@ -198,6 +203,10 @@ Transport::Transport(
         grpc::ni_chassis::UpdateRequest,
         grpc::ni_chassis::UpdateResponse,
         grpc::ni_chassis::NIChassisUpdateService>>(pool, base_target);
+    this->ni_chassis_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::ni_chassis::NIChassisDispatchService>>(pool, base_target);
     this->ni_chassis_delete = std::make_unique<freighter::grpc::UnaryClient<
         grpc::ni_chassis::DeleteRequest,
         google::protobuf::Empty,
@@ -266,6 +275,10 @@ Transport::Transport(
         ::api::icd::pb::RetrieveRequest,
         ::api::icd::pb::RetrieveResponse,
         grpc::icd::ICDRetrieveService>>(pool, base_target);
+    this->enumeration_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::enumeration::pb::RetrieveRequest,
+        ::api::enumeration::pb::RetrieveResponse,
+        grpc::enumeration::EnumerationRetrieveService>>(pool, base_target);
     this->connectivity_check = std::make_unique<freighter::grpc::UnaryClient<
         google::protobuf::Empty,
         grpc::connectivity::CheckResponse,
@@ -301,10 +314,12 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     ni_device_create->use(mw);
     ni_device_retrieve->use(mw);
     ni_device_update->use(mw);
+    ni_device_dispatch->use(mw);
     ni_device_delete->use(mw);
     ni_chassis_create->use(mw);
     ni_chassis_retrieve->use(mw);
     ni_chassis_update->use(mw);
+    ni_chassis_dispatch->use(mw);
     ni_chassis_delete->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
@@ -322,5 +337,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     arc_delete->use(mw);
     icd_create->use(mw);
     icd_retrieve->use(mw);
+    enumeration_retrieve->use(mw);
 }
 }

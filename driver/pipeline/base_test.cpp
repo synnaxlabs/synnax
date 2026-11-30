@@ -12,6 +12,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/pipeline/base.h"
@@ -69,11 +70,12 @@ public:
 TEST(BasePipeline, testUnknownExceptionHandling) {
     auto pipeline = ThrowingPipeline(x::breaker::Config{});
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     {
         std::lock_guard lock(pipeline.mu);
         ASSERT_MATCHES(pipeline.err, x::errors::INTERNAL);
-        ASSERT_EQ(pipeline.err.data, "unknown exception");
+        ASSERT_EQ(pipeline.err.data(), "unknown exception");
     }
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
@@ -85,11 +87,12 @@ TEST(BasePipeline, testUnknownExceptionHandling) {
 TEST(BasePipeline, testStdExceptionHandling) {
     auto pipeline = StdExceptionPipeline(x::breaker::Config{});
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     {
         std::lock_guard lock(pipeline.mu);
         ASSERT_MATCHES(pipeline.err, x::errors::INTERNAL);
-        ASSERT_EQ(pipeline.err.data, "test std::exception");
+        ASSERT_EQ(pipeline.err.data(), "test std::exception");
     }
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
@@ -104,11 +107,11 @@ TEST(BasePipeline, testStdExceptionHandling) {
 TEST(BasePipeline, testStartAfterSelfStop) {
     auto pipeline = SelfStoppingPipeline(x::breaker::Config{});
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_EQ(pipeline.runs(), 1);
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_EQ(pipeline.runs(), 2);
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_EQ(pipeline.runs(), 3);
-    pipeline.stop();
 }
 }

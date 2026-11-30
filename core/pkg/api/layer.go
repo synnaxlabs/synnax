@@ -40,16 +40,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/control"
 	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
+	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	"github.com/synnaxlabs/synnax/pkg/api/rack"
@@ -59,6 +66,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
@@ -105,7 +113,7 @@ type Transport struct {
 	UserDelete   freighter.UnaryServer[user.DeleteRequest, struct{}]
 	UserRetrieve freighter.UnaryServer[user.RetrieveRequest, user.RetrieveResponse]
 	// UserDispatch applies actions to a user.
-	UserDispatch freighter.UnaryServer[user.DispatchRequest, struct{}]
+	UserDispatch freighter.UnaryServer[user.DispatchRequest, user.DispatchResponse]
 	// CHANNEL
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
@@ -139,9 +147,11 @@ type Transport struct {
 	// RangeDispatch applies path actions to a range.
 	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, struct{}]
 	// KV
-	KVGet    freighter.UnaryServer[kv.GetRequest, kv.GetResponse]
-	KVSet    freighter.UnaryServer[kv.SetRequest, struct{}]
-	KVDelete freighter.UnaryServer[kv.DeleteRequest, struct{}]
+	KVGet      freighter.UnaryServer[kv.GetRequest, kv.GetResponse]
+	KVSet      freighter.UnaryServer[kv.SetRequest, struct{}]
+	KVCreate   freighter.UnaryServer[kv.CreateRequest, kv.CreateResponse]
+	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
+	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
 	// KVDispatch applies path actions to a range key-value pair.
 	KVDispatch freighter.UnaryServer[kv.DispatchRequest, struct{}]
 	// RESOURCE
@@ -150,14 +160,14 @@ type Transport struct {
 	// GROUP
 	GroupCreate            freighter.UnaryServer[group.CreateRequest, group.CreateResponse]
 	GroupDelete            freighter.UnaryServer[group.DeleteRequest, struct{}]
-	GroupDispatch          freighter.UnaryServer[group.DispatchRequest, struct{}]
+	GroupDispatch          freighter.UnaryServer[group.DispatchRequest, group.DispatchResponse]
 	GroupRetrieve          freighter.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]
 	GroupRetrieveAncestors freighter.UnaryServer[group.RetrieveAncestorsRequest, group.RetrieveAncestorsResponse]
 	// PROJECT
 	ProjectCreate   freighter.UnaryServer[project.CreateRequest, project.CreateResponse]
 	ProjectRetrieve freighter.UnaryServer[project.RetrieveRequest, project.RetrieveResponse]
 	ProjectDelete   freighter.UnaryServer[project.DeleteRequest, struct{}]
-	ProjectDispatch freighter.UnaryServer[project.DispatchRequest, struct{}]
+	ProjectDispatch freighter.UnaryServer[project.DispatchRequest, project.DispatchResponse]
 	ProjectExport   freighter.UnaryServer[project.ExportRequest, project.ExportResponse]
 	ProjectImport   freighter.UnaryServer[project.ImportRequest, project.ImportResponse]
 	// SCHEMATIC
@@ -170,7 +180,7 @@ type Transport struct {
 	SchematicSymbolCreate      freighter.UnaryServer[symbol.CreateRequest, symbol.CreateResponse]
 	SchematicSymbolRetrieve    freighter.UnaryServer[symbol.RetrieveRequest, symbol.RetrieveResponse]
 	SchematicSymbolDelete      freighter.UnaryServer[symbol.DeleteRequest, struct{}]
-	SchematicSymbolDispatch    freighter.UnaryServer[symbol.DispatchRequest, struct{}]
+	SchematicSymbolDispatch    freighter.UnaryServer[symbol.DispatchRequest, symbol.DispatchResponse]
 	SchematicSymbolExportGroup freighter.UnaryServer[symbol.ExportGroupRequest, symbol.ExportGroupResponse]
 	SchematicSymbolImportGroup freighter.UnaryServer[symbol.ImportGroupRequest, symbol.ImportGroupResponse]
 	SchematicSymbolDeleteGroup freighter.UnaryServer[symbol.DeleteGroupRequest, struct{}]
@@ -198,7 +208,7 @@ type Transport struct {
 	ICDCreate   freighter.UnaryServer[icd.CreateRequest, icd.CreateResponse]
 	ICDRetrieve freighter.UnaryServer[icd.RetrieveRequest, icd.RetrieveResponse]
 	ICDCheck    freighter.UnaryServer[icd.CheckRequest, icd.CheckResponse]
-	ICDDispatch freighter.UnaryServer[icd.DispatchRequest, struct{}]
+	ICDDispatch freighter.UnaryServer[icd.DispatchRequest, icd.DispatchResponse]
 	ICDImport   freighter.UnaryServer[icd.ImportRequest, icd.ImportResponse]
 	ICDDelete   freighter.UnaryServer[icd.DeleteRequest, struct{}]
 	// PANEL
@@ -213,13 +223,13 @@ type Transport struct {
 	LabelAdd      freighter.UnaryServer[label.AddRequest, struct{}]
 	LabelRemove   freighter.UnaryServer[label.RemoveRequest, struct{}]
 	// LabelDispatch applies path actions to a label.
-	LabelDispatch freighter.UnaryServer[label.DispatchRequest, struct{}]
+	LabelDispatch freighter.UnaryServer[label.DispatchRequest, label.DispatchResponse]
 	// COLOR
 	ColorCreate   freighter.UnaryServer[color.CreateRequest, color.CreateResponse]
 	ColorRetrieve freighter.UnaryServer[color.RetrieveRequest, color.RetrieveResponse]
 	ColorDelete   freighter.UnaryServer[color.DeleteRequest, struct{}]
 	// ColorDispatch applies path actions to a named color.
-	ColorDispatch freighter.UnaryServer[color.DispatchRequest, struct{}]
+	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
 	// ENUMERATION
@@ -235,7 +245,7 @@ type Transport struct {
 	// EnumerationReplace moves the users of an enumeration to another, then deletes it.
 	EnumerationReplace freighter.UnaryServer[enumeration.ReplaceRequest, struct{}]
 	// EnumerationDispatch applies path actions to an enumeration.
-	EnumerationDispatch freighter.UnaryServer[enumeration.DispatchRequest, struct{}]
+	EnumerationDispatch freighter.UnaryServer[enumeration.DispatchRequest, enumeration.DispatchResponse]
 	// EnumerationRetrieveBuiltins returns the shipped values of the built-in
 	// enumerations.
 	EnumerationRetrieveBuiltins freighter.UnaryServer[
@@ -266,13 +276,90 @@ type Transport struct {
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
 	NIDeviceUpdate   freighter.UnaryServer[nidevice.UpdateRequest, nidevice.UpdateResponse]
+	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, struct{}]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
 	NIChassisRetrieve freighter.UnaryServer[nichassis.RetrieveRequest, nichassis.RetrieveResponse]
 	NIChassisUpdate   freighter.UnaryServer[nichassis.UpdateRequest, nichassis.UpdateResponse]
+	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, struct{}]
 	NIChassisDelete   freighter.UnaryServer[nichassis.DeleteRequest, struct{}]
+
+	// OPC UA SERVER
+	OPCUAServerCreate   freighter.UnaryServer[server.CreateRequest, server.CreateResponse]
+	OPCUAServerRetrieve freighter.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]
+	OPCUAServerUpdate   freighter.UnaryServer[server.UpdateRequest, server.UpdateResponse]
+	OPCUAServerDispatch freighter.UnaryServer[server.DispatchRequest, server.DispatchResponse]
+	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
+
+	// HTTP SERVER
+	HTTPServerCreate freighter.UnaryServer[
+		httpserver.CreateRequest,
+		httpserver.CreateResponse,
+	]
+	HTTPServerRetrieve freighter.UnaryServer[
+		httpserver.RetrieveRequest,
+		httpserver.RetrieveResponse,
+	]
+	HTTPServerUpdate freighter.UnaryServer[httpserver.UpdateRequest, struct{}]
+	HTTPServerDelete freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
+
+	// LABJACK DEVICE
+	LabJackDeviceCreate   freighter.UnaryServer[labjackdevice.CreateRequest, labjackdevice.CreateResponse]
+	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
+	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, struct{}]
+	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
+
+	// ETHERCAT MASTER
+	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
+	EtherCATMasterRetrieve freighter.UnaryServer[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse]
+	EtherCATMasterUpdate   freighter.UnaryServer[ethercatmaster.UpdateRequest, struct{}]
+	EtherCATMasterDispatch freighter.UnaryServer[ethercatmaster.DispatchRequest, struct{}]
+	EtherCATMasterDelete   freighter.UnaryServer[ethercatmaster.DeleteRequest, struct{}]
+
+	// ETHERCAT SLAVE
+	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
+	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
+	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
+	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, struct{}]
+	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
+
+	// MQTT BROKER
+	MQTTBrokerCreate freighter.UnaryServer[
+		mqttbroker.CreateRequest,
+		mqttbroker.CreateResponse,
+	]
+	MQTTBrokerRetrieve freighter.UnaryServer[
+		mqttbroker.RetrieveRequest,
+		mqttbroker.RetrieveResponse,
+	]
+	MQTTBrokerDispatch freighter.UnaryServer[mqttbroker.DispatchRequest, struct{}]
+	MQTTBrokerDelete   freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
+
+	// SIFT ENVIRONMENT
+	SiftEnvironmentCreate freighter.UnaryServer[
+		environment.CreateRequest,
+		environment.CreateResponse,
+	]
+	SiftEnvironmentRetrieve freighter.UnaryServer[
+		environment.RetrieveRequest,
+		environment.RetrieveResponse,
+	]
+	SiftEnvironmentDelete freighter.UnaryServer[environment.DeleteRequest, struct{}]
+
+	// KAFKA CLUSTER
+	KafkaClusterCreate freighter.UnaryServer[
+		kafkacluster.CreateRequest,
+		kafkacluster.CreateResponse,
+	]
+	KafkaClusterRetrieve freighter.UnaryServer[
+		kafkacluster.RetrieveRequest,
+		kafkacluster.RetrieveResponse,
+	]
+	KafkaClusterUpdate freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
+	KafkaClusterDelete freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -281,9 +368,9 @@ type Transport struct {
 	AccessDeleteRole     freighter.UnaryServer[role.DeleteRequest, struct{}]
 	AccessRetrieveRole   freighter.UnaryServer[role.RetrieveRequest, role.RetrieveResponse]
 	// AccessDispatchPolicy applies path actions to a policy.
-	AccessDispatchPolicy freighter.UnaryServer[policy.DispatchRequest, struct{}]
+	AccessDispatchPolicy freighter.UnaryServer[policy.DispatchRequest, policy.DispatchResponse]
 	// AccessDispatchRole applies path actions to a role.
-	AccessDispatchRole freighter.UnaryServer[role.DispatchRequest, struct{}]
+	AccessDispatchRole freighter.UnaryServer[role.DispatchRequest, role.DispatchResponse]
 	// STATUS
 	StatusSet      freighter.UnaryServer[status.SetRequest, status.SetResponse]
 	StatusRetrieve freighter.UnaryServer[status.RetrieveRequest, status.RetrieveResponse]
@@ -323,7 +410,7 @@ type Transport struct {
 	// CertificateRefresh saves the details that a rack read from a certificate file.
 	CertificateRefresh freighter.UnaryServer[certificate.RefreshRequest, struct{}]
 	// ViewDispatch applies path actions to a view.
-	ViewDispatch freighter.UnaryServer[view.DispatchRequest, struct{}]
+	ViewDispatch freighter.UnaryServer[view.DispatchRequest, view.DispatchResponse]
 	// IMPORT/EXPORT
 	ImExImport freighter.UnaryServer[imex.ImportRequest, imex.ImportResponse]
 	ImExExport freighter.UnaryServer[imex.ExportRequest, imex.ExportResponse]
@@ -356,30 +443,39 @@ type Layer struct {
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
 	// OIDC links, lists, and unlinks OpenID Connect provider accounts.
-	OIDC        *oidc.Service
-	Schematic   *schematic.Service
-	Symbol      *symbol.Service
-	View        *view.Service
-	Secret      *secret.Service
-	Certificate *certificate.Service
-	Table       *table.Service
-	Panel       *panel.Service
-	Label       *label.Service
-	Color       *color.Service
-	Enumeration *enumeration.Service
-	Rack        *rack.Service
-	Task        *task.Service
-	Device      *device.Service
-	NIDevice    *nidevice.Service
-	NIChassis   *nichassis.Service
-	Policy      *policy.Service
-	Role        *role.Service
-	Arc         *arc.Service
-	Status      *status.Service
-	ImEx        *imex.Service
-	Batch       *batch.Service
-	binder      *bind.Service
-	config      config.LayerConfig
+	OIDC           *oidc.Service
+	Schematic      *schematic.Service
+	Symbol         *symbol.Service
+	View           *view.Service
+	Secret         *secret.Service
+	Certificate    *certificate.Service
+	Table          *table.Service
+	Panel          *panel.Service
+	Label          *label.Service
+	Color          *color.Service
+	Enumeration    *enumeration.Service
+	Rack           *rack.Service
+	Task           *task.Service
+	Device         *device.Service
+	NIDevice       *nidevice.Service
+	NIChassis      *nichassis.Service
+	OPCUAServer    *server.Service
+	HTTPServer     *httpserver.Service
+	LabJackDevice  *labjackdevice.Service
+	EtherCATMaster *ethercatmaster.Service
+	EtherCATSlave  *ethercatslave.Service
+	MQTTBroker     *mqttbroker.Service
+	KafkaCluster   *kafkacluster.Service
+	Policy         *policy.Service
+	Role           *role.Service
+	Arc            *arc.Service
+	Status         *status.Service
+	ImEx           *imex.Service
+	Batch          *batch.Service
+	binder         *bind.Service
+	config         config.LayerConfig
+
+	SiftEnvironment *environment.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -488,6 +584,8 @@ func (l *Layer) BindTo(t Transport) {
 		// KV
 		t.KVGet,
 		t.KVSet,
+		t.KVCreate,
+		t.KVRetrieve,
 		t.KVDelete,
 		t.KVDispatch,
 
@@ -594,13 +692,62 @@ func (l *Layer) BindTo(t Transport) {
 		t.NIDeviceCreate,
 		t.NIDeviceRetrieve,
 		t.NIDeviceUpdate,
+		t.NIDeviceDispatch,
 		t.NIDeviceDelete,
 
 		// NI CHASSIS
 		t.NIChassisCreate,
 		t.NIChassisRetrieve,
 		t.NIChassisUpdate,
+		t.NIChassisDispatch,
 		t.NIChassisDelete,
+
+		// OPC UA SERVER
+		t.OPCUAServerCreate,
+		t.OPCUAServerRetrieve,
+		t.OPCUAServerUpdate,
+		t.OPCUAServerDispatch,
+		t.OPCUAServerDelete,
+		// KAFKA CLUSTER
+		t.KafkaClusterCreate,
+		t.KafkaClusterRetrieve,
+		t.KafkaClusterUpdate,
+		t.KafkaClusterDelete,
+
+		// HTTP SERVER
+		t.HTTPServerCreate,
+		t.HTTPServerRetrieve,
+		t.HTTPServerUpdate,
+		t.HTTPServerDelete,
+
+		// LABJACK DEVICE
+		t.LabJackDeviceCreate,
+		t.LabJackDeviceRetrieve,
+		t.LabJackDeviceDispatch,
+		t.LabJackDeviceDelete,
+		// MQTT BROKER
+		t.MQTTBrokerCreate,
+		t.MQTTBrokerRetrieve,
+		t.MQTTBrokerDispatch,
+		t.MQTTBrokerDelete,
+
+		// ETHERCAT MASTER
+		t.EtherCATMasterCreate,
+		t.EtherCATMasterRetrieve,
+		t.EtherCATMasterUpdate,
+		t.EtherCATMasterDispatch,
+		t.EtherCATMasterDelete,
+		// ETHERCAT SLAVE
+		t.EtherCATSlaveCreate,
+		t.EtherCATSlaveRetrieve,
+		t.EtherCATSlaveUpdate,
+		t.EtherCATSlaveDispatch,
+		t.EtherCATSlaveDelete,
+
+		// SIFT ENVIRONMENT
+		t.SiftEnvironmentCreate,
+		t.SiftEnvironmentRetrieve,
+		t.SiftEnvironmentDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -776,6 +923,8 @@ func (l *Layer) BindTo(t Transport) {
 	// KV
 	t.KVGet.BindHandler(bind.Read(l.binder, l.KV.Get))
 	t.KVSet.BindHandler(bind.Write(l.binder, l.KV.Set))
+	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
+	t.KVRetrieve.BindHandler(bind.Read(l.binder, l.KV.Retrieve))
 	t.KVDelete.BindHandler(bind.Write(l.binder, l.KV.Delete))
 	t.KVDispatch.BindHandler(bind.Write(l.binder, l.KV.Dispatch))
 
@@ -892,13 +1041,72 @@ func (l *Layer) BindTo(t Transport) {
 	t.NIDeviceCreate.BindHandler(bind.Write(l.binder, l.NIDevice.Create))
 	t.NIDeviceRetrieve.BindHandler(bind.Read(l.binder, l.NIDevice.Retrieve))
 	t.NIDeviceUpdate.BindHandler(bind.Write(l.binder, l.NIDevice.Update))
+	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
 
 	// NI CHASSIS
 	t.NIChassisCreate.BindHandler(bind.Write(l.binder, l.NIChassis.Create))
 	t.NIChassisRetrieve.BindHandler(bind.Read(l.binder, l.NIChassis.Retrieve))
 	t.NIChassisUpdate.BindHandler(bind.Write(l.binder, l.NIChassis.Update))
+	t.NIChassisDispatch.BindHandler(bind.Write(l.binder, l.NIChassis.Dispatch))
 	t.NIChassisDelete.BindHandler(bind.Write(l.binder, l.NIChassis.Delete))
+
+	// OPC UA SERVER
+	t.OPCUAServerCreate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Create))
+	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
+	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
+	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
+	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
+	// KAFKA CLUSTER
+	t.KafkaClusterCreate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Create))
+	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
+	t.KafkaClusterUpdate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Update))
+	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
+
+	// HTTP SERVER
+	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
+	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
+	t.HTTPServerUpdate.BindHandler(bind.Write(l.binder, l.HTTPServer.Update))
+	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
+
+	// LABJACK DEVICE
+	t.LabJackDeviceCreate.BindHandler(bind.Write(l.binder, l.LabJackDevice.Create))
+	t.LabJackDeviceRetrieve.BindHandler(bind.Read(l.binder, l.LabJackDevice.Retrieve))
+	t.LabJackDeviceDispatch.BindHandler(
+		bind.Write(l.binder, l.LabJackDevice.Dispatch),
+	)
+	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
+	// MQTT BROKER
+	t.MQTTBrokerCreate.BindHandler(bind.Write(l.binder, l.MQTTBroker.Create))
+	t.MQTTBrokerRetrieve.BindHandler(bind.Read(l.binder, l.MQTTBroker.Retrieve))
+	t.MQTTBrokerDispatch.BindHandler(bind.Write(l.binder, l.MQTTBroker.Dispatch))
+	t.MQTTBrokerDelete.BindHandler(bind.Write(l.binder, l.MQTTBroker.Delete))
+
+	// ETHERCAT MASTER
+	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
+	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
+	t.EtherCATMasterUpdate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Update))
+	t.EtherCATMasterDispatch.BindHandler(
+		bind.Write(l.binder, l.EtherCATMaster.Dispatch),
+	)
+	t.EtherCATMasterDelete.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Delete))
+	// ETHERCAT SLAVE
+	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
+	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
+	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
+	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
+	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
+
+	// SIFT ENVIRONMENT
+	t.SiftEnvironmentCreate.BindHandler(
+		bind.Write(l.binder, l.SiftEnvironment.Create),
+	)
+	t.SiftEnvironmentRetrieve.BindHandler(
+		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
+	)
+	t.SiftEnvironmentDelete.BindHandler(
+		bind.Write(l.binder, l.SiftEnvironment.Delete),
+	)
 
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
@@ -1164,8 +1372,38 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.LabJackDevice, err = labjackdevice.NewService(labjackdevice.ServiceConfig{
+		Device: cfg.Service.LabJack.Devices,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.EtherCATMaster, err = ethercatmaster.NewService(ethercatmaster.ServiceConfig{
+		Master: cfg.Service.EtherCAT.Masters,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.EtherCATSlave, err = ethercatslave.NewService(ethercatslave.ServiceConfig{
+		Slave:  cfg.Service.EtherCAT.Slaves,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
 	if l.NIChassis, err = nichassis.NewService(nichassis.ServiceConfig{
 		Chassis: cfg.Service.NI.Chassis,
+		Status:  cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.MQTTBroker, err = mqttbroker.NewService(mqttbroker.ServiceConfig{
+		Broker: cfg.Service.MQTT.Brokers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.KafkaCluster, err = kafkacluster.NewService(kafkacluster.ServiceConfig{
+		Cluster: cfg.Service.Kafka.Clusters,
 		Status:  cfg.Service.Status,
 	}); err != nil {
 		return nil, err
@@ -1173,6 +1411,24 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.NIDevice, err = nidevice.NewService(nidevice.ServiceConfig{
 		Device: cfg.Service.NI.Devices,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.OPCUAServer, err = server.NewService(server.ServiceConfig{
+		Server: cfg.Service.OPCUA.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
+		Server: cfg.Service.HTTP.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.SiftEnvironment, err = environment.NewService(environment.ServiceConfig{
+		Environment: cfg.Service.Sift.Environments,
+		Status:      cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}

@@ -30,7 +30,7 @@ import (
 // A flow must be used instead.
 func RejectReactiveAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	assign := ctx.AST
-	name := assign.IDENTIFIER().GetText()
+	name := parser.AssignmentName(assign).String()
 	diag := codes.AssignmentTarget.Atf(
 		assign,
 		"use '<value> -> %s' to write to '%s'",
@@ -50,8 +50,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	assign parser.IAssignmentContext,
 ) {
-	name := assign.IDENTIFIER().GetText()
-	sym, err := ctx.Resolve(name)
+	sym, err := ctx.ResolveName(parser.AssignmentName(assign))
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, assign))
 		return
@@ -117,11 +116,11 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 	if expr == nil {
 		return nil, false
 	}
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return nil, false
 	}
-	sym, err := ctx.ResolveQualified(head, tail)
+	sym, err := ctx.ResolveName(n)
 	if err != nil {
 		return nil, false
 	}

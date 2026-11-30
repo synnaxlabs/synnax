@@ -253,7 +253,7 @@ const ZERO_KV_PAIR_FORM_VALUES: z.infer<typeof kvPairFormSchema> = {
   range: "",
 };
 
-/** A form that sets a new metadata pair on a range when it saves. */
+/** A form that creates a metadata pair on a range when it saves. */
 export const useCreateKVPairForm = Flux.createForm<null, typeof kvPairFormSchema>({
   name: KV_RESOURCE_NAME,
   schema: kvPairFormSchema,
@@ -261,7 +261,7 @@ export const useCreateKVPairForm = Flux.createForm<null, typeof kvPairFormSchema
   update: async ({ client, value: getPair }) => {
     // The form holds the text as typed, so the schema trims it.
     const { key, value, range } = kvPairFormSchema.parse(getPair());
-    await client.ranges.getKV(range).set(key, value);
+    await client.ranges.getKV(range).create(key, value);
   },
 });
 

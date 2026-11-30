@@ -67,12 +67,15 @@ type (
 	// CreateRequest carries the symbols to create.
 	CreateRequest struct {
 		// Symbols are the symbols to create. The Core mints a key for each.
-		Symbols []symbol.Symbol `json:"symbols" msgpack:"symbols"`
+		Symbols []symbol.Symbol `json:"symbols"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created symbols with their keys stamped.
 	CreateResponse struct {
 		// Symbols are the created symbols, carrying the keys the Core minted.
-		Symbols []symbol.Symbol `json:"symbols" msgpack:"symbols"`
+		Symbols []symbol.Symbol `json:"symbols"`
 	}
 )
 
@@ -83,10 +86,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Symbols); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Symbols); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Symbols: req.Symbols}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single symbol. DispatchKey
@@ -94,16 +99,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[symbol.Key, symbol.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[symbol.Action]
+
 // Dispatch applies the action sequence to the target symbol atomically. Subscribers to
 // the symbol action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[symbol.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -164,7 +175,7 @@ func (s *Service) fillUses(
 // RetrieveBuiltinsResponse holds the built-in symbols.
 type RetrieveBuiltinsResponse struct {
 	// Builtins are the symbols that the Core ships, with their states and commands.
-	Builtins []symbol.Builtin `json:"builtins" msgpack:"builtins"`
+	Builtins []symbol.Builtin `json:"builtins"`
 }
 
 // RetrieveBuiltins returns the symbols that the Core ships. Any signed-in subject can
@@ -179,7 +190,7 @@ func (s *Service) RetrieveBuiltins(
 // DeleteRequest carries the keys of the symbols to delete.
 type DeleteRequest struct {
 	// Keys identify the symbols to delete.
-	Keys []symbol.Key `json:"keys" msgpack:"keys"`
+	Keys []symbol.Key `json:"keys"`
 }
 
 // Delete deletes the symbols. A key that matches no symbol is ignored.
@@ -195,10 +206,10 @@ type (
 	// ExportGroupRequest names the group to export.
 	ExportGroupRequest struct {
 		// Key identifies the group to export.
-		Key group.Key `json:"key" msgpack:"key"`
+		Key group.Key `json:"key"`
 		// Encoding names the serialization member files are written in. "JSON" is the
 		// only supported value.
-		Encoding string `json:"encoding" msgpack:"encoding"`
+		Encoding string `json:"encoding"`
 	}
 	// ExportGroupResponse holds the bundle's contents keyed by file name. The HTTP
 	// transport encodes it as a zip archive.
@@ -240,7 +251,7 @@ type (
 	// ImportGroupResponse carries the group the import created.
 	ImportGroupResponse struct {
 		// Group is the created group holding the imported symbols.
-		Group group.Group `json:"group" msgpack:"group"`
+		Group group.Group `json:"group"`
 	}
 )
 
@@ -260,7 +271,7 @@ func (s *Service) ImportGroup(
 // DeleteGroupRequest names the group to delete.
 type DeleteGroupRequest struct {
 	// Key identifies the group to delete.
-	Key group.Key `json:"key" msgpack:"key"`
+	Key group.Key `json:"key"`
 }
 
 // DeleteGroup deletes the group and every symbol in it. It returns a validation error

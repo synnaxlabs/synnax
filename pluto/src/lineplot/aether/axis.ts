@@ -157,7 +157,7 @@ export abstract class BaseAxis<
         : DEFAULT_Y_BOUND_PADDING;
     i.base = axis.newCanvas(location, i.render, {
       color: theme.colors.gray.l10,
-      font: baseTheme.fontString(theme, { level: "small", code: true }),
+      font: baseTheme.fontString(theme, { level: "small", variant: "numeric" }),
       gridColor: theme.colors.gray.l1,
       ...this.state,
     });
@@ -174,7 +174,7 @@ export abstract class BaseAxis<
 
   renderAxis(
     props: AxisRenderProps,
-    decimalToDataScale: scale.Scale,
+    decimalToDataScale: scale.Transform,
     segments?: axis.TickSegment[],
     openBreaks?: number[],
   ): void {

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <variant>
 #include <vector>
@@ -21,8 +22,9 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/secret/json.gen.h"
 #include "client/cpp/status/json.gen.h"
+#include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 
 namespace synnax::opcua::server {
 
@@ -66,6 +68,9 @@ inline Connection Connection::parse(x::json::Parser parser) {
             "session_timeout",
             ::x::telem::TimeSpan(1200000000000)
         ),
+        .read_node_timeout = parser.field<std::optional<::x::telem::TimeSpan>>(
+            "read_node_timeout"
+        ),
     };
 }
 
@@ -77,6 +82,8 @@ inline x::json::json Connection::to_json() const {
     j["client_timeout"] = this->client_timeout.nanoseconds();
     j["secure_channel_lifetime"] = this->secure_channel_lifetime.nanoseconds();
     j["session_timeout"] = this->session_timeout.nanoseconds();
+    if (this->read_node_timeout.has_value())
+        j["read_node_timeout"] = this->read_node_timeout->nanoseconds();
     return j;
 }
 
@@ -131,7 +138,7 @@ inline x::json::json StatusDetails::to_json() const {
 inline Server Server::parse(x::json::Parser parser) {
     return Server{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .rack = parser.field<::synnax::rack::Key>("rack"),
+        .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .connection = parser.field<Connection>("connection"),
         .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
@@ -149,6 +156,122 @@ inline x::json::json Server::to_json() const {
     j["reads"] = x::json::to_array(this->reads);
     j["writes"] = x::json::to_array(this->writes);
     if (this->status.has_value()) j["status"] = this->status->to_json();
+    return j;
+}
+
+inline Identity Identity::parse(x::json::Parser parser) {
+    return Identity{
+        .rack = parser.required_field<::synnax::rack::Key>("rack"),
+        .name = parser.required_field<std::string>("name"),
+        .connection = parser.field<Connection>("connection"),
+    };
+}
+
+inline x::json::json Identity::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["rack"] = this->rack;
+    j["name"] = this->name;
+    j["connection"] = this->connection.to_json();
+    return j;
+}
+
+inline Configuration Configuration::parse(x::json::Parser parser) {
+    return Configuration{
+        .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
+        .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
+    };
+}
+
+inline x::json::json Configuration::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["reads"] = x::json::to_array(this->reads);
+    j["writes"] = x::json::to_array(this->writes);
+    return j;
+}
+
+inline Where Where::parse(x::json::Parser parser) {
+    return Where{
+        .and_ = parser.field<std::optional<std::vector<Where>>>("and"),
+        .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
+        .not_ = parser.field<x::mem::indirect<Where>>("not"),
+        .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .name = parser.field<std::optional<::x::filter::String>>("name"),
+        .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
+            "rack"
+        ),
+    };
+}
+
+inline x::json::json Where::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (this->and_.has_value()) j["and"] = x::json::to_array(*this->and_);
+    if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
+    if (this->not_.has_value()) j["not"] = this->not_->to_json();
+    if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->name.has_value()) j["name"] = this->name->to_json();
+    if (this->rack.has_value()) j["rack"] = this->rack->to_json();
+    return j;
+}
+
+inline Cursor Cursor::parse(x::json::Parser parser) {
+    return Cursor{
+        .key = parser.field<Key>("key"),
+        .name = parser.field<std::optional<std::string>>("name"),
+    };
+}
+
+inline x::json::json Cursor::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["key"] = this->key.to_json();
+    if (this->name.has_value()) j["name"] = *this->name;
+    return j;
+}
+
+inline Order Order::parse(x::json::Parser parser) {
+    return Order{
+        .field = parser.field<std::string>("field"),
+        .descending = parser.field<bool>("descending", false),
+    };
+}
+
+inline x::json::json Order::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field;
+    j["descending"] = this->descending;
+    return j;
+}
+
+inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
+    return RetrieveRequest{
+        .where = parser.field<std::optional<Where>>("where"),
+        .search_term = parser.field<std::string>("search_term", ""),
+        .order = parser.field<std::optional<Order>>("order"),
+        .after = parser.field<std::optional<Cursor>>("after"),
+        .limit = parser.field<std::optional<std::uint32_t>>("limit"),
+        .include_status = parser.field<bool>("include_status", false),
+    };
+}
+
+inline x::json::json RetrieveRequest::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (this->where.has_value()) j["where"] = this->where->to_json();
+    j["search_term"] = this->search_term;
+    if (this->order.has_value()) j["order"] = this->order->to_json();
+    if (this->after.has_value()) j["after"] = this->after->to_json();
+    if (this->limit.has_value()) j["limit"] = *this->limit;
+    j["include_status"] = this->include_status;
+    return j;
+}
+
+inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
+    return RetrieveResponse{
+        .servers = parser.field<std::vector<Server>>("servers", std::vector<Server>{}),
+    };
+}
+
+inline x::json::json RetrieveResponse::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["servers"] = x::json::to_array(this->servers);
     return j;
 }
 
@@ -182,7 +305,9 @@ inline x::json::json UsernameAuth::to_json() const {
 
 inline CertificateAuth CertificateAuth::parse(x::json::Parser parser) {
     CertificateAuth result;
-    result.certificate = parser.field<::synnax::certificate::Key>("certificate");
+    result.certificate = parser.required_field<::synnax::certificate::Key>(
+        "certificate"
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -208,7 +333,9 @@ inline x::json::json FirstUseServerTrust::to_json() const {
 
 inline PinnedServerTrust PinnedServerTrust::parse(x::json::Parser parser) {
     PinnedServerTrust result;
-    result.certificate = parser.field<::synnax::certificate::Key>("certificate");
+    result.certificate = parser.required_field<::synnax::certificate::Key>(
+        "certificate"
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -275,6 +402,35 @@ inline x::json::json SignAndEncryptSecurity::to_json() const {
     return j;
 }
 
+inline IdentityUpdate IdentityUpdate::parse(x::json::Parser parser) {
+    IdentityUpdate result;
+    static_cast<Identity &>(result) = Identity::parse(parser);
+    result.group = parser.field<std::string>("group");
+    return result;
+}
+
+inline x::json::json IdentityUpdate::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Identity::to_json(); parent.is_object()) j.update(parent);
+    j["group"] = this->group;
+    return j;
+}
+
+inline ConfigurationUpdate ConfigurationUpdate::parse(x::json::Parser parser) {
+    ConfigurationUpdate result;
+    static_cast<Configuration &>(result) = Configuration::parse(parser);
+    result.group = parser.field<std::string>("group");
+    return result;
+}
+
+inline x::json::json ConfigurationUpdate::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Configuration::to_json(); parent.is_object())
+        j.update(parent);
+    j["group"] = this->group;
+    return j;
+}
+
 inline Auth parse_auth(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
     if (discriminator == "anonymous") return AnonymousAuth::parse(parser);
@@ -313,6 +469,18 @@ inline Security parse_security(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const Security &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline Update parse_update(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("group");
+    if (discriminator == "identity") return IdentityUpdate::parse(parser);
+    if (discriminator == "configuration") return ConfigurationUpdate::parse(parser);
+    parser.field_err("group", "unknown Update group: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const Update &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

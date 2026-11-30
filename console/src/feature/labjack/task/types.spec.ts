@@ -264,7 +264,7 @@ describe("writeConfigZ", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.length).toBeGreaterThan(0);
-      expect(result.error.issues[0].message).toContain("used on multiple channels");
+      expect(result.error.issues[0].message).toContain("used for multiple channels");
     }
   });
 
@@ -325,7 +325,7 @@ describe("writeConfigZ", () => {
   });
 
   it("should not migrate legacy v0 cmdKey shapes", () => {
-    // The Core migrates stored configs; the console only speaks generated shapes, so
+    // The Core migrates stored configs; the Console only speaks generated shapes, so
     // legacy cmdKey/stateKey fields are stripped rather than translated.
     const v0Config = {
       device: "labjack",

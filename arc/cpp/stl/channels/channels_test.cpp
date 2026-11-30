@@ -63,10 +63,12 @@ TEST(ChannelModuleTest, CreateSourceNode) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -93,10 +95,12 @@ TEST(ChannelModuleTest, CreateSinkNode) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("sink"));
+    auto state_node = ASSERT_NIL_P(s->node("sink"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -118,10 +122,12 @@ TEST(ChannelModuleTest, ReturnsErrorForNullChannelParam) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     ASSERT_OCCURRED_AS_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node))),
         x::errors::VALIDATION
@@ -143,10 +149,12 @@ TEST(ChannelModuleTest, UnknownNodeType) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("unknown"));
+    auto state_node = ASSERT_NIL_P(s->node("unknown"));
     const auto node = ASSERT_OCCURRED_AS_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node))),
         x::errors::NOT_FOUND
@@ -182,10 +190,12 @@ TEST(OnTest, NextReadsChannelData) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -195,14 +205,14 @@ TEST(OnTest, NextReadsChannelData) {
     auto time = ::x::telem::Series(std::vector<int64_t>{100, 101, 102});
     frame.emplace(10, std::move(data));
     frame.emplace(11, std::move(time));
-    s.ingest(frame);
+    s->ingest(frame);
 
     bool changed = false;
     auto ctx = make_context(&changed);
     ASSERT_NIL(node->next(ctx));
 
     EXPECT_TRUE(changed);
-    auto checker = ASSERT_NIL_P(s.node("source"));
+    auto checker = ASSERT_NIL_P(s->node("source"));
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 3);
     EXPECT_FLOAT_EQ(output->at<float>(0), 1.5f);
@@ -236,10 +246,12 @@ TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -256,10 +268,10 @@ TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
     time.time_range = range;
     frame.emplace(10, std::move(data));
     frame.emplace(11, std::move(time));
-    s.ingest(frame);
+    s->ingest(frame);
 
     ASSERT_NIL(node->next(ctx));
-    auto checker = ASSERT_NIL_P(s.node("source"));
+    auto checker = ASSERT_NIL_P(s->node("source"));
     const auto &output = checker.output(0);
     ASSERT_EQ(output->size(), 2);
     EXPECT_FLOAT_EQ(output->at<float>(0), 2.5f);
@@ -287,10 +299,12 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -307,7 +321,7 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
     t1.alignment = ::x::telem::Alignment(0);
     frame1.emplace(10, std::move(d1));
     frame1.emplace(11, std::move(t1));
-    s.ingest(frame1);
+    s->ingest(frame1);
 
     ::x::telem::Frame frame2(2);
     auto d2 = ::x::telem::Series(3.5f);
@@ -316,11 +330,11 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
     t2.alignment = ::x::telem::Alignment(2);
     frame2.emplace(10, std::move(d2));
     frame2.emplace(11, std::move(t2));
-    s.ingest(frame2);
+    s->ingest(frame2);
 
     ASSERT_NIL(node->next(ctx));
     EXPECT_TRUE(changed);
-    auto checker = ASSERT_NIL_P(s.node("source"));
+    auto checker = ASSERT_NIL_P(s->node("source"));
     const auto &output = checker.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_FLOAT_EQ(output->at<float>(0), 3.5f);
@@ -347,10 +361,12 @@ TEST(OnTest, TrimsAStringBatchAtEntry) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{12, ::x::telem::STRING_T, 13}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -362,10 +378,10 @@ TEST(OnTest, TrimsAStringBatchAtEntry) {
     ::x::telem::Frame frame(2);
     frame.emplace(12, ::x::telem::Series(std::vector<std::string>{"a", "b", "c"}));
     frame.emplace(13, ::x::telem::Series(std::vector<int64_t>{100, 101, 102}));
-    s.ingest(frame);
+    s->ingest(frame);
 
     ASSERT_NIL(node->next(ctx));
-    auto checker = ASSERT_NIL_P(s.node("source"));
+    auto checker = ASSERT_NIL_P(s->node("source"));
     const auto &output = checker.output(0);
     ASSERT_EQ(output->size(), 2);
     EXPECT_EQ(output->at<std::string>(0), "b");
@@ -393,10 +409,12 @@ TEST(OnTest, NextHandlesChannelWithoutIndex) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{20, ::x::telem::INT32_T, 0}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -404,14 +422,14 @@ TEST(OnTest, NextHandlesChannelWithoutIndex) {
     ::x::telem::Frame frame(1);
     auto data = ::x::telem::Series(std::vector<int32_t>{100, 200});
     frame.emplace(20, std::move(data));
-    s.ingest(frame);
+    s->ingest(frame);
 
     bool changed = false;
     auto ctx = make_context(&changed);
     ASSERT_NIL(node->next(ctx));
 
     EXPECT_TRUE(changed);
-    auto checker = ASSERT_NIL_P(s.node("source"));
+    auto checker = ASSERT_NIL_P(s->node("source"));
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 2);
     EXPECT_EQ(output->at<int32_t>(0), 100);
@@ -442,10 +460,12 @@ TEST(OnTest, NextReturnsEarlyOnEmptyChannel) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{999, ::x::telem::FLOAT32_T, 0}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -477,10 +497,12 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -492,7 +514,7 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     t1.alignment = ::x::telem::Alignment(0);
     frame1.emplace(10, std::move(d1));
     frame1.emplace(11, std::move(t1));
-    s.ingest(frame1);
+    s->ingest(frame1);
 
     ::x::telem::Frame frame2(2);
     auto d2 = ::x::telem::Series(2.0f);
@@ -501,7 +523,7 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     t2.alignment = ::x::telem::Alignment(1);
     frame2.emplace(10, std::move(d2));
     frame2.emplace(11, std::move(t2));
-    s.ingest(frame2);
+    s->ingest(frame2);
 
     int call_count = 0;
     auto ctx = runtime::node::Context{
@@ -513,12 +535,12 @@ TEST(OnTest, NextHandlesMultipleSeries) {
 
     ASSERT_NIL(node->next(ctx));
     EXPECT_EQ(call_count, 1);
-    auto checker1 = ASSERT_NIL_P(s.node("source"));
+    auto checker1 = ASSERT_NIL_P(s->node("source"));
     EXPECT_FLOAT_EQ(checker1.output(0)->at<float>(0), 1.0f);
 
     ASSERT_NIL(node->next(ctx));
     EXPECT_EQ(call_count, 2);
-    auto checker2 = ASSERT_NIL_P(s.node("source"));
+    auto checker2 = ASSERT_NIL_P(s->node("source"));
     EXPECT_FLOAT_EQ(checker2.output(0)->at<float>(0), 2.0f);
 }
 
@@ -542,10 +564,12 @@ TEST(OnTest, NextSkipsOnIndexCountMismatch) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -555,12 +579,12 @@ TEST(OnTest, NextSkipsOnIndexCountMismatch) {
     auto t1 = ::x::telem::Series(static_cast<int64_t>(10));
     frame1.emplace(10, std::move(d1));
     frame1.emplace(11, std::move(t1));
-    s.ingest(frame1);
+    s->ingest(frame1);
 
     ::x::telem::Frame frame2(1);
     auto d2 = ::x::telem::Series(2.0f);
     frame2.emplace(10, std::move(d2));
-    s.ingest(frame2);
+    s->ingest(frame2);
 
     int call_count = 0;
     auto ctx = runtime::node::Context{
@@ -594,10 +618,12 @@ TEST(OnTest, NextSkipsOnAlignmentMismatch) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{30, ::x::telem::FLOAT64_T, 31}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -609,7 +635,7 @@ TEST(OnTest, NextSkipsOnAlignmentMismatch) {
     time.alignment = ::x::telem::Alignment(200);
     frame.emplace(30, std::move(data));
     frame.emplace(31, std::move(time));
-    s.ingest(frame);
+    s->ingest(frame);
 
     int call_count = 0;
     auto ctx = runtime::node::Context{
@@ -643,10 +669,12 @@ TEST(OnTest, NextCallsMarkChanged) {
     ir.nodes.push_back(ir_node);
 
     runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s.node("source"));
+    auto state_node = ASSERT_NIL_P(s->node("source"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
     );
@@ -656,7 +684,7 @@ TEST(OnTest, NextCallsMarkChanged) {
     auto time = ::x::telem::Series(static_cast<int64_t>(10));
     frame.emplace(10, std::move(data));
     frame.emplace(11, std::move(time));
-    s.ingest(frame);
+    s->ingest(frame);
 
     std::vector<size_t> marked;
     auto ctx = runtime::node::Context{
@@ -714,15 +742,17 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
         .ir = ir,
         .channels = {{100, ::x::telem::FLOAT32_T, 101}}
     };
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s.node("sink"));
+    auto sink_state = ASSERT_NIL_P(s->node("sink"));
     auto sink = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
     );
 
-    auto upstream = ASSERT_NIL_P(s.node("upstream"));
+    auto upstream = ASSERT_NIL_P(s->node("upstream"));
     auto input_data = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{7.7f, 8.8f}
     );
@@ -734,7 +764,7 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     );
     upstream.mark_fresh(0);
 
-    auto sink_checker = ASSERT_NIL_P(s.node("sink"));
+    auto sink_checker = ASSERT_NIL_P(s->node("sink"));
     EXPECT_TRUE(sink_checker.refresh_inputs());
 
     bool changed = false;
@@ -742,7 +772,7 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     ASSERT_NIL(sink->next(ctx));
     EXPECT_TRUE(changed);
 
-    auto out_checker = ASSERT_NIL_P(s.node("sink"));
+    auto out_checker = ASSERT_NIL_P(s->node("sink"));
     const auto &out_data = out_checker.output(0);
     EXPECT_EQ(out_data->size(), 1);
     EXPECT_EQ(out_data->at<uint8_t>(0), 1);
@@ -755,7 +785,7 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     EXPECT_EQ(out_time->alignment, ::x::telem::Alignment(42));
 
     x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
+    s->flush_into(out, FLUSH_NOW);
     EXPECT_FALSE(out.empty());
     ASSERT_TRUE(out.contains(100));
     EXPECT_FLOAT_EQ(out.at<float>(100, 0), 7.7f);
@@ -810,15 +840,17 @@ TEST(WriteTest, NextReportsErrorOnTimeLengthMismatch) {
         .ir = ir,
         .channels = {{100, ::x::telem::FLOAT32_T, 101}}
     };
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s.node("sink"));
+    auto sink_state = ASSERT_NIL_P(s->node("sink"));
     auto sink = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
     );
 
-    auto upstream = ASSERT_NIL_P(s.node("upstream"));
+    auto upstream = ASSERT_NIL_P(s->node("upstream"));
     upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{1.0f, 2.0f}
     );
@@ -838,13 +870,13 @@ TEST(WriteTest, NextReportsErrorOnTimeLengthMismatch) {
 
     EXPECT_TRUE(captured.matches(x::errors::INTERNAL));
     EXPECT_EQ(
-        captured.data,
+        captured.data(),
         "write to channel 100: sample count 2 does not match timestamp count 1"
     );
     EXPECT_FALSE(changed);
 
     x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
+    s->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
@@ -894,15 +926,17 @@ TEST(WriteTest, ResetKeepsConsumedEdgeFedInput) {
         .ir = ir,
         .channels = {{100, ::x::telem::FLOAT32_T, 101}}
     };
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s.node("sink"));
+    auto sink_state = ASSERT_NIL_P(s->node("sink"));
     auto sink = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
     );
 
-    auto upstream = ASSERT_NIL_P(s.node("upstream"));
+    auto upstream = ASSERT_NIL_P(s->node("upstream"));
     upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{7.7f, 8.8f}
     );
@@ -983,10 +1017,12 @@ TEST(WriteTest, NextRespectsRefreshInputsGuard) {
         .ir = ir,
         .channels = {{100, ::x::telem::FLOAT32_T, 101}}
     };
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s.node("sink"));
+    auto sink_state = ASSERT_NIL_P(s->node("sink"));
     auto sink = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
     );
@@ -995,7 +1031,7 @@ TEST(WriteTest, NextRespectsRefreshInputsGuard) {
     ASSERT_NIL(sink->next(ctx));
 
     x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
+    s->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
@@ -1042,15 +1078,17 @@ TEST(WriteTest, NextSkipsEmptyInput) {
         .ir = ir,
         .channels = {{100, ::x::telem::FLOAT32_T, 101}}
     };
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s.node("sink"));
+    auto sink_state = ASSERT_NIL_P(s->node("sink"));
     auto sink = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
     );
 
-    auto upstream = ASSERT_NIL_P(s.node("upstream"));
+    auto upstream = ASSERT_NIL_P(s->node("upstream"));
     upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{}
     );
@@ -1059,14 +1097,14 @@ TEST(WriteTest, NextSkipsEmptyInput) {
     );
     upstream.mark_fresh(0);
 
-    auto sink_checker = ASSERT_NIL_P(s.node("sink"));
+    auto sink_checker = ASSERT_NIL_P(s->node("sink"));
     EXPECT_FALSE(sink_checker.refresh_inputs());
 
     auto ctx = make_context();
     ASSERT_NIL(sink->next(ctx));
 
     x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
+    s->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
@@ -1113,17 +1151,19 @@ TEST(WriteTest, NextHandlesSequentialWrites) {
         .ir = ir,
         .channels = {{100, ::x::telem::FLOAT32_T, 101}}
     };
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s.node("sink"));
+    auto sink_state = ASSERT_NIL_P(s->node("sink"));
     auto sink = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
     );
 
     auto ctx = make_context();
 
-    auto upstream1 = ASSERT_NIL_P(s.node("upstream"));
+    auto upstream1 = ASSERT_NIL_P(s->node("upstream"));
     upstream1.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{1.0f}
     );
@@ -1132,17 +1172,17 @@ TEST(WriteTest, NextHandlesSequentialWrites) {
     );
     upstream1.mark_fresh(0);
 
-    auto sink_checker1 = ASSERT_NIL_P(s.node("sink"));
+    auto sink_checker1 = ASSERT_NIL_P(s->node("sink"));
     EXPECT_TRUE(sink_checker1.refresh_inputs());
     ASSERT_NIL(sink->next(ctx));
 
     x::telem::Frame out1;
-    s.flush_into(out1, FLUSH_NOW);
+    s->flush_into(out1, FLUSH_NOW);
     EXPECT_FALSE(out1.empty());
     ASSERT_TRUE(out1.contains(100));
     EXPECT_FLOAT_EQ(out1.at<float>(100, 0), 1.0f);
 
-    auto upstream2 = ASSERT_NIL_P(s.node("upstream"));
+    auto upstream2 = ASSERT_NIL_P(s->node("upstream"));
     upstream2.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{2.0f}
     );
@@ -1151,12 +1191,12 @@ TEST(WriteTest, NextHandlesSequentialWrites) {
     );
     upstream2.mark_fresh(0);
 
-    auto sink_checker2 = ASSERT_NIL_P(s.node("sink"));
+    auto sink_checker2 = ASSERT_NIL_P(s->node("sink"));
     EXPECT_TRUE(sink_checker2.refresh_inputs());
     ASSERT_NIL(sink->next(ctx));
 
     x::telem::Frame out2;
-    s.flush_into(out2, FLUSH_NOW);
+    s->flush_into(out2, FLUSH_NOW);
     EXPECT_FALSE(out2.empty());
     ASSERT_TRUE(out2.contains(100));
     EXPECT_FLOAT_EQ(out2.at<float>(100, 0), 2.0f);
@@ -1211,16 +1251,18 @@ TEST(IntegrationTest, SourceToSinkFlow) {
         .ir = ir,
         .channels = {{1, ::x::telem::INT32_T, 2}, {3, ::x::telem::INT32_T, 4}}
     };
-    runtime::state::State s(cfg, runtime::errors::noop_handler);
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(cfg, runtime::errors::noop_handler)
+    );
 
     channels::Module module(nullptr, nullptr);
 
-    auto read_state = ASSERT_NIL_P(s.node("read"));
+    auto read_state = ASSERT_NIL_P(s->node("read"));
     auto source = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, read_node, std::move(read_state)))
     );
 
-    auto write_state = ASSERT_NIL_P(s.node("write"));
+    auto write_state = ASSERT_NIL_P(s->node("write"));
     auto sink = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, write_node, std::move(write_state)))
     );
@@ -1230,18 +1272,18 @@ TEST(IntegrationTest, SourceToSinkFlow) {
     auto time = ::x::telem::Series(std::vector<int64_t>{10, 20});
     ingest_frame.emplace(1, std::move(data));
     ingest_frame.emplace(2, std::move(time));
-    s.ingest(ingest_frame);
+    s->ingest(ingest_frame);
 
     auto ctx = make_context();
     ASSERT_NIL(source->next(ctx));
 
-    auto write_checker = ASSERT_NIL_P(s.node("write"));
+    auto write_checker = ASSERT_NIL_P(s->node("write"));
     EXPECT_TRUE(write_checker.refresh_inputs());
 
     ASSERT_NIL(sink->next(ctx));
 
     x::telem::Frame out;
-    s.flush_into(out, FLUSH_NOW);
+    s->flush_into(out, FLUSH_NOW);
     EXPECT_FALSE(out.empty());
     ASSERT_TRUE(out.contains(3));
     EXPECT_EQ(out.at<int32_t>(3, 0), 42);
@@ -1758,11 +1800,13 @@ TEST(ChannelWriteConstructionTest, ErrorsWhenInputMissing) {
     n.outputs.push_back(out);
     ir::IR ir;
     ir.nodes.push_back(n);
-    runtime::state::State state(
-        runtime::state::Config{.ir = ir, .channels = {}},
-        runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        runtime::state::State::open(
+            runtime::state::Config{.ir = ir, .channels = {}},
+            runtime::errors::noop_handler
+        )
     );
-    auto state_node = ASSERT_NIL_P(state.node("write"));
+    auto state_node = ASSERT_NIL_P(state->node("write"));
     channels::Module module(nullptr, nullptr);
     ASSERT_OCCURRED_AS_P(
         module.create(runtime::node::Config(ir, ir.nodes[0], std::move(state_node))),
@@ -1776,11 +1820,13 @@ TEST(ChannelModuleTest, ErrorsWhenSinkHasNeitherChannelKeyNorBindingEdge) {
     n.type = "write";
     ir::IR ir;
     ir.nodes.push_back(n);
-    runtime::state::State state(
-        runtime::state::Config{.ir = ir, .channels = {}},
-        runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        runtime::state::State::open(
+            runtime::state::Config{.ir = ir, .channels = {}},
+            runtime::errors::noop_handler
+        )
     );
-    auto state_node = ASSERT_NIL_P(state.node("sink"));
+    auto state_node = ASSERT_NIL_P(state->node("sink"));
     channels::Module module(nullptr, nullptr);
     ASSERT_OCCURRED_AS_P(
         module.create(runtime::node::Config(ir, ir.nodes[0], std::move(state_node))),
@@ -1793,23 +1839,25 @@ TEST(ChannelModuleTest, ErrorsWhenSinkHasNeitherChannelKeyNorBindingEdge) {
 /// for the test's duration.
 class SourceRebind {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     std::unique_ptr<runtime::node::Node> source;
 
     SourceRebind():
         prog(build_ir()),
-        state(
-            runtime::state::Config{
-                .ir = prog,
-                .channels =
-                    {{10, ::x::telem::FLOAT32_T, 0}, {20, ::x::telem::FLOAT32_T, 0}}
-            },
-            runtime::errors::noop_handler
-        ) {
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{
+                    .ir = prog,
+                    .channels =
+                        {{10, ::x::telem::FLOAT32_T, 0}, {20, ::x::telem::FLOAT32_T, 0}}
+                },
+                runtime::errors::noop_handler
+            )
+        )) {
         channels::Module module(nullptr, nullptr);
-        auto state_node = ASSERT_NIL_P(this->state.node("source"));
+        auto state_node = ASSERT_NIL_P(this->state->node("source"));
         this->source = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->prog,
@@ -1823,7 +1871,7 @@ public:
     SourceRebind &operator=(const SourceRebind &) = delete;
 
     runtime::state::Node node(const std::string &key) {
-        return ASSERT_NIL_P(this->state.node(key));
+        return ASSERT_NIL_P(this->state->node(key));
     }
 
     void ingest(const types::ChannelKey key, const uint32_t offset, const float v) {
@@ -1831,13 +1879,13 @@ public:
         d.alignment = ::x::telem::Alignment(1, offset);
         ::x::telem::Frame frame(1);
         frame.emplace(key, std::move(d));
-        this->state.ingest(frame);
+        this->state->ingest(frame);
     }
 
     /// @brief drops every read series but the latest on each channel.
     void clear_reads() {
         ::x::telem::Frame out;
-        this->state.flush_into(out, FLUSH_NOW);
+        this->state->flush_into(out, FLUSH_NOW);
     }
 
 private:

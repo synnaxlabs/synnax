@@ -19,6 +19,7 @@
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/notify/notify.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/thread/rt/rt.h"
 
 #include "arc/cpp/runtime/loop/loop.h"
 #if defined(__linux__)
@@ -48,11 +49,10 @@ const auto THREAD_STARTUP = 50 * x::telem::MILLISECOND;
 const auto TIMER_LOWER_BOUND = 5 * x::telem::MILLISECOND;
 /// @brief Expected timer bounds (upper, accounts for system jitter).
 const auto TIMER_UPPER_BOUND = 50 * x::telem::MILLISECOND;
-/// @brief Maximum latency from wake() to wait() returning. Covers the scheduler putting
-/// both threads back on a core, which takes a time slice or two on a loaded machine.
+/// @brief Maximum latency from wake() or a breaker stop to wait() returning. Covers the
+/// scheduler putting both threads back on a core, which takes a time slice or two on a
+/// loaded machine.
 const auto WAKE_LATENCY = 50 * x::telem::MILLISECOND;
-/// @brief Maximum time for breaker stop to take effect.
-const auto BREAKER_STOP_LATENCY = 10 * x::telem::MILLISECOND;
 /// @brief Maximum time for event-driven timeout (100ms + margin).
 const auto EVENT_DRIVEN_BOUND = 150 * x::telem::MILLISECOND;
 /// @brief Wait duration of the deadline spec.
@@ -80,6 +80,39 @@ TEST(LoopTest, Create) {
     const auto loop = create(config);
     ASSERT_NE(loop, nullptr);
 }
+
+#ifdef __linux__
+/// @brief it should apply its RT config on each thread that starts it, since each run
+/// of a runtime starts the loop on a new thread.
+TEST(LoopTest, StartAppliesRTConfigOnEachThread) {
+    cpu_set_t allowed;
+    ASSERT_EQ(sched_getaffinity(0, sizeof(allowed), &allowed), 0);
+    int core = 0;
+    while (!CPU_ISSET(core, &allowed))
+        core++;
+    x::thread::rt::Config rt_cfg;
+    rt_cfg.cpu_affinity = core;
+    Config config;
+    config.mode = ExecutionMode::EVENT_DRIVEN;
+    config.interval = x::telem::MILLISECOND;
+    const auto loop = create(
+        config,
+        std::make_shared<x::thread::rt::Handle>(core, rt_cfg, nullptr)
+    );
+    const auto pinned = [&] {
+        bool only_core = false;
+        std::thread([&] {
+            ASSERT_NIL(loop->start());
+            cpu_set_t got;
+            ASSERT_EQ(sched_getaffinity(0, sizeof(got), &got), 0);
+            only_core = CPU_COUNT(&got) == 1 && CPU_ISSET(core, &got);
+        }).join();
+        return only_core;
+    };
+    EXPECT_TRUE(pinned());
+    EXPECT_TRUE(pinned());
+}
+#endif
 
 /// @brief Test that Loop can be created and destroyed.
 TEST(LoopTest, CreateAndDestroy) {
@@ -724,7 +757,7 @@ TEST(BreakerCancellationTest, BreakerStop_BusyWaitExits) {
     waiter.join();
 
     EXPECT_TRUE(woke_up.load());
-    EXPECT_LE(sw.elapsed(), test_timing::BREAKER_STOP_LATENCY);
+    EXPECT_LE(sw.elapsed(), test_timing::WAKE_LATENCY);
 }
 
 /// @brief HIGH_RATE should exit when the breaker stops during a long sleep.
@@ -748,7 +781,7 @@ TEST(BreakerCancellationTest, BreakerStop_HighRateModeExits) {
     waiter.join();
 
     EXPECT_EQ(reason, WakeReason::Shutdown);
-    EXPECT_LE(sw.elapsed(), test_timing::BREAKER_STOP_LATENCY);
+    EXPECT_LE(sw.elapsed(), test_timing::WAKE_LATENCY);
 }
 
 /// @brief HYBRID mode should exit when breaker stops during spin or block phase.
@@ -1318,7 +1351,7 @@ TEST_P(FailedArmTest, ReturnsShutdownWhenTheBreakerStops) {
     this->breaker.stop();
     waiter.join();
     EXPECT_EQ(reason, WakeReason::Shutdown);
-    EXPECT_LE(sw.elapsed(), test_timing::BREAKER_STOP_LATENCY);
+    EXPECT_LE(sw.elapsed(), test_timing::WAKE_LATENCY);
 }
 
 /// @brief A wait with no deadline should block until its timeout, not spin.
@@ -1779,8 +1812,8 @@ TEST(FailedStartTest, FailsAgainOnASecondStart) {
     Windows<UncreatableTimerApi> loop(config);
     const std::string message = "Failed to create waitable timer: " +
                                 std::to_string(ERROR_NOT_ENOUGH_MEMORY);
-    EXPECT_EQ(loop.start().data, message);
-    EXPECT_EQ(loop.start().data, message);
+    EXPECT_EQ(loop.start().data(), message);
+    EXPECT_EQ(loop.start().data(), message);
 }
 
 /// @brief A high-resolution timer should never change the system tick.

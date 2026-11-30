@@ -18,13 +18,13 @@ pb::Series Series::to_proto() const {
     pb.set_data_type(this->type.name());
     pb.set_data(this->buffer.get(), byte_size());
     pb.set_alignment(this->alignment.uint64());
+    pb.set_clock(this->clock);
     return pb;
 }
 
 std::pair<Series, x::errors::Error> Series::from_proto(const pb::Series &pb) {
     auto [tr, err] = TimeRange::from_proto(pb.time_range());
-    if (err) return {Series(UNKNOWN_T, 0), err};
-    return {Series(pb, tr), x::errors::NIL};
+    return {Series(pb, tr), err};
 }
 
 }

@@ -55,8 +55,12 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
             resource,
             NISysCfgResourcePropertyIsSimulated,
             &is_simulated
-        ))
-        return {dev, err};
+        )) {
+        LOG(WARNING) << SCAN_LOG_PREFIX
+                     << "device missing simulated property, skipping: "
+                     << err.message();
+        return {Device(), SKIP_DEVICE_ERR};
+    }
     dev.is_simulated = is_simulated;
     VLOG(1) << SCAN_LOG_PREFIX << "processing device resource: " << resource;
     VLOG(1) << SCAN_LOG_PREFIX << "device rack: " << dev.rack;
@@ -201,15 +205,17 @@ Scanner::scan(const common::ScannerContext &ctx) {
                 this->session,
                 resources,
                 &curr_resource
-            ))
-            break;
+            )) {
+            if (next_err.matches(errors::END_OF_ENUM)) break;
+            this->syscfg->CloseHandle(resources);
+            return {{}, next_err};
+        }
         auto [dev, parse_err] = this->parse_device(curr_resource);
         this->syscfg->CloseHandle(curr_resource);
         if (parse_err) continue;
         ni_devices.push_back(std::move(dev));
     }
     auto close_err = this->syscfg->CloseHandle(resources);
-    if (err.skip(SKIP_DEVICE_ERR)) return {{}, err};
 
     // Stage 2: Resolve parent links (O(N) total, O(1) per device).
     // Build map: provides_link_name -> device key (chassis only).
@@ -252,7 +258,7 @@ bool has_complete_hardware(const x::json::json::object_t &properties) {
     const auto it = properties.find(HARDWARE_KEY);
     if (it == properties.end()) return false;
     x::json::Parser parser(it->second);
-    const auto hardware = ::synnax::ni::Hardware::parse(parser);
+    const auto hardware = ::synnax::ni::device::Hardware::parse(parser);
     return parser.ok() && is_complete(hardware);
 }
 }

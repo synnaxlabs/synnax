@@ -11,8 +11,8 @@ import type { theme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   box,
-  closedBounds,
   color,
+  endpoints,
   location,
   notation,
   scale,
@@ -41,7 +41,7 @@ const gaugeState = staleness.stateZ.extend({
   notation: notation.notationZ.default("standard"),
   location: location.xy.default({ x: "left", y: "center" }),
   units: z.string().default(""),
-  bounds: closedBounds.closedBoundsZ().default({ lower: 0, upper: 100 }),
+  bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
   // New gauge configuration properties
   barWidth: z.number().default(12), // Width of the gauge bar in pixels
 });
@@ -182,7 +182,7 @@ export class Gauge
       level: i.textLevel,
       justify: "center",
       weight: 450,
-      code: true,
+      variant: "numeric",
       useAtlas: true,
     });
     draw2d.text({
@@ -192,7 +192,7 @@ export class Gauge
       shade: 8,
       level: text.downLevel(i.textLevel),
       justify: "center",
-      code: true,
+      variant: "numeric",
       useAtlas: true,
     });
 
@@ -203,7 +203,7 @@ export class Gauge
       shade: 7,
       level: i.labelLevel,
       justify: "center",
-      code: true,
+      variant: "numeric",
       useAtlas: true,
     });
 
@@ -214,7 +214,7 @@ export class Gauge
       shade: 7,
       level: i.labelLevel,
       justify: "center",
-      code: true,
+      variant: "numeric",
       useAtlas: true,
     });
 

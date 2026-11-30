@@ -22,7 +22,9 @@ import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import { Aether } from "@/aether";
 import { theming } from "@/theming/aether";
 
-const FONT_URLS = [
+const FONT_URLS: theming.FontSpec[] = [
+  { name: "Inter Variable", url: inter900 },
+  { name: "Inter Tabular", url: inter900, tabular: true },
   { name: "Inter Nine", url: inter900 },
   { name: "Inter Eight", url: inter800 },
   { name: "Inter Seven", url: inter700 },
@@ -53,7 +55,7 @@ export interface ProviderProps extends Base.ProviderProps {}
 
 /**
  * The lyra theming provider plus a bridge that hands the theme and its fonts to the
- * aether worker thread. Mount it inside the Aether provider.
+ * Aether worker thread. Mount it inside the Aether provider.
  */
 export const Provider = ({ children, ...rest }: ProviderProps): ReactElement => (
   <Base.Provider {...rest}>

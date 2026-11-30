@@ -33,6 +33,7 @@ export { device } from "@/device";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
+  AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
   ContiguityError,
@@ -53,6 +54,7 @@ export {
   NotCachedError,
   NotFoundError,
   PathError,
+  ProviderLinkedError,
   QueryError,
   RouteError,
   SessionEndedError,
@@ -87,10 +89,14 @@ export { ranger } from "@/ranger";
 export { resource } from "@/resource";
 export { schematic } from "@/schematic";
 export { secret } from "@/secret";
+export { serial } from "@/serial";
 export { sift } from "@/sift";
 export { status, type StatusZodObject } from "@/status";
 export { table } from "@/table";
 export { task } from "@/task";
+export { tcp } from "@/tcp";
+export { tls } from "@/tls";
+export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
 export {

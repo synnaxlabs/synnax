@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type value struct {
@@ -41,21 +42,32 @@ type ProgramState struct {
 
 // New creates a state manager for the given program IR.
 // It initializes output storage for all node outputs and maps channel keys
-// to their indexes.
-func New(inter ir.IR) *ProgramState {
+// to their indexes. It fails when a node output has a type that holds no data type,
+// such as a flow over a bytes channel.
+func New(inter ir.IR) (*ProgramState, error) {
 	s := &ProgramState{
 		ir:      inter,
 		outputs: make(map[ir.Handle]*value),
 	}
 	for _, node := range inter.Nodes {
 		for _, p := range node.Outputs {
+			dt, ok := slotDataType(p.Type)
+			if !ok {
+				return nil, errors.Wrapf(
+					validate.ErrValidation,
+					"node %s output %s has type %s, which has no data type",
+					node.Key,
+					p.Name,
+					p.Type,
+				)
+			}
 			s.outputs[ir.Handle{Node: node.Key, Param: p.Name}] = &value{
-				data: telem.Series{DataType: p.Type.ToTelem()},
+				data: telem.Series{DataType: dt},
 				time: telem.Series{DataType: telem.TimestampT},
 			}
 		}
 	}
-	return s
+	return s, nil
 }
 
 // Node creates a node-specific state accessor for the given node key.
@@ -146,7 +158,11 @@ func (s *ProgramState) bindInput(nd *State, key string, i int, p types.Param) bo
 		Param: ir.DefaultOutputParam,
 	}
 	nd.ir.inputs[i] = ir.Edge{Source: src, Target: target}
-	data := telem.NewSeriesFromAny(types.DecodeValue(p.Value, p.Type), p.Type.ToTelem())
+	dt, ok := slotDataType(p.Type)
+	if !ok {
+		panic("arc: type " + p.Type.String() + " has no data type")
+	}
+	data := telem.NewSeriesFromAny(types.DecodeValue(p.Value, p.Type), dt)
 	time := telem.NewSeriesV[telem.TimeStamp](0)
 	nd.aligned.data[i] = data
 	nd.aligned.time[i] = time
@@ -694,7 +710,20 @@ func isSeriesTruthy(s telem.Series) bool {
 		return s.ValueAt[telem.TimeStamp](-1) != 0
 	case telem.StringT:
 		return len(s.At(-1)) > 0
-	case telem.UnknownT, telem.UUIDT, telem.BytesT, telem.JSONT:
+	case telem.UUIDT, telem.BytesT, telem.JSONT:
 	}
 	return false
+}
+
+// slotDataType returns the data type of the series that a value slot of type t holds,
+// and false when t holds none. A channel slot holds channel keys, and a series slot
+// holds samples of its element.
+func slotDataType(t types.Type) (telem.DataType, bool) {
+	switch {
+	case t.Kind == types.KindChan:
+		return telem.Uint32T, true
+	case t.Kind == types.KindSeries && t.Elem != nil:
+		return slotDataType(*t.Elem)
+	}
+	return t.ToTelem()
 }

@@ -12,6 +12,7 @@ package query
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
@@ -45,10 +46,14 @@ type refStep struct {
 	kind stepKind
 	// field is the Go name of the field a field or leaf step reads.
 	field string
+	// name is the Oracle name of that field, which is its segment in a path.
+	name string
 	// optional is true when a field step reads a pointer to a struct.
 	optional bool
-	// elem is the type of an array step's elements.
+	// elem is the type of an array step's elements or a map step's values.
 	elem resolution.TypeRef
+	// key is the type of a map step's keys.
+	key resolution.TypeRef
 	// union and variant name the union type and the variant a variant step switches to.
 	union   resolution.Type
 	variant string
@@ -92,10 +97,10 @@ type refSite struct {
 	mode  leafMode
 }
 
-// inArray reports whether the site reaches its field through an array.
-func (s refSite) inArray() bool {
+// inElem reports whether the site reaches its field through an array or a map.
+func (s refSite) inElem() bool {
 	return slices.ContainsFunc(s.steps, func(st refStep) bool {
-		return st.kind == stepArray
+		return st.kind == stepArray || st.kind == stepMap
 	})
 }
 
@@ -194,6 +199,7 @@ func (w *refWalker) walkField(
 			steps: append(slices.Clone(steps), refStep{
 				kind:  stepLeaf,
 				field: naming.GetFieldName(f),
+				name:  f.Name,
 			}),
 			field: f,
 			mode:  leafModeOf(f, isSlice),
@@ -228,6 +234,7 @@ func (w *refWalker) walkField(
 	fieldStep := refStep{
 		kind:     stepField,
 		field:    naming.GetFieldName(f),
+		name:     f.Name,
 		optional: f.Optional && !isSlice,
 	}
 	next := append(slices.Clone(steps), fieldStep)
@@ -235,7 +242,7 @@ func (w *refWalker) walkField(
 	case isSlice:
 		next = append(next, refStep{kind: stepArray, elem: ref})
 	case isMap:
-		next = append(next, refStep{kind: stepMap, elem: ref})
+		next = append(next, refStep{kind: stepMap, key: f.Type.TypeArgs[0], elem: ref})
 	}
 	switch form := resolved.Form.(type) {
 	case resolution.StructForm:
@@ -386,17 +393,23 @@ type nestedRef struct {
 	// InlineBody is the body of the reference's Inline function, empty unless OnDelete
 	// is "Inline".
 	InlineBody string
-	// usesSlices is true when the generated code calls the slices package.
-	usesSlices bool
+	// LocateBody is the body of the reference's Locate function, empty when the
+	// reference reaches each target through fields alone.
+	LocateBody string
+	// usesSlices and usesMaps are true when the generated code calls those packages.
+	usesSlices, usesMaps bool
+	// usesStrconv and usesFmt are true when the generated code calls those packages.
+	usesStrconv, usesFmt bool
 }
 
 // renderer writes the Go code that walks the sites of one reference.
 type renderer struct {
-	r          *resolver.Resolver
-	ctx        *resolver.Context
-	info       refInfo
-	vars       int
-	usesSlices bool
+	r                    *resolver.Resolver
+	ctx                  *resolver.Context
+	info                 refInfo
+	vars                 int
+	usesSlices, usesMaps bool
+	usesStrconv, usesFmt bool
 }
 
 func (rd *renderer) nextVar(prefix string) string {
@@ -460,56 +473,91 @@ func (rd *renderer) variantGoType(s refStep) string {
 	return prefix + casing.VariantTypeName(name, s.variant)
 }
 
-// walk writes code that reaches every leaf under nodes from expr. When mutable is true,
-// the code can assign to each leaf it reaches.
+// walkMode is what the code that walk writes does with each leaf it reaches.
+type walkMode uint8
+
+const (
+	// walkRead reads each leaf.
+	walkRead walkMode = iota
+	// walkWrite can assign to each leaf.
+	walkWrite
+	// walkLocate reads each leaf with the path to it.
+	walkLocate
+)
+
+// walk writes code that reaches every leaf under nodes from expr. In walkLocate mode,
+// leaf also gets the Go expressions of the path segments from e to the leaf, which
+// path starts.
 func (rd *renderer) walk(
 	b *strings.Builder,
 	nodes []*stepNode,
 	expr string,
-	mutable bool,
-	leaf func(b *strings.Builder, expr string),
+	mode walkMode,
+	path []string,
+	leaf func(b *strings.Builder, expr string, path []string),
 ) {
+	at := func(segment string) []string {
+		if mode != walkLocate {
+			return nil
+		}
+		return append(slices.Clone(path), segment)
+	}
 	var variants []*stepNode
 	for _, n := range nodes {
 		switch n.step.kind {
 		case stepLeaf:
 			if n.step.field == "" {
-				leaf(b, expr)
+				leaf(b, expr, path)
 				continue
 			}
-			leaf(b, expr+"."+n.step.field)
+			leaf(b, expr+"."+n.step.field, at(strconv.Quote(n.step.name)))
 		case stepField:
 			next := expr + "." + n.step.field
+			children := at(strconv.Quote(n.step.name))
 			if n.step.optional {
 				fmt.Fprintf(b, "if %s != nil {\n", next)
-				rd.walk(b, n.children, next, mutable, leaf)
+				rd.walk(b, n.children, next, mode, children, leaf)
 				b.WriteString("}\n")
 				continue
 			}
-			rd.walk(b, n.children, next, mutable, leaf)
+			rd.walk(b, n.children, next, mode, children, leaf)
 		case stepArray:
-			if mutable {
+			switch mode {
+			case walkWrite:
 				i := rd.nextVar("i")
 				fmt.Fprintf(b, "for %s := range %s {\n", i, expr)
-				rd.walk(b, n.children, fmt.Sprintf("%s[%s]", expr, i), mutable, leaf)
-			} else {
+				next := fmt.Sprintf("%s[%s]", expr, i)
+				rd.walk(b, n.children, next, mode, nil, leaf)
+			case walkLocate:
+				rd.usesStrconv = true
+				i, v := rd.nextVar("i"), rd.nextVar("v")
+				fmt.Fprintf(b, "for %s, %s := range %s {\n", i, v, expr)
+				rd.walk(b, n.children, v, mode, at("strconv.Itoa("+i+")"), leaf)
+			case walkRead:
 				v := rd.nextVar("v")
 				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
-				rd.walk(b, n.children, v, mutable, leaf)
+				rd.walk(b, n.children, v, mode, nil, leaf)
 			}
 			b.WriteString("}\n")
 		case stepMap:
-			v := rd.nextVar("v")
-			if !mutable {
-				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
-				rd.walk(b, n.children, v, mutable, leaf)
+			switch mode {
+			case walkWrite:
+				v, k := rd.nextVar("v"), rd.nextVar("k")
+				fmt.Fprintf(b, "for %s, %s := range %s {\n", k, v, expr)
+				rd.walk(b, n.children, v, mode, nil, leaf)
+				fmt.Fprintf(b, "%s[%s] = %s\n}\n", expr, k, v)
+			case walkLocate:
+				rd.usesFmt = true
+				k, v := rd.nextVar("k"), rd.nextVar("v")
+				fmt.Fprintf(b, "for %s, %s := range %s {\n", k, v, expr)
+				rd.walk(b, n.children, v, mode, at("fmt.Sprint("+k+")"), leaf)
 				b.WriteString("}\n")
-				continue
+			case walkRead:
+				v := rd.nextVar("v")
+				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
+				rd.walk(b, n.children, v, mode, nil, leaf)
+				b.WriteString("}\n")
 			}
-			k := rd.nextVar("k")
-			fmt.Fprintf(b, "for %s, %s := range %s {\n", k, v, expr)
-			rd.walk(b, n.children, v, mutable, leaf)
-			fmt.Fprintf(b, "%s[%s] = %s\n}\n", expr, k, v)
 		case stepVariant:
 			variants = append(variants, n)
 		}
@@ -521,8 +569,8 @@ func (rd *renderer) walk(
 	fmt.Fprintf(b, "switch %s := %s.Variant.(type) {\n", v, expr)
 	for _, n := range variants {
 		fmt.Fprintf(b, "case %s:\n", rd.variantGoType(n.step))
-		rd.walk(b, n.children, v, mutable, leaf)
-		if mutable {
+		rd.walk(b, n.children, v, mode, path, leaf)
+		if mode == walkWrite {
 			fmt.Fprintf(b, "%s.Variant = %s\n", expr, v)
 		}
 	}
@@ -533,246 +581,379 @@ func (rd *renderer) targetsBody(ref *walkedRef) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "var targets []%s\n", rd.info.TargetType())
 	mode := ref.sites[0].mode
-	rd.walk(&b, ref.tree(), "e", false, func(b *strings.Builder, expr string) {
-		switch mode {
-		case leafRequired:
-			fmt.Fprintf(b, "targets = append(targets, %s)\n", rd.target(expr))
-		case leafZero:
-			fmt.Fprintf(
-				b,
-				"if %s != %s {\ntargets = append(targets, %s)\n}\n",
-				expr,
-				rd.info.ZeroOperand(),
-				rd.target(expr),
-			)
-		case leafOptional:
-			fmt.Fprintf(
-				b,
-				"if %s != nil {\ntargets = append(targets, %s)\n}\n",
-				expr,
-				rd.target("*"+expr),
-			)
-		case leafSlice, leafMap:
-			k := rd.nextVar("k")
-			fmt.Fprintf(
-				b,
-				"for _, %s := range %s {\ntargets = append(targets, %s)\n}\n",
-				k,
-				expr,
-				rd.target(k),
-			)
-		}
-	})
+	rd.walk(
+		&b,
+		ref.tree(),
+		"e",
+		walkRead,
+		nil,
+		func(b *strings.Builder, expr string, _ []string) {
+			switch mode {
+			case leafRequired:
+				fmt.Fprintf(b, "targets = append(targets, %s)\n", rd.target(expr))
+			case leafZero:
+				fmt.Fprintf(
+					b,
+					"if %s != %s {\ntargets = append(targets, %s)\n}\n",
+					expr,
+					rd.info.ZeroOperand(),
+					rd.target(expr),
+				)
+			case leafOptional:
+				fmt.Fprintf(
+					b,
+					"if %s != nil {\ntargets = append(targets, %s)\n}\n",
+					expr,
+					rd.target("*"+expr),
+				)
+			case leafSlice, leafMap:
+				k := rd.nextVar("k")
+				fmt.Fprintf(
+					b,
+					"for _, %s := range %s {\ntargets = append(targets, %s)\n}\n",
+					k,
+					expr,
+					rd.target(k),
+				)
+			}
+		},
+	)
 	b.WriteString("return targets")
 	return b.String()
 }
 
+// locateBody returns the code that returns the path to the first place in e that holds
+// the target t, or nothing when ref reaches each target through fields alone.
+func (rd *renderer) locateBody(ref *walkedRef) string {
+	mode := ref.sites[0].mode
+	positioned := slices.ContainsFunc(ref.sites, func(s refSite) bool {
+		return slices.ContainsFunc(s.steps, func(st refStep) bool {
+			return st.kind == stepArray || st.kind == stepMap
+		})
+	})
+	if !positioned && mode != leafSlice && mode != leafMap {
+		return ""
+	}
+	var b strings.Builder
+	rd.walk(
+		&b,
+		ref.tree(),
+		"e",
+		walkLocate,
+		nil,
+		func(b *strings.Builder, expr string, path []string) {
+			rd.locateLeaf(b, expr, path, mode)
+		},
+	)
+	b.WriteString("return nil")
+	return b.String()
+}
+
+// locateLeaf writes code that returns path when the field at expr holds t, with the
+// index or map key of the element that holds it for a slice or map field.
+func (rd *renderer) locateLeaf(
+	b *strings.Builder,
+	expr string,
+	path []string,
+	mode leafMode,
+) {
+	found := func(path ...string) string {
+		return "return []string{" + strings.Join(path, ", ") + "}"
+	}
+	switch mode {
+	case leafRequired, leafZero:
+		fmt.Fprintf(b, "if %s == t {\n%s\n}\n", rd.operand(expr), found(path...))
+	case leafOptional:
+		fmt.Fprintf(
+			b,
+			"if %s != nil && %s == t {\n%s\n}\n",
+			expr,
+			rd.operand("*"+expr),
+			found(path...),
+		)
+	case leafSlice:
+		rd.usesStrconv = true
+		i, k := rd.nextVar("i"), rd.nextVar("k")
+		fmt.Fprintf(
+			b,
+			"for %s, %s := range %s {\nif %s == t {\n%s\n}\n}\n",
+			i,
+			k,
+			expr,
+			rd.operand(k),
+			found(slices.Concat(path, []string{"strconv.Itoa(" + i + ")"})...),
+		)
+	case leafMap:
+		rd.usesFmt = true
+		k, v := rd.nextVar("k"), rd.nextVar("v")
+		fmt.Fprintf(
+			b,
+			"for %s, %s := range %s {\nif %s == t {\n%s\n}\n}\n",
+			k,
+			v,
+			expr,
+			rd.operand(v),
+			found(slices.Concat(path, []string{"fmt.Sprint(" + k + ")"})...),
+		)
+	}
+}
+
 // detachBody returns the code that removes the target t from e, or nothing when the
-// sites of ref hold no array to remove a required field's element from.
-func (rd *renderer) detachBody(ref *walkedRef) (string, error) {
+// sites of ref hold no array or map to remove a required field's element or entry from.
+func (rd *renderer) detachBody(ref *walkedRef) string {
 	mode := ref.sites[0].mode
 	if mode != leafRequired {
-		return rd.detachLeafBody(ref, mode), nil
+		return rd.detachLeafBody(ref, mode)
 	}
-	prefix, suffixes, ok, err := arrayPaths(ref)
-	if err != nil || !ok {
-		return "", err
+	groups, ok := elemGroups(ref)
+	if !ok {
+		return ""
 	}
-	return rd.detachElemBody(ref, prefix, suffixes), nil
+	var b strings.Builder
+	for _, g := range groups {
+		rd.detachElemBody(&b, g)
+	}
+	return b.String()
 }
 
 // detachLeafBody returns the code that clears or removes the target t at each leaf of
 // ref, whose sites hold no required field.
 func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 	var b strings.Builder
-	rd.walk(&b, ref.tree(), "e", true, func(b *strings.Builder, expr string) {
-		switch mode {
-		case leafZero:
-			fmt.Fprintf(
-				b,
-				"if %s == t {\n%s = %s\n}\n",
-				rd.target(expr),
-				expr,
-				rd.info.Zero,
-			)
-		case leafOptional:
-			fmt.Fprintf(
-				b,
-				"if %s != nil && %s == t {\n%s = nil\n}\n",
-				expr,
-				rd.target("*"+expr),
-				expr,
-			)
-		case leafSlice:
-			rd.usesSlices = true
-			k := rd.nextVar("k")
-			fmt.Fprintf(
-				b,
-				"%s = slices.DeleteFunc(%s, func(%s %s) bool {\nreturn %s == t\n})\n",
-				expr,
-				expr,
-				k,
-				rd.info.ElemGoType,
-				rd.target(k),
-			)
-		case leafMap:
-			k, v := rd.nextVar("k"), rd.nextVar("v")
-			fmt.Fprintf(
-				b,
-				"for %s, %s := range %s {\nif %s == t {\ndelete(%s, %s)\n}\n}\n",
-				k,
-				v,
-				expr,
-				rd.operand(v),
-				expr,
-				k,
-			)
-		case leafRequired:
-			panic("detach walk reached a required leaf")
-		}
-	})
+	rd.walk(
+		&b,
+		ref.tree(),
+		"e",
+		walkWrite,
+		nil,
+		func(b *strings.Builder, expr string, _ []string) {
+			switch mode {
+			case leafZero:
+				fmt.Fprintf(
+					b,
+					"if %s == t {\n%s = %s\n}\n",
+					rd.target(expr),
+					expr,
+					rd.info.Zero,
+				)
+			case leafOptional:
+				fmt.Fprintf(
+					b,
+					"if %s != nil && %s == t {\n%s = nil\n}\n",
+					expr,
+					rd.target("*"+expr),
+					expr,
+				)
+			case leafSlice:
+				rd.usesSlices = true
+				k := rd.nextVar("k")
+				fmt.Fprintf(
+					b,
+					"%s = slices.DeleteFunc(%s, func(%s %s) bool {\nreturn %s == t\n})\n",
+					expr,
+					expr,
+					k,
+					rd.info.ElemGoType,
+					rd.target(k),
+				)
+			case leafMap:
+				k, v := rd.nextVar("k"), rd.nextVar("v")
+				fmt.Fprintf(
+					b,
+					"for %s, %s := range %s {\nif %s == t {\ndelete(%s, %s)\n}\n}\n",
+					k,
+					v,
+					expr,
+					rd.operand(v),
+					expr,
+					k,
+				)
+			case leafRequired:
+				panic("detach walk reached a required leaf")
+			}
+		},
+	)
 	return b.String()
 }
 
-// arrayPaths splits the sites of ref at the nearest array that holds a required field,
-// which drops with that array's element. It returns the shared path to the array and
-// the path from each element to the field. It returns false when a site holds no array,
-// and an error when the sites reach their arrays through different paths.
-func arrayPaths(ref *walkedRef) ([]refStep, [][]refStep, bool, error) {
-	var (
-		prefix   []refStep
-		suffixes [][]refStep
-	)
-	for i, s := range ref.sites {
+// elemGroup is the sites of a reference that share the path to the nearest array or
+// map holding their required field, which drops with that array's element or map's
+// entry.
+type elemGroup struct {
+	// prefix is the path to the array or map, ending at its step.
+	prefix []refStep
+	// suffixes are the paths from each element to the field.
+	suffixes [][]refStep
+}
+
+// elemGroups groups the sites of ref by the path to the nearest array or map that
+// holds their field. It returns false when a site holds neither.
+func elemGroups(ref *walkedRef) ([]elemGroup, bool) {
+	var groups []elemGroup
+	for _, s := range ref.sites {
 		at := -1
 		for j, st := range s.steps {
-			if st.kind == stepArray {
+			if st.kind == stepArray || st.kind == stepMap {
 				at = j
 			}
 		}
 		if at < 0 {
-			return nil, nil, false, nil
+			return nil, false
 		}
-		head := s.steps[:at]
-		if i == 0 {
-			prefix = head
-		} else if !slices.EqualFunc(prefix, head, func(a, b refStep) bool {
-			return a.id() == b.id()
-		}) {
-			return nil, nil, false, errors.Newf(
-				"@ref field %s reaches its arrays through different paths, so it "+
-					"cannot detach",
-				ref.path,
-			)
+		prefix := s.steps[:at+1]
+		i := slices.IndexFunc(groups, func(g elemGroup) bool {
+			return slices.EqualFunc(g.prefix, prefix, func(a, b refStep) bool {
+				return a.id() == b.id()
+			})
+		})
+		if i < 0 {
+			groups = append(groups, elemGroup{prefix: prefix})
+			i = len(groups) - 1
 		}
-		suffixes = append(suffixes, s.steps[at+1:])
+		groups[i].suffixes = append(groups[i].suffixes, s.steps[at+1:])
 	}
-	return prefix, suffixes, true, nil
+	return groups, true
 }
 
-// detachElemBody returns the code that removes each element that holds the target t
-// from the array at prefix.
-func (rd *renderer) detachElemBody(
-	ref *walkedRef, prefix []refStep, suffixes [][]refStep,
-) string {
-	var b strings.Builder
-	elem := rd.r.ResolveTypeRef(ref.sites[0].steps[len(prefix)].elem, rd.ctx)
-	end := refStep{kind: stepLeaf}
-	head := append(slices.Clone(prefix[:len(prefix)-1]), end)
-	head[len(head)-1].field = prefix[len(prefix)-1].field
-	rd.usesSlices = true
+// detachElemBody writes to b the code that removes each element that holds the target
+// t from the array or map of g.
+func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup) {
+	container := g.prefix[len(g.prefix)-1]
+	elem := rd.r.ResolveTypeRef(container.elem, rd.ctx)
+	holder := g.prefix[len(g.prefix)-2]
+	head := append(
+		slices.Clone(g.prefix[:len(g.prefix)-2]),
+		refStep{kind: stepLeaf, field: holder.field},
+	)
 	rd.walk(
-		&b,
+		b,
 		buildTree([][]refStep{head}),
 		"e",
-		true,
-		func(b *strings.Builder, expr string) {
+		walkWrite,
+		nil,
+		func(b *strings.Builder, expr string, _ []string) {
 			v := rd.nextVar("v")
-			fmt.Fprintf(
-				b,
-				"%s = slices.DeleteFunc(%s, func(%s %s) bool {\n",
-				expr,
-				expr,
-				v,
-				elem,
-			)
+			if container.kind == stepMap {
+				rd.usesMaps = true
+				fmt.Fprintf(
+					b,
+					"maps.DeleteFunc(%s, func(_ %s, %s %s) bool {\n",
+					expr,
+					rd.r.ResolveTypeRef(container.key, rd.ctx),
+					v,
+					elem,
+				)
+			} else {
+				rd.usesSlices = true
+				fmt.Fprintf(
+					b,
+					"%s = slices.DeleteFunc(%s, func(%s %s) bool {\n",
+					expr,
+					expr,
+					v,
+					elem,
+				)
+			}
 			rd.walk(
 				b,
-				buildTree(suffixes),
+				buildTree(g.suffixes),
 				v,
-				false,
-				func(b *strings.Builder, expr string) {
+				walkRead,
+				nil,
+				func(b *strings.Builder, expr string, _ []string) {
 					fmt.Fprintf(b, "if %s == t {\nreturn true\n}\n", rd.target(expr))
 				},
 			)
 			b.WriteString("return false\n})\n")
 		},
 	)
+}
+
+// retargetBody returns the code that moves e from each target that to holds to the
+// target it maps to, through every leaf under nodes. A @ref array drops a moved element
+// whose new target it already holds.
+func (rd *renderer) retargetBody(nodes []*stepNode, mode leafMode) string {
+	var b strings.Builder
+	rd.walk(
+		&b,
+		nodes,
+		"e",
+		walkWrite,
+		nil,
+		func(b *strings.Builder, expr string, _ []string) {
+			// Each statement scopes t to itself, and the walk's own variables carry a
+			// number, so t shadows nothing. An index needs no parentheses around a
+			// composite literal.
+			const t = "t"
+			switch mode {
+			case leafRequired, leafZero:
+				fmt.Fprintf(
+					b,
+					"if %s, ok := to[%s]; ok {\n%s\n}\n",
+					t,
+					rd.target(expr),
+					rd.assign(expr),
+				)
+			case leafOptional:
+				assign := "*" + expr + " = " + t
+				if rd.info.IsID {
+					assign = rd.assign(expr)
+				}
+				fmt.Fprintf(
+					b,
+					"if %s != nil {\nif %s, ok := to[%s]; ok {\n%s\n}\n}\n",
+					expr,
+					t,
+					rd.target("*"+expr),
+					assign,
+				)
+			case leafSlice:
+				rd.retargetSlice(b, expr)
+			case leafMap:
+				rd.retargetMap(b, expr)
+			}
+		},
+	)
 	return b.String()
 }
 
-// retargetBody returns the code that moves e from the target from to the target to
-// through every leaf under nodes. A @ref array that holds to drops from instead.
-func (rd *renderer) retargetBody(nodes []*stepNode, mode leafMode) string {
-	var b strings.Builder
-	rd.walk(&b, nodes, "e", true, func(b *strings.Builder, expr string) {
-		switch mode {
-		case leafRequired, leafZero:
-			fmt.Fprintf(
-				b,
-				"if %s == from {\n%s\n}\n",
-				rd.operand(expr),
-				rd.assign(expr),
-			)
-		case leafOptional:
-			assign := "*" + expr + " = to"
-			if rd.info.IsID {
-				assign = rd.assign(expr)
-			}
-			fmt.Fprintf(
-				b,
-				"if %s != nil && %s == from {\n%s\n}\n",
-				expr,
-				rd.operand("*"+expr),
-				assign,
-			)
-		case leafSlice:
-			rd.usesSlices = true
-			k, i := rd.nextVar("k"), rd.nextVar("i")
-			elem := fmt.Sprintf("%s[%s]", expr, i)
-			fmt.Fprintf(
-				b,
-				"if slices.ContainsFunc(%[1]s, func(%[2]s %[3]s) bool {\n"+
-					"return %[4]s == to\n}) {\n"+
-					"%[1]s = slices.DeleteFunc(%[1]s, func(%[2]s %[3]s) bool {\n"+
-					"return %[4]s == from\n})\n"+
-					"} else {\nfor %[5]s := range %[1]s {\n"+
-					"if %[6]s == from {\n%[7]s\n}\n}\n}\n",
-				expr,
-				k,
-				rd.info.ElemGoType,
-				rd.operand(k),
-				i,
-				rd.operand(elem),
-				rd.assign(elem),
-			)
-		case leafMap:
-			k, v := rd.nextVar("k"), rd.nextVar("v")
-			fmt.Fprintf(
-				b,
-				"for %s, %s := range %s {\nif %s == from {\n%s\n%s[%s] = %s\n}\n}\n",
-				k,
-				v,
-				expr,
-				rd.operand(v),
-				rd.assign(v),
-				expr,
-				k,
-				v,
-			)
-		}
-	})
-	return b.String()
+// retargetSlice writes the code that moves each element of the slice at expr through
+// gorp.RetargetEach.
+func (rd *renderer) retargetSlice(b *strings.Builder, expr string) {
+	k := rd.nextVar("k")
+	set := "*" + k + " = t"
+	if rd.info.IsID {
+		set = rd.assign(k)
+	}
+	fmt.Fprintf(
+		b,
+		"%[1]s = gorp.RetargetEach(\n%[1]s,\nto,\n"+
+			"func(%[2]s %[3]s) %[4]s {\nreturn %[5]s\n},\n"+
+			"func(%[2]s *%[3]s, t %[4]s) {\n%[6]s\n},\n)\n",
+		expr,
+		k,
+		rd.info.ElemGoType,
+		rd.info.TargetType(),
+		rd.target(k),
+		set,
+	)
+}
+
+// retargetMap writes the code that moves each value of the map at expr.
+func (rd *renderer) retargetMap(b *strings.Builder, expr string) {
+	k, v := rd.nextVar("k"), rd.nextVar("v")
+	fmt.Fprintf(
+		b,
+		"for %s, %s := range %s {\nif t, ok := to[%s]; ok {\n%s\n%s[%s] = %s\n}\n}\n",
+		k,
+		v,
+		expr,
+		rd.target(v),
+		rd.assign(v),
+		expr,
+		k,
+		v,
+	)
 }
 
 // operand returns the target of expr in a form that can sit in an if condition, where a
@@ -784,13 +965,13 @@ func (rd *renderer) operand(expr string) string {
 	return rd.target(expr)
 }
 
-// assign returns the statement that points the field at expr to the target to. A
-// resource ID changes only its key, as from and to share a table.
+// assign returns the statement that points the field at expr to the target t. A
+// resource ID changes only its key, as a retarget moves within one table.
 func (rd *renderer) assign(expr string) string {
 	if rd.info.IsID {
-		return expr + ".Key = to.Key"
+		return expr + ".Key = t.Key"
 	}
-	return expr + " = to"
+	return expr + " = t"
 }
 
 // renderRetarget sets the RetargetBody of info, a reference on a top-level field.
@@ -870,22 +1051,29 @@ func (rd *renderer) inlineBody(ref *walkedRef) (string, error) {
 		rd.info.ElemGoType,
 		rd.info.TargetGoType,
 	)
-	rd.walk(&b, buildTree(heads), "e", true, func(b *strings.Builder, expr string) {
-		for _, l := range leaves {
-			v := rd.nextVar("v")
-			fmt.Fprintf(
-				b,
-				"if %s, ok := %s.Variant.(%s); ok && %s.%s == t {\n"+
-					"%s.Variant = target.Inline()\n}\n",
-				v,
-				expr,
-				l.variant,
-				v,
-				l.field,
-				expr,
-			)
-		}
-	})
+	rd.walk(
+		&b,
+		buildTree(heads),
+		"e",
+		walkWrite,
+		nil,
+		func(b *strings.Builder, expr string, _ []string) {
+			for _, l := range leaves {
+				v := rd.nextVar("v")
+				fmt.Fprintf(
+					b,
+					"if %s, ok := %s.Variant.(%s); ok && %s.%s == t {\n"+
+						"%s.Variant = target.Inline()\n}\n",
+					v,
+					expr,
+					l.variant,
+					v,
+					l.field,
+					expr,
+				)
+			}
+		},
+	)
 	b.WriteString("return nil\n")
 	return b.String(), nil
 }
@@ -898,21 +1086,28 @@ func (rd *renderer) inlineDetachBody(ref *walkedRef) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	rd.walk(&b, buildTree(heads), "e", true, func(b *strings.Builder, expr string) {
-		for _, l := range leaves {
-			v := rd.nextVar("v")
-			fmt.Fprintf(
-				b,
-				"if %s, ok := %s.Variant.(%s); ok && %s.%s == t {\n%s = nil\n}\n",
-				v,
-				expr,
-				l.variant,
-				v,
-				l.field,
-				expr,
-			)
-		}
-	})
+	rd.walk(
+		&b,
+		buildTree(heads),
+		"e",
+		walkWrite,
+		nil,
+		func(b *strings.Builder, expr string, _ []string) {
+			for _, l := range leaves {
+				v := rd.nextVar("v")
+				fmt.Fprintf(
+					b,
+					"if %s, ok := %s.Variant.(%s); ok && %s.%s == t {\n%s = nil\n}\n",
+					v,
+					expr,
+					l.variant,
+					v,
+					l.field,
+					expr,
+				)
+			}
+		},
+	)
 	return b.String(), nil
 }
 
@@ -964,13 +1159,15 @@ func renderNestedRefs(
 				nr.DetachBody, err = rd.inlineDetachBody(ref)
 			}
 		} else {
-			nr.DetachBody, err = rd.detachBody(ref)
+			nr.DetachBody = rd.detachBody(ref)
 		}
 		if err != nil {
 			return nil, errors.Wrap(err, typ.QualifiedName)
 		}
 		nr.RetargetBody = rd.retargetBody(ref.tree(), mode)
-		nr.usesSlices = rd.usesSlices
+		nr.LocateBody = rd.locateBody(ref)
+		nr.usesSlices, nr.usesMaps = rd.usesSlices, rd.usesMaps
+		nr.usesStrconv, nr.usesFmt = rd.usesStrconv, rd.usesFmt
 		out = append(out, nr)
 	}
 	return out, nil
@@ -999,18 +1196,18 @@ func walkedRefInfo(
 	}
 	named := ref.sites[0].field
 	named.Name = ref.path
-	inArray := mode == leafMap || mode == leafRequired && !slices.ContainsFunc(
+	inElem := mode == leafMap || mode == leafRequired && !slices.ContainsFunc(
 		ref.sites,
-		func(s refSite) bool { return !s.inArray() },
+		func(s refSite) bool { return !s.inElem() },
 	)
-	info, err := extractRef(typ, named, ownTable, inArray, rt, table, r, ctx)
+	info, err := extractRef(typ, named, ownTable, inElem, rt, table, r, ctx)
 	if err != nil {
 		return refInfo{}, err
 	}
 	for _, s := range ref.sites[1:] {
 		other := s.field
 		other.Name = ref.path
-		o, err := extractRef(typ, other, ownTable, inArray, rt, table, r, ctx)
+		o, err := extractRef(typ, other, ownTable, inElem, rt, table, r, ctx)
 		if err != nil {
 			return refInfo{}, err
 		}
@@ -1043,6 +1240,21 @@ func (r referencesInfo) needsSlices() bool {
 		r.Refs,
 		func(ref nestedRef) bool { return ref.usesSlices },
 	)
+}
+
+func (r referencesInfo) needsMaps() bool {
+	return slices.ContainsFunc(r.Refs, func(ref nestedRef) bool { return ref.usesMaps })
+}
+
+func (r referencesInfo) needsStrconv() bool {
+	return slices.ContainsFunc(
+		r.Refs,
+		func(ref nestedRef) bool { return ref.usesStrconv },
+	)
+}
+
+func (r referencesInfo) needsFmt() bool {
+	return slices.ContainsFunc(r.Refs, func(ref nestedRef) bool { return ref.usesFmt })
 }
 
 func extractReferencesInfo(

@@ -64,11 +64,11 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	GetRequest struct {
-		Keys  []string   `json:"keys"  msgpack:"keys"`
-		Range ranger.Key `json:"range" msgpack:"range"`
+		Keys  []string   `json:"keys"`
+		Range ranger.Key `json:"range"`
 	}
 	GetResponse struct {
-		Pairs []kv.Pair `json:"pairs" msgpack:"pairs"`
+		Pairs []kv.Pair `json:"pairs"`
 	}
 )
 
@@ -102,8 +102,78 @@ func (s *Service) Get(
 	return GetResponse{Pairs: pairs}, nil
 }
 
+type (
+	// RetrieveRequest selects the pairs of a range.
+	RetrieveRequest struct {
+		// Keys are the keys of the pairs. Empty selects every pair of the range.
+		Keys  []string   `json:"keys"`
+		Range ranger.Key `json:"range"`
+	}
+	RetrieveResponse struct {
+		Pairs []kv.Pair `json:"pairs"`
+	}
+)
+
+var _ bind.Named = RetrieveRequest{}
+
+// Named implements bind.Named. It names the range that holds the pairs.
+func (r RetrieveRequest) Named() []resource.ID {
+	return []resource.ID{ranger.ResourceID(r.Range)}
+}
+
+// Retrieve returns the pairs that the request selects. It returns a not-found error
+// when a requested key matches no pair.
+func (s *Service) Retrieve(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req RetrieveRequest,
+) (RetrieveResponse, error) {
+	reader := s.kv.NewReader(snap)
+	var (
+		pairs []kv.Pair
+		err   error
+	)
+	if len(req.Keys) == 0 {
+		pairs, err = reader.List(ctx, req.Range)
+	} else {
+		pairs, err = reader.GetMany(ctx, req.Range, req.Keys)
+	}
+	if err != nil {
+		return RetrieveResponse{}, err
+	}
+	return RetrieveResponse{Pairs: pairs}, nil
+}
+
+type (
+	CreateRequest struct {
+		// Pairs are the pairs to create. Each pair names its own range.
+		Pairs []kv.Pair `json:"pairs"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
+	}
+	CreateResponse struct {
+		Pairs []kv.Pair `json:"pairs"`
+	}
+)
+
+// Create creates the pairs. It returns a validation error when a pair with the same
+// range and key exists. Change the value of a pair with Dispatch.
+func (s *Service) Create(
+	ctx context.Context,
+	tx gorp.Tx,
+	req CreateRequest,
+) (CreateResponse, error) {
+	if err := s.kv.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Create(ctx, req.Pairs...); err != nil {
+		return CreateResponse{}, err
+	}
+	return CreateResponse{Pairs: req.Pairs}, nil
+}
+
 type SetRequest struct {
-	Pairs []kv.Pair `json:"pairs" msgpack:"pairs"`
+	Pairs []kv.Pair `json:"pairs"`
 }
 
 // Set creates or updates the key-value pairs. Each pair names its own range.
@@ -131,8 +201,8 @@ func (s *Service) Dispatch(
 }
 
 type DeleteRequest struct {
-	Keys  []string   `json:"keys"  msgpack:"keys"`
-	Range ranger.Key `json:"range" msgpack:"range"`
+	Keys  []string   `json:"keys"`
+	Range ranger.Key `json:"range"`
 }
 
 // Delete deletes the pairs with the given keys from the range. A key that matches no

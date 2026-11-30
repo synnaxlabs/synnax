@@ -107,7 +107,12 @@ TEST(Client, UpdatesConfigurationAndKeepsIdentity) {
     ConfigurationUpdate configuration;
     configuration.name = "Thermocouples";
     configuration.identifier = "tc";
-    configuration.analog_input.channels[0] = 0;
+    const auto ch = ASSERT_NIL_P(client.channels.create(
+        make_unique_channel_name("ni_device_port"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    configuration.analog_input.channels[0] = ch.key;
     const auto got = ASSERT_NIL_P(
         client.ni.devices.update(dev.key, Update(configuration))
     );
@@ -115,6 +120,7 @@ TEST(Client, UpdatesConfigurationAndKeepsIdentity) {
     ASSERT_EQ(got.identifier, "tc");
     ASSERT_EQ(got.resource_name, dev.resource_name);
     ASSERT_EQ(got.model, "9205");
+    ASSERT_EQ(got.analog_input.channels.at(0), ch.key);
 }
 
 /// @brief it should reject a retrieve of one device with a limit.
@@ -127,6 +133,36 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
             RetrieveOptions{.limit = 1}
         ),
         x::errors::VALIDATION
+    );
+}
+
+/// @brief it should keep edits to different fields from separate dispatches.
+TEST(Client, DispatchesActions) {
+    const auto client = new_test_client();
+    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
+    ASSERT_NIL(client.ni.devices.dispatch(
+        dev.key,
+        {set(SetPayload{.path = {"name"}, .value = "Thermocouples"})}
+    ));
+    ASSERT_NIL(client.ni.devices.dispatch(
+        dev.key,
+        {set(SetPayload{.path = {"model"}, .value = "9205 (rev B)"})}
+    ));
+    const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
+    ASSERT_EQ(got.name, "Thermocouples");
+    ASSERT_EQ(got.model, "9205 (rev B)");
+    ASSERT_EQ(got.resource_name, dev.resource_name);
+}
+
+/// @brief it should refuse a dispatch to a device that does not exist.
+TEST(Client, RejectsDispatchToMissingDevice) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ni.devices.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "Missing"})}
+        ),
+        x::errors::NOT_FOUND
     );
 }
 }

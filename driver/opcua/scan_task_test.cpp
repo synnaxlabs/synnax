@@ -27,6 +27,7 @@
 
 #include "driver/common/scan_task.h"
 #include "driver/opcua/certificate/store.h"
+#include "driver/opcua/errors/errors.h"
 #include "driver/opcua/opcua.h"
 #include "driver/opcua/scan_task.h"
 #include "driver/opcua/testutil/server.h"
@@ -196,7 +197,7 @@ TEST_F(TestScanTask, testBasicScan) {
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
 
     connection::Config conn_cfg;
@@ -282,7 +283,7 @@ TEST_F(TestScanTask, testConnectionPooling) {
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
 
     connection::Config conn_cfg;
@@ -325,7 +326,7 @@ TEST_F(TestScanTask, testTestConnection) {
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
 
     connection::Config conn_cfg;
@@ -354,6 +355,53 @@ TEST_F(TestScanTask, testTestConnection) {
     EXPECT_EQ(state.message, "Connected to server");
 }
 
+/// @brief it should test the connection of a stored server sent as server_connection.
+TEST_F(TestScanTask, testTestServerConnection) {
+    const auto scan_task = std::make_unique<common::ScanTask>(
+        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
+        ctx,
+        task,
+        x::breaker::default_config(task.name),
+        ScanTaskConfig{}
+    );
+    synnax::task::Command cmd{
+        .task = task.key,
+        .type = TEST_CONNECTION_CMD_TYPE,
+        .key = "test_server_conn_cmd",
+        .args = {{"server_connection", {{"endpoint", "opc.tcp://localhost:4840"}}}},
+    };
+    scan_task->exec(cmd, this->cancel);
+    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    const auto &state = ctx->statuses[0];
+    EXPECT_EQ(state.details.cmd, "test_server_conn_cmd");
+    EXPECT_EQ(state.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(state.message, "Connected to server");
+}
+
+/// @brief it should reject a server_connection with a node read timeout of zero.
+TEST_F(TestScanTask, testTestServerConnectionZeroReadNodeTimeout) {
+    const auto scan_task = std::make_unique<common::ScanTask>(
+        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
+        ctx,
+        task,
+        x::breaker::default_config(task.name),
+        ScanTaskConfig{}
+    );
+    synnax::task::Command cmd{
+        .task = task.key,
+        .type = TEST_CONNECTION_CMD_TYPE,
+        .key = "test_zero_timeout_cmd",
+        .args = {
+            {"server_connection",
+             {{"endpoint", "opc.tcp://localhost:4840"}, {"read_node_timeout", 0}}}
+        },
+    };
+    scan_task->exec(cmd, this->cancel);
+    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->statuses[0].message, "Failed to parse test command");
+}
+
 /// @brief it should return error for invalid connection endpoint.
 TEST_F(TestScanTask, testInvalidConnection) {
     auto cfg = ScanTaskConfig{};
@@ -362,7 +410,7 @@ TEST_F(TestScanTask, testInvalidConnection) {
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
 
     connection::Config conn_cfg;
@@ -1254,7 +1302,7 @@ TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
     const auto [scanned, err] = scanner.scan(scan_ctx);
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "Failed to renew the Driver certificate: Failed to parse " + corrupt.string()
     );
     ASSERT_EQ(scanned.size(), 1);
@@ -1282,7 +1330,7 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     const auto [scanned, err] = scanner.scan(scan_ctx);
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "Failed to save the Driver certificate in the Core: rack:" +
             std::to_string(other.key) + " cannot delete certificate:" +
             file.key.to_string() + ": access denied: auth error"
@@ -1455,7 +1503,8 @@ synnax::task::Status run_command(
     const std::shared_ptr<certificate::Store> &store,
     const std::string &type,
     const int port,
-    x::json::json args
+    x::json::json args,
+    const x::telem::TimeSpan read_node_timeout = connection::Config{}.read_node_timeout
 ) {
     Scanner scanner(
         ctx,
@@ -1469,6 +1518,7 @@ synnax::task::Status run_command(
         "opc.tcp://localhost:" + std::to_string(port),
         std::move(args)
     );
+    cmd.args["connection"]["read_node_timeout"] = read_node_timeout.nanoseconds();
     const auto before = ctx->statuses.size();
     EXPECT_TRUE(scanner.exec(cmd, task, ctx));
     EXPECT_EQ(ctx->statuses.size(), before + 1);
@@ -1661,6 +1711,115 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtObjectLimit) {
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_EQ(data.at("channels")[0]["name"], "V0");
     generated->stop();
+}
+
+/// @brief starts a server that takes one node in each Read, and waits delay before it
+/// handles each request once the pool holds a connection to it.
+std::unique_ptr<testutil::Server> start_one_node_server(
+    const std::shared_ptr<task::MockContext> &ctx,
+    const synnax::task::Task &task,
+    const std::shared_ptr<connection::Pool> &pool,
+    const std::shared_ptr<certificate::Store> &store,
+    const x::telem::TimeSpan delay
+) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.port = 4882;
+    cfg.max_nodes_per_read = 1;
+    auto server = std::make_unique<testutil::Server>(cfg);
+    server->start();
+    EXPECT_TRUE(server->wait_until_ready());
+    const auto status = run_command(
+        ctx,
+        task,
+        pool,
+        store,
+        READ_NODE_CMD_TYPE,
+        4882,
+        {{"node_id", "NS=1;S=TestDouble"}}
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    server->probe_delay = delay;
+    return server;
+}
+
+/// @brief it should send a separate read for each attribute of a node.
+TEST_F(TestScanTask, testReadNodeOneNodePerRequest) {
+    const auto delay = 50 * x::telem::MILLISECOND;
+    const auto slow = start_one_node_server(ctx, task, conn_pool, store, delay);
+    const auto start = std::chrono::steady_clock::now();
+    const auto status = run_command(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        READ_NODE_CMD_TYPE,
+        4882,
+        {{"node_id", "NS=1;S=TestDouble"}}
+    );
+    EXPECT_GT(
+        std::chrono::steady_clock::now() - start,
+        11 * std::chrono::milliseconds(50)
+    );
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    slow->stop();
+}
+
+/// @brief it should fail with a reason once the reads of a node use up their time.
+TEST_F(TestScanTask, testReadNodeStopsAtDeadline) {
+    const auto delay = 100 * x::telem::MILLISECOND;
+    const auto slow = start_one_node_server(ctx, task, conn_pool, store, delay);
+    const auto status = run_command(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        READ_NODE_CMD_TYPE,
+        4882,
+        {{"node_id", "NS=1;S=TestDouble"}},
+        300 * x::telem::MILLISECOND
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to read node");
+    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data());
+    slow->stop();
+}
+
+/// @brief it should count the check of an idle connection against the deadline, so the
+/// namespace read never goes out.
+TEST_F(TestScanTask, testReadNodeDeadlineCoversNamespaceRead) {
+    const auto delay = 100 * x::telem::MILLISECOND;
+    const auto slow = start_one_node_server(ctx, task, conn_pool, store, delay);
+    const auto status = run_command(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        READ_NODE_CMD_TYPE,
+        4882,
+        {{"node_id", "NS=1;S=TestDouble"}},
+        10 * x::telem::MILLISECOND
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to read node");
+    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data());
+    slow->stop();
+}
+
+/// @brief it should fail without connecting when the deadline passes first.
+TEST_F(TestScanTask, testReadNodeDeadlineCoversConnection) {
+    const auto status = run_command(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        READ_NODE_CMD_TYPE,
+        4840,
+        {{"node_id", "NS=1;S=TestDouble"}},
+        x::telem::TimeSpan(1)
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to server");
+    EXPECT_EQ(status.description, errors::DEADLINE_EXCEEDED.data());
 }
 
 /// @brief it should read the attributes and the value of a variable.

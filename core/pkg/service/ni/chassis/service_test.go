@@ -173,32 +173,14 @@ var _ = Describe("Service", func() {
 			}))
 		})
 
-		It(
-			"Should move an existing status to a replaced chassis",
-			func(ctx SpecContext) {
-				c := create(ctx)
-				s := retrieveStatus(ctx, c.Key)
-				s.Variant = status.VariantSuccess
-				Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				c.Rack = other.Key
-				c.Name = "Replaced"
-				Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-				got := retrieveStatus(ctx, c.Key)
-				Expect(got.Name).To(Equal("Replaced"))
-				Expect(got.Details.Rack).To(Equal(other.Key))
-				Expect(got.Variant).To(Equal(status.VariantSuccess))
-			},
-		)
-
-		It("Should keep a status that already exists", func(ctx SpecContext) {
+		It("Should refuse a chassis whose key exists", func(ctx SpecContext) {
 			c := create(ctx)
-			s := retrieveStatus(ctx, c.Key)
-			s.Variant = status.VariantSuccess
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-			Expect(retrieveStatus(ctx, c.Key).Variant).To(Equal(status.VariantSuccess))
+			c.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, c.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		It("Should refuse a chassis on a rack that does not exist", func(
@@ -352,7 +334,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			c := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, chassis.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, chassis.Update{
 				Variant: chassis.IdentityUpdate{Identity: chassis.Identity{
 					Rack:         rackKey,
 					Serial:       "02B",
@@ -369,7 +351,7 @@ var _ = Describe("Service", func() {
 
 		It("Should accept an identity with no serial", func(ctx SpecContext) {
 			c := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, chassis.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, chassis.Update{
 				Variant: chassis.IdentityUpdate{Identity: chassis.Identity{
 					Rack:         rackKey,
 					ResourceName: c.ResourceName,
@@ -381,7 +363,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject an identity without a resource name", func(ctx SpecContext) {
 			c := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, chassis.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, chassis.Update{
 				Variant: chassis.IdentityUpdate{Identity: chassis.Identity{
 					Rack:   rackKey,
 					Serial: c.Serial,
@@ -394,7 +376,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			c := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, chassis.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, chassis.Update{
 				Variant: chassis.ConfigurationUpdate{
 					Configuration: chassis.Configuration{Name: "Renamed"},
 				},
@@ -405,7 +387,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should return not found for a missing chassis", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), chassis.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), chassis.Update{
 				Variant: chassis.ConfigurationUpdate{
 					Configuration: chassis.Configuration{Name: "Renamed"},
 				},
@@ -416,7 +398,7 @@ var _ = Describe("Service", func() {
 			"Should reject an invalid update",
 			func(ctx SpecContext, update chassis.Update, message string) {
 				c := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, c.Key, update)).
+				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, update)).
 					To(MatchError(ContainSubstring(message)))
 			},
 			Entry("no group", chassis.Update{}, "no field group"),
@@ -474,7 +456,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a key that is not a UUID", func(ctx SpecContext) {
 			Expect(svc.Resources().Retrieve(ctx, tx, []resource.ID{{
-				Type: resource.TypeNiChassis,
+				Type: resource.TypeNIChassis,
 				Key:  "not-a-uuid",
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})

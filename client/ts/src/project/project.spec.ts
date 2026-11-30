@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
 import { NotFoundError } from "@/index";
@@ -25,6 +25,18 @@ describe("Project", () => {
       });
       expect(proj.name).toEqual("Schematic");
       expect(proj.key).not.toEqual(uuid.ZERO);
+    });
+    test("rename sent right after the create goes after it", async () => {
+      const key = uuid.create();
+      const created = client.projects.create(
+        { key, name: "Schematic" },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.projects.rename(key, "Right after");
+      await created;
+      await renamed;
+      const res = await client.projects.retrieve(key);
+      expect(res.name).toEqual("Right after");
     });
   });
   describe("rename", () => {
@@ -62,12 +74,8 @@ describe("Project", () => {
       const prefix = `searchable-project-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];
       await client.projects.create(names.map((name) => ({ name })));
-      await expect
-        .poll(async () => {
-          const results = await client.projects.retrieve({ searchTerm: prefix });
-          return results.map((p) => p.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.projects.retrieve({ searchTerm: prefix });
+      expect(results.map((p) => p.name).sort()).toEqual(names);
     });
     test("throw a NotFoundError for a missing key in a key list", async () => {
       const proj = await client.projects.create({ name: "survivor" });

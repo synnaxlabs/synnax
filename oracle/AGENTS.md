@@ -1,4 +1,4 @@
-Go development rules for this module: @../docs/claude/toolchains/go.md
+Go development rules for this module: @../docs/agents/toolchains/go.md
 
 # Oracle
 
@@ -14,7 +14,7 @@ Claude runs `oracle sync` itself. Before every sync, install the latest CLI firs
 bash oracle/install.sh --cli-only --no-path && oracle sync
 ```
 
-`./oracle/install.sh` is the ONLY blessed way to install oracle — never `go install`,
+`./oracle/install.sh` is the ONLY blessed way to install Oracle — never `go install`,
 `go build`, or a hand-copied binary. It installs one global binary at
 `~/.local/bin/oracle`; always reinstall from the same worktree you sync in, every time,
 or generator logic and schemas disagree.
@@ -36,16 +36,17 @@ or generator logic and schemas disagree.
   no `@go version` tag; the current version is the highest vN file, and membership in it
   marks a type persisted. Version-owned content: fields, optionality, docs, `@key`,
   `@resource type` (stored ontology keys hold it), and the `@go` persistence set
-  (`marshal` incl. field-level `omit`, `wire`, `json`, `hand`, `migrate`, `imex`).
-  Codecs are explicit: a struct or union gets one iff its declaration carries
+  (`marshal` incl. field-level `omit`, `wire`, `json`, `hand`, `migrate`, `imex`,
+  `entry`). Codecs are explicit: a struct or union gets one iff its declaration carries
   `@go marshal`; references never pull a codec in. `@go marshal hand` marks hand-written
   codec methods: nothing generates, references stay valid. Generation fails when a
   codec's persisted graph reaches a struct or union carrying neither form.
 - **A full declaration can be a patch on an earlier version.** `X struct extends vK.X`
   (or a union of the same name) copies vK's declaration, resolved in vN's scope, then
-  applies its body: an entry of the same name merges in place, `-field` removes one, and
-  a new entry follows the nearest restated parent entry above it (a bare `name` restates
-  a field), or ends the list. An `extends` of another name is a plain mixin.
+  applies its body: an entry of the same name merges in place, `-name` removes one (a
+  field, or a union's variant), and a new entry follows the nearest restated parent
+  entry above it (a bare `name` restates a field), or ends the list. A variant omit is
+  valid only in such a patch. An `extends` of another name is a plain mixin.
 - **The live file is a generated projection, then an annotation surface.** Sync writes
   each versioned resource's live schema by merging chain resolution (version-owned
   content) with the live file's own annotations (outputs, `@ts`/`@py`/`@cpp` bindings,
@@ -56,7 +57,7 @@ or generator logic and schemas disagree.
   sync, and the `versions` gate errors on the drift naming the version files as
   authority. A `@doc` or `@resource type` on a kept declaration that the chain lacks
   fails sync and check, and the error names the version file to move it to.
-- **A resource is versioned iff its data is gorp-persisted.** Never version derived
+- **A resource is versioned iff its data is Gorp-persisted.** Never version derived
   artifacts. A resource that stops being persisted ENDS its chain with a tombstone: an
   empty v(N+1).oracle (header and a comment only) records that everything was removed at
   N+1. An ended chain keeps every earlier version frozen (packages, codecs, fixture
@@ -147,6 +148,12 @@ or generator logic and schemas disagree.
   task file: no `Export`, several types may share a package, and each gets an exported
   `<Type>Ladder` (`imex.Ladder`) over body blobs. A version that redeclares a marked
   type must declare its exported `Migrate<Type>` step.
+- `@go entry` on a struct or union in a version file emits `entry.gen.go` in every
+  `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
+  inherited (a union reads its shared base), and `ResourceID` when it has
+  `@resource type`. `@go entry "name"` also emits `CustomTypeName`, which sets the Gorp
+  key prefix, so the name is storage: never change it. A computed or composite key stays
+  hand-written.
 
 ## Field optionality
 
@@ -182,9 +189,10 @@ to a type so that it can mean absence.
 An `@ref` scalar with a zero default (`= 0`, `= ""`) holds no target while it is zero.
 This is the "not applicable" default above, so use it only where no valid key is zero. A
 `detach` reference needs `X?`, an array, or a zero default. A required field in an array
-element also detaches: the detach drops the element. The same rules hold for top-level
-and nested fields. A nested `map<K, Key>` holds one target per value, and its detach
-drops the entry. A walk also reaches through the values of a map of structs.
+element or a map value also detaches: the detach drops the element or the entry. The
+same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one target
+per value, and its detach drops the entry. A walk also reaches through the values of a
+map of structs.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -223,6 +231,17 @@ unsigned, or signed when a value is negative (`std::uint32_t` and `uint32` for b
 rates up to 230400). A field may default to any member. When a member has the value 0,
 the default must be that member, because 0 is also the type's zero value.
 
+## Enum subsets
+
+`Kept enum of Base { ... }` narrows the enum `Base` to the members its body names.
+Members are bare names and take their values from `Base`. A member's own `@doc` replaces
+the one from `Base`. Every language generates `Kept` as a plain enum: a Go type with
+constants and `IsValid`, a Zod `enum`, a Python `Literal`, and C++ constants. Zod
+parsing, Pydantic, and Go validation reject a value outside the subset, and a new `Base`
+member never joins it silently. Use a subset instead of a hand copy of part of a shared
+enum. An enum can narrow or extend, never both. `Kept enum of Base omit { ... }` keeps
+every member of `Base` except the ones its body names, so a new `Base` member joins it.
+
 ## Union bases
 
 When a union extends one base struct and every variant inherits it, Oracle generates
@@ -247,17 +266,29 @@ bound the fill must not overwrite.
 Grouping only changes Go. TypeScript, Python, and C++ fill from key presence at decode
 and never overwrite a value the caller sent.
 
-## Go-only field rules
+## Cross-field rules
 
-`@go validate lt <field> ["message"]` on a number field requires it to be less than
-another required number field of the same type in its struct, such as a `min_val` below
-a `max_val`. Only Go checks it, in the struct's `Validate`: clients must still read a
-stored value that breaks it. The analyzer rejects it on a type, in a struct with a type
-parameter that has no default, and on fields it cannot compare.
+`@<lang> validate lt <field> ["message"]` on a number field, for `go`, `ts`, `py`, or
+`cpp`, requires it to be less than another required number field of the same type in its
+struct, such as a `min_val` below a `max_val`. Each language checks only the rules
+tagged for it: Go in `Validate`, Zod with a `.refine`, Pydantic with a model validator,
+and C++ in `parse`. Tag a language only when its clients may refuse a stored value that
+breaks the rule. The analyzer rejects it on a type, in a struct with a type parameter
+that has no default, and on fields it cannot compare.
 
-`@go validate pattern "<regex>" ["message"]` on a required string field requires it to
-match a Go regular expression. It is Go only for the same reason. The analyzer rejects
-it on other fields and on a regex Go cannot compile.
+`@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
+optional field only when present. Go, Zod, Pydantic, and C++ check it, so the analyzer
+refuses syntax that RE2, JavaScript, Rust, and C++ ECMAScript read differently: a `(?`
+group other than `(?:`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`,
+`\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\a`, `\x`, `\<`, `\>`, a digit escape, a brace that
+is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an unescaped
+`.`, and non-ASCII text. C++ matches bytes, Go runes, and JavaScript UTF-16 units, so
+`\x`, digit escapes, and the last three differ on non-ASCII input. Go does not compile
+lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
+whitespace sets. Use it for a format that every client must refuse, such as a host.
+`@go validate pattern` is the same rule for Go only, so clients still read a stored
+value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
+compile.
 
 ## Contextual validation
 
@@ -304,6 +335,13 @@ or inline union variant, so old and new readers skip each other's field. One
 `@pb reserved` line lists every reserved number. A number two fields share, or a field
 on a reserved number, fails generation.
 
+An enum starts with `<ENUM>_UNSPECIFIED = 0`, so an unset field fails to decode, and
+numbers its members from 1. An enum whose first member is `unspecified` keeps that
+member as 0, so an unset field decodes as that member. `@pb legacy_numbers` keeps the
+numbers a stable release shipped instead. Use it only for an enum that must cross a
+minor-version boundary: the Driver's version-mismatch status carries the status
+`Variant` and the resource `Type`.
+
 ## Path actions
 
 `@patch` marks a field of a document (a struct with `action Set = patch.Set`) that path
@@ -342,3 +380,5 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
   radius and get explicit user sign-off first.
 - Schema migrations: `oracle migrate` scaffolds the next version file; sync then
   regenerates `migrate.gen.go`, the frozen packages, and the live projection.
+- A task schema may import a device schema, never the reverse; protocol types that both
+  use (HTTP methods, headers) live in `schemas/x`.

@@ -22,6 +22,7 @@ import (
 	runsv2 "github.com/sift-stack/sift/go/gen/sift/runs/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -75,10 +76,10 @@ func (r *recorder) last() ingest.Checkpoint {
 	return r.checkpoints[len(r.checkpoints)-1]
 }
 
-func (r *recorder) samples() int64 {
+func (r *recorder) samples() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var n int64
+	var n uint64
 	for _, cp := range r.checkpoints {
 		n += cp.Samples
 	}
@@ -233,15 +234,11 @@ var _ = Describe("Engine", func() {
 
 		It("Should reject a calculated channel", func(ctx SpecContext) {
 			data := createData(ctx, createIndex(ctx), telem.Float64T)
-			ch := channel.Channel{
+			ch := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "calculated_" + uuid.New().String()[:8],
 				DataType:   telem.Float64T,
-				Virtual:    true,
 				Expression: "return " + data.Name + " * 2",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			}))
 			Expect(ingest.New(ctx, ingest.Config{
 				DB:           db,
 				Framer:       framerSvc,
@@ -391,7 +388,7 @@ var _ = Describe("Engine", func() {
 				point(at(3), 3.0),
 			}))
 			Expect(rec.last().Positions).To(Equal(ingest.Positions{idx.Key(): at(4)}))
-			Expect(rec.samples()).To(Equal(int64(2)))
+			Expect(rec.samples()).To(Equal(uint64(2)))
 		})
 
 		DescribeTable("Should convert each data type",

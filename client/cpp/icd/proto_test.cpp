@@ -290,7 +290,7 @@ TEST(Identifier, RoundTripsFieldVariantProto) {
     j["messages"][0]["payload"]["identifier"] = {
         {"type", "field"},
         {"field", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e02"},
-        {"value", -2},
+        {"value", {{"type", "integer"}, {"value", "-2"}}},
     };
     expect_round_trips(j);
 }
@@ -364,7 +364,7 @@ TEST(Cursor, RejectsInvalidKeyFromProto) {
     pb.set_key("rig");
     const auto [_, err] = Cursor::from_proto(pb);
     ASSERT_OCCURRED_AS(err, x::uuid::INVALID);
-    ASSERT_EQ(err.data, "Invalid UUID string at position 0: hex digit expected");
+    ASSERT_EQ(err.data(), "Invalid UUID string at position 0: hex digit expected");
 }
 
 /// @brief it should reject a binary field with an unknown byte order.
@@ -394,6 +394,6 @@ TEST(Message, RejectsEmptyKeyFromProto) {
     const ::service::icd::pb::Message pb;
     const auto [_, err] = Message::from_proto(pb);
     ASSERT_OCCURRED_AS(err, x::uuid::INVALID);
-    ASSERT_EQ(err.data, "empty string");
+    ASSERT_EQ(err.data(), "empty string");
 }
 }

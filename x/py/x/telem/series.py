@@ -23,7 +23,6 @@ from types import UnionType
 from typing import (
     Any,
     Final,
-    NoReturn,
     Protocol,
     TypeAlias,
     TypeIs,
@@ -37,22 +36,13 @@ from typing import (
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from pydantic import BaseModel, GetCoreSchemaHandler, JsonValue, TypeAdapter
+from pydantic import BaseModel, Field, GetCoreSchemaHandler, JsonValue, TypeAdapter
 from pydantic_core import core_schema
 
 from x.interop import ArrayOperators
 from x.params import deprecate_positional
-from x.telem.telem import (
-    Alignment,
-    Bounds,
-    CrudeAlignment,
-    CrudeDataType,
-    DataType,
-    Size,
-    TimeRange,
-    TimeSpan,
-    TimeStamp,
-)
+from x.telem.quantity import Size, TimeRange, TimeSpan, TimeStamp
+from x.telem.telem import Alignment, Bounds, CrudeAlignment, CrudeDataType, DataType
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
 
@@ -163,14 +153,6 @@ class _VariableCodec[U: SampleValue]:
         return (self._decode(s) for s in _iter_variable(data))
 
 
-class _UnknownCodec:
-    def get(self, data: bytes, index: int) -> NoReturn:
-        raise ValueError("[Series] - a series of unknown data type has no samples")
-
-    def iter(self, data: bytes) -> Iterator[NoReturn]:
-        raise ValueError("[Series] - a series of unknown data type has no samples")
-
-
 def _decode_string(sample: bytes) -> str:
     return sample.decode("utf-8")
 
@@ -194,7 +176,6 @@ _CODECS: dict[DataType, _Codec[SampleValue]] = {
     DataType.STRING: _VariableCodec(_decode_string),
     DataType.JSON: _VariableCodec(_JSON.validate_json),
     DataType.BYTES: _VariableCodec(bytes),
-    DataType.UNKNOWN: _UnknownCodec(),
 }
 
 _SAMPLE_TYPES: dict[DataType, type] = {
@@ -240,6 +221,7 @@ class _Payload(BaseModel):
     data: bytes
     alignment: Alignment = Alignment(0, 0)
     alignment_multiple: int = 1
+    clock: int = Field(default=0, exclude_if=lambda c: c == 0)
 
 
 def _from_payload(p: _Payload) -> Series:
@@ -249,6 +231,7 @@ def _from_payload(p: _Payload) -> Series:
         time_range=p.time_range,
         alignment=p.alignment,
         alignment_multiple=p.alignment_multiple,
+        clock=p.clock,
     )
 
 
@@ -259,6 +242,7 @@ def _to_payload(s: Series) -> _Payload:
         data=s.data,
         alignment=s.alignment,
         alignment_multiple=s.alignment_multiple,
+        clock=s.clock,
     )
 
 
@@ -298,6 +282,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     alignment_multiple: int
     """The number of alignment steps between consecutive samples. Above one when the
     Core reduced the Series from a longer one."""
+    clock: int
+    """The key of the clock that timed the samples. Zero means no clock."""
     _len_cache: int | None
 
     def __len__(self) -> int:
@@ -316,6 +302,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         time_range: TimeRange | None = None,
         alignment: CrudeAlignment | None = None,
         alignment_multiple: int | None = None,
+        clock: int | None = None,
     ):
         if data_type is not None:
             data_type = DataType(data_type)
@@ -332,6 +319,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             align = data.alignment if align is None else align
             if alignment_multiple is None:
                 alignment_multiple = data.alignment_multiple
+            if clock is None:
+                clock = data.clock
         elif isinstance(data, MultiSeries):
             if len(data.series) == 1:
                 data_type = data_type or data.series[0].data_type
@@ -342,12 +331,13 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                 align = data.series[0].alignment if align is None else align
                 if alignment_multiple is None:
                     alignment_multiple = data.series[0].alignment_multiple
+                if clock is None:
+                    clock = data.series[0].clock
             else:
                 raise ValueError(
                     "[Series] - MultiSeries with more than one series cannot be "
                     "converted to a Series"
                 )
-            data_type = data_type or data.data_type
         elif isinstance(data, np.ndarray) or _is_pandas_series(data):
             if _is_pandas_series(data) and isinstance(data.dtype, pd.DatetimeTZDtype):
                 data = data.dt.tz_convert(None)
@@ -381,6 +371,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         self.alignment_multiple = (
             1 if alignment_multiple is None else alignment_multiple
         )
+        self.clock = 0 if clock is None else clock
         self._codec: Final[_Codec[T]] = _CODECS[data_type]
         self._len_cache = None
 
@@ -551,6 +542,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             time_range=self.time_range,
             alignment=self.alignment,
             alignment_multiple=self.alignment_multiple,
+            clock=self.clock,
         )
 
     def to_datetime(self) -> list[datetime]:
@@ -736,9 +728,10 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
         )
 
     @property
-    def data_type(self) -> DataType:
+    def data_type(self) -> DataType | None:
+        """:returns: The data type of the series, or None if there are none."""
         if len(self.series) == 0:
-            return DataType.UNKNOWN
+            return None
         return self.series[0].data_type
 
     def __len__(self) -> int:

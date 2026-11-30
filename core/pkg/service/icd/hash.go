@@ -12,7 +12,6 @@ package icd
 import (
 	"encoding/json/v2"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -20,12 +19,27 @@ import (
 // format changes the hash. When ic lacks the message, it writes only that the message
 // is absent.
 func HashMessage(h *content.Hash, ic ICD, key MessageKey) error {
-	m, ok := lo.Find(ic.Messages, func(m Message) bool { return m.Key == key })
+	m, ok := ic.Message(key)
 	h.Bool(ok)
 	if !ok {
 		return nil
 	}
 	b, err := json.Marshal(m.Payload, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	h.Bytes(b)
+	return nil
+}
+
+// HashFraming writes to h the framing of ic, so an edit to how ic splits a byte stream
+// changes the hash.
+func HashFraming(h *content.Hash, ic ICD) error {
+	h.Bool(ic.Framing != nil)
+	if ic.Framing == nil {
+		return nil
+	}
+	b, err := json.Marshal(*ic.Framing, json.Deterministic(true))
 	if err != nil {
 		return err
 	}

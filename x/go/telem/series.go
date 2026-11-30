@@ -32,19 +32,21 @@ import (
 // time-series data.
 type Series struct {
 	// TimeRange is the time range covered by the samples in this series.
-	TimeRange TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange TimeRange `json:"time_range"`
 	// DataType is the data type of all samples in this series.
-	DataType DataType `json:"data_type" msgpack:"data_type"`
+	DataType DataType `json:"data_type"`
 	// Data is the raw binary buffer containing the sample data.
-	Data []byte `json:"data" msgpack:"data"`
+	Data []byte `json:"data"`
 	// Alignment defines the location of the series relative to other series in a
 	// logical group. Typically used for defining the position of the series within a
 	// channel's data.
-	Alignment Alignment `json:"alignment" msgpack:"alignment"`
+	Alignment Alignment `json:"alignment"`
 	// AlignmentMultiple is the number of alignment steps between consecutive samples.
 	// It is above one when each sample stands for a group of stored samples. Zero means
 	// one.
-	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty" msgpack:"alignment_multiple,omitempty"`
+	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty"`
+	// Clock is the key of the clock that timed the samples. Zero means no clock.
+	Clock uint32 `json:"clock,omitzero"`
 }
 
 // Multiple returns the number of alignment steps between consecutive samples.
@@ -235,6 +237,7 @@ func (s Series) Last() Series {
 		Data:      data,
 		Alignment: s.Alignment.AddSamples(uint32(s.Len()-1) * s.Multiple()),
 		TimeRange: s.TimeRange,
+		Clock:     s.Clock,
 	}
 }
 
@@ -295,6 +298,7 @@ func (s Series) Downsample(factor uint32) Series {
 			TimeRange: s.TimeRange,
 			DataType:  s.DataType,
 			Alignment: s.Alignment.AddSamples(uint32(skip)),
+			Clock:     s.Clock,
 		}
 	)
 	if s.DataType.IsVariable() {
@@ -328,6 +332,7 @@ func (s Series) DeepCopy() Series {
 		AlignmentMultiple: s.AlignmentMultiple,
 		DataType:          s.DataType,
 		Data:              slices.Clone(s.Data),
+		Clock:             s.Clock,
 	}
 }
 
@@ -371,7 +376,7 @@ func (s Series) DataString() string {
 		return truncateAndFormatSlice(s.Unmarshal[bool]())
 	case TimestampT:
 		return formatTimeStampDeltas(s.Unmarshal[TimeStamp]())
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 		fallthrough
 	default:
 		return fmt.Sprintf("%v", s.Data)
@@ -472,10 +477,10 @@ func (m MultiSeries) TimeRange() TimeRange {
 // Append appends a series to the MultiSeries. The series must have the same data type
 // as the MultiSeries. If the data types are different, a panic will occur.
 func (m MultiSeries) Append(series Series) MultiSeries {
-	if series.DataType != m.DataType() && len(m.Series) > 0 {
+	if len(m.Series) > 0 && series.DataType != m.Series[0].DataType {
 		panic(fmt.Sprintf(
 			"cannot append series with different data types: %v != %v",
-			m.DataType(),
+			m.Series[0].DataType,
 			series.DataType,
 		))
 	}
@@ -486,15 +491,6 @@ func (m MultiSeries) Append(series Series) MultiSeries {
 // Len returns the aggregate length of all series in the MultiSeries.
 func (m MultiSeries) Len() int64 {
 	return lo.SumBy(m.Series, func(s Series) int64 { return s.Len() })
-}
-
-// DataType returns the data type of the multi series. If the multi series is empty, the
-// data type is UnknownT.
-func (m MultiSeries) DataType() DataType {
-	if len(m.Series) != 0 {
-		return m.Series[0].DataType
-	}
-	return UnknownT
 }
 
 // Data returns a byte slice containing the aggregated data of all series in the

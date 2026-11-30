@@ -142,9 +142,14 @@ type Decimal = versions.Decimal
 // number or bigint values; other languages emit a concrete float64-based type.
 type Bounds = versions.Bounds
 
-// ClosedBounds is a closed interval [lower, upper] over an ordered numeric value space,
-// such as the range of a hardware input. The TypeScript binding is generic over T;
-// other languages emit a concrete float64-based type.
+// Endpoints is the pair of values at the two ends of a display scale. Either may be the
+// greater, so a lower above upper draws the scale inverted.
+type Endpoints = versions.Endpoints
+
+// ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
+// value space, such as the range of a hardware input. Validation refuses a lower that
+// is not below upper. The TypeScript binding is generic over T; other languages emit a
+// concrete float64-based type.
 type ClosedBounds = versions.ClosedBounds
 
 // Order is a positional ordering indicator for elements in a sequence.

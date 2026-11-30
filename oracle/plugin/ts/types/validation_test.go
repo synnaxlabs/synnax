@@ -456,6 +456,105 @@ var _ = Describe("Validation Rules", func() {
 		)
 	})
 
+	It("Should refuse the nil UUID for a required UUID", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				owner uuid @validate { required }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`owner: z.uuid().min(1, "Owner is required").refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Owner is required")`,
+		)
+	})
+
+	It("Should not refuse the nil UUID for a key or an optional UUID", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				key uuid @key @validate { required }
+				parent uuid? @validate { required }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToNotContain("00000000-0000")
+	})
+
+	It("Should bound a string by its UTF-8 byte count", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				node string @validate { max_bytes 4096 }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`node: z.string().check(zod.maxUTF8Bytes(4096))`)
+	})
+
+	It("Should check a multiple_of step on a number", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				count int32 @validate { multiple_of 4 }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`.multipleOf(4)`,
+		)
+	})
+
+	It("Should check a unique key on a list", func() {
+		source := `
+			@ts output "out"
+
+			Read struct {
+				channel_key uint32
+			}
+
+			Item struct {
+				reads Read[] @validate { unique channel_key }
+				optional_reads Read[]? @validate { unique channel_key }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		check := `.array().check(zod.uniqueBy<Read, "channelKey">("channelKey", () => "must be unique"))`
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`reads: readZ`+check+`.default(() => [])`,
+			`optionalReads: zod.nullToUndefined(readZ`+check+`)`,
+		)
+	})
+
+	It("Should check each unique rule of a list", func() {
+		source := `
+			@ts output "out"
+
+			Read struct {
+				key         string
+				channel_key uint32
+			}
+
+			Item struct {
+				reads Read[] {
+					@validate unique channel_key
+					@validate unique key
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`reads: readZ.array()` +
+				`.check(zod.uniqueBy<Read, "channelKey">("channelKey", () => "must be unique"))` +
+				`.check(zod.uniqueBy<Read, "key">("key", () => "must be unique"))`,
+		)
+	})
+
 	It("Should keep a length check chainable with a default", func() {
 		source := `
 			@ts output "out"
@@ -479,7 +578,60 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
-			ToContain(`.min(1, "name is required")`)
+			ToContain(`.min(1, "Name is required")`)
+	})
+
+	It("Should label a required field in sentence case", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				redirect_uri string @validate { required }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`.min(1, "Redirect URI is required")`)
+	})
+
+	It("Should require a required list to hold an element", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				names string[] @validate { required }
+				tags string[]? @validate { required }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(
+				`names: z.string().array().min(1, "names is required"),`,
+				`tags: zod.nullToUndefined(z.string().array()),`,
+			)
+	})
+
+	It("Should refine a struct with an lt rule", func() {
+		source := `
+			@ts output "out"
+
+			Range struct {
+				lower float64 { @ts validate lt upper }
+				upper float64
+			}
+
+			Bounds struct<T extends numeric = float64> {
+				lower T { @ts validate lt upper "lower must be below upper" }
+				upper T
+			}
+		`
+		resp := MustGenerate(source, "range", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
+				`message: "must be less than upper" })`,
+			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
+				`message: "lower must be below upper" })`,
+		)
 	})
 
 	It("Should leave fields without validation untouched", func() {

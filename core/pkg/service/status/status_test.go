@@ -99,7 +99,7 @@ var _ = Describe("Status", Ordered, func() {
 			"Should rename a status stored as msgpack, keeping every other field",
 			func(ctx SpecContext) {
 				type details struct {
-					Count int64 `json:"count" msgpack:"count"`
+					Count int64 `json:"count"`
 				}
 				s := status.Status[details]{
 					Name:    "Before",
@@ -308,7 +308,7 @@ var _ = Describe("Status", Ordered, func() {
 					err := w.Set(ctx, &s)
 					Expect(err).To(BeAssignableToTypeOf(validate.PathError{}))
 					Expect(err).To(MatchError(
-						"labels: label " + missing.String() + " does not exist: validation error",
+						"labels.0: label " + missing.String() + " does not exist: validation error",
 					))
 				})
 				It(
@@ -452,10 +452,10 @@ var _ = Describe("Status", Ordered, func() {
 				func(ctx SpecContext) {
 					type details struct {
 						// Device is the key of the device the status reports on.
-						Device string `json:"device" msgpack:"device"`
+						Device string `json:"device"`
 						// Count is past float64 precision, so a lossy rename changes
 						// it.
-						Count int64 `json:"count" msgpack:"count"`
+						Count int64 `json:"count"`
 					}
 					s := &status.Status[details]{
 						Name:        "Before",
@@ -973,8 +973,8 @@ var _ = Describe("Status", Ordered, func() {
 
 	Describe("Generic Type Behavior", func() {
 		BeforeEach(openTx)
-		// This test suite documents how generic types work with Status[D] in gorp.
-		// All Status[D] types share the same gorp namespace because CustomTypeName()
+		// This test suite documents how generic types work with Status[D] in Gorp.
+		// All Status[D] types share the same Gorp namespace because CustomTypeName()
 		// returns "Status" regardless of the type parameter D. This means:
 		// 1. Statuses stored with different D types are stored in the same namespace
 		// 2. Retrieval does not filter by the generic type parameter
@@ -1027,7 +1027,7 @@ var _ = Describe("Status", Ordered, func() {
 				Expect(typedWriter.Set(ctx, s)).To(Succeed())
 
 				// Retrieve using any type - this works because all Status[D] share
-				// the same gorp namespace
+				// the same Gorp namespace
 				var retrieved status.Status[any]
 				Expect(
 					svc.NewRetrieve[any]().
@@ -1063,7 +1063,7 @@ var _ = Describe("Status", Ordered, func() {
 					Details: TypeB{ValueB: "test"}, Time: telem.Now(),
 				})).To(Succeed())
 
-				// Retrieve both using any - demonstrates that gorp doesn't filter by
+				// Retrieve both using any - demonstrates that Gorp doesn't filter by
 				// generic type parameter
 				var statuses []status.Status[any]
 				Expect(

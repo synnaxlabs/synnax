@@ -45,10 +45,10 @@ func encode(
 	from telem.TimeStamp,
 	last []telem.TimeStamp,
 	send func(*ingestv1.IngestWithConfigDataStreamRequest) error,
-) (telem.TimeStamp, int64, error) {
+) (telem.TimeStamp, uint64, error) {
 	var (
 		next    = from
-		samples int64
+		samples uint64
 		columns = make([]*column, len(f.channels))
 	)
 	for i, ch := range f.channels {
@@ -70,7 +70,7 @@ func encode(
 					len(columns),
 				),
 			}
-			var n int64
+			var n uint64
 			for i, c := range columns {
 				v := c.value(a)
 				if v != empty {
@@ -157,8 +157,6 @@ func (c *column) value(a telem.Alignment) *ingestv1.IngestWithConfigDataChannelV
 		return stringValue(string(c.variable[i]))
 	case telem.BytesT:
 		return bytesValue(c.variable[i])
-	case telem.UnknownT:
-		return empty
 	default:
 		panic("unknown data type " + string(s.DataType))
 	}

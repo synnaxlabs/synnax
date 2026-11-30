@@ -388,8 +388,8 @@ func (*Host) Create(nodeCfg node.Config) (node.Node, error) {
 }
 
 type windowInputs struct {
-	Duration telem.TimeSpan `json:"duration" msgpack:"duration"`
-	Count    int64          `json:"count"    msgpack:"count"`
+	Duration telem.TimeSpan `json:"duration"`
+	Count    int64          `json:"count"`
 }
 
 var windowInputsSchema = zyn.Object(map[string]zyn.Schema{

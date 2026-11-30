@@ -2480,7 +2480,7 @@ TEST(SeriesShallowCopy, ReadOnlyOperationsDoNotDetach) {
     [[maybe_unused]] auto vals = copy.values<float>();
     [[maybe_unused]] auto sz = copy.size();
     [[maybe_unused]] auto bs = copy.byte_size();
-    [[maybe_unused]] auto dt = copy.data_type();
+    [[maybe_unused]] const auto &dt = copy.data_type();
     [[maybe_unused]] auto emp = copy.empty();
     ASSERT_EQ(original.data(), copy.data());
 }
@@ -2764,7 +2764,7 @@ TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
     Series src(std::vector<int64_t>{1, 2, 3});
     src.time_range = TimeRange(TimeStamp(100), TimeStamp(200));
     src.alignment = Alignment(1, 5);
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     ASSERT_EQ(dst.data_type(), INT64_T);
     ASSERT_EQ(dst.time_range, src.time_range);
@@ -2775,7 +2775,7 @@ TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
 /// @brief copy_from() should not share data with the source.
 TEST(SeriesCopyFrom, DoesNotShareDataWithTheSource) {
     Series src(std::vector<int64_t>{1, 2, 3});
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     src.set(0, static_cast<int64_t>(99));
     ASSERT_EQ(dst.at<int64_t>(0), 1);
@@ -2783,7 +2783,7 @@ TEST(SeriesCopyFrom, DoesNotShareDataWithTheSource) {
 
 /// @brief copy_from() should reuse the receiver's buffer across copies.
 TEST(SeriesCopyFrom, ReusesTheReceiversBufferAcrossCopies) {
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(Series(std::vector<int64_t>{1, 2, 3}));
     const auto *first = dst.data();
     dst.copy_from(Series(std::vector<int64_t>{7}));
@@ -2804,7 +2804,7 @@ TEST(SeriesCopyFrom, ReplacesABufferSharedViaShallowCopy) {
 /// @brief copy_from() should work with variable density types.
 TEST(SeriesCopyFrom, WorksWithVariableDensityTypes) {
     const Series src(std::vector<std::string>{"foo", "bar"});
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     ASSERT_EQ(dst.data_type(), STRING_T);
     ASSERT_EQ(dst.strings(), std::vector<std::string>({"foo", "bar"}));
@@ -2859,5 +2859,31 @@ TEST(TestSeriesOperators, FloatScalarOnIntegerSeries) {
     const Series s(std::vector<int32_t>{4, 6});
     ASSERT_EQ((s + 1.5).values<int32_t>(), std::vector<int32_t>({5, 7}));
     ASSERT_EQ((s / 2.5).values<int32_t>(), std::vector<int32_t>({2, 3}));
+}
+
+/// @brief it should give a series no clock unless one is set.
+TEST(SeriesTest, ClockDefaultsToZero) {
+    const Series s(std::vector<float>{1, 2});
+    ASSERT_EQ(s.clock, 0);
+}
+
+/// @brief it should carry the clock through copies, moves, and the proto form.
+TEST(SeriesTest, ClockKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    s.clock = 5;
+    ASSERT_EQ(s.deep_copy().clock, 5);
+    ASSERT_EQ(s.shallow_copy().clock, 5);
+    ASSERT_EQ(s.last().clock, 5);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.clock, 5);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.clock(), 5);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).clock, 5);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.clock, 5);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.clock, 5);
 }
 }

@@ -21,7 +21,10 @@ const client = createTestClient();
 describe("Client", () => {
   describe("openFeed", () => {
     it("should report each failed stream reconnect to onRetry", async () => {
-      const transport = new Transport({ url: new url.URL(testCoreAddress()) });
+      const transport = new Transport({
+        url: new url.URL(testCoreAddress()),
+        secure: false,
+      });
       const retries: Error[] = [];
       const unreachable = new framer.Client({
         stream: transport.stream,
@@ -126,6 +129,23 @@ describe("Client", () => {
       const start = TimeStamp.now();
       await client.write(start, time.key, start);
       await client.write(start, data.key, 1);
+    });
+    it("should release control of the channels when a write fails", async () => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float32",
+        index: time.key,
+      });
+      const start = TimeStamp.now();
+      await expect(
+        client.write(start, [time.key, data.key], [[start]]),
+      ).rejects.toThrow();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
     });
     it("should reject a read of a calculation over a virtual channel", async () => {
       const source = await client.channels.create({

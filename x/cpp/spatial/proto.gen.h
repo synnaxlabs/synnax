@@ -44,7 +44,7 @@ x_location_from_pb(::x::spatial::pb::XLocation pb) {
         case ::x::spatial::pb::X_LOCATION_RIGHT:
             return {X_LOCATION_RIGHT, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized XLocation protobuf value")};
+            return {{}, x::errors::Error("unrecognized XLocation protobuf value")};
     }
 }
 
@@ -59,6 +59,22 @@ inline std::pair<XY, x::errors::Error> XY::from_proto(const ::x::spatial::pb::XY
     XY cpp;
     cpp.x = pb.x();
     cpp.y = pb.y();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::x::spatial::pb::ClosedBounds, x::errors::Error>
+ClosedBounds::to_proto() const {
+    ::x::spatial::pb::ClosedBounds pb;
+    pb.set_lower(this->lower);
+    pb.set_upper(this->upper);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<ClosedBounds, x::errors::Error>
+ClosedBounds::from_proto(const ::x::spatial::pb::ClosedBounds &pb) {
+    ClosedBounds cpp;
+    cpp.lower = pb.lower();
+    cpp.upper = pb.upper();
     return {cpp, x::errors::NIL};
 }
 

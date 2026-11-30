@@ -26,7 +26,7 @@ export const ruleStateZ = z.object({
 
 export interface RuleProps {
   location: location.Location;
-  decimalToDataScale: scale.Scale;
+  decimalToDataScale: scale.Transform;
   plot: box.Box;
   container: box.Box;
 }

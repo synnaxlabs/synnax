@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string>
@@ -22,8 +23,9 @@
 #include "x/cpp/telem/telem.h"
 
 namespace driver::http {
-/// @brief supported HTTP methods.
-enum class Method { GET, HEAD, POST, PUT, DEL, PATCH, OPTIONS, TRACE, CONNECT };
+/// @brief supported HTTP methods. QUERY_METHOD is QUERY, renamed because a system
+/// header defines QUERY as a macro.
+enum class Method { GET, HEAD, POST, PUT, DEL, PATCH, OPTIONS, QUERY_METHOD };
 
 /// @brief returns the HTTP method string (e.g., Method::DEL returns "DELETE").
 /// @param m the method.
@@ -44,10 +46,8 @@ constexpr const char *to_string(const Method m) {
             return "PATCH";
         case Method::OPTIONS:
             return "OPTIONS";
-        case Method::TRACE:
-            return "TRACE";
-        case Method::CONNECT:
-            return "CONNECT";
+        case Method::QUERY_METHOD:
+            return "QUERY";
     }
     throw std::invalid_argument("unknown HTTP method");
 }
@@ -63,8 +63,7 @@ inline std::pair<Method, x::errors::Error> parse_method(const std::string &str) 
     if (str == "DELETE") return {Method::DEL, x::errors::NIL};
     if (str == "PATCH") return {Method::PATCH, x::errors::NIL};
     if (str == "OPTIONS") return {Method::OPTIONS, x::errors::NIL};
-    if (str == "TRACE") return {Method::TRACE, x::errors::NIL};
-    if (str == "CONNECT") return {Method::CONNECT, x::errors::NIL};
+    if (str == "QUERY") return {Method::QUERY_METHOD, x::errors::NIL};
     return {
         Method::GET,
         x::errors::Error(x::errors::VALIDATION, "unknown HTTP method '" + str + "'"),
@@ -88,8 +87,6 @@ constexpr bool has_request_body(const Method m) {
         case Method::GET:
         case Method::HEAD:
         case Method::DEL:
-        case Method::CONNECT:
-        case Method::TRACE:
             return false;
         default:
             return true;
@@ -98,13 +95,7 @@ constexpr bool has_request_body(const Method m) {
 
 /// @brief returns true if the method produces a response body.
 constexpr bool has_response_body(const Method m) {
-    switch (m) {
-        case Method::HEAD:
-        case Method::CONNECT:
-            return false;
-        default:
-            return true;
-    }
+    return m != Method::HEAD;
 }
 
 /// @brief static request configuration, set once at task setup time.
@@ -124,6 +115,9 @@ struct RequestConfig {
 /// @brief default cap on in-flight requests sharing a base URL.
 constexpr std::size_t DEFAULT_MAX_CONCURRENT_REQUESTS = 6;
 
+/// @brief default cap on the size of a response body in bytes.
+constexpr std::int64_t DEFAULT_MAX_RESPONSE_SIZE = std::int64_t{16} * 1024 * 1024;
+
 /// @brief a fully resolved HTTP request.
 struct Request {
     /// @brief fully resolved URL (base + path + query params).
@@ -132,6 +126,8 @@ struct Request {
     std::string base_url;
     /// @brief cap on in-flight requests sharing base_url.
     std::size_t max_concurrent_requests = DEFAULT_MAX_CONCURRENT_REQUESTS;
+    /// @brief largest response body in bytes. A larger body fails the request.
+    std::int64_t max_response_size = DEFAULT_MAX_RESPONSE_SIZE;
     /// @brief HTTP method.
     Method method = Method::GET;
     /// @brief request timeout.
@@ -184,13 +180,13 @@ inline void validate_pointer(
 
 /// @brief validates an endpoint's method, headers, and query parameters,
 /// accumulating errors on parser. Header and query parameter names must be
-/// non-empty and unique within the endpoint.
+/// non-empty and unique within the endpoint, and header values non-empty.
 template<typename Endpoint>
 void validate_request(const Endpoint &ep, x::json::Parser &parser) {
     if (auto [method, err] = parse_method(ep.method); err)
         parser.field_err("endpoints.method", err);
     std::set<std::string> names;
-    for (const auto &h: ep.headers)
+    for (const auto &h: ep.headers) {
         if (h.name.empty())
             parser.field_err("endpoints.headers.name", "this field is required");
         else if (!names.insert(h.name).second)
@@ -198,6 +194,9 @@ void validate_request(const Endpoint &ep, x::json::Parser &parser) {
                 "endpoints.headers.name",
                 "duplicate header '" + h.name + "'"
             );
+        if (h.value.empty())
+            parser.field_err("endpoints.headers.value", "this field is required");
+    }
     std::set<std::string> params;
     for (const auto &qp: ep.query_params)
         if (qp.parameter.empty())

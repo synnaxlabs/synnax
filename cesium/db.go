@@ -14,7 +14,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/synnaxlabs/cesium/internal/alignment"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -31,8 +30,6 @@ type (
 	Channel    = channel.Channel
 	ChannelKey = channel.Key
 	Frame      = channel.Frame
-	// AlignmentCounter hands out the leading alignment domains of new writers.
-	AlignmentCounter = alignment.Counter
 )
 
 var (
@@ -40,16 +37,10 @@ var (
 	ErrChannelNotFound = channel.ErrNotFound
 )
 
-// Metrics contains statistics about the cesium database.
+// Metrics contains statistics about the Cesium database.
 type Metrics struct {
 	// DiskSize is the total disk space used by all channel data.
 	DiskSize telem.Size
-}
-
-// NewAlignmentCounter returns an AlignmentCounter whose first domain follows the zero
-// leading alignment.
-func NewAlignmentCounter() *AlignmentCounter {
-	return alignment.NewCounter(alignment.ZeroLeading)
 }
 
 type DB struct {
@@ -64,39 +55,42 @@ type DB struct {
 	// run orders the start of Run against Close.
 	run lifetime.Guard
 	mu  struct {
-		dbs struct {
-			unary   map[ChannelKey]unary.DB
-			virtual map[ChannelKey]virtual.DB
-		}
+		dbs channelDBs
+		// indexDeletes holds a record for each DeleteTimeRange running on an index.
+		indexDeletes []*indexDelete
 		sync.RWMutex
 	}
 }
 
+// channelDBs holds the unary and virtual DB of each channel.
+type channelDBs struct {
+	unary   map[ChannelKey]unary.DB
+	virtual map[ChannelKey]virtual.DB
+}
+
 // Write writes the frame to database at the specified start time. It returns
 // control.ErrUnauthorized if another writer controls a channel in the frame, and then
-// it may have committed only some of the channels.
+// it may have committed only some of the channels. It does not relay the frame to the
+// streamers of the DB.
 func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
 	_, span := db.T.Bench(ctx, "write")
 	defer span.End()
-	w, err := db.OpenWriter(
-		ctx,
-		WriterConfig{Start: start, Channels: frame.KeysSlice()},
-	)
+	w, err := db.OpenWriter(ctx, WriterConfig{
+		Start:            start,
+		Channels:         frame.KeysSlice(),
+		EnableAutoCommit: new(true),
+	})
 	if err != nil {
 		return span.Error(err)
 	}
-	if _, err = w.Write(frame); err != nil {
-		return err
-	}
-	_, authorized, err := w.Commit()
-	if err != nil {
-		return err
-	}
-	if !authorized {
-		err = errors.Wrap(xcontrol.ErrUnauthorized, "another writer controls the frame")
+	// The writer auto-commits, so a write refused for no control still commits the
+	// channels the writer controls.
+	_, err = w.Write(ctx, frame)
+	if errors.Is(err, xcontrol.ErrUnauthorized) {
+		err = errors.Wrap(err, "another writer controls the frame")
 	}
 	return span.Error(errors.Combine(err, w.Close()))
 }

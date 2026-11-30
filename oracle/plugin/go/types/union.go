@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -313,9 +314,7 @@ func processVariant(
 	vd.Receiver = receiverName(vd.TypeName, hasSliceRecurse(vd.ValidateRecurse))
 	vd.NeedsValidate = len(vd.ValidateRecurse) > 0 ||
 		len(vd.EnumChecks) > 0 || len(vd.ConstraintChecks) > 0
-	if hasSliceRecurse(vd.ValidateRecurse) {
-		data.AddExternal(strconvImportPath)
-	}
+	addRecurseImports(vd.ValidateRecurse, data)
 	return nil
 }
 
@@ -407,9 +406,14 @@ func embedRecurseSteps(
 			)
 		}
 	}
+	refs := lo.Map(embeds, func(e embeddedType, _ int) resolution.TypeRef {
+		return e.ref
+	})
+	// The embedded parent already reaches a field that only restates its default.
+	defaultOnly := resolver.DefaultOnlyOverrides(refs, inlineFields, data.table)
 	for _, f := range inlineFields {
 		fd := data.forField(f)
-		if rule.skip(f, fd) {
+		if rule.skip(f, fd) || defaultOnly.Contains(f.Name) {
 			continue
 		}
 		if step, ok := goRecurseStep(f, fd, rule); ok {
@@ -439,7 +443,7 @@ func enumConstName(enumType resolution.Type, value string) string {
 	form := resolution.MustForm[resolution.EnumForm](enumType)
 	for _, m := range form.Values {
 		if m.StringValue() == value {
-			return naming.GetGoName(enumType) + naming.ToPascalCase(m.Name)
+			return naming.GetGoName(enumType) + naming.GetEnumValueName(m)
 		}
 	}
 	panic(fmt.Sprintf("enum %s has no member with value %q", enumType.Name, value))

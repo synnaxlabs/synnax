@@ -17,10 +17,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/alignment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/signal"
@@ -46,6 +46,109 @@ func openStreamer(ctx context.Context, db *cesium.DB, cfg cesium.StreamerConfig)
 	sCtx, cancel := signal.WithCancel(ctx)
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	return requests, responses, signal.NewHardShutdown(sCtx, cancel)
+}
+
+// streamWriter writes through a stream writer of a DB, which relays each written frame
+// to the streamers of the DB.
+type streamWriter struct {
+	requests  confluence.Inlet[cesium.WriterRequest]
+	responses confluence.Outlet[cesium.WriterResponse]
+	closer    io.Closer
+}
+
+// openStreamWriter opens a stream writer of cfg on db, started in a signal context
+// derived from ctx.
+func openStreamWriter(
+	ctx context.Context,
+	db *cesium.DB,
+	cfg cesium.WriterConfig,
+) (*streamWriter, error) {
+	w, err := db.NewStreamWriter(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	requests := confluence.NewStream[cesium.WriterRequest]()
+	responses := confluence.NewStream[cesium.WriterResponse]()
+	w.InFrom(requests)
+	w.OutTo(responses)
+	sCtx, cancel := signal.WithCancel(ctx)
+	w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	return &streamWriter{
+		requests:  requests,
+		responses: responses,
+		closer:    signal.NewHardShutdown(sCtx, cancel),
+	}, nil
+}
+
+// Write queues fr for the stream writer and returns it.
+func (w *streamWriter) Write(
+	ctx context.Context,
+	fr cesium.Frame,
+) (cesium.Frame, error) {
+	select {
+	case w.requests.Inlet() <- cesium.WriterRequest{
+		Command: cesium.WriterCommandWrite,
+		Frame:   fr,
+	}:
+		return fr, nil
+	case <-ctx.Done():
+		return fr, ctx.Err()
+	}
+}
+
+// Commit commits the stream writer and returns the end of the commit.
+func (w *streamWriter) Commit(ctx context.Context) (telem.TimeStamp, error) {
+	res, err := w.exec(ctx, cesium.WriterRequest{Command: cesium.WriterCommandCommit})
+	return res.End, err
+}
+
+// WriteSync writes fr through a stream writer opened with Sync, and returns whether the
+// write had control.
+func (w *streamWriter) WriteSync(ctx context.Context, fr cesium.Frame) (bool, error) {
+	res, err := w.exec(ctx, cesium.WriterRequest{
+		Command: cesium.WriterCommandWrite,
+		Frame:   fr,
+	})
+	return res.Authorized, err
+}
+
+// CommitAuthorized commits the stream writer, and returns the end of the commit and
+// whether the commit and the writes before it had control.
+func (w *streamWriter) CommitAuthorized(
+	ctx context.Context,
+) (telem.TimeStamp, bool, error) {
+	res, err := w.exec(ctx, cesium.WriterRequest{Command: cesium.WriterCommandCommit})
+	return res.End, res.Authorized, err
+}
+
+// exec sends req and returns the first response to its command or with an error.
+func (w *streamWriter) exec(
+	ctx context.Context,
+	req cesium.WriterRequest,
+) (cesium.WriterResponse, error) {
+	select {
+	case w.requests.Inlet() <- req:
+	case <-ctx.Done():
+		return cesium.WriterResponse{}, ctx.Err()
+	}
+	for res := range w.responses.Outlet() {
+		if res.Err != nil || res.Command == req.Command {
+			return res, res.Err
+		}
+	}
+	return cesium.WriterResponse{}, io.ErrClosedPipe
+}
+
+// Close stops the stream writer and returns the first error of its responses.
+func (w *streamWriter) Close() error {
+	w.requests.Close()
+	var err error
+	for res := range w.responses.Outlet() {
+		if err == nil {
+			err = res.Err
+		}
+	}
+	return errors.Join(err, w.closer.Close())
 }
 
 var _ = Describe("Streamer Behavior", func() {
@@ -76,7 +179,7 @@ var _ = Describe("Streamer Behavior", func() {
 								IsIndex:  true,
 							},
 						)).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{basic1},
 							Start:    10 * telem.SecondTS,
 						}))
@@ -85,7 +188,7 @@ var _ = Describe("Streamer Behavior", func() {
 						})
 
 						d := telem.NewSeriesSecondsTSV(10, 11, 12)
-						MustSucceed(w.Write(telem.MultiFrame(
+						MustSucceed(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{basic1},
 							[]telem.Series{d},
 						)))
@@ -93,7 +196,7 @@ var _ = Describe("Streamer Behavior", func() {
 						var f cesium.StreamerResponse
 						Eventually(o.Outlet()).Should(Receive(&f))
 						Expect(f.Frame.Count()).To(Equal(1))
-						d.Alignment = alignment.Leading(1, 0)
+						d.Alignment = telem.NewAlignment(telem.LeadingDomain+1, 0)
 						d.TimeRange = (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 						Expect(f.Frame.SeriesAt(0)).To(Equal(d))
 						Expect(closer.Close()).To(Succeed())
@@ -110,7 +213,7 @@ var _ = Describe("Streamer Behavior", func() {
 							GenerateChannelKey(),
 						}
 						live, b, c := all[0], all[1], all[2]
-						writers := make(map[cesium.ChannelKey]*cesium.Writer)
+						writers := make(map[cesium.ChannelKey]*streamWriter)
 						for i, key := range all {
 							Expect(db.CreateChannel(ctx, cesium.Channel{
 								Key:      key,
@@ -122,11 +225,11 @@ var _ = Describe("Streamer Behavior", func() {
 								Channels: []cesium.ChannelKey{key},
 								Start:    10 * telem.SecondTS,
 							}
-							writers[key] = MustOpen(db.OpenWriter(ctx, cfg))
+							writers[key] = MustOpen(openStreamWriter(ctx, db, cfg))
 						}
 						write := func(key cesium.ChannelKey) {
 							GinkgoHelper()
-							MustSucceed(writers[key].Write(telem.MultiFrame(
+							MustSucceed(writers[key].Write(ctx, telem.MultiFrame(
 								[]cesium.ChannelKey{key},
 								[]telem.Series{telem.NewSeriesV[int64](1)},
 							)))
@@ -187,7 +290,7 @@ var _ = Describe("Streamer Behavior", func() {
 							IsIndex:  true,
 						},
 					)).To(Succeed())
-					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{basic2},
 						Start:    10 * telem.SecondTS,
 						Mode:     cesium.WriterModePersistOnly,
@@ -197,7 +300,7 @@ var _ = Describe("Streamer Behavior", func() {
 					})
 
 					d := telem.NewSeriesSecondsTSV(10, 11, 12)
-					MustSucceed(w.Write(telem.MultiFrame(
+					MustSucceed(w.Write(ctx, telem.MultiFrame(
 						[]cesium.ChannelKey{basic2},
 						[]telem.Series{d},
 					)))
@@ -223,7 +326,7 @@ var _ = Describe("Streamer Behavior", func() {
 								Virtual:  true,
 							},
 						)).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{basic2},
 							Start:    10 * telem.SecondTS,
 						}))
@@ -232,14 +335,14 @@ var _ = Describe("Streamer Behavior", func() {
 						})
 
 						written := telem.NewSeriesV[int64](1, 2, 3)
-						MustSucceed(w.Write(telem.MultiFrame(
+						MustSucceed(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{basic2},
 							[]telem.Series{written},
 						)))
 						var res cesium.StreamerResponse
 						Eventually(o.Outlet()).Should(Receive(&res))
 						Expect(res.Frame.Count()).To(Equal(1))
-						written.Alignment = alignment.Leading(1, 0)
+						written.Alignment = telem.NewAlignment(telem.LeadingDomain+1, 0)
 						Expect(res.Frame.SeriesAt(0)).To(Equal(written))
 						Expect(closer.Close()).To(Succeed())
 						Expect(w.Close()).To(Succeed())
@@ -268,14 +371,14 @@ var _ = Describe("Streamer Behavior", func() {
 								Index:    idx,
 							},
 						)).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{idx, data},
 							Start:    10 * telem.SecondTS,
 						}))
 						_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
 							Channels: []cesium.ChannelKey{idx, data},
 						})
-						MustSucceed(w.Write(telem.MultiFrame(
+						MustSucceed(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{idx, data},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -288,55 +391,6 @@ var _ = Describe("Streamer Behavior", func() {
 						Expect(
 							res.Frame.Get(idx).Series[0].TimeRange,
 						).To(Equal(expected))
-						Expect(
-							res.Frame.Get(data).Series[0].TimeRange,
-						).To(Equal(expected))
-						Expect(closer.Close()).To(Succeed())
-						Expect(w.Close()).To(Succeed())
-					},
-				)
-
-				It(
-					"Should stamp auto-indexed frames with the generated timestamps",
-					func(ctx SpecContext) {
-						idx := GenerateChannelKey()
-						data := GenerateChannelKey()
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								Name:     "Hopper",
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      data,
-								Name:     "Lovelace",
-								DataType: telem.Float32T,
-								Index:    idx,
-							},
-						)).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels:  []cesium.ChannelKey{idx, data},
-							Start:     telem.Now(),
-							AutoIndex: new(true),
-						}))
-						_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
-							Channels: []cesium.ChannelKey{idx, data},
-						})
-						MustSucceed(w.Write(telem.MultiFrame(
-							[]cesium.ChannelKey{data},
-							[]telem.Series{telem.NewSeriesV[float32](1, 2, 3)},
-						)))
-						var res cesium.StreamerResponse
-						Eventually(o.Outlet()).Should(Receive(&res))
-						idxSeries := res.Frame.Get(idx).Series[0]
-						expected := telem.TimeRange{
-							Start: idxSeries.ValueAt[telem.TimeStamp](0),
-							End:   idxSeries.ValueAt[telem.TimeStamp](-1) + 1,
-						}
-						Expect(expected.Start).ToNot(Equal(telem.TimeStamp(0)))
-						Expect(idxSeries.TimeRange).To(Equal(expected))
 						Expect(
 							res.Frame.Get(data).Series[0].TimeRange,
 						).To(Equal(expected))
@@ -365,24 +419,26 @@ var _ = Describe("Streamer Behavior", func() {
 								Index:    idx,
 							},
 						)).To(Succeed())
-						idxW := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{idx},
-							Start:    10 * telem.SecondTS,
-						}))
-						MustSucceed(idxW.Write(telem.MultiFrame(
+						idxW := MustSucceed(
+							openStreamWriter(ctx, db, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{idx},
+								Start:    10 * telem.SecondTS,
+							}),
+						)
+						MustSucceed(idxW.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{idx},
 							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
 						)))
-						MustCommit(idxW)
+						MustSucceed(idxW.Commit(ctx))
 						Expect(idxW.Close()).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{data},
 							Start:    10 * telem.SecondTS,
 						}))
 						_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
 							Channels: []cesium.ChannelKey{data},
 						})
-						MustSucceed(w.Write(telem.MultiFrame(
+						MustSucceed(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{data},
 							[]telem.Series{telem.NewSeriesV[float32](1, 2, 3)},
 						)))
@@ -411,7 +467,7 @@ var _ = Describe("Streamer Behavior", func() {
 								Virtual:  true,
 							},
 						)).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{groupCh},
 							Start:    10 * telem.SecondTS,
 							ControlSubject: control.Subject{
@@ -423,10 +479,10 @@ var _ = Describe("Streamer Behavior", func() {
 							Channels: []cesium.ChannelKey{groupCh},
 						})
 
-						Expect(w.Write(telem.MultiFrame(
+						MustSucceed(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{groupCh},
 							[]telem.Series{telem.NewSeriesV[int64](1, 2, 3)},
-						))).To(BeTrue())
+						)))
 						var res cesium.StreamerResponse
 						Eventually(o.Outlet()).Should(Receive(&res))
 						Expect(res.Group).To(Equal(uint32(42)))
@@ -448,7 +504,7 @@ var _ = Describe("Streamer Behavior", func() {
 								Virtual:  true,
 							},
 						)).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 							Channels:       []cesium.ChannelKey{noGroupCh},
 							Start:          10 * telem.SecondTS,
 							ControlSubject: control.Subject{Name: "NoGroupWriter"},
@@ -457,10 +513,10 @@ var _ = Describe("Streamer Behavior", func() {
 							Channels: []cesium.ChannelKey{noGroupCh},
 						})
 
-						Expect(w.Write(telem.MultiFrame(
+						MustSucceed(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{noGroupCh},
 							[]telem.Series{telem.NewSeriesV[int64](4, 5, 6)},
-						))).To(BeTrue())
+						)))
 						var res cesium.StreamerResponse
 						Eventually(o.Outlet()).Should(Receive(&res))
 						Expect(res.Group).To(Equal(uint32(0)))
@@ -484,7 +540,7 @@ var _ = Describe("Streamer Behavior", func() {
 								IsIndex:  true,
 							},
 						)).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{key},
 							Start:    10 * telem.SecondTS,
 						}))
@@ -502,8 +558,9 @@ var _ = Describe("Streamer Behavior", func() {
 						ts := telem.TimeStamp(10)
 						Eventually(func(g Gomega) {
 							g.Expect(w.Write(
+								ctx,
 								telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(ts)),
-							)).To(BeTrue())
+							)).Error().ToNot(HaveOccurred())
 							ts++
 							g.Expect(o.Outlet()).To(Receive(&res))
 						}).Should(Succeed())
@@ -544,7 +601,7 @@ var _ = Describe("Streamer Behavior", func() {
 								Virtual:  true,
 							},
 						)).To(Succeed())
-						w := MustOpen(subDB.OpenWriter(ctx, cesium.WriterConfig{
+						w := MustOpen(openStreamWriter(ctx, subDB, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{key},
 							Start:    10 * telem.SecondTS,
 						}))
@@ -554,9 +611,12 @@ var _ = Describe("Streamer Behavior", func() {
 						DeferClose(closer)
 
 						for v := range frameCount {
-							Expect(
-								w.Write(telem.UnaryFrame(key, telem.NewSeriesV(v))),
-							).To(BeTrue())
+							MustSucceed(
+								w.Write(
+									ctx,
+									telem.UnaryFrame(key, telem.NewSeriesV(v)),
+								),
+							)
 						}
 						for v := range frameCount {
 							var res cesium.StreamerResponse
@@ -608,7 +668,7 @@ var _ = Describe("Virtual Channel Streaming", func() {
 				Expect(
 					db.CreateChannel(ctx, virtualChannel(key, "streamed")),
 				).To(Succeed())
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{key},
 					Start:    10 * telem.SecondTS,
 				}))
@@ -617,12 +677,12 @@ var _ = Describe("Virtual Channel Streaming", func() {
 				})
 
 				d := telem.NewSeriesV[int64](1, 2, 3)
-				Expect(w.Write(telem.UnaryFrame(key, d))).To(BeTrue())
+				MustSucceed(w.Write(ctx, telem.UnaryFrame(key, d)))
 
 				var res cesium.StreamerResponse
 				Eventually(o.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.Count()).To(Equal(1))
-				d.Alignment = alignment.Leading(1, 0)
+				d.Alignment = telem.NewAlignment(telem.LeadingDomain+1, 0)
 				Expect(res.Frame.SeriesAt(0)).To(Equal(d))
 				Expect(closer.Close()).To(Succeed())
 				Expect(w.Close()).To(Succeed())

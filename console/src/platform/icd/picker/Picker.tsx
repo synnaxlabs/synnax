@@ -148,7 +148,7 @@ export const Side = ({ children }: PropsWithChildren): ReactElement => (
 
 export interface SearchProps extends Pick<
   Input.TextProps,
-  "value" | "onChange" | "placeholder"
+  "value" | "onChange" | "placeholder" | "ref"
 > {}
 
 /** A field at the head of a {@link Side} that filters its list. */
@@ -171,26 +171,55 @@ export const SideList = ({ children }: PropsWithChildren): ReactElement => (
 export interface SideActionProps extends Pick<
   Button.ButtonProps,
   "onClick" | "children"
+> {
+  /** Shows under the button, which then leads its {@link Side}. */
+  hint?: string;
+  /** Set, turns off the button and says why. */
+  disabledReason?: string;
+}
+
+/**
+ * A button that adds what the list of a {@link Side} does not hold. It sits at the foot
+ * of the side, or with a hint at its head.
+ */
+export const SideAction = ({
+  children,
+  hint,
+  disabledReason,
+  ...rest
+}: SideActionProps): ReactElement => {
+  const button = (
+    <Button.Button
+      variant="text"
+      size="small"
+      className={CSS.BE("icd-picker", "side-action")}
+      disabled={disabledReason != null}
+      tooltip={disabledReason}
+      {...rest}
+    >
+      <Icon.Add />
+      {children}
+    </Button.Button>
+  );
+  if (hint == null) return button;
+  return (
+    <Flex.Box y empty className={CSS.BE("icd-picker", "side-lead")}>
+      {button}
+      <Text.Text level="small" color={9}>
+        {hint}
+      </Text.Text>
+    </Flex.Box>
+  );
+};
+
+export interface NoticeProps extends Pick<
+  Empty.ActionProps,
+  "message" | "action" | "onClick"
 > {}
 
-/** A button at the foot of a {@link Side} that adds what its list does not hold. */
-export const SideAction = ({ children, ...rest }: SideActionProps): ReactElement => (
-  <Button.Button
-    variant="text"
-    size="small"
-    className={CSS.BE("icd-picker", "side-action")}
-    {...rest}
-  >
-    <Icon.Add />
-    {children}
-  </Button.Button>
-);
-
-export interface NoticeProps extends Pick<Empty.ActionProps, "message"> {}
-
-/** Says why a list or the pane shows nothing. */
-export const Notice = ({ message }: NoticeProps): ReactElement => (
-  <Empty.Action message={message} className={CSS.BE("icd-picker", "notice")} />
+/** Says why a list or the pane shows nothing, with an action that fills it. */
+export const Notice = (props: NoticeProps): ReactElement => (
+  <Empty.Action {...props} className={CSS.BE("icd-picker", "notice")} />
 );
 
 /** The area that shows the values of what the side selects. */
@@ -218,6 +247,10 @@ export interface FooterProps extends PropsWithChildren {
   counts: [noun: string, count: number][];
   /** Names what the add button adds while nothing is picked. */
   idle: string;
+  /** Shows that the add waits, such as for a search to finish. */
+  loading?: boolean;
+  /** Set, turns off the add button and says why. */
+  disabledReason?: string;
   onAdd: () => void;
   onCancel: () => void;
 }
@@ -226,6 +259,8 @@ export interface FooterProps extends PropsWithChildren {
 export const Footer = ({
   counts,
   idle,
+  loading = false,
+  disabledReason,
   onAdd,
   onCancel,
   children,
@@ -238,7 +273,9 @@ export const Footer = ({
       </Button.Button>
       <Button.Button
         variant="filled"
-        disabled={counts.every(([, count]) => count === 0)}
+        disabled={disabledReason != null || counts.every(([, count]) => count === 0)}
+        tooltip={disabledReason}
+        status={loading ? "loading" : undefined}
         onClick={onAdd}
       >
         {addLabel(counts, idle)}

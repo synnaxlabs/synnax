@@ -15,7 +15,9 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -142,6 +144,8 @@ public:
     /// a logical group. This is typically used to define the location of the series
     /// within a channel's data.
     Alignment alignment;
+    /// @brief the key of the clock that timed the samples. Zero means no clock.
+    std::uint32_t clock = 0;
 
 private:
     /// @brief validates that the count samples from index are within the series. A
@@ -169,7 +173,8 @@ private:
         sample_count(other.sample_count),
         buffer(alloc(other.byte_cap())),
         time_range(other.time_range),
-        alignment(other.alignment) {
+        alignment(other.alignment),
+        clock(other.clock) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
 
@@ -184,7 +189,8 @@ private:
         sample_count(other.sample_count),
         buffer(other.buffer),
         time_range(other.time_range),
-        alignment(other.alignment) {}
+        alignment(other.alignment),
+        clock(other.clock) {}
 
     /// @brief division that wraps a signed minimum divided by -1, which would
     /// otherwise raise SIGFPE on x86-64. The caller handles a zero divisor.
@@ -550,7 +556,7 @@ public:
     [[nodiscard]] bool empty() const { return this->sample_count == 0; }
 
     /// @brief returns the data type of the series.
-    [[nodiscard]] DataType data_type() const { return this->type; }
+    [[nodiscard]] const DataType &data_type() const { return this->type; }
 
     /// @brief returns the capacity of the series in number of samples. If the
     /// series was not pre-allocated, this is the same as size().
@@ -573,7 +579,8 @@ public:
         sample_count(other.sample_count),
         buffer(std::move(other.buffer)),
         time_range(other.time_range),
-        alignment(other.alignment) {
+        alignment(other.alignment),
+        clock(other.clock) {
         other.buffer = nullptr;
     }
 
@@ -588,6 +595,7 @@ public:
             this->buffer = std::move(other.buffer);
             time_range = other.time_range;
             alignment = other.alignment;
+            clock = other.clock;
             other.buffer = nullptr;
         }
         return *this;
@@ -621,13 +629,21 @@ public:
     }
 
     /// @brief constructs a series from the given array of numeric data and a
+    /// length, inferring the data type from the numeric type.
+    /// @param d the array of numeric data to be used.
+    /// @param size the number of samples to be used.
+    template<typename NumericType>
+    Series(const NumericType *d, const size_t size):
+        Series(d, size, DataType::infer<NumericType>()) {}
+
+    /// @brief constructs a series from the given array of numeric data and a
     /// length.
     /// @param d the array of numeric data to be used.
     /// @param size the number of samples to be used.
     /// @param dt the data type of the series.
     template<typename NumericType>
-    Series(const NumericType *d, const size_t size, const DataType &dt = UNKNOWN_T):
-        type(DataType::infer<NumericType>(dt)),
+    Series(const NumericType *d, const size_t size, DataType dt):
+        type(std::move(dt)),
         capacity(size),
         sample_count(size),
         buffer(alloc(this->size() * this->data_type().density())) {
@@ -638,15 +654,17 @@ public:
         memcpy(this->buffer.get(), d, this->size() * this->data_type().density());
     }
 
-    /// @brief constructs a series from the given vector of numeric data and an
-    /// optional data type.
+    /// @brief constructs a series from the given vector of numeric data, inferring
+    /// the data type from the numeric type.
+    template<typename NumericType>
+    explicit Series(const std::vector<NumericType> &d): Series(d.data(), d.size()) {}
+
+    /// @brief constructs a series from the given vector of numeric data.
     /// @param d the vector of numeric data to be used.
-    /// @param dt the type of data being used. In most cases, this should not
-    /// be specified and the data type will be inferred from the numeric type. If
-    /// you do choose to override the data type, it's up to you to ensure that the
+    /// @param dt the data type of the series. It's up to you to ensure that the
     /// contents of the series are compatible with the data type.
     template<typename NumericType>
-    explicit Series(const std::vector<NumericType> &d, const DataType &dt = UNKNOWN_T):
+    explicit Series(const std::vector<NumericType> &d, const DataType &dt):
         Series(d.data(), d.size(), dt) {}
 
     /// @brief constructs a series with a data type of TIMESTAMP containing the given
@@ -678,15 +696,18 @@ public:
         memcpy(this->buffer.get(), &ov, this->byte_size());
     }
 
+    /// @brief constructs a series of size 1 from the given number, inferring the data
+    /// type from the numeric type.
+    template<typename NumericType>
+    explicit Series(NumericType v): Series(v, DataType::infer<NumericType>()) {}
+
     /// @brief constructs a series of size 1 from the given number.
     /// @param v the number to be used.
-    /// @param override_dt an optional data type to use. If not specified, the data
-    /// type will be inferred from the numeric type. If you do choose to override
-    /// the data type, it's up to you to ensure that the contents of the series are
-    /// compatible with the data type.
+    /// @param dt the data type of the series. It's up to you to ensure that the
+    /// contents of the series are compatible with the data type.
     template<typename NumericType>
-    explicit Series(NumericType v, const DataType &override_dt = UNKNOWN_T):
-        type(DataType::infer<NumericType>(override_dt)),
+    explicit Series(NumericType v, DataType dt):
+        type(std::move(dt)),
         capacity(1),
         sample_count(1),
         buffer(alloc(this->byte_size())) {
@@ -827,7 +848,8 @@ private:
         cached_byte_size(pb.data().size()),
         sample_count(0),
         time_range(tr),
-        alignment(pb.alignment()) {
+        alignment(pb.alignment()),
+        clock(pb.clock()) {
         // Calculate size based on data type
         if (!this->type.is_variable()) {
             this->sample_count = pb.data().size() / this->type.density();
@@ -1250,7 +1272,7 @@ public:
     }
 
     friend std::ostream &operator<<(std::ostream &os, const Series &s) {
-        const auto dt = s.data_type();
+        const auto &dt = s.data_type();
         os << "Series(type: " << dt.name() << ", size: " << s.size()
            << ", cap: " << s.cap() << ", data: [";
         if (dt == STRING_T || dt == JSON_T)
@@ -1690,6 +1712,7 @@ public:
             this->alignment.sample_index() + offset
         );
         out.time_range = this->time_range;
+        out.clock = this->clock;
         return out;
     }
 
@@ -1743,6 +1766,7 @@ public:
                            : this->cached_byte_cap / this->type.density();
         this->time_range = src.time_range;
         this->alignment = src.alignment;
+        this->clock = src.clock;
     }
 
     void resize(size_t new_size) {
