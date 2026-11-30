@@ -23,7 +23,7 @@ export interface PortFieldProps<C extends Task.Channel> {
   channelsPath: deep.Target<C[]>;
   device?: Device.View;
   kind: PortKind<C>;
-  deviceOf: (channel: C) => device.Key;
+  deviceOf: (channel: C) => device.Key | undefined;
 }
 
 /**

@@ -659,8 +659,8 @@ BaseAIChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
-    device   ni_device.Key {
-        @doc value     "is the key of the device the channel belongs to."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1182,8 +1182,8 @@ BaseCIChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
-    device   ni_device.Key {
-        @doc value     "is the key of the device the counter belongs to."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the counter belongs to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1585,8 +1585,8 @@ CounterReadConfig struct extends task.ReadConfig {
 }
 
 WriteConfig struct extends task.PersistConfig {
-    device     ni_device.Key {
-        @doc value     "is the key of the device the task writes to."
+    device     ni_device.Key? {
+        @doc value     "is the key of the device the task writes to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1614,12 +1614,12 @@ AnalogWriteConfig struct extends WriteConfig {
 }
 
 DigitalReadConfig struct extends task.ReadConfig {
-    device   ni_device.Key {
-        @doc value     "is the key of the device the task acquires from."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the task acquires from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    channels DIChannel[]   {
+    channels DIChannel[]    {
         @doc value "are the digital input channels the task acquires."
     }
 

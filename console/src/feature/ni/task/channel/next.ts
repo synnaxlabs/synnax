@@ -53,7 +53,7 @@ const template = <C extends Task.Channel>(channels: C[], zero: C, copy?: string)
 
 const hardwareOf = (
   devices: Device.View[],
-  key: string,
+  key: string | undefined,
 ): ni.device.Hardware | undefined => devices.find((d) => d.key === key)?.hardware;
 
 /**
