@@ -90,7 +90,9 @@ class FakeGH:
             return lines(self.edits)
         if path.startswith(f"repos/{REPO}/commits/{HEAD}/check-runs?"):
             return lines(self.runs)
-        if path.startswith(f"repos/{REPO}/actions/workflows/relay.sedosaur.yaml/runs?"):
+        if path.startswith(
+            f"repos/{REPO}/actions/workflows/relay.pull-request.yaml/runs?"
+        ):
             assert f"head_sha={HEAD}" in path
             return "".join(f"{r}\n" for r in self.relays)
         if path.startswith(

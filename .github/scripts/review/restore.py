@@ -90,7 +90,7 @@ def _requested(t: Target, gh: GH) -> bool:
     the review creates its check run only once it starts."""
     relays = gh(
         "api",
-        f"repos/{t.repo}/actions/workflows/relay.sedosaur.yaml/runs"
+        f"repos/{t.repo}/actions/workflows/relay.pull-request.yaml/runs"
         f"?event=pull_request&head_sha={t.head}&per_page=100",
         "--jq",
         '.workflow_runs[] | select(.status != "completed") | .id',
