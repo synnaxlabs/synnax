@@ -59,9 +59,9 @@ const inOrder = (keys: string[], index: Map<string, number>): Set<string> => {
  * concurrent edit to another field survives. Objects compare field by field, and a
  * field that next does not hold is removed. A keyed list, whose entries are objects
  * with unique string keys, compares entry by entry: it removes and inserts entries by
- * key, moves only the entries outside the longest run that keeps its order, and sets a
- * changed entry whole at its key. Any other value that differs is set whole, as is an
- * object whose discriminated union changes member.
+ * key, moves only the entries outside the longest run that keeps its order, and
+ * compares a kept entry field by field at its key. Any other value that differs is set
+ * whole, as is an object whose discriminated union changes member.
  *
  * @param schema - The schema of base and next, which decides the guards of each action.
  * @throws {Error} if the schema does not contain a path that differs.
@@ -102,7 +102,7 @@ export const diff = (schema: z.ZodType, base: unknown, next: unknown): Action[] 
             type: "move",
             move: { path, key, after, guards: guardsAt(path) },
           });
-        if (!deep.equal(prev[i], entry)) set([...path, key], entry);
+        walk([...path, key], prev[i], entry);
       }
       after = key;
     }

@@ -255,10 +255,8 @@ describe("createDocumentForm", () => {
     const { result } = await renderForm(t.key);
     const send = spyOnSend(formClient);
     const values = result.current.form.value();
-    const alerts = [
-      { key: "0", status: "st-0" },
-      { key: "1", status: "st-b" },
-    ];
+    const [one, zero] = values.config.alerts;
+    const alerts = [zero, { ...one, status: "st-b" }];
     act(() =>
       result.current.form.set(path, {
         ...values,
@@ -271,8 +269,8 @@ describe("createDocumentForm", () => {
       {
         type: "set",
         set: expect.objectContaining({
-          path: ["config", "alerts", "1"],
-          value: { key: "1", status: "st-b" },
+          path: ["config", "alerts", "1", "status"],
+          value: "st-b",
         }),
       },
     ]);

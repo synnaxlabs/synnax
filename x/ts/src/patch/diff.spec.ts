@@ -85,12 +85,12 @@ describe("diff", () => {
       expect(doc).toEqual(next);
     };
 
-    it("should set a changed entry whole at its key", () => {
+    it("should set only the changed field of an entry at its key", () => {
       const next = at([port("a"), port("b", 2), port("c")]);
       expect(patch.diff(schema, base, next)).toEqual([
         {
           type: "set",
-          set: { path: ["ports", "b"], value: port("b", 2), guards: GUARDS },
+          set: { path: ["ports", "b", "rate"], value: 2, guards: GUARDS },
         },
       ]);
       expectRoundTrip(next);
