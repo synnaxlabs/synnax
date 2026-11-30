@@ -74,7 +74,10 @@ type channelDBs struct {
 	virtual map[ChannelKey]virtual.DB
 }
 
-// Write writes the frame to database at the specified start time.
+// Write writes the frame to database at the specified start time. It commits each
+// index group of the frame right after it writes the group, in index key order, so a
+// group that fails, for example on a validation error, leaves the groups before it
+// committed.
 func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
 	if db.closed.Load() {
 		return ErrDBClosed
