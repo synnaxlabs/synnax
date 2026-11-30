@@ -290,6 +290,17 @@ var _ = Describe("Service", func() {
 					write("valve", key(4)),
 				}
 			}),
+			Entry("two reads with one key", func(s *server.Server) {
+				second := read("/b", "/t")
+				second.Key = "/a/t"
+				second.Channel = key(6)
+				s.Reads = []server.Read{read("/a", "/t"), second}
+			}),
+			Entry("two writes with one key", func(s *server.Server) {
+				second := write("/b", key(4))
+				second.Key = "/a"
+				s.Writes = []server.Write{write("/a", key(3)), second}
+			}),
 			Entry(
 				"a duplicate write with a doubled leading slash",
 				func(s *server.Server) {

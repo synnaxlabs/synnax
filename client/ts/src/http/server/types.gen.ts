@@ -406,11 +406,13 @@ export const serverZ = z.object({
   reads: readZ
     .array()
     .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
+    .check(zod.uniqueBy<Read, "key">("key", () => "must be unique"))
     .default(() => []),
   /** writes bind the requests that write tasks send to channels. */
   writes: writeZ
     .array()
     .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
+    .check(zod.uniqueBy<Write, "key">("key", () => "must be unique"))
     .default(() => []),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
