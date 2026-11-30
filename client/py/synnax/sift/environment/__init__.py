@@ -9,6 +9,7 @@
 
 from synnax.sift.environment.types_gen import (
     TYPE_RESOURCE_ID,
+    Cursor,
     Environment,
     Key,
     PlaintextTransport,
@@ -16,11 +17,14 @@ from synnax.sift.environment.types_gen import (
     StatusDetails,
     TLSTransport,
     Transport,
+    Where,
+    WhereInput,
     resource_id,
 )
 
 __all__ = [
     "TYPE_RESOURCE_ID",
+    "Cursor",
     "Environment",
     "Key",
     "PlaintextTransport",
@@ -28,5 +32,7 @@ __all__ = [
     "StatusDetails",
     "TLSTransport",
     "Transport",
+    "Where",
+    "WhereInput",
     "resource_id",
 ]

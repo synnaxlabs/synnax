@@ -57,6 +57,7 @@ import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
+import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
@@ -270,7 +271,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     schematic.symbol.DELETE_CHANNEL_NAME,
   ),
   secret: changes(secret.ACTION_CHANNEL_NAME, secret.DELETE_CHANNEL_NAME),
-  sift_environment: null,
+  sift_environment: changes(
+    sift.environment.SET_CHANNEL_NAME,
+    sift.environment.DELETE_CHANNEL_NAME,
+  ),
   status: changes(status.SET_CHANNEL_NAME, status.DELETE_CHANNEL_NAME),
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
