@@ -10,8 +10,6 @@
 package migrate
 
 import (
-	"fmt"
-
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/io/fs"
 )
@@ -37,9 +35,6 @@ func migrations() []migration {
 
 func migrateV0toV1(state DBState) DBState {
 	state.Channel.Version = channel.Version1
-	if state.Channel.Name == "" {
-		state.Channel.Name = fmt.Sprintf("Unknown %v", state.Channel.Key)
-	}
 	return state
 }
 

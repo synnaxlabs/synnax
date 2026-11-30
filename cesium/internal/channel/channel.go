@@ -109,7 +109,6 @@ func (c Channel) Validate() error {
 	v := validate.New("meta")
 	v.Positive("key", c.Key)
 	v.NotEmptyString("data_type", c.DataType)
-	v.NotEmptyString("name", c.Name)
 	if c.Virtual {
 		v.Ternaryf("index", c.Index != 0, "virtual channel cannot be indexed")
 		v.Ternaryf("is_index", c.IsIndex, "virtual channel cannot be an index")
