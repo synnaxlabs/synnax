@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { labjack, type Synnax } from "@synnaxlabs/client";
+import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -19,16 +19,21 @@ import { LabJack } from "@/feature/labjack";
 import { CaptureStatuses, createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
+// Writes devices as the Driver does, so the client under test receives them from the
+// change stream.
+const driver = createTestClient();
 
 const Listener = (): null => {
   LabJack.Device.useListenForChanges();
   return null;
 };
 
-const renderListener = async (): Promise<{
+const renderListener = async (
+  listening: Synnax = client,
+): Promise<{
   statuses: () => Status.NotificationSpec[];
 }> => {
-  const { wrapper } = await createConsoleWrapper({ client });
+  const { wrapper } = await createConsoleWrapper({ client: listening });
   let latest: Status.NotificationSpec[] = [];
   render(
     <>
@@ -37,13 +42,17 @@ const renderListener = async (): Promise<{
     </>,
     { wrapper },
   );
+  await waitForStreamLive(listening.connection);
   return { statuses: () => latest };
 };
 
 describe("LabJack.Device.useListenForChanges", async () => {
-  const rack = await client.racks.create({ name: uniqueName("labjack_rack") });
-  const create = async (identifier: string): Promise<labjack.device.Device> =>
-    await client.labjack.devices.create({
+  const rack = await driver.racks.create({ name: uniqueName("labjack_rack") });
+  const create = async (
+    identifier: string,
+    writer: Synnax = driver,
+  ): Promise<labjack.device.Device> =>
+    await writer.labjack.devices.create({
       rack: rack.key,
       name: uniqueName("labjack_dev"),
       serial: Math.floor(Math.random() * 400_000) * 10_000 + 4,
@@ -62,7 +71,7 @@ describe("LabJack.Device.useListenForChanges", async () => {
     const { statuses } = await renderListener();
     const dev = await create("");
     await waitFor(() => expect(notified(statuses(), dev)).toBeDefined());
-    await client.labjack.devices.dispatch(
+    await driver.labjack.devices.dispatch(
       dev.key,
       labjack.device.set({ path: ["serial"], value: dev.serial + 1 }),
     );
@@ -77,6 +86,38 @@ describe("LabJack.Device.useListenForChanges", async () => {
     const dev = await create("");
     await waitFor(() => expect(notified(statuses(), dev)).toBeDefined());
     expect(notified(statuses(), configured)).toBeUndefined();
+  });
+
+  it("should not notify for a device that a fetch reads into the cache", async () => {
+    const dev = await create("");
+    const fresh = createTestClient();
+    const { statuses } = await renderListener(fresh);
+    await fresh.labjack.devices.retrieve({ key: dev.key });
+    const other = await create("");
+    await waitFor(() => expect(notified(statuses(), other)).toBeDefined());
+    expect(notified(statuses(), dev)).toBeUndefined();
+  });
+
+  it("should not notify for a stream edit of a device that a fetch read", async () => {
+    const dev = await create("");
+    const fresh = createTestClient();
+    const { statuses } = await renderListener(fresh);
+    await fresh.labjack.devices.retrieve({ key: dev.key });
+    await driver.labjack.devices.dispatch(
+      dev.key,
+      labjack.device.set({ path: ["name"], value: uniqueName("renamed") }),
+    );
+    const other = await create("");
+    await waitFor(() => expect(notified(statuses(), other)).toBeDefined());
+    expect(notified(statuses(), dev)).toBeUndefined();
+  });
+
+  it("should not notify for a device that this client writes", async () => {
+    const { statuses } = await renderListener();
+    const dev = await create("", client);
+    const other = await create("");
+    await waitFor(() => expect(notified(statuses(), other)).toBeDefined());
+    expect(notified(statuses(), dev)).toBeUndefined();
   });
 
   describe("NOTIFICATION_RULE.inUse", () => {
