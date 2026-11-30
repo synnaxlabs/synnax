@@ -403,6 +403,7 @@ Device::to_proto() const {
     pb.set_name(this->name);
     pb.set_serial(this->serial);
     pb.set_resource_name(this->resource_name);
+    pb.set_alias(this->alias);
     pb.set_model(this->model);
     if (this->chassis.has_value()) pb.set_chassis(this->chassis->to_string());
     if (this->hardware.has_value()) {
@@ -456,6 +457,7 @@ Device::from_proto(const ::service::ni_device::pb::Device &pb) {
     cpp.name = pb.name();
     cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
+    cpp.alias = pb.alias();
     cpp.model = pb.model();
     if (pb.has_chassis()) {
         auto [v, err] = x::uuid::UUID::parse(pb.chassis());
@@ -553,6 +555,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_resource_name() = v;
     }
+    if (this->alias.has_value()) {
+        auto [v, err] = this->alias->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_alias() = v;
+    }
     if (this->model.has_value()) {
         auto [v, err] = this->model->to_proto();
         if (err) return {{}, err};
@@ -603,6 +610,11 @@ Where::from_proto(const ::service::ni_device::pb::Where &pb) {
         auto [v, err] = ::x::filter::String::from_proto(pb.resource_name());
         if (err) return {{}, err};
         cpp.resource_name = v;
+    }
+    if (pb.has_alias()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.alias());
+        if (err) return {{}, err};
+        cpp.alias = v;
     }
     if (pb.has_model()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.model());
@@ -773,6 +785,7 @@ Identity::to_proto() const {
     pb.set_rack(this->rack);
     pb.set_serial(this->serial);
     pb.set_resource_name(this->resource_name);
+    pb.set_alias(this->alias);
     pb.set_model(this->model);
     if (this->chassis.has_value()) pb.set_chassis(this->chassis->to_string());
     if (this->hardware.has_value()) {
@@ -789,6 +802,7 @@ Identity::from_proto(const ::service::ni_device::pb::Identity &pb) {
     cpp.rack = pb.rack();
     cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
+    cpp.alias = pb.alias();
     cpp.model = pb.model();
     if (pb.has_chassis()) {
         auto [v, err] = x::uuid::UUID::parse(pb.chassis());
@@ -1252,6 +1266,7 @@ IdentityUpdate::to_proto() const {
     pb.set_rack(this->rack);
     pb.set_serial(this->serial);
     pb.set_resource_name(this->resource_name);
+    pb.set_alias(this->alias);
     pb.set_model(this->model);
     if (this->chassis.has_value()) pb.set_chassis(this->chassis->to_string());
     if (this->hardware.has_value()) {
@@ -1268,6 +1283,7 @@ IdentityUpdate::from_proto(const ::service::ni_device::pb::Identity &pb) {
     cpp.rack = pb.rack();
     cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
+    cpp.alias = pb.alias();
     cpp.model = pb.model();
     if (pb.has_chassis()) {
         auto [v, err] = x::uuid::UUID::parse(pb.chassis());

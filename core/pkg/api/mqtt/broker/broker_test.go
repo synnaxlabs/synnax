@@ -331,27 +331,23 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Update", func() {
-		rename := func(s broker.Broker) apibroker.UpdateRequest {
-			return apibroker.UpdateRequest{
-				Key: s.Key,
-				Update: broker.Update{Variant: broker.IdentityUpdate{
-					Identity: broker.Identity{
-						Rack:      s.Rack,
-						Name:      "Renamed",
-						Host:      s.Host,
-						Port:      s.Port,
-						Transport: s.Transport,
-						Auth:      s.Auth,
-						ClientID:  s.ClientID,
-						KeepAlive: s.KeepAlive,
-						Sparkplug: s.Sparkplug,
-					},
-				}},
+	Describe("Dispatch", func() {
+		set := func(
+			s broker.Broker,
+			path string,
+			value any,
+		) apibroker.DispatchRequest {
+			return apibroker.DispatchRequest{
+				Key:         s.Key,
+				DispatchKey: "dk",
+				Actions: []broker.Action{broker.NewSetAction(broker.SetPayload{
+					Path:  []string{path},
+					Value: value,
+				})},
 			}
 		}
 
-		It("Should write only the identity group", func(ctx SpecContext) {
+		It("Should rename the broker and keep its bindings", func(ctx SpecContext) {
 			s := createBroker(ctx, func(s *broker.Broker) {
 				s.Reads = []broker.Read{{Variant: broker.SparkplugRead{
 					Group:    "Plant",
@@ -362,42 +358,12 @@ var _ = Describe("Service", func() {
 				}}}
 			})
 			grantWrites(ctx, s.Rack)
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), rename(s)))
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed")))
 			got := retrieveBroker(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Reads).To(Equal(s.Reads))
 		})
 
-		It("Should write only the configuration group", func(ctx SpecContext) {
-			s := createBroker(ctx)
-			grantWrites(ctx, s.Rack)
-			MustSucceed(update(
-				testutil.AuthedCtx(ctx, u),
-				apibroker.UpdateRequest{
-					Key: s.Key,
-					Update: broker.Update{Variant: broker.ConfigurationUpdate{
-						Configuration: broker.Configuration{
-							Writes: []broker.Write{{Variant: broker.SparkplugWrite{
-								Group:    "Plant",
-								EdgeNode: "Line1",
-								Tag:      "Speed",
-								Channel:  2,
-							}}},
-						},
-					}},
-				},
-			))
-			got := retrieveBroker(ctx, s.Key)
-			Expect(got.Writes).To(HaveLen(1))
-			Expect(got.Writes[0].Variant).To(Equal(broker.SparkplugWrite{
-				Group:    "Plant",
-				EdgeNode: "Line1",
-				Tag:      "Speed",
-				Channel:  2,
-			}))
-			Expect(got.Name).To(Equal(s.Name))
-		})
-
 		It("Should move a broker only with update access on the new rack", func(
 			ctx SpecContext,
 		) {
@@ -414,96 +380,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 			s := createBroker(ctx)
-			move := apibroker.UpdateRequest{
-				Key: s.Key,
-				Update: broker.Update{Variant: broker.IdentityUpdate{
-					Identity: broker.Identity{
-						Rack:      other.Key,
-						Name:      s.Name,
-						Host:      s.Host,
-						Port:      s.Port,
-						Transport: s.Transport,
-						Auth:      s.Auth,
-						ClientID:  s.ClientID,
-						KeepAlive: s.KeepAlive,
-						Sparkplug: s.Sparkplug,
-					},
-				}},
-			}
-			grantWrites(ctx, s.Rack)
-			Expect(update(testutil.AuthedCtx(ctx, u), move)).
-				Error().To(MatchError(access.ErrDenied))
-			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), move))
-			Expect(retrieveBroker(ctx, s.Key).Rack).To(Equal(other.Key))
-		})
-
-		It("Should reject a request with no group", func(ctx SpecContext) {
-			s := createBroker(ctx)
-			grantWrites(ctx, s.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apibroker.UpdateRequest{Key: s.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should reject the request when update is not granted", func(
-			ctx SpecContext,
-		) {
-			s := createBroker(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveBroker(ctx, s.Key).Name).To(Equal(s.Name))
-		})
-	})
-
-	Describe("Dispatch", func() {
-		set := func(path []string, value any) broker.Action {
-			return broker.NewSetAction(broker.SetPayload{Path: path, Value: value})
-		}
-		request := func(
-			key broker.Key,
-			acts ...broker.Action,
-		) apibroker.DispatchRequest {
-			return apibroker.DispatchRequest{Key: key, Actions: acts}
-		}
-
-		It("Should apply the actions and keep the other fields", func(
-			ctx SpecContext,
-		) {
-			s := createBroker(ctx)
-			grantWrites(ctx, s.Rack)
-			MustSucceed(dispatch(
-				testutil.AuthedCtx(ctx, u),
-				request(
-					s.Key,
-					set([]string{"name"}, "Renamed"),
-					set([]string{"host"}, "mqtt-2.example.com"),
-				),
-			))
-			got := retrieveBroker(ctx, s.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Host).To(Equal("mqtt-2.example.com"))
-			Expect(got.ClientID).To(Equal(s.ClientID))
-		})
-
-		It("Should move a broker only with update access on the new rack", func(
-			ctx SpecContext,
-		) {
-			other := rack.Rack{
-				Name:         "Other",
-				Integrations: []string{broker.Integration},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Rack.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Rack.NewWriter(tx).Delete(ctx, nil, other.Key)
-				})).To(Succeed())
-			})
-			s := createBroker(ctx)
-			move := request(s.Key, set([]string{"rack"}, other.Key))
+			move := set(s, "rack", other.Key)
 			grantWrites(ctx, s.Rack)
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
@@ -512,14 +389,19 @@ var _ = Describe("Service", func() {
 			Expect(retrieveBroker(ctx, s.Key).Rack).To(Equal(other.Key))
 		})
 
+		It("Should reject an invalid write", func(ctx SpecContext) {
+			s := createBroker(ctx)
+			grantWrites(ctx, s.Rack)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", ""))).
+				Error().To(MatchError(validate.ErrValidation))
+		})
+
 		It("Should reject the request when update is not granted", func(
 			ctx SpecContext,
 		) {
 			s := createBroker(ctx)
-			Expect(dispatch(
-				testutil.AuthedCtx(ctx, u),
-				request(s.Key, set([]string{"name"}, "Renamed")),
-			)).Error().To(MatchError(access.ErrDenied))
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed"))).
+				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveBroker(ctx, s.Key).Name).To(Equal(s.Name))
 		})
 	})

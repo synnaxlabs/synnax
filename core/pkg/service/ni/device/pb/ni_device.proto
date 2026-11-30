@@ -101,28 +101,31 @@ message Device {
   // resource_name is the NI-MAX resource name of the device, a GUID that survives
   // renames.
   string resource_name = 5;
+  // alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
+  // every scan, so it follows a rename.
+  string alias = 6;
   // model is the product name of the device.
-  string model = 6;
+  string model = 7;
   // chassis is the chassis that holds the device. Absent for a standalone device.
-  optional string chassis = 7;
+  optional string chassis = 8;
   // hardware is what the Driver read from DAQmx about the device. Absent until the
   // Driver reads it.
-  optional Hardware hardware = 8;
+  optional Hardware hardware = 9;
   // identifier is the prefix of the device's channel names. The device is unconfigured
   // while it is empty.
-  string identifier = 9;
+  string identifier = 10;
   // analog_input are the channels of the analog input ports.
-  AnalogInputPorts analog_input = 10;
+  AnalogInputPorts analog_input = 11;
   // analog_output maps an analog output port number to its channels.
-  map<uint32, AnalogOutputChannels> analog_output = 11;
+  map<uint32, AnalogOutputChannels> analog_output = 12;
   // counter_input maps a counter number to its channels.
-  map<uint32, CounterInputChannels> counter_input = 12;
+  map<uint32, CounterInputChannels> counter_input = 13;
   // digital_input maps a digital port number to its input channels.
-  map<uint32, DigitalInputChannels> digital_input = 13;
+  map<uint32, DigitalInputChannels> digital_input = 14;
   // digital_output maps a digital port number to its output channels.
-  map<uint32, DigitalOutputChannels> digital_output = 14;
+  map<uint32, DigitalOutputChannels> digital_output = 15;
   // status is the current operational status of the device.
-  optional .service.status.pb.Status status = 15;
+  optional .service.status.pb.Status status = 16;
 }
 message WhereList {
   repeated Where values = 1;
@@ -168,10 +171,12 @@ message Where {
   optional .x.filter.pb.String serial = 6;
   // resource_name selects by resource_name.
   optional .x.filter.pb.String resource_name = 7;
+  // alias selects by alias.
+  optional .x.filter.pb.String alias = 8;
   // model selects by model.
-  optional .x.filter.pb.String model = 8;
+  optional .x.filter.pb.String model = 9;
   // rack selects by rack.
-  optional RackKeySet rack = 9;
+  optional RackKeySet rack = 10;
 }
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -246,13 +251,15 @@ message Identity {
   // resource_name is the NI-MAX resource name of the device, a GUID that survives
   // renames.
   string resource_name = 3;
+  // alias is the NI-MAX alias of the device, such as cDAQ1Mod1.
+  string alias = 4;
   // model is the product name of the device.
-  string model = 4;
+  string model = 5;
   // chassis is the chassis that holds the device. Absent for a standalone device.
-  optional string chassis = 5;
+  optional string chassis = 6;
   // hardware is what the Driver read from DAQmx about the device. An update without it
   // keeps the stored value.
-  optional Hardware hardware = 6;
+  optional Hardware hardware = 7;
 }
 
 // Configuration holds the device fields that the user owns.

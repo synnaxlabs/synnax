@@ -293,7 +293,8 @@ type Layer struct {
 	// HTTP owns the HTTP servers and the stored configuration records of the HTTP task
 	// types.
 	HTTP *http.Service
-	// Kafka owns the stored configuration records of the Kafka task types.
+	// Kafka owns the Kafka clusters and the stored configuration records of the Kafka
+	// task types.
 	Kafka *kafka.Service
 	// Serial owns the stored configuration records of the serial task types.
 	Serial *serial.Service
@@ -1043,6 +1044,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.Kafka) {
 		return nil, err
 	}
@@ -1152,6 +1158,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Configs:         taskConfigs,
 		MatchArcs:       l.ArcTask.MatchArcs,
 		ICDUses:         l.ICD.Uses,
+		RackOf:          rack.Of,
 		// An Arc task holds a key and hash pointing at an Arc document, so it has no
 		// file form of its own, and the Arc service owns the "arc" file type.
 		ImExExcluded: []string{arctask.Type},
@@ -1206,6 +1213,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
+			resource.TypeKafkaCluster:    l.Kafka.Clusters.Resources(),
 			resource.TypeLabel:           l.Label.Resources(),
 			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),

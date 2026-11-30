@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,21 @@ TEST(testConfig, testParserHappyPath) {
     EXPECT_TRUE(parser.ok());
     ASSERT_EQ(v.name, "test");
     ASSERT_EQ(v.dog, 1.0);
+}
+
+/// @brief it should report whether an error is bound to a field.
+TEST(testConfig, testParserFieldHasErr) {
+    Parser parser(json{{"name", 5}, {"tag", 5}, {"child", {{"key", "x"}}}});
+    parser.field<std::string>("name");
+    const auto tag = parser.field<std::optional<std::string>>("tag");
+    EXPECT_TRUE(tag.has_value());
+    EXPECT_TRUE(parser.field_has_err("tag"));
+    auto child = parser.child("child");
+    child.field<int>("key");
+    EXPECT_TRUE(parser.field_has_err("name"));
+    EXPECT_FALSE(parser.field_has_err("other"));
+    EXPECT_TRUE(child.field_has_err("key"));
+    EXPECT_FALSE(child.field_has_err("name"));
 }
 
 /// @brief it should report error when required field does not exist.
