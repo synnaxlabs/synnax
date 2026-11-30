@@ -40,7 +40,9 @@ Writer::Writer(std::unique_ptr<WriterStream> s, WriterConfig cfg, Codec codec):
     cfg(std::move(cfg)), codec(std::move(codec)), stream(std::move(s)) {}
 
 x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
-    auto [pb, pb_err] = this->subject.to_proto();
+    auto subject = this->subject;
+    if (subject.name.empty()) subject.name = "C++ client";
+    auto [pb, pb_err] = subject.to_proto();
     if (pb_err) return pb_err;
     *f->mutable_control_subject() = pb;
     f->set_start(this->start.nanoseconds());
