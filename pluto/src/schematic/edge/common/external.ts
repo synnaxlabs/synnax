@@ -10,5 +10,8 @@
 export { Base } from "@/schematic/edge/common/base";
 export { ConnectionLine } from "@/schematic/edge/common/ConnectionLine";
 export { Jumps } from "@/schematic/edge/common/jumps";
+export { Lines } from "@/schematic/edge/common/lines";
 export { Path } from "@/schematic/edge/common/path";
+export { Pen } from "@/schematic/edge/common/pen";
+export { Route } from "@/schematic/edge/common/route";
 export { Segmented } from "@/schematic/edge/common/segmented";

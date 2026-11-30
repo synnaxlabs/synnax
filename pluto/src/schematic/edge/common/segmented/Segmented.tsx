@@ -32,19 +32,13 @@ import {
   createConfigZ,
   createDefaultConfig,
 } from "@/schematic/edge/common/segmented/config";
-import {
-  build,
-  dragSegment,
-  extractMiddle,
-  type Segment,
-  segmentsToPoints,
-} from "@/schematic/edge/common/segmented/connector";
+import { connector } from "@/schematic/edge/common/segmented/connector";
 import { Form } from "@/schematic/edge/common/segmented/Form";
 import type { Edge, Spec } from "@/schematic/edge/spec";
 import { Diagram } from "@/vis/diagram";
 
 interface CurrentlyDragging {
-  segments: Segment[];
+  segments: connector.Segment[];
   index: number;
 }
 
@@ -83,7 +77,7 @@ const create = (Path: FC<PathProps>): Edge => {
     const crossings = Jumps.useCrossings(edgeKey);
     const sourceBox = useNodeBox(sourceNode);
     const targetBox = useNodeBox(targetNode);
-    const visualSegments = build({
+    const visualSegments = connector.build({
       source,
       target,
       sourceBox,
@@ -91,21 +85,21 @@ const create = (Path: FC<PathProps>): Edge => {
       middleSegments,
     });
 
-    const persistMiddle = (segs: Segment[]) => {
+    const persistMiddle = (segs: connector.Segment[]) => {
       onChange({
-        segments: extractMiddle(segs, source.orientation, target.orientation),
+        segments: connector.extractMiddle(segs, source.orientation, target.orientation),
       });
     };
 
-    const [dragOverride, setDragOverride] = useState<Segment[] | null>(null);
+    const [dragOverride, setDragOverride] = useState<connector.Segment[] | null>(null);
 
     const segments = dragOverride ?? visualSegments;
     const dragRef = useRef<CurrentlyDragging | null>(null);
 
-    const computeDragged = (b: box.Box): Segment[] | null => {
+    const computeDragged = (b: box.Box): connector.Segment[] | null => {
       const drag = dragRef.current;
       if (drag == null) return null;
-      return dragSegment({
+      return connector.dragSegment({
         segments: drag.segments,
         index: drag.index,
         magnitude:
@@ -137,7 +131,7 @@ const create = (Path: FC<PathProps>): Edge => {
       },
     });
 
-    const points = segmentsToPoints(source.position, segments, zoom, true);
+    const points = connector.segmentsToPoints(source.position, segments, zoom, true);
 
     if (segments.length === 0) return null;
 

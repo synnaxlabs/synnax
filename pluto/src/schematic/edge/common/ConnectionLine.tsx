@@ -23,8 +23,18 @@ export const ConnectionLine = ({
   status,
 }: Diagram.ConnectionLineProps): ReactElement => {
   const zoom = useViewportStore(Diagram.selectZoom);
-  const conn = Segmented.createConnector({ source, target, sourceBox, targetBox });
-  const points = Segmented.segmentsToPoints(source.position, conn, zoom, false);
+  const conn = Segmented.connector.createConnector({
+    source,
+    target,
+    sourceBox,
+    targetBox,
+  });
+  const points = Segmented.connector.segmentsToPoints(
+    source.position,
+    conn,
+    zoom,
+    false,
+  );
   const colorVar =
     status == "invalid" ? "var(--pluto-error-z)" : "var(--pluto-gray-l11)";
   return <Base.Base path={Path.rounded(points)} color={colorVar} />;

@@ -10,7 +10,7 @@
 import { box, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { Segmented } from "@/schematic/edge/common/segmented";
+import { connector } from "@/schematic/edge/common/segmented/connector";
 
 const within = (v: number, a: number, b: number): boolean =>
   v >= Math.min(a, b) - 0.001 && v <= Math.max(a, b) + 0.001;
@@ -42,7 +42,7 @@ describe("connector", () => {
   describe("needToGoAroundSource", () => {
     interface spec {
       name: string;
-      props: Segmented.NeedToGoAroundSourceProps;
+      props: connector.NeedToGoAroundSourceProps;
       expected: boolean;
     }
     const LEFT_TRUE: spec = {
@@ -182,7 +182,7 @@ describe("connector", () => {
 
     for (const spec of SPECS)
       it(spec.name, () => {
-        const actual = Segmented.needToGoAround(spec.props);
+        const actual = connector.needToGoAround(spec.props);
         expect(actual).toEqual(spec.expected);
       });
   });
@@ -191,7 +191,7 @@ describe("connector", () => {
     interface Spec {
       name: string;
       source: xy.XY;
-      segments: Segmented.Segment[];
+      segments: connector.Segment[];
       expected: xy.XY;
     }
 
@@ -227,7 +227,7 @@ describe("connector", () => {
 
     for (const spec of SPECS)
       it(spec.name, () => {
-        const actual = Segmented.travelSegments(spec.source, ...spec.segments);
+        const actual = connector.travelSegments(spec.source, ...spec.segments);
         expect(actual).toEqual(spec.expected);
       });
   });
@@ -235,8 +235,8 @@ describe("connector", () => {
   describe("stump", () => {
     interface Spec {
       description: string;
-      props: Segmented.PrepareNodeProps;
-      expected: Segmented.Segment | undefined;
+      props: connector.PrepareNodeProps;
+      expected: connector.Segment | undefined;
     }
 
     const LEFT_LEFT_TRUE: Spec = {
@@ -250,7 +250,7 @@ describe("connector", () => {
         sourceOrientation: "left",
         targetOrientation: "left",
       },
-      expected: { direction: "y", length: -Segmented.STUMP_LENGTH },
+      expected: { direction: "y", length: -connector.STUMP_LENGTH },
     };
 
     const LEFT_LEFT_FALSE: Spec = {
@@ -276,7 +276,7 @@ describe("connector", () => {
         sourceOrientation: "right",
         targetOrientation: "left",
       },
-      expected: { direction: "y", length: -Segmented.STUMP_LENGTH },
+      expected: { direction: "y", length: -connector.STUMP_LENGTH },
     };
 
     const RIGHT_LEFT_TRUE_LONG_WAY: Spec = {
@@ -301,7 +301,7 @@ describe("connector", () => {
 
     for (const spec of SPECS)
       it(spec.description, () => {
-        const actual = Segmented.prepareNode(spec.props);
+        const actual = connector.prepareNode(spec.props);
         expect(actual).toEqual(spec.expected);
       });
   });
@@ -309,8 +309,8 @@ describe("connector", () => {
   describe("new connector formation", () => {
     interface Spec {
       name: string;
-      props: Segmented.BuildNew;
-      expected: Segmented.Segment[];
+      props: connector.BuildNew;
+      expected: connector.Segment[];
     }
     const SIMPLE_BOTTOM_TO_TOP: Spec = {
       name: "simple bottom to top",
@@ -433,11 +433,11 @@ describe("connector", () => {
 
     for (const spec of SPECS)
       it(spec.name, () => {
-        const actual = Segmented.createConnector(spec.props);
+        const actual = connector.createConnector(spec.props);
         expect(actual).toEqual(spec.expected);
         // We also want to do a sanity check to make sure that the connector actually
         // gets to the target from the source.
-        const target = Segmented.travelSegments(spec.props.source.position, ...actual);
+        const target = connector.travelSegments(spec.props.source.position, ...actual);
         expect(target).toEqual(spec.props.target.position);
       });
   });
@@ -451,7 +451,7 @@ describe("connector", () => {
     const NODE_DIMS = { width: 40, height: 40 };
     // Same-side handles with the target behind the source force a go-around through
     // prepareNode (the box-dependent path), without the facing-stub short-circuit.
-    const buildProps = (offset: xy.XY): Segmented.BuildNew => ({
+    const buildProps = (offset: xy.XY): connector.BuildNew => ({
       source: {
         position: xy.translate({ x: 540, y: 100 }, offset),
         orientation: "right",
@@ -465,14 +465,14 @@ describe("connector", () => {
     });
 
     it("produces the same shape regardless of the node's absolute position", () => {
-      const atOrigin = Segmented.createConnector(buildProps(xy.ZERO));
-      const farAway = Segmented.createConnector(buildProps({ x: 5000, y: 5000 }));
+      const atOrigin = connector.createConnector(buildProps(xy.ZERO));
+      const farAway = connector.createConnector(buildProps({ x: 5000, y: 5000 }));
       expect(farAway).toEqual(atOrigin);
     });
 
     it("anchors the go-around segment to the node and not the world origin", () => {
-      const withZeroBox = (offset: xy.XY): Segmented.Segment[] =>
-        Segmented.createConnector({
+      const withZeroBox = (offset: xy.XY): connector.Segment[] =>
+        connector.createConnector({
           ...buildProps(offset),
           sourceBox: box.ZERO,
           targetBox: box.ZERO,
@@ -488,7 +488,7 @@ describe("connector", () => {
     // that their stubs cross, the connector must not fold back over itself. It must
     // still terminate exactly on the target.
     const SOURCE = { x: 0, y: 0 };
-    const buildProps = (target: xy.XY): Segmented.BuildNew => ({
+    const buildProps = (target: xy.XY): connector.BuildNew => ({
       source: { position: SOURCE, orientation: "right" },
       target: { position: target, orientation: "left" },
       sourceBox: box.construct({ x: -40, y: -15 }, { width: 40, height: 30 }),
@@ -514,10 +514,10 @@ describe("connector", () => {
 
     for (const { name, target } of SPECS)
       it(name, () => {
-        const conn = Segmented.createConnector(buildProps(target));
-        const points = Segmented.segmentsToPoints(SOURCE, conn, 1, false);
+        const conn = connector.createConnector(buildProps(target));
+        const points = connector.segmentsToPoints(SOURCE, conn, 1, false);
         expect(selfCrosses(points)).toBe(false);
-        expect(Segmented.travelSegments(SOURCE, ...conn)).toEqual(target);
+        expect(connector.travelSegments(SOURCE, ...conn)).toEqual(target);
       });
 
     it("sweeps the close range without ever self-crossing", () => {
@@ -525,11 +525,11 @@ describe("connector", () => {
         for (let dy = -40; dy <= 40; dy += 5) {
           if (dx === 0 && dy === 0) continue;
           const target = { x: dx, y: dy };
-          const conn = Segmented.createConnector(buildProps(target));
-          const points = Segmented.segmentsToPoints(SOURCE, conn, 1, false);
+          const conn = connector.createConnector(buildProps(target));
+          const points = connector.segmentsToPoints(SOURCE, conn, 1, false);
           expect(selfCrosses(points), `dx=${dx} dy=${dy}`).toBe(false);
           expect(
-            Segmented.travelSegments(SOURCE, ...conn),
+            connector.travelSegments(SOURCE, ...conn),
             `dx=${dx} dy=${dy}`,
           ).toEqual(target);
         }
@@ -539,8 +539,8 @@ describe("connector", () => {
   describe("dragging segments", () => {
     interface Spec {
       name: string;
-      props: Segmented.MoveConnectorProps;
-      expected: Segmented.Segment[];
+      props: connector.MoveConnectorProps;
+      expected: connector.Segment[];
     }
 
     // Props:
@@ -737,10 +737,10 @@ describe("connector", () => {
 
     for (const spec of SPECS)
       it(spec.name, () => {
-        const actual = Segmented.dragSegment(spec.props);
-        const propsTarget = Segmented.travelSegments(xy.ZERO, ...spec.props.segments);
-        const expectedTarget = Segmented.travelSegments(xy.ZERO, ...spec.expected);
-        const actualTarget = Segmented.travelSegments(xy.ZERO, ...actual);
+        const actual = connector.dragSegment(spec.props);
+        const propsTarget = connector.travelSegments(xy.ZERO, ...spec.props.segments);
+        const expectedTarget = connector.travelSegments(xy.ZERO, ...spec.expected);
+        const actualTarget = connector.travelSegments(xy.ZERO, ...actual);
         expect(propsTarget).toEqual(expectedTarget);
         expect(actual).toEqual(spec.expected);
         expect(propsTarget).toEqual(actualTarget);
@@ -750,8 +750,8 @@ describe("connector", () => {
   describe("moving nodes", () => {
     interface Spec {
       name: string;
-      props: Segmented.MoveNodeProps;
-      expected: Segmented.Segment[];
+      props: connector.MoveNodeProps;
+      expected: connector.Segment[];
     }
 
     // Props:
@@ -975,9 +975,9 @@ describe("connector", () => {
     ];
     for (const spec of SPECS)
       it(spec.name, () => {
-        const actual = Segmented.moveSourceNode(spec.props);
-        const expectedTarget = Segmented.travelSegments(xy.ZERO, ...spec.expected);
-        const actualTarget = Segmented.travelSegments(xy.ZERO, ...actual);
+        const actual = connector.moveSourceNode(spec.props);
+        const expectedTarget = connector.travelSegments(xy.ZERO, ...spec.expected);
+        const actualTarget = connector.travelSegments(xy.ZERO, ...actual);
         expect(actual).toEqual(spec.expected);
         expect(actualTarget).toEqual(expectedTarget);
       });
@@ -991,15 +991,53 @@ describe("connector", () => {
 
     it("routes a fresh connector when there are no middle segments", () => {
       expect(
-        Segmented.build({ source, target, sourceBox, targetBox, middleSegments: [] }),
-      ).toEqual(Segmented.createConnector({ source, target, sourceBox, targetBox }));
+        connector.build({ source, target, sourceBox, targetBox, middleSegments: [] }),
+      ).toEqual(connector.createConnector({ source, target, sourceBox, targetBox }));
     });
 
     it("stitches the middle segments to the endpoints when present", () => {
       const middleSegments = [{ direction: "x" as const, length: 30 }];
       expect(
-        Segmented.build({ source, target, sourceBox, targetBox, middleSegments }),
-      ).toEqual(Segmented.stitchEdge({ source, target, middleSegments }));
+        connector.build({ source, target, sourceBox, targetBox, middleSegments }),
+      ).toEqual(connector.stitchEdge({ source, target, middleSegments }));
+    });
+  });
+
+  describe("stitchEdge", () => {
+    const source = { position: { x: 0, y: 0 }, orientation: "right" as const };
+    const left = (x: number, y: number) => ({
+      position: { x, y },
+      orientation: "left" as const,
+    });
+
+    it("should stretch the last run on each axis to meet a moved target", () => {
+      const middleSegments: connector.Segment[] = [
+        { direction: "x", length: 40 },
+        { direction: "y", length: 100 },
+        { direction: "x", length: 40 },
+      ];
+      expect(
+        connector.stitchEdge({ source, target: left(200, 120), middleSegments }),
+      ).toEqual([
+        { direction: "x", length: 50 },
+        { direction: "y", length: 120 },
+        { direction: "x", length: 150 },
+      ]);
+    });
+
+    it("should add a run instead of turning the source's exit run back", () => {
+      const middleSegments: connector.Segment[] = [
+        { direction: "x", length: 40 },
+        { direction: "y", length: 100 },
+      ];
+      expect(
+        connector.stitchEdge({ source, target: left(-100, 100), middleSegments }),
+      ).toEqual([
+        { direction: "x", length: 50 },
+        { direction: "y", length: 100 },
+        { direction: "x", length: -160 },
+        { direction: "x", length: 10 },
+      ]);
     });
   });
 });

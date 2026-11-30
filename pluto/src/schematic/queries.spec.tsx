@@ -650,7 +650,7 @@ describe("schematic queries", () => {
   });
 
   describe("useDispatch — edge segment preprocess", () => {
-    const SEGMENTS: Schematic.Edge.Segmented.Segment[] = [
+    const SEGMENTS: Schematic.Edge.Segmented.connector.Segment[] = [
       { direction: "x", length: 50 },
       { direction: "y", length: 30 },
       { direction: "x", length: 50 },
@@ -659,10 +659,10 @@ describe("schematic queries", () => {
     interface EdgeCfg {
       variant?: string;
       strokeColor?: schematic.PipeEdgeConfig["strokeColor"];
-      segments?: Schematic.Edge.Segmented.Segment[];
+      segments?: Schematic.Edge.Segmented.connector.Segment[];
     }
     const asEdgeCfg = (raw: unknown): EdgeCfg | undefined => raw as EdgeCfg | undefined;
-    const setSegments = (segments: Schematic.Edge.Segmented.Segment[]) =>
+    const setSegments = (segments: Schematic.Edge.Segmented.connector.Segment[]) =>
       schematic.set({ path: ["edges", "e1", "config", "segments"], value: segments });
 
     let schem: schematic.Schematic;
@@ -850,7 +850,7 @@ describe("schematic queries", () => {
     });
 
     it("coalesces successive moves into a single undo step", async () => {
-      const longSegments: Schematic.Edge.Segmented.Segment[] = [
+      const longSegments: Schematic.Edge.Segmented.connector.Segment[] = [
         { direction: "x", length: 200 },
         { direction: "y", length: 30 },
         { direction: "x", length: 50 },

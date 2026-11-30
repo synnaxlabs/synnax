@@ -762,39 +762,18 @@ const moveNodeInDirection = (
   return segments;
 };
 
-const connectPoints = (
-  from: xy.XY,
-  to: xy.XY,
-  exitDirection: direction.Direction | null,
-  entryDirection: direction.Direction | null,
-): Segment[] => {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const hasX = Math.abs(dx) > 0.5;
-  const hasY = Math.abs(dy) > 0.5;
-  if (!hasX && !hasY) return [];
-  if (!hasX) return [{ direction: "y", length: dy }];
-  if (!hasY) return [{ direction: "x", length: dx }];
-  // Route in the exit direction first so it merges with the last middle segment
-  // during compression. If exit is unknown, route in the entry direction last
-  // so it merges with the target stump.
-  if (exitDirection === "x" || entryDirection === "y")
-    return [
-      { direction: "x", length: dx },
-      { direction: "y", length: dy },
-    ];
-  return [
-    { direction: "y", length: dy },
-    { direction: "x", length: dx },
-  ];
-};
-
 export interface StitchEdgeProps {
   source: diagram.EdgeEndpoint;
   target: diagram.EdgeEndpoint;
   middleSegments: Segment[];
 }
 
+/**
+ * stitchEdge joins a dragged path to both handles by their stumps. The last run on each
+ * axis stretches to meet the target, so the path keeps the shape a person drew when a
+ * handle moves. A run that would turn back keeps its length, and a new run at the end
+ * closes the gap instead.
+ */
 export const stitchEdge = ({
   source,
   target,
@@ -803,18 +782,21 @@ export const stitchEdge = ({
   const srcStump = stump(source.orientation);
   const tgtStump = stump(target.orientation);
   const srcTip = travelSegments(source.position, srcStump);
-  const midEnd = travelSegments(srcTip, ...middleSegments);
   const tgtTip = travelSegments(target.position, tgtStump);
-  const exitDir =
-    middleSegments.length > 0
-      ? middleSegments[middleSegments.length - 1].direction
-      : srcStump.direction;
-  const entryDir = tgtStump.direction;
-  const conn = connectPoints(midEnd, tgtTip, exitDir, entryDir);
+  const middle = [...middleSegments];
+  const end = travelSegments(srcTip, ...middle);
+  for (const dir of ["x", "y"] as const) {
+    const gap = tgtTip[dir] - end[dir];
+    if (Math.abs(gap) < 0.5) continue;
+    const last = middle.findLastIndex((s) => s.direction === dir);
+    const run = last >= 0 ? middle[last] : null;
+    if (run != null && Math.sign(run.length + gap) === Math.sign(run.length))
+      middle[last] = { ...run, length: run.length + gap };
+    else middle.push({ direction: dir, length: gap });
+  }
   return compressSegments([
     srcStump,
-    ...middleSegments,
-    ...conn,
+    ...middle,
     { ...tgtStump, length: -tgtStump.length },
   ]);
 };
