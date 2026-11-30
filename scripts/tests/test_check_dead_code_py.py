@@ -8,12 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-import check_dead_code_py
 from check_dead_code_py import Finding, compare, main, parse, roots, to_baseline
 
 OUTPUT = "x/py/a.py:4: unused variable 'arg' (100% confidence)\n"
@@ -97,9 +95,6 @@ class Repo:
         )
         self.vulture(OUTPUT, 3)
         monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
-        monkeypatch.setattr(
-            check_dead_code_py, "__file__", str(root / "scripts" / "check.py")
-        )
 
     def vulture(self, output: str, code: int) -> None:
         (self.root / "vulture.out").write_text(output)
@@ -110,9 +105,8 @@ class Repo:
         return self.root / ".github" / "dead-code-py.json"
 
 
-def run(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
-    monkeypatch.setattr(sys, "argv", ["check_dead_code_py.py", *args])
-    main()
+def run(root: Path, *args: str) -> None:
+    main(list(args), root=root)
 
 
 class TestMain:
@@ -120,13 +114,13 @@ class TestMain:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         repo = Repo(tmp_path, monkeypatch)
-        run(monkeypatch, "--write")
+        run(tmp_path, "--write")
         assert json.loads(repo.baseline.read_text()) == {
             "x/py/a.py": ["unused variable 'arg'"]
         }
         assert (tmp_path / "args.txt").read_text() == (
             "vulture@2.16 scripts x/py --min-confidence 80 "
-            "--exclude .venv,node_modules,build\n"
+            "--exclude */.venv/*,*/node_modules/*,*/build/*\n"
         )
 
     def test_should_pass_when_the_baseline_lists_every_finding(
@@ -134,7 +128,7 @@ class TestMain:
     ) -> None:
         repo = Repo(tmp_path, monkeypatch)
         repo.baseline.write_text(json.dumps({"x/py/a.py": ["unused variable 'arg'"]}))
-        run(monkeypatch)
+        run(tmp_path)
 
     def test_should_fail_on_new_and_stale_entries(
         self,
@@ -145,7 +139,7 @@ class TestMain:
         repo = Repo(tmp_path, monkeypatch)
         repo.baseline.write_text(json.dumps({"x/py/b.py": ["unused import 'os'"]}))
         with pytest.raises(SystemExit) as raised:
-            run(monkeypatch)
+            run(tmp_path)
         assert raised.value.code == 1
         assert capsys.readouterr().out.splitlines() == [
             "x/py/a.py:4: unused variable 'arg'",
@@ -159,5 +153,5 @@ class TestMain:
         repo = Repo(tmp_path, monkeypatch)
         repo.vulture("", 1)
         with pytest.raises(SystemExit) as raised:
-            run(monkeypatch)
+            run(tmp_path)
         assert raised.value.code == "vulture failed\n"

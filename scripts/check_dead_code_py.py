@@ -30,7 +30,8 @@ from pathlib import Path
 VULTURE = "vulture@2.16"
 MIN_CONFIDENCE = 80
 BASELINE = ".github/dead-code-py.json"
-EXCLUDE = ".venv,node_modules,build"
+EXCLUDE = "*/.venv/*,*/node_modules/*,*/build/*"
+ROOT = Path(__file__).resolve().parents[1]
 LINE = re.compile(r"^(?P<path>.+?):(?P<line>\d+): (?P<message>.+) \(\d+% confidence")
 
 
@@ -60,7 +61,7 @@ def parse(output: str) -> list[Finding]:
             raise ValueError(f"unexpected vulture output: {line}")
         found.append(
             Finding(
-                path=match["path"],
+                path=Path(match["path"]).as_posix(),
                 line=int(match["line"]),
                 message=match["message"],
             )
@@ -91,13 +92,13 @@ def to_baseline(found: list[Finding]) -> dict[str, list[str]]:
     return {p: sorted(messages) for p, messages in sorted(baseline.items())}
 
 
-def main() -> None:
+def main(argv: list[str] | None = None, *, root: Path = ROOT) -> None:
+    """Runs the check in the repository at root. Exits with 1 when it fails."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--write", action="store_true", help="set the baseline to the findings"
     )
-    args = parser.parse_args()
-    root = Path(__file__).resolve().parents[1]
+    args = parser.parse_args(argv)
     result = subprocess.run(
         [
             "uvx",
