@@ -1041,9 +1041,6 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: 'catalog:'
         version: 2.14.1
-      fflate:
-        specifier: 'catalog:'
-        version: 0.8.3
       fractional-indexing:
         specifier: 'catalog:'
         version: 4.0.0
@@ -1120,6 +1117,9 @@ importers:
       fake-indexeddb:
         specifier: 'catalog:'
         version: 6.2.8
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       jsdom:
         specifier: 'catalog:'
         version: 31.0.1(@noble/hashes@2.4.0)
