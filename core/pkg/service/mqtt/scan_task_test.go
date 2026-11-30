@@ -903,7 +903,8 @@ var _ = Describe("Scan task", func() {
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics).To(HaveLen(1))
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				// The broker can deliver a live message before the retained one.
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("fields", []any{
 							field("/rpm", "number", "1.5", payload.KindFloat),
@@ -948,7 +949,7 @@ var _ = Describe("Scan task", func() {
 						HaveKeyWithValue("sample", sample),
 					))
 				}
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("present", "/id"),
 						HaveKeyWithValue("fields", value("number", "1.5")),
@@ -987,7 +988,7 @@ var _ = Describe("Scan task", func() {
 						)),
 					))
 				}
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("present", "/b"),
 						Not(HaveKey("index")),
