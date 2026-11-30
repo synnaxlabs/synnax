@@ -221,7 +221,7 @@ interface ChannelsFormProps {
 const ChannelsForm = ({ device }: ChannelsFormProps) => {
   const { model } = device;
   const identifier = channel.escapeInvalidName(device.identifier);
-  const properties = Device.useByKey(device.key)?.properties;
+  const properties = Device.useProperties(device.key);
   PForm.useCheck(root.config, uniqueTerminalsZ(model));
   PForm.useCheck(root.config, thermocoupleRateZ(model));
   const createChannel = (channels: ReadChannel[], copy?: string) =>
@@ -282,10 +282,7 @@ const Form: FC = PlatformDevice.wrapTaskForm({
 });
 
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
+  const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
   let shouldCreateIndex = false;
@@ -338,8 +335,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       });
     }
   } finally {
-    if (modified)
-      await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
   }
   config.channels.forEach(
     (c) =>

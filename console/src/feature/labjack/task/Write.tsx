@@ -183,7 +183,7 @@ interface ChannelListProps {
 const ChannelList = ({ device }: ChannelListProps) => {
   const { model } = device;
   const identifier = channel.escapeInvalidName(device.identifier);
-  const properties = Device.useByKey(device.key)?.properties;
+  const properties = Device.useProperties(device.key);
   PForm.useCheck(path.config, uniqueTerminalsZ(model));
   const createChannel = (channels: WriteChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
@@ -237,7 +237,7 @@ const Form: FC = PlatformDevice.wrapTaskForm({
 // leaves the index only on the state channels.
 const retrieveMappedStateIndex = async (
   client: Synnax,
-  dev: Device.Device,
+  dev: Device.Target,
 ): Promise<channel.Key> => {
   const pairs = [
     ...Object.values(dev.properties.AO.channels),
@@ -259,10 +259,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
+  const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
   let modified = false;
@@ -385,8 +382,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       });
     }
   } finally {
-    if (modified)
-      await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
   }
   config.channels = config.channels.map((c) => {
     const pair =
