@@ -9,7 +9,7 @@
 
 import { device } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { record } from "@synnaxlabs/x";
+import { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -28,6 +28,7 @@ const client = createTestClient();
 const ADAPTER = Device.createLegacyAdapter({
   make: "make",
   zeroProperties: { rate: 10, channels: {} },
+  schema: record.unknownZ(),
   suggestIdentifiers: () => [],
 });
 
@@ -97,6 +98,7 @@ describe("createLegacyAdapter", () => {
       const adapter = Device.createLegacyAdapter({
         make: "make",
         zeroProperties,
+        schema: record.unknownZ(),
         suggestIdentifiers: () => [],
       });
       const name = uniqueName("named");

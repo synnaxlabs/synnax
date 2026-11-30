@@ -219,7 +219,7 @@ describe("Secret", () => {
         make: "sift",
         model: "sift",
         name: "Moved key device",
-        properties: { uri: "localhost:1", apiKey: s.key },
+        properties: { uri: "localhost:1", api_key: s.key },
       });
       const set = client.secrets.set({
         key: s.key,

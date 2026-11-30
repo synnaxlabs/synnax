@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type device, type rack, type task } from "@synnaxlabs/client";
+import { caseconv, type record } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import type { Tree } from "@/platform/tree";
@@ -78,6 +79,24 @@ export const identifierZ = z
     /^[a-zA-Z][a-zA-Z0-9_]*$/,
     "Identifier must start with a letter and contain only letters, numbers, and underscores",
   );
+
+/**
+ * @returns the properties of a device that the user configures with identifier, in the
+ * form that the Core stores them in: zero under stored.
+ * @param stored - The properties of the device as the Core stores them.
+ * @param zero - The properties that a configured device starts with.
+ * @param schema - The schema of the properties of the device.
+ */
+export const configuredProperties = (
+  stored: record.Unknown,
+  zero: record.Unknown,
+  schema: z.ZodType,
+  identifier: string,
+): record.Unknown => ({
+  ...caseconv.camelToSnake(zero, { schema }),
+  ...stored,
+  identifier,
+});
 
 /** @returns the prefix that the identifier of a device gives channel names, or null. */
 export const channelPrefix = ({

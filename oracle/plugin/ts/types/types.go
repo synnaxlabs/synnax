@@ -2076,13 +2076,24 @@ func (p *Plugin) processField(
 	p.wrapCollection(&fd, field, table, data)
 	if hasPreserveCase(field) {
 		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
-		fd.ZodType = fmt.Sprintf("caseconv.preserveCase(%s)", fd.ZodType)
+		fd.ZodType = wrapFallback(fd.ZodType, "caseconv.preserveCase(%s)")
 	}
 	if hasPreserveKeys(field) {
 		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
-		fd.ZodType = fmt.Sprintf("caseconv.preserveKeys(%s)", fd.ZodType)
+		fd.ZodType = wrapFallback(fd.ZodType, "caseconv.preserveKeys(%s)")
 	}
 	return fd
+}
+
+// wrapFallback returns schema wrapped in format. A type-param field's schema is "param
+// ?? fallback", and only the fallback is wrapped, since a caller's schema carries its
+// own
+// case markers.
+func wrapFallback(schema, format string) string {
+	if i := strings.Index(schema, " ?? "); i > 0 {
+		return schema[:i+4] + fmt.Sprintf(format, schema[i+4:])
+	}
+	return fmt.Sprintf(format, schema)
 }
 
 // wrapCollection applies the array, map, or record handling that the type of field

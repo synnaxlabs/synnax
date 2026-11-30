@@ -9,10 +9,15 @@
 
 import { actions, channel, device } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, type record, verbs } from "@synnaxlabs/x";
+import { type record, verbs } from "@synnaxlabs/x";
+import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
-import { channelPrefix, identifierZ } from "@/platform/device/types";
+import {
+  channelPrefix,
+  configuredProperties,
+  identifierZ,
+} from "@/platform/device/types";
 
 /**
  * @returns the first idea that gives no taken channel name prefix. A taken idea takes
@@ -32,6 +37,8 @@ export interface ConfigureManyParams {
   keys: device.Key[];
   /** The properties that each device starts with. */
   zeroProperties: record.Unknown;
+  /** The schema of the properties of each device. */
+  schema: z.ZodType;
   /** @returns the identifiers to try for the device, the best first. */
   suggestIdentifiers: (device: device.Device) => string[];
 }
@@ -44,7 +51,7 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
   name: "devices",
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { keys, zeroProperties, suggestIdentifiers, capture } = data;
+    const { keys, zeroProperties, schema, suggestIdentifiers, capture } = data;
     for (const key of keys) {
       // A fresh read sees the identifiers that other runs already saved, not their
       // pending picks.
@@ -66,11 +73,12 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
       const next: device.Device = {
         ...prev,
         configured: true,
-        properties: {
-          ...deep.copy(zeroProperties),
-          ...prev.properties,
+        properties: configuredProperties(
+          prev.properties,
+          zeroProperties,
+          schema,
           identifier,
-        },
+        ),
       };
       const edits = actions.diffFields(device.deviceZ(), prev, next, [
         "configured",
