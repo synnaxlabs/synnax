@@ -232,7 +232,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     ethercat.master.SET_CHANNEL_NAME,
     ethercat.master.DELETE_CHANNEL_NAME,
   ),
-  ethercat_slave: null,
+  ethercat_slave: changes(
+    ethercat.slave.SET_CHANNEL_NAME,
+    ethercat.slave.DELETE_CHANNEL_NAME,
+  ),
   framer: null,
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: null,
