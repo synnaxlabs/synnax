@@ -370,6 +370,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/update",
 			),
 			Entry(
+				"unary Kafka cluster dispatch",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/dispatch",
+			),
+			Entry(
 				"unary Kafka cluster delete",
 				http.MethodPost,
 				"/api/v1/kafka/cluster/delete",

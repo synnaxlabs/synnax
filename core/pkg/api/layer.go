@@ -355,8 +355,9 @@ type Transport struct {
 		kafkacluster.RetrieveRequest,
 		kafkacluster.RetrieveResponse,
 	]
-	KafkaClusterUpdate freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
-	KafkaClusterDelete freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
+	KafkaClusterUpdate   freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
+	KafkaClusterDispatch freighter.UnaryServer[kafkacluster.DispatchRequest, struct{}]
+	KafkaClusterDelete   freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
@@ -708,6 +709,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.KafkaClusterCreate,
 		t.KafkaClusterRetrieve,
 		t.KafkaClusterUpdate,
+		t.KafkaClusterDispatch,
 		t.KafkaClusterDelete,
 
 		// HTTP SERVER
@@ -1055,6 +1057,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.KafkaClusterCreate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Create))
 	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
 	t.KafkaClusterUpdate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Update))
+	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
 
 	// HTTP SERVER
