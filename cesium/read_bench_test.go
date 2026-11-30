@@ -202,7 +202,6 @@ func createStreamChannels(b *testing.B, db *cesium.DB, n int) []cesium.ChannelKe
 	keys := append(make([]cesium.ChannelKey, 0, 1+n), 1)
 	channels := append(make([]cesium.Channel, 0, 1+n), cesium.Channel{
 		Key:      1,
-		Name:     "time",
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	})
@@ -211,7 +210,6 @@ func createStreamChannels(b *testing.B, db *cesium.DB, n int) []cesium.ChannelKe
 		keys = append(keys, key)
 		channels = append(channels, cesium.Channel{
 			Key:      key,
-			Name:     fmt.Sprintf("data_%d", i),
 			Index:    1,
 			DataType: telem.Float32T,
 		})

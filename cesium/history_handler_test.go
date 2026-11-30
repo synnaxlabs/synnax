@@ -32,7 +32,7 @@ var _ = Describe("History handlers that call the DB", func() {
 		key, other = GenerateChannelKey(), GenerateChannelKey()
 		for _, k := range []cesium.ChannelKey{key, other} {
 			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: k, Name: "Scott", IsIndex: true, DataType: telem.TimestampT,
+				Key: k, IsIndex: true, DataType: telem.TimestampT,
 			})).To(Succeed())
 			Expect(db.WriteSeries(
 				ctx,
@@ -64,7 +64,6 @@ var _ = Describe("History handlers that call the DB", func() {
 		) error {
 			return db.CreateChannel(ctx, cesium.Channel{
 				Key:      GenerateChannelKey(),
-				Name:     "Amundsen",
 				Index:    c.Key,
 				DataType: telem.Float32T,
 			})

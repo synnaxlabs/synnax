@@ -41,13 +41,13 @@ var _ = Describe("Errors", func() {
 
 	Describe("NewErrorWrapper", func() {
 		It("Should return an error with the correct message", func() {
-			ch := channel.Channel{Key: 1, Name: "foo"}
+			ch := channel.Channel{Key: 1}
 			Expect(
 				channel.NewErrorWrapper(ch)(errors.Newf("bad error")),
 			).To(MatchError(ContainSubstring("channel <1>: bad error")))
 		})
 		It("Should return nil if the error is nil", func() {
-			ch := channel.Channel{Key: 1, Name: "foo"}
+			ch := channel.Channel{Key: 1}
 			Expect(channel.NewErrorWrapper(ch)(nil)).To(Succeed())
 		})
 	})

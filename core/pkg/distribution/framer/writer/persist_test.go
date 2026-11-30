@@ -45,13 +45,11 @@ var _ = Describe("Persist", func() {
 			ctx,
 			cesium.Channel{
 				Key:      uint32(idx),
-				Name:     "persist_time",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      uint32(data),
-				Name:     "persist",
 				Index:    uint32(idx),
 				DataType: telem.Int64T,
 			},
@@ -184,13 +182,11 @@ var _ = Describe("Persist", func() {
 				ctx,
 				cesium.Channel{
 					Key:      uint32(idx2),
-					Name:     "persist_time_2",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
 				cesium.Channel{
 					Key:      uint32(data2),
-					Name:     "persist_2",
 					Index:    uint32(idx2),
 					DataType: telem.Int64T,
 				},

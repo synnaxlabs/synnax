@@ -118,7 +118,6 @@ var _ = Describe("Open", func() {
 
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Edison",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
@@ -154,13 +153,11 @@ var _ = Describe("Open", func() {
 						By("Opening two channels")
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      indexKey,
-							Name:     "Tesla",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Faraday",
 							Index:    indexKey,
 							DataType: telem.Int64T,
 						})).To(Succeed())
@@ -249,13 +246,11 @@ var _ = Describe("Open after a crash", func() {
 					ctx,
 					cesium.Channel{
 						Key:      idx,
-						Name:     "time",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
 					cesium.Channel{
 						Key:      data,
-						Name:     "data",
 						DataType: newSeries().DataType,
 						Index:    idx,
 					},

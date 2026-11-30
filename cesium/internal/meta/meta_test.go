@@ -44,7 +44,6 @@ var _ = Describe("Meta", func() {
 						subFs,
 						channel.Channel{
 							Key:      key,
-							Name:     "Faraday",
 							Virtual:  true,
 							DataType: telem.Int64T,
 						},
@@ -150,7 +149,6 @@ var _ = Describe("Meta", func() {
 								subFs,
 								channel.Channel{
 									Key:      key,
-									Name:     "John",
 									Virtual:  true,
 									DataType: telem.Int64T,
 								},
@@ -168,9 +166,7 @@ var _ = Describe("Meta", func() {
 					},
 					Entry(
 						"datatype not set",
-						channel.Channel{
-							Key: GenerateChannelKey(), Name: "Wick", Virtual: true,
-						},
+						channel.Channel{Key: GenerateChannelKey(), Virtual: true},
 						"data_type",
 					),
 					Entry(
@@ -178,7 +174,6 @@ var _ = Describe("Meta", func() {
 						channel.Channel{
 							Key:      GenerateChannelKey(),
 							Virtual:  true,
-							Name:     "Snow?",
 							Index:    500000000,
 							DataType: telem.Int64T,
 						},
@@ -188,7 +183,6 @@ var _ = Describe("Meta", func() {
 						"index not type timestamp",
 						channel.Channel{
 							Key:      GenerateChannelKey(),
-							Name:     "Mulaney?",
 							IsIndex:  true,
 							DataType: telem.Float32T,
 						},
@@ -208,7 +202,6 @@ var _ = Describe("Meta", func() {
 						subFs,
 						channel.Channel{
 							Key:      key,
-							Name:     "Faraday",
 							Virtual:  true,
 							DataType: telem.Int64T,
 						},

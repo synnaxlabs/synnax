@@ -32,7 +32,6 @@ var _ = Describe("OnHistoryChange", func() {
 			FS:        fs.NewMem(),
 			MetaCodec: json.Codec,
 			Channel: channel.Channel{
-				Name:     "Curie",
 				Key:      1,
 				DataType: telem.TimestampT,
 				IsIndex:  true,

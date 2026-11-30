@@ -53,13 +53,11 @@ var _ = Describe("Accuracy", func() {
 					Expect(db.CreateChannel(
 						ctx,
 						cesium.Channel{
-							Name:     "Rufus",
 							Key:      idxKey,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
-							Name:     "Du",
 							Key:      key,
 							Index:    idxKey,
 							DataType: telem.Int64T,
@@ -198,25 +196,21 @@ var _ = Describe("Accuracy", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Albert",
 								Key:      idxKey1,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
-								Name:     "Park",
 								Key:      idxKey2,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
-								Name:     "Sheffield",
 								Key:      key1,
 								Index:    idxKey1,
 								DataType: telem.Int64T,
 							},
 							cesium.Channel{
-								Name:     "London",
 								Key:      key2,
 								Index:    idxKey2,
 								DataType: telem.Int64T,

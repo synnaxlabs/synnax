@@ -41,7 +41,6 @@ var _ = Describe("DB Metadata Operations", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      dbKey,
-						Name:     "test",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					},
@@ -88,7 +87,6 @@ var _ = Describe("DB Metadata Operations", func() {
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "test",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				},
@@ -113,7 +111,6 @@ var _ = Describe("DB Metadata Operations", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "test",
 						DataType: telem.Int64T,
 						Virtual:  true,
 					},
@@ -136,7 +133,6 @@ var _ = Describe("DB Metadata Operations", func() {
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "test",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				},

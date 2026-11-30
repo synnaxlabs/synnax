@@ -45,7 +45,6 @@ var _ = Describe("Delete", func() {
 					FS:        MustSucceed(fs.Sub("index")),
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
-						Name:     "John",
 						Key:      index,
 						DataType: telem.TimestampT,
 						IsIndex:  true,
@@ -57,7 +56,6 @@ var _ = Describe("Delete", func() {
 					FS:        MustSucceed(fs.Sub("data")),
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
-						Name:     "Wilkes",
 						Key:      data,
 						DataType: telem.Int64T,
 						Index:    index,

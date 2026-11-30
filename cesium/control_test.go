@@ -69,13 +69,11 @@ var _ = Describe("Control", func() {
 					Expect(db.CreateChannel(
 						ctx,
 						cesium.Channel{
-							Name:     "Index",
 							Key:      idxCh,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
-							Name:     "Data",
 							Key:      dataCh,
 							DataType: telem.Int16T,
 							Index:    idxCh,
@@ -263,7 +261,7 @@ var _ = Describe("Control", func() {
 					func(ctx SpecContext) {
 						cmd := GenerateChannelKey()
 						Expect(
-							db.CreateChannel(ctx, virtualChannel(cmd, "Command")),
+							db.CreateChannel(ctx, virtualChannel(cmd)),
 						).To(Succeed())
 						live := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							ControlSubject: xcontrol.Subject{Key: "live", Name: "Live"},
@@ -319,7 +317,6 @@ var _ = Describe("Control", func() {
 					GinkgoHelper()
 					key := GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
-						Name:     "Index",
 						Key:      key,
 						DataType: telem.TimestampT,
 						IsIndex:  true,
@@ -407,7 +404,7 @@ var _ = Describe("Control", func() {
 					func(ctx SpecContext) {
 						cmd := GenerateChannelKey()
 						Expect(
-							db.CreateChannel(ctx, virtualChannel(cmd, "Command")),
+							db.CreateChannel(ctx, virtualChannel(cmd)),
 						).To(Succeed())
 						fr := telem.UnaryFrame(cmd, telem.NewSeriesV[int64](1))
 						low := open(ctx, "low", 1, cmd)
@@ -498,13 +495,11 @@ var _ = Describe("Control", func() {
 							Expect(db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "John",
 									Key:      indexChKey,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
 								cesium.Channel{
-									Name:     "Sandler",
 									Key:      dataChKey,
 									DataType: telem.Int16T,
 									Index:    indexChKey,
@@ -607,13 +602,11 @@ var _ = Describe("Control", func() {
 							Expect(db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "free",
 									Key:      freeKey,
 									DataType: telem.Uint8T,
 									Virtual:  true,
 								},
 								cesium.Channel{
-									Name:     "held",
 									Key:      heldKey,
 									DataType: telem.Uint8T,
 									Virtual:  true,
@@ -663,13 +656,11 @@ var _ = Describe("Control", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "vlv_1_cmd_time",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      cmd,
-									Name:     "vlv_1_cmd",
 									Index:    idx,
 									DataType: telem.Uint8T,
 								},
@@ -738,19 +729,16 @@ var _ = Describe("Control", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "vlv_2_cmd_time",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      cmdA,
-									Name:     "vlv_2a_cmd",
 									Index:    idx,
 									DataType: telem.Uint8T,
 								},
 								cesium.Channel{
 									Key:      cmdB,
-									Name:     "vlv_2b_cmd",
 									Index:    idx,
 									DataType: telem.Uint8T,
 								},
@@ -820,31 +808,26 @@ var _ = Describe("Control", func() {
 								ctx,
 								cesium.Channel{
 									Key:      sharedIdx,
-									Name:     "vlv_4_shared_time",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      cmdA,
-									Name:     "vlv_4a_cmd",
 									Index:    sharedIdx,
 									DataType: telem.Uint8T,
 								},
 								cesium.Channel{
 									Key:      cmdB,
-									Name:     "vlv_4b_cmd",
 									Index:    sharedIdx,
 									DataType: telem.Uint8T,
 								},
 								cesium.Channel{
 									Key:      ownIdx,
-									Name:     "vlv_4c_cmd_time",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      cmdC,
-									Name:     "vlv_4c_cmd",
 									Index:    ownIdx,
 									DataType: telem.Uint8T,
 								},
@@ -933,13 +916,11 @@ var _ = Describe("Control", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "vlv_3_cmd_time",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      cmd,
-									Name:     "vlv_3_cmd",
 									Index:    idx,
 									DataType: telem.Uint8T,
 								},
@@ -1000,19 +981,16 @@ var _ = Describe("Control", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "persisted",
 								Key:      indexChKey,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
-								Name:     "persisted_idx",
 								Key:      dataChKey,
 								DataType: telem.Int16T,
 								Index:    indexChKey,
 							},
 							cesium.Channel{
-								Name:     "virtual_cmd",
 								Key:      virtualChKey,
 								DataType: telem.Uint8T,
 								Virtual:  true,
@@ -1126,19 +1104,16 @@ var _ = Describe("Control", func() {
 							Expect(db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Seattle",
 									Key:      k1,
 									Virtual:  true,
 									DataType: telem.StringT,
 								},
 								cesium.Channel{
-									Name:     "Austin",
 									Key:      k2,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
 								cesium.Channel{
-									Name:     "Ann Arbor",
 									Key:      k3,
 									DataType: telem.Int64T,
 									Index:    k2,
@@ -1186,7 +1161,6 @@ var _ = Describe("Control", func() {
 					) {
 						k := GenerateChannelKey()
 						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Name:     "Boulder",
 							Key:      k,
 							Virtual:  true,
 							DataType: telem.StringT,

@@ -62,7 +62,6 @@ var _ = Describe("History", func() {
 				key := GenerateChannelKey()
 				Expect(db.CreateChannel(ctx, cesium.Channel{
 					Key:      key,
-					Name:     "Shackleton",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				})).To(Succeed())
@@ -194,7 +193,6 @@ var _ = Describe("History", func() {
 					dataKey := GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      dataKey,
-						Name:     "Wild",
 						Index:    idxKey,
 						DataType: telem.Int64T,
 					})).To(Succeed())
@@ -253,7 +251,7 @@ var _ = Describe("History of a delete that fails to persist", func() {
 			db := mustOpenDBOnFS(ctx, faulty)
 			key := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: key, Name: "Shackleton", IsIndex: true, DataType: telem.TimestampT,
+				Key: key, IsIndex: true, DataType: telem.TimestampT,
 			})).To(Succeed())
 			Expect(db.WriteSeries(
 				ctx,

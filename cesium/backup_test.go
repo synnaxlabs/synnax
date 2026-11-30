@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -28,19 +29,16 @@ import (
 var (
 	metaIndexCh = cesium.Channel{
 		Key:      1,
-		Name:     "time",
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
 	metaDataCh = cesium.Channel{
 		Key:      2,
-		Name:     "data",
 		Index:    1,
 		DataType: telem.Float64T,
 	}
 	metaAddedCh = cesium.Channel{
 		Key:      3,
-		Name:     "added",
 		Index:    1,
 		DataType: telem.Float64T,
 	}
@@ -141,12 +139,12 @@ var _ = Describe("Meta backup", func() {
 					metaAddedCh.Key,
 				)
 				Expect(db.Close()).To(Succeed())
-				renamed := metaDataCh
-				renamed.Name = "renamed"
+				changed := metaDataCh
+				changed.Concurrency = control.ConcurrencyShared
 				Expect(xfs.WriteFile(
 					MustSucceed(fs.Sub(channelKeyToPath(metaDataCh.Key))),
 					meta.File,
-					MustSucceed(json.Codec.Encode(renamed)),
+					MustSucceed(json.Codec.Encode(changed)),
 				)).To(Succeed())
 
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
@@ -156,8 +154,8 @@ var _ = Describe("Meta backup", func() {
 				Expect(fs.Remove("orphans")).To(Succeed())
 
 				db = mustOpenDBOnFS(ctx, fs)
-				Expect(MustSucceed(db.RetrieveChannel(ctx, metaDataCh.Key)).Name).
-					To(Equal("data"))
+				restored := MustSucceed(db.RetrieveChannel(ctx, metaDataCh.Key))
+				Expect(restored.Concurrency).To(Equal(control.ConcurrencyExclusive))
 				Expect(db.RetrieveChannel(ctx, metaAddedCh.Key)).Error().
 					To(MatchError(cesium.ErrChannelNotFound))
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))

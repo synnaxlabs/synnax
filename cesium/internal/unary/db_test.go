@@ -45,7 +45,6 @@ var _ = Describe("DB Metadata Operations", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      indexDBKey,
-						Name:     "test",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
@@ -57,7 +56,6 @@ var _ = Describe("DB Metadata Operations", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      dataDBKey,
-						Name:     "test",
 						DataType: telem.Int64T,
 						IsIndex:  false,
 						Index:    indexDBKey,
@@ -118,7 +116,6 @@ var _ = Describe("DB Metadata Operations", func() {
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "test",
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				},
@@ -157,7 +154,6 @@ var _ = Describe("DB Metadata Operations", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "test",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
@@ -183,7 +179,6 @@ var _ = Describe("DB Metadata Operations", func() {
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "test",
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				},

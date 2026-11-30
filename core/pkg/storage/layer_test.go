@@ -68,7 +68,7 @@ var _ = Describe("storage", func() {
 		}))
 		StartRun(l.Run)
 		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key: 1, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+			Key: 1, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
 		Expect(kvFS.Stat(path.Join("data", "LOCK"))).Error().ToNot(HaveOccurred())
 		Expect(MustSucceed(kvFS.List(path.Join("data", "kv")))).ToNot(BeEmpty())

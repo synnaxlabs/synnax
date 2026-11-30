@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"path"
 	"sync"
@@ -70,13 +69,11 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							ctx,
 							cesium.Channel{
 								Key:      index,
-								Name:     "Muir",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      basic,
-								Name:     "Carson",
 								DataType: telem.Int64T,
 								Index:    index,
 							},
@@ -175,13 +172,11 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							ctx,
 							cesium.Channel{
 								Key:      index,
-								Name:     "Leopold",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      basic,
-								Name:     "Goodall",
 								DataType: telem.Int64T,
 								Index:    index,
 							},
@@ -299,13 +294,11 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							ctx,
 							cesium.Channel{
 								Key:      index,
-								Name:     "Attenborough",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      basic,
-								Name:     "Cousteau",
 								DataType: telem.Int64T,
 								Index:    index,
 							},
@@ -461,13 +454,11 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							ctx,
 							cesium.Channel{
 								Key:      index,
-								Name:     "Thoreau",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      basic,
-								Name:     "Abbey",
 								DataType: telem.Int64T,
 								Index:    index,
 							},
@@ -515,10 +506,9 @@ var _ = Describe("Garbage collection", Ordered, func() {
 		setup := MustSucceed(
 			cesium.Open(ctx, "", cesium.WithFS(fs), gcConfig(time.Hour)),
 		)
-		for i, key := range keys {
+		for _, key := range keys {
 			Expect(setup.CreateChannel(ctx, cesium.Channel{
 				Key:      key,
-				Name:     fmt.Sprintf("Thales %d", i),
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())

@@ -167,16 +167,14 @@ var _ = Describe("LSP", func() {
 			return openLSP(u.ResourceID(), "func test() {\n\tx := api_lsp_ch\n}").
 				call("textDocument/rename", params)
 		}
-		names := func(ctx SpecContext) (string, string) {
+		name := func(ctx SpecContext) string {
 			GinkgoHelper()
 			var stored channel.Channel
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchKeys(ch.Key())).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			return stored.Name, MustSucceed(
-				node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())),
-			).Name
+			return stored.Name
 		}
 
 		It("Should not rename a channel that the subject cannot update", func(
@@ -191,9 +189,7 @@ var _ = Describe("LSP", func() {
 				"error",
 				HaveKeyWithValue("message", ContainSubstring(denied.Error())),
 			))
-			gorpName, cesiumName := names(ctx)
-			Expect(gorpName).To(Equal("api_lsp_ch"))
-			Expect(cesiumName).To(Equal("api_lsp_ch"))
+			Expect(name(ctx)).To(Equal("api_lsp_ch"))
 		})
 
 		It(
@@ -203,8 +199,7 @@ var _ = Describe("LSP", func() {
 			) {
 				grantOn(ctx, u.ResourceID(), access.ActionUpdate, ch.ResourceID())
 				Expect(rename()).ToNot(HaveKey("error"))
-				gorpName, _ := names(ctx)
-				Expect(gorpName).To(Equal("api_lsp_renamed"))
+				Expect(name(ctx)).To(Equal("api_lsp_renamed"))
 			},
 		)
 	})

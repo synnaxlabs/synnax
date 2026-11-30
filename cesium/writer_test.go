@@ -65,13 +65,11 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      basic1Index,
-								Name:     "Shakespeare",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      basic1,
-								Name:     "Marlowe",
 								Index:    basic1Index,
 								DataType: telem.Int64T,
 							},
@@ -116,7 +114,6 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      key,
-									Name:     "Planck",
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
@@ -151,13 +148,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Noether",
 										DataType: telem.TimestampT,
 										IsIndex:  true,
 									},
 									cesium.Channel{
 										Key:      data,
-										Name:     "Germain",
 										DataType: telem.Float32T,
 										Index:    idx,
 									},
@@ -195,13 +190,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Franklin",
 										DataType: telem.TimestampT,
 										IsIndex:  true,
 									},
 									cesium.Channel{
 										Key:      data,
-										Name:     "Meitner",
 										DataType: telem.Float32T,
 										Index:    idx,
 									},
@@ -250,13 +243,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      basic1Index,
-										Name:     "Orwell",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      basic1,
-										Name:     "Huxley",
 										Index:    basic1Index,
 										DataType: telem.Int64T,
 									},
@@ -312,13 +303,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Vonnegut",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      data,
-										Name:     "Heller",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -397,13 +386,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Bradbury",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      data,
-										Name:     "Orwell",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -512,13 +499,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Atwood",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      data,
-										Name:     "Ishiguro",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -589,13 +574,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Camus",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      data,
-										Name:     "Kafka",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -652,19 +635,16 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Tolstoy",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      d1,
-										Name:     "Chekhov",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
 									cesium.Channel{
 										Key:      d2,
-										Name:     "Gogol",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -771,13 +751,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Borges",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      data,
-										Name:     "Cortazar",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -845,19 +823,16 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Le Guin",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      d0,
-										Name:     "Delany",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
 									cesium.Channel{
 										Key:      d1,
-										Name:     "Butler",
 										Index:    idx,
 										DataType: telem.Float32T,
 									},
@@ -925,19 +900,16 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Lem",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      d0,
-										Name:     "Strugatsky",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
 									cesium.Channel{
 										Key:      d1,
-										Name:     "Zamyatin",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -1025,19 +997,16 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Bulgakov",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      d0,
-										Name:     "Gogol",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
 									cesium.Channel{
 										Key:      d1,
-										Name:     "Chekhov",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -1130,13 +1099,11 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      idx,
-										Name:     "Nabokov",
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
 										Key:      data,
-										Name:     "Pushkin",
 										Index:    idx,
 										DataType: telem.Int64T,
 									},
@@ -1215,25 +1182,21 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      basicIdx1,
-								Name:     "Hemingway",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      basic1,
-								Name:     "Fitzgerald",
 								Index:    basicIdx1,
 								DataType: telem.Int64T,
 							},
 							cesium.Channel{
 								Key:      basicIdx2,
-								Name:     "Steinbeck",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      basic2,
-								Name:     "Faulkner",
 								Index:    basicIdx2,
 								DataType: telem.Int64T,
 							},
@@ -1282,13 +1245,11 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Bruce",
 								Key:      index1,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
-								Name:     "Steen",
 								Key:      data1,
 								DataType: telem.Int64T,
 								Index:    index1,
@@ -1341,13 +1302,11 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Bird",
 								Key:      idx,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
-								Name:     "Live Studio Session",
 								Key:      data,
 								Index:    idx,
 								DataType: telem.Int64T,
@@ -1383,13 +1342,11 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "var-idx",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      strChan,
-								Name:     "var-str",
 								Index:    idx,
 								DataType: telem.StringT,
 							},
@@ -1424,19 +1381,16 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "mixed-idx",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      fixed,
-									Name:     "mixed-fixed",
 									Index:    idx,
 									DataType: telem.Float64T,
 								},
 								cesium.Channel{
 									Key:      variable,
-									Name:     "mixed-var",
 									Index:    idx,
 									DataType: telem.StringT,
 								},
@@ -1477,19 +1431,16 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "multi-var-idx",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      strCh,
-									Name:     "multi-str",
 									Index:    idx,
 									DataType: telem.StringT,
 								},
 								cesium.Channel{
 									Key:      jsonCh,
-									Name:     "multi-json",
 									Index:    idx,
 									DataType: telem.JSONT,
 								},
@@ -1529,13 +1480,11 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "nl-idx",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "nl-str",
 								Index:    idx,
 								DataType: telem.StringT,
 							},
@@ -1573,13 +1522,11 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "persist-idx",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      data,
-									Name:     "persist-str",
 									Index:    idx,
 									DataType: telem.StringT,
 								},
@@ -1618,13 +1565,11 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "no-idx-idx",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      data,
-									Name:     "no-idx-var",
 									Index:    idx,
 									DataType: telem.StringT,
 								},
@@ -1669,13 +1614,11 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "inexact-idx",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      data,
-									Name:     "inexact-data",
 									Index:    idx,
 									DataType: telem.Int64T,
 								},
@@ -1715,13 +1658,11 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "inexact-multi-idx",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      data,
-									Name:     "inexact-multi-data",
 									Index:    idx,
 									DataType: telem.Int64T,
 								},
@@ -1774,31 +1715,26 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Innerbloom",
 									Key:      index1,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
-									Name:     "Lane",
 									Key:      basic1,
 									Index:    index1,
 									DataType: telem.Int64T,
 								},
 								cesium.Channel{
-									Name:     "Eight",
 									Key:      index2,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
-									Name:     "Remix",
 									Key:      basic2,
 									Index:    index2,
 									DataType: telem.Int64T,
 								},
 								cesium.Channel{
-									Name:     "Yup",
 									Key:      basic3,
 									Index:    index2,
 									DataType: telem.Uint32T,
@@ -2342,13 +2278,11 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(db2.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Tarkovsky",
 									Key:      index,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
-									Name:     "Sokurov",
 									Key:      basic,
 									Index:    index,
 									DataType: telem.Int64T,
@@ -2430,13 +2364,11 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db2.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Massane",
 								Key:      index,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
-								Name:     "Waiting",
 								Key:      basic,
 								Index:    index,
 								DataType: telem.Int64T,
@@ -2569,13 +2501,11 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(db2.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "A",
 									Key:      index,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
-									Name:     "Collection",
 									Key:      basic,
 									Index:    index,
 									DataType: telem.Int64T,
@@ -2816,13 +2746,11 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(db2.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "An Odd",
 									Key:      index,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
-									Name:     "Collection",
 									Key:      basic,
 									Index:    index,
 									DataType: telem.Int64T,
@@ -2960,25 +2888,21 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(db2.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "O",
 									Key:      index,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
-									Name:     "P",
 									Key:      basic,
 									Index:    index,
 									DataType: telem.Int64T,
 								},
 								cesium.Channel{
-									Name:     "C",
 									Key:      index2,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
-									Name:     "U",
 									Key:      basic2,
 									Index:    index2,
 									DataType: telem.Int64T,
@@ -3036,13 +2960,11 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "Mawson",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      data,
-									Name:     "Mertz",
 									Index:    idx,
 									DataType: telem.Int64T,
 								},
@@ -3180,19 +3102,16 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      idx,
-									Name:     "Byrd",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								cesium.Channel{
 									Key:      d1,
-									Name:     "Balchen",
 									Index:    idx,
 									DataType: telem.Int64T,
 								},
 								cesium.Channel{
 									Key:      d2,
-									Name:     "Siple",
 									Index:    idx,
 									DataType: telem.Int64T,
 								},
@@ -3240,13 +3159,11 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      key,
-								Name:     "John",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      key2,
-								Name:     "Krakauer",
 								Virtual:  true,
 								DataType: telem.StringT,
 							},
@@ -3314,7 +3231,6 @@ var _ = Describe("Writer Behavior", func() {
 							key := GenerateChannelKey()
 							Expect(db.CreateChannel(ctx, cesium.Channel{
 								Key:      key,
-								Name:     "Shackleton",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							})).To(Succeed())
@@ -3376,13 +3292,11 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(db.CreateChannel(
 						ctx,
 						cesium.Channel{
-							Name:     "U",
 							Key:      basic1Index,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
-							Name:     "A",
 							Key:      basic1,
 							Index:    basic1Index,
 							DataType: telem.Int64T,
@@ -3418,20 +3332,18 @@ var _ = Describe("Writer Behavior", func() {
 			})
 
 			Describe("Domain start", func() {
-				createPair := func(ctx SpecContext, name string) (idx, data cesium.ChannelKey) {
+				createPair := func(ctx SpecContext) (idx, data cesium.ChannelKey) {
 					GinkgoHelper()
 					idx, data = GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     name + " index",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     name,
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
@@ -3454,8 +3366,8 @@ var _ = Describe("Writer Behavior", func() {
 				It(
 					"Should start the domains of each index at its own first timestamp",
 					func(ctx SpecContext) {
-						idx1, data1 := createPair(ctx, "Lovelace")
-						idx2, data2 := createPair(ctx, "Babbage")
+						idx1, data1 := createPair(ctx)
+						idx2, data2 := createPair(ctx)
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{idx1, data1, idx2, data2},
 							Start:    105 * telem.SecondTS,
@@ -3494,7 +3406,7 @@ var _ = Describe("Writer Behavior", func() {
 				It(
 					"Should start a domain after stored data when Start is zero",
 					func(ctx SpecContext) {
-						idx, data := createPair(ctx, "Hopper")
+						idx, data := createPair(ctx)
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{idx, data},
 							Start:    1 * telem.SecondTS,
@@ -3524,7 +3436,7 @@ var _ = Describe("Writer Behavior", func() {
 				It(
 					"Should not delete the domain of an open writer before its Start",
 					func(ctx SpecContext) {
-						idx, data := createPair(ctx, "Franklin")
+						idx, data := createPair(ctx)
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{idx, data},
 							Start:    10 * telem.SecondTS,
@@ -3560,7 +3472,7 @@ var _ = Describe("Writer Behavior", func() {
 				Describe("Stored data", func() {
 					var idx, data cesium.ChannelKey
 					BeforeEach(func(ctx SpecContext) {
-						idx, data = createPair(ctx, "Turing")
+						idx, data = createPair(ctx)
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{idx, data},
 							Start:    10 * telem.SecondTS,
@@ -3612,7 +3524,7 @@ var _ = Describe("Writer Behavior", func() {
 				It(
 					"Should not open a group that writes data without its index when Start is zero",
 					func(ctx SpecContext) {
-						idx, data := createPair(ctx, "Noether")
+						idx, data := createPair(ctx)
 						Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{data},
 						})).Error().To(And(
@@ -3643,13 +3555,11 @@ var _ = Describe("Writer Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      i,
-							Name:     "End domain index",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      d,
-							Name:     "End domain data",
 							Index:    i,
 							DataType: dataType,
 						},
@@ -3903,7 +3813,6 @@ var _ = Describe("Writer Behavior", func() {
 						sibling := GenerateChannelKey()
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      sibling,
-							Name:     "End domain sibling",
 							Index:    idx,
 							DataType: telem.Int64T,
 						})).To(Succeed())
@@ -4063,13 +3972,11 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      first,
-								Name:     "End domain first",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
 							cesium.Channel{
 								Key:      second,
-								Name:     "End domain second",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
@@ -4270,13 +4177,11 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "nonexistent 1",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "nonexistent 2",
 								DataType: telem.Int64T,
 								Index:    idx,
 							},
@@ -4304,13 +4209,11 @@ var _ = Describe("Writer Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "uneven 1",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "uneven 2",
 							DataType: telem.Float32T,
 							Index:    idx,
 						},
@@ -4349,17 +4252,15 @@ var _ = Describe("Writer Behavior", func() {
 						idxKey   = GenerateChannelKey()
 						channels = append(make([]cesium.Channel, 0, 11), cesium.Channel{
 							Key:      idxKey,
-							Name:     "many idx",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						})
 						keys = append(make([]cesium.ChannelKey, 0, 11), idxKey)
 					)
-					for i := range 10 {
+					for range 10 {
 						k := GenerateChannelKey()
 						channels = append(channels, cesium.Channel{
 							Key:      k,
-							Name:     "many " + strconv.Itoa(i),
 							DataType: telem.Float32T,
 							Index:    idxKey,
 						})
@@ -4468,7 +4369,6 @@ var _ = Describe("Writer Behavior", func() {
 							channels := make([]cesium.Channel, 0, count+1)
 							channels = append(channels, cesium.Channel{
 								Key:      index,
-								Name:     "listed index",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							})
@@ -4478,7 +4378,6 @@ var _ = Describe("Writer Behavior", func() {
 								data[i] = GenerateChannelKey()
 								channels = append(channels, cesium.Channel{
 									Key:      data[i],
-									Name:     "listed " + strconv.Itoa(i),
 									DataType: telem.Float32T,
 									Index:    index,
 								})
@@ -4555,13 +4454,11 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Ross",
 								Key:      otherIdx,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
-								Name:     "Weddell",
 								Key:      otherData,
 								Index:    otherIdx,
 								DataType: telem.Int64T,
@@ -4620,13 +4517,11 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      healthy,
-									Name:     "Clark",
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
 								cesium.Channel{
 									Key:      conflicting,
-									Name:     "Lewis",
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
@@ -4669,13 +4564,11 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "B",
 								Key:      disc1Index,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
-								Name:     "D",
 								Key:      disc1,
 								Index:    disc1Index,
 								DataType: telem.Int64T,
@@ -4730,13 +4623,11 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Gregory",
 								Key:      disc2Index,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
-								Name:     "Alan",
 								Key:      disc2,
 								Index:    disc2Index,
 								DataType: telem.Int64T,
@@ -4779,13 +4670,11 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Ingrid",
 								Key:      idx,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
-								Name:     "Hector",
 								Key:      data,
 								Index:    idx,
 								DataType: telem.Int64T,
@@ -4887,7 +4776,6 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(db.CreateChannel(
 						ctx,
 						cesium.Channel{
-							Name:     "Isakov",
 							Key:      dtErrKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -4928,7 +4816,6 @@ var _ = Describe("Writer Behavior", func() {
 						db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "We",
 								Key:      key,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
@@ -4995,7 +4882,6 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(db.CreateChannel(
 						ctx,
 						cesium.Channel{
-							Name:     "Knew",
 							Key:      virtual1,
 							DataType: telem.Int64T,
 							Virtual:  true,
@@ -5017,7 +4903,7 @@ var _ = Describe("Writer Behavior", func() {
 				It("Should validate series data types on write", func(ctx SpecContext) {
 					key := GenerateChannelKey()
 					Expect(
-						db.CreateChannel(ctx, virtualChannel(key, "validated")),
+						db.CreateChannel(ctx, virtualChannel(key)),
 					).To(Succeed())
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{key},
@@ -5044,7 +4930,7 @@ var _ = Describe("Writer Behavior", func() {
 					func(ctx SpecContext) {
 						key := GenerateChannelKey()
 						Expect(
-							db.CreateChannel(ctx, virtualChannel(key, "aligned")),
+							db.CreateChannel(ctx, virtualChannel(key)),
 						).To(Succeed())
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{key},
@@ -5079,7 +4965,7 @@ var _ = Describe("Writer Behavior", func() {
 					func(ctx SpecContext) {
 						key := GenerateChannelKey()
 						Expect(
-							db.CreateChannel(ctx, virtualChannel(key, "Heisenberg")),
+							db.CreateChannel(ctx, virtualChannel(key)),
 						).To(Succeed())
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{key},
@@ -5115,25 +5001,21 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      vlv1CmdTime,
-								Name:     "vlv_1_cmd_time",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      vlv1Cmd,
-								Name:     "vlv_1_cmd",
 								DataType: telem.Uint8T,
 								Index:    vlv1CmdTime,
 							},
 							cesium.Channel{
 								Key:      vlv2CmdTime,
-								Name:     "vlv_2_cmd_time",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      vlv2Cmd,
-								Name:     "vlv_2_cmd",
 								DataType: telem.Uint8T,
 								Index:    vlv2CmdTime,
 							},
@@ -5248,25 +5130,21 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Index 1",
 								Key:      index1,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
-								Name:     "Data 1",
 								Key:      data1,
 								DataType: telem.Int64T,
 								Index:    index1,
 							},
 							cesium.Channel{
-								Name:     "Data 2",
 								Key:      data2,
 								DataType: telem.Uint8T,
 								Index:    index1,
 							},
 							cesium.Channel{
-								Name:     "Data 3",
 								Key:      data3,
 								DataType: telem.Float32T,
 								Index:    index1,
@@ -5323,7 +5201,6 @@ var _ = Describe("Writer Behavior", func() {
 									ctx,
 									cesium.Channel{
 										Key:      key,
-										Name:     "Close 1",
 										DataType: telem.TimestampT,
 										IsIndex:  true,
 									},
@@ -5365,7 +5242,6 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      k2,
-								Name:     "Close 2",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -5376,7 +5252,6 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      k3,
-								Name:     "Close 3",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -5387,7 +5262,6 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      k4,
-								Name:     "Close 4",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -5414,7 +5288,6 @@ var _ = Describe("Writer Behavior", func() {
 								ctx,
 								cesium.Channel{
 									Key:      k,
-									Name:     "Close 5",
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
@@ -5455,7 +5328,6 @@ var _ = Describe("Writer Behavior", func() {
 							subDB.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "It",
 									Key:      key,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
@@ -5483,7 +5355,6 @@ var _ = Describe("Writer Behavior", func() {
 						subDB.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Was",
 								Key:      key,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
@@ -5527,7 +5398,6 @@ var _ = Describe("Writer commit order", func() {
 				make([]cesium.Channel, 0, 1+dataChannelCount),
 				cesium.Channel{
 					Key:      indexKey,
-					Name:     "index",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
@@ -5550,7 +5420,6 @@ var _ = Describe("Writer commit order", func() {
 			dataKeys[i] = GenerateChannelKey()
 			channels = append(channels, cesium.Channel{
 				Key:      dataKeys[i],
-				Name:     fmt.Sprintf("data-%d", i),
 				Index:    indexKey,
 				DataType: telem.Int64T,
 			})
@@ -5610,13 +5479,11 @@ var _ = Describe("Writer commit order", func() {
 				ctx,
 				cesium.Channel{
 					Key:      indexKey,
-					Name:     "index",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
 				cesium.Channel{
 					Key:      dataKey,
-					Name:     "data",
 					Index:    indexKey,
 					DataType: telem.Int64T,
 				},

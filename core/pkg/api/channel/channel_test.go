@@ -352,13 +352,6 @@ var _ = Describe("Service", func() {
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 			))
 		})
-		stored := func(ctx SpecContext) cesium.Channel {
-			GinkgoHelper()
-			return MustSucceed(
-				dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())),
-			)
-		}
-
 		It(
 			"Should keep the channel and its data when the subject cannot delete it",
 			func(ctx SpecContext) {
@@ -413,7 +406,6 @@ var _ = Describe("Service", func() {
 					Error().
 					To(MatchError(access.ErrDenied))
 				Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(ch.Name))
-				Expect(stored(ctx).Name).To(Equal(ch.Name))
 			})
 			It("Should rename the channel record with update on it", func(
 				ctx SpecContext,

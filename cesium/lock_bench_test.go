@@ -40,7 +40,6 @@ func BenchmarkCreateChannel(b *testing.B) {
 	for b.Loop() {
 		if err := db.CreateChannel(b.Context(), cesium.Channel{
 			Key:      key,
-			Name:     "data",
 			Index:    1,
 			DataType: telem.Float32T,
 		}); err != nil {
