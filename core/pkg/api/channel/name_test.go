@@ -15,17 +15,21 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Names", func() {
@@ -67,4 +71,45 @@ var _ = Describe("Names", func() {
 			}
 		}),
 	)
+
+	Describe("A name clash", func() {
+		codec := api.NewErrorCodec()
+		// wire returns the payload that a client gets for err.
+		wire := func(err error) errors.Payload { return codec.Encode(err, false) }
+
+		It("Should reach a client as a validation error on the channel's name", func(
+			ctx SpecContext,
+		) {
+			name := UniqueChannelName()
+			createNamedChannel(ctx, name, telem.Float32T)
+			chs := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
+				{Name: name, DataType: telem.Float32T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
+				validate.Errorf("channel with name '%v' already exists", name),
+				"1",
+				"name",
+			)))))
+		})
+
+		It("Should reach a client as a validation error on the folder's name", func(
+			ctx SpecContext,
+		) {
+			name := UniqueChannelName()
+			createChannelGroup(ctx, name)
+			g := group.Group{Name: name, Scope: resource.TypeChannel}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &g)
+			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
+				validate.Errorf(
+					"a group named '%s' already exists at the top level",
+					name,
+				),
+				"name",
+			)))))
+		})
+	})
 })

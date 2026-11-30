@@ -121,8 +121,8 @@ func (s *Service) BuiltinDeleteMigration() gorp.Migration {
 
 // CreateOrRetrieve returns the top-level group of scope named name, creating it when no
 // such group exists. A name of a namespaced scope matches after NFC, and a create that
-// another holder of the name refuses returns an error that matches
-// query.ErrUniqueViolation.
+// another holder of the name refuses returns an error in which errors.As finds the
+// gorp.UniqueError of the clash.
 func (s *Service) CreateOrRetrieve(
 	ctx context.Context,
 	name string,
