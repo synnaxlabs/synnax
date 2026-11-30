@@ -3429,7 +3429,21 @@
         "where": {
           "not": {
             "name": {
-              "contains": "Broker",
+              "contains": "Broker"
+            }
+          }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "not of an empty node matches nothing",
+        "where": {
+          "not": {}
+        },
+        "expected": []
+      }
+    ]
+  },
   "kafka_clusters": {
     "records": {
       "a": {
