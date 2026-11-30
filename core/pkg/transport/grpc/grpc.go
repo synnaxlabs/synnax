@@ -192,10 +192,16 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.HTTPServerUpdate = noop.UnaryServer[httpserver.UpdateRequest, struct{}]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
 	// KAFKA CLUSTER
+	t.KafkaClusterCreate = noop.UnaryServer[
+		kafkacluster.CreateRequest,
+		kafkacluster.CreateResponse,
+	]{}
 	t.KafkaClusterRetrieve = noop.UnaryServer[
 		kafkacluster.RetrieveRequest,
 		kafkacluster.RetrieveResponse,
 	]{}
+	t.KafkaClusterUpdate = noop.UnaryServer[kafkacluster.UpdateRequest, struct{}]{}
+	t.KafkaClusterDelete = noop.UnaryServer[kafkacluster.DeleteRequest, struct{}]{}
 
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}
