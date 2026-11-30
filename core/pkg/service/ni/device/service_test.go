@@ -611,6 +611,16 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("serial")))
 		})
 
+		It("Should refuse a serial that another device holds", func(ctx SpecContext) {
+			taken := create(ctx)
+			d := create(ctx)
+			identity := newIdentity()
+			identity.Serial = taken.Serial
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.IdentityUpdate{Identity: identity},
+			})).To(MatchError(query.ErrUniqueViolation))
+		})
+
 		It("Should accept an identity without a serial", func(ctx SpecContext) {
 			d := create(ctx)
 			identity := newIdentity()

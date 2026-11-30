@@ -120,6 +120,29 @@ var _ = Describe("Retrieve", func() {
 		})
 	})
 
+	Describe("MatchHasSerial", func() {
+		BeforeEach(func(ctx SpecContext) {
+			Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Update(ctx, breaker.Key, func(
+					d device.Device,
+				) (device.Device, error) {
+					d.Serial = nil
+					return d, nil
+				})
+			})).To(Succeed())
+		})
+
+		It("Should keep the devices that hold a serial", func(ctx SpecContext) {
+			q := svc.NewRetrieve().Where(device.MatchHasSerial(true))
+			Expect(names(ctx, q)).To(ConsistOf("Valve", "amber"))
+		})
+
+		It("Should keep the devices that hold no serial", func(ctx SpecContext) {
+			q := svc.NewRetrieve().Where(device.MatchHasSerial(false))
+			Expect(names(ctx, q)).To(ConsistOf("Breaker"))
+		})
+	})
+
 	Describe("OrderBy", func() {
 		DescribeTable(
 			"Should walk the devices by name, ignoring case",
