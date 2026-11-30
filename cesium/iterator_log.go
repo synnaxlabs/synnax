@@ -40,9 +40,9 @@ type logView struct {
 	// next load fills.
 	keys      []ChannelKey
 	chs, next []*state.Channel
-	// clocks holds the slot in keys and the index of each clock, home clock first.
-	// home holds the index and the source of the home clock, found the clocks that the
-	// next load names and v does not hold, and marks the clocks that a probe span
+	// clocks holds the slot in keys and the index of each clock, home clock first. home
+	// holds the index and the source of the home clock, found holds the clocks that the
+	// next load names and v lacks, and marks is true for each clock that a probe span
 	// holds.
 	clocks []viewClock
 	home   clockState
