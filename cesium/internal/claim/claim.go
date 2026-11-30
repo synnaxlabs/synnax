@@ -25,12 +25,21 @@ import (
 
 // ErrHeld marks the refusal of an open or a hold that reaches a time range another
 // writer holds.
-var ErrHeld = errors.New("time range held")
+var ErrHeld = errors.New("held by another writer")
 
-// held returns sentinel wrapped with tr, the part of the time range that another writer
+// held returns the refusal of an open or a hold that reaches tr, which another writer
 // holds.
-func held(sentinel error, tr telem.TimeRange) error {
-	return errors.Wrapf(sentinel, "time range %v is held by another writer", tr)
+func held(tr telem.TimeRange) error {
+	return errors.Wrapf(ErrHeld, "time range %v", tr)
+}
+
+// invalid returns the refusal of a resize that reaches tr, which another writer holds.
+func invalid(tr telem.TimeRange) error {
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"time range %v is held by another writer",
+		tr,
+	)
 }
 
 // Config is the configuration of an open claim.
@@ -119,7 +128,7 @@ func (s *Set[R]) joinOrCreate(cfg Config[R]) (
 			return nil, nil, r.opening, nil
 		}
 		if cfg.Bounded || joined != nil {
-			return nil, nil, nil, held(ErrHeld, cfg.TimeRange.Intersection(r.timeRange))
+			return nil, nil, nil, held(cfg.TimeRange.Intersection(r.timeRange))
 		}
 		joined = r
 	}
@@ -212,7 +221,7 @@ func (s *Set[R]) hold(
 		if r.opening != nil {
 			return nil, r.opening, nil
 		}
-		return nil, nil, held(ErrHeld, tr.Intersection(r.timeRange))
+		return nil, nil, held(tr.Intersection(r.timeRange))
 	}
 	h := &hold{timeRange: tr, released: make(chan struct{})}
 	s.holds = append(s.holds, h)
@@ -318,14 +327,14 @@ func (c *Claim[R]) Reach(end telem.TimeStamp) error {
 // resize sets the time range of r to grown. The caller must hold s.mu.
 func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 	if h := s.holdAt(grown); h != nil {
-		return held(validate.ErrValidation, grown.Intersection(h.timeRange))
+		return invalid(grown.Intersection(h.timeRange))
 	}
 	for _, o := range s.regions {
 		if o == r || (o.bounded && !r.bounded) {
 			continue
 		}
 		if o.timeRange.OverlapsWith(grown) {
-			return held(validate.ErrValidation, grown.Intersection(o.timeRange))
+			return invalid(grown.Intersection(o.timeRange))
 		}
 	}
 	r.timeRange = grown

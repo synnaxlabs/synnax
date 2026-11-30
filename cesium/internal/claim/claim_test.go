@@ -51,7 +51,7 @@ var _ = Describe("Claim", func() {
 	refused := func(tr string) types.GomegaMatcher {
 		return SatisfyAll(
 			MatchError(claim.ErrHeld),
-			MatchError("time range "+tr+" is held by another writer: time range held"),
+			MatchError("time range "+tr+": held by another writer"),
 		)
 	}
 	// invalid matches the refusal of a resize on a held range that prints as tr.
