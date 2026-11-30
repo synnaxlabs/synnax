@@ -66,7 +66,7 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 		// The Close of the writer persists the index of its data.
 		Expect(values.Close()).To(Succeed())
 		Expect(db.Close()).To(Succeed())
-		db = DeferClose(mustOpenDBOnFS(ctx, fs))
+		db = mustOpenDBOnFS(ctx, fs)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index, data))
 		Expect(fr.Get(index).Len()).To(Equal(int64(2)))
 		Expect(fr.Get(data).Len()).To(Equal(int64(2)))
