@@ -186,7 +186,7 @@ var _ = Describe("Typed environment scan", func() {
 		// The fake serves plain text, so the TLS handshake fails.
 		stat := eventualStatus(ctx, e, status.VariantWarning)
 		Expect(stat.Message).To(Equal("Failed to connect to Sift"))
-		Expect(stat.Description).ToNot(BeEmpty())
+		Expect(stat.Description).To(ContainSubstring("Failed to reach Sift"))
 	})
 
 	It("Should leave an environment of another rack unchecked", func(
