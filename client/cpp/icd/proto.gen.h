@@ -571,7 +571,11 @@ inline std::pair<::service::icd::pb::IdentifierFieldPayload, x::errors::Error>
 FieldIdentifier::to_proto() const {
     ::service::icd::pb::IdentifierFieldPayload pb;
     pb.set_field(this->field.to_string());
-    pb.set_value(this->value);
+    {
+        auto [v, err] = ::synnax::icd::to_proto(this->value);
+        if (err) return {{}, err};
+        *pb.mutable_value() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -583,7 +587,11 @@ FieldIdentifier::from_proto(const ::service::icd::pb::IdentifierFieldPayload &pb
         if (err) return {{}, err};
         cpp.field = v;
     }
-    cpp.value = pb.value();
+    {
+        auto [v, err] = ::synnax::icd::raw_value_from_proto(pb.value());
+        if (err) return {{}, err};
+        cpp.value = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -1205,6 +1213,34 @@ SlipFraming::from_proto(const ::service::icd::pb::FramingSlipPayload &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::icd::pb::RawValueIntegerPayload, x::errors::Error>
+IntegerRawValue::to_proto() const {
+    ::service::icd::pb::RawValueIntegerPayload pb;
+    pb.set_value(this->value.to_proto());
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<IntegerRawValue, x::errors::Error>
+IntegerRawValue::from_proto(const ::service::icd::pb::RawValueIntegerPayload &pb) {
+    IntegerRawValue cpp;
+    cpp.value = ::x::payload::Integer::from_proto(pb.value());
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::icd::pb::RawValueUnsignedPayload, x::errors::Error>
+UnsignedRawValue::to_proto() const {
+    ::service::icd::pb::RawValueUnsignedPayload pb;
+    pb.set_value(this->value.to_proto());
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<UnsignedRawValue, x::errors::Error>
+UnsignedRawValue::from_proto(const ::service::icd::pb::RawValueUnsignedPayload &pb) {
+    UnsignedRawValue cpp;
+    cpp.value = ::x::payload::Unsigned::from_proto(pb.value());
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::icd::pb::Identifier, x::errors::Error>
 to_proto(const Identifier &value) {
     ::service::icd::pb::Identifier pb;
@@ -1806,6 +1842,46 @@ framing_from_proto(const ::service::icd::pb::Framing &pb) {
             return {
                 {},
                 x::errors::Error(x::errors::VALIDATION, "Framing: no variant set")
+            };
+    }
+}
+
+inline std::pair<::service::icd::pb::RawValue, x::errors::Error>
+to_proto(const RawValue &value) {
+    ::service::icd::pb::RawValue pb;
+    const auto visit_err = std::visit(
+        [&pb](const auto &v) -> x::errors::Error {
+            using V = std::decay_t<decltype(v)>;
+            auto [inner, err] = v.to_proto();
+            if (err) return err;
+            if constexpr (std::is_same_v<V, IntegerRawValue>)
+                *pb.mutable_integer() = inner;
+            else if constexpr (std::is_same_v<V, UnsignedRawValue>)
+                *pb.mutable_unsigned_() = inner;
+            return x::errors::NIL;
+        },
+        value
+    );
+    return {pb, visit_err};
+}
+
+inline std::pair<RawValue, x::errors::Error>
+raw_value_from_proto(const ::service::icd::pb::RawValue &pb) {
+    switch (pb.variant_case()) {
+        case ::service::icd::pb::RawValue::kInteger: {
+            auto [v, err] = IntegerRawValue::from_proto(pb.integer());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        case ::service::icd::pb::RawValue::kUnsigned: {
+            auto [v, err] = UnsignedRawValue::from_proto(pb.unsigned_());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        default:
+            return {
+                {},
+                x::errors::Error(x::errors::VALIDATION, "RawValue: no variant set")
             };
     }
 }

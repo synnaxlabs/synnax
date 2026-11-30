@@ -10,11 +10,14 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -76,8 +79,15 @@ class Factory final : public task::Factory {
         x::json::Parser parser(task.config);
         const auto cfg = ReadConfig::parse(parser);
         if (cfg.device.empty()) parser.field_err("device", "this field is required");
-        if (cfg.entries.empty())
-            parser.field_err("entries", "at least one entry is required");
+        std::vector<synnax::icd::ReadEntry> entries;
+        std::vector<std::size_t> positions;
+        for (std::size_t i = 0; i < cfg.entries.size(); i++) {
+            if (cfg.entries[i].disabled) continue;
+            entries.push_back(cfg.entries[i]);
+            positions.push_back(i);
+        }
+        if (entries.empty())
+            parser.field_err("entries", "at least one entry must be enabled");
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
         auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
         if (err) return {common::ConfigureResult{}, err};
@@ -90,7 +100,8 @@ class Factory final : public task::Factory {
             ctx,
             task,
             cfg,
-            cfg.entries,
+            entries,
+            positions,
             dev.key,
             this->acquire(dev),
             this->cfg.datagram,
@@ -129,8 +140,8 @@ public:
     std::string name() override { return this->cfg.name; }
 
     /// @brief configures a read or a write task of the integration. A config that names
-    /// no device, or no entry or target, fails with VALIDATION. A task that sends also
-    /// fails with the error of check_send.
+    /// no device, or no enabled entry or no target, fails with VALIDATION. A task that
+    /// sends also fails with the error of check_send.
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,

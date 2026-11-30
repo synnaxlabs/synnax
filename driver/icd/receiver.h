@@ -53,7 +53,7 @@ const x::telem::TimeSpan REPLY_TIMEOUT = 100 * x::telem::MILLISECOND;
 class Receiver {
     /// @brief Poll sends the query of one entry at its rate.
     struct Poll {
-        /// @brief entry is the position of the entry in task order.
+        /// @brief entry is the index in the entries of create of the entry.
         std::size_t entry;
         /// @brief query holds the transport bytes of the query.
         std::vector<std::uint8_t> query;
@@ -64,7 +64,8 @@ class Receiver {
 
     /// @brief Reply is the reply that the last poll query waits for.
     struct Reply {
-        /// @brief entry is the position of the entry that sent the query.
+        /// @brief entry is the index in the entries of create of the entry that sent
+        /// the query.
         std::size_t entry;
         /// @brief deadline is the time after which the next query stops waiting.
         std::chrono::steady_clock::time_point deadline;
@@ -75,8 +76,8 @@ class Receiver {
     std::unique_ptr<codec::framing::Framer> framer;
     bool datagram = false;
     Reader reader;
-    /// @brief owners holds the position in task order of the entry that reads each
-    /// message of reader.
+    /// @brief owners holds the index in the entries of create of the entry that reads
+    /// each message of reader.
     std::vector<std::size_t> owners;
     std::vector<Poll> polls;
     /// @brief reply holds back the next poll query, and is empty when no reply is due.
@@ -120,6 +121,7 @@ class Receiver {
 public:
     /// @brief creates a Receiver.
     /// @param entries the entries to read, in task order.
+    /// @param positions the position of each of entries in its task, which errors name.
     /// @param icds the ICDs of entries, which must share one framing.
     /// @param channels the channels of the bindings of entries.
     /// @param datagram true when each transport read gives one datagram. A datagram
@@ -130,6 +132,7 @@ public:
     /// hold a poll query, or a Reader of the messages of all entries fails to create.
     static std::pair<Receiver, x::errors::Error> create(
         const std::vector<synnax::icd::ReadEntry> &entries,
+        const std::vector<std::size_t> &positions,
         const std::vector<synnax::icd::ICD> &icds,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
         bool datagram,

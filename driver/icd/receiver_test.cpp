@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -158,21 +160,42 @@ struct Config {
     }
 };
 
+/// @returns Receiver::create of entries, which are every entry of their task.
+std::pair<Receiver, x::errors::Error> receiver(
+    const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<synnax::icd::ICD> &icds,
+    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+    const bool datagram,
+    transport::Clock now = std::chrono::steady_clock::now
+) {
+    std::vector<std::size_t> positions(entries.size());
+    std::ranges::copy(
+        std::views::iota(std::size_t{0}, entries.size()),
+        positions.begin()
+    );
+    return Receiver::create(
+        entries,
+        positions,
+        icds,
+        channels,
+        datagram,
+        std::move(now)
+    );
+}
+
 /// @brief returns the receiver of the entry of cfg on a stream.
 Receiver create(
     const Config &cfg,
     std::optional<synnax::icd::Poll> poll = std::nullopt,
     transport::Clock now = std::chrono::steady_clock::now
 ) {
-    return ASSERT_NIL_P(
-        Receiver::create(
-            {cfg.entry(std::move(poll))},
-            {cfg.ic},
-            cfg.channels,
-            false,
-            std::move(now)
-        )
-    );
+    return ASSERT_NIL_P(receiver(
+        {cfg.entry(std::move(poll))},
+        {cfg.ic},
+        cfg.channels,
+        false,
+        std::move(now)
+    ));
 }
 
 /// @brief returns the error of creating a receiver of entries on a stream.
@@ -181,7 +204,7 @@ x::errors::Error refused(
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels = {}
 ) {
-    return Receiver::create(entries, icds, channels, false).second;
+    return receiver(entries, icds, channels, false).second;
 }
 
 /// @brief returns an unsigned binary field named name in the byte at offset.
@@ -236,7 +259,11 @@ Config tagged(
     tag.key = x::uuid::create();
     Config cfg{
         synnax::icd::BinaryPayload{
-            .identifier = synnax::icd::FieldIdentifier{.field = tag.key, .value = id},
+            .identifier =
+                synnax::icd::FieldIdentifier{
+                    .field = tag.key,
+                    .value = synnax::icd::UnsignedRawValue{.value = id},
+                },
             .fields = {tag},
         },
         synnax::icd::FixedFraming{.length = 2},
@@ -645,6 +672,28 @@ TEST(Receiver, FramesQuery) {
     ASSERT_EQ(t.writes, (std::vector<std::vector<std::uint8_t>>{{'?', '\n'}}));
 }
 
+/// @brief it should name an entry in an error by its position in the task.
+TEST(Receiver, NamesEntryByPositionInTask) {
+    const auto cfg = pairs();
+    const auto
+        err = Receiver::create(
+                  {cfg.entry(
+                      synnax::icd::Poll{.query = {1, 2, 3}, .rate = x::telem::Rate(10)}
+                  )},
+                  {3},
+                  {cfg.ic},
+                  cfg.channels,
+                  false
+        )
+                  .second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "entry 3: the framing cannot hold the poll query: the frame has 3 bytes, not "
+        "the fixed length of 2"
+    );
+}
+
 /// @brief it should reject a query that the framing cannot hold.
 TEST(Receiver, RejectsQueryThatFramingCannotHold) {
     const auto cfg = pairs();
@@ -716,14 +765,12 @@ std::map<synnax::channel::Key, synnax::channel::Channel> merged(
 TEST(Receiver, GivesFrameToEntryWithMatchingMessage) {
     const auto a = lines("A", 2, 1, "first");
     const auto b = lines("B", 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push("B,2\nA,1\n");
     x::telem::Frame fr;
@@ -739,14 +786,12 @@ TEST(Receiver, GivesFrameToEntryWithMatchingMessage) {
 TEST(Receiver, ListsChannelsOfEachEntry) {
     const auto a = lines("A", 2, 1, "first");
     const auto b = lines("B", 3, 4, "second");
-    const auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    const auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3, 1, 4}));
 }
 
@@ -758,12 +803,7 @@ TEST(Receiver, GivesLineToLongestPrefixAcrossEntries) {
     for (const auto &entries:
          {std::vector{a.entry(), b.entry()}, {b.entry(), a.entry()}}) {
         auto r = ASSERT_NIL_P(
-            Receiver::create(
-                entries,
-                {a.ic, b.ic},
-                merged(a.channels, b.channels),
-                false
-            )
+            receiver(entries, {a.ic, b.ic}, merged(a.channels, b.channels), false)
         );
         Memory t;
         t.push("$GPGGA,5\n$GPRMC,7\n");
@@ -819,14 +859,12 @@ TEST(Receiver, WarnsAboutFrameThatNoEntryMatches) {
     second.value = "b";
     const auto a = documents(first, 2, 1, "first");
     const auto b = documents(second, 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push("not json\n");
     x::telem::Frame fr;
@@ -842,14 +880,12 @@ TEST(Receiver, WarnsAboutFrameThatNoEntryMatches) {
 TEST(Receiver, GivesBinaryFrameToEntryWithMatchingIdentifier) {
     const auto a = tagged(1, 2, 1, "first");
     const auto b = tagged(2, 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push(std::vector<std::uint8_t>{2, 7, 1, 5});
     x::telem::Frame fr;
@@ -870,14 +906,12 @@ TEST(Receiver, GivesJSONFrameToEntryWhoseRuleItMeets) {
     second.value = "b";
     const auto a = documents(first, 2, 1, "first");
     const auto b = documents(second, 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push(std::string(R"({"type": "b", "v": 7})") + "\n");
     x::telem::Frame fr;
@@ -895,12 +929,7 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
     a.ic.messages.push_back(b.ic.messages.front());
     const synnax::icd::ReadEntry second{.icd = a.ic.key, .messages = {b.read}};
     auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), second},
-            {a.ic},
-            merged(a.channels, b.channels),
-            false
-        )
+        receiver({a.entry(), second}, {a.ic}, merged(a.channels, b.channels), false)
     );
     Memory t;
     t.push("B,2\n");
@@ -915,16 +944,14 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
 Receiver polling_two(Steady &clock, const double a_hz, const double b_hz) {
     const auto a = lines("A", 2, 1, "first");
     const auto b = lines("B", 3, 4, "second");
-    return ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(synnax::icd::Poll{.query = {'a'}, .rate = x::telem::Rate(a_hz)}),
-             b.entry(synnax::icd::Poll{.query = {'b'}, .rate = x::telem::Rate(b_hz)})},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false,
-            clock.clock()
-        )
-    );
+    return ASSERT_NIL_P(receiver(
+        {a.entry(synnax::icd::Poll{.query = {'a'}, .rate = x::telem::Rate(a_hz)}),
+         b.entry(synnax::icd::Poll{.query = {'b'}, .rate = x::telem::Rate(b_hz)})},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false,
+        clock.clock()
+    ));
 }
 
 /// @brief it should send the query of each entry on its own period when each reply
@@ -1029,14 +1056,12 @@ TEST(Receiver, RejectsEntriesThatReadOneMessage) {
 TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierBinaryCatchAll) {
     const auto a = pairs();
     const auto b = tagged(1, 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 5, 2, 7});
     x::telem::Frame fr;
@@ -1053,14 +1078,12 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierBinaryCatchAll) {
 TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierTextCatchAll) {
     const auto a = lines("", 2, 1, "first");
     const auto b = lines("T", 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push("T,5\nX,7\n");
     x::telem::Frame fr;
@@ -1080,14 +1103,12 @@ TEST(Receiver, GivesDocumentOfNoOtherEntryToEarlierJSONCatchAll) {
     rule.pointer = "/type";
     rule.value = "b";
     const auto b = documents(rule, 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push(
         std::string(R"({"type": "b", "v": 5})") + "\n" + R"({"type": "a", "v": 7})" +
@@ -1107,14 +1128,12 @@ TEST(Receiver, GivesDocumentOfNoOtherEntryToEarlierJSONCatchAll) {
 TEST(Receiver, GivesFrameOfNoOtherEntryToLastCatchAll) {
     const auto a = lines("T", 2, 1, "first");
     const auto b = lines("", 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push("T,5\nX,7\n");
     x::telem::Frame fr;
@@ -1201,15 +1220,13 @@ TEST(Receiver, NamesICDOfMessageThatFails) {
 TEST(Receiver, ReadsEachDatagramAsOneMessage) {
     const auto cfg = pairs(std::nullopt);
     Steady clock;
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {cfg.entry(synnax::icd::Poll{.query = {0xAA}, .rate = x::telem::Rate(10)})},
-            {cfg.ic},
-            cfg.channels,
-            true,
-            clock.clock()
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {cfg.entry(synnax::icd::Poll{.query = {0xAA}, .rate = x::telem::Rate(10)})},
+        {cfg.ic},
+        cfg.channels,
+        true,
+        clock.clock()
+    ));
     Memory t;
     t.push(std::vector<std::uint8_t>{0, 7});
     t.push(std::vector<std::uint8_t>{0, 8});
@@ -1224,9 +1241,7 @@ TEST(Receiver, ReadsEachDatagramAsOneMessage) {
 /// the end of a datagram with a warning.
 TEST(Receiver, FramesInsideEachDatagram) {
     const auto cfg = pairs();
-    auto r = ASSERT_NIL_P(
-        Receiver::create({cfg.entry()}, {cfg.ic}, cfg.channels, true)
-    );
+    auto r = ASSERT_NIL_P(receiver({cfg.entry()}, {cfg.ic}, cfg.channels, true));
     Memory t;
     t.push(std::vector<std::uint8_t>{0, 7, 0});
     t.push(std::vector<std::uint8_t>{0, 9});
@@ -1242,9 +1257,7 @@ TEST(Receiver, FramesInsideEachDatagram) {
 /// framing, warn about it, and read the next datagram in step.
 TEST(Receiver, WarnsAboutPartialFrameThatEndsDatagram) {
     const auto cfg = lines();
-    auto r = ASSERT_NIL_P(
-        Receiver::create({cfg.entry()}, {cfg.ic}, cfg.channels, true)
-    );
+    auto r = ASSERT_NIL_P(receiver({cfg.entry()}, {cfg.ic}, cfg.channels, true));
     Memory t;
     t.push("a,1\nb,2");
     t.push("c,3\n");
@@ -1270,9 +1283,7 @@ TEST(Receiver, ReadsDatagramFramesAfterPartialSyncFrames) {
         synnax::icd::SyncFraming{.sync = {0xAA, 0x55}, .length_offset = 2}
     };
     cfg.bind<synnax::icd::BinaryPayload>(byte_field("v", 3), 2);
-    auto r = ASSERT_NIL_P(
-        Receiver::create({cfg.entry()}, {cfg.ic}, cfg.channels, true)
-    );
+    auto r = ASSERT_NIL_P(receiver({cfg.entry()}, {cfg.ic}, cfg.channels, true));
     Memory t;
     t.push(
         std::vector<std::uint8_t>{
@@ -1307,9 +1318,7 @@ TEST(Receiver, ReadsDatagramFramesAfterPartialSyncFrames) {
 /// before it drops the partial frame at its end.
 TEST(Receiver, ReadsDatagramPastBatch) {
     const auto cfg = pairs();
-    auto r = ASSERT_NIL_P(
-        Receiver::create({cfg.entry()}, {cfg.ic}, cfg.channels, true)
-    );
+    auto r = ASSERT_NIL_P(receiver({cfg.entry()}, {cfg.ic}, cfg.channels, true));
     Memory t;
     std::vector<std::uint8_t> datagram;
     for (std::size_t i = 0; i <= BATCH; i++)
@@ -1329,7 +1338,7 @@ TEST(Receiver, ReadsDatagramPastBatch) {
 /// @brief it should read nothing, warn about nothing, and send nothing with no
 /// entries.
 TEST(Receiver, ReadsNothingWithoutEntries) {
-    auto r = ASSERT_NIL_P(Receiver::create({}, {}, {}, false));
+    auto r = ASSERT_NIL_P(receiver({}, {}, {}, false));
     Memory t;
     t.push("1,2\n");
     x::telem::Frame fr;
@@ -1356,14 +1365,12 @@ TEST(Receiver, KeepsFrameThatMatchingEntryFailsToDecode) {
     v.position = 2;
     a.bind<synnax::icd::TextPayload>(v, 2, 1);
     const auto b = lines("T", 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push("TT,5\n");
     x::telem::Frame fr;
@@ -1389,14 +1396,12 @@ TEST(Receiver, KeepsFrameWhoseFieldMatchingEntryFailsToDecode) {
     w.pointer = "/w";
     a.bind<synnax::icd::JSONPayload>(w, 3, 4);
     const auto b = documents(std::nullopt, 5, 6, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push(std::string(R"({"v": 1, "w": {}})") + "\n");
     x::telem::Frame fr;
@@ -1418,14 +1423,12 @@ TEST(Receiver, KeepsFrameWhoseFieldMatchingEntryFailsToDecode) {
 TEST(Receiver, KeepsBinaryFrameThatMatchingEntryFailsToDecode) {
     const auto a = tagged(1, 3, 4, "first", 2);
     const auto b = pairs();
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 5});
     x::telem::Frame fr;
@@ -1449,14 +1452,12 @@ TEST(Receiver, WarnsAboutJSONFrameThatMeetsRulesOfTwoEntries) {
     auto w = v;
     w.pointer = "/w";
     const auto b = documents(w, 3, 4, "second");
-    auto r = ASSERT_NIL_P(
-        Receiver::create(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        )
-    );
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
     Memory t;
     t.push(std::string(R"({"v": 1, "w": 2})") + "\n");
     x::telem::Frame fr;

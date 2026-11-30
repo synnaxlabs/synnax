@@ -162,11 +162,13 @@ TEST(RangesModuleTest, ModuleNameIsRanges) {
 TEST(RangesModuleTest, CreatesCreateNodeFromBareType) {
     auto node = make_create_ir_node("rng", "", "");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     Module module(client, noopReporter());
     auto created = ASSERT_NIL_P(
@@ -179,11 +181,13 @@ TEST(RangesModuleTest, CreatesCreateNodeFromBareType) {
 TEST(RangesModuleTest, CreatesEndNodeFromBareType) {
     auto node = make_end_ir_node(x::uuid::UUID().to_string());
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     Module module(client, noopReporter());
     auto created = ASSERT_NIL_P(
@@ -196,11 +200,13 @@ TEST(RangesModuleTest, ReturnsNotFoundForUnknownType) {
     auto node = make_create_ir_node("rng", "", "");
     node.type = "not_create_or_end";
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     Module module(client, noopReporter());
     const auto created = ASSERT_OCCURRED_AS_P(
@@ -215,11 +221,13 @@ TEST(CreateRangeTest, NextCreatesOpenRange) {
     const auto name = unique_name("cpp_create_");
     auto node = make_create_ir_node(name, "", "");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     Module module(client, noopReporter());
     auto created = ASSERT_NIL_P(
         module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
@@ -228,7 +236,7 @@ TEST(CreateRangeTest, NextCreatesOpenRange) {
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
 
-    const auto key = output_key(s);
+    const auto key = output_key(*s);
     const auto uid = ASSERT_NIL_P(x::uuid::UUID::parse(key));
     const auto r = ASSERT_NIL_P(client->ranges.retrieve(uid));
     EXPECT_EQ(r.name, name);
@@ -240,11 +248,13 @@ TEST(CreateRangeTest, NextParsesColor) {
     const auto name = unique_name("cpp_color_");
     auto node = make_create_ir_node(name, "", "#df6d38");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     Module module(client, noopReporter());
     auto created = ASSERT_NIL_P(
         module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
@@ -254,7 +264,7 @@ TEST(CreateRangeTest, NextParsesColor) {
     ASSERT_NIL(created->next(ctx));
 
     const auto r = ASSERT_NIL_P(
-        client->ranges.retrieve(ASSERT_NIL_P(x::uuid::UUID::parse(output_key(s))))
+        client->ranges.retrieve(ASSERT_NIL_P(x::uuid::UUID::parse(output_key(*s))))
     );
     ASSERT_TRUE(r.color.has_value());
     const auto *fixed = std::get_if<synnax::color::FixedRef>(&r.color.value());
@@ -279,11 +289,13 @@ TEST(CreateRangeTest, NextCreatesRangeUnderParent) {
         ""
     );
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     Module module(client, noopReporter());
     auto created = ASSERT_NIL_P(
         module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
@@ -293,7 +305,7 @@ TEST(CreateRangeTest, NextCreatesRangeUnderParent) {
     ASSERT_NIL(created->next(ctx));
 
     const auto r = ASSERT_NIL_P(
-        client->ranges.retrieve(ASSERT_NIL_P(x::uuid::UUID::parse(output_key(s))))
+        client->ranges.retrieve(ASSERT_NIL_P(x::uuid::UUID::parse(output_key(*s))))
     );
     EXPECT_EQ(r.parent.value(), parent.key);
 }
@@ -304,11 +316,13 @@ TEST(CreateRangeTest, NextWarnsAndDoesNotCreateOnInvalidColor) {
     std::vector<Report> calls;
     auto node = make_create_ir_node(name, "", "not-a-color");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     Module module(client, recordingReporter(&calls));
     auto created = ASSERT_NIL_P(
         module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
@@ -317,7 +331,7 @@ TEST(CreateRangeTest, NextWarnsAndDoesNotCreateOnInvalidColor) {
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
 
-    EXPECT_EQ(output_key(s), "");
+    EXPECT_EQ(output_key(*s), "");
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].message, "Failed to create range");
     EXPECT_TRUE(
@@ -330,11 +344,13 @@ TEST(CreateRangeTest, NextWarnsAndEmitsEmptyKeyOnInvalidParent) {
     std::vector<Report> calls;
     auto node = make_create_ir_node(unique_name("cpp_badparent_"), "not-a-uuid", "");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     Module module(client, recordingReporter(&calls));
     auto created = ASSERT_NIL_P(
         module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
@@ -343,7 +359,7 @@ TEST(CreateRangeTest, NextWarnsAndEmitsEmptyKeyOnInvalidParent) {
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
 
-    EXPECT_EQ(output_key(s), "");
+    EXPECT_EQ(output_key(*s), "");
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].message, "Failed to create range");
     EXPECT_EQ(
@@ -391,11 +407,13 @@ TEST(EndRangeTest, NextSetsEndToNow) {
     const auto before = x::telem::TimeStamp::now();
     auto node = make_end_ir_node(r.key.to_string());
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     Module module(client, noopReporter());
     auto created = ASSERT_NIL_P(
         module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
@@ -418,11 +436,13 @@ TEST(EndRangeTest, NextWarnsWhenRangeDoesNotExist) {
     std::vector<Report> calls;
     auto node = make_end_ir_node(x::uuid::create().to_string());
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     Module module(client, recordingReporter(&calls));
     auto created = ASSERT_NIL_P(
         module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
@@ -431,7 +451,7 @@ TEST(EndRangeTest, NextWarnsWhenRangeDoesNotExist) {
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
 
-    EXPECT_EQ(output_key(s), "");
+    EXPECT_EQ(output_key(*s), "");
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].message, "Failed to end range");
     EXPECT_FALSE(calls[0].description.empty());
@@ -442,11 +462,13 @@ TEST(EndRangeTest, NextWarnsOnInvalidKey) {
     std::vector<Report> calls;
     auto node = make_end_ir_node("not-a-uuid");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
     );
-    auto st = ASSERT_NIL_P(s.node("ranges"));
+    auto st = ASSERT_NIL_P(s->node("ranges"));
     Module module(client, recordingReporter(&calls));
     auto created = ASSERT_NIL_P(
         module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))

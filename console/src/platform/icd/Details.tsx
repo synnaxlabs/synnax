@@ -38,6 +38,7 @@ import {
   type ReadSource,
   reindex,
   type TreeField,
+  writeFields,
 } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
@@ -150,7 +151,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
           padHelpText={false}
           helpText={
             invalid
-              ? `${index.name} has a default, so it cannot be the index. Remove its default in the message format.`
+              ? `${index.name} has a constant default, so it cannot be the index. Remove its default in the message format.`
               : undefined
           }
           status={invalid ? "error" : undefined}
@@ -173,7 +174,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
                 {field.name}
                 {!isIndexable(field) && (
                   <Select.ItemDescription>
-                    It has a default, so it cannot be the index.
+                    It has a constant default, so it cannot be the index.
                   </Select.ItemDescription>
                 )}
               </Select.Item>
@@ -316,8 +317,8 @@ export interface MessageWarningProps {
   message: icd.Message | null;
   /** Says why the ICD has no such message, and what to do now. */
   missingDescription: string;
-  /** The task takes only JSON messages, as a write task does. */
-  jsonOnly?: boolean;
+  /** A write task sends the message, so a binary identifier field is not a field. */
+  written?: boolean;
 }
 
 interface Problem {
@@ -325,29 +326,28 @@ interface Problem {
   description: string;
 }
 
-const NOT_JSON: Problem = {
-  message: "Message is not JSON",
-  description:
-    "A task uses only JSON messages. Open the message in the editor to change its format.",
-};
-
 const NO_FIELDS: Problem = {
   message: "Message has no fields",
   description:
     "A task cannot deploy a message with no fields. Add a field to the message.",
 };
 
+const ONLY_IDENTIFIER: Problem = {
+  message: "Message has only its identifier field",
+  description:
+    "A write task sets the identifier field itself. Add another field to the message.",
+};
+
 /** @returns what is wrong with the message, or null when nothing is. */
 const problemOf = ({
   message,
   missingDescription,
-  jsonOnly = false,
+  written = false,
 }: MessageWarningProps): Problem | null => {
   if (message == null)
     return { message: "Message not found", description: missingDescription };
-  const { format } = message.payload;
-  if (jsonOnly && format !== "json") return NOT_JSON;
-  return message.payload.fields.length > 0 ? null : NO_FIELDS;
+  if (message.payload.fields.length === 0) return NO_FIELDS;
+  return written && writeFields(message).length === 0 ? ONLY_IDENTIFIER : null;
 };
 
 const warningOf = (props: MessageWarningProps): ReactElement | null => {
@@ -358,29 +358,31 @@ const warningOf = (props: MessageWarningProps): ReactElement | null => {
 };
 
 /**
- * Warns when the ICD has no such message, when the message is not JSON, or when it has
- * no fields. Place it in the section that holds the message.
+ * Warns when the ICD has no such message, or when it has no fields that the task fills.
+ * Place it in the section that holds the message.
  */
 export const MessageWarning = (props: MessageWarningProps): ReactElement | null =>
   warningOf(props);
 
-export interface MessageMarkProps extends Pick<MessageWarningProps, "jsonOnly"> {
+export interface MessageMarkProps {
   icdKey: icd.Key;
   /** The messages of the item. The mark shows the problem of the first bad one. */
   messages: icd.MessageKey[];
   /** @returns why the ICD lacks the message at the index, and what to do now. */
   missingDescription: (index: number) => string;
+  /** A write task sends the messages, so a binary identifier field is not a field. */
+  written?: boolean;
 }
 
 /**
- * Marks a tree item when the ICD has no such message, when the message is not JSON, or
- * when it has no fields. Its tooltip says which.
+ * Marks a tree item when the ICD has no such message, or when it has no fields that the
+ * task fills. Its tooltip says which.
  */
 export const MessageMark = ({
   icdKey,
   messages,
   missingDescription,
-  jsonOnly,
+  written = false,
 }: MessageMarkProps): ReactElement | null => {
   const held = PForm.useFieldValue(PICD.formPath.messages, {
     optional: true,
@@ -392,7 +394,7 @@ export const MessageMark = ({
         problemOf({
           message: held?.find((m) => m.key === key) ?? null,
           missingDescription: missingDescription(i),
-          jsonOnly,
+          written,
         }),
       )
       .find((p) => p != null) ?? null;
