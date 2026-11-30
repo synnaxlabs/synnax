@@ -106,6 +106,20 @@ describe("BindChannels", () => {
     await waitFor(() => expect(channelOf(form, "a")).toBe(0));
   });
 
+  it("should remove an optional binding the device unmaps", async () => {
+    const { form } = await renderInTaskFormWithClient(
+      <Task.BindChannels<Entry>
+        path={CHANNELS}
+        resolve={resolveMapped}
+        bindingsOptional
+      />,
+      { client, values: { config: { channels: [{ key: "a", port: 1, channel: 0 }] } } },
+    );
+    await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[1]));
+    act(() => form.current?.set(CHANNELS.a.port, 2));
+    await waitFor(() => expect(channelOf(form, "a")).toBeUndefined());
+  });
+
   it("should bind a channel nested in an object with the zero rule at the leaf", async () => {
     interface Nested {
       key: string;

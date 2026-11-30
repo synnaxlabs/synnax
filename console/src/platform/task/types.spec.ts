@@ -236,7 +236,7 @@ describe("Hardware Task Types", () => {
             result.error.issues.some(
               (issue) =>
                 issue.message ===
-                "Synnax channel with key 1 is used on multiple channels",
+                "Synnax channel with key 1 is used for multiple channels",
             ),
           ).toBe(true);
         }
@@ -429,6 +429,35 @@ describe("Hardware Task Types", () => {
             }),
           ]),
         );
+      });
+    });
+    describe("validateCommandStateChannels", () => {
+      const pairChannelZ = channelZ.extend({
+        command: z.number().optional(),
+        state: z.number().optional(),
+      });
+      const pairChannelsArrayZ = z
+        .array(pairChannelZ)
+        .check(Task.validateCommandStateChannels);
+
+      it("should report a command channel used by two channels", () => {
+        const channels = [
+          { ...ZERO_CHANNEL, key: "channel1", command: 1, state: 2 },
+          { ...ZERO_CHANNEL, key: "channel2", command: 1, state: 3 },
+        ];
+        const issues = pairChannelsArrayZ.safeParse(channels).error?.issues;
+        expect(issues?.map(({ path }) => path)).toEqual([
+          [0, "command"],
+          [1, "command"],
+        ]);
+      });
+
+      it("should accept channels whose command and state are absent", () => {
+        const channels = [
+          { ...ZERO_CHANNEL, key: "channel1" },
+          { ...ZERO_CHANNEL, key: "channel2" },
+        ];
+        expect(pairChannelsArrayZ.safeParse(channels).success).toBe(true);
       });
     });
   });
