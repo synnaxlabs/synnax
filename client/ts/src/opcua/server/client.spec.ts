@@ -41,7 +41,15 @@ describe("OPC UA server", async () => {
       dataType: DataType.FLOAT64,
       index: index.key,
     });
-    const reads = [{ node: "i=2258", field: "", index: index.key, channel: data.key }];
+    const reads = [
+      {
+        key: data.key.toString(),
+        node: "i=2258",
+        field: "",
+        index: index.key,
+        channel: data.key,
+      },
+    ];
     await client.opcua.servers.update(s.key, {
       group: "configuration",
       reads,
@@ -275,7 +283,13 @@ describe("OPC UA server", async () => {
         index: index.key,
       });
       const reads = [
-        { node: "i=2258", field: "", index: index.key, channel: data.key },
+        {
+          key: data.key.toString(),
+          node: "i=2258",
+          field: "",
+          index: index.key,
+          channel: data.key,
+        },
       ];
       const stored = await client.opcua.servers.update(s.key, {
         group: "configuration",
@@ -323,7 +337,14 @@ describe("OPC UA server", async () => {
         dataType: DataType.UINT8,
         virtual: true,
       });
-      const unresolved = [{ kind: "write", node: "ns=2;s=Valve", channel: ch.key }];
+      const unresolved = [
+        {
+          kind: "write",
+          key: ch.key.toString(),
+          node: "ns=2;s=Valve",
+          channel: ch.key,
+        },
+      ];
       await client.opcua.servers.dispatch(
         s.key,
         opcua.server.set({ path: ["unresolved"], value: unresolved }),

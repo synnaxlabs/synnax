@@ -60,6 +60,8 @@ using Key = x::uuid::UUID;
 
 /// @brief Read binds a node, or a member of its structure value, to a channel.
 struct Read {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -77,6 +79,8 @@ struct Read {
 
 /// @brief Write binds a node to the channel that commands it.
 struct Write {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;

@@ -35,6 +35,8 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Read binds a node, or a member of its structure value, to a channel. */
 export const readZ = z.object({
+  /** key is the channel key as a string, which keys the binding in the list. */
+  key: z.string(),
   /**
    * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
    * identifier alone in namespace 0.
@@ -54,6 +56,8 @@ export interface Read extends z.infer<typeof readZ> {}
 
 /** Write binds a node to the channel that commands it. */
 export const writeZ = z.object({
+  /** key is the channel key as a string, which keys the binding in the list. */
+  key: z.string(),
   /**
    * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
    * identifier alone in namespace 0.

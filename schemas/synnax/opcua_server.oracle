@@ -176,6 +176,9 @@ Connection struct {
 }
 
 Read struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
     node    string      {
         @doc value          """
             is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
@@ -208,6 +211,9 @@ Read struct {
 }
 
 Write struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
     node    string      {
         @doc value          """
             is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the

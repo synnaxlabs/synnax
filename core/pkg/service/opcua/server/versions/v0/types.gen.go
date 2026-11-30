@@ -668,6 +668,8 @@ func (c Connection) Validate() error {
 
 // Read binds a node, or a member of its structure value, to a channel.
 type Read struct {
+	// Key is the channel key as a string, which keys the binding in the list.
+	Key string `json:"key" msgpack:"key"`
 	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
 	// identifier alone in namespace 0.
 	Node string `json:"node" msgpack:"node"`
@@ -693,6 +695,8 @@ func (r Read) Validate() error {
 
 // Write binds a node to the channel that commands it.
 type Write struct {
+	// Key is the channel key as a string, which keys the binding in the list.
+	Key string `json:"key" msgpack:"key"`
 	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
 	// identifier alone in namespace 0.
 	Node string `json:"node" msgpack:"node"`

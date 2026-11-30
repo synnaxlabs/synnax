@@ -464,7 +464,12 @@ var _ = Describe("Service", func() {
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
 			s := createServer(ctx, func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Node: "nsu=urn:plc;s=Temp", Index: keys[0], Channel: keys[1]},
+					{
+						Key:     keys[1].String(),
+						Node:    "nsu=urn:plc;s=Temp",
+						Index:   keys[0],
+						Channel: keys[1],
+					},
 				}
 			})
 			grantWrites(ctx, s.Rack)
@@ -482,7 +487,11 @@ var _ = Describe("Service", func() {
 				Update: server.Update{Variant: server.ConfigurationUpdate{
 					Configuration: server.Configuration{
 						Writes: []server.Write{
-							{Node: "nsu=urn:plc;s=Valve", Channel: ch},
+							{
+								Key:     ch.String(),
+								Node:    "nsu=urn:plc;s=Valve",
+								Channel: ch,
+							},
 						},
 					},
 				}},
@@ -499,7 +508,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Server).To(Equal(got))
 			Expect(
 				got.Writes,
-			).To(Equal([]server.Write{{Node: "nsu=urn:plc;s=Valve", Channel: ch}}))
+			).To(Equal([]server.Write{{Key: ch.String(), Node: "nsu=urn:plc;s=Valve", Channel: ch}}))
 			Expect(got.Name).To(Equal(s.Name))
 		})
 
