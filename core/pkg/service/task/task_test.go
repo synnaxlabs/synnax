@@ -858,20 +858,17 @@ var _ = Describe("Task", Ordered, func() {
 		It(
 			"Should create the same config from a retrieved task",
 			func(ctx SpecContext) {
-				orig := &task.Task{
-					Type: testType,
-					Rack: testRack.Key,
-					Name: "Original",
-					Config: msgpack.EncodedJSON{
-						"routing_key": routingKey1,
-						"alerts": []any{
-							map[string]any{"key": "a", "status": "st-a"},
-						},
-					},
+				create := func(t *task.Task) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, t)
+					})).To(Succeed())
+					DeferCleanup(func(ctx SpecContext) {
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							return svc.NewWriter(tx).Delete(ctx, t.Key, true)
+						})).To(Succeed())
+					})
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, orig)
-				})).To(Succeed())
 				retrieveConfig := func(key task.Key) msgpack.EncodedJSON {
 					GinkgoHelper()
 					var t task.Task
@@ -882,16 +879,28 @@ var _ = Describe("Task", Ordered, func() {
 					delete(t.Config, "key")
 					return t.Config
 				}
+				orig := &task.Task{
+					Type: testType,
+					Rack: testRack.Key,
+					Name: "Original",
+					Config: msgpack.EncodedJSON{
+						"plain_routing_key": "plain-key",
+						"alerts": []any{
+							map[string]any{"key": "a", "status": "st-a"},
+						},
+					},
+				}
+				create(orig)
 				stored := retrieveConfig(orig.Key)
+				Expect(stored).ToNot(HaveKey("plain_routing_key"))
+				Expect(stored).To(HaveKey("routing_key"))
 				copied := &task.Task{
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Copied",
 					Config: maps.Clone(stored),
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, copied)
-				})).To(Succeed())
+				create(copied)
 				Expect(retrieveConfig(copied.Key)).To(Equal(stored))
 			},
 		)
