@@ -20,8 +20,7 @@ import { commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
-describe("Modbus.Server.useConnectModal", async () => {
-  const rack = await createRunningRack(client, "modbus");
+describe("Modbus.Server.useConnectModal", () => {
   const createServer = async (
     connection: modbus.server.New["connection"] = {
       transport: "tcp",
@@ -29,12 +28,14 @@ describe("Modbus.Server.useConnectModal", async () => {
       unitId: 7,
       bytesSwapped: true,
     },
-  ): Promise<modbus.server.Server> =>
-    await client.modbus.servers.create({
+  ): Promise<modbus.server.Server> => {
+    const rack = await createRunningRack(client, "modbus");
+    return await client.modbus.servers.create({
       rack: rack.key,
       name: uniqueName("modbus_server"),
       connection,
     });
+  };
 
   it("should populate the form from an existing server", async () => {
     const server = await createServer();
@@ -51,6 +52,7 @@ describe("Modbus.Server.useConnectModal", async () => {
   });
 
   it("should create a server in the typed table", async () => {
+    const rack = await createRunningRack(client, "modbus");
     const { result } = await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ rack: rack.key }],
@@ -152,7 +154,7 @@ describe("Modbus.Server.useConnectModal", async () => {
         variant: "success",
         message: "Connected",
         details: {
-          rack: rack.key,
+          rack: server.rack,
           server: server.key,
           connected: true,
           stats: {
@@ -190,7 +192,7 @@ describe("Modbus.Server.useConnectModal", async () => {
         variant: "success",
         message: "Connected",
         details: {
-          rack: rack.key,
+          rack: server.rack,
           server: server.key,
           connected: true,
           stats: {
