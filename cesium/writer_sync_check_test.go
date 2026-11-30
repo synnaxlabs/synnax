@@ -113,9 +113,9 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		dataKeys = []cesium.ChannelKey{2, 3}
 		keys     = append([]cesium.ChannelKey{indexKey}, dataKeys...)
 		channels = []cesium.Channel{
-			{Key: 1, Name: "index", IsIndex: true, DataType: telem.TimestampT},
-			{Key: 2, Name: "data 2", Index: 1, DataType: telem.Int64T},
-			{Key: 3, Name: "data 3", Index: 1, DataType: telem.Int64T},
+			{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			{Key: 2, Index: 1, DataType: telem.Int64T},
+			{Key: 3, Index: 1, DataType: telem.Int64T},
 		}
 		start = 10 * telem.SecondTS
 	)

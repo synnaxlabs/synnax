@@ -564,7 +564,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			e = MustSucceed(openEngine(ctx, disk, true))
 			Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 				Key:      99,
-				Name:     "stray",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
@@ -586,7 +585,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 	It("Should report a Cesium channel with no record", func(ctx SpecContext) {
 		Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 			Key:      99,
-			Name:     "stray",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())

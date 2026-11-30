@@ -179,7 +179,6 @@ var _ = Describe("Crash adapter check", func() {
 				DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
 				Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 					Key:      99,
-					Name:     "stray",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				})).To(Succeed())

@@ -59,9 +59,9 @@ func openCrashEngine(
 		}
 		e := &crashEngine{db: db, stop: testutil.GoRun(ctx, db.Run), ack: ack}
 		for _, ch := range []cesium.Channel{
-			{Key: crashClock, Name: "clock", IsIndex: true, DataType: telem.TimestampT},
-			{Key: crashData, Name: "data", Index: crashClock, DataType: telem.Uint8T},
-			{Key: crashMirror, Name: "mirror", Index: crashClock, DataType: telem.Uint8T},
+			{Key: crashClock, IsIndex: true, DataType: telem.TimestampT},
+			{Key: crashData, Index: crashClock, DataType: telem.Uint8T},
+			{Key: crashMirror, Index: crashClock, DataType: telem.Uint8T},
 		} {
 			_, err = db.RetrieveChannel(ctx, ch.Key)
 			if errors.Is(err, cesium.ErrChannelNotFound) {

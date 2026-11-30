@@ -51,7 +51,6 @@ var _ = Describe("Seek bounds check", func() {
 				FS:        xfs.NewMem(),
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
-					Name:     "index",
 					Key:      1,
 					DataType: telem.TimestampT,
 					IsIndex:  true,
