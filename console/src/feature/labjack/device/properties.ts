@@ -331,7 +331,6 @@ const createTyped = async (
       );
     if (taken.has(c.key))
       throw new Error(`Channel ${name} already belongs to another port. Rename it.`);
-    taken.add(c.key);
   });
   return created;
 };
@@ -339,7 +338,7 @@ const createTyped = async (
 /**
  * Creates the port channels of a task in order. On the typed table, when
  * `typedLabJackDevices` is on, a channel whose name exists with the same data type and
- * index is taken back, unless a port of properties or an earlier channel holds it.
+ * index is taken back, unless a port of properties holds it.
  * @throws {Error} if a name exists with another data type or index, or belongs to
  * another port, on the typed table.
  */
