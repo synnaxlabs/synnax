@@ -133,9 +133,9 @@ type Input struct {
 	FileName string `json:"file_name"`
 	// Rack is the rack that reads the file of a file secret.
 	Rack rack.Key `json:"rack"`
-	// Key is the key of the secret. On set, it selects the secret to replace. On create,
-	// it is the key of the new secret, and create fails when it exists. A zero key creates
-	// a secret with a new key.
+	// Key is the key of the secret. On set, it selects the secret to replace. On
+	// create, it is the key of the new secret, and create fails when it exists. A zero
+	// key creates a secret with a new key.
 	Key Key `json:"key"`
 }
 
