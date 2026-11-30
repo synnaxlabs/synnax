@@ -784,10 +784,9 @@ var _ = Describe("Driver", func() {
 			"should stop the live instance when a started task moves to another rack",
 			func(ctx SpecContext) {
 				var (
-					stopped         atomic.Bool
-					stoppedSilently atomic.Bool
-					execCount       atomic.Int32
-					taskKey         atomic.Value
+					stopped   atomic.Bool
+					execCount atomic.Int32
+					taskKey   atomic.Value
 				)
 				factory := &mockFactory{
 					name: "test",
@@ -801,9 +800,8 @@ var _ = Describe("Driver", func() {
 								execCount.Add(1)
 								return nil
 							},
-							stopFunc: func(sendStatus bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
-									stoppedSilently.Store(!sendStatus)
 									stopped.Store(true)
 								}
 								return nil
@@ -840,7 +838,6 @@ var _ = Describe("Driver", func() {
 					task.Command{Task: t.Key, Type: "start", Key: "cmd-2"},
 				)
 				Eventually(func() bool { return stopped.Load() }).Should(BeTrue())
-				Expect(stoppedSilently.Load()).To(BeTrue())
 			},
 		)
 
@@ -1413,27 +1410,11 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
-							// A real task reports a terminal status when asked to,
-							// so the mock does too.
-							stopFunc: func(sendStatus bool) error {
-								if t.Key != taskKey.Load() {
-									return nil
+							stopFunc: func() error {
+								if t.Key == taskKey.Load() {
+									stopped.Store(true)
 								}
-								defer stopped.Store(true)
-								if !sendStatus {
-									return nil
-								}
-								stat := task.Status{
-									Owner:   new(t.ResourceID()),
-									Name:    t.Name,
-									Variant: status.VariantSuccess,
-									Message: "Stopped task",
-									Time:    telem.Now(),
-									Details: task.NewStatusDetails(t, false),
-								}
-								return db.WithTx(ctx, func(tx gorp.Tx) error {
-									return statusSvc.NewWriter(tx).Set(ctx, &stat)
-								})
+								return nil
 							},
 						}, nil
 					},
@@ -1886,8 +1867,8 @@ var _ = Describe("Driver", func() {
 						return &mockTask{key: t.Key}, nil
 					}
 					record("build " + t.ConfigHash)
-					return &mockTask{key: t.Key, stopFunc: func(sendStatus bool) error {
-						record(fmt.Sprintf("stop %s %t", t.ConfigHash, sendStatus))
+					return &mockTask{key: t.Key, stopFunc: func() error {
+						record("stop " + t.ConfigHash)
 						return nil
 					}}, nil
 				},
@@ -1904,7 +1885,7 @@ var _ = Describe("Driver", func() {
 				To(Succeed())
 			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"})
 			Eventually(recorded).
-				Should(Equal([]string{"build a", "build b", "stop a false"}))
+				Should(Equal([]string{"build a", "build b", "stop a"}))
 		})
 
 		DescribeTable("should keep the deployed instance when a redeploy fails",
@@ -2195,7 +2176,6 @@ var _ = Describe("Driver", func() {
 		It("should stop all tasks without a status", func(ctx SpecContext) {
 			var (
 				stopCount     atomic.Int32
-				statusSent    atomic.Bool
 				configCount   atomic.Int32
 				testTaskKeys  sync.Map
 				allConfigured = make(chan struct{})
@@ -2216,12 +2196,9 @@ var _ = Describe("Driver", func() {
 					}
 					return &mockTask{
 						key: t.Key,
-						stopFunc: func(sendStatus bool) error {
+						stopFunc: func() error {
 							if _, isTestTask := testTaskKeys.Load(t.Key); isTestTask {
 								stopCount.Add(1)
-								if sendStatus {
-									statusSent.Store(true)
-								}
 							}
 							return nil
 						},
@@ -2260,7 +2237,6 @@ var _ = Describe("Driver", func() {
 
 			Expect(driver.Close()).To(Succeed())
 			Expect(stopCount.Load()).To(Equal(expectedTasks))
-			Expect(statusSent.Load()).To(BeFalse())
 		})
 
 		It("should handle stop errors during close gracefully", func(ctx SpecContext) {
@@ -2331,7 +2307,7 @@ var _ = Describe("Driver", func() {
 					otherStopped  = make(chan struct{})
 					deploying     = make(chan struct{})
 					released      = make(chan struct{})
-					deployedStop  = make(chan bool, 1)
+					deployedStop  = make(chan struct{}, 1)
 				)
 				factory := &mockFactory{
 					name: "test",
@@ -2350,10 +2326,10 @@ var _ = Describe("Driver", func() {
 								started <- t.Key
 								return nil
 							},
-							stopFunc: func(sendStatus bool) error {
+							stopFunc: func() error {
 								switch {
 								case inFlight:
-									deployedStop <- sendStatus
+									deployedStop <- struct{}{}
 								case t.Key == other:
 									close(otherStopped)
 								}
@@ -2401,7 +2377,7 @@ var _ = Describe("Driver", func() {
 				Consistently(otherStopped).ShouldNot(BeClosed())
 				release()
 				Eventually(closed).Should(Receive(BeNil()))
-				Expect(deployedStop).To(Receive(BeFalse()))
+				Expect(deployedStop).To(Receive())
 			},
 			Entry("new task", false),
 			Entry("task whose config changed", true),
