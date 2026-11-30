@@ -317,11 +317,11 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       if (frame != null) cancelAnimationFrame(frame);
     };
   }, [nodesStore, keepouts, lines, recomputeRef, cache]);
-  // A change to a line or a symbol lays lines out before paint, and the scheduler
-  // routes any lines the pass left owed. A move changes nodes but reaches the scheduler
-  // above, so a drag lays lines out once per frame within the frame budget.
+  // A change to a line or a symbol lays lines out before paint, within the frame
+  // budget, and the scheduler routes the lines the pass left owed. A drag of joined
+  // symbols changes pipe configs on each frame, so this pass needs the budget too.
   useLayoutEffect(() => {
-    recomputeRef.current();
+    recomputeRef.current(FRAME_BUDGET);
     if (Edge.Route.owes(cache)) scheduleRef.current?.(false);
   }, [edges, configs, nodeConfigs, theme, recomputeRef, cache]);
 

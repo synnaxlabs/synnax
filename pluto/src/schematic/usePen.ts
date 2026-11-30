@@ -423,7 +423,9 @@ export const usePen = (
 
     const onPointerDown = (e: PointerEvent): void => {
       const s = session;
-      if (s == null || !inside(e) || e.button !== 0) return;
+      if (s == null) return;
+      if (!inside(e)) return end();
+      if (e.button !== 0) return;
       stop(e);
       if (s.target != null || preview(s).tap != null) finish(s);
       else commit(s);
@@ -479,6 +481,7 @@ export const usePen = (
       window.addEventListener("pointerdown", onPointerDown, true);
       window.addEventListener("pointerup", onPointerUp, true);
       window.addEventListener("contextmenu", onContextMenu, true);
+      window.addEventListener("blur", end);
       for (const type of BLOCKED) window.addEventListener(type, onBlocked, true);
     };
 
@@ -488,6 +491,7 @@ export const usePen = (
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointerup", onPointerUp, true);
       window.removeEventListener("contextmenu", onContextMenu, true);
+      window.removeEventListener("blur", end);
       for (const type of BLOCKED) window.removeEventListener(type, onBlocked, true);
     };
 
