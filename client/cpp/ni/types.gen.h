@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -259,8 +260,8 @@ struct BaseAIChannel {
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical port the channel reads from.
     std::uint16_t port = 0;
-    /// @brief device is the key of the device the channel belongs to.
-    ::synnax::ni::device::Key device;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
 
     static BaseAIChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -278,8 +279,8 @@ struct BaseCIChannel {
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical counter the channel uses.
     std::uint16_t port = 0;
-    /// @brief device is the key of the device the counter belongs to.
-    ::synnax::ni::device::Key device;
+    /// @brief device is the key of the device the counter belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
 
     static BaseCIChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -342,8 +343,8 @@ struct DOChannel {
 
 /// @brief WriteConfig carries the configuration fields shared by NI write tasks.
 struct WriteConfig : public ::synnax::task::PersistConfig {
-    /// @brief device is the key of the device the task writes to.
-    ::synnax::ni::device::Key device;
+    /// @brief device is the key of the device the task writes to, if any.
+    std::optional<::synnax::ni::device::Key> device;
     /// @brief state_rate is the rate at which output state is reported to Synnax, in
     /// Hertz.
     ::x::telem::Rate state_rate = ::x::telem::Rate(10);
@@ -412,8 +413,8 @@ CJC parse_cjc(x::json::Parser parser);
 
 /// @brief DigitalReadConfig configures an NI digital read task.
 struct DigitalReadConfig : public ::synnax::task::ReadConfig {
-    /// @brief device is the key of the device the task acquires from.
-    ::synnax::ni::device::Key device;
+    /// @brief device is the key of the device the task acquires from, if any.
+    std::optional<::synnax::ni::device::Key> device;
     /// @brief channels are the digital input channels the task acquires.
     std::vector<DIChannel> channels;
 
@@ -856,8 +857,8 @@ struct AITempBuiltinChannel {
     bool disabled = false;
     /// @brief channel is the Synnax channel that raw samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief device is the key of the device the channel belongs to.
-    ::synnax::ni::device::Key device;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
     /// @brief units are the units of the temperature measurement.
     std::string units = TEMPERATURE_UNITS_DEG_C;
 

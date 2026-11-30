@@ -141,8 +141,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         } else {
             std::vector<std::string> dev_keys;
             dev_keys.reserve(this->channels.size());
-            for (const auto &ch: this->channels)
+            for (const auto &ch: this->channels) {
+                if (ch->dev_key.empty()) {
+                    cfg.field_err("device", "every channel must name a device");
+                    return;
+                }
                 dev_keys.push_back(ch->dev_key);
+            }
             auto [devices_vec, dev_err] = client->devices.retrieve(dev_keys);
             if (dev_err) {
                 cfg.field_err(

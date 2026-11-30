@@ -101,11 +101,11 @@ TwoPointLin = v2.TwoPointLin
 CustomScale = v2.CustomScale
 
 BaseAIChannel struct extends v3.BaseAIChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
-    device ni_device.Key {
-        @doc value "is the key of the device the channel belongs to."
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
@@ -136,11 +136,11 @@ ZIndexPhase = v2.ZIndexPhase
 ZIndex = v2.ZIndex
 
 BaseCIChannel struct extends v3.BaseCIChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
-    device ni_device.Key {
-        @doc value "is the key of the device the counter belongs to."
+    device ni_device.Key? {
+        @doc value "is the key of the device the counter belongs to, if any."
     }
 }
 
@@ -274,8 +274,8 @@ AnalogReadConfig struct extends v3.AnalogReadConfig {}
 CounterReadConfig struct extends v3.CounterReadConfig {}
 
 WriteConfig struct extends task.PersistConfig {
-    device     ni_device.Key {
-        @doc value "is the key of the device the task writes to."
+    device     ni_device.Key? {
+        @doc value "is the key of the device the task writes to, if any."
     }
     state_rate telem.Rate = 10Hz {
         @doc value   """
@@ -291,8 +291,8 @@ WriteConfig struct extends task.PersistConfig {
 AnalogWriteConfig struct extends v3.AnalogWriteConfig {}
 
 DigitalReadConfig struct extends v3.DigitalReadConfig {
-    device ni_device.Key {
-        @doc value "is the key of the device the task acquires from."
+    device ni_device.Key? {
+        @doc value "is the key of the device the task acquires from, if any."
     }
 }
 

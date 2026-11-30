@@ -564,7 +564,7 @@ class BaseAIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical port the channel reads from.
-        device: Is the key of the device the channel belongs to.
+        device: Is the key of the device the channel belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -572,7 +572,7 @@ class BaseAIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
-    device: device_.Key
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -604,7 +604,7 @@ class BaseCIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical counter the channel uses.
-        device: Is the key of the device the counter belongs to.
+        device: Is the key of the device the counter belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -612,7 +612,7 @@ class BaseCIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
-    device: device_.Key
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -693,11 +693,11 @@ class WriteConfig(task.PersistConfig):
     """Carries the configuration fields shared by NI write tasks.
 
     Attributes:
-        device: Is the key of the device the task writes to.
+        device: Is the key of the device the task writes to, if any.
         state_rate: Is the rate at which output state is reported to Synnax, in Hertz.
     """
 
-    device: device_.Key
+    device: device_.Key | None = None
     state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
 
     @_override
@@ -816,11 +816,11 @@ class DigitalReadConfig(task.ReadConfig):
     """Configures an NI digital read task.
 
     Attributes:
-        device: Is the key of the device the task acquires from.
+        device: Is the key of the device the task acquires from, if any.
         channels: Are the digital input channels the task acquires.
     """
 
-    device: device_.Key
+    device: device_.Key | None = None
     channels: list[DIChannel] = Field(default_factory=list)
 
     @_override
@@ -980,7 +980,7 @@ class AITempBuiltinChannel(BaseModel):
     name: str = ""
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    device: device_.Key
+    device: device_.Key | None = None
     units: TemperatureUnits = "DegC"
 
 

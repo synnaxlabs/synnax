@@ -1014,7 +1014,7 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("device123"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "cDAQ1Mod1",
         .make = "ni",
@@ -1342,7 +1342,7 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("counter_dev"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "Dev1",
         .make = "ni",
@@ -1390,7 +1390,7 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("counter_dev"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "Dev2",
         .make = "ni",
@@ -1442,7 +1442,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
     auto dev1 = synnax::device::Device{
-        .key = make_unique_channel_name("d1"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "cDAQ1Mod1",
         .make = "ni",
@@ -1452,7 +1452,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
     ASSERT_NIL(client->devices.create(dev1));
 
     auto dev2 = synnax::device::Device{
-        .key = make_unique_channel_name("d2"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "cDAQ1Mod2",
         .make = "ni",
@@ -1528,7 +1528,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("missing_cross_d1"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "cDAQ1Mod1",
         .make = "ni",
@@ -1583,7 +1583,7 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
     auto dev1 = synnax::device::Device{
-        .key = make_unique_channel_name("ci_d1"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "cDAQ2Mod1",
         .make = "ni",
@@ -1593,7 +1593,7 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
     ASSERT_NIL(client->devices.create(dev1));
 
     auto dev2 = synnax::device::Device{
-        .key = make_unique_channel_name("ci_d2"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "cDAQ2Mod2",
         .make = "ni",
@@ -1751,7 +1751,7 @@ TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
     auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("test_device_key"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -1819,7 +1819,7 @@ protected:
         ));
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
         this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("shared_index_device"),
+            .key = x::uuid::create().to_string(),
             .rack = this->rack.key,
             .location = "dev1",
             .make = "ni",

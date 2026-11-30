@@ -33,7 +33,7 @@ var (
 		Disabled: true,
 		Channel:  channel.Key(5),
 		Port:     6,
-		Device:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 	}
 	fullyPopulatedMinMaxVal   = v4.MinMaxVal{Range: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5}}
 	fullyPopulatedTerminal    = v4.Terminal{TerminalConfig: device.TerminalConfig("Cfg_Default")}
@@ -93,7 +93,7 @@ var (
 		Disabled: true,
 		Channel:  channel.Key(5),
 		Port:     6,
-		Device:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 	}
 	fullyPopulatedZIndex = v4.ZIndex{
 		ZIndexEnabled: true,
@@ -238,7 +238,7 @@ var _ = Describe("Codec", func() {
 				Name:     "test_2",
 				Disabled: true,
 				Channel:  channel.Key(5),
-				Device:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+				Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 				Units:    v4.TemperatureUnits("DegC"),
 			}}),
 			Entry("ai_thermocouple variant", v4.AIChannel{Variant: v4.AIThermocoupleChannel{
@@ -479,7 +479,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				StateRate:          telem.Rate(5.5),
 				Channels: []v4.AOChannel{
 					{Variant: v4.AOCurrentChannel{
@@ -494,7 +494,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
-				Device:             uuid.Nil(),
+				Device:             nil,
 				StateRate:          telem.Rate(0),
 				Channels:           []v4.AOChannel{},
 			}),
@@ -502,7 +502,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				StateRate:          telem.Rate(5.5),
 				Channels:           []v4.AOChannel{},
 			}),
@@ -526,7 +526,7 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 				Channel:  channel.Key(0),
 				Port:     0,
-				Device:   uuid.Nil(),
+				Device:   nil,
 			}),
 		)
 	})
@@ -567,7 +567,7 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 				Channel:  channel.Key(0),
 				Port:     0,
-				Device:   uuid.Nil(),
+				Device:   nil,
 			}),
 		)
 	})
@@ -831,7 +831,7 @@ var _ = Describe("Codec", func() {
 				DataSavingDisabled: true,
 				SampleRate:         telem.Rate(4.5),
 				StreamRate:         telem.Rate(5.5),
-				Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 				Channels: []v4.DIChannel{
 					{
 						Key:      "test_8",
@@ -849,7 +849,7 @@ var _ = Describe("Codec", func() {
 				DataSavingDisabled: false,
 				SampleRate:         telem.Rate(0),
 				StreamRate:         telem.Rate(0),
-				Device:             uuid.Nil(),
+				Device:             nil,
 				Channels:           []v4.DIChannel{},
 			}),
 			Entry("empty collections", v4.DigitalReadConfig{
@@ -858,7 +858,7 @@ var _ = Describe("Codec", func() {
 				DataSavingDisabled: true,
 				SampleRate:         telem.Rate(4.5),
 				StreamRate:         telem.Rate(5.5),
-				Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 				Channels:           []v4.DIChannel{},
 			}),
 		)
@@ -878,7 +878,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				StateRate:          telem.Rate(5.5),
 				Channels: []v4.DOChannel{
 					{
@@ -897,7 +897,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
-				Device:             uuid.Nil(),
+				Device:             nil,
 				StateRate:          telem.Rate(0),
 				Channels:           []v4.DOChannel{},
 			}),
@@ -905,7 +905,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				StateRate:          telem.Rate(5.5),
 				Channels:           []v4.DOChannel{},
 			}),
@@ -956,14 +956,14 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				StateRate:          telem.Rate(5.5),
 			}),
 			Entry("zero values", v4.WriteConfig{
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
-				Device:             uuid.Nil(),
+				Device:             nil,
 				StateRate:          telem.Rate(0),
 			}),
 		)
@@ -1050,7 +1050,7 @@ func BenchmarkEncodeDecodeAnalogWriteConfig(b *testing.B) {
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
-		Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		StateRate:          telem.Rate(5.5),
 		Channels: []v4.AOChannel{
 			{Variant: v4.AOCurrentChannel{
@@ -1264,7 +1264,7 @@ func BenchmarkEncodeDecodeDigitalReadConfig(b *testing.B) {
 		DataSavingDisabled: true,
 		SampleRate:         telem.Rate(4.5),
 		StreamRate:         telem.Rate(5.5),
-		Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+		Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 		Channels: []v4.DIChannel{
 			{
 				Key:      "test_8",
@@ -1296,7 +1296,7 @@ func BenchmarkEncodeDecodeDigitalWriteConfig(b *testing.B) {
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
-		Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		StateRate:          telem.Rate(5.5),
 		Channels: []v4.DOChannel{
 			{
@@ -1365,7 +1365,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
-		Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		StateRate:          telem.Rate(5.5),
 	}
 	w := orc.NewWriter(0)
@@ -1599,7 +1599,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			Name:     "test_2",
 			Disabled: true,
 			Channel:  channel.Key(5),
-			Device:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+			Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
 			Units:    v4.TemperatureUnits("DegC"),
 		}}
 		w := orc.NewWriter(0)
@@ -2031,7 +2031,7 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			StateRate:          telem.Rate(5.5),
 			Channels: []v4.AOChannel{
 				{Variant: v4.AOCurrentChannel{
@@ -2053,7 +2053,7 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 			Key:                uuid.Nil(),
 			AutoStart:          false,
 			DataSavingDisabled: false,
-			Device:             uuid.Nil(),
+			Device:             nil,
 			StateRate:          telem.Rate(0),
 			Channels:           []v4.AOChannel{},
 		}
@@ -2068,7 +2068,7 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			StateRate:          telem.Rate(5.5),
 			Channels:           []v4.AOChannel{},
 		}
@@ -2116,7 +2116,7 @@ func FuzzDecodeBaseAIChannel(f *testing.F) {
 			Disabled: false,
 			Channel:  channel.Key(0),
 			Port:     0,
-			Device:   uuid.Nil(),
+			Device:   nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2205,7 +2205,7 @@ func FuzzDecodeBaseCIChannel(f *testing.F) {
 			Disabled: false,
 			Channel:  channel.Key(0),
 			Port:     0,
-			Device:   uuid.Nil(),
+			Device:   nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2683,7 +2683,7 @@ func FuzzDecodeDigitalReadConfig(f *testing.F) {
 			DataSavingDisabled: true,
 			SampleRate:         telem.Rate(4.5),
 			StreamRate:         telem.Rate(5.5),
-			Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+			Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			Channels: []v4.DIChannel{
 				{
 					Key:      "test_8",
@@ -2708,7 +2708,7 @@ func FuzzDecodeDigitalReadConfig(f *testing.F) {
 			DataSavingDisabled: false,
 			SampleRate:         telem.Rate(0),
 			StreamRate:         telem.Rate(0),
-			Device:             uuid.Nil(),
+			Device:             nil,
 			Channels:           []v4.DIChannel{},
 		}
 		w := orc.NewWriter(0)
@@ -2724,7 +2724,7 @@ func FuzzDecodeDigitalReadConfig(f *testing.F) {
 			DataSavingDisabled: true,
 			SampleRate:         telem.Rate(4.5),
 			StreamRate:         telem.Rate(5.5),
-			Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+			Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			Channels:           []v4.DIChannel{},
 		}
 		w := orc.NewWriter(0)
@@ -2761,7 +2761,7 @@ func FuzzDecodeDigitalWriteConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			StateRate:          telem.Rate(5.5),
 			Channels: []v4.DOChannel{
 				{
@@ -2787,7 +2787,7 @@ func FuzzDecodeDigitalWriteConfig(f *testing.F) {
 			Key:                uuid.Nil(),
 			AutoStart:          false,
 			DataSavingDisabled: false,
-			Device:             uuid.Nil(),
+			Device:             nil,
 			StateRate:          telem.Rate(0),
 			Channels:           []v4.DOChannel{},
 		}
@@ -2802,7 +2802,7 @@ func FuzzDecodeDigitalWriteConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			StateRate:          telem.Rate(5.5),
 			Channels:           []v4.DOChannel{},
 		}
@@ -2918,7 +2918,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			Device:             new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			StateRate:          telem.Rate(5.5),
 		}
 		w := orc.NewWriter(0)
@@ -2932,7 +2932,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 			Key:                uuid.Nil(),
 			AutoStart:          false,
 			DataSavingDisabled: false,
-			Device:             uuid.Nil(),
+			Device:             nil,
 			StateRate:          telem.Rate(0),
 		}
 		w := orc.NewWriter(0)

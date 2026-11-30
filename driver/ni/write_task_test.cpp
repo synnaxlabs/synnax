@@ -351,7 +351,7 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::device::Device{
-        .key = "func_gen_only",
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -380,6 +380,19 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     EXPECT_EQ(calls[1]["args"]["physicalChannel"], "dev1/ao1");
 }
 
+/// @brief it should refuse a write task that names no device.
+TEST(WriteTaskConfigTest, testNoDevice) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const x::json::json j{
+        {"state_rate", 25},
+        {"channels", x::json::json::array({func_gen_channel(0)})}
+    };
+    auto p = x::json::Parser(j);
+    const WriteTaskConfig cfg(client, p, "ni_analog_write");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_NE(p.error().message().find("must name a device"), std::string::npos);
+}
+
 /// @brief it should give a function generator beside a commanded output no command or
 /// state channel, and leave its write slot unused after the commanded value.
 TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
@@ -390,7 +403,7 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
     ASSERT_NIL(client->channels.create(cmd_ch_1));
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     auto dev = synnax::device::Device{
-        .key = "func_gen_mixed",
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "dev1",
         .make = "ni",
@@ -532,7 +545,7 @@ protected:
         ));
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
         this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("shared_index_device"),
+            .key = x::uuid::create().to_string(),
             .rack = this->rack.key,
             .location = "dev1",
             .make = "ni",

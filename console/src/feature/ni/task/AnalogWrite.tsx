@@ -171,6 +171,7 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
   client,
   config,
 ) => {
+  if (config.device == null) throw new Error("Select a device for the task");
   const targets = await Device.retrieveTargets(client, [config.device], "analogOutput");
   PlatformDevice.checkFound([config.device], targets);
   const [dev] = targets;

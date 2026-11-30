@@ -112,6 +112,7 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
   client,
   config,
 ) => {
+  if (config.device == null) throw new Error("Select a device for the task");
   const targets = await Device.retrieveTargets(
     client,
     [config.device],

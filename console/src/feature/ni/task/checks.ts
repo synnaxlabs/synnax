@@ -35,7 +35,7 @@ import { Task } from "@/platform/task";
 
 const hardwareOf = (
   devices: Device.View[],
-  key: string,
+  key: string | undefined,
 ): ni.device.Hardware | undefined => devices.find((d) => d.key === key)?.hardware;
 
 const conflictMessage = (port: string, claim: Claim, enabled: Claim[]): string => {

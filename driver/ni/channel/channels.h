@@ -1966,7 +1966,7 @@ struct Input {
     /// @brief whether data acquisition is enabled for the channel.
     bool enabled = true;
     /// @brief the key of the device the channel belongs to. Empty when the
-    /// owning task supplies a single device.
+    /// channel names no device.
     std::string dev_key;
     /// @brief the channel's path within the task config, used for error
     /// propagation and as the DAQmx channel name.
@@ -2053,7 +2053,9 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
         [&](const auto &v) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
-            if constexpr (requires { v.device; }) out->dev_key = v.device.to_string();
+            if constexpr (requires { v.device; }) {
+                if (v.device) out->dev_key = v.device->to_string();
+            }
         },
         out->channel
     );

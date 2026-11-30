@@ -34,10 +34,10 @@ var _ = Describe("Device keys", func() {
 			}))
 			voltage, ok := cfg.Channels[0].Variant.(v4.AIVoltageChannel)
 			Expect(ok).To(BeTrue())
-			Expect(voltage.Device).To(Equal(typed))
+			Expect(voltage.Device).To(HaveValue(Equal(typed)))
 			builtin, ok := cfg.Channels[1].Variant.(v4.AITempBuiltinChannel)
 			Expect(ok).To(BeTrue())
-			Expect(builtin.Device).To(Equal(typed))
+			Expect(builtin.Device).To(HaveValue(Equal(typed)))
 		},
 	)
 
@@ -48,7 +48,7 @@ var _ = Describe("Device keys", func() {
 					BaseCIChannel: v3.BaseCIChannel{Key: "c", Device: legacyKey},
 				}}},
 			}))
-			Expect(cfg.Channels[0].Base().Device).To(Equal(typed))
+			Expect(cfg.Channels[0].Base().Device).To(HaveValue(Equal(typed)))
 		},
 	)
 
@@ -56,18 +56,16 @@ var _ = Describe("Device keys", func() {
 		cfg := MustSucceed(v4.MigrateDigitalReadConfig(ctx, v3.DigitalReadConfig{
 			Device: legacyKey,
 		}))
-		Expect(cfg.Device).To(Equal(typed))
+		Expect(cfg.Device).To(HaveValue(Equal(typed)))
 	})
 
 	It("Should key a write task by its legacy device", func(ctx SpecContext) {
-		var analog v3.AnalogWriteConfig
-		analog.Device = legacyKey
-		var digital v3.DigitalWriteConfig
-		digital.Device = legacyKey
+		analog := v3.AnalogWriteConfig{Device: legacyKey}
+		digital := v3.DigitalWriteConfig{Device: legacyKey}
 		Expect(MustSucceed(v4.MigrateAnalogWriteConfig(ctx, analog)).Device).
-			To(Equal(typed))
+			To(HaveValue(Equal(typed)))
 		Expect(MustSucceed(v4.MigrateDigitalWriteConfig(ctx, digital)).Device).
-			To(Equal(typed))
+			To(HaveValue(Equal(typed)))
 	})
 
 	It("Should key the same legacy device the same way each time",
@@ -79,13 +77,13 @@ var _ = Describe("Device keys", func() {
 				Device: legacyKey,
 			}))
 			Expect(first.Device).To(Equal(second.Device))
-			Expect(first.Device).ToNot(Equal(legacy.TypedKey("other")))
+			Expect(first.Device).ToNot(HaveValue(Equal(legacy.TypedKey("other"))))
 		},
 	)
 
 	It("Should leave a blank legacy device key absent", func(ctx SpecContext) {
 		read := MustSucceed(v4.MigrateDigitalReadConfig(ctx, v3.DigitalReadConfig{}))
-		Expect(read.Device).To(BeZero())
+		Expect(read.Device).To(BeNil())
 		cfg := MustSucceed(v4.MigrateAnalogReadConfig(ctx, v3.AnalogReadConfig{
 			Channels: []v3.AIChannel{{Variant: v3.AIVoltageChannel{
 				BaseAIChannel: v3.BaseAIChannel{Key: "v"},
@@ -94,8 +92,8 @@ var _ = Describe("Device keys", func() {
 		}))
 		voltage, ok := cfg.Channels[0].Variant.(v4.AIVoltageChannel)
 		Expect(ok).To(BeTrue())
-		Expect(voltage.Device).To(BeZero())
+		Expect(voltage.Device).To(BeNil())
 		Expect(MustSucceed(v4.MigrateAnalogWriteConfig(ctx, v3.AnalogWriteConfig{})).
-			Device).To(BeZero())
+			Device).To(BeNil())
 	})
 })

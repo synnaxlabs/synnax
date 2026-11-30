@@ -337,8 +337,8 @@ export const baseAIChannelZ = z.object({
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
-  /** device is the key of the device the channel belongs to. */
-  device: niDevice.keyZ,
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
 });
 export interface BaseAIChannel extends z.infer<typeof baseAIChannelZ> {}
 
@@ -367,8 +367,8 @@ export const baseCIChannelZ = z.object({
   channel: channel.keyZ.default(0),
   /** port is the physical counter the channel uses. */
   port: zod.uint16.default(0),
-  /** device is the key of the device the counter belongs to. */
-  device: niDevice.keyZ,
+  /** device is the key of the device the counter belongs to, if any. */
+  device: niDevice.keyZ.optional(),
 });
 export interface BaseCIChannel extends z.infer<typeof baseCIChannelZ> {}
 
@@ -422,7 +422,7 @@ export const doChannelZ = z.object({
 export interface DOChannel extends z.infer<typeof doChannelZ> {}
 
 export const writeConfigZ = task.persistConfigZ.extend({
-  device: niDevice.keyZ,
+  device: niDevice.keyZ.optional(),
   stateRate: z.number().gt(0).default(10),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
@@ -594,7 +594,7 @@ export const SCALE_SCHEMAS: {
 };
 
 export const digitalReadConfigZ = task.readConfigZ.extend({
-  device: niDevice.keyZ,
+  device: niDevice.keyZ.optional(),
   channels: diChannelZ.array().default(() => []),
 });
 export interface DigitalReadConfig extends z.infer<typeof digitalReadConfigZ> {}

@@ -74,7 +74,11 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        auto [dev, err] = client->devices.retrieve(this->device.to_string());
+        if (!this->device) {
+            cfg.field_err("device", "a write task must name a device");
+            return;
+        }
+        auto [dev, err] = client->devices.retrieve(this->device->to_string());
         if (err) {
             cfg.field_err("device", "failed to retrieve device " + err.data());
             return;

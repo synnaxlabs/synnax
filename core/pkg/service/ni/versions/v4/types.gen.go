@@ -607,8 +607,8 @@ type BaseAIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from.
 	Port uint16 `json:"port" msgpack:"port"`
-	// Device is the key of the device the channel belongs to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
 
 // AIChannelVariant is implemented by every AIChannel variant.
@@ -1134,8 +1134,8 @@ type AITempBuiltinChannel struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Device is the key of the device the channel belongs to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 }
@@ -2545,8 +2545,8 @@ type BaseCIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical counter the channel uses.
 	Port uint16 `json:"port" msgpack:"port"`
-	// Device is the key of the device the counter belongs to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the counter belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
 
 // CIChannelVariant is implemented by every CIChannel variant.
@@ -3767,8 +3767,8 @@ func (c CounterReadConfig) Validate() error {
 // WriteConfig carries the configuration fields shared by NI write tasks.
 type WriteConfig struct {
 	task.PersistConfig
-	// Device is the key of the device the task writes to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the task writes to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
 	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
 }
@@ -3831,8 +3831,8 @@ func (a AnalogWriteConfig) Validate() error {
 // DigitalReadConfig configures an NI digital read task.
 type DigitalReadConfig struct {
 	task.ReadConfig
-	// Device is the key of the device the task acquires from.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the task acquires from, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the digital input channels the task acquires.
 	Channels []DIChannel `json:"channels" msgpack:"channels"`
 }
