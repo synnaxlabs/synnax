@@ -56,14 +56,14 @@ const newStoredZ = storedSecretZ.omit({ updated: true, uses: true }).extend({
 const newFileZ = fileSecretZ.omit({ updated: true, uses: true });
 
 /**
- * A secret to create, or to replace when its key exists. A stored secret carries its
- * value, which the Core encrypts and never returns.
+ * A secret to create. A stored secret carries its value, which the Core encrypts and
+ * never returns.
  */
 export const newZ = z.discriminatedUnion("source", [newStoredZ, newFileZ]);
 export type New = z.input<typeof newZ>;
 
-const setReqZ = z.object({ secrets: newZ.array() });
-const setResZ = z.object({ secrets: secretZ.array() });
+const createReqZ = z.object({ secrets: newZ.array() });
+const createResZ = z.object({ secrets: secretZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -189,29 +189,30 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates secrets, or replaces the secrets whose keys exist.
-   * @returns the saved secrets, without their values.
+   * Creates secrets.
+   * @returns the created secrets, without their values.
    * @throws {PathError} if a secret is not valid, such as a stored secret without a
-   * value, or if a replace changes the source of a secret.
-   * @throws {AccessDeniedError} if the caller cannot create secrets, or cannot update a
-   * secret that the call replaces.
+   * value.
+   * @throws {ValidationError} if a secret with one of the keys exists.
+   * @throws {AccessDeniedError} if the caller cannot create secrets.
    */
-  async set(secret: New): Promise<Secret>;
-  async set(secrets: New[]): Promise<Secret[]>;
-  async set(secrets: New | New[]): Promise<Secret | Secret[]> {
+  async create(secret: New): Promise<Secret>;
+  async create(secrets: New[]): Promise<Secret[]>;
+  async create(secrets: New | New[]): Promise<Secret | Secret[]> {
     const isMany = Array.isArray(secrets);
-    // A secret with no key is new and has no uses, so a list admits it with no fetch.
-    const created: Key[] = [];
-    const keyed = array.toArray(secrets).map((s) => {
-      if (s.key != null) return s;
-      const key = uuid.create();
-      created.push(key);
-      return { ...s, key };
-    });
+    const keyed = array
+      .toArray(secrets)
+      .map((s) => ({ ...s, key: s.key ?? uuid.create() }));
+    // A new secret has no uses, so a list admits it with no fetch.
     const res = await query.optimistic({
-      rollbacks: [this.uses.created(created)],
+      rollbacks: [this.uses.created(keyed.map((s) => s.key))],
       commit: async () =>
-        await this.cfg.unary.send("/secret/set", { secrets: keyed }, setReqZ, setResZ),
+        await this.cfg.unary.send(
+          "/secret/create",
+          { secrets: keyed },
+          createReqZ,
+          createResZ,
+        ),
     });
     this.store.set(res.secrets);
     return isMany ? res.secrets : res.secrets[0];
