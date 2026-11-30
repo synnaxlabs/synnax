@@ -300,9 +300,18 @@ func analyze(r *Result, loader analyzer.FileLoader) {
 	if diag != nil {
 		r.Diagnostics.Combine(diag)
 	}
-	if r.Diagnostics.Ok() {
-		r.Resolutions = table
+	if !r.Diagnostics.Ok() {
+		return
 	}
+	if r.Versions != nil {
+		if err := versions.ApplyRules(table, r.Versions, r.Diagnostics); err != nil {
+			r.Diagnostics.Add(diagnostics.Errorf(nil, "%v", err))
+		}
+		if !r.Diagnostics.Ok() {
+			return
+		}
+	}
+	r.Resolutions = table
 }
 
 func generate(ctx context.Context, r *Result, opts Options, workers int) {

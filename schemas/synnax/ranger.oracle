@@ -29,12 +29,11 @@ Range struct {
         @key
     }
     name         string          {
-        @doc value           "is a human-readable name for the range."
+        @doc value    "is a human-readable name for the range."
         @filter
         @index sorted
         @patch
         @search
-        @validate min_length 1
     }
     has_children bool = false {
         @doc value  """

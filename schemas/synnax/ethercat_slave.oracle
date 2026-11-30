@@ -86,16 +86,12 @@ OpModeChoice struct {
         """
     }
     sync0_cycle     telem.TimeSpan? {
-        @doc value    "replaces the SYNC0 cycle of the mode when present."
-        @ts type      telem.NumericTimeSpan
-        @validate max 4294967295
-        @validate min 1
+        @doc value "replaces the SYNC0 cycle of the mode when present."
+        @ts type   telem.NumericTimeSpan
     }
     sync1_cycle     telem.TimeSpan? {
-        @doc value    "replaces the SYNC1 cycle of the mode when present."
-        @ts type      telem.NumericTimeSpan
-        @validate max 4294967295
-        @validate min 1
+        @doc value "replaces the SYNC1 cycle of the mode when present."
+        @ts type   telem.NumericTimeSpan
     }
 
     @doc value  "is the synchronization mode that the user chose for a slave."
@@ -116,8 +112,7 @@ PDOEntry struct {
         @doc value "is the CoE object dictionary sub-index of the entry."
     }
     bit_length uint8          {
-        @doc value    "is the size of the entry in bits."
-        @validate min 1
+        @doc value "is the size of the entry in bits."
     }
     data_type  telem.DataType {
         @doc value "is the data type of the entry."
@@ -130,11 +125,7 @@ PDOEntry struct {
 
 InputEntry struct extends PDOEntry {
     pdo_index uint16 {
-        @doc value    """
-            is the index of the TxPDO that holds the entry, 0x1A00 to 0x1BFF.
-        """
-        @validate max 7167
-        @validate min 6656
+        @doc value "is the index of the TxPDO that holds the entry, 0x1A00 to 0x1BFF."
     }
 
     @doc value  "is an entry that the slave sends."
@@ -143,11 +134,7 @@ InputEntry struct extends PDOEntry {
 
 OutputEntry struct extends PDOEntry {
     pdo_index uint16 {
-        @doc value    """
-            is the index of the RxPDO that holds the entry, 0x1600 to 0x17FF.
-        """
-        @validate max 6143
-        @validate min 5632
+        @doc value "is the index of the RxPDO that holds the entry, 0x1600 to 0x17FF."
     }
 
     @doc value  "is an entry that the slave receives."
@@ -194,10 +181,9 @@ ReadBinding struct {
         @doc value "is which samples of the entry the channel holds."
     }
     channel   channel.Key {
-        @doc value         "is the channel that holds the samples of the entry."
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
+        @doc value     "is the channel that holds the samples of the entry."
+        @ref kind      use
+        @ref on_delete restrict
     }
 
     @doc value  "is the channel that a slave maps for one input entry."
@@ -309,10 +295,9 @@ WriteBinding struct {
         @doc value "is the CoE object dictionary sub-index of the output entry."
     }
     command   channel.Key  {
-        @doc value         "is the channel that commands the entry."
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
+        @doc value     "is the channel that commands the entry."
+        @ref kind      use
+        @ref on_delete restrict
     }
     state     channel.Key? {
         @doc value     "is the channel that holds the state of the entry."
@@ -336,12 +321,11 @@ Slave struct {
         @ref on_delete restrict
     }
     name               string              {
-        @doc value         "is a human-readable name for the slave."
+        @doc value "is a human-readable name for the slave."
         @filter
         @index sorted
         @patch
         @search
-        @validate required
     }
     serial             uint32 = 0 {
         @doc value    """

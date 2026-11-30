@@ -1515,8 +1515,7 @@ DIChannel struct {
         @doc value "is the physical port the channel reads from."
     }
     line     uint8 = 0 {
-        @doc value    "is the digital line within the port the channel reads from."
-        @validate max 31
+        @doc value "is the digital line within the port the channel reads from."
     }
 
     @doc value  "is a digital input channel the task acquires from."
@@ -1551,8 +1550,7 @@ DOChannel struct {
         @doc value "is the physical port the channel writes to."
     }
     line               uint8 = 0 {
-        @doc value    "is the digital line within the port the channel writes to."
-        @validate max 31
+        @doc value "is the digital line within the port the channel writes to."
     }
 
     @doc value  "is a digital output channel the task drives."
@@ -1593,11 +1591,8 @@ CounterReadConfig struct extends task.ReadConfig {
 
 WriteConfig struct extends task.WriteConfig {
     state_rate telem.Rate = 10 {
-        @doc value   """
-            is the rate at which output state is reported to Synnax, in Hertz.
-        """
-        @ts type     "number"
-        @validate gt 0
+        @doc value "is the rate at which output state is reported to Synnax, in Hertz."
+        @ts type   "number"
     }
 
     @doc value  "carries the configuration fields shared by NI write tasks."

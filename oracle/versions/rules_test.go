@@ -1,0 +1,139 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package versions_test
+
+import (
+	"os"
+	"path/filepath"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/oracle/analyzer"
+	"github.com/synnaxlabs/oracle/domain/validation"
+	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/oracle/versions"
+	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("ApplyRules", func() {
+	var root string
+
+	write := func(rel, content string) {
+		GinkgoHelper()
+		full := filepath.Join(root, rel)
+		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+	}
+
+	apply := func(live string) (*resolution.Table, *diagnostics.Files) {
+		GinkgoHelper()
+		write("schemas/synnax/channel.oracle", live)
+		loader := analyzer.NewStandardFileLoader(root)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		r := versions.NewResolver(MustSucceed(versions.Discover(root)), loader)
+		diag = diagnostics.NewFiles()
+		Expect(versions.ApplyRules(table, r, diag)).To(Succeed())
+		return table, diag
+	}
+
+	field := func(t resolution.Type, name string) resolution.Field {
+		GinkgoHelper()
+		form, ok := t.Form.(resolution.StructForm)
+		Expect(ok).To(BeTrue())
+		for _, f := range form.Fields {
+			if f.Name == name {
+				return f
+			}
+		}
+		Fail("field not found: " + name)
+		return resolution.Field{}
+	}
+
+	BeforeEach(func() {
+		root = GinkgoT().TempDir()
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Parent struct {
+    rate uint32 {
+        @validate min 1
+    }
+}
+
+Name = string {
+    @validate pattern "^[a-z]+$"
+}
+
+Channel struct extends Parent {
+    name Name
+    rate = 5
+    port uint16 {
+        @validate min 1
+    }
+    tag  string
+
+    @go marshal
+}
+`)
+	})
+
+	It("Should give live types and fields the rules their version file states", func() {
+		table, diag := apply(`Name = string
+
+Parent struct {
+    rate uint32
+}
+
+Channel struct extends Parent {
+    name Name
+    rate = 5
+    port uint16
+    tag  string {
+        @validate max_length 8
+    }
+}
+`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		name := table.MustGet("channel.Name")
+		Expect(*validation.TypeRules([]resolution.Type{name}).Pattern).
+			To(Equal("^[a-z]+$"))
+		channel := table.MustGet("channel.Channel")
+		Expect(*validation.Parse(field(channel, "port").Domains["validate"]).Min).
+			To(Equal(validation.Number{Int: 1, IsInt: true}))
+		By("Keeping a live rule where the version file states none")
+		Expect(*validation.Parse(field(channel, "tag").Domains["validate"]).MaxLength).
+			To(BeEquivalentTo(8))
+		By("Leaving out a rule the version file inherits")
+		Expect(field(channel, "rate").Domains).ToNot(HaveKey("validate"))
+	})
+
+	It("Should reject a live rule where the version file states rules", func() {
+		_, diag := apply(`Name = string {
+    @validate max_length 4
+}
+
+Parent struct {
+    rate uint32
+}
+
+Channel struct extends Parent {
+    name Name
+    rate = 5
+    port uint16
+    tag  string
+}
+`)
+		Expect(diag.Ok()).To(BeFalse())
+		Expect(diag.String()).To(ContainSubstring(
+			"Name states @validate, but " +
+				"schemas/synnax/versions/channel/v0.oracle states its rules",
+		))
+	})
+})

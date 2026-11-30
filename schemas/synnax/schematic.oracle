@@ -249,10 +249,7 @@ LabelConfig struct {
         @doc value "is the axis along which the label text flows."
     }
     max_inline_size uint16 = 150 {
-        @doc value    """
-            is the maximum inline size of the label in pixels before wrapping.
-        """
-        @validate min 1
+        @doc value "is the maximum inline size of the label in pixels before wrapping."
     }
     align           FlexAlignment = FlexAlignmentCenter {
         @doc value "is the alignment of the label text within its box."
@@ -1100,10 +1097,8 @@ Page struct {
 
 StalenessConfig struct {
     staleness_timeout telem.TimeSpan = 5s {
-        @doc value    "is the span after which the value is considered stale."
-        @ts type      telem.NumericTimeSpan
-        @validate max 9007199254740991
-        @validate min 1000000000
+        @doc value "is the span after which the value is considered stale."
+        @ts type   telem.NumericTimeSpan
     }
 
     @doc value  """
@@ -1119,14 +1114,12 @@ NumericTelemConfig struct {
         """
     }
     rolling_average uint16 = 1 {
-        @doc value    "is the number of samples in the rolling average."
-        @validate min 1
+        @doc value "is the number of samples in the rolling average."
     }
     precision       uint8?            {
-        @doc value    """
+        @doc value """
             is the number of decimal places shown, from 0 to 17. Absent shows 2.
         """
-        @validate max 17
     }
     notation        notation.Notation = "standard" {
         @doc value "is the numeric notation used to format the value."
@@ -1141,8 +1134,7 @@ NumericTelemConfig struct {
 
 ScaledConfig struct {
     scale float64 = 1 {
-        @doc value   "is the rendered scale multiplier of the symbol."
-        @validate gt 0
+        @doc value "is the rendered scale multiplier of the symbol."
     }
 
     @doc value  "is the base configuration for any symbol drawn at a scale multiplier."
@@ -1154,10 +1146,9 @@ FormatConfig struct {
         @doc value "is the unit suffix shown after the value. Absent shows none."
     }
     precision uint8?             {
-        @doc value    """
+        @doc value """
             is the number of decimal places shown, from 0 to 17. Absent shows 2.
         """
-        @validate max 17
     }
     notation  notation.Notation? {
         @doc value "is the notation of the value. Absent shows standard notation."

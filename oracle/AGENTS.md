@@ -53,8 +53,11 @@ or generator logic and schemas disagree.
   `@validate`, `@index`, `@pb`, wire-only types like `APIChannel`, and `action`
   declarations — actions are wire mutations, not persisted content, so the analyzer
   rejects them in version files). Edit shapes in version files; edit live-only concerns
-  in the live file. A hand edit to version-owned live content is overwritten by the next
-  sync, and the `versions` gate errors on the drift naming the version files as
+  in the live file. A `@validate` that a version file states on a declaration or field
+  (not one it inherits) is that member's rule in every language: Oracle applies it when
+  it loads the schemas, so write it once, in the version file. A live `@validate` on
+  that member is an error. A hand edit to version-owned live content is overwritten by
+  the next sync, and the `versions` gate errors on the drift naming the version files as
   authority. A `@doc` or `@resource type` on a kept declaration that the chain lacks
   fails sync and check, and the error names the version file to move it to.
 - **A resource is versioned iff its data is Gorp-persisted.** Never version derived
