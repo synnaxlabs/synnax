@@ -196,7 +196,7 @@ const DivisorField = Form.buildNumericField({
 const FALLBACK_TERMINALS = Array.from({ length: 16 }, (_, i) => `PFI${i}`);
 
 // The PFI terminals of the channel's device, and the current terminal.
-const useTerminalItems = (path: deep.Target<{ device: string }>, current: string) => {
+const useTerminalItems = (path: deep.Target<{ device?: string }>, current: string) => {
   const hardware = useChannelDevice(path)?.hardware;
   const terminals =
     hardware == null
@@ -212,7 +212,7 @@ const useTerminalItems = (path: deep.Target<{ device: string }>, current: string
 
 interface TerminalFieldProps {
   path: deep.Target<string>;
-  channelPath: deep.Target<{ device: string }>;
+  channelPath: deep.Target<{ device?: string }>;
   label: string;
   disabled?: boolean;
 }
@@ -242,13 +242,13 @@ const TerminalField = ({ path, channelPath, label, disabled }: TerminalFieldProp
 const InputTerminalField = ({
   path,
 }: {
-  path: deep.Path<{ device: string; terminal: string }>;
+  path: deep.Path<{ device?: string; terminal: string }>;
 }) => <TerminalField path={path.terminal} channelPath={path} label="Input terminal" />;
 
 const TerminalAField = ({
   path,
 }: {
-  path: deep.Path<{ device: string; terminalA: string }>;
+  path: deep.Path<{ device?: string; terminalA: string }>;
 }) => (
   <TerminalField path={path.terminalA} channelPath={path} label="Input terminal A" />
 );
@@ -256,7 +256,7 @@ const TerminalAField = ({
 const TerminalBField = ({
   path,
 }: {
-  path: deep.Path<{ device: string; terminalB: string }>;
+  path: deep.Path<{ device?: string; terminalB: string }>;
 }) => (
   <TerminalField path={path.terminalB} channelPath={path} label="Input terminal B" />
 );
@@ -365,7 +365,7 @@ const TerminalZField = ({
   path,
   disabled,
 }: {
-  path: deep.Path<{ device: string; terminalZ: string }>;
+  path: deep.Path<{ device?: string; terminalZ: string }>;
   disabled?: boolean;
 }) => (
   <TerminalField
