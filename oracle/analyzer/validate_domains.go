@@ -461,6 +461,11 @@ func validateLengthRules(table *resolution.Table, diag *diagnostics.Files) {
 					"%s.%s has a max_length rule, which a list cannot have",
 					t.QualifiedName, f.Name,
 				))
+			case validation.IsList(typeRef) && *rules.MinLength < 1:
+				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+					"%s.%s has a min_length rule below 1, which a list cannot have",
+					t.QualifiedName, f.Name,
+				))
 			case validation.IsList(typeRef) && f.Default != nil:
 				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(
 					nil,
@@ -1008,6 +1013,9 @@ func increasingProblem(f resolution.Field, key string, table *resolution.Table) 
 		if !resolution.IsNumberPrimitive(resolution.PrimitiveBase(elem, table)) {
 			return "its items are not numbers, so it must name a field of the item"
 		}
+		if handInTS(elem, table) {
+			return "its items are a hand-written TypeScript type"
+		}
 		return ""
 	}
 	item, ok := elem.Resolve(table)
@@ -1028,7 +1036,32 @@ func increasingProblem(f resolution.Field, key string, table *resolution.Table) 
 		!resolution.IsNumberPrimitive(resolution.PrimitiveBase(field.Type, table)) {
 		return fmt.Sprintf("its key %s is not a required number field", key)
 	}
+	if handInTS(field.Type, table) {
+		return fmt.Sprintf("its key %s has a hand-written TypeScript type", key)
+	}
 	return ""
+}
+
+// handInTS reports whether ref or a type it aliases is hand-written in TypeScript,
+// such as telem.TimeStamp, whose values are class instances that do not compare.
+func handInTS(ref resolution.TypeRef, table *resolution.Table) bool {
+	for {
+		t, ok := ref.Resolve(table)
+		if !ok {
+			return false
+		}
+		if omit.IsHand(t, "ts") {
+			return true
+		}
+		switch form := t.Form.(type) {
+		case resolution.AliasForm:
+			ref = form.Target
+		case resolution.DistinctForm:
+			ref = form.Base
+		default:
+			return false
+		}
+	}
 }
 
 // uniqueProblem returns why the unique rule with key cannot apply to f, or "" when it

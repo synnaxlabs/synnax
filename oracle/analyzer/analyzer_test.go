@@ -1891,6 +1891,8 @@ Node union on variant {
 			},
 			Entry("a max_length", `value string[] { @validate max_length 64 }`,
 				"test.Entry.value has a max_length rule, which a list cannot have"),
+			Entry("a min_length below 1", `value float64[] { @validate min_length 0 }`,
+				"test.Entry.value has a min_length rule below 1"),
 			Entry("a min_length with a default",
 				`value float64[] = [] { @validate min_length 2 }`,
 				"test.Entry.value has a min_length rule and a default"),
@@ -1934,6 +1936,15 @@ Node union on variant {
 				Point struct { x float64? }
 				Entry struct { points Point[] { @validate increasing x } }
 			`, "its key x is not a required number field"),
+			Entry("with a key that TypeScript hand-writes", `
+				Stamp int64 { @ts hand }
+				Point struct { at Stamp }
+				Entry struct { points Point[] { @validate increasing at } }
+			`, "its key at has a hand-written TypeScript type"),
+			Entry("on items that TypeScript hand-writes", `
+				Stamp int64 { @ts hand }
+				Entry struct { stamps Stamp[] { @validate increasing } }
+			`, "its items are a hand-written TypeScript type"),
 		)
 
 		It("Should accept an increasing rule on numbers and on a number key", func() {

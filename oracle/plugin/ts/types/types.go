@@ -1945,7 +1945,7 @@ func (p *Plugin) wrapArray(
 		)
 	case validation.NonEmpty(field):
 		// The analyzer refuses a default here, so a missing list fails too.
-		fd.ZodType = fd.ZodType + array
+		fd.ZodType += array
 		if rules.MinLength == nil {
 			fd.ZodType += fmt.Sprintf(".min(1, \"%s is required\")", field.Name)
 		}
