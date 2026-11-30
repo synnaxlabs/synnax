@@ -101,8 +101,9 @@ var _ = Describe("Service", func() {
 				svc.SetFreeIndexResolver(noFreeIndexes{})
 				StartRun(svc.Run)()
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{key},
-					Start: telem.SecondTS,
+					Keys:           channel.Keys{key},
+					Start:          telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				written := make(chan struct{})
 				go func() {

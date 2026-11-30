@@ -254,12 +254,13 @@ var _ = Describe("Writer", func() {
 				}})),
 			)
 			w := MustSucceed(host.Framer.NewStreamWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			sCtx, cancel := signal.Isolated()
 			defer cancel()
-			in, out := confluence.Attach(w, 1)
+			in, out := confluencetestutil.Attach(w, 1)
 			w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			in.Inlet() <- writer.Request{Command: writer.Command(9)}
 			var res writer.Response
@@ -623,7 +624,10 @@ var _ = Describe("Writer", func() {
 				open := func(key string, authority control.Authority) *writer.Writer {
 					GinkgoHelper()
 					return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-						ControlSubject:   control.Subject{Key: key},
+						ControlSubject: control.Subject{
+							Key:  key,
+							Name: "test_writer",
+						},
 						Keys:             keys,
 						Start:            10 * telem.SecondTS,
 						Authorities:      []control.Authority{authority},
@@ -644,7 +648,8 @@ var _ = Describe("Writer", func() {
 				Expect(low.Write(frameAt(11))).To(Equal(!sync))
 				// A synchronous command orders the write before control returns.
 				Expect(low.SetAuthority(writer.Config{
-					Authorities: []control.Authority{1},
+					Authorities:    []control.Authority{1},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(high.Close()).To(Succeed())
 				Expect(low.Write(frameAt(12))).To(BeTrue())
@@ -694,7 +699,7 @@ var _ = Describe("Writer", func() {
 				) *writer.Writer {
 					GinkgoHelper()
 					return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-						ControlSubject: control.Subject{Key: key},
+						ControlSubject: control.Subject{Key: key, Name: "test_writer"},
 						Keys:           keys,
 						Start:          10 * telem.SecondTS,
 						Authorities:    []control.Authority{authority},
@@ -812,16 +817,17 @@ var _ = Describe("Writer", func() {
 					Keys:        s.keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 10)
+				_, out := confluencetestutil.Attach(streamer, 10)
 				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				streamer.Flow(sCtx)
 				Eventually(out.Outlet()).Should(Receive())
 				w := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  s.keys,
-					Start: 10 * telem.SecondTS,
-					Mode:  cesium.WriterModePersistOnly,
-					Sync:  new(true),
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+					Mode:           cesium.WriterModePersistOnly,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					s.keys,

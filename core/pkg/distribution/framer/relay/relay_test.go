@@ -1606,7 +1606,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var ack relay.Response
 				Eventually(res.Outlet()).Should(Receive(&ack))
@@ -1620,8 +1620,9 @@ var _ = Describe("Relay", func() {
 				Expect(ack.Ack).To(BeTrue())
 
 				w := MustOpen(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[int64](1, 2, 3),
