@@ -354,6 +354,36 @@ var _ = Describe("Time of clocks at different rates", func() {
 		Expect(fr.Get(slowIndex.Key()).Len()).To(Equal(int64(10)))
 	})
 
+	It("Should join the stamps of a series that spans more than one chunk of its clock",
+		func(ctx SpecContext) {
+			dist := openStored(
+				ctx,
+				cesium.WithFS(xfs.NewMem()),
+				cesium.WithChunkSize(64),
+			)
+			index, data := clocked(ctx, dist, "long", 100, telem.Second)
+			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+				Keys:      channel.Keys{data.Key()},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 100,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+			fr := iter.Value()
+			Expect(iter.Close()).To(Succeed())
+			values := fr.Get(data.Key()).Series
+			Expect(values).To(HaveLen(1))
+			Expect(values[0].Len()).To(Equal(int64(100)))
+			stamps := fr.Get(index.Key()).Series
+			Expect(stamps).To(HaveLen(1))
+			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
+			Expect(stamps[0].ValueAt[telem.TimeStamp](0)).To(Equal(telem.SecondTS))
+			Expect(
+				stamps[0].ValueAt[telem.TimeStamp](-1),
+			).To(Equal(100 * telem.SecondTS))
+		},
+	)
+
 	It("Should time every series of a slow and a fast clock at the default chunk size",
 		func(ctx SpecContext) {
 			dist := openStored(ctx, cesium.WithFS(xfs.NewMem()))
