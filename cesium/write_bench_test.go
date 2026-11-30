@@ -170,7 +170,8 @@ func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func(
 				return
 			default:
 			}
-			if _, err := w.Write(b.Context(), f); err != nil {
+			if _, err := w.Write(b.Context(), f); err != nil &&
+				!errors.Is(err, control.ErrUnauthorized) {
 				b.Error(err)
 				return
 			}

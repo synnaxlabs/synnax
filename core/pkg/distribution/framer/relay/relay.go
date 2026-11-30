@@ -149,8 +149,8 @@ func Open(configs ...Config) (*Relay, error) {
 }
 
 // Run moves frames to streamers until ctx ends. It then stops the tap of writes, drops
-// every streamer, and returns. A streamer that runs after Run
-// returns fails. A second Run, or a Run after Close, returns an error.
+// every streamer, and returns. A streamer that runs after Run returns fails. A second
+// Run, or a Run after Close, returns an error.
 func (r *Relay) Run(ctx context.Context) error {
 	if err := r.guard.Begin(); err != nil {
 		return err
