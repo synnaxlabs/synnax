@@ -228,7 +228,8 @@ Field groups per make:
   maps.
 - **OPC UA server**: identity `rack`, `name`, and `connection` (`auth`, `security`, and
   nested `server_trust` unions); configuration `reads`, `writes`, and `unresolved`, the
-  parked `ns=` bindings (§4.8). Node IDs name their namespace by URI.
+  parked `ns=` bindings (§4.8). Each `unresolved` entry is a union: a `read` with its
+  `index` and `field`, or a `write`. Node IDs name their namespace by URI.
 - **Modbus server**: `connection` and `requests` (RFC 0091 §2.0), `read_index`, register
   channel maps. Its `StatusDetails` hold the request counts as `stats` (RFC 0091 §2.7).
 - **HTTP server**: identity is the connect form's fields; configuration is `reads` and
@@ -299,22 +300,28 @@ scanner writes only the identity group. The scanner and the user send patch acti
 the same `dispatch` route, and each action changes one field, so concurrent edits to
 different fields both survive. The route does not check field groups: each writer keeps
 to its group. A connected resource has no scanned identity, so its user writes both
-groups. Only three writes change `server_trust`: a `pin`, a write that secures an
-unsecured connection at first use, and a write that removes security. To trust a renewed
-certificate, the user removes security and secures the connection again at first use.
+groups. Only four writes change `server_trust`: a `pin`, a write that secures an
+unsecured connection at first use, a write that sets `validation_disabled`, and a write
+that removes security. `Apply` refuses every other write to `server_trust`. To trust a
+renewed certificate, the user removes security and secures the connection again at
+first use.
 
 The OPC UA scan task resolves the parked `unresolved` bindings of a server when it
 connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, its
 channel key, which `@validate unique channel` keeps unique. Validation refuses an entry
 whose `key` is not its `channel`, so a `patch.Set` on `channel` alone fails. For each
-resolved binding, the scan task sends a `resolve` action with `key`, `from`, and `node`.
-`Apply` moves the parked binding with `key` into `reads` or `writes` at `node`. It does
+resolved binding, the scan task sends one dispatch with a `resolve` action that holds
+`key`, `from`, and `node`. `Apply` moves the parked binding with `key` to `node`, into
+`reads` when the entry is a `read` and into `writes` when it is a `write`. It does
 nothing when no parked binding has `key`, or when the parked node is no longer `from`,
-so a user edit made after the scan read the binding survives. These fields are in the
-configuration group, so the scan task and the user both write them. Clients write a
-keyed list one entry at a time, with `patch.Insert`, `patch.Remove`, and `patch.Set` on
-`<list>/<key>`; `patch.diff` diffs a keyed list by key, never as one whole-list
-`patch.Set`. The Driver writes a resource only through `dispatch`.
+so a user edit made after the scan read the binding survives. It refuses the action when
+the target list already has `key`. The binding then stays parked, the scan task sets a
+warning status, and the other bindings still resolve, since each has its own dispatch.
+These fields are in the configuration group, so the scan task and the user both write
+them. Clients write a keyed list one entry at a time, with `patch.Insert`,
+`patch.Remove`, and `patch.Set` on `<list>/<key>`; `patch.diff` diffs a keyed list by
+key, never as one whole-list `patch.Set`. The Driver writes a resource only through
+`dispatch`.
 
 When hardware appears on another rack, the scanner sends `patch.Set` on `rack`. `Apply`
 treats it as a move: it moves the modules of a chassis to the new rack and rewrites the
@@ -535,13 +542,19 @@ green at every step. The migration brings 0.59 data forward near the end.
   clients, and the builtin role lists.
 - **Phases 3 to 8: Schemas and services, one integration each.** NI, LabJack, EtherCAT,
   OPC UA, Modbus, HTTP: the Oracle structs, generated types in four languages, the
-  writers, and routes. Each lands dark. NI, OPC UA, and HTTP landed with an `Update`
-  union and `/update` routes; each moves to `dispatch` in its clients too. OPC UA gains
+  writers, and routes. Each lands dark. NI, OPC UA, EtherCAT, and HTTP landed with an
+  `Update` union and `/update` routes, which Phases 8e to 8j delete. OPC UA gains
   `unresolved`, a `key` on each `Read` and `Write`, and the `pin` and `resolve` actions.
   These shapes have not shipped, so no migration rewrites them.
 - **Phases 8a to 8c: Schemas and services.** MQTT, Kafka, Sift, with types and roles.
 - **Phase 8d: Create and rename.** For every make, LabJack included, `Create` refuses a
   key that exists, a batch accepts the `dispatch` route, and each client gets `rename`.
+- **Phases 8e to 8j: Dispatch-only edits, one resource each.** NI chassis, NI device,
+  OPC UA server, EtherCAT master, EtherCAT slave, and HTTP server. Each phase deletes
+  the `Update` union, the `Update` handler, and the `/update` route, and moves every
+  client and the Console to `dispatch`. After 8j, `dispatch` is the only edit route.
+- **Phase 8k: Edit route guard.** A Core spec fails when an API service registers an
+  `update` route for a resource that has a `dispatch` route.
 - **Phases 9 to 14: Driver, one integration each.** Scanner and tasks on the typed
   client. Phase 9 also adds `common::Sync<D>`. OPC UA adds certificate login, and its
   scan task pins with `pin` and resolves parked `ns=` bindings on connect with
