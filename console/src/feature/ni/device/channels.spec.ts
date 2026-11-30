@@ -26,14 +26,14 @@ const client = createTestClient();
 
 const EMPTY: NI.Device.ReadChannels = { index: 0, channels: {} };
 
-const createDevice = async () => {
+const createDevice = async (identifier: string | undefined = "dev1") => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
   return await client.ni.devices.create({
     rack: rack.key,
     name: uniqueName("ni_dev"),
     resourceName: id.create(),
     model: "PXIe-4300",
-    identifier: "dev1",
+    identifier,
     alias: "cDAQ1Mod1",
   });
 };
@@ -135,11 +135,7 @@ describe("NI.Device read channels with typed devices", () => {
   });
 
   it("should report a device without an identifier as unconfigured", async () => {
-    const dev = await createDevice();
-    await client.ni.devices.dispatch(
-      dev.key,
-      ni.device.set({ path: ["identifier"], value: "" }),
-    );
+    const dev = await createDevice(undefined);
     const [target] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
     expect(target.configured).toBe(false);
   });
