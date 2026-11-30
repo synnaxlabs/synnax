@@ -76,6 +76,9 @@ type ArcParserListener interface {
 	// EnterBodyItem is called when entering the bodyItem production.
 	EnterBodyItem(c *BodyItemContext)
 
+	// EnterInlineBody is called when entering the inlineBody production.
+	EnterInlineBody(c *InlineBodyContext)
+
 	// EnterSingleInvocation is called when entering the singleInvocation production.
 	EnterSingleInvocation(c *SingleInvocationContext)
 
@@ -306,6 +309,9 @@ type ArcParserListener interface {
 
 	// ExitBodyItem is called when exiting the bodyItem production.
 	ExitBodyItem(c *BodyItemContext)
+
+	// ExitInlineBody is called when exiting the inlineBody production.
+	ExitInlineBody(c *InlineBodyContext)
 
 	// ExitSingleInvocation is called when exiting the singleInvocation production.
 	ExitSingleInvocation(c *SingleInvocationContext)

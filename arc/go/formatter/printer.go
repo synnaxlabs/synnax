@@ -1101,7 +1101,8 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 }
 
 func (p *printer) needsNewlineBefore(tokType int) bool {
-	if p.lastTokenType == parser.ArcLexerEXPORT {
+	if p.lastTokenType == parser.ArcLexerEXPORT ||
+		p.lastTokenType == parser.ArcLexerINLINE {
 		return false
 	}
 	switch tokType {
@@ -1262,8 +1263,9 @@ func (p *printer) isKeyword(tokType int) bool {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF, parser.ArcLexerELSE,
 		parser.ArcLexerFOR, parser.ArcLexerRETURN,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerNEXT, parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
-		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
+		parser.ArcLexerNEXT, parser.ArcLexerINLINE, parser.ArcLexerNOT,
+		parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT, parser.ArcLexerEXPORT,
+		parser.ArcLexerAS:
 		return true
 	}
 	return false

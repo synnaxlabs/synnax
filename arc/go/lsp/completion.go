@@ -295,6 +295,15 @@ var completions = []completionInfo{
 		Category:     categoryStageKeyword,
 	},
 	{
+		Label:        parser.LiteralINLINE,
+		Detail:       "inline stage or sequence",
+		Doc:          "Runs a copy of a stage or sequence in this place",
+		Insert:       "inline ${1:name}",
+		Kind:         protocol.CompletionItemKindKeyword,
+		InsertFormat: protocol.InsertTextFormatSnippet,
+		Category:     categoryTopLevelKeyword | categorySequenceKeyword | categoryStageKeyword,
+	},
+	{
 		Label:        parser.LiteralAUTHORITY,
 		Detail:       "authority declaration",
 		Doc:          "Sets control authority for output channels",

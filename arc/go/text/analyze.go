@@ -466,7 +466,14 @@ func analyzeFlowNode(
 	if ctx.AST.NEXT() != nil {
 		return analyzeNextToken(ctx, shell)
 	}
-	if decl := declarationOf(ctx.AST); decl != nil {
+	if use := parser.InlineUse(ctx.AST); use != nil {
+		body := flow.UsedBody(ctx, use)
+		if body == nil {
+			return flowNodeResult{}, false
+		}
+		return startBody(ctx.Child(use), body, kg, shell)
+	}
+	if decl, _ := parser.DeclarationOf(ctx.AST); decl != nil {
 		synth := shell.synthByAST[decl]
 		if synth == nil {
 			ctx.Diagnostics.Add(diagnostics.Errorf(decl,
@@ -476,21 +483,6 @@ func analyzeFlowNode(
 		return startBody(ctx.Child(decl), synth, kg, shell)
 	}
 	return flowNodeResult{}, true
-}
-
-// declarationOf returns the stage or sequence that node declares, or nil.
-func declarationOf(node interface {
-	StageDeclaration() parser.IStageDeclarationContext
-	SequenceDeclaration() parser.ISequenceDeclarationContext
-},
-) identifierAST {
-	if stage := node.StageDeclaration(); stage != nil {
-		return stage
-	}
-	if sequence := node.SequenceDeclaration(); sequence != nil {
-		return sequence
-	}
-	return nil
 }
 
 // startBody lowers the stage or sequence that the flow node at ctx starts, and gates
@@ -2066,7 +2058,17 @@ func lowerTopLevelItem(
 		}
 		return append(members, bodyMembers...), nodes, edges, true
 	}
-	decl := declarationOf(item)
+	if use := parser.InlineUse(item); use != nil {
+		body := flow.UsedBody(aCtx, use)
+		if body == nil {
+			return nil, nil, nil, false
+		}
+		scope, ok := lowerUse(aCtx.Child(use), body, kg, shell)
+		// A body with no trigger at the top level runs from the start.
+		scope.Liveness = ir.LivenessAlways
+		return ir.Members{{Scope: &scope}}, nil, nil, ok
+	}
+	decl, _ := parser.DeclarationOf(item)
 	if decl == nil {
 		return nil, nil, nil, true
 	}
@@ -2985,7 +2987,8 @@ func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
 			continue
 		}
 		key := fmt.Sprintf("step_%d", i)
-		if decl := declarationOf(item); decl != nil && decl.IDENTIFIER() != nil {
+		if decl, _ := parser.DeclarationOf(item); decl != nil &&
+			decl.IDENTIFIER() != nil {
 			key = decl.IDENTIFIER().GetText()
 		}
 		steps = append(steps, stepInfo{key: key, item: item})
@@ -3151,7 +3154,7 @@ func lowerStep(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
-	if decl := declarationOf(si.item); decl != nil {
+	if decl, _ := parser.DeclarationOf(si.item); decl != nil {
 		scope, nodes, edges, ok := lowerDeclaration(ctx.Child(decl), kg, shell)
 		if !ok {
 			return nil, nil, nil, false
@@ -3161,6 +3164,15 @@ func lowerStep(
 			scope.Key = si.key
 		}
 		return ir.Members{{Scope: &scope}}, nodes, edges, true
+	}
+	if use := parser.InlineUse(si.item); use != nil {
+		body := flow.UsedBody(ctx, use)
+		if body == nil {
+			return nil, nil, nil, false
+		}
+		scope, ok := lowerUse(ctx.Child(use), body, kg, shell)
+		scope.Key = si.key
+		return ir.Members{{Scope: &scope}}, nil, nil, ok
 	}
 	if single := si.item.SingleInvocation(); single != nil {
 		if use := useOf(single); flow.UsedBody(ctx, use) != nil {
@@ -3319,6 +3331,16 @@ func lowerStageItem(
 		}
 		return members, aNodes, aEdges, true
 	}
+	if use := parser.InlineUse(item); use != nil {
+		body := flow.UsedBody(ctx, use)
+		if body == nil {
+			return nil, nil, nil, false
+		}
+		scope, ok := lowerUse(ctx.Child(use), body, kg, shell)
+		// A body with no trigger runs while the stage that holds it runs.
+		scope.Liveness = ir.LivenessAlways
+		return ir.Members{{Scope: &scope}}, nil, nil, ok
+	}
 	if single := item.SingleInvocation(); single != nil {
 		if use := useOf(single); flow.UsedBody(ctx, use) != nil {
 			scope, ok := lowerUse(ctx.Child(use), flow.UsedBody(ctx, use), kg, shell)
@@ -3335,7 +3357,7 @@ func lowerStageItem(
 		}
 		return members, nodes, nil, true
 	}
-	if decl := declarationOf(item); decl != nil {
+	if decl, _ := parser.DeclarationOf(item); decl != nil {
 		scope, nodes, edges, ok := lowerDeclaration(ctx.Child(decl), kg, shell)
 		scope.Liveness = ir.LivenessAlways
 		return ir.Members{{Scope: &scope}}, nodes, edges, ok

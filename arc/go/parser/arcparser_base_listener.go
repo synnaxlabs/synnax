@@ -149,6 +149,12 @@ func (s *BaseArcParserListener) EnterBodyItem(ctx *BodyItemContext) {}
 // ExitBodyItem is called when production bodyItem is exited.
 func (s *BaseArcParserListener) ExitBodyItem(ctx *BodyItemContext) {}
 
+// EnterInlineBody is called when production inlineBody is entered.
+func (s *BaseArcParserListener) EnterInlineBody(ctx *InlineBodyContext) {}
+
+// ExitInlineBody is called when production inlineBody is exited.
+func (s *BaseArcParserListener) ExitInlineBody(ctx *InlineBodyContext) {}
+
 // EnterSingleInvocation is called when production singleInvocation is entered.
 func (s *BaseArcParserListener) EnterSingleInvocation(ctx *SingleInvocationContext) {}
 

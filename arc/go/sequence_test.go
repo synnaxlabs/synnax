@@ -10761,7 +10761,8 @@ var _ = Describe("Sequence", func() {
 			}
 		}
 
-		DescribeTable("Should follow a variable of the caller while the instance runs",
+		DescribeTable(
+			"Should follow a variable of the holder while an inline copy runs",
 			func(ctx SpecContext, source string, scale float32) {
 				h := open(ctx, source)
 				trigger(h, ctx, startA)
@@ -10779,9 +10780,9 @@ var _ = Describe("Sequence", func() {
 				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 			},
 			Entry("as the argument",
-				fill+arm("gate == 1 => fill(l, valve_a)"), float32(1)),
+				fill+arm("gate == 1 => inline fill(l, valve_a)"), float32(1)),
 			Entry("in an expression argument",
-				fill+arm("gate == 1 => fill(l * 2, valve_a)"), float32(2)),
+				fill+arm("gate == 1 => inline fill(l * 2, valve_a)"), float32(2)),
 			Entry("in the same expression in the body", `
 			sequence fill(limit f32, valve chan u8) {
 			    stage open {
@@ -10791,21 +10792,21 @@ var _ = Describe("Sequence", func() {
 			    stage close {
 			        0 -> valve
 			    }
-			}`+arm("gate == 1 => fill(l, valve_a)"), float32(2)),
-			Entry("in a bare call", fill+arm("fill(l, valve_a)"), float32(1)),
+			}`+arm("gate == 1 => inline fill(l, valve_a)"), float32(2)),
+			Entry("with no trigger", fill+arm("inline fill(l, valve_a)"), float32(1)),
 			Entry("in a routing table entry", fill+arm(`gate == 1 -> select() -> {
-			        true: true => fill(l, valve_a)
+			        true: true => inline fill(l, valve_a)
 			    }`), float32(1)),
 		)
 
-		DescribeTable("Should follow a variable of the caller through a nested call",
+		DescribeTable("Should follow a variable of the holder through a nested copy",
 			func(ctx SpecContext, call string, scale float32) {
 				h := open(ctx, fill+`
 				sequence relay(limit f32, valve chan u8) {
 				    stage wait {
-				        gate == 1 => `+call+`
+				        gate == 1 => inline `+call+`
 				    }
-				}`+arm("gate == 1 => relay(l, valve_a)"))
+				}`+arm("gate == 1 => inline relay(l, valve_a)"))
 				trigger(h, ctx, startA)
 				trigger(h, ctx, gate)
 				trigger(h, ctx, gate)
@@ -10850,22 +10851,40 @@ var _ = Describe("Sequence", func() {
 				forms("sequence", "stage run {\n"+items+"\n}")...,
 			)
 		}
-		// uses returns an entry for each form.
+		// uses returns an entry for each form as an inline copy.
 		uses := func(forms []form) []TableEntry {
 			entries := make([]TableEntry, len(forms))
 			for i, f := range forms {
-				entries[i] = Entry(f.name, f.declaration, f.use)
+				entries[i] = Entry(f.name, f.declaration, "inline "+f.use)
 			}
 			return entries
 		}
-		// starts returns an entry for each form with each way to start it.
+		// starts returns an entry for each form with each way to start an inline copy.
 		starts := func(forms []form) []TableEntry {
 			entries := make([]TableEntry, 0, 3*len(forms))
 			for _, f := range forms {
+				use := "inline " + f.use
 				entries = append(entries,
-					Entry(f.name+" with no trigger", f.declaration, f.use),
-					Entry(f.name+" on true", f.declaration, "true => "+f.use),
-					Entry(f.name+" on a trigger", f.declaration, "gate == 1 => "+f.use),
+					Entry(f.name+" with no trigger", f.declaration, use),
+					Entry(f.name+" on true", f.declaration, "true => "+use),
+					Entry(f.name+" on a trigger", f.declaration, "gate == 1 => "+use),
+				)
+			}
+			return entries
+		}
+		// exits returns an entry for each named form that a line of main names.
+		exits := func(forms []form) []TableEntry {
+			var entries []TableEntry
+			for _, f := range forms {
+				if f.declaration == "" {
+					continue
+				}
+				lines := "tank -> out_b\ngate == 1 => " + f.use
+				entries = append(entries,
+					Entry(f.name+" from a stage", f.declaration,
+						"stage main {\n"+lines+"\n}"),
+					Entry(f.name+" from a sequence", f.declaration,
+						"sequence main {\nstage run {\n"+lines+"\n}\n}"),
 				)
 			}
 			return entries
@@ -10964,17 +10983,25 @@ var _ = Describe("Sequence", func() {
 				entries   = make([]TableEntry, 0, 2*len(stages)+3*len(sequences))
 			)
 			for _, f := range append(stages, sequences...) {
-				lines := "start_a == 1 => " + f.use + "\nstart_b == 1 => " + f.use
+				use := "inline " + f.use
+				lines := "start_a == 1 => " + use + "\nstart_b == 1 => " + use
 				entries = append(entries,
-					Entry(f.name+" at the top level", f.declaration, lines),
+					Entry(f.name+" inline at the top level", f.declaration, lines),
 					Entry(f.name+" in a stage", f.declaration,
 						"stage main {\n"+lines+"\n}\ngate == 1 => main"),
 				)
+				if f.declaration != "" {
+					entries = append(entries, Entry(
+						f.name+" at the top level", f.declaration,
+						"start_a == 1 => "+f.use+"\nstart_b == 1 => "+f.use,
+					))
+				}
 			}
 			for _, f := range sequences {
+				use := "inline " + f.use
 				entries = append(entries, Entry(f.name+" in a sequence", f.declaration,
-					"sequence main {\nstart_a == 1 => "+f.use+
-						"\nstart_b == 1 => "+f.use+"\n}\ngate == 1 => main"))
+					"sequence main {\nstart_a == 1 => "+use+
+						"\nstart_b == 1 => "+use+"\n}\ngate == 1 => main"))
 			}
 			return entries
 		}
@@ -11123,6 +11150,204 @@ var _ = Describe("Sequence", func() {
 			},
 			uses(forms("stage", watch+"\ntank > limit * 2 => next")),
 		)
+
+		DescribeTable(
+			"Should stop the body that holds a line and start the body it names",
+			func(ctx SpecContext, declaration, main string) {
+				h := open(ctx, declaration+"\n"+main+"\nstart_a == 1 => main")
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outB)).To(Equal(float32(5)))
+				Expect(written(out, outA)).To(BeFalse())
+
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(15)))
+				Expect(written(out, outB)).To(BeFalse())
+			},
+			exits(both(watch)),
+		)
+
+		DescribeTable("Should start a sequence again when a line in it names it",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			},
+			Entry("a sequence", `
+			sequence main {
+			    stage open {
+			        1 -> valve_a
+			        gate == 1 => next
+			    }
+			    stage close {
+			        0 -> valve_a
+			        start_b == 1 => main
+			    }
+			}
+			start_a == 1 => main`),
+			Entry("a sequence with parameters", `
+			sequence main(valve chan u8) {
+			    stage open {
+			        1 -> valve
+			        gate == 1 => next
+			    }
+			    stage close {
+			        0 -> valve
+			        start_b == 1 => main(valve)
+			    }
+			}
+			start_a == 1 => main(valve_a)`),
+		)
+
+		DescribeTable("Should start a stage again when a line in it names it",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			},
+			Entry("a stage", `
+			stage main {
+			    1 -> valve_a
+			    start_b == 1 => main
+			}
+			start_a == 1 => main`),
+			Entry("a stage with parameters", `
+			stage main(valve chan u8) {
+			    1 -> valve
+			    start_b == 1 => main(valve)
+			}
+			start_a == 1 => main(valve_a)`),
+		)
+
+		// loop is a main and an abort that name each other.
+		const loop = `
+		sequence main {
+		    stage press {
+		        1 -> valve_a
+		        gate == 1 => abort
+		    }
+		}
+		stage abort {
+		    0 -> valve_a
+		    start_b == 1 => main
+		}
+		start_a == 1 => main`
+
+		It("Should run two bodies that name each other", func(ctx SpecContext) {
+			h := open(ctx, loop)
+			trigger(h, ctx, startA)
+			for range 2 {
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				trigger(h, ctx, startB)
+			}
+		})
+
+		It("Should not start a line again while a body that it started runs", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, loop)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			trigger(h, ctx, startA)
+			out, _ = h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+
+			trigger(h, ctx, gate)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+			trigger(h, ctx, startA)
+			out, _ = h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+		})
+
+		It(
+			"Should stop the top-level body when an inline copy in it names a body",
+			func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+			stage abort {
+			    1 -> valve_b
+			}
+			stage watch(limit f32) {
+			    tank > limit => abort
+			}
+			sequence main {
+			    stage run {
+			        tank -> out_b
+			        inline watch(10)
+			    }
+			}
+			start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(lastF32(out, outB)).To(Equal(float32(5)))
+				Expect(written(out, valveB)).To(BeFalse())
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+				level(h, ctx, 5)
+				out, _ = h.Flush()
+				Expect(written(out, outB)).To(BeFalse())
+			},
+		)
+
+		It("Should keep a step of the holder out of an inline copy", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, `
+			stage watch(limit f32) {
+			    tank > limit => vent
+			}
+			sequence main {
+			    sequence inner {
+			        stage run {
+			            inline watch(10)
+			        }
+			        stage vent {
+			            1 -> valve_a
+			        }
+			    }
+			}
+			stage vent {
+			    1 -> valve_b
+			}
+			start_a == 1 => main`)
+			trigger(h, ctx, startA)
+			level(h, ctx, 15)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+			Expect(written(out, valveA)).To(BeFalse())
+		})
 
 		DescribeTable("Should take a variable that its sequence writes before the call",
 			func(ctx SpecContext, argument string, expected float32) {

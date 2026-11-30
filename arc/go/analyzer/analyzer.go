@@ -314,6 +314,10 @@ func bodyUses(
 		scope = declaredScope(scope, n)
 	case parser.IFunctionContext:
 		use = n
+	case parser.IInlineBodyContext:
+		if id := n.Identifier(); id != nil {
+			use = id
+		}
 	case parser.IFlowNodeContext:
 		if id := n.Identifier(); id != nil {
 			use = id
@@ -517,10 +521,15 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 			function.Analyze(ctx.Child(funcDecl))
 		} else if flowStmt := item.FlowStatement(); flowStmt != nil {
 			flow.Analyze(ctx.Child(flowStmt))
-		} else if seqDecl := item.SequenceDeclaration(); seqDecl != nil {
-			sequence.Analyze(ctx.Child(seqDecl))
-		} else if stageDecl := item.StageDeclaration(); stageDecl != nil {
-			sequence.AnalyzeTopLevelStage(ctx.Child(stageDecl))
+		} else if decl, _ := parser.DeclarationOf(item); decl != nil {
+			switch decl := decl.(type) {
+			case parser.ISequenceDeclarationContext:
+				sequence.Analyze(ctx.Child(decl))
+			case parser.IStageDeclarationContext:
+				sequence.AnalyzeTopLevelStage(ctx.Child(decl))
+			}
+		} else if body := item.InlineBody(); body != nil {
+			flow.AnalyzeInline(ctx.Child(body))
 		} else if varDecl := item.VariableDeclaration(); varDecl != nil {
 			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		} else if assign := item.Assignment(); assign != nil {

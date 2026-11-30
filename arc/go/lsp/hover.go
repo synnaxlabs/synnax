@@ -277,6 +277,12 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code("arc", "stage first {\n    next second\n}"),
 	).Render(),
+	parser.LiteralINLINE: doc.New(
+		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
+		doc.Paragraph("Runs a copy of a stage or sequence in this place."),
+		doc.Divider(),
+		doc.Code("arc", "stage main {\n    inline watch(500)\n}"),
+	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
 		"Signed 8-bit integer.",

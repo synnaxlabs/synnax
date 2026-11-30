@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/parser"
@@ -513,6 +514,64 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 		) {
 			ctx, ast := analyze(bCtx, "stage holder {\nstart\n}")
 			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeFalse())
+		})
+	})
+
+	Describe("AnalyzeInline", func() {
+		// inline returns the inline body that is the first item of the third
+		// declaration.
+		inline := func(ast parser.IProgramContext) parser.IInlineBodyContext {
+			return ast.TopLevelItem(2).StageDeclaration().Body().BodyItem(0).
+				InlineBody()
+		}
+
+		DescribeTable("Should accept an external stage or sequence",
+			func(bCtx SpecContext, source string) {
+				ctx, ast := analyze(bCtx, source)
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				flow.AnalyzeInline(ctx.Child(inline(ast)))
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+			Entry("a name", "stage holder {\ninline hold\n}"),
+			Entry("a call", "stage holder {\ninline main(1.0)\n}"),
+			Entry("an anonymous stage", "stage holder {\ninline stage {}\n}"),
+		)
+
+		DescribeTable("Should report a name that is not an external stage or sequence",
+			func(bCtx SpecContext, source, message string) {
+				ctx, _ := analyze(bCtx, source)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				Expect(
+					(*ctx.Diagnostics)[0].Code,
+				).To(Equal(codes.TransitionTarget.Code))
+				Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+			},
+			Entry(
+				"a channel",
+				"stage holder {\ninline start\n}",
+				"invalid transition target: cannot inline 'start', which is not a stage "+
+					"or sequence",
+			),
+			Entry("a step of the sequence that holds the line", `
+				sequence outer {
+					stage press {
+					}
+					inline press
+				}`,
+				"invalid transition target: cannot inline 'press', which is not "+
+					"declared at the top level or in a module"),
+			Entry("a name with parameters and no call",
+				"stage holder {\ninline main\n}",
+				"invalid transition target: main has parameters"),
+			Entry("a call of a stage with no parameters",
+				"stage holder {\ninline hold()\n}",
+				"invalid transition target: hold has no parameters"),
+		)
+
+		It("Should report a name that is not declared", func(bCtx SpecContext) {
+			ctx, _ := analyze(bCtx, "stage holder {\ninline missing\n}")
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("missing"))
 		})
 	})
 })

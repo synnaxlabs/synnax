@@ -311,6 +311,39 @@ var _ = Describe("Formatter", func() {
 	)
 
 	DescribeTable(
+		"Inline stages and sequences",
+		func(input, expected string) {
+			Expect(formatter.Format(input)).To(Equal(expected))
+		},
+		Entry("a name as an item of a stage",
+			"stage main{inline watch(500)}",
+			"stage main {\n    inline watch(500)\n}\n"),
+		Entry("a name as a step of a sequence",
+			"sequence main{inline purge\ninline fill(1)}",
+			"sequence main {\n    inline purge\n    inline fill(1)\n}\n"),
+		Entry("a name after an arrow",
+			"stage main{trig=>inline abort}",
+			"stage main {\n    trig => inline abort\n}\n"),
+		Entry("a stage after an arrow",
+			"stage main{trig=>inline stage{1->a}}",
+			"stage main {\n    trig => inline stage {\n        1 -> a\n    }\n}\n"),
+		Entry("a sequence after an arrow",
+			"stage main{trig=>inline sequence{1->a}}",
+			"stage main {\n    trig => inline sequence {\n        1 -> a\n    }\n}\n"),
+		Entry("a stage as a step of a sequence",
+			"sequence main{inline stage{1->a}}",
+			"sequence main {\n    inline stage {\n        1 -> a\n    }\n}\n"),
+		Entry("a stage at the top level",
+			"inline stage{1->a}",
+			"inline stage {\n    1 -> a\n}\n"),
+		Entry(
+			"a stage in a routing table entry",
+			"flag->select()->{true:inline stage{1->a}}",
+			"flag -> select() -> {\n    true: inline stage {\n        1 -> a\n    }\n}\n",
+		),
+	)
+
+	DescribeTable(
 		"Exports",
 		func(input, expected string) {
 			Expect(formatter.Format(input)).To(Equal(expected))

@@ -100,6 +100,57 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	return true
 }
 
+// AnalyzeInline checks the name or the call that inline holds. It must name a stage
+// or sequence that is declared at the top level or in a module.
+func AnalyzeInline(ctx context.Context[parser.IInlineBodyContext]) {
+	if fn := ctx.AST.Function(); fn != nil {
+		if inlineTarget(ctx, fn, parser.FunctionName(fn)) != nil {
+			analyzeBodyCall(ctx.Child(fn))
+		}
+		return
+	}
+	id := ctx.AST.Identifier()
+	if id == nil {
+		return
+	}
+	name := parser.IdentifierName(id)
+	if body := inlineTarget(ctx, id, name); body != nil && body.IsParameterized() {
+		ctx.Diagnostics.Add(needsCall(id, name))
+	}
+}
+
+// inlineTarget returns the external stage or sequence that node names after inline, or
+// reports why it names none.
+func inlineTarget(
+	ctx context.Context[parser.IInlineBodyContext],
+	node antlr.ParserRuleContext,
+	name string,
+) *symbol.Symbol {
+	var head, tail string
+	switch n := node.(type) {
+	case parser.IIdentifierContext:
+		head, tail = parser.IdentifierParts(n)
+	case parser.IFunctionContext:
+		head, tail = parser.FunctionNameParts(n)
+	}
+	// ResolveQualified would warn about a deprecated name a second time.
+	sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, node))
+		return nil
+	}
+	if sym.IsTemplate() {
+		return sym
+	}
+	detail := "cannot inline '%s', which is not a stage or sequence"
+	if sym.Kind == symbol.KindSequence || sym.Kind == symbol.KindStage {
+		detail = "cannot inline '%s', which is not declared at the top level or in a " +
+			"module"
+	}
+	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(node, detail, name))
+	return nil
+}
+
 // needsCall returns the diagnostic for the bare name of a body with parameters.
 func needsCall(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
 	return codes.TransitionTarget.Atf(node, "%s has parameters", name).

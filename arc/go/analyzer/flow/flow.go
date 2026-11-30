@@ -148,9 +148,11 @@ func analyzeNode(
 		AnalyzeSingleExpression(ctx.Child(expr))
 		return
 	}
-	// NEXT and anonymous stage/sequence declarations are resolved during sequence
-	// analysis, not here. The grammar guarantees flowNode is one of: identifier |
-	// function | expression | stageDeclaration | sequenceDeclaration | NEXT.
+	if body := ctx.AST.InlineBody(); body != nil {
+		AnalyzeInline(ctx.Child(body))
+	}
+	// NEXT and the declaration of an anonymous stage or sequence are resolved during
+	// sequence analysis, not here.
 }
 
 func parseFunction(

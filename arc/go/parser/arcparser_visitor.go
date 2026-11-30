@@ -76,6 +76,9 @@ type ArcParserVisitor interface {
 	// Visit a parse tree produced by ArcParser#bodyItem.
 	VisitBodyItem(ctx *BodyItemContext) interface{}
 
+	// Visit a parse tree produced by ArcParser#inlineBody.
+	VisitInlineBody(ctx *InlineBodyContext) interface{}
+
 	// Visit a parse tree produced by ArcParser#singleInvocation.
 	VisitSingleInvocation(ctx *SingleInvocationContext) interface{}
 

@@ -138,11 +138,11 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 // analyzing function bodies that may reference sequences or stages.
 func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
-		if seqDecl := item.SequenceDeclaration(); seqDecl != nil {
-			collectSequenceDecl(ctx.Child(seqDecl), ctx.Scope)
-		}
-		if stageDecl := item.StageDeclaration(); stageDecl != nil {
-			collectTopLevelStage(ctx.Child(stageDecl), ctx.Scope)
+		switch decl := declarationOf(ctx, item).(type) {
+		case parser.ISequenceDeclarationContext:
+			collectSequenceDecl(ctx.Child(decl), ctx.Scope)
+		case parser.IStageDeclarationContext:
+			collectTopLevelStage(ctx.Child(decl), ctx.Scope)
 		}
 	}
 	desugarAnonymousDecls(ctx)
@@ -155,13 +155,7 @@ func desugarAnonymousDecls(ctx context.Context[parser.IProgramContext]) {
 	var walk func(enclosing *symbol.Symbol, node antlr.Tree)
 	walk = func(enclosing *symbol.Symbol, node antlr.Tree) {
 		if fn, ok := node.(parser.IFlowNodeContext); ok {
-			var decl declaration
-			if s := fn.StageDeclaration(); s != nil {
-				decl = s
-			} else if s := fn.SequenceDeclaration(); s != nil {
-				decl = s
-			}
-			if decl != nil {
+			if decl, _ := parser.DeclarationOf(fn); decl != nil {
 				if synth := registerAnonymousBody(
 					ctx,
 					enclosing,
@@ -198,7 +192,7 @@ func desugarAnonymousDecls(ctx context.Context[parser.IProgramContext]) {
 func registerAnonymousBody(
 	ctx context.Context[parser.IProgramContext],
 	parentScope *symbol.Symbol,
-	decl declaration,
+	decl parser.Declaration,
 	counter *int,
 ) *symbol.Symbol {
 	collectParameters(ctx, decl, "", "", false)
@@ -228,13 +222,31 @@ func collectBodies[T antlr.ParserRuleContext](
 	scope *symbol.Symbol,
 ) {
 	for _, item := range parser.BodyItems(body) {
-		if stage := item.StageDeclaration(); stage != nil {
-			collectStageDecl(ctx.Child(stage), scope)
-		}
-		if nested := item.SequenceDeclaration(); nested != nil {
-			collectSequenceDecl(ctx.Child(nested), scope)
+		switch decl := declarationOf(ctx, item).(type) {
+		case parser.IStageDeclarationContext:
+			collectStageDecl(ctx.Child(decl), scope)
+		case parser.ISequenceDeclarationContext:
+			collectSequenceDecl(ctx.Child(decl), scope)
 		}
 	}
+}
+
+// declarationOf returns the stage or sequence that node declares, bare or after
+// inline, or nil. It reports a declaration after inline that has a name.
+func declarationOf[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node interface {
+		StageDeclaration() parser.IStageDeclarationContext
+		SequenceDeclaration() parser.ISequenceDeclarationContext
+		InlineBody() parser.IInlineBodyContext
+	},
+) parser.Declaration {
+	decl, inline := parser.DeclarationOf(node)
+	if decl == nil || !inline || decl.IDENTIFIER() == nil {
+		return decl
+	}
+	ctx.Diagnostics.Add(codes.NamedFlowBody.At(decl))
+	return nil
 }
 
 // AnalyzeAnonymousBodies analyzes every synth anonymous scope in the tree; must run
@@ -257,18 +269,8 @@ func AnalyzeAnonymousBodies(ctx context.Context[parser.IProgramContext]) {
 	walk(ctx.Scope)
 }
 
-// declaration is a sequence or a stage declaration.
-type declaration interface {
-	antlr.ParserRuleContext
-	IDENTIFIER() antlr.TerminalNode
-	LPAREN() antlr.TerminalNode
-	RPAREN() antlr.TerminalNode
-	InputList() parser.IInputListContext
-	Body() parser.IBodyContext
-}
-
 // emptyParameters returns the diagnostic for the empty parentheses of decl.
-func emptyParameters(decl declaration) diagnostics.Diagnostic {
+func emptyParameters(decl parser.Declaration) diagnostics.Diagnostic {
 	open, closed := decl.LPAREN().GetSymbol(), decl.RPAREN().GetSymbol()
 	start := protocol.Position{
 		Line:      uint32(open.GetLine() - 1),
@@ -298,7 +300,7 @@ func emptyParameters(decl declaration) diagnostics.Diagnostic {
 // collectParameters returns the parameters of a named top-level sequence or stage.
 func collectParameters[T antlr.ParserRuleContext](
 	ctx context.Context[T],
-	decl declaration,
+	decl parser.Declaration,
 	kind, name string,
 	topLevel bool,
 ) types.Params {
@@ -413,11 +415,15 @@ func analyzeBody[T antlr.ParserRuleContext](
 				ctx.Diagnostics.Add(codes.DeclarationAfterStep.At(varDecl))
 			}
 		}
-		if stage := item.StageDeclaration(); stage != nil {
-			analyzeStage(ctx.Child(stage))
+		decl, _ := parser.DeclarationOf(item)
+		switch decl := decl.(type) {
+		case parser.IStageDeclarationContext:
+			analyzeStage(ctx.Child(decl))
+		case parser.ISequenceDeclarationContext:
+			Analyze(ctx.Child(decl))
 		}
-		if nestedSeq := item.SequenceDeclaration(); nestedSeq != nil {
-			Analyze(ctx.Child(nestedSeq))
+		if body := item.InlineBody(); body != nil {
+			flow.AnalyzeInline(ctx.Child(body))
 		}
 		if assign := item.Assignment(); assign != nil {
 			analyzeReactiveAssignment(ctx, assign)

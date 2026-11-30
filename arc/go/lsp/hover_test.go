@@ -74,6 +74,13 @@ var _ = Describe("Hover", func() {
 			"authority",
 			"control authority",
 		),
+		Entry(
+			"inline",
+			"stage main { inline watch(500) }",
+			uint32(15),
+			"inline",
+			"Runs a copy of a stage or sequence in this place",
+		),
 	)
 
 	DescribeTable("type hover with range",

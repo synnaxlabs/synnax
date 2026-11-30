@@ -783,6 +783,17 @@ func cat() {
 			}
 			Expect(lengths).To(ConsistOf(uint32(6), uint32(4)))
 		})
+
+		It("routes inline to the keyword token type", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, "inline stage {}\n")
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			keywords := filterByType(tokens, tokenTypeKeyword)
+			lengths := make([]uint32, len(keywords))
+			for i, tok := range keywords {
+				lengths[i] = tok.Length
+			}
+			Expect(lengths).To(ConsistOf(uint32(6), uint32(5)))
+		})
 	})
 
 	Describe("variable kinds", func() {
