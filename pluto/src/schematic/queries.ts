@@ -225,7 +225,7 @@ const augmentWithEdgePaths = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
-  const changes: Edge.Segmented.NodePositionChange[] = [];
+  const changes: Edge.Segmented.connector.NodePositionChange[] = [];
   for (const action of actions)
     if (action.type === "set_node_position")
       changes.push({
@@ -237,7 +237,7 @@ const augmentWithEdgePaths = (
   const patch = (key: string, p: Partial<schematic.EdgeConfig>): void => {
     next.set(key, { ...next.get(key), ...p });
   };
-  for (const u of Edge.Segmented.updateSegmentsForPositionChanges({
+  for (const u of Edge.Segmented.connector.updateSegmentsForPositionChanges({
     nodes: current.nodes,
     edges: current.edges,
     changes,

@@ -14,7 +14,7 @@ import { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { Labels } from "@/schematic/edge/common/lines/labels";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
-import { Segmented } from "@/schematic/edge/common/segmented";
+import { connector } from "@/schematic/edge/common/segmented/connector";
 import type { Node } from "@/schematic/node";
 import type { diagram } from "@/vis/diagram/aether";
 
@@ -130,9 +130,9 @@ const tuck = (end: xy.XY, next: xy.XY): xy.XY => {
  */
 const stitch = (pipe: Pipe, source: Body, target: Body): xy.XY[] | null => {
   const points = Route.simplify(
-    Segmented.segmentsToPoints(
+    connector.segmentsToPoints(
       pipe.source.handle.position,
-      Segmented.build({
+      connector.build({
         source: pipe.source.handle,
         target: pipe.target.handle,
         sourceBox: source.box,
