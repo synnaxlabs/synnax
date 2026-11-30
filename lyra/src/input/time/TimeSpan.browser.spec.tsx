@@ -15,7 +15,6 @@ import { page, userEvent } from "vitest/browser";
 import { Dialog } from "@/dialog";
 import { Input } from "@/input";
 import { renderThemed } from "@/styletest";
-import { preloadTimeLanguage } from "@/testutil";
 import { Triggers } from "@/triggers";
 
 const HINT = "Try 2h 30min, 1:30:00, 90, or an hour and a half";
@@ -58,8 +57,6 @@ describe("Input.TimeSpan", () => {
     fireEvent.click(trigger);
     return screen.getByRole<HTMLInputElement>("textbox");
   };
-
-  preloadTimeLanguage();
 
   it("should not commit an unedited value finer than a microsecond", () => {
     const onChange = vi.fn();

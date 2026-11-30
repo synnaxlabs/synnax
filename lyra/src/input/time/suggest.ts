@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import type { DurationJSON } from "compromise-dates";
+import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import {
   type Anchors,
@@ -16,39 +15,12 @@ import {
   parseTimeStamp,
   type Reading,
 } from "@/input/time/grammar";
-
-const createLanguage = async () => {
-  const [nlp, dates] = await Promise.all([
-    import("compromise"),
-    import("compromise-dates"),
-  ]);
-  return nlp.default.extend(dates.default);
-};
-
-/** The natural-language parser that reads phrases like `tomorrow at 3pm`. */
-export type Language = Awaited<ReturnType<typeof createLanguage>>;
-
-// The parser is a third of the module's weight and only the phrase fallback needs
-// it, so it loads on demand. Until then readings come from the grammar alone.
-let loaded: Language | null = null;
-let loading: Promise<Language> | null = null;
-
-/** @returns the parser once {@link loadLanguage} has resolved, or null. */
-export const loadedLanguage = (): Language | null => loaded;
-
-/** Loads the natural-language parser, once. */
-export const loadLanguage = (): Promise<Language> => {
-  loading ??= createLanguage()
-    .then((language) => {
-      loaded = language;
-      return language;
-    })
-    .catch((err: unknown) => {
-      loading = null;
-      throw errors.fromUnknown(err);
-    });
-  return loading;
-};
+import {
+  expandAbbreviations,
+  normalizeDuration,
+  parseDuration,
+  parsePhrase,
+} from "@/input/time/phrase";
 
 /** The end of a range an input holds. Decides what a bare duration or time means. */
 export type Bound = "start" | "end";
@@ -63,8 +35,6 @@ export interface Suggestion<V> {
 
 export interface SuggestOptions {
   anchors: Anchors;
-  /** Reads phrases the grammar cannot. Null limits readings to the grammar. */
-  language: Language | null;
   /** The value the input held when editing began. */
   current?: TimeStamp;
   bound?: Bound;
@@ -80,35 +50,6 @@ const ANCHOR_NAMES: Record<keyof Anchors, string> = {
 };
 
 const SIGNED_RE = /^([+-])\s*(.+)$/;
-
-// Looked up in exact case before lowercase, so `Ms` stays apart from `ms`.
-const ABBREVIATIONS: Record<string, string> = {
-  Ms: "megaseconds",
-  ms: "milliseconds",
-  s: "seconds",
-  sec: "seconds",
-  secs: "seconds",
-  m: "minutes",
-  min: "minutes",
-  mins: "minutes",
-  h: "hours",
-  hr: "hours",
-  hrs: "hours",
-  d: "days",
-  w: "weeks",
-  wk: "weeks",
-  wks: "weeks",
-};
-
-/** Spells out `5m ago` as `5 minutes ago` so the language parser can read it. */
-const expandAbbreviations = (text: string): string =>
-  text.replace(
-    /(\d+(?:\.\d+)?)\s*(ms|secs?|s|mins?|m|hrs?|h|d|wks?|w)\b/gi,
-    (_, n: string, unit: string) =>
-      `${n} ${ABBREVIATIONS[unit] ?? ABBREVIATIONS[unit.toLowerCase()]}`,
-  );
-
-const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Moves `value` to the calendar day of `day`, keeping its time of day. */
 const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
@@ -127,14 +68,6 @@ const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
 };
 
 const spanWords = (span: TimeSpan): string => span.toString("full") || "0s";
-
-const durationToSpan = (d: DurationJSON): TimeSpan =>
-  TimeSpan.days((d.year ?? 0) * 365 + (d.month ?? 0) * 30 + (d.week ?? 0) * 7)
-    .add(TimeSpan.days(d.day ?? 0))
-    .add(TimeSpan.hours(d.hour ?? 0))
-    .add(TimeSpan.minutes(d.minute ?? 0))
-    .add(TimeSpan.seconds(d.second ?? 0))
-    .add(TimeSpan.milliseconds(d.millisecond ?? 0));
 
 /** Keeps the first reading of each distinct value, up to the cap. */
 const distinct = <S extends { value: { valueOf(): bigint } }>(items: S[]): S[] => {
@@ -184,7 +117,7 @@ const describeReading = (reading: Reading): string => {
  */
 export const suggestTimeStamps = (
   text: string,
-  { anchors, language, current, bound }: SuggestOptions,
+  { anchors, current, bound }: SuggestOptions,
 ): Suggestion<TimeStamp>[] => {
   const out: Suggestion<TimeStamp>[] = [];
   const trimmed = text.trim();
@@ -230,81 +163,27 @@ export const suggestTimeStamps = (
     out.push(stamp(now.sub(unitRun), `${spanWords(unitRun)} ago`));
   }
 
-  // The grammar's exact read is authoritative; language only covers what it misses.
-  if (exact.ok || language == null) return distinct(out);
+  // The grammar's exact read is authoritative; phrases only cover what it misses.
+  if (exact.ok) return distinct(out);
 
   const phrase = expandAbbreviations(trimmed).toLowerCase();
-  const doc = language(phrase);
-  const ctx = { today: now.date(), timezone: localZone() };
-  const dates = doc.dates(ctx).get();
-  for (const d of dates) {
-    if (d.start == null) continue;
-    const start = new TimeStamp(new Date(d.start));
-    const wholeDay = d.unit != null && d.unit !== "time";
-    out.push(stamp(start, wholeDay ? `start of ${phrase}` : phrase));
-    if (wholeDay && bound === "end" && d.end != null)
-      out.push(stamp(new TimeStamp(new Date(d.end)), `end of ${phrase}`));
+  const read = parsePhrase(trimmed, now);
+  if (read != null) {
+    const { range, whole } = read;
+    out.push(stamp(range.start, whole ? `start of ${phrase}` : phrase));
+    if (whole && bound === "end")
+      out.push(stamp(range.end.sub(TimeSpan.MILLISECOND), `end of ${phrase}`));
+    return distinct(out);
   }
-  if (dates.length === 0 && unitRun == null)
-    for (const d of doc.durations().get()) {
-      const span = durationToSpan(d);
-      if (span.isZero) continue;
-      if (bound === "end" && other != null)
-        out.push(stamp(other.add(span), `${spanWords(span)} after the start`));
-      if (bound === "start" && other != null)
-        out.push(stamp(other.sub(span), `${spanWords(span)} before the end`));
-      out.push(stamp(now.add(span), `${spanWords(span)} from now`));
-    }
-
+  const span = typedSpan == null ? parseDuration(trimmed) : null;
+  if (span != null && !span.isZero) {
+    if (bound === "end" && other != null)
+      out.push(stamp(other.add(span), `${spanWords(span)} after the start`));
+    if (bound === "start" && other != null)
+      out.push(stamp(other.sub(span), `${spanWords(span)} before the end`));
+    out.push(stamp(now.add(span), `${spanWords(span)} from now`));
+  }
   return distinct(out);
-};
-
-const WORD_NUMBERS: Record<string, number> = {
-  a: 1,
-  an: 1,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  eleven: 11,
-  twelve: 12,
-  fifteen: 15,
-  twenty: 20,
-  thirty: 30,
-  forty: 40,
-  fifty: 50,
-  sixty: 60,
-  ninety: 90,
-  half: 0.5,
-  quarter: 0.25,
-};
-
-/** Rewrites `an hour and a half` as `1.5 hours` so the parsers can read it. */
-const normalizeDurationWords = (text: string): string => {
-  let t = text.toLowerCase().trim();
-  t = t.replace(
-    /\b(half|quarter) (?:of )?(?:an?|one) (hour|minute|second)\b/g,
-    (_, f, u) => `${WORD_NUMBERS[f]} ${u}s`,
-  );
-  t = t.replace(
-    /\b(\w+) (hours?|minutes?|seconds?|days?) and a half\b/g,
-    (_, n: string, u: string) => `${(WORD_NUMBERS[n] ?? Number(n)) + 0.5} ${u}`,
-  );
-  t = t.replace(
-    /\b(\w+) and a half (hours?|minutes?|seconds?|days?)\b/g,
-    (_, n, u) => `${(WORD_NUMBERS[n] ?? Number(n)) + 0.5} ${u}`,
-  );
-  t = t.replace(
-    /\b(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety)\b/g,
-    (w: string) => String(WORD_NUMBERS[w]),
-  );
-  return t;
 };
 
 const UNIT_NAMES = new Map<bigint, string>([
@@ -331,7 +210,6 @@ const unitName = (unit: TimeSpan): string => {
  */
 export const suggestTimeSpans = (
   text: string,
-  language: Language | null,
   unit: TimeSpan = TimeSpan.SECOND,
 ): Suggestion<TimeSpan>[] => {
   const out: Suggestion<TimeSpan>[] = [];
@@ -342,51 +220,16 @@ export const suggestTimeSpans = (
     const reading = exact.kind === "number" ? unitName(unit) : "duration";
     out.push({ key: exact.value.valueOf().toString(), value: exact.value, reading });
   }
-  const phrase = normalizeDurationWords(expandAbbreviations(trimmed));
-  const normalized = parseTimeSpan(phrase.replace(/\s*(and|,)\s*/g, " "), unit)?.value;
+  const phrase = normalizeDuration(trimmed);
+  const words = phrase.replace(/\s*(?:\band\b|,)\s*/g, " ");
+  const normalized = parseTimeSpan(words, unit)?.value;
   if (normalized != null)
     out.push({
       key: normalized.valueOf().toString(),
       value: normalized,
       reading: phrase,
     });
-  if (language == null) return distinct(out);
-  for (const d of language(phrase).durations().get()) {
-    const span = durationToSpan(d);
-    if (span.isZero) continue;
-    out.push({ key: span.valueOf().toString(), value: span, reading: phrase });
-  }
   return distinct(out);
-};
-
-const LAST_MILLISECOND = TimeSpan.milliseconds(999).valueOf();
-
-/**
- * Reads a phrase as the span it names: all of a calendar unit (`yesterday`, `last
- * week`), the time between two times (`1pm to 2pm`), or nothing for an instant (`2
- * hours ago`, `monday 3pm`).
- */
-const readPhrase = (
-  text: string,
-  language: Language,
-  now: TimeStamp,
-): TimeRange | null => {
-  const doc = language(expandAbbreviations(text).toLowerCase());
-  const dates = doc.dates({ today: now.date(), timezone: localZone() });
-  // Words outside the phrase, such as `test` in `monday test`, name a range instead.
-  if (dates.text() !== doc.text()) return null;
-  const found = dates.get();
-  if (found.length !== 1) return null;
-  const [{ start, end, unit }] = found;
-  if (start == null) return null;
-  const from = new TimeStamp(new Date(start));
-  const to = end == null ? from : new TimeStamp(new Date(end));
-  // A day, week, or month ends on its last millisecond, and a range excludes its end. A
-  // time of day gets the last millisecond of its day too, which is not a real end.
-  if (to.valueOf() % TimeSpan.SECOND.valueOf() !== LAST_MILLISECOND)
-    return new TimeRange(from, to);
-  if (unit == null || unit === "time") return new TimeRange(from, from);
-  return new TimeRange(from, to.add(TimeSpan.MILLISECOND));
 };
 
 const TIME_OF_DAY_RE =
@@ -406,12 +249,12 @@ const addDays = (value: TimeStamp, days: number): TimeStamp => {
 };
 
 /** Reads one side of a range: an instant, or a calendar unit with its whole span. */
-const readSide = (text: string, language: Language, now: TimeStamp): Side | null => {
+const readSide = (text: string, now: TimeStamp): Side | null => {
   const trimmed = text.trim();
   const exact = parseTimeStamp(trimmed, { now });
   const range = exact.ok
     ? new TimeRange(exact.value, exact.value)
-    : readPhrase(trimmed, language, now);
+    : (parsePhrase(trimmed, now)?.range ?? null);
   if (range == null) return null;
   const timeOfDay = TIME_OF_DAY_RE.test(trimmed);
   // A time of day alone is the last one before now, so `10pm` at 01:00 is last night.
@@ -420,16 +263,16 @@ const readSide = (text: string, language: Language, now: TimeStamp): Side | null
   return { range: new TimeRange(addDays(start, -1), addDays(end, -1)), timeOfDay };
 };
 
-type RangeForm = (text: string, language: Language, now: TimeStamp) => TimeRange | null;
+type RangeForm = (text: string, now: TimeStamp) => TimeRange | null;
 
 const FOR_RE = /^(.+?)\s+for\s+(.+)$/i;
 
 /** `2h ago for 1h`, `yesterday 1pm for 30m`. */
-const readFor: RangeForm = (text, language, now) => {
+const readFor: RangeForm = (text, now) => {
   const match = FOR_RE.exec(text);
   if (match == null) return null;
-  const from = readSide(match[1], language, now);
-  const [length] = suggestTimeSpans(match[2], language);
+  const from = readSide(match[1], now);
+  const [length] = suggestTimeSpans(match[2]);
   if (from == null || length == null) return null;
   const { start } = from.range;
   return new TimeRange(start, start.add(length.value));
@@ -438,10 +281,10 @@ const readFor: RangeForm = (text, language, now) => {
 const SINCE_RE = /^since\s+(.+)$/i;
 
 /** `since 8am`, `since yesterday`. */
-const readSince: RangeForm = (text, language, now) => {
+const readSince: RangeForm = (text, now) => {
   const match = SINCE_RE.exec(text);
   if (match == null) return null;
-  const from = readSide(match[1], language, now);
+  const from = readSide(match[1], now);
   return from == null ? null : new TimeRange(from.range.start, now);
 };
 
@@ -449,11 +292,11 @@ const BETWEEN_RE =
   /^(?:from\s+)?(.+?)(?:\s+(?:to|until|till|through)\s+|\s*→\s*|\s+-\s+)(.+)$/i;
 
 /** `3h ago to 1h ago`, `monday 3pm to tuesday 4pm`, `13:00 to 14:00 yesterday`. */
-const readBetween: RangeForm = (text, language, now) => {
+const readBetween: RangeForm = (text, now) => {
   const match = BETWEEN_RE.exec(text);
   if (match == null) return null;
-  const from = readSide(match[1], language, now);
-  const to = readSide(match[2], language, now);
+  const from = readSide(match[1], now);
+  const to = readSide(match[2], now);
   if (from == null || to == null) return null;
   let start = from.range.start;
   let end = to.range.end;
@@ -474,8 +317,8 @@ const INSTANT_LENGTH = TimeSpan.HOUR;
  * `yesterday`, `nov 17 9am-10am`: the span the text names. An instant alone (`1h ago`,
  * `yesterday 1pm`) starts an hour, cut short at now.
  */
-const readWhole: RangeForm = (text, language, now) => {
-  const whole = readSide(text, language, now);
+const readWhole: RangeForm = (text, now) => {
+  const whole = readSide(text, now);
   if (whole == null) return null;
   const { range } = whole;
   if (!range.span.isZero) return range;
@@ -493,14 +336,10 @@ const RANGE_FORMS: RangeForm[] = [readFor, readSince, readBetween, readWhole];
  * ends at now at the latest.
  * @returns the range, or null when the whole text is not one range of positive length.
  */
-export const suggestTimeRange = (
-  text: string,
-  language: Language,
-  now: TimeStamp,
-): TimeRange | null => {
+export const suggestTimeRange = (text: string, now: TimeStamp): TimeRange | null => {
   const trimmed = text.trim();
   for (const read of RANGE_FORMS) {
-    const range = read(trimmed, language, now);
+    const range = read(trimmed, now);
     if (range != null && range.isValid && !range.span.isZero) return range;
   }
   return null;

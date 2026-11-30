@@ -17,7 +17,6 @@ import { useNow } from "@/hooks";
 import { type BaseProps, Editor, type EditorProps } from "@/input/time/Editor";
 import { roundNumeric } from "@/input/time/grammar";
 import { suggestTimeSpans } from "@/input/time/suggest";
-import { useLanguage } from "@/input/time/useLanguage";
 import type { Control } from "@/input/types";
 import { Text } from "@/text";
 
@@ -89,8 +88,7 @@ export const TimeSpan = ({
   // A unit finer than a second sets short spans, so the examples start short.
   const short = unit.lessThan(XTimeSpan.SECOND);
 
-  const language = useLanguage();
-  const suggest = (text: string) => suggestTimeSpans(text, language, unit);
+  const suggest = (text: string) => suggestTimeSpans(text, unit);
 
   const handleCommit = (span: XTimeSpan): void => {
     const next = Number(span.valueOf());

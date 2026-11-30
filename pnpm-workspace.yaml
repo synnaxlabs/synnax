@@ -160,8 +160,6 @@ catalog:
   # Pinned: a compiler upgrade can change what gets memoized.
   babel-plugin-react-compiler: 1.0.0
   clsx: ^2.1.1
-  compromise: ^14.20.0
-  compromise-dates: ^3.11.0
   d3-scale: ^4.0.3
   d3-time: ^3.1.0
   dompurify: ^3.4.18

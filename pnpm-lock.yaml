@@ -426,12 +426,6 @@ catalogs:
     clsx:
       specifier: ^2.1.1
       version: 2.1.1
-    compromise:
-      specifier: ^14.20.0
-      version: 14.20.0
-    compromise-dates:
-      specifier: ^3.11.0
-      version: 3.11.0
     d3-scale:
       specifier: ^4.0.3
       version: 4.0.3
@@ -796,7 +790,7 @@ importers:
         version: 8.18.2
       '@vitest/browser-playwright':
         specifier: 'catalog:'
-        version: 5.1.1(@vitest/browser@5.1.1)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(playwright@1.65.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)
+        version: 5.1.1(@vitest/browser@5.1.1)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(playwright@1.65.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.1(@vitest/browser-playwright@5.1.1)(@vitest/browser@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)
@@ -1266,12 +1260,6 @@ importers:
       clsx:
         specifier: 'catalog:'
         version: 2.1.1
-      compromise:
-        specifier: 'catalog:'
-        version: 14.20.0
-      compromise-dates:
-        specifier: 'catalog:'
-        version: 3.11.0(compromise@14.20.0)
       mathjs:
         specifier: 'catalog:'
         version: 15.2.0
@@ -6351,17 +6339,6 @@ packages:
   complex.js@2.4.3:
     resolution: {integrity: sha512-UrQVSUur14tNX6tiP4y8T4w4FeJAX3bi2cIv0pu/DTLFNxoq7z2Yh83Vfzztj6Px3X/lubqQ9IrPp7Bpn6p4MQ==}
 
-  compromise-dates@3.11.0:
-    resolution: {integrity: sha512-xK8ZJ3eAa6KqVgpX1DvNNZg8CfLKjkbQp59dSiptce9JzPCKX4kXsy/XlppHikEZUozwm27Vh3U4vw+KIQJswg==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      compromise: ^14.20.0
-
-  compromise@14.20.0:
-    resolution: {integrity: sha512-XFtjCI4hs8jde5uY/3KqlKQ12dt4h1mAYVPnss0o91ia0971VdluY4ZN9GlxbV9zI8DW2YP+NzGqpnsFFidenA==}
-    engines: {node: '>=18'}
-    hasBin: true
-
   concat-map@0.0.1:
     resolution: {integrity: sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg==}
 
@@ -6687,10 +6664,6 @@ packages:
   editions@6.22.0:
     resolution: {integrity: sha512-UgGlf8IW75je7HZjNDpJdCv4cGJWIi6yumFdZ0R7A8/CIhQiWUjyGLCxdHpd8bmyD1gnkfUNK0oeOXqUS2cpfQ==}
     engines: {ecmascript: '>= es5', node: '>=4'}
-
-  efrt@2.9.0:
-    resolution: {integrity: sha512-ZMAvlcu4AfmtJ4K/0hs0uofVUZPSeLG/w4yOyZawQLl9YEy8iDKIxIIPsUAlS907clC7bgD17e73vi5unwNE/g==}
-    engines: {node: '>=12.0.0'}
 
   electron-to-chromium@1.5.399:
     resolution: {integrity: sha512-lEcqhErbHjXRvd41rnWLpzbyU/IXfIYo7QwaFWmxGeLiLyY2TBCdHnWY88vB+p3ubnihRypDm66panXl7TylLA==}
@@ -8802,16 +8775,6 @@ packages:
   space-separated-tokens@2.0.2:
     resolution: {integrity: sha512-PEGlAwrG8yXGXRjW32fGbg66JAlOAwbObuqVoJpv/mRgoWDQfgH1wDPvtzWyUSNAXBGSk8h755YDbbcEy3SH2Q==}
 
-  spacetime-holiday@0.4.0:
-    resolution: {integrity: sha512-VP4b3ZqUdCuaObEpjlZWtqOtnID8RoDe7+RaV2c3+uSYa+CtuG2JilnsfFfLCvGvt5UV9R9oQtK+ObCNeV95+g==}
-    engines: {node: '>=18.0.0'}
-    peerDependencies:
-      spacetime: '>=7.0.0'
-
-  spacetime@7.17.1:
-    resolution: {integrity: sha512-G8QQ4/eOXxytiIEHaMLC0wurTVUB81n1UsH1+GC6w5/FvXv3StosHelI6PDsuMMB0+cTCA8yjKYeZkXV+lqBCQ==}
-    engines: {node: '>=18.0.0'}
-
   spdx-exceptions@2.5.0:
     resolution: {integrity: sha512-PiU42r+xO4UbUS1buo3LPJkjlO7430Xn5SVAhdpzzsPHsjbYVflnnFdATgabnLude+Cqu25p6N+g2lw/PFsa4w==}
 
@@ -8908,10 +8871,6 @@ packages:
 
   suf-log@2.5.3:
     resolution: {integrity: sha512-KvC8OPjzdNOe+xQ4XWJV2whQA0aM1kGVczMQ8+dStAO6KfEB140JEVQ9dE76ONZ0/Ylf67ni4tILPJB41U0eow==}
-
-  suffix-thumb@6.1.0:
-    resolution: {integrity: sha512-Lh1ZP+tj1TWnlw3RsR6eY/ARhZ3fIPrquE2Xts/wnGB7j1od2OZbCrWYsahkuaLqY7omsNKDUA6JITtE4elhfw==}
-    engines: {node: '>=18'}
 
   supports-color@5.5.0:
     resolution: {integrity: sha512-QjVjwdXIt408MIiAqCX4oUKsgU2EqAGzs2Ppkm4aQYbjm+ZEWEcW4SfFNTr4uMNZma0ey4f5lgLrkB0aX0QMow==}
@@ -13899,17 +13858,6 @@ snapshots:
 
   complex.js@2.4.3: {}
 
-  compromise-dates@3.11.0(compromise@14.20.0):
-    dependencies:
-      compromise: 14.20.0
-      spacetime: 7.17.1
-      spacetime-holiday: 0.4.0(spacetime@7.17.1)
-
-  compromise@14.20.0:
-    dependencies:
-      efrt: 2.9.0
-      suffix-thumb: 6.1.0
-
   concat-map@0.0.1: {}
 
   consola@3.4.2: {}
@@ -14141,8 +14089,6 @@ snapshots:
   editions@6.22.0:
     dependencies:
       version-range: 4.15.0
-
-  efrt@2.9.0: {}
 
   electron-to-chromium@1.5.399: {}
 
@@ -16768,12 +16714,6 @@ snapshots:
 
   space-separated-tokens@2.0.2: {}
 
-  spacetime-holiday@0.4.0(spacetime@7.17.1):
-    dependencies:
-      spacetime: 7.17.1
-
-  spacetime@7.17.1: {}
-
   spdx-exceptions@2.5.0: {}
 
   spdx-expression-parse@5.0.0:
@@ -16888,8 +16828,6 @@ snapshots:
   suf-log@2.5.3:
     dependencies:
       s.color: 0.0.15
-
-  suffix-thumb@6.1.0: {}
 
   supports-color@5.5.0:
     dependencies:

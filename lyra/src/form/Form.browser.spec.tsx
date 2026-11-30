@@ -20,7 +20,6 @@ import { Form } from "@/form";
 import { Input } from "@/input";
 import { Select } from "@/select";
 import { computed, renderThemed, resolve } from "@/styletest";
-import { preloadTimeLanguage } from "@/testutil";
 
 const renderSections = async (
   x: boolean,
@@ -271,7 +270,6 @@ describe("Form", () => {
 
 describe("Form", () => {
   describe("TimeSpanField", () => {
-    preloadTimeLanguage();
     const spanSchema = z.object({
       timeoutMs: z.number(),
       keepAlive: z.number().optional(),
