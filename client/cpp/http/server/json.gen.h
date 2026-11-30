@@ -194,7 +194,7 @@ inline Server Server::parse(x::json::Parser parser) {
         parser.field_err("timeout", "must be greater than or equal to 10ms");
     if (!parser.field_has_err("timeout") &&
         result.timeout.nanoseconds() > 3600000000000)
-        parser.field_err("timeout", "must be less than or equal to 1h0m0s");
+        parser.field_err("timeout", "must be less than or equal to 1h");
     if (!parser.field_has_err("max_concurrent_requests") &&
         result.max_concurrent_requests < 1)
         parser.field_err(
@@ -274,7 +274,7 @@ inline Identity Identity::parse(x::json::Parser parser) {
         parser.field_err("timeout", "must be greater than or equal to 10ms");
     if (!parser.field_has_err("timeout") &&
         result.timeout.nanoseconds() > 3600000000000)
-        parser.field_err("timeout", "must be less than or equal to 1h0m0s");
+        parser.field_err("timeout", "must be less than or equal to 1h");
     if (!parser.field_has_err("max_concurrent_requests") &&
         result.max_concurrent_requests < 1)
         parser.field_err(

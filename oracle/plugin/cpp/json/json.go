@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/validation"
@@ -36,6 +35,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	xtelem "github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -437,6 +437,9 @@ func numberChecks(fields []resolution.Field, data *templateData) []checkData {
 		rules := validation.FieldRules(f, data.table)
 		value, guard := checkTarget(f)
 		literal := numberLiteral
+		if base == "float32" || base == "float64" {
+			literal = floatLiteral
+		}
 		access := "result." + memberName(f) + "."
 		if f.Optional {
 			access = "result." + memberName(f) + "->"
@@ -498,9 +501,17 @@ func numberLiteral(n *validation.Number) string {
 	return strconv.FormatFloat(n.Float, 'g', -1, 64)
 }
 
-// spanLiteral renders n nanoseconds as a duration, such as 10ms.
+// floatLiteral renders n as Go formats a float in a validation message, such as 1e+09.
+func floatLiteral(n *validation.Number) string {
+	if n.IsInt {
+		return strconv.FormatFloat(float64(n.Int), 'g', -1, 64)
+	}
+	return strconv.FormatFloat(n.Float, 'g', -1, 64)
+}
+
+// spanLiteral renders n nanoseconds as Go renders a TimeSpan, such as 4s 294ms.
 func spanLiteral(n *validation.Number) string {
-	return time.Duration(n.Int).String()
+	return xtelem.TimeSpan(n.Int).String()
 }
 
 // serializerTypeParams returns the type parameters of form that have no default.

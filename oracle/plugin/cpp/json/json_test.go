@@ -1519,9 +1519,13 @@ var _ = Describe("C++ JSON Plugin", func() {
 						port uint32? @validate min 1
 						period telem.TimeSpan {
 							@validate min 1s
+							@validate max 3600s
 							@validate multiple_of 1ms
 						}
-						rate telem.Rate @validate gt 0
+						rate telem.Rate {
+							@validate gt 0
+							@validate max 1000000000
+						}
 					}
 				`
 				resp := MustGenerate(source, "config", loader, jsonPlugin)
@@ -1540,6 +1544,8 @@ var _ = Describe("C++ JSON Plugin", func() {
         parser.field_err("period", "must be a multiple of 1ms");`,
 					`if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
         parser.field_err("rate", "must be greater than 0");`,
+					`parser.field_err("period", "must be less than or equal to 1h");`,
+					`parser.field_err("rate", "must be less than or equal to 1e+09");`,
 				)
 			})
 

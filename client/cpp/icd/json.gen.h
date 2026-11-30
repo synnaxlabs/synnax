@@ -261,7 +261,7 @@ inline Poll Poll::parse(x::json::Parser parser) {
     if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
         parser.field_err("rate", "must be greater than 0");
     if (!parser.field_has_err("rate") && result.rate.hz() > 1000000000)
-        parser.field_err("rate", "must be less than or equal to 1000000000");
+        parser.field_err("rate", "must be less than or equal to 1e+09");
     return result;
 }
 

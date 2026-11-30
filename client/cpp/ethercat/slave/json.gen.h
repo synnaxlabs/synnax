@@ -84,13 +84,19 @@ inline OpModeChoice OpModeChoice::parse(x::json::Parser parser) {
         parser.field_err("sync0_cycle", "must be greater than or equal to 1ns");
     if (result.sync0_cycle.has_value() && !parser.field_has_err("sync0_cycle") &&
         result.sync0_cycle->nanoseconds() > 4294967295)
-        parser.field_err("sync0_cycle", "must be less than or equal to 4.294967295s");
+        parser.field_err(
+            "sync0_cycle",
+            "must be less than or equal to 4s 294ms 967µs 295ns"
+        );
     if (result.sync1_cycle.has_value() && !parser.field_has_err("sync1_cycle") &&
         result.sync1_cycle->nanoseconds() < 1)
         parser.field_err("sync1_cycle", "must be greater than or equal to 1ns");
     if (result.sync1_cycle.has_value() && !parser.field_has_err("sync1_cycle") &&
         result.sync1_cycle->nanoseconds() > 4294967295)
-        parser.field_err("sync1_cycle", "must be less than or equal to 4.294967295s");
+        parser.field_err(
+            "sync1_cycle",
+            "must be less than or equal to 4s 294ms 967µs 295ns"
+        );
     return result;
 }
 

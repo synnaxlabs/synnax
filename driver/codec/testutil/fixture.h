@@ -50,8 +50,8 @@ T integer_of(const std::string &raw) {
 std::string error_data(const std::string &go);
 
 /// @brief returns the message m, in the form that the fixtures write it. Message is
-/// JSONMessage, TextMessage, or BinaryMessage. It keeps a value that the schema rules
-/// refuse, so that a fixture can check the codec's own check of that value.
+/// JSONMessage, TextMessage, or BinaryMessage. It keeps a bit length that the schema
+/// rules refuse, so that a fixture can test the codec's own check of it.
 template<typename Message>
 Message parse_message(const nlohmann::json &m);
 
