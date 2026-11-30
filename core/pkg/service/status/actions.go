@@ -20,22 +20,22 @@ func (CreatePayload) Handle(Status[any]) (Status[any], error) {
 	return Status[any]{}, actions.CoreOnlyError("a status create")
 }
 
-// Handle applies the set to the status's name or labels.
+// Handle applies the set to the status.
 func (p SetPayload) Handle(s Status[any]) (Status[any], error) {
 	return apply(s, patch.Set(p))
 }
 
-// Handle applies the remove to the status's name or labels.
+// Handle applies the remove to the status.
 func (p RemovePayload) Handle(s Status[any]) (Status[any], error) {
 	return apply(s, patch.Remove(p))
 }
 
-// Handle applies the insert to the status's name or labels.
+// Handle applies the insert to the status.
 func (p InsertPayload) Handle(s Status[any]) (Status[any], error) {
 	return apply(s, patch.Insert(p))
 }
 
-// Handle applies the move to the status's name or labels.
+// Handle applies the move to the status.
 func (p MovePayload) Handle(s Status[any]) (Status[any], error) {
 	return apply(s, patch.Move(p))
 }

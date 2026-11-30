@@ -353,12 +353,11 @@ minor-version boundary: the Driver's version-mismatch status carries the status
 ## Path actions
 
 `@patch` marks a field of a document (a struct with `action Set = patch.Set`) that path
-actions may edit. A path to any other field fails, so a Core-owned field such as
-`labels` gets no tag. Go generates a `Patch` method for the document and for every
-struct that a `@patch` field reaches, in the version package that declares the struct. A
-struct with a hand-written Go JSON decoder, such as `color.Color`, declares
-`@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
-runs the decoder.
+actions may edit. A path to any other field fails, so a Core-owned field such as `key`
+gets no tag. Go generates a `Patch` method for the document and for every struct that a
+`@patch` field reaches, in the version package that declares the struct. A struct with a
+hand-written Go JSON decoder, such as `color.Color`, declares `@go json hand` and gets
+no `Patch` method. Only a whole set changes it, and that set runs the decoder.
 
 A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
 insert or remove of one value keeps a concurrent edit of another value.
