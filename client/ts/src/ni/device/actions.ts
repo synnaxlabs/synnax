@@ -36,6 +36,7 @@ const documentZ = z.object({
   name: z.string(),
   serial: z.string(),
   resourceName: z.string(),
+  alias: z.string(),
   model: z.string(),
   chassis: zod.nullToUndefined(niChassis.keyZ),
   hardware: zod.nullToUndefined(hardwareZ),
