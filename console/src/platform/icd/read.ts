@@ -9,7 +9,7 @@
 
 import type { channel, icd, Synnax } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { DataType, type deep, unique } from "@synnaxlabs/x";
+import { array, DataType, type deep, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
 
@@ -27,14 +27,7 @@ export interface ReadSource {
 export const mostRead = (sources: Pick<ReadSource, "icd">[]): icd.Key | undefined => {
   const counts = new Map<icd.Key, number>();
   for (const { icd: key } of sources) counts.set(key, (counts.get(key) ?? 0) + 1);
-  let most: icd.Key | undefined;
-  let count = 0;
-  for (const [key, n] of counts)
-    if (n > count) {
-      most = key;
-      count = n;
-    }
-  return most;
+  return array.maxBy([...counts], ([, n]) => n)?.[0];
 };
 
 /** The messages of each ICD, by ICD key. */
@@ -49,6 +42,19 @@ export const fieldsPath = (key: icd.MessageKey): deep.Path<Field[]> =>
 
 export const jsonFields = (message?: icd.Message | null): icd.JSONField[] =>
   message?.payload.format === "json" ? message.payload.fields : [];
+
+/**
+ * @returns the fields of message that a write binds. The identifier field of a binary
+ * message takes no binding.
+ */
+export const writeFields = (message?: icd.Message | null): Field[] => {
+  if (message == null) return [];
+  const { payload } = message;
+  if (payload.format !== "binary" || payload.identifier?.type !== "field")
+    return payload.fields;
+  const { field } = payload.identifier;
+  return payload.fields.filter(({ key }) => key !== field);
+};
 
 export const retrieveMessages = async (
   client: Synnax,
@@ -92,12 +98,23 @@ export const treeFieldOf = (field: Field): TreeField => ({
   readable: isReadable(field),
 });
 
-/** @returns whether a read can index on the field: a JSON timestamp with no default. */
+/**
+ * @returns whether a read fills a missing value of field from its default. A now or
+ * random default is the value of a send, so a read ignores it.
+ */
+export const fillsOnRead = (field: icd.JSONField): boolean => {
+  if (field.default == null) return false;
+  if (field.type === "timestamp" || field.type === "uuid")
+    return field.default.type === "constant";
+  return true;
+};
+
+/**
+ * @returns whether a read can index on the field: a JSON timestamp with no default that
+ * a read fills.
+ */
 export const isIndexable = (field?: Field): boolean =>
-  field != null &&
-  "type" in field &&
-  field.type === "timestamp" &&
-  field.default == null;
+  field != null && "type" in field && field.type === "timestamp" && !fillsOnRead(field);
 
 /** @returns the data types that a channel of field cannot take. */
 export const hiddenDataTypes = (field: Field): DataType[] =>
@@ -106,8 +123,8 @@ export const hiddenDataTypes = (field: Field): DataType[] =>
 /**
  * @returns read, changed to suit the fields of its message: no binding of a field that
  * is gone or that the Core cannot read, no data type that its field cannot convert to,
- * and no index that is not a timestamp field. An index field with a default stays, for
- * its error to show.
+ * and no index that is not a timestamp field. An index field with a constant default
+ * stays, for its error to show.
  */
 export const suit = (read: icd.ReadMessage, fields: Field[]): icd.ReadMessage => {
   const byKey = new Map(fields.map((f) => [f.key, f]));

@@ -196,6 +196,8 @@ export interface TreeListProps extends Tree.UseReturn<string> {
   addLabel: string;
   onAdd: () => void;
   addDisabled?: boolean;
+  /** Set, turns off the add button and says why. */
+  addDisabledReason?: string;
   children: Component.RenderProp<Tree.ItemRenderProps<string>>;
 }
 
@@ -211,6 +213,7 @@ export const TreeList = ({
   addLabel,
   onAdd,
   addDisabled = false,
+  addDisabledReason,
   children,
   ...props
 }: TreeListProps): ReactElement => {
@@ -235,7 +238,8 @@ export const TreeList = ({
         <Button.CreateListItem
           size="small"
           onClick={onAdd}
-          disabled={addDisabled}
+          disabled={addDisabled || addDisabledReason != null}
+          tooltip={addDisabledReason}
           className={CSS.BE("panes", "create")}
         >
           {addLabel}
