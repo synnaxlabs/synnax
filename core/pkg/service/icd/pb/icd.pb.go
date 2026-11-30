@@ -37,22 +37,25 @@ const (
 type ChecksumAlgorithm int32
 
 const (
-	ChecksumAlgorithm_CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE ChecksumAlgorithm = 0
-	ChecksumAlgorithm_CHECKSUM_ALGORITHM_CRC_16_MODBUS      ChecksumAlgorithm = 1
-	ChecksumAlgorithm_CHECKSUM_ALGORITHM_CRC_32             ChecksumAlgorithm = 2
+	ChecksumAlgorithm_CHECKSUM_ALGORITHM_UNSPECIFIED        ChecksumAlgorithm = 0
+	ChecksumAlgorithm_CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE ChecksumAlgorithm = 1
+	ChecksumAlgorithm_CHECKSUM_ALGORITHM_CRC_16_MODBUS      ChecksumAlgorithm = 2
+	ChecksumAlgorithm_CHECKSUM_ALGORITHM_CRC_32             ChecksumAlgorithm = 3
 )
 
 // Enum value maps for ChecksumAlgorithm.
 var (
 	ChecksumAlgorithm_name = map[int32]string{
-		0: "CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE",
-		1: "CHECKSUM_ALGORITHM_CRC_16_MODBUS",
-		2: "CHECKSUM_ALGORITHM_CRC_32",
+		0: "CHECKSUM_ALGORITHM_UNSPECIFIED",
+		1: "CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE",
+		2: "CHECKSUM_ALGORITHM_CRC_16_MODBUS",
+		3: "CHECKSUM_ALGORITHM_CRC_32",
 	}
 	ChecksumAlgorithm_value = map[string]int32{
-		"CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE": 0,
-		"CHECKSUM_ALGORITHM_CRC_16_MODBUS":      1,
-		"CHECKSUM_ALGORITHM_CRC_32":             2,
+		"CHECKSUM_ALGORITHM_UNSPECIFIED":        0,
+		"CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE": 1,
+		"CHECKSUM_ALGORITHM_CRC_16_MODBUS":      2,
+		"CHECKSUM_ALGORITHM_CRC_32":             3,
 	}
 )
 
@@ -87,19 +90,22 @@ func (ChecksumAlgorithm) EnumDescriptor() ([]byte, []int) {
 type ByteOrder int32
 
 const (
-	ByteOrder_BYTE_ORDER_LITTLE_ENDIAN ByteOrder = 0
-	ByteOrder_BYTE_ORDER_BIG_ENDIAN    ByteOrder = 1
+	ByteOrder_BYTE_ORDER_UNSPECIFIED   ByteOrder = 0
+	ByteOrder_BYTE_ORDER_LITTLE_ENDIAN ByteOrder = 1
+	ByteOrder_BYTE_ORDER_BIG_ENDIAN    ByteOrder = 2
 )
 
 // Enum value maps for ByteOrder.
 var (
 	ByteOrder_name = map[int32]string{
-		0: "BYTE_ORDER_LITTLE_ENDIAN",
-		1: "BYTE_ORDER_BIG_ENDIAN",
+		0: "BYTE_ORDER_UNSPECIFIED",
+		1: "BYTE_ORDER_LITTLE_ENDIAN",
+		2: "BYTE_ORDER_BIG_ENDIAN",
 	}
 	ByteOrder_value = map[string]int32{
-		"BYTE_ORDER_LITTLE_ENDIAN": 0,
-		"BYTE_ORDER_BIG_ENDIAN":    1,
+		"BYTE_ORDER_UNSPECIFIED":   0,
+		"BYTE_ORDER_LITTLE_ENDIAN": 1,
+		"BYTE_ORDER_BIG_ENDIAN":    2,
 	}
 )
 
@@ -134,22 +140,25 @@ func (ByteOrder) EnumDescriptor() ([]byte, []int) {
 type LengthSize int32
 
 const (
-	LengthSize_LENGTH_SIZE_ONE  LengthSize = 0
-	LengthSize_LENGTH_SIZE_TWO  LengthSize = 1
-	LengthSize_LENGTH_SIZE_FOUR LengthSize = 2
+	LengthSize_LENGTH_SIZE_UNSPECIFIED LengthSize = 0
+	LengthSize_LENGTH_SIZE_ONE         LengthSize = 1
+	LengthSize_LENGTH_SIZE_TWO         LengthSize = 2
+	LengthSize_LENGTH_SIZE_FOUR        LengthSize = 3
 )
 
 // Enum value maps for LengthSize.
 var (
 	LengthSize_name = map[int32]string{
-		0: "LENGTH_SIZE_ONE",
-		1: "LENGTH_SIZE_TWO",
-		2: "LENGTH_SIZE_FOUR",
+		0: "LENGTH_SIZE_UNSPECIFIED",
+		1: "LENGTH_SIZE_ONE",
+		2: "LENGTH_SIZE_TWO",
+		3: "LENGTH_SIZE_FOUR",
 	}
 	LengthSize_value = map[string]int32{
-		"LENGTH_SIZE_ONE":  0,
-		"LENGTH_SIZE_TWO":  1,
-		"LENGTH_SIZE_FOUR": 2,
+		"LENGTH_SIZE_UNSPECIFIED": 0,
+		"LENGTH_SIZE_ONE":         1,
+		"LENGTH_SIZE_TWO":         2,
+		"LENGTH_SIZE_FOUR":        3,
 	}
 )
 
@@ -671,14 +680,14 @@ func (x *Checksum) GetAlgorithm() ChecksumAlgorithm {
 	if x != nil {
 		return x.Algorithm
 	}
-	return ChecksumAlgorithm_CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE
+	return ChecksumAlgorithm_CHECKSUM_ALGORITHM_UNSPECIFIED
 }
 
 func (x *Checksum) GetByteOrder() ByteOrder {
 	if x != nil {
 		return x.ByteOrder
 	}
-	return ByteOrder_BYTE_ORDER_LITTLE_ENDIAN
+	return ByteOrder_BYTE_ORDER_UNSPECIFIED
 }
 
 // ICD is an interface control document: the messages a system sends and receives, and
@@ -1107,7 +1116,7 @@ func (x *BinaryBaseField) GetByteOrder() ByteOrder {
 	if x != nil {
 		return x.ByteOrder
 	}
-	return ByteOrder_BYTE_ORDER_LITTLE_ENDIAN
+	return ByteOrder_BYTE_ORDER_UNSPECIFIED
 }
 
 func (x *BinaryBaseField) GetMultiplexor() string {
@@ -2718,14 +2727,14 @@ func (x *FramingSyncPayload) GetLengthSize() LengthSize {
 	if x != nil {
 		return x.LengthSize
 	}
-	return LengthSize_LENGTH_SIZE_ONE
+	return LengthSize_LENGTH_SIZE_UNSPECIFIED
 }
 
 func (x *FramingSyncPayload) GetByteOrder() ByteOrder {
 	if x != nil {
 		return x.ByteOrder
 	}
-	return ByteOrder_BYTE_ORDER_LITTLE_ENDIAN
+	return ByteOrder_BYTE_ORDER_UNSPECIFIED
 }
 
 func (x *FramingSyncPayload) GetLengthAdjustment() int32 {
@@ -4315,19 +4324,22 @@ const file_core_pkg_service_icd_pb_icd_proto_rawDesc = "" +
 	"\bRawValue\x12B\n" +
 	"\ainteger\x18\x01 \x01(\v2&.service.icd.pb.RawValueIntegerPayloadH\x00R\ainteger\x12E\n" +
 	"\bunsigned\x18\x02 \x01(\v2'.service.icd.pb.RawValueUnsignedPayloadH\x00R\bunsignedB\t\n" +
-	"\avariant*\x83\x01\n" +
-	"\x11ChecksumAlgorithm\x12)\n" +
-	"%CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE\x10\x00\x12$\n" +
-	" CHECKSUM_ALGORITHM_CRC_16_MODBUS\x10\x01\x12\x1d\n" +
-	"\x19CHECKSUM_ALGORITHM_CRC_32\x10\x02*D\n" +
-	"\tByteOrder\x12\x1c\n" +
-	"\x18BYTE_ORDER_LITTLE_ENDIAN\x10\x00\x12\x19\n" +
-	"\x15BYTE_ORDER_BIG_ENDIAN\x10\x01*L\n" +
+	"\avariant*\xa7\x01\n" +
+	"\x11ChecksumAlgorithm\x12\"\n" +
+	"\x1eCHECKSUM_ALGORITHM_UNSPECIFIED\x10\x00\x12)\n" +
+	"%CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE\x10\x01\x12$\n" +
+	" CHECKSUM_ALGORITHM_CRC_16_MODBUS\x10\x02\x12\x1d\n" +
+	"\x19CHECKSUM_ALGORITHM_CRC_32\x10\x03*`\n" +
+	"\tByteOrder\x12\x1a\n" +
+	"\x16BYTE_ORDER_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18BYTE_ORDER_LITTLE_ENDIAN\x10\x01\x12\x19\n" +
+	"\x15BYTE_ORDER_BIG_ENDIAN\x10\x02*i\n" +
 	"\n" +
-	"LengthSize\x12\x13\n" +
-	"\x0fLENGTH_SIZE_ONE\x10\x00\x12\x13\n" +
-	"\x0fLENGTH_SIZE_TWO\x10\x01\x12\x14\n" +
-	"\x10LENGTH_SIZE_FOUR\x10\x02B\xa9\x01\n" +
+	"LengthSize\x12\x1b\n" +
+	"\x17LENGTH_SIZE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fLENGTH_SIZE_ONE\x10\x01\x12\x13\n" +
+	"\x0fLENGTH_SIZE_TWO\x10\x02\x12\x14\n" +
+	"\x10LENGTH_SIZE_FOUR\x10\x03B\xa9\x01\n" +
 	"\x12com.service.icd.pbB\bIcdProtoP\x01Z/github.com/synnaxlabs/synnax/pkg/service/icd/pb\xa2\x02\x03SIP\xaa\x02\x0eService.Icd.Pb\xca\x02\x0eService\\Icd\\Pb\xe2\x02\x1aService\\Icd\\Pb\\GPBMetadata\xea\x02\x10Service::Icd::Pbb\x06proto3"
 
 var (

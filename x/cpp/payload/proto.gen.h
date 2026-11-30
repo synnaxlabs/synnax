@@ -65,7 +65,7 @@ kind_from_pb(::x::payload::pb::Kind pb) {
         case ::x::payload::pb::KIND_BYTES:
             return {KIND_BYTES, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Kind protobuf value")};
+            return {{}, x::errors::Error("unrecognized Kind protobuf value")};
     }
 }
 
@@ -98,7 +98,7 @@ time_format_from_pb(::x::payload::pb::TimeFormat pb) {
         case ::x::payload::pb::TIME_FORMAT_UNIX_NS:
             return {TIME_FORMAT_UNIX_NS, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized TimeFormat protobuf value")};
+            return {{}, x::errors::Error("unrecognized TimeFormat protobuf value")};
     }
 }
 
