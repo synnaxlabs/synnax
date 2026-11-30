@@ -682,34 +682,48 @@ func typeName(ref resolution.TypeRef, table *resolution.Table) string {
 	return ref.Name
 }
 
-// validatePatternRules errors on a field or a type that sets a pattern rule when its
-// type chain already sets one, since one value cannot carry both patterns.
+// validatePatternRules errors on a @validate pattern that is malformed or not on a
+// string, on a field whose @go validate pattern would hide a @validate pattern of the
+// field or its type, and on a field or a type that sets a pattern rule when its type
+// chain already sets one.
 func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
+		report := func(p string) {
+			diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
+		}
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
-			chain := validation.TypeChain(
-				resolution.TypeRef{Name: t.QualifiedName},
-				table,
-			)
+			ref := resolution.TypeRef{Name: t.QualifiedName}
+			for _, p := range portablePatternProblems(t.QualifiedName, t.Domains, ref, table) {
+				report(p)
+			}
+			chain := validation.TypeChain(ref, table)
 			if hasPattern(t.Domains) && len(chain) > 0 &&
 				validation.TypeRules(chain[1:]).Pattern != nil {
-				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-					"%s has a pattern rule, but its type already sets one",
-					t.QualifiedName,
-				))
+				report(
+					t.QualifiedName + " has a pattern rule, but its type already sets one",
+				)
 			}
 		case resolution.StructForm:
 			for _, f := range ownedFields(t, form, table) {
+				name := t.QualifiedName + "." + f.Name
+				typePattern := validation.TypeRules(
+					validation.TypeChain(f.Type, table),
+				).Pattern != nil
+				if validation.Matches(f.Domains, "go") != nil &&
+					(hasPattern(f.Domains) || typePattern) {
+					report(
+						name + " has both a @validate and a @go validate pattern rule",
+					)
+				}
 				if !hasPattern(f.Domains) {
 					continue
 				}
-				chain := validation.TypeChain(f.Type, table)
-				if validation.TypeRules(chain).Pattern != nil {
-					diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-						"%s.%s has a pattern rule, but its type already sets one",
-						t.QualifiedName, f.Name,
-					))
+				for _, p := range portablePatternProblems(name, f.Domains, f.Type, table) {
+					report(p)
+				}
+				if typePattern {
+					report(name + " has a pattern rule, but its type already sets one")
 				}
 			}
 		}
@@ -808,6 +822,81 @@ func isEmptyRange(rules *validation.Rules) bool {
 
 func hasPattern(domains map[string]resolution.Domain) bool {
 	return validation.Parse(domains["validate"]).Pattern != nil
+}
+
+// portablePatternProblems returns the problems of the @validate pattern in domains on
+// the field or type named name, whose type is ref.
+func portablePatternProblems(
+	name string,
+	domains map[string]resolution.Domain,
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) []string {
+	expr, ok := domains["validate"].Expressions.Find("pattern")
+	if !ok {
+		return nil
+	}
+	if resolution.PrimitiveBase(ref, table) != "string" {
+		return []string{name + " has a pattern rule, but only a string can"}
+	}
+	if len(expr.Values) == 0 || len(expr.Values) > 2 ||
+		expr.Values[0].StringValue == "" ||
+		lo.SomeBy(expr.Values, func(v resolution.ExpressionValue) bool {
+			return v.Kind != resolution.ValueKindString
+		}) {
+		return []string{name + patternArgsProblem}
+	}
+	pattern := expr.Values[0].StringValue
+	if _, err := regexp.Compile(pattern); err != nil {
+		return []string{
+			fmt.Sprintf("%s has a pattern rule that is not valid: %v", name, err),
+		}
+	}
+	syntax := nonPortableSyntax(pattern)
+	if syntax == "" {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"%s has a pattern rule with %s, which Go, JavaScript, Rust, and C++ do "+
+			"not all read the same way",
+		name, syntax,
+	)}
+}
+
+// nonPortableEscapes are the escaped letters that one of RE2, JavaScript, the Rust
+// regex crate, and C++ ECMAScript refuses or reads differently.
+const nonPortableEscapes = "AzZQEpPCdDwWsSbB"
+
+// nonPortableSyntax returns the first syntax in pattern that one of the engines refuses
+// or reads differently, or "" if there is none. Escaped characters are skipped.
+func nonPortableSyntax(pattern string) string {
+	inClass := false
+	for i := 0; i < len(pattern); i++ {
+		rest := pattern[i:]
+		switch {
+		case rest[0] == '\\':
+			if len(rest) > 1 && strings.IndexByte(nonPortableEscapes, rest[1]) >= 0 {
+				return rest[:2]
+			}
+			i++
+		case inClass:
+			if strings.HasPrefix(rest, "[:") {
+				return "[:"
+			}
+			inClass = rest[0] != ']'
+		case rest[0] == '[':
+			if strings.HasPrefix(rest, "[]") || strings.HasPrefix(rest, "[^]") {
+				return rest[:strings.IndexByte(rest, ']')+1]
+			}
+			inClass = true
+			if strings.HasPrefix(rest, "[^") {
+				i++
+			}
+		case strings.HasPrefix(rest, "(?") && !strings.HasPrefix(rest, "(?:"):
+			return rest[:min(3, len(rest))]
+		}
+	}
+	return ""
 }
 
 // validateByteRules errors on a max_bytes rule on a field or a type that is not a
