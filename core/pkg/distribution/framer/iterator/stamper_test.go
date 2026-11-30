@@ -258,6 +258,48 @@ var _ = Describe("Reduced time", func() {
 		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
 	})
 
+	It("Should keep the group size of a limited read's time across a seek", func(
+		ctx SpecContext,
+	) {
+		dist := testutil.NewNode(ctx)
+		index, data := createIndexed(ctx, dist, telem.Float32T)
+		write(ctx, dist, index, data, 100)
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      channel.Keys{data[0].Key()},
+			Bounds:    telem.TimeRangeMax,
+			Reduction: limit,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+		// The read keeps the group size of its first read, so the time must too, even
+		// when more samples would give a new count a different one.
+		keys := channel.Keys{index.Key(), data[0].Key()}
+		stamps := make([]telem.TimeStamp, 100)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(101+i) * telem.SecondTS
+		}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:  keys,
+			Start: 101 * telem.SecondTS,
+			Sync:  new(true),
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.MakeSeries(telem.Float32T, len(stamps)),
+		}))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		values := fr.Get(data[0].Key()).Series
+		Expect(values).ToNot(BeEmpty())
+		for _, v := range values {
+			timeOf(fr, index, v)
+		}
+	})
+
 	It("Should read the time of a limited read from the bounds it moves to", func(
 		ctx SpecContext,
 	) {
