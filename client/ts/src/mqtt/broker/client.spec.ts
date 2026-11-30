@@ -147,26 +147,15 @@ describe("MQTT broker", async () => {
       );
       await client.mqtt.brokers.dispatch(
         b.key,
-        mqtt.broker.set({ path: ["transport"], value: { type: "tls" } }),
+        mqtt.broker.set({
+          path: ["transport"],
+          value: { type: "tls", certificate_validation_disabled: false },
+        }),
       );
       const retrieved = await client.mqtt.brokers.retrieve({ key: b.key });
       expect(retrieved.name).toBe("Renamed");
       expect(retrieved.transport).toMatchObject({ type: "tls" });
       expect(retrieved.host).toBe(b.host);
-    });
-
-    it("should reset a defaulted field that a remove drops", async () => {
-      const b = await create();
-      await client.mqtt.brokers.dispatch(
-        b.key,
-        mqtt.broker.set({ path: ["keep_alive"], value: 60_000_000_000 }),
-      );
-      await client.mqtt.brokers.dispatch(
-        b.key,
-        mqtt.broker.remove({ path: [], key: "keep_alive" }),
-      );
-      const retrieved = await client.mqtt.brokers.retrieve({ key: b.key });
-      expect(retrieved.keepAlive).toBe(b.keepAlive);
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
@@ -199,6 +188,41 @@ describe("MQTT broker", async () => {
           mqtt.broker.set({ path: ["name"], value: "Missing" }),
         ),
       ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should restore the cached broker when a dispatch fails", async () => {
+      const b = await create();
+      await expect(
+        client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(expectLive(client.mqtt.brokers.watch(b.key).getCached()).name).toBe(
+        b.name,
+      );
+    });
+
+    it("should throw before sending a set of the key", async () => {
+      const b = await create();
+      await expect(
+        client.mqtt.brokers.dispatch(b.key, [
+          mqtt.broker.set({ path: ["name"], value: "Unsent" }),
+          mqtt.broker.set({ path: ["key"], value: uuid.create() }),
+        ]),
+      ).rejects.toThrow('no editable field at "key"');
+      expect((await client.mqtt.brokers.retrieve({ key: b.key })).name).toBe(b.name);
+    });
+
+    it("should throw before sending a remove of a field the broker requires", async () => {
+      const b = await create();
+      await expect(
+        client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.remove({ path: [], key: "keep_alive" }),
+        ),
+      ).rejects.toThrow();
+      expect((await client.mqtt.brokers.retrieve({ key: b.key })).name).toBe(b.name);
     });
   });
 
