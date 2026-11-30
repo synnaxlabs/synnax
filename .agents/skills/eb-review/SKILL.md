@@ -1,7 +1,7 @@
 ---
 name: eb-review
 description: >-
-  Process and hard rules for a fast software quality audit of work this session just
+  Process and rules for a fast software quality audit of work this session just
   produced, or of a solution being proposed before it is built. Use when asked to go
   back and review your changes, to check whether an approach holds up, or to audit a
   plan before implementing it. Runs nine fixed lenses: complexity cost, naming,
