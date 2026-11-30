@@ -36,14 +36,13 @@ const TEXT = icd.textPayloadZ.parse({
   ],
 });
 
-/** Renders the form of a draft task that reads entries from a new serial device. */
-const renderRead = async (entries: icd.ReadEntry[] = []) => {
-  const dev = await createSerialDevice(client);
+/** Renders the form of a draft read task on the device with key device. */
+const renderDraft = async (device: string, entries: icd.ReadEntry[] = []) => {
   const draft = await client.tasks.create(
     {
       name: "Serial read task",
       type: READ_TYPE,
-      config: READ_SCHEMAS.config.parse({ device: dev.key, entries }),
+      config: READ_SCHEMAS.config.parse({ device, entries }),
     },
     READ_SCHEMAS,
   );
@@ -51,11 +50,24 @@ const renderRead = async (entries: icd.ReadEntry[] = []) => {
     client,
     taskKey: draft.key,
   });
+  return { ...rendered, key: draft.key };
+};
+
+/** Renders the form of a draft task that reads entries from a new serial device. */
+const renderRead = async (entries: icd.ReadEntry[] = []) => {
+  const dev = await createSerialDevice(client);
+  const rendered = await renderDraft(dev.key, entries);
   await awaitEditableForm();
-  return { ...rendered, dev, key: draft.key };
+  return { ...rendered, dev };
 };
 
 describe("Serial.Task.Read", () => {
+  it("should ask for a device while the task has none", async () => {
+    await createSerialDevice(client);
+    await renderDraft("");
+    await screen.findByText("No device selected");
+  });
+
   it("should add an entry that reads a message of an ICD named after the device", async () => {
     const { dev, key } = await renderRead();
     fireEvent.click(await findListButton("Add entry"));

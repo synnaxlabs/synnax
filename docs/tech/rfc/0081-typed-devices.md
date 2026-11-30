@@ -128,6 +128,8 @@ one shared behavior, and it stays in the status service (§4.2).
    all resources, not for devices alone.
 5. **One writer per field**: The scanner or connect form writes the identity group and
    the user writes the configuration group. Neither write path touches the other group.
+   The OPC UA scan task alone also writes a connected resource: the pin and the resolved
+   bindings.
 6. **Core-minted keys**: Every key is a UUID the Core creates. Hardware identity is an
    indexed field, never a key.
 7. **Delete refuses, then cascades**: A resource a task references cannot be deleted. A
@@ -221,12 +223,12 @@ Field groups per make:
   `mux80_attached`. `model` never changes.
 - **EtherCAT master**: identity `interface`, `slaves Slave.Key[]` in bus order.
 - **EtherCAT slave**: identity `serial`, `vendor_id`, `product_code`, `revision`,
-  `master Master.Key`, `pdos`; configuration `identifier`, `enabled`,
+  `master Master.Key`, `pdos`; configuration `identifier`, `disabled`,
   `startup_parameters`, `read_index`, `write_state_index`, input and output channel
   maps.
 - **OPC UA server**: identity `rack`, `name`, and `connection` (`auth`, `security`, and
-  nested `server_trust` unions); configuration `reads` and `writes`. Node IDs name their
-  namespace by URI.
+  nested `server_trust` unions); configuration `reads`, `writes`, and `unresolved`, the
+  parked `ns=` bindings (§4.8). Node IDs name their namespace by URI.
 - **Modbus server**: `connection` and `requests` (RFC 0091 §2.0), `read_index`, register
   channel maps. Its `StatusDetails` hold the request counts as `stats` (RFC 0091 §2.7).
 - **HTTP server**: identity is the connect form's fields; configuration is `reads` and
@@ -240,7 +242,7 @@ Field groups per make:
   `groups`; unique `reads`, `writes` (`plain` or `sparkplug`), and `edge_commands`.
 - **Kafka cluster**: unique `brokers` (`host`, `port?`), `transport` (`plaintext`, or
   `tls` with an optional CA), `auth`; `reads` by topic, record key, message, pointer.
-- **Sift environment**: `host`, `port?`, `transport`, `api_key`; `update` replaces it.
+- **Sift environment**: `host`, `port?`, `transport`, `api_key`.
 - **Writer**: credentials are `secret.Key`s and TLS material `certificate.Key`s. It
   refuses a `file` certificate of another rack, or a rack that does not run them.
 
@@ -254,8 +256,11 @@ Task configs reference a resource by its typed key: `ni.Device.Key` on NI channe
 and so on. `task.WriteConfig.device device.Key` (`schemas/synnax/task.oracle:197`) moves
 into each integration's write config under its typed key.
 
-- **Kafka**: an absent `record_key` matches an empty or no key; a present one, never
-  empty, matches that key.
+- **Kafka**: a present `record_key`, never empty, matches that key. An absent one
+  matches any key that no other read of the topic claims, keyless records included. The
+  reader tries the exact key first, then the absent entry. A topic, message, and pointer
+  have at most one absent entry, which key uniqueness already gives, so a shipped `""`
+  read with many channels or messages migrates with no extra rule.
 
 ### 4.2 Core services
 
@@ -267,12 +272,14 @@ resource has a concrete writer and generated retrieve, in the shape of
 Opening a resource opens its Gorp table with its migration chain and Oracle-generated
 indexes and references, and publishes `sy_<type>_set` and `sy_<type>_delete` through
 `signals.PublishTable`. `Resources` returns its provider for the resource service. Its
-writer runs in the transaction of the caller and exposes `Create`, `Update`, and
-`Delete`. `Create` writes the row and an initial unknown status. The `@ref` fields put
-the resource under its chassis or rack. `Update` takes a function over the stored row,
-so a caller changes one field group and leaves the other as stored. `Delete` removes the
-row. Gorp deletes its status, and the modules of a chassis, through the references. The
-API binder checks delete access on each record that the delete removes.
+writer runs in the transaction of the caller and exposes `Create`, `Apply`, and
+`Delete`, as `core/pkg/service/rack/writer.go` does. `Create` writes the row and an
+initial unknown status. The `@ref` fields put the resource under its chassis or rack.
+`Apply` runs the patch actions of §4.3 on one row, and in the same transaction writes
+the side effects of a move: the modules of a chassis, the status, and the `slaves` of an
+old master. `Delete` removes the row. Gorp deletes its status, and the modules of a
+chassis, through the references. The API binder checks delete access on each record that
+the delete removes.
 
 Phase 22 gives each NI config channel a `device` field that references `ni.Device` with
 `@ref on_delete restrict`. Gorp then refuses to delete a device that a task uses, also
@@ -287,9 +294,34 @@ slave.
 The scanner creates a resource it has not seen with both groups filled: the identity
 group from the hardware, and the configuration group with today's defaults (`name` is
 `NI <model>` or `<type>-<last4 of serial>`, `identifier` is empty). After creation the
-scanner writes only the identity group, through `Update`. When hardware appears on
-another rack, the scanner moves it; `name` stays as the user left it. The user's write
-path is `Update` over the configuration group. The shallow merge in
+scanner writes only the identity group. The scanner and the user send patch actions to
+the same `dispatch` route, and each action changes one field, so concurrent edits to
+different fields both survive. The route does not check field groups: each writer keeps
+to its group. A connected resource has no scanned identity, so its user writes both
+groups, `server_trust` included.
+
+The OPC UA scan task resolves the parked `unresolved` bindings of a server when it
+connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, its
+channel key, which `@validate unique channel` keeps unique. Validation refuses an entry
+whose `key` is not its `channel`, so a `patch.Set` on `channel` alone fails. For each
+resolved binding, the scan task sends one dispatch: `patch.Insert` into `reads` or
+`writes`, and `patch.Remove` on its `unresolved` entry. `patch.Insert` skips a key that
+is already there, so `Apply` on a server refuses a dispatch whose `patch.Insert` finds
+its key. The check runs in the writer's transaction, so a concurrent user edit cannot
+slip in. When `Apply` refuses, the entry stays in `unresolved` and the server status
+warns; the others still resolve. These fields are in the configuration group, so the
+scan task and the user both write them. Clients write a keyed list one entry at a time,
+with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`; `patch.diff`
+diffs a keyed list by key, never as one whole-list `patch.Set`. Other than the
+certificate pin, the Driver writes a resource only through `dispatch`.
+
+When hardware appears on another rack, the scanner sends `patch.Set` on `rack`. `Apply`
+treats it as a move: it moves the modules of a chassis to the new rack and rewrites the
+status. `name` stays as the user left it. A master matches by `interface` on its rack,
+so it never moves; the scanner creates a new master on the new rack. When a scan sets
+the `master` of a slave, `Apply` also removes the slave from the `slaves` of its old
+master. A zero-serial slave matches only within its master, so after a move the scanner
+creates it again, and its old row stays with a warning status. The shallow merge in
 `driver/common/scan_task.h:40-51` and the EtherCAT `enabled` guard are deleted.
 
 Each scan matches found hardware to stored rows by a per-resource rule:
@@ -316,22 +348,24 @@ their master, and a deleted parent takes its children. A resource with no parent
 sits under its rack.
 
 The master holds an ordered `slaves Slave.Key[]`. A slave's position is its index, so
-two slaves cannot share one, and a scan writes the bus order as one update of the master
-row. The slave stores no position. Topology validation
-(`driver/ethercat/topology/topology.h:27-58`) reads the master's list. The `network`
-string and the `<master>.Slot <n>` location encoding are deleted.
+two slaves cannot share one, and a scan writes the bus order as one `patch.Set` of the
+whole list. The list holds bare keys, which patch actions cannot address one by one, so
+`Apply` refuses `patch.Insert`, `patch.Move`, and `patch.Remove` on `slaves`. The slave
+stores no position. Topology validation (`driver/ethercat/topology/topology.h:27-58`)
+reads the master's list. The `network` string and the `<master>.Slot <n>` location
+encoding are deleted.
 
 ### 4.5 API and clients
 
 Each resource gets routes under its integration: `/ni/device/create`,
-`/ni/device/retrieve`, `/ni/device/update`, `/ni/device/delete`, and the same for
-`/ni/chassis`, `/ethercat/master`, `/opcua/server`, and the rest. `update` is one route
-that dispatches on a union over the identity and configuration groups, so one request
-writes one group. Retrieve filters are the struct's `@filter` fields plus `search_term`,
-`include_status`, and `include_parent`. The generic `/device/*` routes are deleted. Two
-narrow writes serve OPC UA: `/opcua/server/pin` for the certificate pin (§4.1), and
-`/opcua/server/resolve`, which appends resolved `ns=` bindings, skips duplicates, and
-rewrites the parked task node IDs.
+`/ni/device/retrieve`, `/ni/device/dispatch`, `/ni/device/delete`, and the same for
+`/ni/chassis`, `/ethercat/master`, `/opcua/server`, and the rest. `dispatch` serves the
+Driver and the Console. It takes `patch.Set`, `patch.Remove`, `patch.Insert`, and
+`patch.Move` actions, as the other dispatch resources do. No resource has an `update`
+route: `dispatch` is the one write path. Access control stays per resource. Retrieve
+filters are the struct's `@filter` fields plus `search_term`, `include_status`, and
+`include_parent`. The generic `/device/*` routes are deleted. `/opcua/server/pin` is the
+narrow write for the certificate pin (§4.1).
 
 Clients expose one namespace per resource: `client.ni.devices`, `client.ni.chassis`,
 `client.labjack.devices`, `client.ethercat.masters`, `client.ethercat.slaves`,
@@ -356,17 +390,18 @@ in Phase 23.
 
 `ScanTask` keeps the scan loop, the signal stream, and the commands. A per-resource
 `common::Sync<D>` tracks the stored resources on the rack, matches found hardware to
-them, creates new hardware, writes the identity group, and marks missing hardware as
-disconnected. NI finds chassis and modules in one scan, and a module needs its chassis
-key, so NI runs `Sync<Chassis>` and then `Sync<Device>`. EtherCAT runs `Sync<Master>`,
-then `Sync<Slave>`, then writes each master's `slaves` list in bus order with the slave
-keys. The master's `merge_identity` keeps the stored `slaves`, so `Sync<Slave>` matches
-zero-serial slaves by the stored list, and only the last step writes it. A
-single-resource integration runs one `Sync`. Read and write tasks take the generated
-struct in place of `parser.field` reads. NI looks up the DAQmx alias for physical
-channel names from `resource_name` when a task starts. LabJack opens by `serial`
-(`driver/labjack/read_task.h:535` uses the key today). The Core's scan task, factories,
-MQTT edge session, and Sift uploader subscribe to the typed resource, then read it.
+them, creates new hardware, sends identity fields as `patch.Set` actions to `dispatch`,
+and marks missing hardware as disconnected. NI finds chassis and modules in one scan,
+and a module needs its chassis key, so NI runs `Sync<Chassis>` and then `Sync<Device>`.
+EtherCAT runs `Sync<Master>`, then `Sync<Slave>`, then writes each master's `slaves`
+list in bus order with the slave keys. `Sync<Master>` leaves `slaves` out of its
+actions, so `Sync<Slave>` matches zero-serial slaves by the stored list, and only the
+last step writes it. A single-resource integration runs one `Sync`. Read and write tasks
+take the generated struct in place of `parser.field` reads. NI looks up the DAQmx alias
+for physical channel names from `resource_name` when a task starts. LabJack opens by
+`serial` (`driver/labjack/read_task.h:535` uses the key today). The Core's scan task,
+factories, MQTT edge session, and Sift uploader subscribe to the typed resource, then
+read it.
 
 ### 4.7 Console
 
@@ -402,7 +437,7 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - Mode `None` plus a policy is `sign`; secured with no policy gets `Basic256Sha256`.
    - Trust: `validation_disabled`, else `pinned` to its certificate, else `first_use`.
    - A read takes its channel's index; a binding to a missing channel drops, warned.
-   - An `ns=` binding is parked in KV under `sy_opcua_unresolved/<server key>`, warned.
+   - An `ns=` binding is parked in the server's `unresolved` list, warned.
    - `read_node_timeout` carries over; a missing or non-positive one stays absent.
    - An endpoint without a scheme gains `opc.tcp://`; another bad one is quarantined.
    - LabJack `model` `LJM_dtT4`-`T8` maps to `t4`-`t8`; a non-`uint32` key quarantines.
@@ -426,7 +461,9 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
 
 3. Re-key statuses, ontology resources and edges, and policy object IDs.
 4. Each integration's task config migration rewrites its device references through the
-   map. OPC UA parks `ns=` task node IDs with the bindings for `/opcua/server/resolve`.
+   map. OPC UA keeps `ns=` task node IDs parked in the config. The OPC UA scan task
+   resolves them when it connects to the server. For each one it sends a `patch.Set` on
+   `config/channels/<key>/node_id` to `/task/dispatch`, outside task configure.
 5. Delete the legacy table and the map.
 
 Steps 1 to 3 are one migration, step 4 is one per integration, and step 5 runs last.
@@ -446,7 +483,7 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
   first, else is dropped with a warning. `edge` keys become `edge_commands`.
 - **Kafka**: brokers split at the last `:` and deduplicate; `secure` sets the transport;
   a PEM CA becomes a stored certificate; SASL follows MQTT auth; `read` keys split at
-  the first and last `#`.
+  the first and last `#`; a `""` record key becomes an absent one.
 - **Sift**: drop the scheme and trailing `/`, split; a loopback host is `plaintext`,
   others `tls`. `UploadDetails.device` is re-keyed.
 
@@ -464,10 +501,11 @@ policy object `{type: "device"}` into the eleven typed objects and maps a per-ke
 
 ### 4.10 Testing
 
-Each integration service gets specs for create, identity update, configuration update,
-refused delete, and cascade. The migration suite seeds shipped rows for every make,
-including one that quarantines. Driver specs build devices from generated structs.
-Console specs for each make's forms and tree items run against the typed client.
+Each integration service gets specs for create, `dispatch`, a rack move, a slave that
+changes master, refused delete, and cascade. The migration suite seeds shipped rows for
+every make, including one that quarantines and a Kafka `""` record. Driver specs build
+devices from generated structs. Console specs for each make's forms and tree items run
+against the typed client.
 
 ## 5 Prior art
 
@@ -494,15 +532,20 @@ green at every step. The migration brings 0.59 data forward near the end.
   clients, and the builtin role lists.
 - **Phases 3 to 8: Schemas and services, one integration each.** NI, LabJack, EtherCAT,
   OPC UA, Modbus, HTTP: the Oracle structs, generated types in four languages, the
-  writers, and routes. Each lands dark.
+  writers, and routes. Each lands dark. NI, OPC UA, and HTTP landed with an `Update`
+  union and `/update` routes; each moves to `dispatch` in its clients too. OPC UA gains
+  `unresolved` and a `key` on each `Read` and `Write`, patched per key. These shapes
+  have not shipped, so no migration rewrites them.
 - **Phases 8a to 8c: Schemas and services.** MQTT, Kafka, Sift, with types and roles.
 - **Phases 9 to 14: Driver, one integration each.** Scanner and tasks on the typed
   client. Phase 9 also adds `common::Sync<D>`. OPC UA adds certificate login, and its
-  scanner resolves parked `ns=` bindings through `/opcua/server/resolve`.
+  scan task resolves parked `ns=` bindings on connect through `dispatch`. It also
+  resolves the parked `ns=` node IDs of the server's tasks through `/task/dispatch`.
 - **Phases 14a to 14c: Core tasks.** MQTT, Kafka, Sift; 14a makes the scan task generic.
 - **Phases 15 to 20: Console, one integration each.** Forms, tree items, menus, links,
   and palette commands on the typed client. Each phase removes its make from `make.tsx`;
-  Phase 20 deletes the file.
+  Phase 20 deletes the file. Phase 15 first makes `patch.diff` diff a keyed list by key,
+  with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`.
 - **Phases 20a to 20c: Console.** MQTT, Kafka, and Sift. Phase 20 waits for them.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite. The map now exists
   for the next phase.
@@ -557,6 +600,13 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
 12. **No generic device store**: A `device.Service[D]` needed 8 hooks, did not fit
     racks, and left the same code in every other resource. The trade is real: eleven
     hand-written writers until a project deduplicates all resources.
+13. **Patch dispatch, not a group `Update` union**: The other dispatch resources write
+    through patch actions. A whole-group update loses one of two concurrent edits to
+    different fields. The trade is real: the Driver and the Console share one route, so
+    no route check keeps a writer to its group.
+14. **An absent Kafka `record_key` is the catch-all**: The shipped `""` ("Any key")
+    record reads every unclaimed key, and the migration keeps that. The trade is real:
+    no read binds only keyless records.
 
 ## 9 Open questions
 
@@ -566,6 +616,4 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
   master.
 - The retention period for quarantined rows.
 - How the OPC UA connect form keeps a pin that the scanner wrote after the form loaded.
-- Binding ownership: whether the resource or the task holds each binding, and what a
-  shipped Kafka `""` ("Any key") read record migrates to. An absent `record_key` does
-  not match other keys, so no rule exists yet that keeps its keyed records.
+- Binding ownership: whether the resource or the task holds each binding.

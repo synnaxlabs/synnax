@@ -49,6 +49,8 @@ class Process:
         args += ["--username", connection.username]
         args += ["--password", connection.password]
         args += [f"--secure={str(connection.secure).lower()}"]
+        if connection.ca_cert is not None:
+            args += ["--ca-cert", connection.ca_cert]
         args += ["--state-file", str(self._state / "state.json")]
         args += ["--config", str(config)]
         if integrations is None:

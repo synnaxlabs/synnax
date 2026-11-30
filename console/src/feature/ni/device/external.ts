@@ -12,6 +12,7 @@ export * from "@/feature/ni/device/identifier";
 export * from "@/feature/ni/device/link";
 export * from "@/feature/ni/device/notifications";
 export * from "@/feature/ni/device/queries";
+export * from "@/feature/ni/device/reads";
 export * from "@/feature/ni/device/Select";
 export * from "@/feature/ni/device/SelectTyped";
 export * from "@/feature/ni/device/tree";
