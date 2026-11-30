@@ -418,7 +418,10 @@ describe("HTTP.Server.useConnectModal", () => {
 
   it("should save the health check query parameters and body", async () => {
     const server = await createServer({
-      healthCheck: { queryParams: [{ parameter: "probe", value: "shallow" }] },
+      healthCheck: {
+        method: "POST",
+        queryParams: [{ parameter: "probe", value: "shallow" }],
+      },
     });
     const { result } = await renderModalOpener(
       HTTP.Server.useConnectModal,
