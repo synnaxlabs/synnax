@@ -70,7 +70,10 @@ func newWriteNode(
 	if err != nil {
 		return nil, err
 	}
-	state := MustSucceed(rnode.New(analyzed))
+	state, err := rnode.New(analyzed)
+	if err != nil {
+		return nil, err
+	}
 	sink, err := host.Create(rnode.Config{
 		Node: ir.Node{
 			Type:   "write",
