@@ -57,7 +57,7 @@ connection_from_pb(::service::labjack_device::pb::Connection pb) {
         case ::service::labjack_device::pb::CONNECTION_WIFI:
             return {CONNECTION_WIFI, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Connection protobuf value")};
+            return {{}, x::errors::Error("unrecognized Connection protobuf value")};
     }
 }
 
@@ -85,7 +85,7 @@ model_from_pb(::service::labjack_device::pb::Model pb) {
         case ::service::labjack_device::pb::MODEL_T_8:
             return {MODEL_T_8, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Model protobuf value")};
+            return {{}, x::errors::Error("unrecognized Model protobuf value")};
     }
 }
 
@@ -114,7 +114,7 @@ analog_output_port_from_pb(::service::labjack_device::pb::AnalogOutputPort pb) {
             return {ANALOG_OUTPUT_PORT_DAC_1, x::errors::NIL};
         default:
             return {
-                "",
+                {},
                 x::errors::Error("unrecognized AnalogOutputPort protobuf value")
             };
     }
@@ -185,7 +185,7 @@ t_4_analog_input_port_from_pb(::service::labjack_device::pb::T4AnalogInputPort p
             return {T_4_ANALOG_INPUT_PORT_AIN_11, x::errors::NIL};
         default:
             return {
-                "",
+                {},
                 x::errors::Error("unrecognized T4AnalogInputPort protobuf value")
             };
     }
@@ -271,7 +271,7 @@ t_4_digital_port_from_pb(::service::labjack_device::pb::T4DigitalPort pb) {
         case ::service::labjack_device::pb::T_4_DIGITAL_PORT_DIO_19:
             return {T_4_DIGITAL_PORT_DIO_19, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized T4DigitalPort protobuf value")};
+            return {{}, x::errors::Error("unrecognized T4DigitalPort protobuf value")};
     }
 }
 
@@ -668,7 +668,7 @@ t_7_analog_input_port_from_pb(::service::labjack_device::pb::T7AnalogInputPort p
             return {T_7_ANALOG_INPUT_PORT_AIN_127, x::errors::NIL};
         default:
             return {
-                "",
+                {},
                 x::errors::Error("unrecognized T7AnalogInputPort protobuf value")
             };
     }
@@ -782,7 +782,7 @@ t_7_digital_port_from_pb(::service::labjack_device::pb::T7DigitalPort pb) {
         case ::service::labjack_device::pb::T_7_DIGITAL_PORT_DIO_22:
             return {T_7_DIGITAL_PORT_DIO_22, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized T7DigitalPort protobuf value")};
+            return {{}, x::errors::Error("unrecognized T7DigitalPort protobuf value")};
     }
 }
 
@@ -835,7 +835,7 @@ t_8_analog_input_port_from_pb(::service::labjack_device::pb::T8AnalogInputPort p
             return {T_8_ANALOG_INPUT_PORT_AIN_7, x::errors::NIL};
         default:
             return {
-                "",
+                {},
                 x::errors::Error("unrecognized T8AnalogInputPort protobuf value")
             };
     }
@@ -937,7 +937,7 @@ t_8_digital_port_from_pb(::service::labjack_device::pb::T8DigitalPort pb) {
         case ::service::labjack_device::pb::T_8_DIGITAL_PORT_DIO_19:
             return {T_8_DIGITAL_PORT_DIO_19, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized T8DigitalPort protobuf value")};
+            return {{}, x::errors::Error("unrecognized T8DigitalPort protobuf value")};
     }
 }
 
