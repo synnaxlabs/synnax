@@ -13,7 +13,10 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
+import { dragNode } from "@/feature/opcua/testutil";
+import { createRunningRack } from "@/platform/device/testutil";
 import {
+  answerNextCommand,
   awaitEditableForm,
   deployAndAwaitTask,
   preloadForms,
@@ -46,6 +49,16 @@ const createReadChannel = (): OPCUA.Task.ReadChannel => {
   };
 };
 
+const createDraft = async (device: string, channels: OPCUA.Task.ReadChannel[]) =>
+  await client.tasks.create(
+    {
+      name: "OPC UA read task",
+      type: OPCUA.Task.READ_TYPE,
+      config: { ...OPCUA.Task.READ_SCHEMAS.config.parse({}), device, channels },
+    },
+    OPCUA.Task.READ_SCHEMAS,
+  );
+
 const deploy = async (taskKey: string, nodeName: string) => {
   const { container, unmount } = await renderTaskFormTab(
     OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE],
@@ -73,18 +86,7 @@ describe("Read with typed servers", () => {
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
     const channels = [createReadChannel(), createReadChannel()];
-    const draft = await client.tasks.create(
-      {
-        name: "OPC UA read task",
-        type: OPCUA.Task.READ_TYPE,
-        config: {
-          ...OPCUA.Task.READ_SCHEMAS.config.parse({}),
-          device: server.key,
-          channels,
-        },
-      },
-      OPCUA.Task.READ_SCHEMAS,
-    );
+    const draft = await createDraft(server.key, channels);
     const first = await deploy(draft.key, channels[0].nodeName);
     expect(first.rack).toBe(rack.key);
     const keys = first.config.channels.map(({ channel }) => channel);
@@ -108,5 +110,52 @@ describe("Read with typed servers", () => {
     expect(second.config.channels.map(({ channel }) => channel)).toEqual(keys);
     const after = await client.opcua.servers.retrieve({ key: server.key });
     expect(after.reads).toEqual(reads);
+  });
+
+  it("should search a dropped folder through the connection of the server", async () => {
+    const rack = await createRunningRack(client, "opc");
+    const scan = await rack.createTask({
+      name: uniqueName("opcua_scan"),
+      type: OPCUA.Device.SCAN_TYPE,
+      config: {},
+    });
+    const server = await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opcua_server"),
+      connection: { endpoint: "opc.tcp://plc:4840" },
+    });
+    const held = createReadChannel();
+    const draft = await createDraft(server.key, [held]);
+    const folderName = uniqueName("Line").replace(/_/g, "");
+    const folder: OPCUA.Device.ScannedNode = {
+      key: `ns=1;s=${folderName}`,
+      nodeId: `ns=1;s=${folderName}`,
+      name: folderName,
+      nodeClass: "Object",
+      dataType: "",
+      isArray: false,
+      field: "",
+    };
+    const root = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      data: { channels: [folder] },
+    });
+    await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
+      client,
+      taskKey: draft.key,
+    });
+    await awaitEditableForm();
+    await root.answered;
+    const search = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.BROWSE_VARIABLES_COMMAND_TYPE,
+      data: { channels: [], truncated: false, skipped: [] },
+    });
+    await dragNode(folder.name, held);
+    const { args } = await search.answered;
+    expect(args).toMatchObject({
+      serverConnection: { endpoint: "opc.tcp://plc:4840" },
+      nodeId: folder.nodeId,
+    });
+    expect(args).not.toHaveProperty("device");
   });
 });
