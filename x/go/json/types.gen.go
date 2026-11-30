@@ -58,8 +58,9 @@ type Shape struct {
 	Sources []string `json:"sources" msgpack:"sources"`
 	// Fields are the fields of the documents, in the order first seen.
 	Fields []InferredField `json:"fields" msgpack:"fields"`
-	// Containers are the pointers of the arrays and empty objects of the documents, in
-	// the order first seen. Inference reads no field inside a container.
+	// Containers are the pointers of the arrays of the documents, and of the objects
+	// that hold no field or container, in the order first seen. Inference reads no
+	// field inside a container.
 	Containers []string `json:"containers" msgpack:"containers"`
 	// Index is the pointer of the timestamp field that indexes the documents. Absent
 	// when no field can.

@@ -42,7 +42,10 @@ export interface Shape {
   /** The sorted pointers of the shape, which stay the same across browses. */
   key: string;
   leaves: Leaf[];
-  /** The pointers of the arrays and empty objects of the messages. */
+  /**
+   * The pointers of the containers of the messages: arrays, and objects that hold no
+   * field or container.
+   */
   containers: string[];
   /** The last value heard at each pointer. */
   samples: Map<string, string>;

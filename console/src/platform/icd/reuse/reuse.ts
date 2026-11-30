@@ -22,9 +22,15 @@ export interface Field extends Pick<
 /** The documents of a source that hold the same fields, as a sample shows them. */
 export interface Shape {
   fields: Field[];
-  /** The pointers of the arrays and empty objects that every document holds. */
+  /**
+   * The pointers of the containers that every document holds: arrays, and objects that
+   * hold no field or container.
+   */
   containers: string[];
-  /** The pointer of the field that only this shape holds. Absent for an only shape. */
+  /**
+   * The pointer of the field or container that only this shape holds. Absent for an
+   * only shape.
+   */
   present?: string;
 }
 

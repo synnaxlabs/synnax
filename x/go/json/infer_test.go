@@ -746,6 +746,15 @@ var _ = Describe("Infer", func() {
 		},
 	)
 
+	It("Should give an object that holds no field or container as a container",
+		func() {
+			shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
+				return `{"t":1,"fault":{"code":null},"alarm":{"list":[]}}`
+			}))
+			Expect(shapes[0].Containers).To(Equal([]string{"/fault", "/alarm/list"}))
+		},
+	)
+
 	DescribeTable("Should not give the whole document as a container",
 		func(doc string) {
 			shapes, _ := xjson.Infer(documents("a", 2, func(i int) string {
@@ -756,6 +765,7 @@ var _ = Describe("Infer", func() {
 		},
 		Entry("an array", `[1,2]`),
 		Entry("an empty object", `{}`),
+		Entry("an object of only null members", `{"v":null}`),
 	)
 
 	It("Should hold at most 1,024 fields and containers in a shape", func() {

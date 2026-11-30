@@ -14,7 +14,10 @@ import { within } from "@/platform/icd/pointer";
 /** A shape of documents. */
 interface Shape {
   fields: { pointer: string }[];
-  /** The pointers of the arrays and empty objects of the documents. */
+  /**
+   * The pointers of the containers of the documents: arrays, and objects that hold no
+   * field or container.
+   */
   containers: string[];
 }
 

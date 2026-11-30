@@ -57,8 +57,9 @@ struct Shape {
     std::vector<std::string> sources;
     /// @brief fields are the fields of the documents, in the order first seen.
     std::vector<InferredField> fields;
-    /// @brief containers are the pointers of the arrays and empty objects of the
-    /// documents, in the order first seen. Inference reads no field inside a container.
+    /// @brief containers are the pointers of the arrays of the documents, and of the
+    /// objects that hold no field or container, in the order first seen. Inference
+    /// reads no field inside a container.
     std::vector<std::string> containers;
     /// @brief index is the pointer of the timestamp field that indexes the documents.
     /// Absent when no field can.

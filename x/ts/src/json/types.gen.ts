@@ -57,8 +57,9 @@ export const shapeZ = z.object({
   /** fields are the fields of the documents, in the order first seen. */
   fields: inferredFieldZ.array().default(() => []),
   /**
-   * containers are the pointers of the arrays and empty objects of the documents, in
-   * the order first seen. Inference reads no field inside a container.
+   * containers are the pointers of the arrays of the documents, and of the objects that
+   * hold no field or container, in the order first seen. Inference reads no field
+   * inside a container.
    */
   containers: z
     .string()

@@ -68,8 +68,9 @@ type Document struct {
 //     none merge into one, so each source has at most one shape with none.
 //   - A field is a JSON pointer to a scalar. Arrays and nulls give no field. A field is
 //     optional when some documents of its shape lack it.
-//   - A container is a JSON pointer, other than the whole document, to an array or an
-//     empty object. Inference reads nothing inside an array.
+//   - A container is a JSON pointer, other than the whole document, to an array, or to
+//     an object that holds no field or container, such as {} or {"code":null}.
+//     Inference reads nothing inside an array.
 //   - Number kinds widen across documents: integer, then unsigned, then float. The JSON
 //     type of most values wins.
 //   - A field of only strings that repeats 2 to 16 values of at most 64 bytes gives an
@@ -523,9 +524,7 @@ func walk(dec *jsontext.Decoder, pointer Pointer, doc *parsedDocument) error {
 		if _, err := dec.ReadToken(); err != nil {
 			return err
 		}
-		if dec.PeekKind() == '}' && len(pointer) > 0 {
-			doc.containers = append(doc.containers, pointer)
-		}
+		held := len(doc.leaves) + len(doc.containers)
 		for dec.PeekKind() != '}' {
 			name, err := dec.ReadToken()
 			if err != nil {
@@ -535,6 +534,9 @@ func walk(dec *jsontext.Decoder, pointer Pointer, doc *parsedDocument) error {
 			if err = walk(dec, child, doc); err != nil {
 				return err
 			}
+		}
+		if len(pointer) > 0 && len(doc.leaves)+len(doc.containers) == held {
+			doc.containers = append(doc.containers, pointer)
 		}
 		_, err := dec.ReadToken()
 		return err

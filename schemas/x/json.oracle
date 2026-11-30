@@ -59,8 +59,9 @@ Shape struct {
     }
     containers string[]        {
         @doc value """
-            are the pointers of the arrays and empty objects of the documents, in the
-            order first seen. Inference reads no field inside a container.
+            are the pointers of the arrays of the documents, and of the objects that
+            hold no field or container, in the order first seen. Inference reads no
+            field inside a container.
         """
     }
     index      string?         {
