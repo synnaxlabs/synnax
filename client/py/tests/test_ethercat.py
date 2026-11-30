@@ -7,6 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import ClassVar
+from uuid import UUID
+
 import pytest
 from pydantic import BaseModel, ValidationError
 
@@ -853,3 +856,118 @@ class TestFindEntry:
         )
         entry = sy.ethercat.find_entry(slave, "SubIndex 032")
         assert (entry.index, entry.sub_index) == (0x1C32, 0x20)
+
+
+@pytest.mark.ethercat
+class TestEtherCATMasterResource:
+    """Tests for the typed EtherCAT master resource."""
+
+    KEY = UUID("11111111-1111-4111-8111-111111111111")
+    MASTER: ClassVar[dict[str, object]] = {
+        "rack": 1,
+        "name": "EtherCAT eth0",
+        "interface": "eth0",
+    }
+
+    def test_parses_a_master(self) -> None:
+        """Should parse a master with an empty bus by default."""
+        master = sy.ethercat.master.Master.model_validate(self.MASTER)
+        assert master.interface == "eth0"
+        assert master.slaves == []
+
+    @pytest.mark.parametrize("missing", ["interface", "name"])
+    def test_requires_a_field(self, missing: str) -> None:
+        """Should reject a master without an interface or a name."""
+        data = {k: v for k, v in self.MASTER.items() if k != missing}
+        with pytest.raises(ValidationError):
+            sy.ethercat.master.Master.model_validate(data)
+
+    def test_resource_id(self) -> None:
+        """Should name the master by its key under the ethercat_master type."""
+        assert sy.ethercat.master.resource_id(self.KEY).type == "ethercat_master"
+        assert sy.ethercat.master.resource_id(self.KEY).key == str(self.KEY)
+
+
+ENTRY = {"name": "Value", "index": 0x6000, "sub_index": 1, "data_type": "int16"}
+
+
+@pytest.mark.ethercat
+class TestEtherCATSlaveResource:
+    """Tests for the typed EtherCAT slave resource."""
+
+    KEY = UUID("11111111-1111-4111-8111-111111111111")
+    SLAVE: ClassVar[dict[str, object]] = {
+        "rack": 1,
+        "name": "EL3102",
+        "vendor_id": 2,
+        "product_code": 0x0C1E3052,
+        "revision": 0x00110000,
+        "master": "33333333-3333-4333-8333-333333333333",
+    }
+
+    def test_parses_an_unconfigured_slave(self) -> None:
+        """Should parse a slave with no identifier, PDOs, or bindings by default."""
+        slave = sy.ethercat.slave.Slave.model_validate(self.SLAVE)
+        assert slave.serial == 0
+        assert slave.identifier == ""
+        assert not slave.disabled
+        assert slave.pdos.inputs == []
+        assert slave.read_bindings == []
+
+    @pytest.mark.parametrize("missing", ["master", "vendor_id", "revision", "name"])
+    def test_requires_a_field(self, missing: str) -> None:
+        """Should reject a slave without a master, vendor ID, revision, or name."""
+        data = {k: v for k, v in self.SLAVE.items() if k != missing}
+        with pytest.raises(ValidationError):
+            sy.ethercat.slave.Slave.model_validate(data)
+
+    def test_resource_id(self) -> None:
+        """Should name the slave by its key under the ethercat_slave type."""
+        assert sy.ethercat.slave.resource_id(self.KEY).type == "ethercat_slave"
+        assert sy.ethercat.slave.resource_id(self.KEY).key == str(self.KEY)
+
+    def test_parses_a_startup_parameter_by_data_type(self) -> None:
+        """Should parse the variant that the data type names and keep a 64-bit value."""
+        slave = sy.ethercat.slave.Slave.model_validate(
+            {
+                **self.SLAVE,
+                "startup_parameters": [
+                    {
+                        "index": 0x8000,
+                        "sub_index": 1,
+                        "data_type": "uint64",
+                        "value": 2**63 + 1,
+                    }
+                ],
+            }
+        )
+        param = slave.startup_parameters[0]
+        assert isinstance(param, sy.ethercat.slave.Uint64StartupParameter)
+        assert param.value == 2**63 + 1
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"serial": 2**32},
+            {"pdos": {"inputs": [{**ENTRY, "pdo_index": 0x1A00, "bit_length": 0}]}},
+            {"pdos": {"inputs": [{**ENTRY, "pdo_index": 0x1600, "bit_length": 16}]}},
+            {"pdos": {"outputs": [{**ENTRY, "pdo_index": 0x1A00, "bit_length": 1}]}},
+            {
+                "startup_parameters": [
+                    {"index": 1, "sub_index": 0, "data_type": "uint8", "value": 256}
+                ]
+            },
+            {
+                "startup_parameters": [
+                    {"index": 1, "sub_index": 0, "data_type": "bool", "value": 1}
+                ]
+            },
+            {"read_bindings": [{"index": 0x6000, "sub_index": 1, "channel": 0}]},
+            {"write_bindings": [{"index": 0x7000, "sub_index": 1, "command": 0}]},
+        ],
+    )
+    def test_rejects_an_invalid_slave(self, change: dict[str, object]) -> None:
+        """Should reject a serial over 32 bits, an entry with no bits or in the wrong
+        PDO range, a bad startup value or type, and a zero binding channel."""
+        with pytest.raises(ValidationError):
+            sy.ethercat.slave.Slave.model_validate({**self.SLAVE, **change})
