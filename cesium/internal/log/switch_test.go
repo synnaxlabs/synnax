@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/binary"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +23,10 @@ import (
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// zeroFill is how long a spec waits for Prepare to zero a log file of logSize bytes,
+// which takes seconds on a loaded host.
+const zeroFill = 10 * time.Second
 
 // switches records the calls that a log makes to its switch hooks.
 type switches struct {
@@ -62,6 +67,7 @@ var _ = Describe("Switch", func() {
 			// open starts log 3 of logSize bytes, and answers each Prepare with answer.
 			open := func(answer func(next uint64)) {
 				GinkgoHelper()
+				var answers sync.WaitGroup
 				fs = opfs.New(makeFS(), "write", "sync", "syncdir")
 				hook, calls = &durables{}, &switches{}
 				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
@@ -72,7 +78,7 @@ var _ = Describe("Switch", func() {
 					OnRefused: hook.onRefused,
 					Prepare: func(next uint64) {
 						calls.prepare(next)
-						go answer(next)
+						answers.Go(func() { answer(next) })
 					},
 					OnSwitched: calls.onSwitched,
 					DB:         db,
@@ -86,6 +92,7 @@ var _ = Describe("Switch", func() {
 					Expect(l.Close()).To(Succeed())
 					Eventually(ran).Should(Receive(BeNil()))
 					cancel()
+					answers.Wait()
 				})
 			}
 
@@ -142,7 +149,8 @@ var _ = Describe("Switch", func() {
 						ready(next)
 						done <- next
 					})
-					Eventually(done).Should(Receive(Equal(uint64(generation + 1))))
+					Eventually(done, zeroFill).
+						Should(Receive(Equal(uint64(generation + 1))))
 					last := fill()
 					Expect(last).To(Equal(uint64(7)))
 					old := walkLog(logBytes(fs, generation), generation)
@@ -190,7 +198,8 @@ var _ = Describe("Switch", func() {
 					ready(next)
 					done <- next
 				})
-				Eventually(done).Should(Receive(Equal(uint64(generation + 1))))
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
 				Expect(l.Append(commitEntry(log.MaxFrame)).Wait()).Error().
 					To(MatchError(ContainSubstring("does not fit in log 3")))
 				Expect(l.Append(commitEntry(64)).Wait()).Error().To(MatchError(
