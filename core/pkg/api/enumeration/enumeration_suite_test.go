@@ -53,7 +53,7 @@ var (
 	]
 	del      freighter.UnaryHandler[apienumeration.DeleteRequest, struct{}]
 	replace  freighter.UnaryHandler[apienumeration.ReplaceRequest, struct{}]
-	dispatch freighter.UnaryHandler[apienumeration.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apienumeration.DispatchRequest, apienumeration.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apienumeration.RetrieveRequest,
 		apienumeration.RetrieveResponse,

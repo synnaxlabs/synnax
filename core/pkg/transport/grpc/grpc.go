@@ -148,7 +148,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.UserCreate = noop.UnaryServer[user.CreateRequest, user.CreateResponse]{}
 	t.UserDelete = noop.UnaryServer[user.DeleteRequest, struct{}]{}
 	t.UserRetrieve = noop.UnaryServer[user.RetrieveRequest, user.RetrieveResponse]{}
-	t.UserDispatch = noop.UnaryServer[user.DispatchRequest, struct{}]{}
+	t.UserDispatch = noop.UnaryServer[user.DispatchRequest, user.DispatchResponse]{}
 
 	// RESOURCE
 	t.ResourceSearch = noop.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]{}
@@ -157,7 +157,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// GROUP
 	t.GroupCreate = noop.UnaryServer[group.CreateRequest, group.CreateResponse]{}
 	t.GroupDelete = noop.UnaryServer[group.DeleteRequest, struct{}]{}
-	t.GroupDispatch = noop.UnaryServer[group.DispatchRequest, struct{}]{}
+	t.GroupDispatch = noop.UnaryServer[group.DispatchRequest, group.DispatchResponse]{}
 	t.GroupRetrieve = noop.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]{}
 	t.GroupRetrieveAncestors = noop.UnaryServer[
 		group.RetrieveAncestorsRequest,
@@ -171,7 +171,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ProjectCreate = noop.UnaryServer[project.CreateRequest, project.CreateResponse]{}
 	t.ProjectRetrieve = noop.UnaryServer[project.RetrieveRequest, project.RetrieveResponse]{}
 	t.ProjectDelete = noop.UnaryServer[project.DeleteRequest, struct{}]{}
-	t.ProjectDispatch = noop.UnaryServer[project.DispatchRequest, struct{}]{}
+	t.ProjectDispatch = noop.UnaryServer[project.DispatchRequest, project.DispatchResponse]{}
 	t.ProjectExport = noop.UnaryServer[project.ExportRequest, project.ExportResponse]{}
 	t.ProjectImport = noop.UnaryServer[project.ImportRequest, project.ImportResponse]{}
 
@@ -260,7 +260,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.SchematicSymbolCreate = noop.UnaryServer[symbol.CreateRequest, symbol.CreateResponse]{}
 	t.SchematicSymbolRetrieve = noop.UnaryServer[symbol.RetrieveRequest, symbol.RetrieveResponse]{}
 	t.SchematicSymbolDelete = noop.UnaryServer[symbol.DeleteRequest, struct{}]{}
-	t.SchematicSymbolDispatch = noop.UnaryServer[symbol.DispatchRequest, struct{}]{}
+	t.SchematicSymbolDispatch = noop.UnaryServer[symbol.DispatchRequest, symbol.DispatchResponse]{}
 	t.SchematicSymbolExportGroup = noop.UnaryServer[symbol.ExportGroupRequest, symbol.ExportGroupResponse]{}
 	t.SchematicSymbolImportGroup = noop.UnaryServer[symbol.ImportGroupRequest, symbol.ImportGroupResponse]{}
 	t.SchematicSymbolDeleteGroup = noop.UnaryServer[symbol.DeleteGroupRequest, struct{}]{}
@@ -277,7 +277,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// ICD
 	t.ICDCheck = noop.UnaryServer[icd.CheckRequest, icd.CheckResponse]{}
-	t.ICDDispatch = noop.UnaryServer[icd.DispatchRequest, struct{}]{}
+	t.ICDDispatch = noop.UnaryServer[icd.DispatchRequest, icd.DispatchResponse]{}
 	t.ICDImport = noop.UnaryServer[icd.ImportRequest, icd.ImportResponse]{}
 	t.ICDDelete = noop.UnaryServer[icd.DeleteRequest, struct{}]{}
 
@@ -297,7 +297,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ViewCreate = noop.UnaryServer[view.CreateRequest, view.CreateResponse]{}
 	t.ViewRetrieve = noop.UnaryServer[view.RetrieveRequest, view.RetrieveResponse]{}
 	t.ViewDelete = noop.UnaryServer[view.DeleteRequest, struct{}]{}
-	t.ViewDispatch = noop.UnaryServer[view.DispatchRequest, struct{}]{}
+	t.ViewDispatch = noop.UnaryServer[view.DispatchRequest, view.DispatchResponse]{}
 
 	// TABLE
 	t.TableCreate = noop.UnaryServer[table.CreateRequest, table.CreateResponse]{}
@@ -311,13 +311,13 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LabelDelete = noop.UnaryServer[label.DeleteRequest, struct{}]{}
 	t.LabelAdd = noop.UnaryServer[label.AddRequest, struct{}]{}
 	t.LabelRemove = noop.UnaryServer[label.RemoveRequest, struct{}]{}
-	t.LabelDispatch = noop.UnaryServer[label.DispatchRequest, struct{}]{}
+	t.LabelDispatch = noop.UnaryServer[label.DispatchRequest, label.DispatchResponse]{}
 
 	// COLOR
 	t.ColorCreate = noop.UnaryServer[color.CreateRequest, color.CreateResponse]{}
 	t.ColorRetrieve = noop.UnaryServer[color.RetrieveRequest, color.RetrieveResponse]{}
 	t.ColorDelete = noop.UnaryServer[color.DeleteRequest, struct{}]{}
-	t.ColorDispatch = noop.UnaryServer[color.DispatchRequest, struct{}]{}
+	t.ColorDispatch = noop.UnaryServer[color.DispatchRequest, color.DispatchResponse]{}
 	t.ColorRetrieveBuiltins = noop.UnaryServer[
 		struct{},
 		color.RetrieveBuiltinsResponse,
@@ -329,7 +329,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		enumeration.CreateResponse,
 	]{}
 	t.EnumerationDelete = noop.UnaryServer[enumeration.DeleteRequest, struct{}]{}
-	t.EnumerationDispatch = noop.UnaryServer[enumeration.DispatchRequest, struct{}]{}
+	t.EnumerationDispatch = noop.UnaryServer[enumeration.DispatchRequest, enumeration.DispatchResponse]{}
 	t.EnumerationReplace = noop.UnaryServer[enumeration.ReplaceRequest, struct{}]{}
 	t.EnumerationRetrieveBuiltins = noop.UnaryServer[
 		struct{},
@@ -343,8 +343,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.AccessCreateRole = noop.UnaryServer[role.CreateRequest, role.CreateResponse]{}
 	t.AccessDeleteRole = noop.UnaryServer[role.DeleteRequest, struct{}]{}
 	t.AccessRetrieveRole = noop.UnaryServer[role.RetrieveRequest, role.RetrieveResponse]{}
-	t.AccessDispatchPolicy = noop.UnaryServer[policy.DispatchRequest, struct{}]{}
-	t.AccessDispatchRole = noop.UnaryServer[role.DispatchRequest, struct{}]{}
+	t.AccessDispatchPolicy = noop.UnaryServer[policy.DispatchRequest, policy.DispatchResponse]{}
+	t.AccessDispatchRole = noop.UnaryServer[role.DispatchRequest, role.DispatchResponse]{}
 
 	// SECRET
 	t.SecretSet = noop.UnaryServer[apisecret.SetRequest, apisecret.SetResponse]{}
