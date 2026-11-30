@@ -866,6 +866,11 @@ class TestDataType:
     def test_construction(self, crude: sy.CrudeDataType, expected: sy.DataType) -> None:
         assert sy.DataType(crude) == expected
 
+    def test_empty_string(self) -> None:
+        """Should refuse an empty string, which names no data type."""
+        with pytest.raises(ValueError, match="'' is not a valid data type"):
+            sy.DataType("")
+
     @pytest.mark.parametrize(
         "crude",
         [np.float16, np.dtype(np.float16), np.float16(1), [np.float16(1)]],
@@ -923,7 +928,6 @@ class TestDataType:
     def test_all(self) -> None:
         """ALL should contain every data type exactly once."""
         assert set(sy.DataType.ALL) == {
-            sy.DataType.UNKNOWN,
             sy.DataType.UINT8,
             sy.DataType.UINT16,
             sy.DataType.UINT32,
@@ -1395,8 +1399,12 @@ class TestDataTypeCode:
         assert sy.code_of(data_type) == code
         assert sy.data_type_of(code) == data_type
 
-    def test_unknown(self) -> None:
-        """Should map a type with no code to 0, and a code with no type to UNKNOWN"""
-        assert sy.code_of(sy.DataType.UNKNOWN) == sy.DataTypeCode.unknown
+    @pytest.mark.parametrize("data_type", sy.DataType.ALL)
+    def test_every_data_type_has_a_code(self, data_type: sy.DataType) -> None:
+        """Should give every data type a code that maps back to it"""
+        assert sy.data_type_of(sy.code_of(data_type)) == data_type
+
+    def test_code_with_no_data_type(self) -> None:
+        """Should map a code with no data type to None"""
         for code in (0, 17, 255):
-            assert sy.data_type_of(code) == sy.DataType.UNKNOWN
+            assert sy.data_type_of(code) is None

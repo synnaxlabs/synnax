@@ -53,7 +53,10 @@ export const readRecordZ = z.object({
 });
 export interface ReadRecord extends z.infer<typeof readRecordZ> {}
 
-/** WriteTarget produces the JSON documents of one ICD message as records of a topic. */
+/**
+ * WriteTarget produces the JSON, text, or binary payloads of one ICD message as records
+ * of a topic.
+ */
 export const writeTargetZ = z.object({
   /** key uniquely identifies the target within the task. */
   key: z.string().default(id.create),

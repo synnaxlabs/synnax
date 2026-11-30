@@ -38,6 +38,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	ethercatmaster "github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	ethercatslave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
@@ -59,6 +61,7 @@ import (
 	lineplotv0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logv0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	svcnode "github.com/synnaxlabs/synnax/pkg/service/node"
@@ -93,6 +96,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/spatial"
@@ -390,6 +394,71 @@ var _ = Describe("Layer", func() {
 			) error {
 				return gorp.NewDelete[labjackdevice.Key, labjackdevice.Device]().
 					Where(gorp.MatchKeys[labjackdevice.Key, labjackdevice.Device](key)).
+					Exec(ctx, tx)
+			},
+		),
+		Entry(
+			"EtherCAT master",
+			"ethercat_master",
+			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
+				GinkgoHelper()
+				m := ethercatmaster.Master{
+					Key:       uuid.New(),
+					Rack:      layer.Rack.EmbeddedKey,
+					Name:      "EtherCAT eth0",
+					Interface: "eth0",
+				}
+				Expect(gorp.NewCreate[ethercatmaster.Key, ethercatmaster.Master]().
+					Entry(&m).
+					Exec(ctx, tx)).To(Succeed())
+				return m.Key
+			},
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				layer *service.Layer,
+				key uuid.UUID,
+			) error {
+				return gorp.NewDelete[ethercatmaster.Key, ethercatmaster.Master]().
+					Where(gorp.MatchKeys[ethercatmaster.Key, ethercatmaster.Master](key)).
+					Exec(ctx, tx)
+			},
+		),
+		Entry(
+			"EtherCAT slave",
+			"ethercat_slave",
+			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
+				GinkgoHelper()
+				m := ethercatmaster.Master{
+					Key:       uuid.New(),
+					Rack:      layer.Rack.EmbeddedKey,
+					Name:      "EtherCAT eth1",
+					Interface: "eth1",
+				}
+				Expect(gorp.NewCreate[ethercatmaster.Key, ethercatmaster.Master]().
+					Entry(&m).
+					Exec(ctx, tx)).To(Succeed())
+				s := ethercatslave.Slave{
+					Key:         uuid.New(),
+					Rack:        layer.Rack.EmbeddedKey,
+					Name:        "EL3102",
+					VendorID:    2,
+					ProductCode: 0x0C1E3052,
+					Master:      m.Key,
+				}
+				Expect(gorp.NewCreate[ethercatslave.Key, ethercatslave.Slave]().
+					Entry(&s).
+					Exec(ctx, tx)).To(Succeed())
+				return s.Key
+			},
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				layer *service.Layer,
+				key uuid.UUID,
+			) error {
+				return gorp.NewDelete[ethercatslave.Key, ethercatslave.Slave]().
+					Where(gorp.MatchKeys[ethercatslave.Key, ethercatslave.Slave](key)).
 					Exec(ctx, tx)
 			},
 		),
@@ -1385,12 +1454,15 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Color", resource.TypeColor),
 		Entry("Device", resource.TypeDevice),
 		Entry("Enumeration", resource.TypeEnumeration),
+		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
+		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
 		Entry("Group", resource.TypeGroup),
 		Entry("HTTPServer", resource.TypeHTTPServer),
 		Entry("Label", resource.TypeLabel),
 		Entry("LabjackDevice", resource.TypeLabjackDevice),
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
+		Entry("MqttBroker", resource.TypeMqttBroker),
 		Entry("NiChassis", resource.TypeNIChassis),
 		Entry("NiDevice", resource.TypeNIDevice),
 		Entry("Node", resource.TypeNode),
@@ -1489,12 +1561,12 @@ var _ = Describe("Resource search", Ordered, func() {
 
 	It("Should find HTTP servers by name", func(ctx SpecContext) {
 		s := httpserver.Server{
-			Key:    uuid.New(),
-			Rack:   layer.Rack.EmbeddedKey,
-			Name:   "Pump Gateway",
-			Scheme: httpserver.Scheme{Variant: httpserver.HTTPSScheme{}},
-			Host:   "pump.example.com",
-			Auth:   httpserver.Auth{Variant: httpserver.NoneAuth{}},
+			Key:     uuid.New(),
+			Rack:    layer.Rack.EmbeddedKey,
+			Name:    "Pump Gateway",
+			Scheme:  httpserver.Scheme{Variant: httpserver.HTTPSScheme{}},
+			Address: net.Address{Host: "pump.example.com"},
+			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[httpserver.Key, httpserver.Server]().
@@ -1508,6 +1580,32 @@ var _ = Describe("Resource search", Ordered, func() {
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(s.ResourceID()))
+	})
+
+	It("Should find MQTT brokers by name", func(ctx SpecContext) {
+		b := broker.Broker{
+			Key:       uuid.New(),
+			Rack:      layer.Rack.EmbeddedKey,
+			Name:      "Pump Broker",
+			Host:      "pump.example.com",
+			Transport: broker.Transport{Variant: broker.TCPTransport{}},
+			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
+			Sparkplug: broker.Sparkplug{
+				Mode: broker.SparkplugMode{Variant: broker.PassiveSparkplugMode{}},
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[broker.Key, broker.Broker]().
+				Entry(&b).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump broker",
+			Types: []resource.Type{resource.TypeMqttBroker},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(b.ResourceID()))
 	})
 })
 

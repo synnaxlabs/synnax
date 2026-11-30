@@ -84,8 +84,6 @@ interface Format {
 }
 
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/telemetry" } as const;
-// A topic added by name has no topic yet, so its details open on the topic.
-const EMPTY_TOPIC_INPUT_PROPS = { ...TOPIC_INPUT_PROPS, autoFocus: true } as const;
 
 /** @returns the messages of the entries' ICDs, reading the open one from its form. */
 const readMessages = async (
@@ -500,7 +498,7 @@ const TopicDetails: FC<TopicDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding != null && ICD.isTaskFormat(encoding) && (
+                {encoding != null && (
                   <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
                 )}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
@@ -515,7 +513,7 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             path={path.topic}
             label="Topic"
             padHelpText={false}
-            inputProps={topic === "" ? EMPTY_TOPIC_INPUT_PROPS : TOPIC_INPUT_PROPS}
+            inputProps={TOPIC_INPUT_PROPS}
           />
           {reads.length === 1 && (
             <ICD.MessageFormatField
@@ -535,18 +533,15 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             padHelpText={false}
           />
         </PForm.Section>
-        {topic !== "" &&
-          read != null &&
-          read.format !== "json" &&
-          ICD.isTaskFormat(read.format) && (
-            <ICD.LastPayload
-              key={device.key}
-              payload={read}
-              source={topic}
-              duration={Device.BROWSE_DURATION}
-              sample={(client) => Device.sampleTopic(client, device, topic)}
-            />
-          )}
+        {topic !== "" && read != null && read.format !== "json" && (
+          <ICD.LastPayload
+            key={device.key}
+            payload={read}
+            source={topic}
+            duration={Device.BROWSE_DURATION}
+            sample={(client) => Device.sampleTopic(client, device, topic)}
+          />
+        )}
         {reads.length === 1 && (
           <MessageSections path={path} read={0} format={format} device={device} />
         )}

@@ -97,7 +97,7 @@ var _ = Describe("Service", func() {
 		s.SetDefaults()
 		s.Rack = rackSvc.EmbeddedKey
 		s.Name = "Weather API"
-		s.Host = "weather.example.com"
+		s.Address.Host = "weather.example.com"
 		return s
 	}
 	read := func(path, pointer string, query ...http.QueryParam) server.Read {
@@ -161,8 +161,7 @@ var _ = Describe("Service", func() {
 			Rack:                  s.Rack,
 			Name:                  s.Name,
 			Scheme:                s.Scheme,
-			Host:                  s.Host,
-			Port:                  s.Port,
+			Address:               s.Address,
 			BasePath:              s.BasePath,
 			Timeout:               s.Timeout,
 			MaxConcurrentRequests: s.MaxConcurrentRequests,
@@ -248,19 +247,15 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key).Key).To(Equal(s.Key))
 		})
 
-		It("Should give an existing status the name and rack of a replaced server",
-			func(ctx SpecContext) {
-				s := create(ctx)
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				s.Name = "Pump API"
-				s.Rack = other.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				st := retrieveStatus(ctx, s.Key)
-				Expect(st.Name).To(Equal("Pump API"))
-				Expect(st.Details.Rack).To(Equal(other.Key))
-			},
-		)
+		It("Should refuse a server whose key exists", func(ctx SpecContext) {
+			s := create(ctx)
+			s.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).ToNot(Equal("Replaced"))
+		})
 
 		DescribeTable(
 			"Should reject an invalid server",
@@ -271,7 +266,7 @@ var _ = Describe("Service", func() {
 					To(MatchError(validate.ErrValidation))
 			},
 			Entry("no name", func(s *server.Server) { s.Name = "" }),
-			Entry("no host", func(s *server.Server) { s.Host = "" }),
+			Entry("no host", func(s *server.Server) { s.Address.Host = "" }),
 			Entry("a bearer token with no secret", func(s *server.Server) {
 				s.Auth = server.Auth{Variant: server.BearerAuth{}}
 			}),
@@ -457,14 +452,14 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			update := identity(s)
 			update.Name = "Renamed"
-			update.Host = "other.example.com"
+			update.Address.Host = "other.example.com"
 			update.Timeout = 500 * telem.Millisecond
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, server.Update{
 				Variant: server.IdentityUpdate{Identity: update},
 			})).To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Host).To(Equal("other.example.com"))
+			Expect(got.Address.Host).To(Equal("other.example.com"))
 			Expect(got.Timeout).To(Equal(500 * telem.Millisecond))
 			Expect(got.Reads).To(Equal(s.Reads))
 			Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Renamed"))
@@ -482,7 +477,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Name).To(Equal(s.Name))
-			Expect(got.Host).To(Equal(s.Host))
+			Expect(got.Address.Host).To(Equal(s.Address.Host))
 			Expect(got.Auth).To(Equal(s.Auth))
 			Expect(got.Reads).To(Equal([]server.Read{read("/weather", "/temp")}))
 			Expect(got.Writes).To(Equal([]server.Write{write("/valve", key(3))}))
@@ -534,7 +529,7 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("an identity with no host", func(s server.Server) server.Update {
 				i := identity(s)
-				i.Host = ""
+				i.Address.Host = ""
 				return server.Update{Variant: server.IdentityUpdate{Identity: i}}
 			}),
 			Entry("a configuration with a duplicate write", func(
