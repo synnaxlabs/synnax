@@ -888,20 +888,28 @@ var _ = Describe("Sequence Analyzer", func() {
 	})
 
 	Describe("RejectReactiveAssignment", func() {
-		It("Should point the assignment at a flow write", func() {
-			stmt := MustSucceed(parser.ParseStatement("valve = 1"))
-			var diag diagnostics.Diagnostics
-			sequence.RejectReactiveAssignment(&diag, stmt.Assignment())
+		reject := func(
+			bCtx SpecContext,
+			source string,
+			module bool,
+		) diagnostics.Diagnostics {
+			GinkgoHelper()
+			stmt := MustSucceed(parser.ParseStatement(source))
+			ctx := context.NewRoot(bCtx, stmt.Assignment(), nil).WithModule(module)
+			sequence.RejectReactiveAssignment(ctx)
+			return *ctx.Diagnostics
+		}
+
+		It("Should point the assignment at a flow write", func(bCtx SpecContext) {
+			diag := reject(bCtx, "valve = 1", false)
 			Expect(diag).To(HaveLen(1))
 			Expect(diag[0].Message).
 				To(Equal("invalid assignment: use '<value> -> valve' to write to 'valve'"))
 		})
 
 		DescribeTable("Should give a fix that changes the assignment to a flow write",
-			func(source, fixed string) {
-				stmt := MustSucceed(parser.ParseStatement(source))
-				var diag diagnostics.Diagnostics
-				sequence.RejectReactiveAssignment(&diag, stmt.Assignment())
+			func(bCtx SpecContext, source, fixed string) {
+				diag := reject(bCtx, source, false)
 				Expect(diag).To(HaveLen(1))
 				Expect(diag[0].Fixes).To(HaveLen(1))
 				Expect(diag[0].Fixes[0].Title).To(Equal("Change to `" + fixed + "`"))
@@ -911,17 +919,28 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("expression", "valve = level + 1", "level + 1 -> valve"),
 		)
 
-		DescribeTable("Should give no fix for an assignment that is not plain",
-			func(source string) {
-				stmt := MustSucceed(parser.ParseStatement(source))
-				var diag diagnostics.Diagnostics
-				sequence.RejectReactiveAssignment(&diag, stmt.Assignment())
+		DescribeTable("Should give no fix",
+			func(bCtx SpecContext, source string, module bool) {
+				diag := reject(bCtx, source, module)
 				Expect(diag).To(HaveLen(1))
 				Expect(diag[0].Fixes).To(BeEmpty())
 			},
-			Entry("compound assignment", "valve += 1"),
-			Entry("indexed assignment", "valve[0] = 1"),
+			Entry("compound assignment", "valve += 1", false),
+			Entry("indexed assignment", "valve[0] = 1", false),
+			Entry("assignment in a module", "valve = 1", true),
 		)
+
+		It("Should give no fix at the top level of a module", func(bCtx SpecContext) {
+			ctx := context.NewRoot(
+				bCtx,
+				MustSucceed(parser.Parse("pressure = 1.0\n")),
+				NewRoot(nil, resolver...),
+			).WithModule(true)
+			analyzer.AnalyzeProgram(ctx)
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.AssignmentTarget.Code))
+			Expect((*ctx.Diagnostics)[0].Fixes).To(BeEmpty())
+		})
 
 		DescribeTable(
 			"Should give a fix that makes the program valid",

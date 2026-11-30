@@ -28,10 +28,8 @@ import (
 
 // RejectReactiveAssignment reports that '=' cannot write to name in a reactive scope.
 // A flow must be used instead.
-func RejectReactiveAssignment(
-	d *diagnostics.Diagnostics,
-	assign parser.IAssignmentContext,
-) {
+func RejectReactiveAssignment(ctx context.Context[parser.IAssignmentContext]) {
+	assign := ctx.AST
 	name := assign.IDENTIFIER().GetText()
 	diag := codes.AssignmentTarget.Atf(
 		assign,
@@ -39,11 +37,12 @@ func RejectReactiveAssignment(
 		name,
 		name,
 	)
-	if assign.CompoundOp() == nil && assign.IndexOrSlice() == nil {
+	// A module cannot have a top-level flow, so it gets no fix.
+	if !ctx.Module && assign.CompoundOp() == nil && assign.IndexOrSlice() == nil {
 		write := parser.GetExpressionText(assign.Expression()) + " -> " + name
 		diag = diag.WithEdits("Change to `"+write+"`", formatter.Replace(assign, write))
 	}
-	d.Add(diag)
+	ctx.Diagnostics.Add(diag)
 }
 
 // analyzeReactiveAssignment type-checks an '=' reassignment by the target's kind.
@@ -66,7 +65,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	case sym.IsChannelReadWrite():
 		target, ok := channelRebindTarget(ctx, assign.Expression())
 		if !ok {
-			RejectReactiveAssignment(ctx.Diagnostics, assign)
+			RejectReactiveAssignment(ctx.Child(assign))
 			return
 		}
 		analyzeRebind(ctx.Child(assign), sym, target)
@@ -78,7 +77,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 			flow.BindOutput(ctx, expr, sym.Type.UnwrapChan())
 		}
 	default:
-		RejectReactiveAssignment(ctx.Diagnostics, assign)
+		RejectReactiveAssignment(ctx.Child(assign))
 	}
 }
 
