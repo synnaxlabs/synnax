@@ -89,6 +89,39 @@ describe("LabJack.Device properties with typed devices", async () => {
     expect(stored.ports.analogInput).toEqual({ AIN0: a, AIN1: b });
   });
 
+  it("should give a pin to the port that a later write maps", async () => {
+    const dev = await create();
+    const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
+    const index = await createChannel(true);
+    const [input, cmd] = await Promise.all(
+      [0, 1].map(() => createChannel(false, index)),
+    );
+    const read = { ...properties, readIndex: index, DI: { channels: { DIO4: input } } };
+    await LabJack.Device.writeProperties(client, dev.key, properties, read);
+    await LabJack.Device.writeProperties(client, dev.key, read, {
+      ...read,
+      DO: { channels: { DIO4: { command: cmd, state: 0 } } },
+    });
+    const stored = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(stored.ports.digitalInput).toEqual({});
+    expect(stored.ports.digitalOutput).toEqual({ DIO4: { command: cmd } });
+  });
+
+  it("should store the state index without a pair that has no command", async () => {
+    const dev = await create();
+    const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
+    const stateIndex = await createChannel(true);
+    const state = await createChannel(false, stateIndex);
+    await LabJack.Device.writeProperties(client, dev.key, properties, {
+      ...properties,
+      writeStateIndex: stateIndex,
+      DO: { channels: { DIO4: { command: 0, state } } },
+    });
+    const stored = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(stored.writeStateIndex).toBe(stateIndex);
+    expect(stored.ports.digitalOutput).toEqual({});
+  });
+
   it("should read the properties of a typed device in a hook", async () => {
     const dev = await create();
     const wrapper = await createAsyncSynnaxWrapper({ client });
