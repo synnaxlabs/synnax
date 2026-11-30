@@ -136,4 +136,58 @@ Channel struct extends Parent {
 				"schemas/synnax/versions/channel/v0.oracle states its rules",
 		))
 	})
+
+	It("Should apply rules that a patch carries and inline variants state", func() {
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Name = v0.Name
+
+Parent = v0.Parent
+
+Channel struct extends v0.Channel {
+    port {
+        @doc value "is the port."
+    }
+}
+
+Scale union on type {
+    linear {
+        slope float64 {
+            @validate min 1
+        }
+    }
+
+    @go marshal
+}
+`)
+		table, diag := apply(`Name = string
+
+Parent struct {
+    rate uint32
+}
+
+Channel struct extends Parent {
+    name Name
+    rate = 5
+    port uint16 {
+        @doc value "is the port."
+    }
+    tag  string
+}
+
+Scale union on type {
+    linear {
+        slope float64
+    }
+}
+`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		port := field(table.MustGet("channel.Channel"), "port")
+		Expect(validation.Parse(port.Domains["validate"]).Min).ToNot(BeNil())
+		scale, ok := table.MustGet("channel.Scale").Form.(resolution.UnionForm)
+		Expect(ok).To(BeTrue())
+		payload, ok := scale.Variants[0].Type.Resolve(table)
+		Expect(ok).To(BeTrue())
+		Expect(validation.Parse(field(payload, "slope").Domains["validate"]).Min).
+			ToNot(BeNil())
+	})
 })

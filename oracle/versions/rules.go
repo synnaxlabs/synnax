@@ -18,11 +18,12 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 )
 
-// ApplyRules gives each live declaration and struct field of a current surface the
-// validation rules that its version file states on it, so every generator reads the
-// rules the version package checks. Rules a version file inherits through extends do
-// not count. It reports an error for a live @validate on a member whose version file
-// states rules.
+// ApplyRules gives each live declaration, struct field, and inline union variant field
+// of a current surface the validation rules that its version files state on it, so
+// every generator reads the rules the version package checks. Rules copied from a
+// mixin through extends do not count; rules a patch carries from an earlier version of
+// the same declaration do. It reports an error for a live @validate on a member whose
+// version files state rules.
 func ApplyRules(table *resolution.Table, r *Resolver, diag *diagnostics.Files) error {
 	for _, livePath := range slices.Sorted(maps.Keys(r.Chains())) {
 		chain := r.Chains()[livePath]
@@ -40,34 +41,102 @@ func ApplyRules(table *resolution.Table, r *Resolver, diag *diagnostics.Files) e
 		if err != nil {
 			return err
 		}
-		for i, t := range table.Types {
+		for _, t := range table.Types {
 			def, ok := surf[t.Name]
 			if !ok || t.FilePath != livePath+".oracle" {
 				continue
 			}
+			definer, err := r.File(livePath, def.Version)
+			if err != nil {
+				return err
+			}
+			owners, err := declarations(r, chain, t.Name)
+			if err != nil {
+				return err
+			}
 			a := ruleApplier{
+				table:   table,
 				diag:    diag,
 				file:    t.FilePath,
 				version: chain.FilePath(def.Version) + ".oracle",
+				owners:  owners,
 			}
-			t.Domains = a.apply(
-				t.Name,
-				t.Domains,
-				ownRules(def.Type.Domains, def.Type.AST),
-			)
-			if form, ok := t.Form.(resolution.StructForm); ok {
-				form.Fields = a.applyFields(t.Name, form.Fields, def.Type.Form)
-				t.Form = form
-			}
-			table.Types[i] = t
+			a.applyType(t.Name, t, def.Type, definer.Table)
 		}
 	}
 	return nil
 }
 
+// declarations returns the declaration nodes of name in every version file of chain.
+func declarations(r *Resolver, chain Chain, name string) ([]antlr.Tree, error) {
+	var nodes []antlr.Tree
+	for _, n := range chain.Numbers {
+		f, err := r.File(chain.LivePath(), n)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range f.Defined {
+			if node, ok := t.AST.(antlr.Tree); ok && t.Name == name {
+				nodes = append(nodes, node)
+			}
+		}
+	}
+	return nodes, nil
+}
+
 type ruleApplier struct {
+	table         *resolution.Table
 	diag          *diagnostics.Files
 	file, version string
+	owners        []antlr.Tree
+}
+
+// applyType applies def's rules to the live type t, named name in errors, and to the
+// inline variant payloads of a union, whose version declarations resolve in defTable.
+func (a ruleApplier) applyType(
+	name string, t, def resolution.Type, defTable *resolution.Table,
+) {
+	t.Domains = a.apply(name, t.Domains, a.ownRules(def.Domains))
+	switch form := t.Form.(type) {
+	case resolution.StructForm:
+		form.Fields = a.applyFields(name, form.Fields, def.Form)
+		t.Form = form
+	case resolution.UnionForm:
+		defForm, ok := def.Form.(resolution.UnionForm)
+		if !ok {
+			break
+		}
+		for _, v := range form.Variants {
+			idx := slices.IndexFunc(
+				defForm.Variants,
+				func(d resolution.UnionVariant) bool {
+					return d.Name == v.Name
+				},
+			)
+			if !v.Inline || idx < 0 || !defForm.Variants[idx].Inline {
+				continue
+			}
+			payload, ok := v.Type.Resolve(a.table)
+			if !ok {
+				continue
+			}
+			defPayload, ok := defForm.Variants[idx].Type.Resolve(defTable)
+			if !ok {
+				continue
+			}
+			a.applyType(name+"."+v.Name, payload, defPayload, defTable)
+		}
+	}
+	a.replace(t)
+}
+
+func (a ruleApplier) replace(t resolution.Type) {
+	for i := range a.table.Types {
+		if a.table.Types[i].QualifiedName == t.QualifiedName {
+			a.table.Types[i] = t
+			return
+		}
+	}
 }
 
 func (a ruleApplier) applyFields(
@@ -85,8 +154,8 @@ func (a ruleApplier) applyFields(
 		if idx < 0 {
 			continue
 		}
-		d := defForm.Fields[idx]
-		out[i].Domains = a.apply(name+"."+f.Name, f.Domains, ownRules(d.Domains, d.AST))
+		own := a.ownRules(defForm.Fields[idx].Domains)
+		out[i].Domains = a.apply(name+"."+f.Name, f.Domains, own)
 	}
 	return out
 }
@@ -113,18 +182,16 @@ func (a ruleApplier) apply(
 	return out
 }
 
-// ownRules returns the @validate expressions in domains that the declaration node
-// states itself, leaving out ones inherited from a parent.
-func ownRules(domains map[string]resolution.Domain, node any) resolution.Domain {
+// ownRules returns the @validate expressions in domains that a version declaration of
+// the member states, leaving out ones copied from a mixin.
+func (a ruleApplier) ownRules(domains map[string]resolution.Domain) resolution.Domain {
 	d := domains["validate"]
-	owner, ok := node.(antlr.Tree)
-	if !ok {
-		return d
-	}
 	d.Expressions = slices.DeleteFunc(slices.Clone(d.Expressions), func(
 		e resolution.Expression,
 	) bool {
-		return e.AST == nil || !descends(e.AST, owner)
+		return e.AST == nil || !slices.ContainsFunc(a.owners, func(o antlr.Tree) bool {
+			return descends(e.AST, o)
+		})
 	})
 	return d
 }

@@ -433,8 +433,7 @@ Payload union on format payload.Format {
     }
     text {
         delimiter string = "," {
-            @doc value           "splits the items of the line."
-            @validate min_length 1
+            @doc value "splits the items of the line."
         }
         prefix    string = "" {
             @doc value """
@@ -530,25 +529,21 @@ LengthSize enum {
 Framing union on type {
     delimited {
         delimiter string = "\n" {
-            @doc value           "is the text whose UTF-8 bytes end each frame."
-            @validate min_length 1
+            @doc value "is the text whose UTF-8 bytes end each frame."
         }
 
         @doc value "ends each frame with a delimiter."
     }
     fixed {
         length uint32 = 1 {
-            @doc value    "is the number of bytes in each frame, from 1 to 65536."
-            @validate max 65536
-            @validate min 1
+            @doc value "is the number of bytes in each frame, from 1 to 65536."
         }
 
         @doc value "splits the stream into frames of one length."
     }
     sync {
         sync              bytes      {
-            @doc value           "is the byte sequence that starts each frame."
-            @validate min_length 1
+            @doc value "is the byte sequence that starts each frame."
         }
         length_offset     uint32 = 0 {
             @doc value "is the offset of the length field from the start of the frame."
@@ -569,13 +564,11 @@ Framing union on type {
             @doc value "is the CRC that ends each frame. Absent when frames have none."
         }
         max_length        uint32 = 65536 {
-            @doc value    """
+            @doc value """
                 is the most bytes in a frame, sync included and checksum excluded, from
                 1 to 65536. A length field that gives a longer frame marks a corrupt
                 frame.
             """
-            @validate max 65536
-            @validate min 1
         }
 
         @doc value """

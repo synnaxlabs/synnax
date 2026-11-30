@@ -72,11 +72,10 @@ ReadChannel union on type extends BaseReadChannel {
             @validate gt     0
         }
         neg_chan uint16?    {
-            @doc value    """
+            @doc value """
                 is the AIN port of the negative input for a differential reading on T7
                 devices. When absent, the channel reads against ground.
             """
-            @validate max 127
         }
         scale    task.Scale = none {
             @doc value "is the scale applied to raw samples after acquisition."
@@ -97,11 +96,10 @@ ReadChannel union on type extends BaseReadChannel {
             @doc value "selects the thermocouple alloy type."
         }
         neg_chan          uint16?          {
-            @doc value    """
+            @doc value """
                 is the AIN port of the thermocouple's negative lead on T7 devices. When
                 absent, the channel reads against ground.
             """
-            @validate max 127
         }
         cjc_source        string = "TEMPERATURE_DEVICE_K" {
             @doc value """
