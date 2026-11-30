@@ -3404,12 +3404,15 @@ var _ = Describe("Driver", func() {
 						t task.Task,
 					) (driver.Task, error) {
 						if t.Key == scanKey.Load() {
-							return driver.NewScanTask(driver.ScanTaskConfig{
-								Scanner:            scanner,
-								DB:                 db,
-								Status:             statusSvc,
-								Device:             deviceSvc,
-								Make:               "make-" + uuid.New().String(),
+							return driver.NewScanTask(driver.DeviceScanTaskConfig{
+								Scanner: scanner,
+								DB:      db,
+								Status:  statusSvc,
+								Resources: driver.DeviceResources(
+									deviceSvc,
+									"make-"+uuid.New().String(),
+									t.Rack,
+								),
 								ReachableMessage:   "Broker connected",
 								UnreachableMessage: "Failed to reach broker",
 								Task:               t,

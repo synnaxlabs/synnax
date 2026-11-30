@@ -91,7 +91,7 @@ type scanner struct {
 	rack rack.Key
 }
 
-var _ driver.Scanner = scanner{}
+var _ driver.Scanner[device.Device] = scanner{}
 
 // Check implements driver.Scanner.
 func (s scanner) Check(ctx context.Context, dev device.Device) error {
