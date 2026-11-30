@@ -235,9 +235,9 @@ var _ = Describe("ScanTask", func() {
 			device.StatusDetails,
 		]
 		DescribeTable("Should reject a configuration with a missing resource function",
-			func(field string, clear func(*deviceResources)) {
+			func(field string, unset func(*deviceResources)) {
 				res := driver.DeviceResources(deviceSvc, deviceMake, rackKey)
-				clear(&res)
+				unset(&res)
 				Expect(driver.NewScanTask(driver.DeviceScanTaskConfig{
 					Scanner:            scanner,
 					DB:                 db,
