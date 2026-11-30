@@ -508,8 +508,12 @@ inline Hardware Hardware::parse(x::json::Parser parser) {
             std::vector<::x::spatial::ClosedBounds>{}
         ),
     };
-    if (!parser.field_has_err("ai_min_rate") && result.ai_min_rate.hz() < 0)
-        parser.field_err("ai_min_rate", "must be greater than or equal to 0");
+    if (result.ai_min_rate.has_value() && !parser.field_has_err("ai_min_rate") &&
+        result.ai_min_rate->hz() <= 0)
+        parser.field_err("ai_min_rate", "must be greater than 0");
+    if (result.ai_min_rate.has_value() && !parser.field_has_err("ai_min_rate") &&
+        !std::isfinite(result.ai_min_rate->hz()))
+        parser.field_err("ai_min_rate", "must be finite");
     if (result.ai_max_single_channel_rate.has_value() &&
         !parser.field_has_err("ai_max_single_channel_rate") &&
         result.ai_max_single_channel_rate->hz() <= 0)
