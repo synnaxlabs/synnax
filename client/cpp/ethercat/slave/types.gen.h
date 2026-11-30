@@ -555,12 +555,11 @@ struct Order {
     static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::api::ethercat_slave::pb::RetrieveRequest;
-    [[nodiscard]] std::
-        pair<::api::ethercat_slave::pb::RetrieveRequest, x::errors::Error>
-        to_proto() const;
-    static std::pair<RetrieveRequest, x::errors::Error>
-    from_proto(const ::api::ethercat_slave::pb::RetrieveRequest &pb);
+    using proto_type = ::api::ethercat_slave::pb::Order;
+    [[nodiscard]] std::pair<::api::ethercat_slave::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::ethercat_slave::pb::Order &pb);
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
@@ -663,6 +662,13 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ethercat_slave::pb::RetrieveRequest;
+    [[nodiscard]] std::
+        pair<::api::ethercat_slave::pb::RetrieveRequest, x::errors::Error>
+        to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::ethercat_slave::pb::RetrieveRequest &pb);
 };
 
 /// @brief Slave is an EtherCAT slave: one module on the bus of a master.
