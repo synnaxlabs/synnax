@@ -11,23 +11,9 @@ import { icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ICD } from "@/platform/icd";
-
-const flags = vi.hoisted((): { textMessages: boolean } => ({ textMessages: true }));
-
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return {
-    FLAGS: {
-      ...FLAGS,
-      get textMessages() {
-        return flags.textMessages;
-      },
-    },
-  };
-});
 
 const createBinaryField = (
   name: string,

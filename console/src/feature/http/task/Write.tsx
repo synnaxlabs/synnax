@@ -182,12 +182,7 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
   return (
     <PForm.Section
       title="Message"
-      actions={
-        <ICD.AddField
-          onClick={onAddField}
-          disabled={ICD.writeFields(message) == null}
-        />
-      }
+      actions={<ICD.AddField onClick={onAddField} disabled={message == null} />}
     >
       <ICD.MessageFormatField
         icdKey={ep.icd}

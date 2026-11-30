@@ -178,12 +178,7 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
         </PForm.Section>
         <PForm.Section
           title="Message"
-          actions={
-            <ICD.AddField
-              onClick={onAddField}
-              disabled={ICD.writeFields(message) == null}
-            />
-          }
+          actions={<ICD.AddField onClick={onAddField} disabled={message == null} />}
         >
           <ICD.MessageFormatField
             icdKey={target.icd}

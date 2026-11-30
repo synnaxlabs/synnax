@@ -242,7 +242,7 @@ export const useTree = <T extends Target>({
           ? null
           : [
               sent.message,
-              (writeFields(heldMessage(formats, sent.icd, sent.message)) ?? []).map(
+              writeFields(heldMessage(formats, sent.icd, sent.message)).map(
                 treeFieldOf,
               ),
             ],
@@ -324,9 +324,7 @@ export const useTree = <T extends Target>({
   };
   const takesFields = (target: string): boolean => {
     const sent = sentBy(target);
-    return (
-      sent != null && writeFields(heldMessage(formats, sent.icd, sent.message)) != null
-    );
+    return sent != null && heldMessage(formats, sent.icd, sent.message) != null;
   };
 
   /**

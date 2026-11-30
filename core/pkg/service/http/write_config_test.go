@@ -69,6 +69,8 @@ var _ = Describe("Write config", func() {
 			DB:      db,
 			Channel: channelSvc,
 			ICD:     icdSvc,
+			Status:  statusSvc,
+			Secret:  secretSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -184,8 +186,8 @@ var _ = Describe("Write config", func() {
 					"type": "channel", "field": lacked.String(), "channel": ch.Key(),
 				}
 			},
-			"endpoints.0.message.bindings.1.field: field "+lacked.String()+
-				" does not exist",
+			"endpoints.0.message: message Pair: field "+lacked.String()+
+				" does not exist: validation error",
 		),
 		Entry(
 			"a value that does not suit its field",

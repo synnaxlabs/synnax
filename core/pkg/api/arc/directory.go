@@ -43,12 +43,12 @@ func (s *Service) RetrieveDirectories(
 type (
 	// CreateDirectoryRequest creates Directory in the directory Parent.
 	CreateDirectoryRequest struct {
-		Parent    directory.Key       `json:"parent"    msgpack:"parent"`
-		Directory directory.Directory `json:"directory" msgpack:"directory"`
+		Parent    directory.Key       `json:"parent"`
+		Directory directory.Directory `json:"directory"`
 	}
 	// CreateDirectoryResponse carries the created directory with its key.
 	CreateDirectoryResponse struct {
-		Directory directory.Directory `json:"directory" msgpack:"directory"`
+		Directory directory.Directory `json:"directory"`
 	}
 )
 
@@ -81,7 +81,7 @@ func (s *Service) DispatchDirectory(
 
 // DeleteDirectoryRequest deletes the directories with Keys.
 type DeleteDirectoryRequest struct {
-	Keys []directory.Key `json:"keys" msgpack:"keys"`
+	Keys []directory.Key `json:"keys"`
 }
 
 // DeleteDirectory deletes empty directories.

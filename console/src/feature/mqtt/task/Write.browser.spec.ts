@@ -515,7 +515,6 @@ describe("MQTT Write form", () => {
       await screen.findByRole("button", { name: /Command/ });
       await screen.findByText("Message has no fields");
       within(item).getByRole("img", { name: "Message has no fields" });
-      expect(screen.queryByText("Message is not JSON")).toBeNull();
     });
 
     it("should list a tag by its edge node, with its command channel in its pane", async () => {

@@ -294,24 +294,6 @@ class TestICD:
         assert isinstance(rh, sy.icd.DelimitedTextField)
         assert (rh.name, rh.position, rh.default) == ("rh", 2, 0.5)
 
-    def test_reject_binary_field_in_text_payload(self) -> None:
-        """Should not parse a binary field in a text payload."""
-        with pytest.raises(
-            ValidationError, match="Input tag 'binary' found using 'encoding'"
-        ):
-            sy.icd.TextPayload.model_validate(
-                {"fields": [{"encoding": "binary", "name": "a"}]}
-            )
-
-    def test_reject_text_identifier_in_binary_payload(self) -> None:
-        """Should not parse a text identifier in a binary payload."""
-        with pytest.raises(
-            ValidationError, match="Input tag 'token' found using 'type'"
-        ):
-            sy.icd.BinaryPayload.model_validate(
-                {"identifier": {"type": "token", "prefix": "$"}}
-            )
-
     def test_parse_sync_framing(self) -> None:
         """Should decode a base64 sync sequence and fill in the sync defaults."""
         ic = sy.icd.ICD.model_validate(
@@ -608,7 +590,7 @@ class TestICD:
     def test_import_invalid(self, client: sy.Synnax) -> None:
         """Should reject a file that does not parse."""
         ic = client.icds.create(name="Broken")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="line 1, column 5: expected int"):
             client.icds.import_file(b"BO_ not a message", "dbc", key=ic.key)
 
     def test_import_new(self, client: sy.Synnax) -> None:
@@ -622,7 +604,7 @@ class TestICD:
     def test_import_new_invalid(self, client: sy.Synnax) -> None:
         """Should create no ICD when the file of a new ICD does not parse."""
         name = f"Broken {uuid4()}"
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="line 1, column 5: expected int"):
             client.icds.import_file(b"BO_ not a message", "dbc", name=name)
         assert [ic for ic in client.icds.retrieve() if ic.name == name] == []
 

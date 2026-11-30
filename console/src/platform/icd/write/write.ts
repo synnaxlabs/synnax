@@ -91,7 +91,7 @@ export const suit = (
   bindings: icd.WriteBinding[],
   message: icd.Message,
 ): icd.WriteBinding[] => {
-  const fields = writeFields(message) ?? [];
+  const fields = writeFields(message);
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const kept = bindings.flatMap((b): icd.WriteBinding[] => {
     const field = byKey.get(b.field);
@@ -245,7 +245,7 @@ export const useCommandChannels = (): ((
   const messages = useMessages();
   return ({ icd: key, message }, naming) =>
     commandChannels(
-      writeFields(messages.get(key)?.find((m) => m.key === message.message)) ?? [],
+      writeFields(messages.get(key)?.find((m) => m.key === message.message)),
       message,
       naming,
     ).map(([, spec]) => spec);
@@ -264,10 +264,9 @@ export const configureChannels = async (
 ): Promise<void> => {
   if (!write.message.bindings.some(({ type }) => type === "channel")) return;
   const messages = await retrieveMessages(client, [write.icd]);
-  const fields =
-    writeFields(
-      messages.get(write.icd)?.find(({ key }) => key === write.message.message),
-    ) ?? [];
+  const fields = writeFields(
+    messages.get(write.icd)?.find(({ key }) => key === write.message.message),
+  );
   for (const [binding, spec] of commandChannels(fields, write.message, naming))
     binding.channel = await Task.configureCommandChannel(client, record, spec);
 };

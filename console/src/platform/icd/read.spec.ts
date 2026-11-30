@@ -9,23 +9,9 @@
 
 import { icd } from "@synnaxlabs/client";
 import { DataType, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { ICD } from "@/platform/icd";
-
-const flags = vi.hoisted((): { textMessages: boolean } => ({ textMessages: true }));
-
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return {
-    FLAGS: {
-      ...FLAGS,
-      get textMessages() {
-        return flags.textMessages;
-      },
-    },
-  };
-});
 
 const jsonFieldOf = (fields: Record<string, unknown>) =>
   icd.jsonFieldZ.parse({ key: uuid.create(), name: "j", pointer: "/j", ...fields });
@@ -89,16 +75,8 @@ describe("ICD", () => {
       ).toEqual([binaryField]);
     });
 
-    it("should give no fields of a text message while tasks take only JSON", () => {
-      flags.textMessages = false;
-      onTestFinished(() => {
-        flags.textMessages = true;
-      });
-      expect(
-        ICD.writeFields(
-          messageOf(icd.textPayloadZ.parse({ format: "text", fields: [textField] })),
-        ),
-      ).toBeNull();
+    it("should give no fields of a missing message", () => {
+      expect(ICD.writeFields(null)).toEqual([]);
     });
   });
 

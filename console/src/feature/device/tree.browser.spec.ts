@@ -109,7 +109,7 @@ describe("device/tree", () => {
     await findTreeRow(chassis.name);
     expandTreeRow(chassis.name);
     const indicator = async () =>
-      (await findTreeRow(module.name)).querySelector(".pluto-device__status-indicator")
+      (await findTreeRow(module.name)).querySelector(".pluto-status__indicator")
         ?.outerHTML;
     const before = await indicator();
     expect(before).toBeDefined();
