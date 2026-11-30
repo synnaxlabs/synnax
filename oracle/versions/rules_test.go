@@ -10,6 +10,7 @@
 package versions_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -137,7 +138,8 @@ Channel struct extends Parent {
 		))
 	})
 
-	It("Should apply rules that a patch carries and inline variants state", func() {
+	writeV1 := func() {
+		GinkgoHelper()
 		write("schemas/synnax/versions/channel/v1.oracle", `
 Name = v0.Name
 
@@ -159,6 +161,32 @@ Scale union on type {
     @go marshal
 }
 `)
+	}
+
+	liveV1 := `Name = string
+
+Parent struct {
+    rate uint32
+}
+
+Channel struct extends Parent {
+    name Name
+    rate = 5
+    port uint16 {
+        @doc value "is the port."
+    }
+    tag  string
+}
+
+Scale union on type {
+    linear {
+        slope float64%s
+    }
+}
+`
+
+	It("Should apply rules that a patch carries and inline variants state", func() {
+		writeV1()
 		table, diag := apply(`Name = string
 
 Parent struct {
@@ -189,5 +217,46 @@ Scale union on type {
 		Expect(ok).To(BeTrue())
 		Expect(validation.Parse(field(payload, "slope").Domains["validate"]).Min).
 			ToNot(BeNil())
+	})
+
+	It("Should apply a variant field rule that a union patch carries", func() {
+		writeV1()
+		write("schemas/synnax/versions/channel/v2.oracle", `
+Name = v0.Name
+
+Parent = v0.Parent
+
+Channel = v1.Channel
+
+Scale union on type extends v1.Scale {
+    linear {
+        slope {
+            @doc value "is the slope."
+        }
+    }
+}
+`)
+		table, diag := apply(fmt.Sprintf(liveV1, ` {
+            @doc value "is the slope."
+        }`))
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		scale, ok := table.MustGet("channel.Scale").Form.(resolution.UnionForm)
+		Expect(ok).To(BeTrue())
+		payload, ok := scale.Variants[0].Type.Resolve(table)
+		Expect(ok).To(BeTrue())
+		Expect(validation.Parse(field(payload, "slope").Domains["validate"]).Min).
+			ToNot(BeNil())
+	})
+
+	It("Should reject a live rule on an inline variant field", func() {
+		writeV1()
+		_, diag := apply(fmt.Sprintf(liveV1, ` {
+            @validate min 2
+        }`))
+		Expect(diag.Ok()).To(BeFalse())
+		Expect(diag.String()).To(ContainSubstring(
+			"Scale.linear.slope states @validate, but " +
+				"schemas/synnax/versions/channel/v1.oracle states its rules",
+		))
 	})
 })
