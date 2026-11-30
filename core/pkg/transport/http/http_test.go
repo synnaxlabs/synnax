@@ -354,6 +354,11 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/sift/environment/delete",
 			),
+			Entry(
+				"unary Kafka cluster retrieve",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/retrieve",
+			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
 			Entry(
 				"unary range KV create",

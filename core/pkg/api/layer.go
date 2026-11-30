@@ -47,6 +47,7 @@ import (
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
@@ -347,6 +348,12 @@ type Transport struct {
 	]
 	SiftEnvironmentDelete freighter.UnaryServer[environment.DeleteRequest, struct{}]
 
+	// KAFKA CLUSTER
+	KafkaClusterRetrieve freighter.UnaryServer[
+		kafkacluster.RetrieveRequest,
+		kafkacluster.RetrieveResponse,
+	]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -452,6 +459,7 @@ type Layer struct {
 	EtherCATMaster *ethercatmaster.Service
 	EtherCATSlave  *ethercatslave.Service
 	MQTTBroker     *mqttbroker.Service
+	KafkaCluster   *kafkacluster.Service
 	Policy         *policy.Service
 	Role           *role.Service
 	Arc            *arc.Service
@@ -694,6 +702,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.OPCUAServerUpdate,
 		t.OPCUAServerDispatch,
 		t.OPCUAServerDelete,
+		// KAFKA CLUSTER
+		t.KafkaClusterRetrieve,
 
 		// HTTP SERVER
 		t.HTTPServerCreate,
@@ -1038,6 +1048,8 @@ func (l *Layer) BindTo(t Transport) {
 	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
 	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
+	// KAFKA CLUSTER
+	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
 
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
@@ -1375,6 +1387,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.MQTTBroker, err = mqttbroker.NewService(mqttbroker.ServiceConfig{
 		Broker: cfg.Service.MQTT.Brokers,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.KafkaCluster, err = kafkacluster.NewService(kafkacluster.ServiceConfig{
+		Cluster: cfg.Service.Kafka.Clusters,
+		Status:  cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}
