@@ -49,15 +49,10 @@ var (
 	create   freighter.UnaryHandler[apigroup.CreateRequest, apigroup.CreateResponse]
 	del      freighter.UnaryHandler[apigroup.DeleteRequest, struct{}]
 	dispatch freighter.UnaryHandler[apigroup.DispatchRequest, apigroup.DispatchResponse]
-	// retrieveGroups and retrieveAncestors run their routes as the API layer binds
-	// them.
+	// retrieveGroups runs its route as the API layer binds it.
 	retrieveGroups freighter.UnaryHandler[
 		apigroup.RetrieveRequest,
 		apigroup.RetrieveResponse,
-	]
-	retrieveAncestors freighter.UnaryHandler[
-		apigroup.RetrieveAncestorsRequest,
-		apigroup.RetrieveAncestorsResponse,
 	]
 )
 
@@ -79,7 +74,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieveGroups = bind.Read(binder, apiSvc.Retrieve)
-	retrieveAncestors = bind.Read(binder, apiSvc.RetrieveAncestors)
 })
 
 // grant returns a policy that allows actions on objects.
