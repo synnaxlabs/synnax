@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { mqtt } from "@synnaxlabs/client";
+import { actions, mqtt, query as clientQuery } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { z } from "zod";
 
 const RESOURCE_NAME = "MQTT broker";
 
@@ -54,4 +55,70 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
     await client.mqtt.brokers.delete(data);
     return data;
   },
+});
+
+/** The form values of a broker. A new broker has an empty key. */
+export const formSchema = mqtt.broker.brokerZ.extend({
+  key: z.union([mqtt.broker.keyZ, z.literal("")]),
+});
+
+export type FormValues = z.infer<typeof formSchema>;
+
+const formPath = deep.path<FormValues>();
+
+const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
+  "name",
+  "rack",
+  "address",
+  "transport",
+  "auth",
+  "sparkplug",
+];
+
+export const ZERO_FORM_VALUES: FormValues = {
+  key: "",
+  rack: 0,
+  name: "",
+  address: { host: "" },
+  transport: { type: "plaintext" },
+  auth: { type: "none" },
+  keepAlive: mqtt.broker.brokerZ.shape.keepAlive.parse(undefined),
+  sparkplug: { mode: { type: "passive" }, groups: [] },
+  reads: [],
+  writes: [],
+  edgeCommands: [],
+};
+
+/**
+ * The form of a Kafka broker. Saving a new broker creates it. Saving a stored one
+ * dispatches a set action for each field that changed.
+ */
+export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
+  name: RESOURCE_NAME,
+  schema: formSchema,
+  initialValues: ZERO_FORM_VALUES,
+  retrieve: async ({ client, query }) => await client.mqtt.brokers.retrieve(query),
+  getCached: ({ client, query }) => {
+    const cached = client.mqtt.brokers.watch(query).getCached();
+    return clientQuery.isLive(cached) ? cached : undefined;
+  },
+  update: async ({ value, client, set, stored }) => {
+    const { key, status: _, ...data } = value();
+    // The key is set before the create, so a retry after a failed create sends it.
+    if (stored == null) {
+      let created = key;
+      if (primitive.isZero(created)) {
+        created = uuid.create();
+        set(formPath.key, created);
+      }
+      await client.mqtt.brokers.create({ ...data, key: created });
+      return;
+    }
+    const edits = actions.diffFields(formSchema, stored, data, EDITABLE_FIELDS);
+    if (edits.length > 0) await client.mqtt.brokers.dispatch(key, edits);
+  },
+  mountListeners: ({ client, query: { key }, reset }) =>
+    client.mqtt.brokers.onSet((changed) => {
+      if (changed.key === key) reset(changed);
+    }),
 });
