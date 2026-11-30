@@ -297,10 +297,7 @@ stores:
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
 
-const module = await client.ethercat.slaves.retrieve({
-  name: "<module name>",
-  one: true,
-});
+const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
 const index = 1; // the DC sync mode in module.opModes
 await client.ethercat.slaves.dispatch(
   module.key,
@@ -568,7 +565,7 @@ Each startup parameter has these fields:
 Each PDO entry has a `name`, an `index` and a `sub_index` (its CoE address), a
 `bit_length`, a `data_type`, and a `pdo_index`, the index of the PDO that holds it. When
 the module names its PDOs, an entry also has a `pdo_name`. TypeScript uses the same
-fields, with the same snake case keys.
+fields in camel case, such as `subIndex`.
 
 <Divider.Divider x />
 
