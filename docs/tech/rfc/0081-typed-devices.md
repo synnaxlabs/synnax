@@ -301,11 +301,11 @@ the same `dispatch` route, and each action changes one field, so concurrent edit
 different fields both survive. The route does not check field groups: each writer keeps
 to its group. A connected resource has no scanned identity, so its user writes both
 groups. `server_trust` changes only through named actions: `pin` (to `pinned`),
-`disable_validation` (to `validation_disabled`), and `reset_trust` (to `first_use`).
-A `patch.Set` that turns security on must carry `first_use`, one that turns security
-off removes it, and one that keeps security on must carry the stored value. `Apply`
-refuses every other `patch.Set` or `patch.Remove` that would change it. To trust a
-renewed certificate, the user sends `reset_trust`.
+`disable_validation` (to `validation_disabled`), and `reset_trust` (to `first_use`). A
+`patch.Set` that turns security on must carry `first_use`, one that turns security off
+removes it, and one that keeps security on must carry the stored value. `Apply` refuses
+every other `patch.Set` or `patch.Remove` that would change it. To trust a renewed
+certificate, the user sends `reset_trust`.
 
 The OPC UA scan task resolves the parked `unresolved` bindings of a server when it
 connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, its
