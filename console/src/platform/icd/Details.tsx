@@ -151,7 +151,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
           padHelpText={false}
           helpText={
             invalid
-              ? `${index.name} has a default, so it cannot be the index. Remove its default in the message format.`
+              ? `${index.name} has a constant default, so it cannot be the index. Remove its default in the message format.`
               : undefined
           }
           status={invalid ? "error" : undefined}
@@ -174,7 +174,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
                 {field.name}
                 {!isIndexable(field) && (
                   <Select.ItemDescription>
-                    It has a default, so it cannot be the index.
+                    It has a constant default, so it cannot be the index.
                   </Select.ItemDescription>
                 )}
               </Select.Item>

@@ -224,7 +224,7 @@ describe("ICD.Write.suit of a multiplexed binary message", () => {
     const message = createBinaryMessage([id, valve, speed], {
       type: "field",
       field: id.key,
-      value: 4,
+      value: { type: "unsigned", value: "4" },
     });
     expect(ICD.Write.suit([], message)).toEqual([onChannel(valve)]);
   });
@@ -264,6 +264,95 @@ describe("ICD.Write.addMessages", () => {
     expect(messages[0].payload).toEqual(payload);
     const [stored] = (await client.icds.retrieve({ key })).messages;
     expect(stored.payload).toEqual(payload);
+  });
+});
+
+describe("ICD.Write.create", () => {
+  it("should put each bound field on a channel, even one with a default", () => {
+    const setpoint = createField("setpoint", "float");
+    const mode = createField("mode", "string", { default: "auto" });
+    const message = icd.messageZ.parse({
+      name: "command",
+      payload: { format: "json", fields: [setpoint, mode] },
+    });
+    expect(ICD.Write.create(message, [mode.key]).bindings).toEqual([
+      onChannel(mode),
+      onChannel(setpoint),
+    ]);
+  });
+});
+
+describe("ICD.Write.create value rules", () => {
+  it("should send the value of a value match rule from the field it reads", () => {
+    const kind = createField("kind", "string");
+    const rpm = createField("rpm", "float");
+    const message = icd.messageZ.parse({
+      name: "pump",
+      payload: {
+        format: "json",
+        match: { type: "string", pointer: "/kind", value: "rpm" },
+        fields: [kind, rpm],
+      },
+    });
+    expect(ICD.Write.create(message, [kind.key, rpm.key]).bindings).toEqual([
+      { type: "value", field: kind.key, value: { type: "string", value: "rpm" } },
+      onChannel(rpm),
+    ]);
+  });
+});
+
+describe("ICD.Write.create value rules of another type", () => {
+  const rpm = createField("rpm", "float");
+  const ruled = (field: icd.JSONField, match: icd.JSONMatch) =>
+    icd.messageZ.parse({
+      name: "pump",
+      payload: { format: "json", match, fields: [field, rpm] },
+    });
+
+  it("should send a number rule value as the type of the field it reads", () => {
+    const kind = createField("kind", "integer", { default: "0" });
+    const message = ruled(kind, { type: "float", pointer: "/kind", value: 1 });
+    expect(ICD.Write.create(message).bindings).toEqual([
+      { type: "value", field: kind.key, value: { type: "integer", value: "1" } },
+      onChannel(rpm),
+    ]);
+  });
+
+  it("should put the field on a channel when its type cannot hold the rule value", () => {
+    const kind = createField("kind", "integer", { default: "0" });
+    const message = ruled(kind, { type: "float", pointer: "/kind", value: 1.5 });
+    expect(ICD.Write.create(message).bindings).toEqual([
+      onChannel(kind),
+      onChannel(rpm),
+    ]);
+  });
+});
+
+describe("ICD.Write.append", () => {
+  it("should append each field that no held field covers, with the zero of its type", () => {
+    const status = createField("status", "json");
+    const message = icd.messageZ.parse({
+      name: "command",
+      payload: { format: "json", fields: [status] },
+    });
+    const code = icd.jsonFieldZ.parse({
+      name: "code",
+      pointer: "/status/code",
+      type: "integer",
+    });
+    const mode = createField("mode", "boolean");
+    const label = createField("label", "string", { default: "pump" });
+    const actions: icd.Action[] = [];
+    const appended = ICD.Write.append(ICD.actionInserter(actions), message, [
+      code,
+      mode,
+      label,
+    ]);
+    expect(appended).toMatchObject([
+      { pointer: "/mode", type: "boolean", default: false },
+      { pointer: "/label", type: "string", default: "pump" },
+    ]);
+    expect(actions).toHaveLength(2);
   });
 });
 

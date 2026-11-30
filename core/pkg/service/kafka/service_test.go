@@ -340,7 +340,8 @@ var _ = Describe("Service", func() {
 			Expect(prepare(ctx, readConfigOf(rec))).To(Succeed())
 		})
 
-		DescribeTable("Should reject a record with the path of the problem",
+		DescribeTable(
+			"Should reject a record with the path of the problem",
 			func(
 				ctx SpecContext,
 				build func(f format) []map[string]any,
@@ -402,13 +403,15 @@ var _ = Describe("Service", func() {
 				"topics.0.records.0.messages.0.index",
 				"the index field temp must be a timestamp field",
 			),
-			Entry("an index field with a default", func(f format) []map[string]any {
-				read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
-				read["index"] = fieldKey(f.stamped, 0)
-				return []map[string]any{icdRecord("", f.ic, read)}
-			},
+			Entry(
+				"an index field with a constant default",
+				func(f format) []map[string]any {
+					read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
+					read["index"] = fieldKey(f.stamped, 0)
+					return []map[string]any{icdRecord("", f.ic, read)}
+				},
 				"topics.0.records.0.messages.0.index",
-				"the index field ts cannot take a default",
+				"the index field ts cannot take a constant default",
 			),
 			Entry("an index field with no binding", func(f format) []map[string]any {
 				read := readMessage(f.m, binding(f.m, 1, f.value))

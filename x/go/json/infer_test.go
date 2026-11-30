@@ -262,6 +262,50 @@ var _ = Describe("Infer", func() {
 		},
 	)
 
+	It("Should give a document with containers and no fields to the one cluster of "+
+		"its source", func() {
+		shapes, _ := xjson.Infer(documents("tank", 2, func(i int) string {
+			return [...]string{`{"pressure":1}`, `{"faults":[3]}`}[i]
+		}))
+		Expect(shapes).To(HaveLen(1))
+		Expect(shapes[0].Count).To(BeEquivalentTo(2))
+		Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+	})
+
+	It("Should give a shape to each set of containers of a source", func() {
+		shapes, _ := xjson.Infer(stamped("pump", 4, func(i int) string {
+			return [...]string{`"rpm":1,"faults":[1]`, `"rpm":2,"alarms":{}`}[i%2]
+		}))
+		Expect(shapes).To(HaveLen(2))
+		Expect(shapes[0].Count).To(BeEquivalentTo(2))
+		Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+		Expect(presentPointer(shapes[0])).To(Equal("/faults"))
+		Expect(shapes[1].Containers).To(Equal([]string{"/alarms"}))
+		Expect(presentPointer(shapes[1])).To(Equal("/alarms"))
+	})
+
+	It("Should join a cluster whose fields and containers are all in a wider cluster",
+		func() {
+			shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
+				return [...]string{`"rpm":1`, `"rpm":2,"faults":[1]`}[i]
+			}))
+			Expect(shapes).To(HaveLen(1))
+			Expect(shapes[0].Count).To(BeEquivalentTo(2))
+			Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+		},
+	)
+
+	It("Should keep apart a field and a container at one pointer", func() {
+		shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
+			return [...]string{`"status":1`, `"status":[1],"rpm":2`}[i]
+		}))
+		Expect(shapes).To(HaveLen(2))
+		Expect(shapes[0].Containers).To(BeEmpty())
+		Expect(presentPointer(shapes[0])).To(Equal("none"))
+		Expect(shapes[1].Containers).To(Equal([]string{"/status"}))
+		Expect(presentPointer(shapes[1])).To(Equal("/rpm"))
+	})
+
 	DescribeTable("Should split a source into clusters only up to 16 clusters",
 		func(sets, shapes, fields int) {
 			inferred, _ := xjson.Infer(documents("devices", sets, func(i int) string {
@@ -309,7 +353,8 @@ var _ = Describe("Infer", func() {
 	)
 
 	DescribeTable(
-		"Should not mark a shape by a field that nests with a field of another",
+		"Should not mark a shape by a field that nests with a field or container of "+
+			"another",
 		func(kinds, present []string) {
 			shapes, _ := xjson.Infer(documents("pump", len(kinds), func(i int) string {
 				return kinds[i]
@@ -332,7 +377,30 @@ var _ = Describe("Infer", func() {
 			[]string{`{"status":{"code":1},"fault":2}`, `{"status":"ok","rpm":3}`},
 			[]string{"/fault", "/rpm"},
 		),
+		Entry("an object and an empty object at one pointer",
+			[]string{`{"t":1,"status":{"code":1}}`, `{"t":2,"status":{}}`},
+			[]string{"none"},
+		),
 	)
+
+	It("Should mark a shape by a field before a container", func() {
+		shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
+			return [...]string{`"faults":[1],"code":3`, `"rpm":1`}[i]
+		}))
+		Expect(shapes).To(HaveLen(2))
+		Expect(presentPointer(shapes[0])).To(Equal("/code"))
+	})
+
+	It("Should not mark a shape by a container at a field of another shape", func() {
+		shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
+			return [...]string{`"status":"ok"`, `"status":{}`}[i]
+		}))
+		Expect(shapes).To(HaveLen(1))
+		Expect(shapes[0].Count).To(BeEquivalentTo(2))
+		Expect(presentPointer(shapes[0])).To(Equal("none"))
+		Expect(fieldAt(shapes[0], "/status").Optional).To(BeTrue())
+		Expect(shapes[0].Containers).To(Equal([]string{"/status"}))
+	})
 
 	It("Should mark a shape by a value field before its timestamp", func() {
 		shapes, _ := xjson.Infer(documents("pump", 4, func(i int) string {
@@ -664,6 +732,55 @@ var _ = Describe("Infer", func() {
 		}))
 		Expect(shapes[0].Fields).To(HaveLen(1))
 		Expect(shapes[0].Fields[0].Pointer).To(Equal("/nested/v"))
+	})
+
+	It("Should give the arrays and empty objects as containers, in document order",
+		func() {
+			shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
+				return `{"list":[{"v":1},[]],"none":null,"empty":{},` +
+					`"nested":{"v":1,"items":[]}}`
+			}))
+			Expect(shapes[0].Containers).To(Equal(
+				[]string{"/list", "/empty", "/nested/items"},
+			))
+		},
+	)
+
+	It("Should give an object that holds no field or container as a container",
+		func() {
+			shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
+				return `{"t":1,"fault":{"code":null},"alarm":{"list":[]}}`
+			}))
+			Expect(shapes[0].Containers).To(Equal([]string{"/fault", "/alarm/list"}))
+		},
+	)
+
+	DescribeTable("Should not give the whole document as a container",
+		func(doc string) {
+			shapes, _ := xjson.Infer(documents("a", 2, func(i int) string {
+				return [...]string{doc, `{"v":1}`}[i]
+			}))
+			Expect(shapes).To(HaveLen(1))
+			Expect(shapes[0].Containers).To(BeEmpty())
+		},
+		Entry("an array", `[1,2]`),
+		Entry("an empty object", `{}`),
+		Entry("an object of only null members", `{"v":null}`),
+	)
+
+	It("Should hold at most 1,024 fields and containers in a shape", func() {
+		members := make([]string, 0, 1030)
+		for i := range 1020 {
+			members = append(members, fmt.Sprintf(`"f%d":1`, i))
+		}
+		for i := range 10 {
+			members = append(members, fmt.Sprintf(`"c%d":[]`, i))
+		}
+		shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
+			return "{" + strings.Join(members, ",") + "}"
+		}))
+		Expect(shapes[0].Fields).To(HaveLen(1020))
+		Expect(shapes[0].Containers).To(HaveLen(4))
 	})
 
 	It("Should skip documents that are not JSON", func() {

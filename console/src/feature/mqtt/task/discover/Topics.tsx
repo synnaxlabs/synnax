@@ -197,8 +197,14 @@ const takenBy = (
     const takenOf = (shape: Shape): ShapeTaken => {
       // A target holds a whole topic, so one in the task takes all its values.
       if (whole) return { pointers: new Set(shape.leaves.map((l) => l.pointer)) };
-      const route = ICD.route(shape.leaves, entry.messages, ({ fields }) =>
-        fields.map(({ pointer }) => pointer),
+      const sampled = shape.leaves.map((l) => ({
+        ...l,
+        sample: shape.samples.get(l.pointer) ?? "",
+      }));
+      const route = ICD.route(
+        { fields: sampled, containers: shape.containers, count: shape.count },
+        entry.messages,
+        ({ fields }) => fields.map(({ pointer }) => pointer),
       );
       const { message } = route;
       const pointers = new Set(message?.fields.map((f) => f.pointer));
@@ -464,6 +470,8 @@ export interface TopicPickerProps {
   value: TopicPicks;
   onChange: (value: TopicPicks) => void;
   onAddByName: (topic: string) => void;
+  /** Set, turns off adding a topic by name and says why. */
+  addByNameDisabledReason?: string;
   /** Shows at the foot of the list, such as a field that every pick shares. */
   children?: ReactNode;
 }
@@ -478,6 +486,7 @@ export const TopicPicker = ({
   value,
   onChange,
   onAddByName,
+  addByNameDisabledReason,
   children,
 }: TopicPickerProps) => {
   const [term, setTerm] = useState("");
@@ -584,7 +593,11 @@ export const TopicPicker = ({
   else pane = <ICD.Picker.Notice message="Select a topic to see what it sends." />;
 
   const addByName = (
-    <ICD.Picker.SideAction hint={unlistedHint} onClick={() => onAddByName(trimmed)}>
+    <ICD.Picker.SideAction
+      hint={unlistedHint}
+      disabledReason={addByNameDisabledReason}
+      onClick={() => onAddByName(trimmed)}
+    >
       {trimmed === "" ? "Add a topic by name" : `Add “${trimmed}” as a topic`}
     </ICD.Picker.SideAction>
   );

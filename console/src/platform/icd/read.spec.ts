@@ -68,7 +68,11 @@ describe("ICD", () => {
         ICD.writeFields(
           messageOf({
             format: "binary",
-            identifier: { type: "field", field: id.key, value: 4 },
+            identifier: {
+              type: "field",
+              field: id.key,
+              value: { type: "unsigned", value: "4" },
+            },
             fields: [id, binaryField],
           }),
         ),

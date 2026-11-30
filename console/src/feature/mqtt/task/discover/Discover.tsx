@@ -83,13 +83,21 @@ export interface Params {
   device: Device.Device;
   /** What the task holds now. */
   entries: HeldEntry[];
+  /** Set, turns off the add while a pick needs a new message, and says why. */
+  addDisabledReason?: string;
 }
 
 export type DiscoverProps<E> = Modals.ContentProps<Params, E[]> & {
   kind: Kind<E>;
 };
 
-export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>) => {
+export const Discover = <E,>({
+  device,
+  entries,
+  addDisabledReason,
+  close,
+  kind,
+}: DiscoverProps<E>) => {
   const { createTopic, createTag, noun, tagNoun = noun, hint, tagHint = hint } = kind;
   const [mode, setMode] = useState<Mode>(createTopic == null ? "sparkplug" : "topics");
   const [topicPicks, setTopicPicks] = useState<TopicPicks>(() => new Map());
@@ -128,6 +136,9 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
     parts.push(`${pluralize("value", entryCount, true)} from ${topics}`);
   if (tagPicks.size > 0) parts.push(pluralize("Sparkplug B tag", tagPicks.size, true));
   const summary = parts.length === 0 ? null : `${parts.join(" and ")} selected`;
+  // A topic with no picked format sends a new message.
+  const topicDisabledReason = format == null ? addDisabledReason : undefined;
+  const picksDisabledReason = topicPicks.size > 0 ? topicDisabledReason : undefined;
 
   return (
     <ICD.Picker.Root value={mode} className={CSS.B("mqtt-discover")}>
@@ -145,6 +156,7 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
           <TopicPicker
             device={device}
             entries={entries}
+            addByNameDisabledReason={topicDisabledReason}
             whole={kind.whole}
             indexed={kind.indexed}
             unlistedHint={kind.unlistedHint}
@@ -174,6 +186,7 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
             entries={entries}
             value={tagPicks}
             onChange={setTagPicks}
+            addByNameDisabledReason={picksDisabledReason}
             onAddByName={() => add(() => [createTag()])}
           />
         </ICD.Picker.Frame>
@@ -184,6 +197,7 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
           [tagNoun, tagPicks.size],
         ]}
         idle={mode === "sparkplug" ? tagNoun : noun}
+        disabledReason={picksDisabledReason}
         onAdd={() => add(() => [])}
         onCancel={() => close()}
       >
