@@ -14,9 +14,10 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
+import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { NETWORK } from "@/feature/opcua/device/network";
 import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 
@@ -35,9 +36,7 @@ const ListItem = (props: List.ItemRenderProps<opcua.server.Key>) => {
         <Text.Text el="span" overflow="fade">
           {name}
         </Text.Text>
-        <Text.Text el="span" level="small" color={9} overflow="fade">
-          {connection.endpoint}
-        </Text.Text>
+        <Location.Location value={connection.endpoint} format={NETWORK.location} />
       </Flex.Box>
       <Status.Indicator status={status} tooltipLocation="left" />
     </Select.Item>

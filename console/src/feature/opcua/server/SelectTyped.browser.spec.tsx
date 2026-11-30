@@ -65,6 +65,16 @@ describe("OPCUA.Server.TYPED_SOURCE", async () => {
     expect(onConfigure).not.toHaveBeenCalled();
   });
 
+  it("should show the endpoint of a server without its scheme", async () => {
+    const server = await create();
+    await renderSelect(vi.fn());
+    fireEvent.click(await findDialogTrigger());
+    const option = (await screen.findByText(server.name)).closest("[role=option]");
+    if (!(option instanceof HTMLElement)) throw new Error("no option for the server");
+    expect(option.textContent).toContain("localhost:4840");
+    expect(option.textContent).not.toContain("opc.tcp://");
+  });
+
   it("should badge the selected server from its connected flag", async () => {
     const server = await create();
     await renderSelect(vi.fn());
