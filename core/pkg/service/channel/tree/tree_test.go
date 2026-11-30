@@ -190,6 +190,21 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(p.Entries).To(BeEmpty())
 				Expect(p.Hidden.Delete).To(BeEquivalentTo(1))
 			})
+
+		It("Should refuse a group that is not a channel folder", func(ctx SpecContext) {
+			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeSchematic}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			Expect(
+				svc.PlanDelete(ctx, db, []group.Key{g.Key}, nil),
+			).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					g.ResourceID().String()+" is not a channel folder",
+				)),
+			))
+		})
 	})
 
 	Describe("ApplyDelete", func() {
@@ -253,6 +268,49 @@ var _ = Describe("Service", Ordered, func() {
 				applied,
 			).To(Equal(impact.Plan{Records: []resource.ID{g.ResourceID()}}))
 			Expect(folderExists(ctx, g)).To(BeFalse())
+		})
+
+		It("Should refuse a folder that still holds a channel", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			dead := deleteShown(ctx, g)
+			create(ctx, UniqueChannelName(), g)
+			planned := MustSucceed(svc.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.ApplyDelete(
+					ctx,
+					tx,
+					[]group.Key{g.Key},
+					planned.Token,
+					nil,
+				)
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot delete group "+g.Name+" because it is not empty",
+				)),
+			))
+			Expect(folderExists(ctx, g)).To(BeTrue())
+			Expect(MustSucceed(channels.Tombstones(ctx, db, g.Key))).To(
+				HaveExactElements(HaveField("Key", dead.Key())),
+			)
+		})
+
+		It("Should refuse a folder that holds a folder the delete does not name", func(
+			ctx SpecContext,
+		) {
+			parent := createFolder(ctx, nil)
+			createFolder(ctx, &parent)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.ApplyDelete(ctx, tx, []group.Key{parent.Key}, "", nil)
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot delete group "+parent.Name+" because it is not empty",
+				)),
+			))
+			Expect(folderExists(ctx, parent)).To(BeTrue())
 		})
 	})
 
