@@ -370,9 +370,9 @@ type Transport struct {
 		modbusserver.RetrieveRequest,
 		modbusserver.RetrieveResponse,
 	]
-
 	ModbusServerUpdate freighter.UnaryServer[modbusserver.UpdateRequest, struct{}]
 	ModbusServerDelete freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
