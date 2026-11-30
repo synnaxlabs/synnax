@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -124,3 +125,5 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = openService(ctx, node)
 })
+
+var testSubject = control.Subject{Name: "test_writer"}

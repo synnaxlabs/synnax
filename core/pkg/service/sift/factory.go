@@ -477,13 +477,12 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	if err := validateScanConfig(&cfg); err != nil {
 		return nil, false, err
 	}
-	st, err := driver.NewScanTask(driver.ScanTaskConfig{
+	st, err := driver.NewScanTask(driver.DeviceScanTaskConfig{
 		Instrumentation:    f.cfg.Child("scan"),
 		Scanner:            scanner{cfg: f.cfg, rack: t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
-		Device:             f.cfg.Device,
-		Make:               Make,
+		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
 		ReachableMessage:   "Connected to Sift",
 		UnreachableMessage: "Failed to connect to Sift",
 		Task:               t,

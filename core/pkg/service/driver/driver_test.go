@@ -134,8 +134,9 @@ var _ = Describe("Driver", func() {
 	writeCommand := func(ctx context.Context, cmd task.Command) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{taskService.CommandChannelKey()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{taskService.CommandChannelKey()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		Expect(w.Write(frame.NewUnary(
@@ -2581,8 +2582,9 @@ var _ = Describe("Driver", func() {
 				// Write valid JSON that won't unmarshal into task.Command
 				// (task field expects a UUID string).
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{taskService.CommandChannelKey()},
-					Start: telem.Now(),
+					Keys:           channel.Keys{taskService.CommandChannelKey()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					taskService.CommandChannelKey(),
@@ -2635,8 +2637,9 @@ var _ = Describe("Driver", func() {
 				)
 
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{taskService.CommandChannelKey()},
-					Start: telem.Now(),
+					Keys:           channel.Keys{taskService.CommandChannelKey()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					taskService.CommandChannelKey(),
@@ -3401,12 +3404,15 @@ var _ = Describe("Driver", func() {
 						t task.Task,
 					) (driver.Task, error) {
 						if t.Key == scanKey.Load() {
-							return driver.NewScanTask(driver.ScanTaskConfig{
-								Scanner:            scanner,
-								DB:                 db,
-								Status:             statusSvc,
-								Device:             deviceSvc,
-								Make:               "make-" + uuid.New().String(),
+							return driver.NewScanTask(driver.DeviceScanTaskConfig{
+								Scanner: scanner,
+								DB:      db,
+								Status:  statusSvc,
+								Resources: driver.DeviceResources(
+									deviceSvc,
+									"make-"+uuid.New().String(),
+									t.Rack,
+								),
 								ReachableMessage:   "Broker connected",
 								UnreachableMessage: "Failed to reach broker",
 								Task:               t,

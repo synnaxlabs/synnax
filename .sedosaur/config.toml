@@ -79,6 +79,16 @@ description = "How the Console, Lyra, Pluto, and the docs site look and behave"
 paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
+path = "docs/agents/client.md"
+description = "Client library principles"
+paths = ["client/**"]
+
+[[context]]
+path = "docs/agents/stored-data.md"
+description = "Stored data and link principles"
+paths = ["core/**", "schemas/**"]
+
+[[context]]
 path = "docs/agents/integration-test.md"
 description = "Integration test rules"
 paths = ["integration/**"]

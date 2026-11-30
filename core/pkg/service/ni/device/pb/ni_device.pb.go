@@ -382,9 +382,9 @@ type Device struct {
 	// hardware is what the Driver read from DAQmx about the device. Absent until the
 	// Driver reads it.
 	Hardware *Hardware `protobuf:"bytes,9,opt,name=hardware,proto3,oneof" json:"hardware,omitempty"`
-	// identifier is the prefix of the device's channel names. The device is unconfigured
-	// while it is empty.
-	Identifier string `protobuf:"bytes,10,opt,name=identifier,proto3" json:"identifier,omitempty"`
+	// identifier is the prefix of the device's channel names. Absent while the device is
+	// unconfigured.
+	Identifier *string `protobuf:"bytes,10,opt,name=identifier,proto3,oneof" json:"identifier,omitempty"`
 	// analog_input are the channels of the analog input ports.
 	AnalogInput *AnalogInputPorts `protobuf:"bytes,11,opt,name=analog_input,json=analogInput,proto3" json:"analog_input,omitempty"`
 	// analog_output maps an analog output port number to its channels.
@@ -495,8 +495,8 @@ func (x *Device) GetHardware() *Hardware {
 }
 
 func (x *Device) GetIdentifier() string {
-	if x != nil {
-		return x.Identifier
+	if x != nil && x.Identifier != nil {
+		return *x.Identifier
 	}
 	return ""
 }
@@ -1269,8 +1269,7 @@ type StatusDetails struct {
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// device is the key of the device.
 	Device string `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
-	// connected is true while the Driver confirms that it can reach the device. A device
-	// whose state is unknown is not connected.
+	// connected is true when the latest Driver scan found the device.
 	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1434,9 +1433,9 @@ type Configuration struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// name is a human-readable name for the device.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// identifier is the prefix of the device's channel names. The device is unconfigured
-	// while it is empty.
-	Identifier string `protobuf:"bytes,2,opt,name=identifier,proto3" json:"identifier,omitempty"`
+	// identifier is the prefix of the device's channel names. Absent while the device is
+	// unconfigured.
+	Identifier *string `protobuf:"bytes,2,opt,name=identifier,proto3,oneof" json:"identifier,omitempty"`
 	// analog_input are the channels of the analog input ports.
 	AnalogInput *AnalogInputPorts `protobuf:"bytes,3,opt,name=analog_input,json=analogInput,proto3" json:"analog_input,omitempty"`
 	// analog_output maps an analog output port number to its channels.
@@ -1489,8 +1488,8 @@ func (x *Configuration) GetName() string {
 }
 
 func (x *Configuration) GetIdentifier() string {
-	if x != nil {
-		return x.Identifier
+	if x != nil && x.Identifier != nil {
+		return *x.Identifier
 	}
 	return ""
 }
@@ -1822,9 +1821,9 @@ type Hardware struct {
 	DigitalPorts []*DigitalPort `protobuf:"bytes,5,rep,name=digital_ports,json=digitalPorts,proto3" json:"digital_ports,omitempty"`
 	// terminals are the terminals of the device, such as PFI0, without the device name.
 	Terminals []string `protobuf:"bytes,6,rep,name=terminals,proto3" json:"terminals,omitempty"`
-	// ai_min_rate is the lowest analog input sample rate. 0 means that the device has no
+	// ai_min_rate is the lowest analog input sample rate. Absent when the device has no
 	// minimum.
-	AiMinRate float64 `protobuf:"fixed64,7,opt,name=ai_min_rate,json=aiMinRate,proto3" json:"ai_min_rate,omitempty"`
+	AiMinRate *float64 `protobuf:"fixed64,7,opt,name=ai_min_rate,json=aiMinRate,proto3,oneof" json:"ai_min_rate,omitempty"`
 	// ai_max_single_channel_rate is the highest analog input sample rate of one channel.
 	// Absent when the device does not support the attribute.
 	AiMaxSingleChannelRate *float64 `protobuf:"fixed64,8,opt,name=ai_max_single_channel_rate,json=aiMaxSingleChannelRate,proto3,oneof" json:"ai_max_single_channel_rate,omitempty"`
@@ -1920,8 +1919,8 @@ func (x *Hardware) GetTerminals() []string {
 }
 
 func (x *Hardware) GetAiMinRate() float64 {
-	if x != nil {
-		return x.AiMinRate
+	if x != nil && x.AiMinRate != nil {
+		return *x.AiMinRate
 	}
 	return 0
 }
@@ -2062,7 +2061,7 @@ var File_core_pkg_service_ni_device_pb_ni_device_proto protoreflect.FileDescript
 
 const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\n" +
-	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xdf\t\n" +
+	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xf3\t\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -2072,17 +2071,17 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x05alias\x18\x06 \x01(\tR\x05alias\x12\x14\n" +
 	"\x05model\x18\a \x01(\tR\x05model\x12\x1d\n" +
 	"\achassis\x18\b \x01(\tH\x00R\achassis\x88\x01\x01\x12?\n" +
-	"\bhardware\x18\t \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01\x12\x1e\n" +
+	"\bhardware\x18\t \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01\x12#\n" +
 	"\n" +
 	"identifier\x18\n" +
-	" \x01(\tR\n" +
-	"identifier\x12I\n" +
+	" \x01(\tH\x02R\n" +
+	"identifier\x88\x01\x01\x12I\n" +
 	"\fanalog_input\x18\v \x01(\v2&.service.ni_device.pb.AnalogInputPortsR\vanalogInput\x12S\n" +
 	"\ranalog_output\x18\f \x03(\v2..service.ni_device.pb.Device.AnalogOutputEntryR\fanalogOutput\x12S\n" +
 	"\rcounter_input\x18\r \x03(\v2..service.ni_device.pb.Device.CounterInputEntryR\fcounterInput\x12S\n" +
 	"\rdigital_input\x18\x0e \x03(\v2..service.ni_device.pb.Device.DigitalInputEntryR\fdigitalInput\x12V\n" +
 	"\x0edigital_output\x18\x0f \x03(\v2/.service.ni_device.pb.Device.DigitalOutputEntryR\rdigitalOutput\x126\n" +
-	"\x06status\x18\x10 \x01(\v2\x19.service.status.pb.StatusH\x02R\x06status\x88\x01\x01\x1ak\n" +
+	"\x06status\x18\x10 \x01(\v2\x19.service.status.pb.StatusH\x03R\x06status\x88\x01\x01\x1ak\n" +
 	"\x11AnalogOutputEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
 	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.AnalogOutputChannelsR\x05value:\x028\x01\x1ak\n" +
@@ -2097,7 +2096,8 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2+.service.ni_device.pb.DigitalOutputChannelsR\x05value:\x028\x01B\n" +
 	"\n" +
 	"\b_chassisB\v\n" +
-	"\t_hardwareB\t\n" +
+	"\t_hardwareB\r\n" +
+	"\v_identifierB\t\n" +
 	"\a_status\"@\n" +
 	"\tWhereList\x123\n" +
 	"\x06values\x18\x01 \x03(\v2\x1b.service.ni_device.pb.WhereR\x06values\"\"\n" +
@@ -2195,12 +2195,12 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\bhardware\x18\a \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01B\n" +
 	"\n" +
 	"\b_chassisB\v\n" +
-	"\t_hardware\"\xb7\a\n" +
+	"\t_hardware\"\xcb\a\n" +
 	"\rConfiguration\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
 	"\n" +
-	"identifier\x18\x02 \x01(\tR\n" +
-	"identifier\x12I\n" +
+	"identifier\x18\x02 \x01(\tH\x00R\n" +
+	"identifier\x88\x01\x01\x12I\n" +
 	"\fanalog_input\x18\x03 \x01(\v2&.service.ni_device.pb.AnalogInputPortsR\vanalogInput\x12Z\n" +
 	"\ranalog_output\x18\x04 \x03(\v25.service.ni_device.pb.Configuration.AnalogOutputEntryR\fanalogOutput\x12Z\n" +
 	"\rcounter_input\x18\x05 \x03(\v25.service.ni_device.pb.Configuration.CounterInputEntryR\fcounterInput\x12Z\n" +
@@ -2217,7 +2217,8 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.DigitalInputChannelsR\x05value:\x028\x01\x1am\n" +
 	"\x12DigitalOutputEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12A\n" +
-	"\x05value\x18\x02 \x01(\v2+.service.ni_device.pb.DigitalOutputChannelsR\x05value:\x028\x01\"\xde\x02\n" +
+	"\x05value\x18\x02 \x01(\v2+.service.ni_device.pb.DigitalOutputChannelsR\x05value:\x028\x01B\r\n" +
+	"\v_identifier\"\xde\x02\n" +
 	"\x0fAnalogInputPort\x12\x12\n" +
 	"\x04port\x18\x01 \x01(\rR\x04port\x12O\n" +
 	"\x10terminal_configs\x18\x02 \x03(\x0e2$.service.ni_device.pb.TerminalConfigR\x0fterminalConfigs\x12a\n" +
@@ -2237,23 +2238,24 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x04port\x18\x01 \x01(\rR\x04port\x12\x14\n" +
 	"\x05lines\x18\x02 \x01(\rR\x05lines\x12\x14\n" +
 	"\x05input\x18\x03 \x01(\bR\x05input\x12\x16\n" +
-	"\x06output\x18\x04 \x01(\bR\x06output\"\xd3\a\n" +
+	"\x06output\x18\x04 \x01(\bR\x06output\"\xe8\a\n" +
 	"\bHardware\x12J\n" +
 	"\ranalog_inputs\x18\x01 \x03(\v2%.service.ni_device.pb.AnalogInputPortR\fanalogInputs\x12M\n" +
 	"\x0eanalog_outputs\x18\x02 \x03(\v2&.service.ni_device.pb.AnalogOutputPortR\ranalogOutputs\x12H\n" +
 	"\x0ecounter_inputs\x18\x03 \x03(\v2!.service.ni_device.pb.CounterPortR\rcounterInputs\x12J\n" +
 	"\x0fcounter_outputs\x18\x04 \x03(\v2!.service.ni_device.pb.CounterPortR\x0ecounterOutputs\x12F\n" +
 	"\rdigital_ports\x18\x05 \x03(\v2!.service.ni_device.pb.DigitalPortR\fdigitalPorts\x12\x1c\n" +
-	"\tterminals\x18\x06 \x03(\tR\tterminals\x12\x1e\n" +
-	"\vai_min_rate\x18\a \x01(\x01R\taiMinRate\x12?\n" +
-	"\x1aai_max_single_channel_rate\x18\b \x01(\x01H\x00R\x16aiMaxSingleChannelRate\x88\x01\x01\x12=\n" +
-	"\x19ai_max_multi_channel_rate\x18\t \x01(\x01H\x01R\x15aiMaxMultiChannelRate\x88\x01\x01\x12#\n" +
+	"\tterminals\x18\x06 \x03(\tR\tterminals\x12#\n" +
+	"\vai_min_rate\x18\a \x01(\x01H\x00R\taiMinRate\x88\x01\x01\x12?\n" +
+	"\x1aai_max_single_channel_rate\x18\b \x01(\x01H\x01R\x16aiMaxSingleChannelRate\x88\x01\x01\x12=\n" +
+	"\x19ai_max_multi_channel_rate\x18\t \x01(\x01H\x02R\x15aiMaxMultiChannelRate\x88\x01\x01\x12#\n" +
 	"\vao_max_rate\x18\n" +
-	" \x01(\x01H\x02R\taoMaxRate\x88\x01\x01\x12F\n" +
+	" \x01(\x01H\x03R\taoMaxRate\x88\x01\x01\x12F\n" +
 	"\x11ai_voltage_ranges\x18\v \x03(\v2\x1a.x.spatial.pb.ClosedBoundsR\x0faiVoltageRanges\x12F\n" +
 	"\x11ai_current_ranges\x18\f \x03(\v2\x1a.x.spatial.pb.ClosedBoundsR\x0faiCurrentRanges\x12F\n" +
 	"\x11ao_voltage_ranges\x18\r \x03(\v2\x1a.x.spatial.pb.ClosedBoundsR\x0faoVoltageRanges\x12F\n" +
-	"\x11ao_current_ranges\x18\x0e \x03(\v2\x1a.x.spatial.pb.ClosedBoundsR\x0faoCurrentRangesB\x1d\n" +
+	"\x11ao_current_ranges\x18\x0e \x03(\v2\x1a.x.spatial.pb.ClosedBoundsR\x0faoCurrentRangesB\x0e\n" +
+	"\f_ai_min_rateB\x1d\n" +
 	"\x1b_ai_max_single_channel_rateB\x1c\n" +
 	"\x1a_ai_max_multi_channel_rateB\x0e\n" +
 	"\f_ao_max_rate\"\x9e\x01\n" +
@@ -2457,6 +2459,7 @@ func file_core_pkg_service_ni_device_pb_ni_device_proto_init() {
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[11].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[12].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[14].OneofWrappers = []any{}
+	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[15].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[16].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[20].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[21].OneofWrappers = []any{
