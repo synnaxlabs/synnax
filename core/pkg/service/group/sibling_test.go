@@ -61,7 +61,10 @@ var _ = Describe("NewMemberIndex", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		svc = MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: nameRules},
+		))
 		members = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, member]{
 			DB:   db,
 			Name: "member",
