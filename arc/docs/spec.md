@@ -565,14 +565,16 @@ RoutingKey ::= Identifier | 'true' | 'false'
 FlowNode ::= Identifier           // channel, variable, stage, or sequence name
            | FunctionInvocation   // func(...), sequence(...), or stage(...)
            | Expression           // inline computation
-           | StageDeclaration     // anonymous stage body
-           | SequenceDeclaration  // anonymous sequence body
+           | InlineBody           // a stage or sequence that runs in place
            | 'next'               // ends its stage
+
+InlineBody ::= 'inline' (StageDeclaration | SequenceDeclaration
+                         | FunctionInvocation | Identifier)
 ```
 
 An output routing entry's case body must be a full flow statement (at least two nodes)
-or an anonymous stage/sequence body. The routed output only decides that the entry runs;
-it feeds no value into it.
+or an inline stage or sequence. The routed output only decides that the entry runs; it
+feeds no value into it.
 
 ### Simple pipelines
 
@@ -661,7 +663,8 @@ parameter list, and the list cannot be empty.
   channel. The parameter follows the variables in its argument.
 - A value parameter cannot be reassigned. A `chan` parameter can be read and written,
   but a variable cannot alias it.
-- A sequence or stage cannot use itself, directly or through other sequences or stages.
+- A sequence or stage cannot hold an inline copy of itself, directly or through other
+  sequences or stages.
 
 ## Sequences
 
@@ -695,6 +698,7 @@ Body ::= '{' BodyItem* '}'
 
 BodyItem ::= FlowStatement | Assignment | SingleInvocation
            | VariableDeclaration | StageDeclaration | SequenceDeclaration
+           | InlineBody
 ```
 
 ### Example
@@ -748,7 +752,9 @@ stage step3 {} // terminal (no outgoing transitions)
 
 - `=> next` — End this stage and go to the next stage in definition order
 - `=> stage_name` — Jump to any stage in the same sequence
-- `=> sequence_name` — Start a copy of a top-level sequence or stage inside this stage
+- `=> sequence_name` — Leave the top-level sequence or stage that holds this stage, and
+  start a copy of the named one
+- `=> inline name` — Run a copy of a top-level sequence or stage inside this stage
 - `=> name(args)` — Start an instance of a sequence or stage with
   [parameters](#sequence-and-stage-parameters)
 
@@ -775,8 +781,8 @@ value, truthy or not.
 
 **Conditional transitions (`=>`)**: Propagate only when the condition is truthy (a
 `bool` `true`, a non-zero numeric, or a non-empty string). A transition to a running
-stage or sequence does not restart it. A transition to the stage that holds it leaves
-and re-enters it.
+stage or sequence does not restart it. A transition to the stage or sequence that holds
+it leaves and re-enters it.
 
 **Entry nodes**: Fire once per scope activation, and again on re-entry. A node is an
 entry node when nothing flows into it and it reads no channels: a literal, or a call
@@ -798,15 +804,15 @@ again.
 
 ### Named top-level stages and sequences
 
-A flow or a line of a stage or sequence can name a top-level sequence or stage (e.g.,
-`=> abort`, or `abort` on its own line):
+A flow can name a top-level sequence or stage (e.g., `=> abort`):
 
 1. The line starts a copy of the sequence or stage. Each line has its own copy, with its
    own state.
-2. The copy runs inside the stage or sequence that holds the line. The holder keeps
-   running, and the copy stops when the holder stops.
-3. A name with no flow in front is the same as `true => name`.
-4. The copy behaves the same as an anonymous stage or sequence written in that place.
+2. The line leaves the top-level sequence or stage that holds it, and the copy starts in
+   its place. A line at the top level leaves nothing.
+3. `inline` in front of the name runs the copy inside the stage or sequence that holds
+   the line. The holder keeps running, and the copy stops when the holder stops.
+4. An anonymous stage or sequence runs in place, and must have `inline`.
 
 A copy that is running does not start again from its line. Within one sequence, only the
 first true transition in source order acts.

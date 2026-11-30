@@ -54,41 +54,42 @@ start_cmd => monitor(tank_pt, 450, tank_alarm)
 
 ## Stage body
 
-| Item                 | Example                                    |
-| -------------------- | ------------------------------------------ |
-| Flow                 | `tank_pt -> scale(k=6.895) -> tank_pt_kpa` |
-| Transition           | `tank_pt > 500 => abort`                   |
-| Function call        | `monitor()`                                |
-| Variable declaration | `peak $= 0.0`                              |
-| Assignment           | `target = 400.0`                           |
-| Sequence             | `sequence { ... }`                         |
+| Item                     | Example                                        |
+| ------------------------ | ---------------------------------------------- |
+| Flow                     | `tank_pt -> scale(k=6.895) -> tank_pt_kpa`     |
+| Transition               | `tank_pt > 500 => abort`                       |
+| Function call            | `monitor()`                                    |
+| Variable declaration     | `peak $= 0.0`                                  |
+| Assignment               | `target = 400.0`                               |
+| Inline stage or sequence | `inline watch(500)`, `inline sequence { ... }` |
 
-A sequence in a stage runs its steps in order, while the other items of the stage keep
-running. A stage cannot contain a stage. When more than one transition is true in the
-same cycle, the first one in the code wins. See
+An inline stage or sequence runs while the stage runs. When more than one transition is
+true in the same cycle, the first one in the code wins. See
 [conditions and transitions](/reference/control/arc/execution-model#conditions-and-transitions).
 
 <Divider.Divider x />
 
 ## Transitions
 
-| Transition | Effect                                                                        |
-| ---------- | ----------------------------------------------------------------------------- |
-| `=> next`  | Ends this stage. Its sequence moves to the next step, or ends after the last. |
-| `=> name`  | Moves to the named step of the same sequence, also an earlier step.           |
-| `=> other` | Starts a copy of the top-level sequence or stage `other` inside this stage.   |
+| Transition | Effect                                                                    |
+| ---------- | ------------------------------------------------------------------------- |
+| `=> next`  | Moves to the next step of the sequence.                                   |
+| `=> name`  | Moves to the named step of the same sequence, also an earlier step.       |
+| `=> other` | Stops this sequence, then starts the top-level sequence or stage `other`. |
 
 A stage of a different sequence is not a valid target: `undefined symbol: name`.
 
-This stage keeps running while a copy of a top-level target runs, and the copy stops
-when this stage stops. Each flow that names the target starts its own copy.
+A transition to a top-level target stops the whole top-level sequence or stage that
+holds it, including all nested items. To run the target inside this stage, write
+`=> inline other`. The copy stops when this stage stops.
 
 <Divider.Divider x />
 
 ## Top-level stages
 
-A named top-level stage runs only after a `=> name` starts it. An anonymous top-level
-stage runs for as long as the automation runs. A named top-level stage can take
+A named top-level stage runs only after a `=> name` starts it. A stage with no name at
+the top level is written `inline stage { }`. It runs for as long as the automation runs.
+A named top-level stage can take
 [parameters](/reference/control/arc/reference/flow#stage-and-sequence-parameters).
 
 ```arc channels="tank_pt, alarm_cmd" bodies="alarm"
@@ -96,7 +97,7 @@ func alarm() {
     alarm_cmd = true
 }
 
-stage {
+inline stage {
     tank_pt > 500 => alarm()
 }
 ```

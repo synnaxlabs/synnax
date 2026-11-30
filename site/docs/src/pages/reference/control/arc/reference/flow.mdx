@@ -65,15 +65,15 @@ automation starts, or each time its stage starts. See
 The last node of a flow is its sink. A function instance can also be in the middle of a
 flow.
 
-| Sink                        | Example               | Effect                                                                |
-| --------------------------- | --------------------- | --------------------------------------------------------------------- |
-| Channel                     | `-> press_vlv_cmd`    | Writes the value to the channel.                                      |
-| Variable                    | `-> peak`             | Sets a variable of the enclosing sequence or stage.                   |
-| Function instance           | `-> scale(k=6.895)`   | Passes the value to the first trigger of the function.                |
-| Stage or sequence           | `=> vent`             | Starts the stage or the sequence.                                     |
-| `next`                      | `=> next`             | Ends the stage, and its sequence moves to the next step.              |
-| Routing table               | `-> { ... }`          | Runs an entry for each output. See [routing tables](#routing-tables). |
-| Anonymous stage or sequence | `=> sequence { ... }` | Starts an anonymous stage or sequence.                                |
+| Sink                     | Example             | Effect                                                                |
+| ------------------------ | ------------------- | --------------------------------------------------------------------- |
+| Channel                  | `-> press_vlv_cmd`  | Writes the value to the channel.                                      |
+| Variable                 | `-> peak`           | Sets a variable of the enclosing sequence or stage.                   |
+| Function instance        | `-> scale(k=6.895)` | Passes the value to the first trigger of the function.                |
+| Stage or sequence        | `=> vent`           | Starts the stage or the sequence.                                     |
+| `next`                   | `=> next`           | Ends the stage, and its sequence moves to the next step.              |
+| Routing table            | `-> { ... }`        | Runs an entry for each output. See [routing tables](#routing-tables). |
+| Inline stage or sequence | `=> inline vent`    | Runs a copy of the stage or sequence in place.                        |
 
 - A top-level variable is not a sink:
   `invalid assignment: cannot reassign top-level variable 'peak'`.
@@ -83,9 +83,8 @@ flow.
   the innermost out, then at the top level. A stage of a different sequence is not
   found: `undefined symbol: name`.
 - Each flow that names a top-level stage or sequence starts its own copy, with its own
-  state. The copy runs inside the stage or sequence that holds the flow, and stops when
-  the holder stops. A name with no flow in front, such as `vent` on its own line, is the
-  same as `true => vent`. See
+  state. From inside a stage or sequence, the flow stops the top-level one that holds
+  it. With `inline`, the copy runs in place and stops when its holder stops. See
   [conditions and transitions](/reference/control/arc/execution-model#conditions-and-transitions).
 - `-> name` starts a stage or sequence on each new value, also a false one. `=> name`
   starts it only on a true value.
@@ -180,7 +179,7 @@ tank_pt > 500.0 -> select() -> {
 
 ### Case bodies
 
-Each entry is a full flow, such as `true: 1 -> vent_vlv_cmd`, or an anonymous stage or
+Each entry is a full flow, such as `true: 1 -> vent_vlv_cmd`, or an inline stage or
 sequence. The output starts the entry, but its value does not pass into the entry. An
 entry with only a target fails with
 `invalid routing table: routing entry must be a full statement, e.g. 'true: true => next' to transition or 'true: false -> some_chan' to send false`.
@@ -191,7 +190,7 @@ An anonymous stage or sequence has no name.
 import time
 
 tank_pt > 500.0 -> select() -> {
-    true: sequence {
+    true: inline sequence {
         1 -> vent_vlv_cmd
         time.wait(duration=2s)
         0 -> vent_vlv_cmd

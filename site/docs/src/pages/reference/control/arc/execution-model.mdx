@@ -66,8 +66,9 @@ during a step, put the step in a stage. All the flows in a stage run at the same
 
 `=> next` ends the stage, and its sequence moves to the next step in the code. `=> name`
 moves to the named stage of the same sequence. A `=> name` to a top-level sequence or
-stage starts a copy of it inside the stage that holds the flow. The stage keeps running,
-and the copy stops when the stage stops:
+stage stops the whole top-level sequence or stage that holds the flow, including its
+nested items, then starts the target. To keep the holder running, write
+`=> inline name`.
 
 ```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt, start_cmd" bodies="fill, pressurize, vent"
 sequence fill {
