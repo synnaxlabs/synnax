@@ -353,6 +353,31 @@ describe("Schematic editing", () => {
       expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).not.toBeNull();
     });
 
+    it("should end the pipe on a press outside the diagram", async () => {
+      await renderSchematic(NODES);
+      const from = port("a", "2");
+      await drag(from, xy.translate(from, { x: 150, y: 0 }));
+      const outside = document.createElement("div");
+      document.body.appendChild(outside);
+      await act(async () => {
+        outside.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        await frame();
+      });
+      outside.remove();
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).toBeNull();
+    });
+
+    it("should end the pipe when the window loses focus", async () => {
+      await renderSchematic(NODES);
+      const from = port("a", "2");
+      await drag(from, xy.translate(from, { x: 150, y: 0 }));
+      await act(async () => {
+        window.dispatchEvent(new FocusEvent("blur"));
+        await frame();
+      });
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).toBeNull();
+    });
+
     it("should flip which part of a bend comes first on Space", async () => {
       const draw = async (flip: boolean): Promise<xy.XY[]> => {
         const s = await renderSchematic(NODES);
