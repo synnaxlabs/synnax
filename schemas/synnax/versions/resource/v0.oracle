@@ -104,6 +104,12 @@ Type enum {
     enumeration      = "enumeration" {
         @doc value "identifies an enumeration."
     }
+    mqtt_broker      = "mqtt_broker" {
+        @doc value "identifies an MQTT broker."
+    }
+    kafka_cluster    = "kafka_cluster" {
+        @doc value "identifies a Kafka cluster."
+    }
 
     @doc value "is the type of the resource."
 }

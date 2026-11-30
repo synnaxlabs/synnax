@@ -1335,6 +1335,22 @@ Node union on variant {
 			`, "its key channels is not a required scalar field"),
 		)
 
+		DescribeTable(
+			"Should accept a portable pattern",
+			func(pattern string) {
+				_, diag := Analyze(`
+					Device struct {
+						host string { @validate pattern "`+pattern+`" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+			Entry("with a non-capturing group", `^(?:[a-z0-9-]+[.])*[a-z]+$`),
+			Entry("with an escaped parenthesis before a ?", `^\\(?[0-9]{3}\\)?$`),
+			Entry("with (? in a class", `^[(?]+$`),
+			Entry("with an escaped backslash before d", `^\\\\d$`),
+		)
+
 		It("Should accept a unique rule on a scalar field of the items", func() {
 			_, diag := Analyze(`
 				Mode enum { a = "a" }
@@ -1465,6 +1481,73 @@ Node union on variant {
 					min float64 { @go validate max 3 }
 				}
 			`, "test.Range.min has a @go validate rule, but only lt <field> and"),
+			Entry("with a portable pattern that is not a regex", `
+				Device struct {
+					name string { @validate pattern "^(a$" }
+				}
+			`, "test.Device.name has a pattern rule that is not valid"),
+			Entry("with both a portable and a Go pattern", `
+				Device struct {
+					name string {
+						@validate pattern "^a$"
+						@go validate pattern "^b$"
+					}
+				}
+			`, "test.Device.name has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern that hides the pattern of its type", `
+				Host = string { @validate pattern "^h" }
+				Device struct {
+					host Host { @go validate pattern "^x" }
+				}
+			`, "test.Device.host has both a @validate and a @go validate pattern rule"),
+			Entry("with a portable pattern in RE2-only syntax", `
+				Device struct {
+					name string { @validate pattern "(?i)^a$" }
+				}
+			`, "test.Device.name has a pattern rule with (?i, which Go, JavaScript"),
+			Entry("with a portable pattern with a POSIX class", `
+				Device struct {
+					name string { @validate pattern "^[[:alpha:]]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [:, which Go, JavaScript"),
+			Entry("with a portable pattern with a Unicode class in a class", `
+				Device struct {
+					name string { @validate pattern "^[a\\s]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\s, which Go, JavaScript"),
+			Entry("with a portable pattern with a named group", `
+				Device struct {
+					name string { @validate pattern "^(?P<n>a)$" }
+				}
+			`, "test.Device.name has a pattern rule with (?P, which Go, JavaScript"),
+			Entry("with a portable pattern with a Unicode class", `
+				Device struct {
+					name string { @validate pattern "^\\d+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\d, which Go, JavaScript"),
+			Entry("with a portable pattern on a number", `
+				Range struct {
+					min float64 { @validate pattern "^a$" }
+				}
+			`, "test.Range.min has a pattern rule, but only a string can"),
+			Entry("with a portable pattern on a uuid", `
+				Device struct {
+					key uuid { @validate pattern "^a$" }
+				}
+			`, "test.Device.key has a pattern rule, but only a string can"),
+			Entry("with an empty portable pattern", `
+				Device struct {
+					name string { @validate pattern "" }
+				}
+			`, "test.Device.name has a pattern rule, but it takes a"),
+			Entry("with a portable pattern that is not a string", `
+				Device struct {
+					name string { @validate pattern foo }
+				}
+			`, "test.Device.name has a pattern rule, but it takes a"),
+			Entry("with a portable pattern on a number alias", `
+				Count = int32 { @validate pattern "^1" }
+			`, "test.Count has a pattern rule, but only a string can"),
 			Entry("with a pattern on a number", `
 				Range struct {
 					min float64 { @go validate pattern "^a$" }

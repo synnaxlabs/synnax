@@ -62,13 +62,12 @@ class Client:
     def create(self, devices: list[Device]) -> list[Device]: ...
 
     def create(self, devices: Device | list[Device]) -> Device | list[Device]:
-        """Creates devices, or replaces the devices whose keys exist. The Core gives
-        each new device an unknown status.
+        """Creates devices. The Core gives each one an unknown status.
 
-        :param devices: The devices to create or replace.
+        :param devices: The devices to create.
         :returns: The stored devices, without their statuses.
-        :raises ValidationError: If a device is invalid, its rack does not exist, or it
-            replaces a device of another model.
+        :raises ValidationError: If a device is invalid, its key exists, or its rack
+            does not exist.
         """
         is_single = not isinstance(devices, list)
         req = _CreateRequest(devices=normalize(devices))
