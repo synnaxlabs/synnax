@@ -43,6 +43,7 @@ dev = [
     "ruff>=0.17.6,<1",
     "pandas-stubs>=3.1.0.261029,<4",
     "pymodbus[serial]>=3.16.2,<4",
+    "pyserial>=3.5,<4",
     "pytest>=9.2.0,<10",
     "pytest-asyncio>=1.5.0,<2",
     "pytest-cov>=7.1.0,<8",
