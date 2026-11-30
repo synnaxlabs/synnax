@@ -33,6 +33,8 @@ func (r *Range) Patch(c patch.Cursor) error {
 		}
 		r.Color = &next
 		return nil
+	case "labels":
+		return patch.Values(&r.Labels, c.Next())
 	case "parent":
 		return patch.OptionalValue(&r.Parent, c.Next())
 	default:

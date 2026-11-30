@@ -29,6 +29,8 @@ import {
   type Action,
   dispatchReqZ,
   dispatchResZ,
+  insert,
+  remove,
   scopedActionZ,
   set,
 } from "@/ranger/actions.gen";
@@ -191,11 +193,11 @@ export class Range {
   }
 
   async addLabel(...labels: label.Key[]): Promise<void> {
-    await this.labelClient.label(resourceID(this.key), labels);
+    await this.rangeClient.editLabels(this.key, { added: labels });
   }
 
   async removeLabel(...labels: label.Key[]): Promise<void> {
-    await this.labelClient.remove(resourceID(this.key), labels);
+    await this.rangeClient.editLabels(this.key, { removed: labels });
   }
 
   static sort(a: Range, b: Range): number {
@@ -204,6 +206,11 @@ export class Range {
 }
 
 export type RetrieveMultipleParams = z.infer<typeof retrieveRequestZ>;
+
+export interface EditLabelsParams {
+  added?: label.Key[];
+  removed?: label.Key[];
+}
 
 /**
  * Canonicalizes every retrieve shape addressing more than one range. The time range arm
@@ -394,16 +401,17 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Changes the labels of the cached range under the key with update, and returns the
-   * rollback. It skips a range the cache does not hold.
+   * Adds and removes labels on the range in one dispatch. The labels it holds that the
+   * edit does not name stay in place.
    */
-  relabel(
+  async editLabels(
     key: Key,
-    update: (labels: label.Key[]) => label.Key[],
-  ): destructor.Destructor {
-    return this.store.set(key, (p) =>
-      p == null ? undefined : this.sugarOne({ ...p.payload, labels: update(p.labels) }),
-    );
+    { added = [], removed = [] }: EditLabelsParams,
+  ): Promise<void> {
+    await this.dispatcher.send(key, [
+      ...added.map((value) => insert({ path: ["labels"], value })),
+      ...removed.map((k) => remove({ path: ["labels"], key: k })),
+    ]);
   }
 
   private markParent(key: Key): void {
