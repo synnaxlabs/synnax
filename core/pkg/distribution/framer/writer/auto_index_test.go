@@ -777,7 +777,7 @@ var _ = Describe("Writer AutoIndex", func() {
 					Keys:        channel.Keys{idx.Key()},
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 2)
+				_, out := confluencetestutil.Attach(streamer, 2)
 				sCtx, cancel := signal.WithCancel(ctx)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)

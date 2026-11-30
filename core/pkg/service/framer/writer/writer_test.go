@@ -506,7 +506,7 @@ var _ = Describe("Writer", func() {
 			Keys:        keys,
 			SendOpenAck: new(true),
 		}))
-		_, out := confluence.Attach(streamer, 10)
+		_, out := confluencetestutil.Attach(streamer, 10)
 		sCtx, cancel := signal.WithCancel(ctx)
 		defer cancel()
 		streamer.Flow(sCtx)
@@ -536,7 +536,7 @@ var _ = Describe("Writer", func() {
 				Keys:        keys,
 				SendOpenAck: new(true),
 			}))
-			_, out := confluence.Attach(streamer, 10)
+			_, out := confluencetestutil.Attach(streamer, 10)
 			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
 			streamer.Flow(sCtx)
