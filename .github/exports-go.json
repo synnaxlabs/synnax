@@ -151,12 +151,6 @@
       "caller": "sy-5127-kafka-typed-scan"
     },
     {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/confluence",
-      "name": "Attach",
-      "caller": "sy-6397-confluence-attach-testutil"
-    },
-    {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/log",
       "name": "Ack",
