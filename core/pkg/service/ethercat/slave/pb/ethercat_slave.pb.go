@@ -38,25 +38,28 @@ const (
 type Samples int32
 
 const (
-	Samples_SAMPLES_RAW               Samples = 0
-	Samples_SAMPLES_CALIBRATED        Samples = 1
-	Samples_SAMPLES_SCALED            Samples = 2
-	Samples_SAMPLES_CALIBRATED_SCALED Samples = 3
+	Samples_SAMPLES_UNSPECIFIED       Samples = 0
+	Samples_SAMPLES_RAW               Samples = 1
+	Samples_SAMPLES_CALIBRATED        Samples = 2
+	Samples_SAMPLES_SCALED            Samples = 3
+	Samples_SAMPLES_CALIBRATED_SCALED Samples = 4
 )
 
 // Enum value maps for Samples.
 var (
 	Samples_name = map[int32]string{
-		0: "SAMPLES_RAW",
-		1: "SAMPLES_CALIBRATED",
-		2: "SAMPLES_SCALED",
-		3: "SAMPLES_CALIBRATED_SCALED",
+		0: "SAMPLES_UNSPECIFIED",
+		1: "SAMPLES_RAW",
+		2: "SAMPLES_CALIBRATED",
+		3: "SAMPLES_SCALED",
+		4: "SAMPLES_CALIBRATED_SCALED",
 	}
 	Samples_value = map[string]int32{
-		"SAMPLES_RAW":               0,
-		"SAMPLES_CALIBRATED":        1,
-		"SAMPLES_SCALED":            2,
-		"SAMPLES_CALIBRATED_SCALED": 3,
+		"SAMPLES_UNSPECIFIED":       0,
+		"SAMPLES_RAW":               1,
+		"SAMPLES_CALIBRATED":        2,
+		"SAMPLES_SCALED":            3,
+		"SAMPLES_CALIBRATED_SCALED": 4,
 	}
 )
 
@@ -727,7 +730,7 @@ func (x *ReadBinding) GetSamples() Samples {
 	if x != nil {
 		return x.Samples
 	}
-	return Samples_SAMPLES_RAW
+	return Samples_SAMPLES_UNSPECIFIED
 }
 
 func (x *ReadBinding) GetChannel() uint32 {
@@ -2598,12 +2601,13 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\afloat32\x18\n" +
 	" \x01(\v29.service.ethercat_slave.pb.StartupParameterFloat32PayloadH\x00R\afloat32\x12U\n" +
 	"\afloat64\x18\v \x01(\v29.service.ethercat_slave.pb.StartupParameterFloat64PayloadH\x00R\afloat64B\t\n" +
-	"\avariant*e\n" +
-	"\aSamples\x12\x0f\n" +
-	"\vSAMPLES_RAW\x10\x00\x12\x16\n" +
-	"\x12SAMPLES_CALIBRATED\x10\x01\x12\x12\n" +
-	"\x0eSAMPLES_SCALED\x10\x02\x12\x1d\n" +
-	"\x19SAMPLES_CALIBRATED_SCALED\x10\x03B\xf1\x01\n" +
+	"\avariant*~\n" +
+	"\aSamples\x12\x17\n" +
+	"\x13SAMPLES_UNSPECIFIED\x10\x00\x12\x0f\n" +
+	"\vSAMPLES_RAW\x10\x01\x12\x16\n" +
+	"\x12SAMPLES_CALIBRATED\x10\x02\x12\x12\n" +
+	"\x0eSAMPLES_SCALED\x10\x03\x12\x1d\n" +
+	"\x19SAMPLES_CALIBRATED_SCALED\x10\x04B\xf1\x01\n" +
 	"\x1dcom.service.ethercat_slave.pbB\x12EthercatSlaveProtoP\x01Z:github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/pb\xa2\x02\x03SEP\xaa\x02\x18Service.EthercatSlave.Pb\xca\x02\x18Service\\EthercatSlave\\Pb\xe2\x02$Service\\EthercatSlave\\Pb\\GPBMetadata\xea\x02\x1aService::EthercatSlave::Pbb\x06proto3"
 
 var (
