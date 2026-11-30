@@ -71,6 +71,26 @@ const PARSERS: { [T in Type]: (text: string) => Default<T> } = {
 };
 
 /**
+ * The default that a field of each type takes when it gains one: zero, false, empty,
+ * null JSON, a random UUID, or the time of each write.
+ */
+export const ZERO_DEFAULTS: {
+  [T in icd.JSONField["type"]]: NonNullable<
+    Extract<icd.JSONField, { type: T }>["default"]
+  >;
+} = {
+  float: 0,
+  integer: "0",
+  unsigned: "0",
+  string: "",
+  boolean: false,
+  timestamp: { type: "now" },
+  uuid: { type: "random" },
+  json: "null",
+  bytes: "",
+};
+
+/**
  * @returns field with the default that text spells, or field as it is when text is
  * empty. A field with enum values also takes the label of a value.
  * @throws an Error that says what to enter when text spells no default of the field.

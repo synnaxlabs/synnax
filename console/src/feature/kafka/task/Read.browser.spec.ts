@@ -7,17 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type device,
-  icd,
-  kafka,
-  type resource,
-  type Synnax,
-  task,
-} from "@synnaxlabs/client";
+import { type device, icd, kafka, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
-  createTestClientWithPolicy,
   createTestClientWithRole,
   holdRequests,
 } from "@synnaxlabs/client/testutil";
@@ -51,6 +43,7 @@ import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 import {
   createFirstKey,
+  createICDReaderClient,
   createSecondKey,
   pickMessageFormat,
   pickNewMessage,
@@ -208,36 +201,12 @@ const removeMessage = async ({ icd: key, messages }: Kafka.Task.ReadRecord) =>
     icd.remove({ path: ["messages"], key: messages[0].message }),
   );
 
-/** @returns a client with the policies of the Owner role, which reads ICDs only. */
-const createICDReaderClient = async (): Promise<Synnax> => {
-  const owner = (await client.access.roles.retrieve({})).find(
-    ({ name }) => name === "Owner",
-  );
-  assertDefined(owner, "no built-in role named Owner");
-  const policies = await client.access.policies.retrieve({ roles: [owner.key] });
-  const isICD = ({ type }: resource.ID) => type === icd.TYPE_RESOURCE_ID.type;
-  const reader = await createTestClientWithPolicy(client, [
-    ...policies.map(({ objects, actions }) => ({
-      name: uniqueName("policy"),
-      objects: objects.filter((o) => !isICD(o)),
-      actions,
-    })),
-    {
-      name: uniqueName("policy"),
-      objects: [icd.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    },
-  ]);
-  onTestFinished(async () => await reader.close());
-  return reader;
-};
-
 /**
  * Adds a field to the message of a record, in a form whose client reads ICDs only.
  */
 const addFieldAsICDReader = async () => {
   const temperature = createField("temperature", "float");
-  const reader = await createICDReaderClient();
+  const reader = await createICDReaderClient(client);
   const { draft, statuses } = await renderRead({ fields: [temperature], as: reader });
   const [{ icd: icdKey, messages }] = await retrieveRecords(draft.key);
   fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
@@ -4495,7 +4464,7 @@ describe("Kafka read form", () => {
 
     it("should undo a read that the Core refuses after a slow ICD edit", async () => {
       const temperature = createField("temperature", "float");
-      const reader = await createICDReaderClient();
+      const reader = await createICDReaderClient(client);
       const held = Promise.withResolvers<void>();
       const begin = reader.icds.beginTransaction.bind(reader.icds);
       vi.spyOn(reader.icds, "beginTransaction").mockImplementation((key) => {
@@ -4792,7 +4761,7 @@ describe("Kafka read form", () => {
     });
 
     it("should offer no new message to a user who cannot update the ICD", async () => {
-      const reader = await createICDReaderClient();
+      const reader = await createICDReaderClient(client);
       const { draft } = await renderRead({
         fields: [createField("temperature", "float")],
         as: reader,
