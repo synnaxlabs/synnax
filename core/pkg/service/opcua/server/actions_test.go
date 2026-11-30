@@ -130,7 +130,7 @@ var _ = Describe("Actions", func() {
 			Entry("a set of the security that holds the trust", pinned, set(
 				[]string{"connection", "security"},
 				map[string]any{
-					"type":         "sign",
+					"mode":         "sign",
 					"policy":       "Basic256Sha256",
 					"server_trust": map[string]any{"type": "first_use"},
 				},
@@ -142,7 +142,7 @@ var _ = Describe("Actions", func() {
 			res := MustSucceed(server.Reduce(base, set(
 				[]string{"connection", "security"},
 				map[string]any{
-					"type":   "sign_and_encrypt",
+					"mode":   "sign_and_encrypt",
 					"policy": "Basic256Sha256",
 					"server_trust": map[string]any{
 						"type":        "pinned",
@@ -158,7 +158,7 @@ var _ = Describe("Actions", func() {
 			res := MustSucceed(server.Reduce(base, set(
 				[]string{"connection", "security"},
 				map[string]any{
-					"type":         "sign",
+					"mode":         "sign",
 					"policy":       "Basic256Sha256",
 					"server_trust": map[string]any{"type": "first_use"},
 				},
@@ -171,7 +171,7 @@ var _ = Describe("Actions", func() {
 			Expect(server.Reduce(base, set(
 				[]string{"connection", "security"},
 				map[string]any{
-					"type":   "sign",
+					"mode":   "sign",
 					"policy": "Basic256Sha256",
 					"server_trust": map[string]any{
 						"type":        "pinned",
