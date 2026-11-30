@@ -28,27 +28,6 @@ const (
 // ThermocoupleType selects the thermocouple alloy type.
 type ThermocoupleType = v4.ThermocoupleType
 
-const (
-	// ThermocoupleTypeJ pairs iron with copper-nickel.
-	ThermocoupleTypeJ ThermocoupleType = v4.ThermocoupleTypeJ
-	// ThermocoupleTypeK pairs nickel-chromium with nickel-aluminum.
-	ThermocoupleTypeK ThermocoupleType = v4.ThermocoupleTypeK
-	// ThermocoupleTypeN pairs nickel-chromium-silicon with nickel-silicon-magnesium.
-	ThermocoupleTypeN ThermocoupleType = v4.ThermocoupleTypeN
-	// ThermocoupleTypeR pairs platinum-13% rhodium with platinum.
-	ThermocoupleTypeR ThermocoupleType = v4.ThermocoupleTypeR
-	// ThermocoupleTypeS pairs platinum-10% rhodium with platinum.
-	ThermocoupleTypeS ThermocoupleType = v4.ThermocoupleTypeS
-	// ThermocoupleTypeT pairs copper with copper-nickel.
-	ThermocoupleTypeT ThermocoupleType = v4.ThermocoupleTypeT
-	// ThermocoupleTypeB pairs platinum-30% rhodium with platinum-6% rhodium.
-	ThermocoupleTypeB ThermocoupleType = v4.ThermocoupleTypeB
-	// ThermocoupleTypeE pairs nickel-chromium with copper-nickel.
-	ThermocoupleTypeE ThermocoupleType = v4.ThermocoupleTypeE
-	// ThermocoupleTypeC pairs tungsten-5% rhenium with tungsten-26% rhenium.
-	ThermocoupleTypeC ThermocoupleType = v4.ThermocoupleTypeC
-)
-
 // BaseReadChannel carries the fields every LabJack read channel shares.
 type BaseReadChannel = v4.BaseReadChannel
 
