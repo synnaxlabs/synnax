@@ -96,7 +96,8 @@ func withTrust(s Server, channel SecuredChannel, trust ServerTrustVariant) Serve
 
 // Handle moves the unresolved binding with the key of p into the reads or writes, with
 // the node of p as its node ID. It returns s unchanged when no unresolved binding has
-// the key or its node ID is not the from of p.
+// the key or its node ID is not the from of p. The writer then refuses a moved binding
+// that duplicates a read or write of the same node.
 func (p ResolvePayload) Handle(s Server) (Server, error) {
 	i := slices.IndexFunc(s.Unresolved, func(u Unresolved) bool {
 		return u.PatchKey() == p.Key

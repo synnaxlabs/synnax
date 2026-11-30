@@ -195,6 +195,21 @@ var _ = Describe("Unresolved", func() {
 		}, "unresolved.0.field"),
 	)
 
+	It("Should refuse a resolve that duplicates a stored read", func(ctx SpecContext) {
+		s := newServer(read)
+		s.Reads = []server.Read{
+			{Key: "4", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 4},
+		}
+		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+		resolve := server.NewResolveAction(server.ResolvePayload{
+			Key:  "2",
+			From: "ns=2;s=Temp",
+			Node: "nsu=urn:plc;s=Temp",
+		})
+		_, err := e.svc.NewWriter(tx).Apply(ctx, s.Key, resolve)
+		Expect(err).To(MatchError(ContainSubstring("duplicates the read")))
+	})
+
 	It("Should move a resolved binding by key and keep a concurrent edit", func(
 		ctx SpecContext,
 	) {
