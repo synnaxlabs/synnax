@@ -84,13 +84,13 @@ or generator logic and schemas disagree.
   a shipped version, edits the current vN file in place: an unshipped version, an
   `@go marshal omit` field, a doc, or a validation rule. Clients check rules in parse,
   so tightening a rule also needs a Core migration that repairs or quarantines the
-  stored rows that break it. Clients and the Core ship in one train, so a client never
-  runs ahead of the Core's migrations. To mint, `oracle migrate <resource>` scaffolds
-  v(N+1).oracle (alias lines to definers, omit-transient declarations redeclared,
-  imports carried), then convert the changed types to full declarations and run
-  `oracle sync`. A version is shipped when the shipped release holds its file: the
-  newest stable Core tag (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that
-  HEAD descends from.
+  stored rows that break it. Tighten a rule only on `main`, never in a patch release:
+  clients and the Core then ship it in one minor, and a client on another minor than its
+  Core is unsupported. To mint, `oracle migrate <resource>` scaffolds v(N+1).oracle
+  (alias lines to definers, omit-transient declarations redeclared, imports carried),
+  then convert the changed types to full declarations and run `oracle sync`. A version
+  is shipped when the shipped release holds its file: the newest stable Core tag
+  (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that HEAD descends from.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be
