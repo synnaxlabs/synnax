@@ -93,13 +93,6 @@ const MARGIN = TimeSpan.seconds(2);
 const commandTimeout = ({ clientTimeout }: opcua.server.Connection): TimeSpan =>
   new TimeSpan(clientTimeout).mult(2).add(MARGIN);
 
-// The secret field holds an empty key for no password.
-const dropEmptyPassword = ({ get, set }: FormParams): void => {
-  const auth = get(path.connection.auth).value;
-  if (auth.type !== "username" || auth.password !== "") return;
-  set(path.connection.auth, { type: "username", username: auth.username });
-};
-
 /** The connect form of a typed OPC UA server. */
 const Connect = ({
   deviceKey,
@@ -137,7 +130,6 @@ const Connect = ({
   } = useForm({
     query,
     initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate: dropEmptyPassword,
     beforeSave: testConnection,
     afterSave: ({ get }) => {
       if (deviceKey == null) capture("device_connected", { integration: "opcua" });
@@ -247,14 +239,21 @@ const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
             padHelpText={false}
             inputProps={USERNAME_INPUT_PROPS}
           />
-          <Secret.Field
-            path={deep.present(USERNAME.password)}
-            label="Password"
-            defaultName={`${name} password`}
-            rack={rack}
-            padHelpText={false}
-            allowNone
-          />
+          <Input.Item label="Password" padHelpText={false}>
+            <Secret.Select
+              value={value.password ?? ""}
+              onChange={(password) =>
+                onChange(
+                  password === ""
+                    ? { type: "username", username: value.username }
+                    : { ...value, password },
+                )
+              }
+              defaultName={`${name} password`}
+              rack={rack}
+              allowNone
+            />
+          </Input.Item>
         </div>
       )}
       {value.type === "certificate" && (

@@ -302,6 +302,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     }));
     fireEvent.keyDown(await findDialogTriggerByText(password.name), { key: "Delete" });
     await findDialogTriggerByText("No secret");
+    expect(screen.queryByText("Invalid UUID")).toBeNull();
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
     pressSaveTrigger();
     expect((await answered).args).not.toHaveProperty("grant");
