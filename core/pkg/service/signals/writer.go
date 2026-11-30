@@ -79,30 +79,44 @@ func (p *Provider) add(
 }
 
 // Run writes each commit of the DB to the channels that PublishTable and PublishActions
-// created, as one frame, until ctx ends. The committing goroutine writes the frame, and
-// waits while the writer is full. A commit before Run starts, or after Run returns,
-// writes nothing. Run returns the error of a failed writer. A second Run, or a Run
-// after Close, returns an error.
+// created, as one frame, until Close or until ctx ends. The committing goroutine writes
+// the frame, and waits while the writer is full. A commit before Run starts, or after
+// Run returns, writes nothing. On Close, Run writes the frames it holds before it
+// returns. When ctx ends first, Run drops them. Run returns the error of a failed
+// writer. A second Run, or a Run after Close, returns an error.
 func (p *Provider) Run(ctx context.Context) (err error) {
+	runCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	p.mu.Lock()
+	if p.mu.closed {
+		p.mu.Unlock()
+		return errors.New("run called after close")
+	}
 	if err = p.guard.Begin(); err != nil {
+		p.mu.Unlock()
 		return err
 	}
+	p.mu.stop = stop
+	p.mu.running.Add(1)
+	p.mu.Unlock()
+	defer p.mu.running.Done()
 	defer p.guard.End()
 	p.started.Store(true)
 	pprof.Do(ctx, pprof.Labels("routine", "signals"), func(ctx context.Context) {
-		err = p.run(ctx)
+		err = p.run(ctx, runCtx)
 	})
 	return err
 }
 
-func (p *Provider) run(ctx context.Context) error {
+// run writes commits until runCtx ends. The writer runs on ctx, so that it writes the
+// frames it holds while ctx is live.
+func (p *Provider) run(ctx, runCtx context.Context) error {
 	if len(p.feeds) == 0 {
-		<-ctx.Done()
+		<-runCtx.Done()
 		return nil
 	}
-	// The writer outlives ctx, so that it writes the frames it holds before it closes.
 	sCtx, cancel := signal.WithCancel(
-		context.WithoutCancel(ctx),
+		ctx,
 		signal.WithInstrumentation(p.cfg.Instrumentation),
 	)
 	defer cancel()
@@ -143,17 +157,28 @@ func (p *Provider) run(ctx context.Context) error {
 	}
 	disconnect := p.cfg.DB.Observe().OnChange(w.write)
 	select {
-	case <-ctx.Done():
+	case <-runCtx.Done():
 	case <-sCtx.Done():
 	}
 	disconnect()
 	w.close()
-	return sCtx.Wait()
+	err = sCtx.Wait()
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
 }
 
-// Close releases the resources of the Provider. Call it after Run returns: while Run
-// runs, Close returns an error.
+// Close makes a running Run write the frames it holds and return, and waits for it.
+// Close is safe to call concurrently with Run.
 func (p *Provider) Close() error {
+	p.mu.Lock()
+	p.mu.closed = true
+	if p.mu.stop != nil {
+		p.mu.stop(errors.New("signals provider closed"))
+	}
+	p.mu.Unlock()
+	p.mu.running.Wait()
 	_, err := p.guard.Close()
 	return err
 }

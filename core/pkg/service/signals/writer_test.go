@@ -111,12 +111,27 @@ var _ = Describe("Run", func() {
 		Expect(sigs.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
 	})
 
-	It("Should not close while Run runs", func() {
-		stop := StartRun(sigs.Run)
-		Expect(sigs.Close()).
-			To(MatchError(ContainSubstring("close called while Run runs")))
-		stop()
+	It("Should write the frames it holds and return on Close", func(ctx SpecContext) {
+		errs := make(chan error, 1)
+		go func() { errs <- sigs.Run(ctx) }()
+		set := retrieveChannel(ctx, setName)
+		responses := openStreamer(ctx, set.Key())
+		Eventually(func() bool {
+			createWithAction(ctx, "closing")
+			select {
+			case <-responses.Outlet():
+				return true
+			case <-time.After(10 * time.Millisecond):
+				return false
+			}
+		}).Should(BeTrue())
+		createWithAction(ctx, "last")
 		Expect(sigs.Close()).To(Succeed())
+		Expect(errs).To(Receive(BeNil()))
+		Expect(receiveSamples(responses)).To(ContainElement(
+			WithTransform(func(b []byte) string { return string(b) },
+				ContainSubstring(`"name":"last"`)),
+		))
 	})
 
 	It("Should return an error when called after Close", func(ctx SpecContext) {

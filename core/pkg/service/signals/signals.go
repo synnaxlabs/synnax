@@ -16,6 +16,8 @@
 package signals
 
 import (
+	"context"
+	"sync"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
@@ -41,6 +43,14 @@ type Provider struct {
 	started atomic.Bool
 	// guard orders Run against Close.
 	guard lifetime.Guard
+	mu    struct {
+		sync.Mutex
+		closed bool
+		// stop cancels the ctx of a running Run.
+		stop context.CancelCauseFunc
+		// running counts the Run that Close waits for.
+		running sync.WaitGroup
+	}
 }
 
 // Config is the configuration for opening the core Signals Provider.
