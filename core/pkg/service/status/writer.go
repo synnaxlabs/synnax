@@ -47,13 +47,20 @@ func (d *storedDetails) DecodeMsgpack(dec *msgpack.Decoder) (err error) {
 	return err
 }
 
-// Writer is used to create and update statuses within the DB. Each create or update
-// attaches a set action that holds the stored status.
+// Writer is used to create and update statuses within the DB. Each write other than
+// Apply attaches a create action that holds the stored status.
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, Status[any]]
 	indexes    indexes
 	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the Writer that stamps dispatchKey onto the actions
+// it attaches.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
 }
 
 // Set creates or updates a status. A status with an owner goes to the status its owner
@@ -197,12 +204,34 @@ func (w Writer) update(
 	return w.write(ctx, s.ToAny())
 }
 
-// write stores s and attaches a set action that holds it.
+// write stores s and attaches a create action that holds it.
 func (w Writer) write(ctx context.Context, s Status[any]) error {
 	if err := w.table.NewCreate().Entry(&s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	w.dispatcher.Attach(w.tx, s.Key, NewSetAction(SetPayload{Status: s}))
+	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Status: s}))
+	return nil
+}
+
+// Apply applies the actions in order to the status with the given key, stores the
+// result, and attaches the actions. It returns an error wrapping validate.ErrValidation
+// for an invalid action or result, and query.ErrNotFound when no status has the key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	stored, err := w.retrieveRaw(ctx, key)
+	if err != nil {
+		return err
+	}
+	next, err := Reduce(stored.ToAny(), acts...)
+	if err != nil {
+		return err
+	}
+	if err = w.validate(next); err != nil {
+		return err
+	}
+	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil
 }
 

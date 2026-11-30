@@ -399,7 +399,7 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/modbus/server/delete",
 			),
-			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
+			Entry("unary status dispatch", http.MethodPost, "/api/v1/status/dispatch"),
 			Entry(
 				"unary range KV create",
 				http.MethodPost,
@@ -451,6 +451,7 @@ var _ = Describe("HTTP", func() {
 			Entry("arc move", "/arc/move"),
 			Entry("range KV get", "/range/kv/get"),
 			Entry("range KV set", "/range/kv/set"),
+			Entry("status rename", "/status/rename"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

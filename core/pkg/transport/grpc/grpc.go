@@ -254,7 +254,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 
 	// STATUS
-	t.StatusRename = noop.UnaryServer[apistatus.RenameRequest, struct{}]{}
+	t.StatusDispatch = noop.UnaryServer[
+		apistatus.DispatchRequest,
+		apistatus.DispatchResponse,
+	]{}
 
 	// SIFT ENVIRONMENT
 	t.SiftEnvironmentCreate = noop.UnaryServer[
