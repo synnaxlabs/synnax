@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { APIRoute } from "astro";
-import { escape } from "html-escaper";
 
+import { escapeHTML } from "@/util/html";
 import { POSTS } from "@/util/pages";
 
 export const prerender = true;
@@ -20,10 +20,10 @@ export const GET: APIRoute = ({ site }) => {
     const link = new URL(route, site).href;
     const date = published?.toUTCString() ?? "";
     return `<item>
-<title>${escape(title)}</title>
+<title>${escapeHTML(title)}</title>
 <link>${link}</link>
 <guid>${link}</guid>
-<description>${escape(description)}</description>
+<description>${escapeHTML(description)}</description>
 <pubDate>${date}</pubDate>
 </item>`;
   });
