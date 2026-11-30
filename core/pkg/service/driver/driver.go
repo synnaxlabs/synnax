@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"runtime/pprof"
 	"sync"
 	"time"
 
@@ -29,11 +30,13 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // Driver is the Go task executor that handles task lifecycle and command processing.
@@ -41,7 +44,11 @@ type Driver struct {
 	cfg    Config
 	closer io.MultiCloser
 	rack   rack.Rack
-	mu     struct {
+	// deleted wakes Run to stop the instances of deleted tasks.
+	deleted chan struct{}
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	mu    struct {
 		instances map[task.Key]instance
 		// failures holds the error of each task that this Driver failed to deploy.
 		failures map[task.Key]error
@@ -67,18 +74,17 @@ type commandSink struct {
 	confluence.UnarySink[framer.StreamerResponse]
 	driver *Driver
 	// open is closed on the streamer's open acknowledgment.
-	open chan struct{}
+	open chan<- struct{}
 }
 
-// Open creates and starts a new Go driver. The driver is fully initialized and ready to
-// receive task changes when this function returns. Background goroutines for command
-// streaming are started automatically.
+// Open registers the rack of the Driver and configures the stored tasks of the rack.
+// The Driver takes commands only while Run runs.
 func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	d = &Driver{cfg: cfg}
+	d = &Driver{cfg: cfg, deleted: make(chan struct{}, 1)}
 	d.mu.instances = make(map[task.Key]instance)
 	d.mu.failures = make(map[task.Key]error)
 	d.mu.stopping = make(map[task.Key]chan struct{})
@@ -92,13 +98,47 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	if err = d.createInitialTasks(ctx); !ok(err, nil) {
 		return nil, err
 	}
-	d.startHeartbeat()
 	d.configureExistingTasks(ctx)
 	ok(nil, d.watchDeleted())
-	if err = d.startCommandStreaming(ctx); !ok(err, nil) {
-		return nil, err
-	}
 	return d, nil
+}
+
+// Run takes task commands and stops the instances of deleted tasks until ctx ends, then
+// returns nil. Once it takes commands, it reports the Driver as running on each
+// HeartbeatInterval. It returns the error of a failed command stream. A second Run, or
+// a Run after Close, returns an error.
+func (d *Driver) Run(ctx context.Context) (err error) {
+	if err = d.guard.Begin(); err != nil {
+		return err
+	}
+	defer d.guard.End()
+	pprof.Do(ctx, pprof.Labels("routine", "driver"), func(ctx context.Context) {
+		err = d.run(ctx)
+	})
+	return err
+}
+
+func (d *Driver) run(ctx context.Context) error {
+	g, ctx := errgroup.WithContext(ctx)
+	streaming := make(chan struct{})
+	g.Go(func() error { return d.streamCommands(ctx, streaming) })
+	g.Go(func() error {
+		d.beat(ctx, streaming)
+		return nil
+	})
+	g.Go(func() error {
+		// A reader of a commit must not wait for a task to stop, so markDeleted only
+		// marks the instances of deleted tasks, and this loop stops them.
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-d.deleted:
+			}
+			d.stopDeleted()
+		}
+	})
+	return g.Wait()
 }
 
 // registerRack writes the Driver's integrations and version to its rack and reads the
@@ -130,36 +170,20 @@ func (d *Driver) registerRack(ctx context.Context) error {
 	})
 }
 
-// watchDeleted starts a goroutine that stops the instances of deleted tasks. Closing
-// the returned closer stops the goroutine and stops watching task changes.
-func (d *Driver) watchDeleted() io.MultiCloser {
-	// A reader of a commit must not wait for a task to stop, so it only marks the
-	// instances of deleted tasks, and a goroutine stops them.
-	wake := make(chan struct{}, 1)
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(d.cfg.Instrumentation))
-	sCtx.Go(func(ctx context.Context) error {
-		for {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-wake:
-			}
-			d.stopDeleted()
-		}
-	}, signal.WithKey("stop_deleted"))
-	shutdown := signal.NewHardShutdown(sCtx, cancel)
-	disconnect := d.cfg.Task.Observe().OnChange(func(
+// watchDeleted marks the instances of deleted tasks and wakes Run to stop them. Closing
+// the returned closer stops watching task changes.
+func (d *Driver) watchDeleted() io.NoFailCloserFunc {
+	return io.NoFailCloserFunc(d.cfg.Task.Observe().OnChange(func(
 		_ context.Context,
 		r gorp.TxReader[task.Key, task.Task],
 	) {
 		if d.markDeleted(r) {
 			select {
-			case wake <- struct{}{}:
+			case d.deleted <- struct{}{}:
 			default:
 			}
 		}
-	})
-	return io.MultiCloser{shutdown, io.NoFailCloserFunc(disconnect)}
+	}))
 }
 
 func (d *Driver) createInitialTasks(ctx context.Context) error {
@@ -187,45 +211,63 @@ func (d *Driver) createInitialTasks(ctx context.Context) error {
 	})
 }
 
-func (d *Driver) startHeartbeat() {
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(d.cfg.Instrumentation))
-	d.closer = append(d.closer, signal.NewHardShutdown(sCtx, cancel))
-	signal.GoTick(
-		sCtx,
-		d.cfg.HeartbeatInterval,
-		func(ctx context.Context, _ time.Time) error {
-			if err := d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				// Reading the rack each beat means a rename that races a beat is
-				// overwritten for at most that one beat.
-				var r rack.Rack
-				if err := d.cfg.Rack.NewRetrieve().
-					Where(rack.MatchKeys(d.rack.Key)).
-					Entry(&r).
-					Exec(ctx, tx); err != nil {
-					return err
-				}
-				return d.cfg.Status.NewWriter(tx).Set(ctx, &rack.Status{
-					Owner:   new(d.rack.Key.ResourceID()),
-					Name:    r.Name,
-					Time:    telem.Now(),
-					Variant: status.VariantSuccess,
-					Message: "Driver is running",
-					Details: rack.StatusDetails{Running: true},
-				})
-			}); err != nil {
-				d.cfg.L.Error("failed to update rack status", zap.Error(err))
-			}
-			return nil
-		},
-	)
+// beat reports the Driver as running once streaming closes, and then on each
+// HeartbeatInterval, until ctx ends.
+func (d *Driver) beat(ctx context.Context, streaming <-chan struct{}) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-streaming:
+	}
+	ticker := time.NewTicker(d.cfg.HeartbeatInterval)
+	defer ticker.Stop()
+	for {
+		// An error from a stop in the middle of a beat is not a failure.
+		if err := d.reportRunning(ctx); err != nil && ctx.Err() == nil {
+			d.cfg.L.Error("failed to update rack status", zap.Error(err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
-// startCommandStreaming initializes the command channel streamer. This is optional and
-// will log warnings if the command channel doesn't exist or streaming fails.
-func (d *Driver) startCommandStreaming(ctx context.Context) error {
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(d.cfg.Instrumentation))
-	d.closer = append(d.closer, signal.NewGracefulShutdown(sCtx, cancel))
-	streamer, err := d.cfg.Framer.NewStreamer(ctx, framer.StreamerConfig{
+func (d *Driver) reportRunning(ctx context.Context) error {
+	return d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		// Reading the rack each beat means a rename that races a beat is overwritten
+		// for at most that one beat.
+		var r rack.Rack
+		if err := d.cfg.Rack.NewRetrieve().
+			Where(rack.MatchKeys(d.rack.Key)).
+			Entry(&r).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		return d.cfg.Status.NewWriter(tx).Set(ctx, &rack.Status{
+			Owner:   new(d.rack.Key.ResourceID()),
+			Name:    r.Name,
+			Time:    telem.Now(),
+			Variant: status.VariantSuccess,
+			Message: "Driver is running",
+			Details: rack.StatusDetails{Running: true},
+		})
+	})
+}
+
+// errCommandStreamClosed is the error of a command stream that stops before ctx ends.
+var errCommandStreamClosed = errors.New("command stream closed unexpectedly")
+
+// streamCommands runs each command on the command channel of the tasks until ctx ends.
+// It closes streaming once the stream takes commands.
+func (d *Driver) streamCommands(ctx context.Context, streaming chan<- struct{}) error {
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(d.cfg.Instrumentation),
+	)
+	defer cancel()
+	streamer, err := d.cfg.Framer.NewStreamer(sCtx, framer.StreamerConfig{
 		Keys:        channel.Keys{d.cfg.Task.CommandChannelKey()},
 		SendOpenAck: true,
 	})
@@ -234,25 +276,26 @@ func (d *Driver) startCommandStreaming(ctx context.Context) error {
 	}
 	p := plumber.New()
 	p.SetSegment[framer.StreamerRequest, framer.StreamerResponse]("streamer", streamer)
-	open := make(chan struct{})
-	sink := &commandSink{driver: d, open: open}
+	sink := &commandSink{driver: d, open: streaming}
 	sink.Sink = sink.process
 	p.SetSink[framer.StreamerResponse]("driver", sink)
 	p.MustConnect[framer.StreamerResponse]("streamer", "driver", 10)
-	streamerRequests := confluence.NewStream[framer.StreamerRequest]()
-	streamer.InFrom(streamerRequests)
-	d.closer = append(d.closer, io.NoFailCloserFunc(streamerRequests.Close))
-	p.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.RecoverWithErrOnPanic(),
-	)
+	requests := confluence.NewStream[framer.StreamerRequest]()
+	streamer.InFrom(requests)
+	p.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
-	case <-open:
+	case <-sCtx.Stopped():
+	}
+	requests.Close()
+	err = sCtx.Wait()
+	if ctx.Err() != nil {
 		return nil
 	}
+	if err == nil {
+		err = errCommandStreamClosed
+	}
+	return err
 }
 
 func (s *commandSink) process(ctx context.Context, res framer.StreamerResponse) error {
@@ -798,10 +841,13 @@ func (d *Driver) release(key task.Key) bool {
 	return true
 }
 
-// Close stops the Driver and each live task. The stops write no status: the next boot
-// reports each task that was running.
+// Close stops each live task. The stops write no status: the next boot reports each
+// task that was running. Call Close after Run returns: while Run runs, Close returns an
+// error and stops nothing.
 func (d *Driver) Close() error {
-	// The command sink drains first, so no command deploys a task after the stops.
+	if first, err := d.guard.Close(); !first || err != nil {
+		return err
+	}
 	err := d.closer.Close()
 	d.mu.Lock()
 	instances := d.mu.instances
