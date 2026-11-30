@@ -890,13 +890,19 @@ var _ = Describe("Service.Dispatch", func() {
 		grantOn(ctx, u.ResourceID(),
 			[]access.Action{access.ActionUpdate},
 			status.ResourceID(key))
-		Expect(dispatch(AuthedCtx(ctx, u), rename(key))).Error().To(MatchError(query.ErrNotFound))
+		Expect(
+			dispatch(AuthedCtx(ctx, u), rename(key)),
+		).Error().
+			To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should reject the request when update is not granted", func(ctx SpecContext) {
 		u := freshUser(ctx)
 		s := createStatus(ctx)
-		Expect(dispatch(AuthedCtx(ctx, u), rename(s.Key))).Error().To(denied(u, access.ActionUpdate, s.ResourceID()))
+		Expect(
+			dispatch(AuthedCtx(ctx, u), rename(s.Key)),
+		).Error().
+			To(denied(u, access.ActionUpdate, s.ResourceID()))
 		Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Before"))
 	})
 })
