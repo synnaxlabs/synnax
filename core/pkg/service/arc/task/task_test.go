@@ -5030,17 +5030,21 @@ START => main
 			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
 		})
 
-		It("Should write a string flow into a JSON channel as JSON", func(
-			ctx SpecContext,
-		) {
-			in := createVirtualCh(ctx, "text_flow_in", telem.StringT)
-			out := createVirtualCh(ctx, "json_flow_out", telem.JSONT)
-			_, responses := startFlow(ctx, in, out)
-			write(ctx, in, telem.NewSeriesV(`{"a":1}`))
-			got := received(responses, out)
-			Expect(got.DataType).To(Equal(telem.JSONT))
-			Expect(got.Data).To(Equal(telem.NewSeriesV(`{"a":1}`).Data))
-		})
+		DescribeTable("Should write a text flow in the data type of its target",
+			func(ctx SpecContext, from, to telem.DataType) {
+				in := createVirtualCh(ctx, "text_flow_in", from)
+				out := createVirtualCh(ctx, "text_flow_out", to)
+				_, responses := startFlow(ctx, in, out)
+				text := telem.NewSeriesV(`{"a":1}`).Data
+				write(ctx, in, telem.Series{DataType: from, Data: text})
+				got := received(responses, out)
+				Expect(got.DataType).To(Equal(to))
+				Expect(got.Data).To(Equal(text))
+			},
+			Entry("string to JSON", telem.StringT, telem.JSONT),
+			Entry("JSON to JSON", telem.JSONT, telem.JSONT),
+			Entry("JSON to string", telem.JSONT, telem.StringT),
+		)
 
 		It("Should report a string that is not a uuid and keep running", func(
 			ctx SpecContext,
