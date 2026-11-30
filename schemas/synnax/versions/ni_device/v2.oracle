@@ -359,6 +359,12 @@ Device struct {
             is the NI-MAX resource name of the device, a GUID that survives renames.
         """
     }
+    alias          string = "" {
+        @doc value """
+            is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
+            every scan, so it follows a rename.
+        """
+    }
     model          string                             {
         @doc value "is the product name of the device."
     }

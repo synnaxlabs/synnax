@@ -413,6 +413,36 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Dispatch", func() {
+		rename := func(key slave.Key) apislave.DispatchRequest {
+			return apislave.DispatchRequest{
+				Key: key,
+				Actions: []slave.Action{slave.NewSetAction(slave.SetPayload{
+					Path:  []string{"name"},
+					Value: "Renamed",
+				})},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			s := createSlave(ctx)
+			grantWrites(ctx)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(s.Key)))
+			got := retrieveSlave(ctx, s.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Serial).To(Equal(s.Serial))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			s := createSlave(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(s.Key))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveSlave(ctx, s.Key).Name).To(Equal(s.Name))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the slave when delete is granted", func(ctx SpecContext) {
 			s := writeSlave(ctx)

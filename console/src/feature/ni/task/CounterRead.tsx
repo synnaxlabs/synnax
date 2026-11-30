@@ -162,9 +162,6 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
   const devices = unique.unique(config.channels.map((c) => c.device));
   const allDevices = await Device.retrieveTargets(client, devices, "counterInput");
   PlatformDevice.checkFound(devices, allDevices);
-  const racks = new Set(allDevices.map((d) => d.rack));
-  if (racks.size > 1)
-    throw new Error("Cannot create task with channels from multiple racks");
   const rackKey: rack.Key = allDevices[0].rack;
 
   for (const dev of allDevices) {

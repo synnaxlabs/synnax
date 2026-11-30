@@ -1,1 +1,1 @@
-Python development rules for this package: @../../docs/claude/toolchains/python.md
+Python development rules for this package: @../../docs/agents/toolchains/python.md

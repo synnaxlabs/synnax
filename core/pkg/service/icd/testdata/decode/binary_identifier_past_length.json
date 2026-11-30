@@ -9,7 +9,10 @@
         "identifier": {
           "type": "field",
           "field": "00000000-0000-4000-8000-000000000002",
-          "value": 1
+          "value": {
+            "type": "unsigned",
+            "value": "1"
+          }
         },
         "fields": [
           {

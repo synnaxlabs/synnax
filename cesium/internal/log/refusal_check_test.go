@@ -26,9 +26,14 @@ var _ = Describe("Log refusal check", func() {
 	It("Should take a Commit after an entry with no Commit that does not fit", func() {
 		fs := xfs.NewMem()
 		Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
+		// The next log is never ready, so the log refuses what does not fit in it.
 		l := MustSucceed(log.Start(log.Config{
 			FS:         fs,
 			Executor:   goExec,
+			OnDurable:  noDurable,
+			OnRefused:  func([]log.Record, error) {},
+			Prepare:    func(uint64) {},
+			OnSwitched: func(uint64) {},
 			DB:         db,
 			Generation: generation,
 			Sequence:   5,

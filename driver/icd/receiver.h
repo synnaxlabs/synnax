@@ -53,7 +53,7 @@ const x::telem::TimeSpan REPLY_TIMEOUT = 100 * x::telem::MILLISECOND;
 class Receiver {
     /// @brief Poll sends the query of one entry at its rate.
     struct Poll {
-        /// @brief entry is the position of the entry in task order.
+        /// @brief entry is the index in the entries of create of the entry.
         std::size_t entry;
         /// @brief query holds the transport bytes of the query.
         std::vector<std::uint8_t> query;
@@ -64,7 +64,8 @@ class Receiver {
 
     /// @brief Reply is the reply that the last poll query waits for.
     struct Reply {
-        /// @brief entry is the position of the entry that sent the query.
+        /// @brief entry is the index in the entries of create of the entry that sent
+        /// the query.
         std::size_t entry;
         /// @brief deadline is the time after which the next query stops waiting.
         std::chrono::steady_clock::time_point deadline;

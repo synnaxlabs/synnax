@@ -248,7 +248,7 @@
           "time_format": "unix_ms",
           "default": { "type": "now" }
         },
-        "accepted": false
+        "accepted": true
       },
       {
         "field": {
