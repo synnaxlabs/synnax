@@ -142,6 +142,7 @@ const AuthFields = (): ReactElement => {
           path={credentials.username}
           label="Username"
           padHelpText={false}
+          emptiable
         >
           {renderLogin}
         </Form.Field>
