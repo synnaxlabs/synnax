@@ -10,15 +10,21 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"uuid"
 
+	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -45,6 +51,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -516,6 +523,80 @@ var _ = Describe("BindTo", func() {
 			index.Name,
 			bounds,
 			data.Name,
+		)))
+	})
+
+	It("Should name the channel of a create whose index is not an index", func(
+		ctx SpecContext,
+	) {
+		index := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		data := channel.Channel{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		Expect(post(rootToken, "/api/v1/channel/create", apichannel.CreateRequest{
+			Channels: []apichannel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Index:    data.Key(),
+			}},
+		}, nil)).To(MatchError(fmt.Sprintf(
+			"index: channel %q: not an index",
+			data.Name,
+		)))
+	})
+
+	It("Should name the channel of an error that a frame read returns", func(
+		ctx SpecContext,
+	) {
+		source := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &source)
+		})).To(Succeed())
+		calc := channel.Channel{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float64T,
+			Virtual:    true,
+			Expression: "return " + source.Name + " * 2",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &calc)
+		})).To(Succeed())
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/api/v1/frame/read",
+			bytes.NewReader(MustSucceed(json.Codec.Encode(apiframer.ReadRequest{
+				Keys:       channel.Keys{calc.Key()},
+				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+			}))),
+		)
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		req.Header.Set(fiber.HeaderAccept, "application/vnd.synnax.frame")
+		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+rootToken)
+		res := send(req)
+		body := MustSucceed(io.ReadAll(res.Body))
+		Expect(res.Body.Close()).To(Succeed())
+		Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+		var pld errors.Payload
+		Expect(json.Codec.Decode(body, &pld)).To(Succeed())
+		Expect(api.NewErrorCodec().Decode(pld)).To(MatchError(fmt.Sprintf(
+			"channel %q: cannot open an iterator on a virtual channel: unsupported: query",
+			source.Name,
 		)))
 	})
 
