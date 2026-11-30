@@ -166,9 +166,6 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(validate.ErrValidation))
 			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("Before"))
 		})
-	})
-
-	Describe("Set", func() {
 		It("Should create stored and file secrets and never return a value",
 			func(ctx SpecContext) {
 				u := createUser(ctx)
@@ -179,8 +176,8 @@ var _ = Describe("Service", func() {
 					[]access.Action{access.ActionRetrieve},
 					rackType,
 				)
-				res := MustSucceed(set(AuthedCtx(ctx, u),
-					apisecret.SetRequest{Secrets: []apisecret.Input{
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apisecret.CreateRequest{Secrets: []apisecret.Input{
 						{
 							Source: secret.SourceStored,
 							Name:   "Password",
@@ -205,29 +202,12 @@ var _ = Describe("Service", func() {
 				Expect(encoded).ToNot(ContainSubstring("hunter2"))
 			},
 		)
-		It(
-			"Should replace the secret whose key the request gives",
-			func(ctx SpecContext) {
-				u := createUser(ctx)
-				allow(ctx, u.ResourceID(), all, secretType)
-				s := createSecret(ctx, "Before", "a")
-				MustSucceed(set(AuthedCtx(ctx, u),
-					apisecret.SetRequest{Secrets: []apisecret.Input{{
-						Key:    s.Base().Key,
-						Source: secret.SourceStored,
-						Name:   "After",
-						Value:  "b",
-					}}},
-				))
-				Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("After"))
-			},
-		)
 		DescribeTable("Should reject an invalid input",
 			func(ctx SpecContext, in apisecret.Input, msg string) {
 				u := createUser(ctx)
 				allow(ctx, u.ResourceID(), all, secretType)
-				Expect(set(AuthedCtx(ctx, u),
-					apisecret.SetRequest{Secrets: []apisecret.Input{in}},
+				Expect(create(AuthedCtx(ctx, u),
+					apisecret.CreateRequest{Secrets: []apisecret.Input{in}},
 				)).Error().To(MatchError(ContainSubstring(msg)))
 			},
 			Entry(
@@ -271,8 +251,8 @@ var _ = Describe("Service", func() {
 		) {
 			u := createUser(ctx)
 			allow(ctx, u.ResourceID(), all, secretType)
-			Expect(set(AuthedCtx(ctx, u),
-				apisecret.SetRequest{Secrets: []apisecret.Input{{
+			Expect(create(AuthedCtx(ctx, u),
+				apisecret.CreateRequest{Secrets: []apisecret.Input{{
 					Source:   secret.SourceFile,
 					Name:     "Key",
 					FileName: "k.pem",
@@ -286,141 +266,33 @@ var _ = Describe("Service", func() {
 		})
 		It("Should deny a user without create access", func(ctx SpecContext) {
 			u := createUser(ctx)
-			Expect(set(AuthedCtx(ctx, u),
-				apisecret.SetRequest{Secrets: []apisecret.Input{
+			Expect(create(AuthedCtx(ctx, u),
+				apisecret.CreateRequest{Secrets: []apisecret.Input{
 					{Source: secret.SourceStored, Name: "A", Value: "v"},
 				}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
-		Describe("Replace", func() {
-			var (
-				u        user.User
-				existing secret.Secret
-			)
-			BeforeEach(func(ctx SpecContext) {
-				u = createUser(ctx)
-				allow(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionCreate},
-					secretType,
-				)
-				existing = createSecret(ctx, "Before", "a")
-			})
-			replace := func(
-				ctx SpecContext,
-				subject user.User,
-			) (apisecret.SetResponse, error) {
-				return set(
-					AuthedCtx(ctx, subject),
-					apisecret.SetRequest{
-						Secrets: []apisecret.Input{{
-							Key:    existing.Base().Key,
-							Source: secret.SourceStored,
-							Name:   "After",
-							Value:  "b",
-						}},
+		It("Should let a user with only create access create keyed secrets", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), []access.Action{access.ActionCreate}, secretType)
+			allow(ctx, u.ResourceID(), []access.Action{access.ActionRetrieve}, rackType)
+			key := uuid.New()
+			res := MustSucceed(create(AuthedCtx(ctx, u),
+				apisecret.CreateRequest{Secrets: []apisecret.Input{
+					{Source: secret.SourceStored, Name: "New", Value: "v"},
+					{
+						Key:      key,
+						Source:   secret.SourceFile,
+						Name:     "Keyed",
+						FileName: "k",
+						Rack:     svc.Rack.EmbeddedKey,
 					},
-				)
-			}
-			It(
-				"Should let a user without update access create new secrets",
-				func(ctx SpecContext) {
-					allow(
-						ctx,
-						u.ResourceID(),
-						[]access.Action{access.ActionRetrieve},
-						rackType,
-					)
-					key := uuid.New()
-					res := MustSucceed(set(AuthedCtx(ctx, u),
-						apisecret.SetRequest{Secrets: []apisecret.Input{
-							{Source: secret.SourceStored, Name: "New", Value: "v"},
-							{
-								Key:      key,
-								Source:   secret.SourceFile,
-								Name:     "Keyed",
-								FileName: "k",
-								Rack:     svc.Rack.EmbeddedKey,
-							},
-						}},
-					))
-					Expect(res.Secrets[1].Base().Key).To(Equal(key))
-					Expect(retrieveSecret(ctx, key).Base().Name).To(Equal("Keyed"))
-				},
-			)
-			It(
-				"Should deny a user without update access a replace",
-				func(ctx SpecContext) {
-					Expect(replace(ctx, u)).Error().To(SatisfyAll(
-						MatchError(access.ErrDenied),
-						MatchError(ContainSubstring(
-							u.ResourceID().String()+" cannot update "+
-								existing.ResourceID().String(),
-						)),
-					))
-					Expect(retrieveSecret(ctx, existing.Base().Key).Base().Name).
-						To(Equal("Before"))
-				},
-			)
-			It(
-				"Should let a user with only update access replace a secret",
-				func(ctx SpecContext) {
-					editor := createUser(ctx)
-					allow(
-						ctx,
-						editor.ResourceID(),
-						[]access.Action{access.ActionUpdate},
-						existing.ResourceID(),
-					)
-					MustSucceed(replace(ctx, editor))
-					Expect(retrieveSecret(ctx, existing.Base().Key).Base().Name).
-						To(Equal("After"))
-				},
-			)
-			It(
-				"Should deny a replace that comes with a new key in the same request",
-				func(ctx SpecContext) {
-					key := uuid.New()
-					Expect(set(AuthedCtx(ctx, u),
-						apisecret.SetRequest{Secrets: []apisecret.Input{
-							{
-								Key:    key,
-								Source: secret.SourceStored,
-								Name:   "New",
-								Value:  "v",
-							},
-							{
-								Key:    existing.Base().Key,
-								Source: secret.SourceStored,
-								Name:   "After",
-								Value:  "b",
-							},
-						}},
-					)).Error().To(SatisfyAll(
-						MatchError(access.ErrDenied),
-						MatchError(ContainSubstring(
-							u.ResourceID().String()+" cannot update "+
-								existing.ResourceID().String(),
-						)),
-					))
-					Expect(retrieveSecret(ctx, existing.Base().Key).Base().Name).
-						To(Equal("Before"))
-					Expect(svc.Secret.NewRetrieve().
-						Where(secret.MatchKeys(key)).
-						Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-				},
-			)
-			It("Should let an Owner replace a secret", func(ctx SpecContext) {
-				owner := createUser(ctx)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.User.NewWriter(tx).
-						SetRole(ctx, svc.RBAC.Builtin.OwnerKey, owner.Key)
-				})).To(Succeed())
-				MustSucceed(replace(ctx, owner))
-				Expect(retrieveSecret(ctx, existing.Base().Key).Base().Name).
-					To(Equal("After"))
-			})
+				}},
+			))
+			Expect(res.Secrets[1].Base().Key).To(Equal(key))
+			Expect(retrieveSecret(ctx, key).Base().Name).To(Equal("Keyed"))
 		})
 	})
 

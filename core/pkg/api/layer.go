@@ -399,7 +399,6 @@ type Transport struct {
 	ViewDelete   freighter.UnaryServer[view.DeleteRequest, struct{}]
 	// SECRET
 	SecretCreate   freighter.UnaryServer[secret.CreateRequest, secret.CreateResponse]
-	SecretSet      freighter.UnaryServer[secret.SetRequest, secret.SetResponse]
 	SecretRetrieve freighter.UnaryServer[secret.RetrieveRequest, secret.RetrieveResponse]
 	SecretDelete   freighter.UnaryServer[secret.DeleteRequest, struct{}]
 	// SecretDispatch applies path actions to a secret.
@@ -408,7 +407,6 @@ type Transport struct {
 	SecretResolve     freighter.UnaryServer[secret.ResolveRequest, secret.ResolveResponse]
 	// CERTIFICATE
 	CertificateCreate   freighter.UnaryServer[certificate.CreateRequest, certificate.CreateResponse]
-	CertificateSet      freighter.UnaryServer[certificate.SetRequest, certificate.SetResponse]
 	CertificateRetrieve freighter.UnaryServer[certificate.RetrieveRequest, certificate.RetrieveResponse]
 	CertificateDelete   freighter.UnaryServer[certificate.DeleteRequest, struct{}]
 	// CertificateDispatch applies path actions to a certificate.
@@ -777,7 +775,6 @@ func (l *Layer) BindTo(t Transport) {
 
 		// SECRET
 		t.SecretCreate,
-		t.SecretSet,
 		t.SecretRetrieve,
 		t.SecretDelete,
 		t.SecretDispatch,
@@ -786,7 +783,6 @@ func (l *Layer) BindTo(t Transport) {
 
 		// CERTIFICATE
 		t.CertificateCreate,
-		t.CertificateSet,
 		t.CertificateRetrieve,
 		t.CertificateDelete,
 		t.CertificateDispatch,
@@ -1136,7 +1132,6 @@ func (l *Layer) BindTo(t Transport) {
 
 	// SECRET
 	t.SecretCreate.BindHandler(bind.Write(l.binder, l.Secret.Create))
-	t.SecretSet.BindHandler(bind.Write(l.binder, l.Secret.Set))
 	t.SecretRetrieve.BindHandler(bind.Read(l.binder, l.Secret.Retrieve))
 	t.SecretDelete.BindHandler(bind.Write(l.binder, l.Secret.Delete))
 	t.SecretDispatch.BindHandler(bind.Write(l.binder, l.Secret.Dispatch))
@@ -1147,7 +1142,6 @@ func (l *Layer) BindTo(t Transport) {
 
 	// CERTIFICATE
 	t.CertificateCreate.BindHandler(bind.Write(l.binder, l.Certificate.Create))
-	t.CertificateSet.BindHandler(bind.Write(l.binder, l.Certificate.Set))
 	t.CertificateRetrieve.BindHandler(bind.Read(l.binder, l.Certificate.Retrieve))
 	t.CertificateDelete.BindHandler(bind.Write(l.binder, l.Certificate.Delete))
 	t.CertificateDispatch.BindHandler(bind.Write(l.binder, l.Certificate.Dispatch))
