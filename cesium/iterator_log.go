@@ -57,7 +57,7 @@ type logView struct {
 	fresh  bool
 	// count is the publish count that the last load returned.
 	count uint64
-	// loads holds the registered count of each load whose Channels a slot or a data
+	// loads holds the registered count of each load whose Channels the view or a data
 	// cursor uses, with its uses. The view unregisters a count after its last use.
 	loads []viewLoad
 	// readers counts the data cursors of the view. The Close of the last releases every
@@ -171,8 +171,7 @@ func (v *logView) load() {
 	if v.loaded && !v.failed && v.e.state.Count() == v.count {
 		return
 	}
-	// prev counts the uses of the load of cur that the slots of v hold.
-	prev, count := v.live, v.e.register()
+	count := v.e.register()
 	err := v.loadNext()
 	for {
 		added, clockErr := v.addClocks()
@@ -188,7 +187,7 @@ func (v *logView) load() {
 		v.freeze()
 	}
 	if v.live == 0 {
-		v.release(v.cur, prev)
+		v.release(v.cur, 1)
 		v.e.unregister(count)
 		return
 	}
@@ -198,9 +197,9 @@ func (v *logView) load() {
 		}
 	}
 	v.failed, v.err = err != nil, errors.Join(v.err, err)
-	v.use(count, v.live)
+	v.use(count, 1)
 	if v.loaded {
-		v.release(v.cur, prev)
+		v.release(v.cur, 1)
 	}
 	v.cur, v.loaded = count, true
 }
@@ -312,7 +311,7 @@ func overlaps(ptrs []state.Pointer, tr telem.TimeRange) bool {
 
 // freeze freezes each live slot that the load in next drops, and every live slot when
 // the load drops a clock or cuts its stamps. Cover holds the segment and part files of
-// a frozen slot in place of its use of the last load.
+// a frozen slot until close.
 func (v *logView) freeze() {
 	all := slices.ContainsFunc(v.clocks, func(c viewClock) bool {
 		last, next := v.chs[c.slot], v.next[c.slot]
@@ -391,7 +390,7 @@ func (v *logView) close() error {
 		return nil
 	}
 	if v.loaded && v.live > 0 {
-		v.release(v.cur, v.live)
+		v.release(v.cur, 1)
 	}
 	for _, names := range v.held {
 		v.e.unhold(names)
