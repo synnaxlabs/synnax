@@ -35,7 +35,7 @@ func migrateSymbol(ctx context.Context, old v0.Symbol) (Symbol, error) {
 			delete(old.Data, "scale_stroke")
 			old.Data["stroke_scaled"] = v
 		}
-		dropInvalidColors(old.Data)
+		dropInvalidColors(map[string]any(old.Data))
 		if err = old.Data.Unmarshal(&out.Data); err != nil {
 			return Symbol{}, errors.Wrap(err, "decode v0 symbol data")
 		}
