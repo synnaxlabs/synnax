@@ -319,7 +319,7 @@ var _ = Describe("Service", func() {
 				}
 				beta := named("beta")
 				alpha := named("Alpha")
-				gamma := named("gamma")
+				gamma := named("Gamma")
 				byName = []slave.Key{alpha, beta, gamma}
 				grantRetrieve(ctx)
 			})
@@ -337,7 +337,7 @@ var _ = Describe("Service", func() {
 								In: []string{
 									prefix + "beta",
 									prefix + "Alpha",
-									prefix + "gamma",
+									prefix + "Gamma",
 								},
 							}},
 							Order: &order,

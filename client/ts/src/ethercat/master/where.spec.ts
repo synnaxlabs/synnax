@@ -55,7 +55,7 @@ describe("live list order", () => {
     await waitForStreamLive(client.connection);
     const rack = await client.racks.create({ name: `where-order-${id.create()}` });
     const prefix = id.create();
-    const names = ["beta", "Alpha", "gamma"].map((n) => `${prefix}${n}`);
+    const names = ["beta", "Alpha", "Gamma"].map((n) => `${prefix}${n}`);
     const list = client.ethercat.masters.watch({
       where: { name: { in: names } },
       order: { field: "name", descending },
@@ -76,10 +76,10 @@ describe("live list order", () => {
   };
 
   it("should order names by lower case", async () => {
-    expect(await namesInOrder(false)).toEqual(["Alpha", "beta", "gamma"]);
+    expect(await namesInOrder(false)).toEqual(["Alpha", "beta", "Gamma"]);
   });
 
   it("should reverse the order when descending", async () => {
-    expect(await namesInOrder(true)).toEqual(["gamma", "beta", "Alpha"]);
+    expect(await namesInOrder(true)).toEqual(["Gamma", "beta", "Alpha"]);
   });
 });
