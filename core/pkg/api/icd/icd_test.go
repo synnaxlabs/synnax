@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	apiicd "github.com/synnaxlabs/synnax/pkg/api/icd"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -71,6 +72,68 @@ var _ = Describe("ICD", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createICD(ctx, "b")
+			a := createICD(ctx, "a")
+			u := createUser(ctx)
+			grantOn(
+				ctx,
+				u.ResourceID(),
+				access.ActionRetrieve,
+				b.ResourceID(),
+				a.ResourceID(),
+			)
+			byName := func(descending bool, after *apiicd.Cursor) []icd.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					AuthedCtx(ctx, u),
+					apiicd.RetrieveRequest{
+						Where: &icd.Where{
+							Key: &filter.Set[icd.Key]{In: []icd.Key{a.Key, b.Key}},
+						},
+						After: after,
+						Order: &apiicd.Order{
+							Field:      apiicd.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(res.ICDs, func(e icd.ICD, _ int) icd.Key { return e.Key })
+			}
+			Expect(byName(false, nil)).To(Equal([]icd.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]icd.Key{b.Key, a.Key}))
+			pastA := &apiicd.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]icd.Key{b.Key}))
+			pastB := &apiicd.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]icd.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apiicd.RetrieveRequest, message string) {
+				u := createUser(ctx)
+				Expect(retrieve(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apiicd.RetrieveRequest{
+					Order: &apiicd.Order{Field: apiicd.OrderFieldName},
+					After: &apiicd.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apiicd.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apiicd.Order{Field: apiicd.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should retrieve ICDs by key when retrieve is granted", func(
 			ctx SpecContext,
 		) {

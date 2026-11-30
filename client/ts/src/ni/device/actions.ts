@@ -39,7 +39,7 @@ const documentZ = z.object({
   model: z.string(),
   chassis: zod.nullToUndefined(niChassis.keyZ),
   hardware: zod.nullToUndefined(hardwareZ),
-  identifier: z.string(),
+  identifier: zod.nullToUndefined(z.string()),
   analogInput: analogInputPortsZ,
   analogOutput: z.record(zod.uint16, analogOutputChannelsZ),
   counterInput: z.record(zod.uint16, counterInputChannelsZ),

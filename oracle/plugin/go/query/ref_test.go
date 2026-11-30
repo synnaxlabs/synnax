@@ -1938,6 +1938,46 @@ var _ = Describe("@ref", func() {
 				},
 			)
 
+			It(
+				"Should give each variant its own reference when the variants give "+
+					"one reference two directions",
+				func() {
+					content := MustContentOf(MustGenerate(config(`
+				Port union on type {
+					input {
+						channel channel.Key = 0 {
+							@ref on_delete weak
+							@ref kind      use
+							@ref direction read
+						}
+					}
+					output {
+						channel channel.Key = 0 {
+							@ref on_delete weak
+							@ref kind      use
+							@ref direction write
+						}
+					}
+				}
+			`, `
+				ports Port[]
+			`), "modbus", loader, p), "retrieve.gen.go")
+					in := strings.Index(content, `Name:     "ports.input.channel",`)
+					out := strings.Index(content, `Name:     "ports.output.channel",`)
+					Expect(in).To(BeNumerically(">=", 0))
+					Expect(out).To(BeNumerically(">", in))
+					Expect(content).ToNot(ContainSubstring(`"ports.channel"`))
+					read, write := content[in:out], content[out:]
+					Expect(read).To(ContainSubstring("Tag:      1, // direction read"))
+					Expect(read).To(ContainSubstring("case InputPort:"))
+					Expect(read).ToNot(ContainSubstring("case OutputPort:"))
+					Expect(write).
+						To(ContainSubstring("Tag:      2, // direction write"))
+					Expect(write).To(ContainSubstring("case OutputPort:"))
+					Expect(write).ToNot(ContainSubstring("case InputPort:"))
+				},
+			)
+
 			DescribeTable(
 				"Should reject",
 				func(types, fields, message string) {
@@ -1973,7 +2013,7 @@ var _ = Describe("@ref", func() {
 						"direction on one path",
 				),
 				Entry(
-					"variants that give one reference two directions",
+					"variants that give one reference two directions and two policies",
 					`Port union on type {
 					input {
 						channel channel.Key = 0 {
@@ -1984,7 +2024,7 @@ var _ = Describe("@ref", func() {
 					}
 					output {
 						channel channel.Key = 0 {
-							@ref on_delete weak
+							@ref on_delete restrict
 							@ref kind      use
 							@ref direction write
 						}
