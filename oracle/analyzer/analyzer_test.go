@@ -1617,6 +1617,11 @@ Node union on variant {
 					name string { @validate pattern "^a{2}}$" }
 				}
 			`, "test.Device.name has a pattern rule with }, which Go, JavaScript"),
+			Entry("with a portable pattern with a bell escape", `
+				Device struct {
+					name string { @validate pattern "^\\a$" }
+				}
+			`, "test.Device.name has a pattern rule with \\a, which Go, JavaScript"),
 			Entry("with a portable pattern with a hex escape", `
 				Device struct {
 					name string { @validate pattern "^[a-z\\xE0-\\xFF]+$" }
