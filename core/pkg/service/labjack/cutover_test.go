@@ -122,7 +122,6 @@ var _ = Describe("Cutover", func() {
 		return MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:      node.DB,
 			Status:  stat,
-			Device:  devices,
 			Legacy:  devices,
 			Channel: channels,
 		}))
@@ -382,7 +381,6 @@ var _ = Describe("Cutover", func() {
 		MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:              node.DB,
 			Status:          stat,
-			Device:          devices,
 			Legacy:          devices,
 			Channel:         channels,
 			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
@@ -398,7 +396,6 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
-			Device: devices,
 		}))
 		existing := device.Device{
 			Rack:       rackKey,
@@ -426,7 +423,6 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
-			Device: devices,
 		}))
 		existing := device.Device{
 			Rack:       rackKey,

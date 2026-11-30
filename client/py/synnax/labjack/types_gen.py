@@ -188,7 +188,7 @@ class ReadConfig(task.ReadConfig):
             scans.
     """
 
-    device: device_.Key
+    device: device_.Key | None = None
     channels: list[ReadChannel] = Field(default_factory=list)
     device_scan_backlog_warn_on_count: int | None = Field(
         default=None, ge=1, le=4294967295
@@ -211,7 +211,7 @@ class WriteConfig(task.PersistConfig):
         channels: Are the channels the task drives.
     """
 
-    device: device_.Key
+    device: device_.Key | None = None
     state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
     channels: list[WriteChannel] = Field(default_factory=list)
 

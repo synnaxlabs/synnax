@@ -162,3 +162,25 @@ TEST_F(SinkClaimTest, testSinkWritesStateAfterReconnect) {
     ASSERT_NIL(sink.stop());
 }
 }
+
+/// @brief it should refuse a write task config that names no device.
+TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const x::json::json j{
+        {"state_rate", 10},
+        {"data_saving_disabled", false},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "analog"},
+               {"key", "dac0"},
+               {"port", "DAC0"},
+               {"disabled", false},
+               {"cmd_channel", 1},
+               {"state_channel", 2}}}
+         )}
+    };
+    auto p = x::json::Parser(j);
+    WriteTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    ASSERT_NE(p.error().message().find("device"), std::string::npos);
+}

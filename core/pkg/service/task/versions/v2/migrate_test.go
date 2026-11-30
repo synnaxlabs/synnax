@@ -361,7 +361,6 @@ var _ = Describe("Migrations", func() {
 			lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 				DB:     db,
 				Status: stat,
-				Device: devices,
 			}))
 			ljDev := ljdevice.Device{
 				Key:        device.TypedKey("dev-lj"),

@@ -48,11 +48,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
-	// Device reads the device of a read task, whose model sets the ranges its analog
-	// channels can take.
-	//
-	// [REQUIRED]
-	Device *legacydevice.Service
 	// Legacy holds the devices that open moves into the device table, before the config
 	// migrations run. Nil leaves the legacy devices in place.
 	//
@@ -72,7 +67,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
-	c.Device = override.Nil(c.Device, other.Device)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -84,7 +78,6 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("labjack.service")
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
-	v.NotNil("device", c.Device)
 	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
 	return v.Error()
 }
@@ -147,7 +140,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.ReadMigration,
 				v3.ReadReconcileMigration,
 				v4.ReadMigration,
-				readModelRangeMigration(cfg.Device),
+				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
+				readModelRangeMigration(s.Devices),
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -158,11 +152,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				_ string,
 				c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
-				return nil, validateRanges(ctx, snap, cfg.Device, *c)
+				return nil, validateRanges(ctx, snap, s.Devices, *c)
 			},
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v3.ReconcileReadChannels(c.Channels)
-				_, err := reconcileRanges(ctx, tx, cfg.Device, c)
+				_, err := reconcileRanges(ctx, tx, s.Devices, c)
 				return err
 			},
 			ValidateEntry: func(c *ReadConfig) error {
@@ -192,11 +186,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.WriteConfigLadder,
 			Legacy:          &legacy.Write,
-			Migrations:      []gorp.Migration{v4.WriteMigration},
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
-			ValidateEntry:   (*WriteConfig).Validate,
+			Migrations: []gorp.Migration{
+				v4.WriteMigration,
+				gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
+			},
+			SetEntryKey:   (*WriteConfig).SetKey,
+			PatchEntry:    (*WriteConfig).Patch,
+			HashEntry:     (*WriteConfig).HashContent,
+			ValidateEntry: (*WriteConfig).Validate,
 		},
 	); !ok(err, s.Write) {
 		return nil, err

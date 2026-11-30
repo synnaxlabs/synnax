@@ -12,6 +12,7 @@
 package v4
 
 import (
+	device "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
@@ -23,7 +24,12 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Bool(rc.DataSavingDisabled)
 	w.Float64(float64(rc.SampleRate))
 	w.Float64(float64(rc.StreamRate))
-	w.Write(rc.Device[:])
+	if rc.Device != nil {
+		w.Bool(true)
+		w.Write((*rc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(rc.Channels != nil)
 	if rc.Channels != nil {
 		w.Uint32(uint32(len(rc.Channels)))
@@ -74,8 +80,18 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		rc.StreamRate = telem.Rate(rawV)
 	}
-	if _, err := r.Read(rc.Device[:]); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv device.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rc.Device = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -129,7 +145,12 @@ func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
 	w.Bool(wc.DataSavingDisabled)
-	w.Write(wc.Device[:])
+	if wc.Device != nil {
+		w.Bool(true)
+		w.Write((*wc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Float64(float64(wc.StateRate))
 	w.Bool(wc.Channels != nil)
 	if wc.Channels != nil {
@@ -155,8 +176,18 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 	if wc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
 	}
-	if _, err := r.Read(wc.Device[:]); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv device.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			wc.Device = &hv
+		}
 	}
 	{
 		rawV, err := r.Float64()

@@ -10,6 +10,7 @@
 package labjack_test
 
 import (
+	"math/rand/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,9 +20,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -40,6 +44,10 @@ var _ = Describe("Service", func() {
 		channelSvc *channel.Service
 		tasks      *tasktestutil.Tasks
 		dev        device.Device
+		// legacyKeys holds the legacy key of each model's device by model name. Each
+		// typed device is keyed by legacy.TypedKey of its legacy key, as the cutover
+		// keys it.
+		legacyKeys map[string]string
 	)
 	BeforeEach(func(ctx SpecContext) {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -50,26 +58,44 @@ var _ = Describe("Service", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
 		}))
-		models := []device.Device{
-			{Name: "T4", Model: "LJM_dtT4"},
-			{Name: "T7", Model: "LJM_dtT7"},
-			{Name: "T8", Model: "LJM_dtT8"},
-		}
-		deviceKeys = map[string]device.Key{"": ""}
-		for i := range models {
-			models[i].Key = uuid.New().String()
-			deviceKeys[models[i].Name] = models[i].Key
-			models[i].Rack = rackSvc.EmbeddedKey
-			models[i].Make, models[i].Location = "LabJack", "usb"
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).CreateMany(ctx, &models)
-		})).To(Succeed())
 		svc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Device: devices,
 		}))
+		models := []device.Device{
+			{
+				Name:  "T4",
+				Model: device.ModelT4,
+				Ports: device.Ports{Variant: device.T4Ports{}},
+			},
+			{
+				Name:  "T7",
+				Model: device.ModelT7,
+				Ports: device.Ports{Variant: device.T7Ports{}},
+			},
+			{
+				Name:  "T8",
+				Model: device.ModelT8,
+				Ports: device.Ports{Variant: device.T8Ports{}},
+			},
+		}
+		legacyKeys = map[string]string{}
+		for i := range models {
+			legacyKeys[models[i].Name] = uuid.New().String()
+			models[i].Key = legacy.TypedKey(legacyKeys[models[i].Name])
+			models[i].Rack = rackSvc.EmbeddedKey
+			models[i].Serial = rand.Uint32()
+			models[i].Connection = device.ConnectionUSB
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := svc.Devices.NewWriter(tx)
+			for i := range models {
+				if err := w.Create(ctx, &models[i]); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:         db,
@@ -100,7 +126,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*labjack.ServiceConfig)) {
-				cfg := labjack.ServiceConfig{DB: db, Status: statusSvc, Device: devices}
+				cfg := labjack.ServiceConfig{DB: db, Status: statusSvc}
 				unset(&cfg)
 				Expect(labjack.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
@@ -111,11 +137,6 @@ var _ = Describe("Service", func() {
 				"status",
 				func(c *labjack.ServiceConfig) { c.Status = nil },
 			),
-			Entry(
-				"device",
-				"device",
-				func(c *labjack.ServiceConfig) { c.Device = nil },
-			),
 		)
 
 		It("Should reject a legacy service without a channel service", func(
@@ -124,7 +145,6 @@ var _ = Describe("Service", func() {
 			cfg := labjack.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,
-				Device: devices,
 				Legacy: devices,
 			}
 			Expect(labjack.OpenService(ctx, cfg)).Error().
@@ -271,7 +291,7 @@ var _ = Describe("Service", func() {
 		) {
 			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{
-					"device": deviceKeys["T7"],
+					"device": legacyKeys["T7"],
 					"channels": []any{map[string]any{
 						"type": "analog", "key": "ai", "port": "AIN0", "range": 20,
 						"scale": map[string]any{"type": "none"},
@@ -283,21 +303,48 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		rangeConfig := func(dev string, rng float64) msgpack.EncodedJSON {
-			return msgpack.EncodedJSON{
-				"device":      dev,
+		DescribeTable(
+			"Should clear a device that the Core does not hold on import",
+			func(ctx SpecContext, version imex.Version) {
+				out := MustSucceed(svc.Read.Normalize(ctx, db, version,
+					msgpack.EncodedJSON{
+						"device":      uuid.New().String(),
+						"stream_rate": 10,
+					},
+				))
+				Expect(out).ToNot(HaveKey("device"))
+			},
+			Entry("a v2 legacy key", v2.Version),
+			Entry("a typed key", versions.Latest),
+		)
+
+		It("Should keep a device that the Core holds on import", func(
+			ctx SpecContext,
+		) {
+			out := MustSucceed(svc.Read.Normalize(ctx, db, v2.Version,
+				msgpack.EncodedJSON{"device": legacyKeys["T4"], "stream_rate": 10},
+			))
+			Expect(out["device"]).To(Equal(legacy.TypedKey(legacyKeys["T4"]).String()))
+		})
+
+		rangeConfig := func(model string, rng float64) msgpack.EncodedJSON {
+			cfg := msgpack.EncodedJSON{
 				"stream_rate": 10,
 				"channels": []any{map[string]any{
 					"type": "analog", "port": "AIN0", "range": rng,
 				}},
 			}
+			if model != "" {
+				cfg["device"] = legacy.TypedKey(legacyKeys[model]).String()
+			}
+			return cfg
 		}
 
 		DescribeTable(
 			"Should accept an analog range the model of the device covers",
 			func(ctx SpecContext, dev string, rng float64) {
 				MustSucceed(svc.Read.Prepare(
-					ctx, db, uuid.New(), "", rangeConfig(deviceKeys[dev], rng),
+					ctx, db, uuid.New(), "", rangeConfig(dev, rng),
 				))
 			},
 			Entry("T7 at its largest range", "T7", 10.0),
@@ -310,7 +357,7 @@ var _ = Describe("Service", func() {
 			"Should reject an analog range above the largest range of the model",
 			func(ctx SpecContext, dev string, rng float64) {
 				Expect(svc.Read.Prepare(
-					ctx, db, uuid.New(), "", rangeConfig(deviceKeys[dev], rng),
+					ctx, db, uuid.New(), "", rangeConfig(dev, rng),
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("channels.0.range")),
@@ -336,51 +383,61 @@ var _ = Describe("Service", func() {
 						racktestutil.CreateDriverRole(ctx, fresh, roles),
 					),
 				}))
-				freshDevices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
-					DB:     fresh,
-					Status: freshStatus,
-					Rack:   racks,
-				}))
+				freshDevices := MustSucceed(device.OpenService(
+					ctx,
+					device.ServiceConfig{DB: fresh, Status: freshStatus},
+				))
+				const t7Legacy, goneLegacy = "470010001", "470010002"
 				t7 := device.Device{
-					Key:      uuid.New().String(),
-					Name:     "T7",
-					Model:    "LJM_dtT7",
-					Make:     "LabJack",
-					Location: "usb",
-					Rack:     racks.EmbeddedKey,
+					Key:        legacy.TypedKey(t7Legacy),
+					Name:       "T7",
+					Rack:       racks.EmbeddedKey,
+					Serial:     470010001,
+					Connection: device.ConnectionUSB,
+					Model:      device.ModelT7,
+					Ports:      device.Ports{Variant: device.T7Ports{}},
 				}
 				Expect(fresh.WithTx(ctx, func(tx gorp.Tx) error {
 					return freshDevices.NewWriter(tx).Create(ctx, &t7)
 				})).To(Succeed())
+				Expect(freshDevices.Close()).To(Succeed())
+				analog := v2.ReadChannel{Variant: v2.AnalogReadChannel{
+					BaseReadChannel: v2.BaseReadChannel{Key: "ai", Port: "AIN0"},
+					Range:           20,
+					NegChan:         199,
+					Scale:           task.Scale{Variant: task.NoneScale{}},
+				}}
 				stored := v2.ReadConfig{
-					Key:    uuid.New(),
-					Device: t7.Key,
-					Channels: []v2.ReadChannel{{
-						Variant: v2.AnalogReadChannel{
-							BaseReadChannel: v2.BaseReadChannel{
-								Key:  "ai",
-								Port: "AIN0",
-							},
-							Range:   20,
-							NegChan: 199,
-							Scale:   task.Scale{Variant: task.NoneScale{}},
-						},
-					}},
+					Key:      uuid.New(),
+					Device:   t7Legacy,
+					Channels: []v2.ReadChannel{analog},
+				}
+				orphan := v2.ReadConfig{
+					Key:      uuid.New(),
+					Device:   goneLegacy,
+					Channels: []v2.ReadChannel{analog},
 				}
 				Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
-					Entry(&stored).Exec(ctx, fresh)).To(Succeed())
+					Entries(&[]v2.ReadConfig{stored, orphan}).
+					Exec(ctx, fresh)).To(Succeed())
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,
 					Status: freshStatus,
-					Device: freshDevices,
 				}))
-				var got labjack.ReadConfig
-				Expect(gorp.NewRetrieve[uuid.UUID, labjack.ReadConfig]().
-					Where(gorp.MatchKeys[uuid.UUID, labjack.ReadConfig](stored.Key)).
-					Entry(&got).Exec(ctx, fresh)).To(Succeed())
+				retrieve := func(key uuid.UUID) labjack.ReadConfig {
+					var got labjack.ReadConfig
+					Expect(gorp.NewRetrieve[uuid.UUID, labjack.ReadConfig]().
+						Where(gorp.MatchKeys[uuid.UUID, labjack.ReadConfig](key)).
+						Entry(&got).Exec(ctx, fresh)).To(Succeed())
+					return got
+				}
+				got := retrieve(stored.Key)
+				Expect(got.Device).To(HaveValue(Equal(t7.Key)))
 				Expect(got.Channels[0].Variant).To(
 					HaveField("Range", BeNumerically("==", 10)),
 				)
+				By("Clearing the device of a config whose device has no typed row")
+				Expect(retrieve(orphan.Key).Device).To(BeNil())
 			})
 
 		DescribeTable(

@@ -186,12 +186,12 @@ WriteChannel union on type extends BaseWriteChannel {
 }
 
 ReadConfig struct extends task.ReadConfig {
-    device                            labjack_device.Key {
+    device                            labjack_device.Key? {
         @doc value     "is the key of the device the task acquires from."
         @ref kind      use
         @ref on_delete restrict
     }
-    channels                          ReadChannel[]      {
+    channels                          ReadChannel[]       {
         @doc value "are the channels the task acquires."
     }
     device_scan_backlog_warn_on_count uint32?       {
@@ -217,7 +217,7 @@ ReadConfig struct extends task.ReadConfig {
 }
 
 WriteConfig struct extends task.PersistConfig {
-    device     labjack_device.Key {
+    device     labjack_device.Key? {
         @doc value     "is the key of the device the task writes to."
         @ref kind      use
         @ref on_delete restrict
@@ -226,7 +226,7 @@ WriteConfig struct extends task.PersistConfig {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
         @ts type   "number"
     }
-    channels   WriteChannel[]     {
+    channels   WriteChannel[]      {
         @doc value "are the channels the task drives."
     }
 

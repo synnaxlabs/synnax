@@ -201,7 +201,7 @@ ReadChannel parse_read_channel(x::json::Parser parser);
 /// @brief WriteConfig configures a LabJack write task.
 struct WriteConfig : public ::synnax::task::PersistConfig {
     /// @brief device is the key of the device the task writes to.
-    ::synnax::labjack::device::Key device;
+    std::optional<::synnax::labjack::device::Key> device;
     /// @brief state_rate is the rate at which output state is reported to Synnax, in
     /// Hertz.
     ::x::telem::Rate state_rate = ::x::telem::Rate(10);
@@ -215,7 +215,7 @@ struct WriteConfig : public ::synnax::task::PersistConfig {
 /// @brief ReadConfig configures a LabJack read task.
 struct ReadConfig : public ::synnax::task::ReadConfig {
     /// @brief device is the key of the device the task acquires from.
-    ::synnax::labjack::device::Key device;
+    std::optional<::synnax::labjack::device::Key> device;
     /// @brief channels are the channels the task acquires.
     std::vector<ReadChannel> channels;
     /// @brief device_scan_backlog_warn_on_count is the device-side scan backlog above
