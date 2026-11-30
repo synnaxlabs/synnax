@@ -59,9 +59,10 @@ func openStreamData(
 	keys := channel.KeysFromChannels(channels)
 	start := telem.SecondTS
 	w := xtestutil.MustSucceed(dist.Framer.OpenWriter(b.Context(), writer.Config{
-		Keys:  keys,
-		Start: start,
-		Sync:  new(true),
+		Keys:           keys,
+		Start:          start,
+		Sync:           new(true),
+		ControlSubject: testSubject,
 	}))
 	const batch = 100_000
 	for written := 0; written < samples; written += batch {

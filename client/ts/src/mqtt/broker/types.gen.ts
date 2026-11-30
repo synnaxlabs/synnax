@@ -20,6 +20,10 @@ import { resource } from "@/resource";
 import { secret } from "@/secret";
 import { status } from "@/status";
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 /**
  * EdgeCommand binds a tag that the Core publishes as an edge node to its command
  * channel.
@@ -35,6 +39,15 @@ export const edgeCommandZ = z.object({
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
 export interface EdgeCommand extends z.infer<typeof edgeCommandZ> {}
+
+/** Order is a sort of brokers. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort by key. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -286,6 +299,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the broker at the position. */
   key: keyZ,
+  /** name is the name of the broker at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -310,6 +325,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the brokers that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the brokers. An absent order sorts them by key. */
+  order: orderZ.optional(),
   /** after starts the brokers strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most brokers to return. */

@@ -118,12 +118,12 @@ class TestSkillPrompt:
     """Tests for spelling out slash skills for Codex."""
 
     def test_should_spell_out_a_known_skill(self, tmp_path: Path) -> None:
-        skill = tmp_path / ".claude/skills/flake-hunt/SKILL.md"
+        skill = tmp_path / ".agents/skills/flake-hunt/SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text("x")
         got = skill_prompt("/flake-hunt core", root=tmp_path)
         assert got == (
-            "Follow the instructions in `.claude/skills/flake-hunt/SKILL.md`."
+            "Follow the instructions in `.agents/skills/flake-hunt/SKILL.md`."
             " Arguments: core"
         )
 

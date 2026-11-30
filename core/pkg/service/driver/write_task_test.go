@@ -144,8 +144,9 @@ var _ = Describe("WriteTask", func() {
 	command := func(ctx context.Context, value float32, check func(g Gomega)) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{cmdCh.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{cmdCh.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		Expect(w.Write(frame.NewUnary(cmdCh.Key(), telem.NewSeriesV(value)))).

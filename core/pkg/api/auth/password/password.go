@@ -417,6 +417,10 @@ func (s *Service) Retrieve(
 // key.
 type DispatchRequest = actions.DispatchRequest[password.Key, password.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[password.Action]
+
 // Dispatch applies the actions of req to a password in order. Sessions stay open. It
 // returns access.ErrDenied when the caller cannot update the password's user,
 // [auth.ErrRepeatedUsername] when another user holds the username that the actions
@@ -426,16 +430,16 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
+) (DispatchResponse, error) {
 	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
-		return struct{}{}, err
+		return DispatchResponse{}, err
 	}
 	var p password.Password
 	if err := s.password.NewRetrieve().
 		Where(password.MatchKeys(req.Key)).
 		Entry(&p).
 		Exec(ctx, tx); err != nil {
-		return struct{}{}, err
+		return DispatchResponse{}, err
 	}
 	// The binder lets a user change the passwords it holds, but the Core makes root
 	// whichever user holds the root username, so renaming even one's own needs update.
@@ -444,7 +448,9 @@ func (s *Service) Dispatch(
 		Action:  access.ActionUpdate,
 		Objects: []resource.ID{p.Subject},
 	}); err != nil {
-		return struct{}{}, err
+		return DispatchResponse{}, err
 	}
-	return struct{}{}, s.password.NewWriter(tx).Apply(ctx, req.Key, req.Actions...)
+	return actions.NoneAdded[password.Action](
+		s.password.NewWriter(tx).Apply(ctx, req.Key, req.Actions...),
+	)
 }

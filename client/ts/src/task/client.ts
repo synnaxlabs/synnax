@@ -362,9 +362,6 @@ const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
-const copyReqZ = z.object({ key: keyZ, name: z.string() });
-const copyResZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({ task: payloadZ(schemas) });
 
 const matchesSingle = (t: Omit<Task, "status">, q: SingleRequest): boolean =>
   matches(LINES, t, singleWhere(q));
@@ -654,20 +651,6 @@ export class Client extends query.Retriever<
     }
     if (isSingle) return (await super.retrieve(params)) as Task<S>;
     return (await super.retrieve(params)) as unknown as Task<S>[];
-  }
-
-  /** Copies the task with the given key under a new key and name. */
-  async copy(key: Key, name: string): Promise<Task> {
-    const copyRes = copyResZ();
-    const response = await this.cfg.unary.send(
-      "/task/copy",
-      { key, name },
-      copyReqZ,
-      copyRes,
-    );
-    const sugared = this.sugar(response.task);
-    this.writeThrough(sugared);
-    return sugared;
   }
 
   private async execRetrieve<S extends Schemas = Schemas>(

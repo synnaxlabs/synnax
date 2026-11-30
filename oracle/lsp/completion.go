@@ -257,7 +257,12 @@ var (
 		{
 			Label:  "min_length",
 			Kind:   protocol.CompletionItemKindValue,
-			Detail: protocol.NewOptional("Minimum string length"),
+			Detail: protocol.NewOptional("Minimum string length or list items"),
+		},
+		{
+			Label:  "increasing",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Each list item exceeds the one before"),
 		},
 		{
 			Label:  "max_length",

@@ -180,8 +180,9 @@ var _ = Describe("Alignment", func() {
 					) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Start:    run.start,
+							Channels:       keys,
+							Start:          run.start,
+							ControlSubject: testSubject,
 						}))
 						for chunk := range slices.Chunk(run.stamps(), 3) {
 							s := make([]telem.Series, len(keys))
