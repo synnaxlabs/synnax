@@ -118,7 +118,9 @@ func (c WriterConfig) Validate() error {
 	v.NotEmptySlice("channels", c.Channels)
 	v.NotNil("err_on_unauthorized_open", c.ErrOnUnauthorized)
 	v.NotNil("sync", c.Sync)
-	v.NotEmptyString("control_subject.key", c.ControlSubject.Key)
+	v.Exec(func() error {
+		return validate.PathedError(c.ControlSubject.Validate(), "control_subject")
+	})
 	v.Ternary(
 		"authorities",
 		len(c.Authorities) != len(c.Channels) && len(c.Authorities) != 1,
