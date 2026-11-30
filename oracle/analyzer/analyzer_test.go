@@ -1968,14 +1968,14 @@ Node union on variant {
 				table, diag := Analyze(`
 					A = string { @validate pattern "^a$" }
 					Entry struct {
-						value string { @go validate pattern "^\\p{Greek}[{A}]{A}$" }
+						value string { @go validate pattern "^\\p{Greek}[{A}]\\d{A}$" }
 					}
 				`, "test", loader)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
 				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
 				Expect(ok).To(BeTrue())
 				Expect(validation.Matches(form.Fields[0].Domains, "go").Pattern).
-					To(Equal(`^\p{Greek}[{A}](?:a)$`))
+					To(Equal(`^\p{Greek}[{A}]\d(?:a)$`))
 			})
 
 			DescribeTable(

@@ -106,9 +106,9 @@ func (p patternRefs) expand(name, pattern string) string {
 	return b.String()
 }
 
-// regexAtoms splits pattern into escapes (with a `\p{...}` style argument), character
-// classes, `{Name}` references, and single bytes. A repeat such as `{2,4}` is single
-// bytes.
+// regexAtoms splits pattern into escapes (`\p`, `\P`, and `\x` take a `{...}`
+// argument), character classes, `{Name}` references, and single bytes. A repeat such as
+// `{2,4}` is single bytes.
 func regexAtoms(pattern string) []string {
 	var atoms []string
 	for i := 0; i < len(pattern); {
@@ -122,7 +122,7 @@ func regexAtoms(pattern string) []string {
 func atomLen(s string) int {
 	switch s[0] {
 	case '\\':
-		if len(s) > 2 && isIdentStart(s[1]) && s[2] == '{' {
+		if len(s) > 2 && strings.IndexByte("pPx", s[1]) >= 0 && s[2] == '{' {
 			return closingIndex(s, 3, '}')
 		}
 		return min(2, len(s))
