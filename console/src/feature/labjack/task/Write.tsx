@@ -278,11 +278,17 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       const mappedIndex = await retrieveMappedStateIndex(client, dev);
       if (!primitive.isZero(mappedIndex)) dev.properties.writeStateIndex = mappedIndex;
       else {
-        const stateIndex = await client.channels.create({
-          name: `${identifier}_write_state_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        });
+        const [stateIndex] = await Device.createChannels(
+          client,
+          [
+            {
+              name: `${identifier}_write_state_time`,
+              dataType: "timestamp",
+              isIndex: true,
+            },
+          ],
+          dev.properties,
+        );
         dev.properties.writeStateIndex = stateIndex.key;
         dev.properties.DO.channels = {};
         dev.properties.AO.channels = {};

@@ -299,11 +299,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   try {
     if (shouldCreateIndex) {
       modified = true;
-      const index = await client.channels.create({
-        name: `${identifier}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const [index] = await Device.createChannels(
+        client,
+        [{ name: `${identifier}_time`, dataType: "timestamp", isIndex: true }],
+        dev.properties,
+      );
       dev.properties.readIndex = index.key;
     }
     const toCreate: ReadChannel[] = [];
