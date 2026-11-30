@@ -57,7 +57,7 @@ const withInput = (
  * timestamp of shape.
  */
 const takesDefault = (shape: json.Shape, f: json.InferredField): boolean =>
-  f.optional && (shape.index == null || shape.fields[shape.index] !== f);
+  f.optional && f.pointer !== shape.index;
 
 /**
  * @returns a read field of f in shape named name. A field that some records lack takes
@@ -178,9 +178,9 @@ export const carriedFields = (
   const carried = new Map<string, icd.JSONField>();
   if (shape.sources.every((key) => messages.has(key))) return carried;
   const routed = routeOf(shape, messages.get("") ?? []).message?.fields;
-  shape.fields.forEach(({ pointer }, i) => {
+  shape.fields.forEach(({ pointer }) => {
     const field = routed?.get(pointer);
-    if (i !== shape.index && field != null) carried.set(pointer, field);
+    if (pointer !== shape.index && field != null) carried.set(pointer, field);
   });
   return carried;
 };
@@ -290,7 +290,7 @@ export const defaultPicks = (shape: json.Shape, reads: Reads): Set<string> => {
   const taken = takenPointers(shape, reads);
   return new Set(
     shape.fields
-      .filter((f, i) => i !== shape.index && !taken.has(f.pointer))
+      .filter(({ pointer }) => pointer !== shape.index && !taken.has(pointer))
       .map(({ pointer }) => pointer),
   );
 };
@@ -322,17 +322,9 @@ export const groupsOf = (free: json.Shape[], reads: Reads): number[] => {
   return free.map((_, i) => root(i));
 };
 
-/** @returns the field that tells the documents of shape apart from other kinds. */
-const presentOf = (shape: json.Shape): json.InferredField | undefined =>
-  shape.present == null ? undefined : shape.fields[shape.present];
-
 /** @returns a match for the documents of shape, or nothing when it is the only kind. */
-const matchOf = (shape: json.Shape): Pick<icd.JSONPayload, "match"> => {
-  const present = presentOf(shape);
-  return present == null
-    ? {}
-    : { match: { type: "present", pointer: present.pointer } };
-};
+const matchOf = ({ present }: json.Shape): Pick<icd.JSONPayload, "match"> =>
+  present == null ? {} : { match: { type: "present", pointer: present } };
 
 const readOf = (
   message: icd.Message,
@@ -354,7 +346,7 @@ export type Appends = Map<icd.MessageKey, icd.JSONField[]>;
  * timestamp of the shape in a field of another type.
  */
 export const isReusable = (shape: json.Shape, fields: icd.JSONField[]): boolean => {
-  const stamp = shape.index == null ? undefined : shape.fields[shape.index];
+  const stamp = shape.fields.find(({ pointer }) => pointer === shape.index);
   return shape.fields.every((f) =>
     fields.every((h) => {
       if (!ICD.Reuse.covers(h, f.pointer)) return true;
@@ -398,7 +390,7 @@ const reuse = (
   inputs: Inputs,
 ): Addition => {
   const gained = map.getOrInsert(appends, message.key, () => []);
-  const stamp = shape.index == null ? undefined : shape.fields[shape.index];
+  const stamp = shape.fields.find(({ pointer }) => pointer === shape.index);
   const holds = () => [...ICD.jsonFields(message), ...gained];
   const read = shape.fields.filter(
     (f) => f === stamp || pointers.has(f.pointer) || carried.has(f.pointer),
@@ -501,9 +493,9 @@ export const createAdditions = (
           },
         ];
     }
-    const indexField = shape.index == null ? undefined : shape.fields[shape.index];
     const picked = shape.fields.filter(
-      (f) => f === indexField || (pointers.has(f.pointer) && !carried.has(f.pointer)),
+      ({ pointer }) =>
+        pointer === shape.index || (pointers.has(pointer) && !carried.has(pointer)),
     );
     const names = ICD.fieldNames(
       picked.map(({ pointer }) => pointer),
@@ -518,14 +510,11 @@ export const createAdditions = (
       const own = named.get(f);
       return own == null ? [] : [own];
     });
-    const index =
-      indexField == null
-        ? undefined
-        : fields.find(({ pointer }) => pointer === indexField.pointer)?.key;
+    const index = fields.find(({ pointer }) => pointer === shape.index)?.key;
     const ofTarget = map.getOrInsert(made, target?.icd, () => []);
     const message: icd.Message = {
       key: uuid.create(),
-      name: uniqueName(ICD.kindName(nameOf(recordKeys[0]), presentOf(shape)?.pointer), [
+      name: uniqueName(ICD.kindName(nameOf(recordKeys[0]), shape.present), [
         ...held,
         ...ofTarget,
       ]),
@@ -646,7 +635,7 @@ const readHeld = (
   ];
   if (!isReusable(shape, holds())) return false;
   drafts.set(key, draft);
-  const stamp = shape.index == null ? undefined : shape.fields[shape.index];
+  const stamp = shape.fields.find(({ pointer }) => pointer === shape.index);
   const read = shape.fields.filter((f) => f === stamp || picked.includes(f));
   const lacking = read.filter((f) => holderOf(holds(), f, stamp) == null);
   const names = ICD.fieldNames(
@@ -799,19 +788,17 @@ const createKindMessage = (
   defaults: FieldDefaults,
   inputs: Inputs,
 ): KindMessage => {
-  const indexField = shape.index == null ? undefined : shape.fields[shape.index];
-  const kept = shape.fields.filter((f) => f === indexField || picked.includes(f));
+  const kept = shape.fields.filter(
+    (f) => f.pointer === shape.index || picked.includes(f),
+  );
   const names = ICD.fieldNames(kept.map(({ pointer }) => pointer));
   const fields = kept.map((f, i) => createField(f, names[i], shape, defaults, inputs));
   const message: icd.Message = {
     key: uuid.create(),
-    name: uniqueName(
-      ICD.kindName(nameOf(record.recordKey), presentOf(shape)?.pointer),
-      taken,
-    ),
+    name: uniqueName(ICD.kindName(nameOf(record.recordKey), shape.present), taken),
     payload: { format: "json", fields, ...matchOf(shape) },
   };
-  const index = indexField == null ? undefined : fields[kept.indexOf(indexField)].key;
+  const index = fields.find(({ pointer }) => pointer === shape.index)?.key;
   const read = readOf(
     message,
     index,
