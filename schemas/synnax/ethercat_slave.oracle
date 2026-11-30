@@ -321,7 +321,7 @@ Slave struct {
         @ref on_delete restrict
     }
     name               string              {
-        @doc value "is a human-readable name for the slave."
+        @doc value    "is a human-readable name for the slave."
         @filter
         @index sorted
         @patch

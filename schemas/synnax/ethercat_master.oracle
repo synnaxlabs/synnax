@@ -49,7 +49,7 @@ Master struct {
         @ref on_delete restrict
     }
     name         string   {
-        @doc value "is a human-readable name for the master."
+        @doc value    "is a human-readable name for the master."
         @filter
         @index sorted
         @patch
