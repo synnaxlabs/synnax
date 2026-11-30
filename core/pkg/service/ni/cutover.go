@@ -329,6 +329,9 @@ func (c cutover) moveDevice(
 		if found[0].Hardware != nil {
 			next.Hardware = found[0].Hardware
 		}
+		if found[0].Alias != "" {
+			next.Alias = found[0].Alias
+		}
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
