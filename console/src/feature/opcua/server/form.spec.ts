@@ -64,9 +64,10 @@ describe("OPCUA.Server.useForm", async () => {
     });
     await client.opcua.servers.dispatch(
       server.key,
-      opcua.server.set({
-        path: ["connection", "security", "server_trust"],
-        value: { type: "pinned", certificate: cert.key },
+      opcua.server.pin({
+        endpoint: "opc.tcp://plc:4840",
+        policy: "Basic256Sha256",
+        certificate: cert.key,
       }),
     );
     act(() =>
