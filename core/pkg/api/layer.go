@@ -216,8 +216,6 @@ type Transport struct {
 	LabelCreate   freighter.UnaryServer[label.CreateRequest, label.CreateResponse]
 	LabelRetrieve freighter.UnaryServer[label.RetrieveRequest, label.RetrieveResponse]
 	LabelDelete   freighter.UnaryServer[label.DeleteRequest, struct{}]
-	LabelAdd      freighter.UnaryServer[label.AddRequest, struct{}]
-	LabelRemove   freighter.UnaryServer[label.RemoveRequest, struct{}]
 	// LabelDispatch applies path actions to a label.
 	LabelDispatch freighter.UnaryServer[label.DispatchRequest, label.DispatchResponse]
 	// COLOR
@@ -649,8 +647,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabelCreate,
 		t.LabelRetrieve,
 		t.LabelDelete,
-		t.LabelAdd,
-		t.LabelRemove,
 		t.LabelDispatch,
 
 		// COLOR
@@ -994,8 +990,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.LabelCreate.BindHandler(bind.Write(l.binder, l.Label.Create))
 	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
-	t.LabelAdd.BindHandler(bind.Write(l.binder, l.Label.Add))
-	t.LabelRemove.BindHandler(bind.Write(l.binder, l.Label.Remove))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
@@ -1337,9 +1331,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Label, err = label.NewService(label.ServiceConfig{
-		Label:  cfg.Service.Label,
-		Ranger: cfg.Service.Ranger,
-		Status: cfg.Service.Status,
+		Label: cfg.Service.Label,
 	}); err != nil {
 		return nil, err
 	}

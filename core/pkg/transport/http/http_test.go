@@ -451,6 +451,8 @@ var _ = Describe("HTTP", func() {
 			Entry("range KV get", "/range/kv/get"),
 			Entry("range KV set", "/range/kv/set"),
 			Entry("status rename", "/status/rename"),
+			Entry("label set", "/label/set"),
+			Entry("label remove", "/label/remove"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

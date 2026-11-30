@@ -343,8 +343,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LabelCreate = noop.UnaryServer[label.CreateRequest, label.CreateResponse]{}
 	t.LabelRetrieve = noop.UnaryServer[label.RetrieveRequest, label.RetrieveResponse]{}
 	t.LabelDelete = noop.UnaryServer[label.DeleteRequest, struct{}]{}
-	t.LabelAdd = noop.UnaryServer[label.AddRequest, struct{}]{}
-	t.LabelRemove = noop.UnaryServer[label.RemoveRequest, struct{}]{}
 	t.LabelDispatch = noop.UnaryServer[label.DispatchRequest, label.DispatchResponse]{}
 
 	// COLOR
