@@ -13,7 +13,7 @@ import (
 	"context"
 	"uuid"
 
-	"github.com/synnaxlabs/cesium/internal/control"
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	xcontrol "github.com/synnaxlabs/x/control"
@@ -99,15 +99,20 @@ func (db *DB) openNonWriteOp(
 		db.pending.Add(-1)
 		return nil, ErrDBClosed
 	}
-	g, _, err := db.controller.OpenGate(control.GateConfig[*controlledWriter]{
-		Exclusive: new(true),
-		TimeRange: tr,
-		Authority: xcontrol.AuthorityAbsolute,
-		Subject:   xcontrol.Subject{Key: uuid.New().String(), Name: opName},
-		OpenResource: func() (*controlledWriter, error) {
-			return &controlledWriter{Writer: nil, channelKey: db.cfg.Channel.Key}, nil
+	g, _, err := db.controller.OpenGate(
+		xcontrol.GateConfig[channel.Key, *controlledWriter]{
+			Exclusive: new(true),
+			TimeRange: tr,
+			Authority: xcontrol.AuthorityAbsolute,
+			Subject:   xcontrol.Subject{Key: uuid.New().String(), Name: opName},
+			OpenResource: func() (*controlledWriter, error) {
+				return &controlledWriter{
+					Writer:     nil,
+					channelKey: db.cfg.Channel.Key,
+				}, nil
+			},
 		},
-	})
+	)
 	if err != nil {
 		db.pending.Add(-1)
 		return nil, db.wrapError(err)

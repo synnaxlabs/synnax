@@ -17,7 +17,6 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/cesium/internal/virtual"
 	"github.com/synnaxlabs/x/config"
@@ -306,7 +305,7 @@ func openIndexWriters(
 	keyToIdx map[ChannelKey]*idxWriter,
 ) (
 	virtualWriters map[ChannelKey]*virtual.Writer,
-	transfers []control.Transfer,
+	transfers []ControlTransfer,
 	err error,
 ) {
 	for i, key := range cfg.Channels {
@@ -318,7 +317,7 @@ func openIndexWriters(
 		if isVirtual && !cfg.Mode.Stream() {
 			continue
 		}
-		var transfer control.Transfer
+		var transfer ControlTransfer
 		if isVirtual {
 			var vW *virtual.Writer
 			vW, transfer, err = v.OpenWriter(ctx, virtual.WriterConfig{
@@ -355,10 +354,10 @@ func openIndexWriter(
 	cfg WriterConfig,
 	u *unary.DB,
 	i int,
-) (*idxWriter, control.Transfer, error) {
+) (*idxWriter, ControlTransfer, error) {
 	uW, transfer, err := u.OpenWriter(ctx, cfg.unaryConfig(i))
 	if err != nil {
-		return nil, control.Transfer{}, err
+		return nil, ControlTransfer{}, err
 	}
 	idxW := openDomainIdxWriter(*u, cfg)
 	idxW.writingToIdx = true
@@ -376,8 +375,8 @@ func openDataWriters(
 	cfg WriterConfig,
 	domainWriters map[ChannelKey]*idxWriter,
 	keyToIdx map[ChannelKey]*idxWriter,
-	transfers []control.Transfer,
-) ([]control.Transfer, error) {
+	transfers []ControlTransfer,
+) ([]ControlTransfer, error) {
 	for i, key := range cfg.Channels {
 		u, ok := dbs.unary[key]
 		if !ok || u.Channel().IsIndex || u.Channel().Index == 0 {

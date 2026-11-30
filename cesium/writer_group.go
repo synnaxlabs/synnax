@@ -14,7 +14,6 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -429,7 +428,7 @@ func (w *idxWriter) endDomain(
 func (w *idxWriter) Close() (ControlUpdate, error) {
 	var err error
 	update := ControlUpdate{
-		Transfers: make([]control.Transfer, 0, len(w.internal)),
+		Transfers: make([]ControlTransfer, 0, len(w.internal)),
 	}
 	for _, uWriter := range w.internal {
 		transfer, closeErr := uWriter.Close()
@@ -655,7 +654,7 @@ func (w virtualWriter) write(
 
 func (w virtualWriter) Close() (ControlUpdate, error) {
 	var err error
-	update := ControlUpdate{Transfers: make([]control.Transfer, 0, len(w.internal))}
+	update := ControlUpdate{Transfers: make([]ControlTransfer, 0, len(w.internal))}
 	for _, chW := range w.internal {
 		transfer, closeErr := chW.Close()
 		if closeErr != nil {

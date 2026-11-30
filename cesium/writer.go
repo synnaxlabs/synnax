@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -117,7 +116,7 @@ func (w *Writer) release() error {
 	var (
 		err    error
 		update = ControlUpdate{
-			Transfers: make([]control.Transfer, 0, len(w.internal)),
+			Transfers: make([]ControlTransfer, 0, len(w.internal)),
 		}
 	)
 	for _, idx := range w.internal {
@@ -162,7 +161,7 @@ func (w *Writer) SetAuthority(cfg WriterConfig) error {
 	cfg = w.propagateAuthority(cfg)
 	var (
 		u = ControlUpdate{
-			Transfers: make([]control.Transfer, 0, len(w.internal)),
+			Transfers: make([]ControlTransfer, 0, len(w.internal)),
 		}
 		getAuth = func(ch ChannelKey) (xcontrol.Authority, bool) {
 			return cfg.Authorities[0], true

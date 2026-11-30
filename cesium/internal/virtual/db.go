@@ -15,7 +15,6 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
@@ -39,7 +38,7 @@ type controlResource struct {
 	alignment atomic.Uint64
 }
 
-func (r *controlResource) ChannelKey() channel.Key { return r.ck }
+func (r *controlResource) Key() channel.Key { return r.ck }
 
 func (r *controlResource) loadAlignment() telem.Alignment {
 	return telem.Alignment(r.alignment.Load())
@@ -50,7 +49,7 @@ func (r *controlResource) storeAlignment(a telem.Alignment) {
 }
 
 type DB struct {
-	controller       *control.Controller[*controlResource]
+	controller       *xcontrol.Controller[channel.Key, *controlResource]
 	wrapError        func(error) error
 	closed           *atomic.Bool
 	leadingAlignment *telem.AlignmentCounter
@@ -116,7 +115,7 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 	if !cfg.Channel.Virtual {
 		return nil, wrapError(ErrNotVirtual)
 	}
-	c, err := control.New[*controlResource](control.Config{
+	c, err := xcontrol.New[channel.Key, *controlResource](xcontrol.Config{
 		Concurrency:     xcontrol.ConcurrencyShared,
 		Instrumentation: cfg.Instrumentation,
 	})
@@ -138,7 +137,7 @@ func (db *DB) Channel() channel.Channel {
 	return db.cfg.Channel
 }
 
-func (db *DB) LeadingControlState() *control.State {
+func (db *DB) LeadingControlState() *xcontrol.State[channel.Key] {
 	return db.controller.LeadingState()
 }
 
