@@ -59,7 +59,6 @@ import {
   createConsoleWrapper,
   createTestClientWithGrants,
   createTestStore,
-  disableActEnvironment,
   findDialogTriggerByText,
   getBySelector,
   getIconButton,
@@ -531,7 +530,6 @@ const renderTaskFormTabSteps = async (
   const taskKey =
     options.taskKey ??
     (options.task == null ? "" : (await client.tasks.create(options.task)).key);
-  disableActEnvironment();
   const store = await createTestStore();
   const { wrapper } = await createConsoleWrapper({ client: as, store });
   const tab: panel.Tab = {
