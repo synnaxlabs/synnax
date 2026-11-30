@@ -699,7 +699,7 @@ func (rd *renderer) locateLeaf(
 }
 
 // detachBody returns the code that removes the target t from e, or nothing when the
-// sites of ref hold no array to remove a required field's element from.
+// sites of ref hold no array or map to remove a required field's element or entry from.
 func (rd *renderer) detachBody(ref *walkedRef) string {
 	mode := ref.sites[0].mode
 	if mode != leafRequired {
