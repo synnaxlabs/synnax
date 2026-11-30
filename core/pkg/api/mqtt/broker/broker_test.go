@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -52,7 +53,7 @@ var _ = Describe("Service", func() {
 		s.Key = uuid.New()
 		s.Rack = svc.Rack.EmbeddedKey
 		s.Name = "API-" + uuid.New().String()
-		s.Host = "mqtt.example.com"
+		s.Address = net.Address{Host: "mqtt.example.com"}
 		for _, override := range overrides {
 			override(&s)
 		}
@@ -520,7 +521,7 @@ var _ = Describe("Service", func() {
 				testutil.AuthedCtx(ctx, u),
 				apibroker.CreateRequest{Brokers: []broker.Broker{
 					newBroker(
-						func(s *broker.Broker) { s.Host = "" },
+						func(s *broker.Broker) { s.Address.Host = "" },
 					),
 				}},
 			)).Error().To(MatchError(validate.ErrValidation))
