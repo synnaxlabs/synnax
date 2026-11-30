@@ -135,6 +135,27 @@ describe("diff", () => {
       expectRoundTrip(next);
     });
 
+    it("should move only the entry that moves down", () => {
+      const next = at([port("b"), port("c"), port("a")]);
+      expect(patch.diff(schema, base, next)).toEqual([
+        {
+          type: "move",
+          move: { path: ["ports"], key: "a", after: "c", guards: GUARDS },
+        },
+      ]);
+      expectRoundTrip(next);
+    });
+
+    it("should turn base into every order of its entries", () => {
+      const keys = ["a", "b", "c"];
+      const orders = keys.flatMap((x) =>
+        keys
+          .filter((y) => y !== x)
+          .map((y) => [x, y, keys.find((z) => z !== x && z !== y) ?? ""]),
+      );
+      for (const order of orders) expectRoundTrip(at(order.map((k) => port(k))));
+    });
+
     it("should remove, insert, move, and set in one diff", () => {
       const next = at([port("c", 3), port("d"), port("a")]);
       expect(patch.diff(schema, base, next).map((a) => a.type)).toEqual([

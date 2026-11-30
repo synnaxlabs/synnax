@@ -30,12 +30,38 @@ const isKeyedList = (value: unknown): value is Entry[] => {
 };
 
 /**
+ * @returns the keys of the longest run of keys, in their order, whose indices in
+ * `index` increase. Those entries keep their place, and the others move.
+ */
+const inOrder = (keys: string[], index: Map<string, number>): Set<string> => {
+  const at = keys.map((key) => index.get(key) ?? 0);
+  // tails[l] is the position in keys of the smallest last index of a run of length l+1.
+  const tails: number[] = [];
+  const before: number[] = [];
+  at.forEach((value, i) => {
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((at[tails[mid] ?? 0] ?? 0) < value) lo = mid + 1;
+      else hi = mid;
+    }
+    before[i] = lo > 0 ? (tails[lo - 1] ?? -1) : -1;
+    tails[lo] = i;
+  });
+  const run = new Set<string>();
+  for (let i = tails.at(-1) ?? -1; i >= 0; i = before[i] ?? -1) run.add(keys[i] ?? "");
+  return run;
+};
+
+/**
  * Lists the actions that turn base into next and touch only what differs, so a
  * concurrent edit to another field survives. Objects compare field by field, and a
  * field that next does not hold is removed. A keyed list, whose entries are objects
- * with unique string keys, compares entry by entry: it removes, inserts, and moves
- * entries by key, and sets a changed entry whole at its key. Any other value that
- * differs is set whole, as is an object whose discriminated union changes member.
+ * with unique string keys, compares entry by entry: it removes and inserts entries by
+ * key, moves only the entries outside the longest run that keeps its order, and sets a
+ * changed entry whole at its key. Any other value that differs is set whole, as is an
+ * object whose discriminated union changes member.
  *
  * @param schema - The schema of base and next, which decides the guards of each action.
  * @throws {Error} if the schema does not contain a path that differs.
@@ -56,31 +82,30 @@ export const diff = (schema: z.ZodType, base: unknown, next: unknown): Action[] 
           type: "remove",
           remove: { path, key, guards: guardsAt([...path, key]) },
         });
-    const prevByKey = new Map(prev.map((e) => [e.key, e]));
-    const order = prev.filter(({ key }) => curKeys.has(key)).map(({ key }) => key);
+    const prevIndex = new Map(prev.map((e, i) => [e.key, i]));
+    const kept = inOrder(
+      cur.filter(({ key }) => prevIndex.has(key)).map(({ key }) => key),
+      prevIndex,
+    );
     let after: string | undefined;
-    cur.forEach((entry, i) => {
+    for (const entry of cur) {
       const { key } = entry;
-      const prevEntry = prevByKey.get(key);
-      if (prevEntry == null) {
+      const i = prevIndex.get(key);
+      if (i == null)
         actions.push({
           type: "insert",
           insert: { path, value: entry, after, guards: guardsAt(path) },
         });
-        order.splice(i, 0, key);
-      } else {
-        if (order[i] !== key) {
+      else {
+        if (!kept.has(key))
           actions.push({
             type: "move",
             move: { path, key, after, guards: guardsAt(path) },
           });
-          order.splice(order.indexOf(key), 1);
-          order.splice(i, 0, key);
-        }
-        if (!deep.equal(prevEntry, entry)) set([...path, key], entry);
+        if (!deep.equal(prev[i], entry)) set([...path, key], entry);
       }
       after = key;
-    });
+    }
   };
   const walk = (path: string[], prev: unknown, cur: unknown): void => {
     if (deep.equal(prev, cur)) return;
