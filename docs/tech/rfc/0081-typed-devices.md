@@ -274,12 +274,12 @@ indexes and references, and publishes `sy_<type>_set` and `sy_<type>_delete` thr
 `signals.PublishTable`. `Resources` returns its provider for the resource service. Its
 writer runs in the transaction of the caller and exposes `Create`, `Apply`, and
 `Delete`, as `core/pkg/service/rack/writer.go` does. `Create` writes the row and an
-initial unknown status. The `@ref` fields put the resource under its chassis or rack.
-`Apply` runs the patch actions of §4.3 on one row, and in the same transaction writes
-the side effects of a move: the modules of a chassis, the status, and the `slaves` of an
-old master. `Delete` removes the row. Gorp deletes its status, and the modules of a
-chassis, through the references. The API binder checks delete access on each record that
-the delete removes.
+initial unknown status, and refuses a key that exists. The `@ref` fields put the
+resource under its chassis or rack. `Apply` runs the patch actions of §4.3 on one row,
+and in the same transaction writes the side effects of a move: the modules of a chassis,
+the status, and the `slaves` of an old master. `Delete` removes the row. Gorp deletes
+its status, and the modules of a chassis, through the references. The API binder checks
+delete access on each record that the delete removes.
 
 Phase 22 gives each NI config channel a `device` field that references `ni.Device` with
 `@ref on_delete restrict`. Gorp then refuses to delete a device that a task uses, also
@@ -362,18 +362,19 @@ Each resource gets routes under its integration: `/ni/device/create`,
 `/ni/chassis`, `/ethercat/master`, `/opcua/server`, and the rest. `dispatch` serves the
 Driver and the Console. It takes `patch.Set`, `patch.Remove`, `patch.Insert`, and
 `patch.Move` actions, as the other dispatch resources do. No resource has an `update`
-route: `dispatch` is the one write path. Access control stays per resource. Retrieve
-filters are the struct's `@filter` fields plus `search_term`, `include_status`, and
-`include_parent`. The generic `/device/*` routes are deleted. `/opcua/server/pin` is the
-narrow write for the certificate pin (§4.1).
+route: `dispatch` is the one write path, and a batch accepts it. `create` refuses a key
+that exists. Access control stays per resource. Retrieve filters are the struct's
+`@filter` fields plus `search_term` and `include_status`. The generic `/device/*` routes
+are deleted. `/opcua/server/pin` is the narrow write for the certificate pin (§4.1).
 
 Clients expose one namespace per resource: `client.ni.devices`, `client.ni.chassis`,
 `client.labjack.devices`, `client.ethercat.masters`, `client.ethercat.slaves`,
 `client.opcua.servers`, `client.modbus.servers`, `client.http.servers`,
 `client.mqtt.brokers`, `client.kafka.clusters`, `client.sift.environments`. Retrieve
-returns the typed struct. The generic `client.devices`, Python `sy.Device`, and
-`synnax::device::Client` are deleted. The Python per-make classes keep their keyword
-constructors as thin wrappers over the generated types.
+returns the typed struct, and `rename(key, name)` dispatches one `patch.Set` on `name`.
+The generic `client.devices`, Python `sy.Device`, and `synnax::device::Client` are
+deleted. The Python per-make classes keep their keyword constructors as thin wrappers
+over the generated types.
 
 The cache table is the TS client's, not Pluto's
 (`client/ts/src/device/client.ts:184-218`), and each resource client owns its own, as
@@ -537,6 +538,8 @@ green at every step. The migration brings 0.59 data forward near the end.
   `unresolved` and a `key` on each `Read` and `Write`, patched per key. These shapes
   have not shipped, so no migration rewrites them.
 - **Phases 8a to 8c: Schemas and services.** MQTT, Kafka, Sift, with types and roles.
+- **Phase 8d: Create and rename.** For every make, LabJack included, `Create` refuses a
+  key that exists, a batch accepts the `dispatch` route, and each client gets `rename`.
 - **Phases 9 to 14: Driver, one integration each.** Scanner and tasks on the typed
   client. Phase 9 also adds `common::Sync<D>`. OPC UA adds certificate login, and its
   scan task resolves parked `ns=` bindings on connect through `dispatch`. It also
