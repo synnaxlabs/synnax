@@ -39,13 +39,6 @@ const std::string HEADER_VALUE_PREFIX = "Bearer ";
 /// @brief transport that opens a session from a proof.
 using SessionCreateClient = freighter::
     UnaryClient<grpc::auth::SessionCreateRequest, grpc::auth::SessionCreateResponse>;
-/// @brief transport that reports activity on the caller's session.
-using SessionRenewClient = freighter::
-    UnaryClient<google::protobuf::Empty, grpc::auth::SessionRenewResponse>;
-/// @brief transport that lists sessions.
-using SessionRetrieveClient = freighter::UnaryClient<
-    grpc::auth::SessionRetrieveRequest,
-    grpc::auth::SessionRetrieveResponse>;
 /// @brief transport that ends sessions.
 using SessionDeleteClient = freighter::
     UnaryClient<grpc::auth::SessionDeleteRequest, google::protobuf::Empty>;
@@ -155,8 +148,6 @@ class Middleware final : public freighter::PassthroughMiddleware {
     /// Whether the middleware has successfully authenticated with the server.
     std::atomic<bool> authenticated = false;
     std::unique_ptr<SessionCreateClient> create_client;
-    std::unique_ptr<SessionRenewClient> renew_client;
-    std::unique_ptr<SessionRetrieveClient> retrieve_client;
     std::unique_ptr<SessionDeleteClient> delete_client;
     grpc::auth::Proof proof;
     /// Guards token and session.
@@ -180,21 +171,15 @@ class Middleware final : public freighter::PassthroughMiddleware {
 public:
     Middleware(
         std::unique_ptr<SessionCreateClient> create_client,
-        std::unique_ptr<SessionRenewClient> renew_client,
-        std::unique_ptr<SessionRetrieveClient> retrieve_client,
         std::unique_ptr<SessionDeleteClient> delete_client,
         grpc::auth::Proof proof
     ):
         create_client(std::move(create_client)),
-        renew_client(std::move(renew_client)),
-        retrieve_client(std::move(retrieve_client)),
         delete_client(std::move(delete_client)),
         proof(std::move(proof)) {
         const auto header = std::make_shared<TokenHeader>([this] {
             return this->current_token();
         });
-        if (this->renew_client) this->renew_client->use(header);
-        if (this->retrieve_client) this->retrieve_client->use(header);
         if (this->delete_client) {
             this->delete_client->use(header);
             this->delete_client->use(std::make_shared<Deadline>(LOGOUT_TIMEOUT));
@@ -221,44 +206,6 @@ public:
     Session current_session() {
         std::lock_guard lock(mu);
         return this->session;
-    }
-
-    /// @brief reports activity on the session so it does not idle out. A session the
-    /// Core no longer accepts is forgotten, and the next request logs in again.
-    x::errors::Error renew() {
-        if (!this->authenticated)
-            if (const auto err = this->authenticate()) return err;
-        const auto sent = this->current_token();
-        google::protobuf::Empty req;
-        auto [_, err] = renew_client->send("/auth/session/renew", req);
-        if (err.matches(ENDED_ERRORS)) this->forget(sent);
-        return err;
-    }
-
-    /// @brief lists sessions: the client's own when subjects is empty, otherwise the
-    /// sessions of the given subjects. Returns an access-denied error when the client
-    /// may not retrieve another subject.
-    std::pair<std::vector<Session>, x::errors::Error>
-    retrieve_sessions(const std::vector<resource::ID> &subjects = {}) {
-        if (!this->authenticated)
-            if (const auto err = this->authenticate()) return {{}, err};
-        const auto sent = this->current_token();
-        grpc::auth::SessionRetrieveRequest req;
-        for (const auto &subject: subjects)
-            subject_to_pb(subject, req.add_subjects());
-        auto [res, err] = retrieve_client->send("/auth/session/retrieve", req);
-        if (err) {
-            if (err.matches(ENDED_ERRORS)) this->forget(sent);
-            return {{}, err};
-        }
-        std::vector<Session> sessions;
-        sessions.reserve(res.sessions_size());
-        for (const auto &s: res.sessions()) {
-            auto [session, session_err] = session_from_pb(s);
-            if (session_err) return {{}, session_err};
-            sessions.push_back(session);
-        }
-        return {sessions, x::errors::NIL};
     }
 
     /// @brief ends the given sessions. Unknown keys are ignored. Returns an

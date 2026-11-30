@@ -24,8 +24,6 @@ import {
   set,
 } from "@/schematic/symbol/actions.gen";
 import {
-  type Builtin,
-  builtinZ,
   type Key,
   keyZ,
   type New,
@@ -74,7 +72,6 @@ const emptyZ = z.object({});
 const exportGroupReqZ = z.object({ key: group.keyZ, encoding: imex.encodingZ });
 const importGroupResZ = z.object({ group: group.groupZ });
 const deleteGroupReqZ = z.object({ key: group.keyZ });
-const retrieveBuiltinsResZ = z.object({ builtins: builtinZ.array() });
 
 /** A symbol to create. Its group places it; with no group it sits in none. */
 export interface CreateParams extends New {}
@@ -292,19 +289,5 @@ export class Client extends query.Retriever<
       retrieveResponseZ,
     );
     return res.symbols;
-  }
-
-  /**
-   * Returns the symbols that the Core ships, with their states and commands. Pluto
-   * holds their drawings.
-   */
-  async retrieveBuiltins(): Promise<Builtin[]> {
-    const res = await this.cfg.unary.send(
-      "/schematic/symbol/retrieve-builtins",
-      {},
-      emptyZ,
-      retrieveBuiltinsResZ,
-    );
-    return res.builtins;
   }
 }

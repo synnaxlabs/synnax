@@ -91,8 +91,6 @@ Range struct {
 
     action Move = patch.Move
 
-    @cpp includes    "client/cpp/ranger/kv/kv.h"
-    @cpp methods     "ranger::kv::Client kv"
     @cpp name        "Range"
     @doc value       """
         is a user-defined region of time in the Synnax cluster. Ranges act as a method

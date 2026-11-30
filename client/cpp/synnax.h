@@ -238,8 +238,6 @@ public:
         auth([&]() -> std::shared_ptr<auth::Middleware> {
             auto mw = std::make_shared<auth::Middleware>(
                 std::move(this->t.auth_session_create),
-                std::move(this->t.auth_session_renew),
-                std::move(this->t.auth_session_retrieve),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
                                     : auth::api_key_proof(cfg.api_key)
@@ -264,12 +262,7 @@ public:
         ranges(
             std::move(this->t.range_retrieve),
             std::move(this->t.range_create),
-            std::move(this->t.range_dispatch),
-            ranger::kv::Client(
-                this->t.range_kv_retrieve,
-                this->t.range_kv_create,
-                this->t.range_kv_delete
-            )
+            std::move(this->t.range_dispatch)
         ),
         tasks(
             this->t.task_create,
@@ -324,7 +317,7 @@ public:
             this->t.certificate_refresh,
             this->t.certificate_delete
         ),
-        arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_delete),
+        arcs(this->t.arc_retrieve, this->t.arc_create),
         control(this->t.control_retrieve),
         icds(this->t.icd_create, this->t.icd_retrieve),
         enumerations(this->t.enumeration_retrieve) {

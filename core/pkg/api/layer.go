@@ -82,7 +82,6 @@ type LayerConfig = config.LayerConfig
 
 type Transport struct {
 	// AUTH
-	AuthLogin           freighter.UnaryServer[session.LoginRequest, session.LoginResponse]
 	AuthMethods         freighter.UnaryServer[struct{}, auth.MethodsResponse]
 	AuthChangePassword  freighter.UnaryServer[password.ChangeRequest, struct{}]
 	AuthSessionCreate   freighter.UnaryServer[session.CreateRequest, session.CreateResponse]
@@ -181,11 +180,6 @@ type Transport struct {
 	SchematicSymbolExportGroup freighter.UnaryServer[symbol.ExportGroupRequest, symbol.ExportGroupResponse]
 	SchematicSymbolImportGroup freighter.UnaryServer[symbol.ImportGroupRequest, symbol.ImportGroupResponse]
 	SchematicSymbolDeleteGroup freighter.UnaryServer[symbol.DeleteGroupRequest, struct{}]
-	// SchematicSymbolRetrieveBuiltins returns the symbols that the Core ships.
-	SchematicSymbolRetrieveBuiltins freighter.UnaryServer[
-		struct{},
-		symbol.RetrieveBuiltinsResponse,
-	]
 	// LOG
 	LogCreate   freighter.UnaryServer[log.CreateRequest, log.CreateResponse]
 	LogRetrieve freighter.UnaryServer[log.RetrieveRequest, log.RetrieveResponse]
@@ -511,7 +505,6 @@ func (l *Layer) BindTo(t Transport) {
 
 	freighter.UseOnAll(
 		insecureMiddleware,
-		t.AuthLogin,
 		t.AuthMethods,
 		t.AuthSessionCreate,
 		t.ConnectivityCheck,
@@ -617,7 +610,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.SchematicSymbolExportGroup,
 		t.SchematicSymbolImportGroup,
 		t.SchematicSymbolDeleteGroup,
-		t.SchematicSymbolRetrieveBuiltins,
 
 		// LINE PLOT
 		t.LinePlotCreate,
@@ -820,7 +812,6 @@ func (l *Layer) BindTo(t Transport) {
 	db := l.config.Distribution.DB
 
 	// AUTH
-	t.AuthLogin.BindHandler(l.Session.Login)
 	t.AuthMethods.BindHandler(l.Auth.Methods)
 	t.AuthChangePassword.BindHandler(bind.WritePrepared(
 		l.binder,
@@ -965,7 +956,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.SchematicSymbolDeleteGroup.BindHandler(
 		bind.Write(l.binder, l.Symbol.DeleteGroup),
 	)
-	t.SchematicSymbolRetrieveBuiltins.BindHandler(l.Symbol.RetrieveBuiltins)
 
 	// LINE PLOT
 	t.LinePlotCreate.BindHandler(bind.Write(l.binder, l.LinePlot.Create))
@@ -1213,7 +1203,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Auth:     cfg.Service.Auth,
 		Password: cfg.Service.Password,
 		User:     cfg.Service.User,
-		Identity: cfg.Distribution.Identity,
 	}); err != nil {
 		return nil, err
 	}

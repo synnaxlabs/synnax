@@ -37,8 +37,6 @@
 #include "core/pkg/transport/grpc/ni/device/device.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.grpc.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
-#include "core/pkg/transport/grpc/ranger/kv/kv.grpc.pb.h"
-#include "core/pkg/transport/grpc/ranger/kv/kv.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.grpc.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
@@ -59,14 +57,6 @@ Transport::Transport(
         grpc::auth::SessionCreateRequest,
         grpc::auth::SessionCreateResponse,
         grpc::auth::AuthSessionCreateService>>(pool, base_target);
-    this->auth_session_renew = std::make_unique<freighter::grpc::UnaryClient<
-        google::protobuf::Empty,
-        grpc::auth::SessionRenewResponse,
-        grpc::auth::AuthSessionRenewService>>(pool, base_target);
-    this->auth_session_retrieve = std::make_unique<freighter::grpc::UnaryClient<
-        grpc::auth::SessionRetrieveRequest,
-        grpc::auth::SessionRetrieveResponse,
-        grpc::auth::AuthSessionRetrieveService>>(pool, base_target);
     this->auth_session_delete = std::make_unique<freighter::grpc::UnaryClient<
         grpc::auth::SessionDeleteRequest,
         google::protobuf::Empty,
@@ -111,18 +101,6 @@ Transport::Transport(
         grpc::ranger::DispatchRequest,
         google::protobuf::Empty,
         grpc::ranger::RangeDispatchService>>(pool, base_target);
-    this->range_kv_delete = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::DeleteRequest,
-        google::protobuf::Empty,
-        grpc::kv::KVDeleteService>>(pool, base_target);
-    this->range_kv_retrieve = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::RetrieveRequest,
-        grpc::kv::RetrieveResponse,
-        grpc::kv::KVRetrieveService>>(pool, base_target);
-    this->range_kv_create = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::CreateRequest,
-        grpc::kv::CreateResponse,
-        grpc::kv::KVCreateService>>(pool, base_target);
     this->rack_create_client = std::make_unique<freighter::grpc::UnaryClient<
         grpc::rack::CreateRequest,
         grpc::rack::CreateResponse,
@@ -263,10 +241,6 @@ Transport::Transport(
         grpc::arc::RetrieveRequest,
         ::api::arc::pb::RetrieveResponse,
         grpc::arc::ArcRetrieveService>>(pool, base_target);
-    this->arc_delete = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::arc::DeleteRequest,
-        google::protobuf::Empty,
-        grpc::arc::ArcDeleteService>>(pool, base_target);
     this->icd_create = std::make_shared<freighter::grpc::UnaryClient<
         grpc::icd::CreateRequest,
         grpc::icd::CreateResponse,
@@ -296,9 +270,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     range_retrieve->use(mw);
     range_create->use(mw);
     range_dispatch->use(mw);
-    range_kv_delete->use(mw);
-    range_kv_retrieve->use(mw);
-    range_kv_create->use(mw);
     rack_create_client->use(mw);
     rack_retrieve->use(mw);
     rack_delete->use(mw);
@@ -334,7 +305,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     certificate_delete->use(mw);
     arc_create->use(mw);
     arc_retrieve->use(mw);
-    arc_delete->use(mw);
     icd_create->use(mw);
     icd_retrieve->use(mw);
     enumeration_retrieve->use(mw);

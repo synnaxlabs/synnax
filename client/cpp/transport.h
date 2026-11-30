@@ -39,8 +39,6 @@ struct Transport {
     void use(const std::shared_ptr<freighter::Middleware> &) const;
 
     std::unique_ptr<auth::SessionCreateClient> auth_session_create;
-    std::unique_ptr<auth::SessionRenewClient> auth_session_renew;
-    std::unique_ptr<auth::SessionRetrieveClient> auth_session_retrieve;
     std::unique_ptr<auth::SessionDeleteClient> auth_session_delete;
     std::unique_ptr<auth::apikey::CreateClient> auth_api_key_create;
     std::unique_ptr<auth::apikey::RetrieveClient> auth_api_key_retrieve;
@@ -52,9 +50,6 @@ struct Transport {
     std::unique_ptr<ranger::RetrieveClient> range_retrieve;
     std::unique_ptr<ranger::CreateClient> range_create;
     std::unique_ptr<ranger::DispatchClient> range_dispatch;
-    std::shared_ptr<ranger::kv::DeleteClient> range_kv_delete;
-    std::shared_ptr<ranger::kv::RetrieveClient> range_kv_retrieve;
-    std::shared_ptr<ranger::kv::CreateClient> range_kv_create;
     std::unique_ptr<rack::CreateClient> rack_create_client;
     std::unique_ptr<rack::RetrieveClient> rack_retrieve;
     std::unique_ptr<rack::DeleteClient> rack_delete;
@@ -89,7 +84,6 @@ struct Transport {
     std::shared_ptr<certificate::DeleteClient> certificate_delete;
     std::shared_ptr<arc::CreateClient> arc_create;
     std::shared_ptr<arc::RetrieveClient> arc_retrieve;
-    std::shared_ptr<arc::DeleteClient> arc_delete;
     std::shared_ptr<icd::CreateClient> icd_create;
     std::shared_ptr<icd::RetrieveClient> icd_retrieve;
     std::shared_ptr<enumeration::RetrieveClient> enumeration_retrieve;
