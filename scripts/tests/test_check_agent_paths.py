@@ -8,9 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import subprocess
+import sys
 from pathlib import Path
 
-from check_agent_paths import check
+import pytest
+
+from check_agent_paths import check, main
 
 FOLDER = "." + "claude"
 
@@ -55,3 +58,29 @@ class TestCheck:
         _repo(tmp_path, {})
         (tmp_path / "a.md").write_text("CLAUDE" + ".md\n")
         assert check(root=tmp_path) == []
+
+    def test_should_raise_outside_a_repository(self, tmp_path: Path) -> None:
+        with pytest.raises(RuntimeError):
+            check(root=tmp_path)
+
+
+class TestMain:
+    def test_should_fail_and_print_each_match(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        _repo(tmp_path, {"a.md": "CLAUDE" + ".md\n"})
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["check_agent_paths.py"])
+        assert main() == 1
+        assert "a.md:1:" in capsys.readouterr().out
+
+    def test_should_pass_on_a_clean_repository(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _repo(tmp_path, {"a.md": "AGENTS.md\n"})
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["check_agent_paths.py"])
+        assert main() == 0
