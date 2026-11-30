@@ -67,7 +67,7 @@ func (v *validator) validate(req Request) error {
 		}
 		ch, ok := v.channels[k]
 		if !ok {
-			return errors.Wrapf(validate.ErrValidation, "invalid key: %s", k)
+			return notOpenedError(k)
 		}
 		s := req.Frame.RawSeriesAt(rawI)
 		if err := s.Validate(); err != nil {
@@ -78,6 +78,14 @@ func (v *validator) validate(req Request) error {
 		}
 	}
 	return nil
+}
+
+// notOpenedError returns the error for a key that the writer was not opened with.
+func notOpenedError(k channel.Key) error {
+	return cesium.ChannelError{
+		Key: uint32(k),
+		Err: errors.Wrap(validate.ErrValidation, "not opened by the writer"),
+	}
 }
 
 func validateSeriesDataType(ch channel.Channel, s telem.Series) error {
@@ -103,7 +111,7 @@ func (v *validator) validateIndexes(keys channel.Keys) error {
 	for _, k := range keys {
 		ch, ok := v.channels[k]
 		if !ok {
-			return errors.Wrapf(validate.ErrValidation, "invalid key: %s", k)
+			return notOpenedError(k)
 		}
 		if !ch.IsIndex {
 			return cesium.ChannelError{

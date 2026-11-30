@@ -295,7 +295,10 @@ var _ = Describe("Writer", func() {
 					},
 				))).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("invalid key")),
+					MatchError(fmt.Sprintf(
+						"channel <%d>: not opened by the writer: validation error",
+						other.Key(),
+					)),
 				))
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -396,14 +399,14 @@ var _ = Describe("Writer", func() {
 			func(
 				ctx SpecContext,
 				indexes func(data, other channel.Channel) channel.Keys,
-				message func(data channel.Channel) string,
+				message func(data, other channel.Channel) string,
 			) {
 				idx, data := createIndexed(ctx, telem.Int64T)
 				other, _ := createIndexed(ctx, telem.Int64T)
 				w := openWriter(ctx, channel.Keys{idx.Key(), data.Key()})
 				Expect(w.EndDomain(indexes(data, other))).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message(data))),
+					MatchError(ContainSubstring(message(data, other))),
 				))
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -412,7 +415,7 @@ var _ = Describe("Writer", func() {
 				func(data, _ channel.Channel) channel.Keys {
 					return channel.Keys{data.Key()}
 				},
-				func(data channel.Channel) string {
+				func(data, _ channel.Channel) string {
 					return fmt.Sprintf(
 						"channel <%d>: not an index: validation error",
 						data.Key(),
@@ -424,12 +427,17 @@ var _ = Describe("Writer", func() {
 				func(_, other channel.Channel) channel.Keys {
 					return channel.Keys{other.Key()}
 				},
-				func(channel.Channel) string { return "invalid key" },
+				func(_, other channel.Channel) string {
+					return fmt.Sprintf(
+						"channel <%d>: not opened by the writer: validation error",
+						other.Key(),
+					)
+				},
 			),
 			Entry(
 				"no keys",
 				func(_, _ channel.Channel) channel.Keys { return nil },
-				func(channel.Channel) string { return "no indexes" },
+				func(_, _ channel.Channel) string { return "no indexes" },
 			),
 		)
 	})
