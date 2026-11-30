@@ -335,4 +335,73 @@ describe("HTTP.Server.useConnectModal", () => {
       headers: [{ name: "Accept", value: "application/json" }],
     });
   });
+
+  it("should clear a stored expected response", async () => {
+    const server = await createServer({
+      healthCheck: {
+        response: {
+          pointer: "/status",
+          expectedValueType: "string",
+          expectedValue: "ok",
+        },
+      },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByDisplayValue("/status")).toBeTruthy();
+    fireEvent.click(screen.getByText("Any success"));
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.healthCheck.response).toBeUndefined();
+  });
+
+  it("should save a null expected value at the same pointer", async () => {
+    const server = await createServer({
+      healthCheck: {
+        response: { pointer: "/count", expectedValueType: "number", expectedValue: 3 },
+      },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByDisplayValue("3")).toBeTruthy();
+    fireEvent.click(screen.getByText("Null"));
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.healthCheck.response).toEqual({
+      pointer: "/count",
+      expectedValueType: "null",
+    });
+  });
+
+  it("should save the health check query parameters and body", async () => {
+    const server = await createServer({
+      healthCheck: { queryParams: [{ parameter: "probe", value: "shallow" }] },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByDisplayValue("shallow"), {
+      target: { value: "deep" },
+    });
+    fireEvent.change(screen.getByPlaceholderText('{"check": "ping"}'), {
+      target: { value: '{"check": "all"}' },
+    });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.healthCheck).toMatchObject({
+      queryParams: [{ parameter: "probe", value: "deep" }],
+      body: '{"check": "all"}',
+    });
+  });
 });
