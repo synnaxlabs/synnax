@@ -1211,12 +1211,14 @@ describe("Kafka read form", () => {
       /**
        * Renders a record of the key whose message has the payload, opens it, and
        * answers the sample of its topic.
+       * @param siblings - Other records of the topic.
        * @returns the sample command.
        */
       const openRecord = async (
         value: icd.Message["payload"],
         answer: Omit<CommandAnswer, "type">,
         recordKey = "",
+        siblings: Kafka.Task.ReadRecord[] = [],
       ): Promise<task.Command> => {
         const rec = await createRecord({
           fields: [createField("temperature", "float")],
@@ -1225,7 +1227,7 @@ describe("Kafka read form", () => {
         });
         const sample: { answered?: Promise<task.Command[]> } = {};
         await renderRead({
-          records: [rec],
+          records: [rec, ...siblings],
           beforeRender: async (dev) => {
             await client.icds.dispatch(
               rec.icd,
@@ -1257,7 +1259,7 @@ describe("Kafka read form", () => {
           sampledRecord("oven-1", 1, "text", "1,2"),
         ];
         const cmd = await openRecord(TEXT, sampledOf({ records }), "oven-1");
-        expect(cmd.args).toMatchObject({ topics: [TOPIC], newest: true });
+        expect(cmd.args).toMatchObject({ topics: [TOPIC], newest: true, count: 1000 });
         expect((await screen.findByText("3.5")).nextSibling?.textContent).toBe("0");
         expect(screen.queryByText("9")).toBeNull();
       });
@@ -1286,12 +1288,73 @@ describe("Kafka read form", () => {
         await screen.findByText(`Read no record with key oven-1 from ${TOPIC}.`);
       });
 
+      /** @returns a record of the key on the topic of openRecord. */
+      const createSibling = async (recordKey: string) =>
+        await createRecord({
+          fields: [createField("temperature", "float")],
+          recordKey,
+        });
+
+      it.each([
+        ["skip the records of a key that an enabled record reads", false, "3.5", "9"],
+        ["show the records of a key that a disabled record reads", true, "9", "3.5"],
+      ])("should %s for a record of no key", async (_, disabled, shown, hidden) => {
+        const sibling = await createSibling("oven-1");
+        const records = [
+          sampledRecord("oven-1", 2, "text", "9,8"),
+          sampledRecord("oven-2", 1, "text", "3.5,4"),
+        ];
+        await openRecord(TEXT, sampledOf({ records }), "", [{ ...sibling, disabled }]);
+        expect((await screen.findByText(shown)).nextSibling?.textContent).toBe("0");
+        expect(screen.queryByText(hidden)).toBeNull();
+      });
+
+      it("should say that other records read each record for a record of no key", async () => {
+        const records = [sampledRecord("oven-1", 1, "text", "1,2")];
+        await openRecord(TEXT, sampledOf({ records }), "", [
+          await createSibling("oven-1"),
+        ]);
+        await screen.findByText(
+          `Read no records from ${TOPIC} that no other record reads.`,
+        );
+      });
+
+      it.each([
+        [
+          "a key",
+          "oven-1",
+          `Key oven-1 is not in the newest records of ${TOPIC} that a sample reads.`,
+        ],
+        [
+          "no key",
+          "",
+          `Other records read each of the newest records of ${TOPIC} that a sample reads.`,
+        ],
+      ])(
+        "should say that the answer left out records once a sample for a record of %s reaches its count",
+        async (_, recordKey, description) => {
+          // The Core stops a sample at 1,000 records without marking it truncated.
+          const records = Array.from({ length: 1000 }, (_, i) =>
+            sampledRecord(
+              recordKey === "" ? "oven-1" : "oven-2",
+              1000 - i,
+              "text",
+              "1,2",
+            ),
+          );
+          const siblings = recordKey === "" ? [await createSibling("oven-1")] : [];
+          await openRecord(TEXT, sampledOf({ records }), recordKey, siblings);
+          await screen.findByText("Failed to read the last payload");
+          screen.getByText(description);
+        },
+      );
+
       it.each([
         ["no key", "", `The newest record of ${TOPIC} does not fit.`],
         [
           "a key",
           "oven-1",
-          `Key oven-1 is not in the newest records of ${TOPIC} that fit.`,
+          `Key oven-1 is not in the newest records of ${TOPIC} that a sample reads.`,
         ],
       ])(
         "should say that the answer left out records for a record of %s",

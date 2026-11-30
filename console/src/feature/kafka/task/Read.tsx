@@ -340,6 +340,17 @@ interface RecordDetailsProps {
  * The record key of a record. A record that reads one message also shows its timestamp,
  * which each message of a record that reads several shows on its own.
  */
+/** @returns the note for a sample of topic name that holds no record of the record. */
+const emptyMessage = (
+  name: string,
+  recordKey: string,
+  claimed: readonly string[],
+): string => {
+  if (recordKey !== "") return `Read no record with key ${recordKey} from ${name}.`;
+  if (claimed.length === 0) return `Read no records from ${name}.`;
+  return `Read no records from ${name} that no other record reads.`;
+};
+
 const RecordDetails: FC<RecordDetailsProps> = ({
   topic,
   path,
@@ -354,6 +365,13 @@ const RecordDetails: FC<RecordDetailsProps> = ({
   const isPreview = Task.useIsPreview();
   const name = PForm.useFieldValue(topicPath(topic).name);
   const recordKey = PForm.useFieldValue(path.recordKey);
+  const siblings = PForm.useFieldValue(topicPath(topic).records);
+  const claimed =
+    recordKey === ""
+      ? siblings
+          .filter((r) => !r.disabled && r.recordKey !== "")
+          .map((r) => r.recordKey)
+      : [];
   const reads = PForm.useFieldValue(path.messages);
   const icdKey = PForm.useFieldValue(path.icd);
   const read = PForm.useFieldValue(
@@ -400,16 +418,13 @@ const RecordDetails: FC<RecordDetailsProps> = ({
         </PForm.Section>
         {name !== "" && read != null && read.format !== "json" && (
           <ICD.LastPayload
-            key={device.key}
+            // A sibling that claims or frees a key changes the records this one reads.
+            key={[device.key, ...claimed].join("/")}
             payload={read}
             source={recordKey === "" ? name : `${name}, key ${recordKey}`}
             pendingMessage={`Reading ${name}`}
-            emptyMessage={
-              recordKey === ""
-                ? `Read no records from ${name}.`
-                : `Read no record with key ${recordKey} from ${name}.`
-            }
-            sample={(client) => lastRecord(client, device, name, recordKey)}
+            emptyMessage={emptyMessage(name, recordKey, claimed)}
+            sample={(client) => lastRecord(client, device, name, recordKey, claimed)}
           />
         )}
         {reads.length === 1 && (
