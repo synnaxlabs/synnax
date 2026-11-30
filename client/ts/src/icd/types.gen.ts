@@ -27,6 +27,10 @@ export const BYTE_ORDERS = ["little_endian", "big_endian"] as const;
 export const byteOrderZ = z.enum(BYTE_ORDERS);
 export type ByteOrder = z.infer<typeof byteOrderZ>;
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 export const IMPORT_FORMATS = ["dbc", "csv", "xlsx"] as const;
 export const importFormatZ = z.enum(IMPORT_FORMATS);
 export type ImportFormat = z.infer<typeof importFormatZ>;
@@ -62,6 +66,15 @@ export const pollZ = z.object({
   rate: z.number().gt(0).max(1000000000).default(1),
 });
 export interface Poll extends z.infer<typeof pollZ> {}
+
+/** Order is a sort of icds. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort by key. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -492,6 +505,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the icd at the position. */
   key: keyZ,
+  /** name is the name of the icd at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -595,6 +610,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the icds that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the icds. An absent order sorts them by key. */
+  order: orderZ.optional(),
   /** after starts the icds strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most icds to return. */

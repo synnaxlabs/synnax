@@ -239,6 +239,63 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createSlave(ctx, func(s *slave.Slave) { s.Name = "b" })
+			a := createSlave(ctx, func(s *slave.Slave) { s.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool, after *apislave.Cursor) []slave.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apislave.RetrieveRequest{
+						Where: &slave.Where{
+							Key: &filter.Set[slave.Key]{In: []slave.Key{a.Key, b.Key}},
+						},
+						After: after,
+						Order: &apislave.Order{
+							Field:      apislave.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Slaves,
+					func(e slave.Slave, _ int) slave.Key { return e.Key },
+				)
+			}
+			Expect(byName(false, nil)).To(Equal([]slave.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]slave.Key{b.Key, a.Key}))
+			pastA := &apislave.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]slave.Key{b.Key}))
+			pastB := &apislave.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]slave.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apislave.RetrieveRequest, message string) {
+				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apislave.RetrieveRequest{
+					Order: &apislave.Order{Field: apislave.OrderFieldName},
+					After: &apislave.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apislave.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apislave.Order{Field: apislave.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should reject a named slave when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
