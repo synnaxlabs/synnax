@@ -11,6 +11,7 @@ package server_test
 
 import (
 	"context"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -279,10 +280,9 @@ var _ = Describe("Service", func() {
 			Entry("a duplicate write with a reordered query", func(s *server.Server) {
 				a := http.QueryParam{Parameter: "a", Value: "1"}
 				b := http.QueryParam{Parameter: "b", Value: "2"}
-				s.Writes = []server.Write{
-					write("/valve", key(3), a, b),
-					write("/valve", key(4), b, a),
-				}
+				reordered := write("/valve", key(4), b, a)
+				reordered.Key = "reordered"
+				s.Writes = []server.Write{write("/valve", key(3), a, b), reordered}
 			}),
 			Entry("a duplicate write", func(s *server.Server) {
 				s.Writes = []server.Write{
@@ -429,6 +429,7 @@ var _ = Describe("Service", func() {
 		) {
 			s := newServer()
 			bound := func(r server.Read, ch int) server.Read {
+				r.Key = r.Key + strconv.Itoa(ch)
 				r.Channel = key(ch)
 				return r
 			}
@@ -446,12 +447,12 @@ var _ = Describe("Service", func() {
 				bound(reindexed, 8),
 			}
 			put := write("/valve", key(9))
+			put.Key = "put"
 			put.Request.Method = http.MethodPut
-			s.Writes = []server.Write{
-				write("/valve", key(3)),
-				put,
-				write("/valve", key(4), http.QueryParam{Parameter: "id", Value: "1"}),
-			}
+			id := http.QueryParam{Parameter: "id", Value: "1"}
+			queried := write("/valve", key(4), id)
+			queried.Key = "queried"
+			s.Writes = []server.Write{write("/valve", key(3)), put, queried}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		})
 	})

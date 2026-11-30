@@ -46,7 +46,7 @@ var _ = Describe("Server", func() {
 
 	read := func(pointer string) v0.Read {
 		return v0.Read{
-			Key:     "read",
+			Key:     "read" + pointer,
 			Request: v0.ReadRequest{Method: http.MethodGet},
 			Pointer: pointer,
 			Index:   1,
@@ -252,8 +252,16 @@ var _ = Describe("Server", func() {
 		}, "reads"),
 		Entry("two writes that one channel sends", func(s *v0.Server) {
 			s.Writes = []v0.Write{
-				{Request: v0.Request{Method: http.MethodPost, Path: "/a"}, Channel: 3},
-				{Request: v0.Request{Method: http.MethodPost, Path: "/b"}, Channel: 3},
+				{
+					Key:     "a",
+					Request: v0.Request{Method: http.MethodPost, Path: "/a"},
+					Channel: 3,
+				},
+				{
+					Key:     "b",
+					Request: v0.Request{Method: http.MethodPost, Path: "/b"},
+					Channel: 3,
+				},
 			}
 		}, "writes"),
 	)
