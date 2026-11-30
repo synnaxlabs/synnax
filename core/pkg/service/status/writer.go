@@ -66,8 +66,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // Set creates or updates a status. A status with an owner goes to the status its owner
 // holds, whatever key it carries. Otherwise, Set uses the status's key, or a new UUID
 // when the key is empty. A create stores the labels and owner s carries. An update
-// keeps the stored owner and labels. Labels change only through AddLabels,
-// ReplaceLabels, and RemoveLabels. On return, s holds what was stored.
+// keeps the stored owner and labels. On return, s holds what was stored.
 func (w Writer) Set[D any](ctx context.Context, s *Status[D]) error {
 	if err := w.validate(*s); err != nil {
 		return err
