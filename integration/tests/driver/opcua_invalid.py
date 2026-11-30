@@ -13,6 +13,8 @@ Each test saves a task with an invalid setting and verifies the driver rejects
 it with an error status when the task is started.
 """
 
+from uuid import uuid4
+
 from examples.opcua import OPCUASim
 
 import synnax as sy
@@ -44,7 +46,7 @@ class OPCUAInvalidConfig(SimulatorCase):
 
     def setup(self) -> None:
         super().setup()
-        self.device = self.client.devices.retrieve(name=self.device_name)
+        self.server = self.client.opcua.servers.retrieve(name=self.device_name)
 
     def run(self) -> None:
         self.test_nonexistent_device()
@@ -60,7 +62,7 @@ class OPCUAInvalidConfig(SimulatorCase):
         task = self._read_task(
             "OPCUA Invalid Device Test",
             self._float_channel("opcua_inv_dev_idx", "opcua_inv_dev_ch"),
-            device="nonexistent_device_key_12345",
+            device=uuid4(),
         )
         message = assert_configure_rejected(self.client, task, "nonexistent device")
         self.log(f"  Correctly rejected (nonexistent device): {message}")
@@ -127,17 +129,17 @@ class OPCUAInvalidConfig(SimulatorCase):
         name: str,
         channel: int,
         *,
-        device: str | None = None,
+        device: sy.opcua.server.Key | None = None,
         node_id: str = "NS=2;I=8",
         sample_rate: sy.Rate = 100 * sy.Rate.HZ,
         stream_rate: sy.Rate = 25 * sy.Rate.HZ,
         disabled: bool = False,
     ) -> sy.opcua.ReadTask:
         """Return a read task that reads node_id into channel as float32 samples, on
-        the simulator's device unless device says otherwise."""
+        the simulator's server unless device says otherwise."""
         return sy.opcua.ReadTask(
             name=name,
-            device=self.device.key if device is None else device,
+            device=self.server.key if device is None else device,
             sample_rate=sample_rate,
             stream_rate=stream_rate,
             channels=[
