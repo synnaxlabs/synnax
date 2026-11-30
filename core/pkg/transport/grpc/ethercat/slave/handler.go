@@ -43,7 +43,7 @@ type (
 	dispatchServer = grpc.UnaryServer[
 		slave.DispatchRequest,
 		*DispatchRequest,
-		struct{},
+		slave.DispatchResponse,
 		*emptypb.Empty,
 	]
 	deleteServer = grpc.UnaryServer[
@@ -172,7 +172,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.EtherCATSlaveRetrieve = retrieve
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
+		ResponseTranslator: grpc.DropTranslator[slave.DispatchResponse]{},
 		ServiceDesc:        &EtherCATSlaveDispatchService_ServiceDesc,
 		Errors:             errs,
 	}
