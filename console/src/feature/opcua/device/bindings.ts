@@ -10,14 +10,11 @@
 import type { channel, opcua, Synnax } from "@synnaxlabs/client";
 import { caseconv } from "@synnaxlabs/x";
 
-import { commandTimeout, readNodeTimeout } from "@/feature/opcua/device/commandTimeout";
+import { readNodeTimeout } from "@/feature/opcua/device/commandTimeout";
 import { use } from "@/feature/opcua/device/queries";
 import type { ScanTarget } from "@/feature/opcua/device/scanCommand";
 import { type Device, type Properties, SCHEMAS } from "@/feature/opcua/device/types";
-import {
-  commandTimeout as serverCommandTimeout,
-  readNodeTimeout as serverReadNodeTimeout,
-} from "@/feature/opcua/server/command";
+import { readNodeTimeout as serverReadNodeTimeout } from "@/feature/opcua/server/command";
 import { use as useServer } from "@/feature/opcua/server/queries";
 import { FLAGS } from "@/flags";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -90,7 +87,6 @@ const fromDevice = ({ key, name, rack, configured, properties }: Device): Target
   rack,
   configured: configured ?? false,
   bindings: fromProperties(properties),
-  commandTimeout: commandTimeout(properties.connection),
   readNodeTimeout: readNodeTimeout(properties.connection),
 });
 
@@ -134,7 +130,6 @@ const fromServer = (server: opcua.server.Server): Target => ({
   configured: true,
   bindings: toBindings(server),
   connection: server.connection,
-  commandTimeout: serverCommandTimeout(server.connection),
   readNodeTimeout: serverReadNodeTimeout(server.connection),
 });
 

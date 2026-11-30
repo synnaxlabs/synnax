@@ -73,8 +73,6 @@ export interface ScanTarget {
   rack: number;
   /** The connection of a typed server, which commands carry in place of its key. */
   connection?: opcua.server.Connection;
-  /** How long a command that connects to the server may take. */
-  commandTimeout: TimeSpan;
   /** How long a read node command may take. */
   readNodeTimeout: TimeSpan;
 }

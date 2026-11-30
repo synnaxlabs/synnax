@@ -122,7 +122,6 @@ const browseNodes = async (
   const res = await sendScanCommand(client, target.rack, {
     type: BROWSE_COMMAND_TYPE,
     args: { ...args, node_id: parent?.nodeId ?? "", field: parent?.field ?? "" },
-    timeout: target.commandTimeout,
     ...grant,
   });
   if (res.variant === "error") throw status.toError(res);
