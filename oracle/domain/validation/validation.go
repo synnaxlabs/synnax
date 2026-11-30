@@ -14,6 +14,7 @@ package validation
 
 import (
 	"cmp"
+	"slices"
 
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/set"
@@ -25,8 +26,9 @@ type Rules struct {
 	MaxLength *int64
 	// MaxBytes bounds the UTF-8 byte length of a string.
 	MaxBytes *int64
-	// Unique names the field of a list item that no two items may share.
-	Unique *string
+	// Unique names the fields of a list item that no two items may share, one rule
+	// each.
+	Unique []string
 	Min    *Number
 	GT     *Number
 	Max    *Number
@@ -99,7 +101,7 @@ func Parse(domain resolution.Domain) *Rules {
 		case "max_bytes":
 			rules.MaxBytes = &v.IntValue
 		case "unique":
-			rules.Unique = &v.IdentValue
+			rules.Unique = append(rules.Unique, v.IdentValue)
 		case "min":
 			rules.Min = newNumber(v)
 		case "gt":
@@ -217,9 +219,10 @@ func Merge(a, b *Rules) *Rules {
 	out.MinLength = tighterLength(a.MinLength, b.MinLength, true)
 	out.MaxLength = tighterLength(a.MaxLength, b.MaxLength, false)
 	out.MaxBytes = tighterLength(a.MaxBytes, b.MaxBytes, false)
-	if out.Unique == nil {
-		out.Unique = b.Unique
-	}
+	out.Unique = slices.Compact(slices.Sorted(slices.Values(append(
+		slices.Clone(a.Unique),
+		b.Unique...,
+	))))
 	if out.MultipleOf == nil {
 		out.MultipleOf = b.MultipleOf
 	}
@@ -275,6 +278,6 @@ func IsEmpty(r *Rules) bool {
 		return true
 	}
 	return !r.Required && !r.Finite && r.MinLength == nil && r.MaxLength == nil &&
-		r.MaxBytes == nil && r.Unique == nil && r.Min == nil && r.GT == nil &&
+		r.MaxBytes == nil && len(r.Unique) == 0 && r.Min == nil && r.GT == nil &&
 		r.Max == nil && r.MultipleOf == nil && r.Pattern == nil
 }

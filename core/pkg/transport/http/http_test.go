@@ -210,6 +210,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/opcua/server/retrieve",
 			),
 			Entry(
+				"unary MQTT broker create",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/create",
+			),
+			Entry(
+				"unary MQTT broker retrieve",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/retrieve",
+			),
+			Entry(
 				"unary OPC UA server create",
 				http.MethodPost,
 				"/api/v1/opcua/server/create",
@@ -260,6 +270,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/labjack/device/delete",
 			),
 			Entry(
+				"unary MQTT broker dispatch",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/dispatch",
+			),
+			Entry(
+				"unary MQTT broker delete",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/delete",
+			),
+			Entry(
 				"unary HTTP server update",
 				http.MethodPost,
 				"/api/v1/http/server/update",
@@ -285,6 +305,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/master/update",
 			),
 			Entry(
+				"unary EtherCAT master dispatch",
+				http.MethodPost,
+				"/api/v1/ethercat/master/dispatch",
+			),
+			Entry(
 				"unary EtherCAT master delete",
 				http.MethodPost,
 				"/api/v1/ethercat/master/delete",
@@ -305,11 +330,61 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/slave/update",
 			),
 			Entry(
+				"unary EtherCAT slave dispatch",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/dispatch",
+			),
+			Entry(
 				"unary EtherCAT slave delete",
 				http.MethodPost,
 				"/api/v1/ethercat/slave/delete",
 			),
+			Entry(
+				"unary Sift environment create",
+				http.MethodPost,
+				"/api/v1/sift/environment/create",
+			),
+			Entry(
+				"unary Sift environment retrieve",
+				http.MethodPost,
+				"/api/v1/sift/environment/retrieve",
+			),
+			Entry(
+				"unary Sift environment delete",
+				http.MethodPost,
+				"/api/v1/sift/environment/delete",
+			),
+			Entry(
+				"unary Kafka cluster create",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/create",
+			),
+			Entry(
+				"unary Kafka cluster retrieve",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/retrieve",
+			),
+			Entry(
+				"unary Kafka cluster update",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/update",
+			),
+			Entry(
+				"unary Kafka cluster delete",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/delete",
+			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
+			Entry(
+				"unary range KV create",
+				http.MethodPost,
+				"/api/v1/range/kv/create",
+			),
+			Entry(
+				"unary range KV retrieve",
+				http.MethodPost,
+				"/api/v1/range/kv/retrieve",
+			),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
 			Entry("unary secret resolve", http.MethodPost, "/api/v1/secret/resolve"),
 			Entry(

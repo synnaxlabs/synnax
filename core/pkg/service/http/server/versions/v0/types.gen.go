@@ -843,6 +843,8 @@ func (r ReadRequest) Validate() error {
 
 // Read binds a value in the responses of a request to a channel.
 type Read struct {
+	// Key uniquely identifies the binding within the server.
+	Key string `json:"key" msgpack:"key"`
 	// Request is the request whose responses hold the value.
 	Request ReadRequest `json:"request" msgpack:"request"`
 	// Pointer is the JSON Pointer to the value in the response body.
@@ -881,6 +883,7 @@ func (r *Read) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r Read) Validate() error {
 	v := validate.New("Read")
+	v.NotEmptyString("key", r.Key)
 	v.Ternary("pointer", !validatePattern2.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
@@ -890,6 +893,8 @@ func (r Read) Validate() error {
 
 // Write binds a request to the channel whose commands send it.
 type Write struct {
+	// Key uniquely identifies the binding within the server.
+	Key string `json:"key" msgpack:"key"`
 	// Request is the request that commands send.
 	Request Request `json:"request" msgpack:"request"`
 	// Channel is the channel whose commands send the request.
@@ -924,6 +929,7 @@ func (w *Write) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (w Write) Validate() error {
 	v := validate.New("Write")
+	v.NotEmptyString("key", w.Key)
 	v.NonZero("channel", w.Channel)
 	v.Exec(func() error { return validate.PathedError(w.Request.Validate(), "request") })
 	return v.Error()
@@ -1012,7 +1018,9 @@ func (s Server) Validate() error {
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)
 	v.LessThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 64)
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
+	v.Unique("reads", "key", len(s.Reads), func(i int) any { return s.Reads[i].Key })
 	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
+	v.Unique("writes", "key", len(s.Writes), func(i int) any { return s.Writes[i].Key })
 	v.Exec(func() error { return validate.PathedError(s.Scheme.Validate(), "scheme") })
 	v.Exec(func() error { return validate.PathedError(s.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(s.Auth.Validate(), "auth") })

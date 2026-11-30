@@ -243,21 +243,25 @@ no value at the pointer of the field:
   channel.
 
 The scale and offset apply to a number default. When a field that a task reads has no
-default, the task skips each document that has no value for the field.
+default, or a now or random default, the task skips each document that has no value for
+the field.
 
 A float default can be NaN, so that a read writes NaN for a missing value. A write of a
 JSON message cannot send a NaN default. A float default cannot be infinite.
 
 A JSON default is JSON text, and a bytes default is base64 text, such as `AQI=`. A
-timestamp default is now, the time of each read or write, or a constant time. In Python,
-the class is `NowTimestampDefault` or `ConstantTimestampDefault`. In TypeScript, `type`
-is `"now"` or `"constant"`. A UUID default is random, a new UUID for each message, or a
-constant UUID. In Python, the class is `RandomUUIDDefault` or `ConstantUUIDDefault`. In
-TypeScript, `type` is `"random"` or `"constant"`.
+timestamp default is now, the time of each write, or a constant time. In Python, the
+class is `NowTimestampDefault` or `ConstantTimestampDefault`. In TypeScript, `type` is
+`"now"` or `"constant"`. A UUID default is random, a new UUID for each message that a
+write sends, or a constant UUID. In Python, the class is `RandomUUIDDefault` or
+`ConstantUUIDDefault`. In TypeScript, `type` is `"random"` or `"constant"`.
 
 To set a default in the Console, open the **Options** of the field, select **Optional**,
 and set the **Default**. A timestamp default is **Now** or **Constant**, and a UUID
-default is **Random** or **Constant**.
+default is **Random** or **Constant**. **Optional** starts the default at the zero of
+the type, such as 0, the Unix epoch, or the nil UUID. In the details of a write task, a
+timestamp starts at **Now** and a UUID at **Random**. The details of a read task offer
+only a constant default, because a read ignores a now or random default.
 
 ### Enum values
 
@@ -404,8 +408,11 @@ A **Field value** identifier has these properties. In Python, the class is
   The integer field of the message that holds the identifier.
 </Field.Item>
 
-<Field.Item id="identifier-value" label="Value" field="value" type="number" default="0">
-  The raw value that the field must hold.
+<Field.Item id="identifier-value" label="Value" field="value" type="raw value" required>
+  The raw value that the field must hold: a signed or unsigned integer that fits the
+  field. It matches a decoded value that is the same number, whatever its kind. In
+  Python, the class is `IntegerRawValue` or `UnsignedRawValue`. In TypeScript, `type` is
+  `"integer"` or `"unsigned"`, and `value` is the number as text, such as `"4"`.
 </Field.Item>
 
 </Field.List>

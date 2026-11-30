@@ -363,6 +363,7 @@ class Where(BaseModel):
         name: Selects by name.
         serial: Selects by serial.
         resource_name: Selects by resource_name.
+        alias: Selects by alias.
         model: Selects by model.
         rack: Selects by rack.
     """
@@ -376,6 +377,7 @@ class Where(BaseModel):
     name: filter.String | None = None
     serial: filter.String | None = None
     resource_name: filter.String | None = None
+    alias: filter.String | None = None
     model: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
 
@@ -392,6 +394,7 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "serial": filter.StringInput,
         "resource_name": filter.StringInput,
+        "alias": filter.StringInput,
         "model": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
     },
@@ -551,6 +554,7 @@ class Identity(BaseModel):
         serial: Is the serial number of the device. Empty on simulated hardware.
         resource_name: Is the NI-MAX resource name of the device, a GUID that survives
             renames.
+        alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1.
         model: Is the product name of the device.
         chassis: Is the chassis that holds the device. Absent for a standalone device.
         hardware: Is what the Driver read from DAQmx about the device. An update without
@@ -560,6 +564,7 @@ class Identity(BaseModel):
     rack: rack_.Key = Field(gt=0, le=4294967295)
     serial: str = ""
     resource_name: str = Field(min_length=1)
+    alias: str = ""
     model: str = Field(min_length=1)
     chassis: chassis_.Key | None = None
     hardware: Hardware | None = None
@@ -575,6 +580,8 @@ class Device(BaseModel):
         serial: Is the serial number of the device. Empty on simulated hardware.
         resource_name: Is the NI-MAX resource name of the device, a GUID that survives
             renames.
+        alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it
+            on every scan, so it follows a rename.
         model: Is the product name of the device.
         chassis: Is the chassis that holds the device. Absent for a standalone device.
         hardware: Is what the Driver read from DAQmx about the device. Absent until the
@@ -594,6 +601,7 @@ class Device(BaseModel):
     name: str = Field(min_length=1)
     serial: str = ""
     resource_name: str = Field(min_length=1)
+    alias: str = ""
     model: str = Field(min_length=1)
     chassis: chassis_.Key | None = None
     hardware: Hardware | None = None

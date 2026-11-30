@@ -26,12 +26,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAPIUser(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API User Suite", SuiteConfig())
 }
 
@@ -47,7 +49,7 @@ var (
 	// The handlers below run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apiuser.CreateRequest, apiuser.CreateResponse]
 	del      freighter.UnaryHandler[apiuser.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apiuser.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiuser.DispatchRequest, apiuser.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apiuser.RetrieveRequest,
 		apiuser.RetrieveResponse,

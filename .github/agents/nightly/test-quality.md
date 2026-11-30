@@ -1,8 +1,8 @@
 # Theme: test quality
 
-Make weak tests prove what they claim. Read `docs/claude/testing.md` and the toolchain
-guide of the language first. Pick one package each night, starting with the specs that
-changed on `main` in the last 14 days.
+Make weak tests prove what they claim. Read the testing guide and the toolchain guide of
+the language that `AGENTS.md` names first. Pick one package each night, starting with
+the specs that changed on `main` in the last 14 days.
 
 Look for:
 

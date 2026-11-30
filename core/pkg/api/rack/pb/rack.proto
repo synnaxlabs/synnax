@@ -19,7 +19,8 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/rack/pb";
 
 // OrderField is a field that racks can be sorted by.
 enum OrderField {
-  ORDER_FIELD_NAME = 0;
+  ORDER_FIELD_UNSPECIFIED = 0;
+  ORDER_FIELD_NAME = 1;
 }
 
 // Cursor is a position in an order of racks: the sort value and the key of a rack.

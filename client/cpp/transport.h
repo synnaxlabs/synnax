@@ -17,6 +17,7 @@
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
+#include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/ni/chassis/chassis.h"
@@ -91,6 +92,7 @@ struct Transport {
     std::shared_ptr<arc::DeleteClient> arc_delete;
     std::shared_ptr<icd::CreateClient> icd_create;
     std::shared_ptr<icd::RetrieveClient> icd_retrieve;
+    std::shared_ptr<enumeration::RetrieveClient> enumeration_retrieve;
     std::unique_ptr<connection::CheckClient> connectivity_check;
     std::shared_ptr<control::RetrieveClient> control_retrieve;
 };

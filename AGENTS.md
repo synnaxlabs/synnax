@@ -34,10 +34,10 @@ touch files there. Claude Code reads them from v2.1.277. Codex does not expand a
 `@` import: read the imported file. Read these on demand when working outside a stubbed
 package or needing broader context:
 
-- `docs/claude/architecture.md` — system design, layering, data flow, gotchas
-- `docs/claude/testing.md` — cross-language testing + integration conductor (tc)
-- `docs/claude/integration-test.md` — writing integration tests (Arc gotchas)
-- `docs/claude/toolchains/{typescript,go,python,cpp,css}.md` — language rules
+- `docs/agents/architecture.md` — system design, layering, data flow, gotchas
+- `docs/agents/testing.md` — cross-language testing + integration conductor (tc)
+- `docs/agents/integration-test.md` — writing integration tests (Arc gotchas)
+- `docs/agents/toolchains/{typescript,go,python,cpp,css}.md` — language rules
 - `scripts/AGENTS.md` — repo scripts: formatting, copyright headers, codegen checks,
   versioning (also auto-loads)
 - `docs/tech/rfc/AGENTS.md` — RFC file names, front matter, headings, definition lists,
@@ -107,7 +107,7 @@ Dependencies are explicit, injected inputs — never reached for ambiently. All 
   injected, explicitly-constructed instance (`imex.Service`), never a package singleton
   that self-populates through the import graph.
 - **No load-time self-wiring**: no `init()` side effects, no `import _ "pkg"`. Wire at
-  the call site. (Go: `docs/claude/toolchains/go.md` Rule 10.)
+  the call site. (Go: `docs/agents/toolchains/go.md` Rule 10.)
 - **Pluggable dispatch** (handlers keyed by type/variant) is composed at an explicit
   wiring site: a module-level `const` map in TS (canonical), a runtime-assembled
   injected instance in Go/C++. Avoid runtime `Register` unless a stronger principle
@@ -224,7 +224,7 @@ Red flags. If any of these appear, rewrite immediately:
   deliberately non-standard algorithm) is acceptable; when in doubt, leave it out.
 - Never reference RFCs or external design docs in code.
 - Language-specific form (JSDoc tags, Go identifier-first sentences, Doxygen) lives in
-  `docs/claude/toolchains/`.
+  `docs/agents/toolchains/`.
 
 ## Git workflow rules
 
