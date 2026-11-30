@@ -61,6 +61,50 @@ export const createLabJackDevice = async (
   );
 };
 
+export interface CreateTypedLabJackDeviceOptions {
+  model?: "t4" | "t7";
+  identifier?: string;
+}
+
+/**
+ * Creates a rack and a typed LabJack device on the live Core, with a unique identifier
+ * unless one is given. Task configs still reference the generic device table, so a
+ * generic device holds the same key, as a migrated device does.
+ */
+export const createTypedLabJackDevice = async (
+  client: Synnax,
+  {
+    model = "t7",
+    identifier = createIdentifier(),
+  }: CreateTypedLabJackDeviceOptions = {},
+): Promise<string> => {
+  const rack = await client.racks.create({ name: `lj_rack_${id.create()}` });
+  const name = `lj_dev_${id.create()}`;
+  const { key } = await client.labjack.devices.create({
+    rack: rack.key,
+    name,
+    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+    connection: "LJM_ctUSB",
+    model,
+    identifier,
+    ports: { model },
+  });
+  await client.devices.create(
+    {
+      key,
+      name,
+      rack: rack.key,
+      location: "dev1",
+      make: Device.MAKE,
+      model: model === "t7" ? Device.T7_MODEL : Device.T4_MODEL,
+      configured: true,
+      properties: { ...Device.ZERO_PROPERTIES, identifier },
+    },
+    Device.SCHEMAS,
+  );
+  return key;
+};
+
 /** Builds an analog read channel on the given port. */
 export const createAnalogReadChannel = (
   port: string,
