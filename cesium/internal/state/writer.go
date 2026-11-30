@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -106,12 +107,13 @@ func (r *openRequest) fail(err error) { r.w.done <- err }
 
 func (r *openRequest) run(s *State) { r.w.done <- s.openWriter(r.w) }
 
-// OpenWriter opens a writer of cfg. It returns an error that wraps
-// validate.ErrValidation when the start lies in stored data of one of its keys, when a
-// bounded claim starts inside another claim, or when another writer that is not bounded
-// claims one of its keys. The writer takes over each open segment of its keys that no
-// writer holds, when it has the same clock, type, and version, and every commit of it
-// is durable. The open queues until Run runs it: when ctx ends first, OpenWriter
+// OpenWriter opens a writer of cfg. It returns an error that wraps query.ErrNotFound
+// when one of its keys or its clock has a live delete intent. It returns an error that
+// wraps validate.ErrValidation when the start lies in stored data of one of its keys,
+// when a bounded claim starts inside another claim, or when another writer that is not
+// bounded claims one of its keys. The writer takes over each open segment of its keys
+// that no writer holds, when it has the same clock, type, and version, and every commit
+// of it is durable. The open queues until Run runs it: when ctx ends first, OpenWriter
 // returns the error of ctx, and the open never runs.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
@@ -133,6 +135,12 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 
 func (s *State) openWriter(w *Writer) error {
 	start := w.cfg.Start
+	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
+	for _, key := range keys {
+		if s.core.intents.Contains(key) {
+			return errors.Wrapf(query.ErrNotFound, "key %d has a delete intent", key)
+		}
+	}
 	for key := range w.types {
 		ch := s.core.channels[key]
 		if ch == nil {
@@ -168,7 +176,6 @@ func (s *State) openWriter(w *Writer) error {
 	if w.cfg.Bounded {
 		end = start
 	}
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
 			continue

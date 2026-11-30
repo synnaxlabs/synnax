@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -526,6 +527,22 @@ var _ = Describe("Writer", func() {
 						MatchError(ContainSubstring("reaches the claim")),
 					))
 			})
+
+		DescribeTable("Should refuse a writer of a key with a live delete intent as "+
+			"not found", func(cfg state.WriterConfig) {
+			durable(&log.Intent{Key: 5})
+			Expect(s.OpenWriter(context.Background(), cfg)).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(ContainSubstring("key 5 has a delete intent")),
+			))
+		},
+			Entry("a key that it writes", clockWriter(100, false, 5)),
+			Entry("the clock that it pins", state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 100,
+			}),
+		)
 
 		It("Should let another writer claim a key after Close", func() {
 			w := open(clockWriter(100, false, 5))
