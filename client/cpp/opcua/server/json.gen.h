@@ -68,6 +68,9 @@ inline Connection Connection::parse(x::json::Parser parser) {
             "session_timeout",
             ::x::telem::TimeSpan(1200000000000)
         ),
+        .read_node_timeout = parser.field<std::optional<::x::telem::TimeSpan>>(
+            "read_node_timeout"
+        ),
     };
 }
 
@@ -79,6 +82,8 @@ inline x::json::json Connection::to_json() const {
     j["client_timeout"] = this->client_timeout.nanoseconds();
     j["secure_channel_lifetime"] = this->secure_channel_lifetime.nanoseconds();
     j["session_timeout"] = this->session_timeout.nanoseconds();
+    if (this->read_node_timeout.has_value())
+        j["read_node_timeout"] = this->read_node_timeout->nanoseconds();
     return j;
 }
 
@@ -133,7 +138,7 @@ inline x::json::json StatusDetails::to_json() const {
 inline Server Server::parse(x::json::Parser parser) {
     return Server{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .rack = parser.field<::synnax::rack::Key>("rack"),
+        .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .connection = parser.field<Connection>("connection"),
         .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
@@ -282,7 +287,9 @@ inline x::json::json UsernameAuth::to_json() const {
 
 inline CertificateAuth CertificateAuth::parse(x::json::Parser parser) {
     CertificateAuth result;
-    result.certificate = parser.field<::synnax::certificate::Key>("certificate");
+    result.certificate = parser.required_field<::synnax::certificate::Key>(
+        "certificate"
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -308,7 +315,9 @@ inline x::json::json FirstUseServerTrust::to_json() const {
 
 inline PinnedServerTrust PinnedServerTrust::parse(x::json::Parser parser) {
     PinnedServerTrust result;
-    result.certificate = parser.field<::synnax::certificate::Key>("certificate");
+    result.certificate = parser.required_field<::synnax::certificate::Key>(
+        "certificate"
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
