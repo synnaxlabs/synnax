@@ -415,6 +415,26 @@ var _ = Describe("Claim", func() {
 				To(BeIdenticalTo(c.Resource()))
 		})
 
+		It("Should move the start of a region back", func() {
+			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+			Expect(c.MoveStart(5 * telem.SecondTS)).To(Succeed())
+			Expect(MustBeOk(s.ResourceAt((5 * telem.SecondTS).SpanRange(1)))).
+				To(BeIdenticalTo(c.Resource()))
+			d := MustSucceed(s.Open(claim.Config[*int]{
+				Open:      open,
+				TimeRange: (5 * telem.SecondTS).Range(7 * telem.SecondTS),
+			}))
+			Expect(d.Resource()).To(BeIdenticalTo(c.Resource()))
+			Expect(opened).To(Equal(1))
+		})
+
+		It("Should refuse a move back that reaches a hold", func() {
+			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+			MustSucceed(s.Hold((5 * telem.SecondTS).Range(8 * telem.SecondTS)))
+			Expect(c.MoveStart(6 * telem.SecondTS)).
+				To(invalid("1970-01-01T00:00:06Z - :08 (2s)"))
+		})
+
 		It("Should refuse a move back that reaches another region", func() {
 			MustSucceed(s.Open(claim.Config[*int]{
 				Open:      open,
