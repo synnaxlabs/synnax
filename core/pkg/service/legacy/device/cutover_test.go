@@ -25,7 +25,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -71,7 +71,7 @@ var _ = Describe("Cutover", func() {
 			Name:       "NI 9205",
 			Make:       "NI",
 			Model:      "NI 9205",
-			Properties: msgpack.EncodedJSON{"identifier": "dev1"},
+			Properties: xjson.Object{"identifier": "dev1"},
 		}
 		Expect(svc.NewWriter(tx).Create(ctx, &dev)).To(Succeed())
 	})
@@ -97,7 +97,7 @@ var _ = Describe("Cutover", func() {
 
 	Describe("Quarantine with properties that JSON cannot encode", func() {
 		It("Should keep a string that is not valid UTF-8", func(ctx SpecContext) {
-			dev.Properties = msgpack.EncodedJSON{"serial": "\xff\xfe"}
+			dev.Properties = xjson.Object{"serial": "\xff\xfe"}
 			Expect(device.Quarantine(
 				ctx, tx, alamos.Instrumentation{}, dev, "bad serial",
 			)).To(Succeed())
@@ -109,7 +109,7 @@ var _ = Describe("Cutover", func() {
 		It("Should stage non-finite floats as strings and keep the rest", func(
 			ctx SpecContext,
 		) {
-			dev.Properties = msgpack.EncodedJSON{
+			dev.Properties = xjson.Object{
 				"rate":   math.NaN(),
 				"limits": []any{math.Inf(1), math.Inf(-1), 2.5},
 				"nested": map[string]any{"gain": math.NaN(), "name": "\xff"},
