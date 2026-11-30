@@ -403,6 +403,7 @@ Master::start(const std::function<void(const master::Image &)> &start_cycle) {
         );
     }
 
+    if (const auto err = this->check_sync_units()) return {.err = err};
     if (const auto err = this->clear_dc_activation()) return {.err = err};
 
     // The master requests SAFE-OP itself, once the bus cycles and SYNC0 runs.
@@ -1217,28 +1218,36 @@ x::errors::Error Master::clear_sync(const uint16_t pos) {
     return x::errors::NIL;
 }
 
-x::errors::Error Master::clear_dc_activation() {
-    std::string failed;
+x::errors::Error Master::check_sync_units() {
     for (int i = 1; i <= this->api->context.slavecount; ++i) {
-        if (this->record(i).group != ENABLED_GROUP || !this->record(i).hasdc) continue;
+        const auto pos = static_cast<uint16_t>(i);
+        auto &rec = this->record(pos);
+        if (!rec.hasdc) continue;
         std::array<uint8_t, 2> activation{};
         const int wkc = this->api->read_register(
-            i,
+            pos,
             ECT_REG_DCCUC,
             activation,
             EC_TIMEOUTRET3
         );
-        // A slave can show DC in its features and still have no SYNC unit, such as the
-        // EL2008. It refuses the read and has no activation to clear.
-        if (wkc == 0) continue;
-        x::errors::Error err;
-        if (wkc != 1)
-            err = this->dc_register_error(i, "read of", ECT_REG_DCCUC, wkc);
-        else if (activation != std::array<uint8_t, 2>{})
-            err = this->clear_sync(i);
-        if (!err) continue;
-        if (!failed.empty()) failed += "; ";
-        failed += err.data();
+        // SOEM reads DC from the features of the ESC, which an EL2008 shows with no
+        // SYNC unit behind it. Such a slave refuses the read.
+        if (wkc == 0)
+            rec.hasdc = 0;
+        else if (wkc < 0)
+            return this->dc_register_error(pos, "read of", ECT_REG_DCCUC, wkc);
+    }
+    return x::errors::NIL;
+}
+
+x::errors::Error Master::clear_dc_activation() {
+    std::string failed;
+    for (int i = 1; i <= this->api->context.slavecount; ++i) {
+        if (this->record(i).group != ENABLED_GROUP || !this->record(i).hasdc) continue;
+        if (const auto err = this->clear_sync(i)) {
+            if (!failed.empty()) failed += "; ";
+            failed += err.data();
+        }
     }
     if (failed.empty()) return x::errors::NIL;
     return x::errors::Error(errors::ACTIVATION_ERROR, failed);

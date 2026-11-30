@@ -374,11 +374,14 @@ private:
     /// @returns errors::ACTIVATION_ERROR when the slave does not take a write.
     x::errors::Error clear_sync(uint16_t pos);
 
+    /// @brief clears hasdc on each slave that refuses a read of its DC activation
+    /// (0x0980), so that configdc leaves it out of the clock chain.
+    /// @returns errors::ACTIVATION_ERROR when a slave does not reply to the read.
+    x::errors::Error check_sync_units();
+
     /// @brief writes zero to the DC activation registers (0x0980 and 0x0981) of every
-    /// enabled slave with a distributed clock when either is not zero, also after a
-    /// slave fails. Skips a slave that refuses a read of them.
-    /// @returns errors::ACTIVATION_ERROR that names each slave that failed a read or a
-    /// write.
+    /// enabled slave with a distributed clock, also after a slave fails a write.
+    /// @returns errors::ACTIVATION_ERROR that names each slave that failed a write.
     x::errors::Error clear_dc_activation();
 
     /// @brief waits until a frame carries the reference clock to the slaves, then until

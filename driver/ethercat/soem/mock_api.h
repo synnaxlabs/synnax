@@ -230,12 +230,9 @@ public:
     /// order of register_writes.
     std::vector<size_t> requests_before_write;
     /// @brief the values read_register gives, keyed by slave and address. A register
-    /// missing from the map reads as zero. A read that spans the address of another
-    /// register gets that value from there on. A write_register that reaches the slave
+    /// missing from the map reads as zero. A write_register that reaches the slave
     /// stores its value here.
     std::map<std::pair<uint16_t, uint16_t>, int64_t> register_values;
-    /// @brief the working counter read_register returns.
-    int read_register_return = 1;
     /// @brief registers, keyed by slave and address, whose reads get no reply.
     std::set<std::pair<uint16_t, uint16_t>> unanswered_reads;
     /// @brief registers, keyed by slave and address, whose reads return a working
@@ -531,22 +528,14 @@ public:
         const int timeout
     ) override {
         this->register_timeouts.push_back(timeout);
-        std::ranges::fill(data, 0);
-        for (size_t offset = 0; offset < data.size(); ++offset) {
-            const auto it = this->register_values.find(
-                {slave, static_cast<uint16_t>(address + offset)}
-            );
-            if (it == this->register_values.end()) continue;
-            const auto bytes = x::binary::to_little_endian(it->second);
-            std::copy_n(
-                bytes.begin(),
-                std::min(bytes.size(), data.size() - offset),
-                data.begin() + offset
-            );
-        }
+        const auto it = this->register_values.find({slave, address});
+        const auto bytes = x::binary::to_little_endian(
+            it == this->register_values.end() ? int64_t{0} : it->second
+        );
+        std::copy_n(bytes.begin(), data.size(), data.begin());
         if (this->unanswered_reads.contains({slave, address})) return EC_NOFRAME;
         if (this->refused_reads.contains({slave, address})) return 0;
-        return this->read_register_return;
+        return 1;
     }
 
     /// @brief like ecx_reconfig_slave, runs the slave's PO2SOconfig hook in PRE-OP and
