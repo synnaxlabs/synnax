@@ -47,8 +47,9 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// OnTargetSet maps the name of a table to a hook. The hook runs in the transaction
 	// of each write that sets an entry of that table which an entry of this table holds
 	// through a Use reference, or through a chain of them, after Gorp writes it, with
-	// the holding entry. Hooks of nearer holders run first, and each entry's hook runs
-	// once for a write. An error fails the write.
+	// the holding entry. Hooks of nearer holders run first. A holding entry's hook runs
+	// once for each entry that the write sets, so a hook must be idempotent. An error
+	// fails the write.
 	OnTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// Instrumentation is used for migration and populate logging.
 	alamos.Instrumentation
