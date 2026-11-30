@@ -106,6 +106,15 @@ func (s *storage) close() error {
 	return err
 }
 
+// clearErr clears the kept error and the errors of the stamper's readers, as a seek
+// clears the error of the storage iterator.
+func (s *storage) clearErr() {
+	s.err = nil
+	if s.stamper != nil {
+		s.stamper.setBounds(s.stamper.bounds)
+	}
+}
+
 func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, error) {
 	emit := func(fr cesium.Frame) error {
 		out := frame.NewFromStorage(fr)
@@ -136,16 +145,16 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 		}
 		return s.iter.PrevChunks(ctx, req.Span, emit)
 	case CommandSeekFirst:
-		s.err = nil
+		s.clearErr()
 		return s.iter.SeekFirst(), nil
 	case CommandSeekLast:
-		s.err = nil
+		s.clearErr()
 		return s.iter.SeekLast(), nil
 	case CommandSeekLE:
-		s.err = nil
+		s.clearErr()
 		return s.iter.SeekLE(req.Stamp), nil
 	case CommandSeekGE:
-		s.err = nil
+		s.clearErr()
 		return s.iter.SeekGE(req.Stamp), nil
 	case CommandValid:
 		return s.iter.Valid(), nil
