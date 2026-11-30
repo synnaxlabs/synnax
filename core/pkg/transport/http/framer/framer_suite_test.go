@@ -45,6 +45,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	svc := MustOpen(svctestutil.OpenLayer(ctx, node))
+	StartRun(svc.Framer.Run)
 	channelSvc, framerSvc = svc.Channel, svc.Framer
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
