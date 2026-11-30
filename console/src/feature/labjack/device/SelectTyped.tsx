@@ -17,6 +17,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { useMultiple } from "@/feature/labjack/device/queries";
 import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 
@@ -101,3 +102,9 @@ export const TYPED_SOURCE: Device.SelectSource = {
     return { rack, configured: identifier !== "" };
   },
 };
+
+/** Reads the typed LabJack devices for a task form with no device. Suspends. */
+export const useTypedNoneSelectedSource = (): Device.NoneSelectedSource => ({
+  retrieve: TYPED_SOURCE.retrieve,
+  any: useMultiple({ limit: 1 }).length > 0,
+});

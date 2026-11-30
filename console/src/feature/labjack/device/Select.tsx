@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { HARDWARE, TYPED_HARDWARE } from "@/feature/labjack/device/hardware";
-import { TYPED_SOURCE } from "@/feature/labjack/device/SelectTyped";
+import {
+  TYPED_SOURCE,
+  useTypedNoneSelectedSource,
+} from "@/feature/labjack/device/SelectTyped";
 import { MAKE } from "@/feature/labjack/device/types";
 import { FLAGS } from "@/flags";
 import { Device } from "@/platform/device";
@@ -16,7 +19,14 @@ import { Device } from "@/platform/device";
 const EMPTY_CONTENT = "No LabJack devices connected";
 
 const SOURCE = FLAGS.typedLabJackDevices ? TYPED_SOURCE : undefined;
-const CONFIGURE_HARDWARE = FLAGS.typedLabJackDevices ? TYPED_HARDWARE : HARDWARE;
+/** The hardware whose configure form opens for a device in a task form. */
+export const CONFIGURE_HARDWARE = FLAGS.typedLabJackDevices ? TYPED_HARDWARE : HARDWARE;
+
+const useGenericNoneSelectedSource = (): undefined => undefined;
+
+const useNoneSelectedSource = FLAGS.typedLabJackDevices
+  ? useTypedNoneSelectedSource
+  : useGenericNoneSelectedSource;
 
 const useConnect = (): Device.SelectConnect => {
   const find = Device.useFindModal();
@@ -27,6 +37,7 @@ export const useNoneSelected = (): Device.NoneSelectedParams => ({
   make: MAKE,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
+  source: useNoneSelectedSource(),
 });
 
 export const Select = () => {

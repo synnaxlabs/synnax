@@ -161,6 +161,50 @@ describe("device empty states", () => {
     });
   });
 
+  describe("NoneSelected with a source", () => {
+    const renderWithSource = async (
+      source: Device.NoneSelectedSource,
+      connect: Device.SelectConnect,
+      onConfigure = vi.fn(),
+    ): ReturnType<typeof renderWithDeviceForm> =>
+      await renderWithDeviceForm(
+        <>
+          <Device.NoneSelected
+            make={uniqueName("make")}
+            emptyContent="No test devices connected"
+            connect={connect}
+            source={source}
+            onConfigure={onConfigure}
+          />
+          <FormProbe />
+        </>,
+        { deviceKey: "", client },
+      );
+
+    it("should prompt to select a device when the source has one", async () => {
+      await renderWithSource(
+        { any: true, retrieve: vi.fn() },
+        { title: "test hardware", open: vi.fn() },
+      );
+      await screen.findByText("No device selected");
+      expect(screen.queryByText("Connect test hardware")).toBeNull();
+    });
+
+    it("should read a connected device from the source", async () => {
+      const onConfigure = vi.fn();
+      const retrieve = vi.fn(async () => ({ rack: 7, configured: false }));
+      await renderWithSource(
+        { any: false, retrieve },
+        { title: "test hardware", open: async () => "typed-key" },
+        onConfigure,
+      );
+      fireEvent.click(await screen.findByText("Connect test hardware"));
+      await screen.findByText("device:typed-key rack:7");
+      expect(retrieve).toHaveBeenCalledWith(client, "typed-key");
+      expect(onConfigure).toHaveBeenCalledWith("typed-key");
+    });
+  });
+
   it("should prompt to configure and hand the device key to onConfigure", () => {
     const onConfigure = vi.fn();
     render(
