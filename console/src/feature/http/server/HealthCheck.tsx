@@ -75,7 +75,7 @@ export const HealthCheckSection = (): ReactElement => {
         padHelpText={false}
         inputProps={BODY_INPUT_PROPS}
       />
-      <Input.Item label="Accept" padHelpText={false}>
+      <Input.Item label="Response" padHelpText={false}>
         <Select.Buttons<Accept>
           value={valueType == null ? "any" : "expected"}
           onChange={(accept: Accept) => handleValidate(accept === "expected")}
