@@ -423,6 +423,7 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		Name:          d.Name,
 		Serial:        serialOf(d, p),
 		ResourceName:  p.ResourceName,
+		Alias:         d.Location,
 		Model:         d.Model,
 		AnalogInput:   device.AnalogInputPorts{Index: optional(p.AnalogInput.Index)},
 		AnalogOutput:  make(map[uint16]device.AnalogOutputChannels),

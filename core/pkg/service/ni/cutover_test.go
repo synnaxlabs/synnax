@@ -294,6 +294,16 @@ var _ = Describe("Cutover", func() {
 			Len()).To(Equal(1))
 	})
 
+	It("Should take the alias from the location", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2B",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2B").Alias).To(Equal("Dev1"))
+	})
+
 	It("Should carry the hardware that the Driver stored", func(ctx SpecContext) {
 		createLegacy(ctx, legacy.Device{
 			Key:  "01BB4F2A",
