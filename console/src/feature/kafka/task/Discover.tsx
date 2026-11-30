@@ -18,10 +18,11 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import {
+  array,
   compare,
   id,
   json,
-  type payload,
+  payload,
   search,
   TimeSpan,
   TimeStamp,
@@ -40,7 +41,9 @@ import {
   groupsOf,
   type Inputs,
   isExtendable,
+  isKindReusable,
   isReusable,
+  kindsOf,
   type Picks,
   type Reads,
   sourceKey,
@@ -123,7 +126,7 @@ const FRAME = "records";
 
 const FORMAT_HELP = "Optional. A topic with no format gets one from its records.";
 
-const NO_READS: Reads = { messages: new Map(), jsonless: new Set() };
+const NO_READS: Reads = { messages: new Map(), jsonless: new Set(), icds: new Map() };
 
 const readNothing = (): Reads => NO_READS;
 
@@ -244,6 +247,17 @@ interface Option {
   fit: ICD.Reuse.Fit;
 }
 
+/** The messages of one ICD that the records of a shape can read for its kind. */
+interface KindFits {
+  icd: icd.Key;
+  /** Best first. */
+  options: Option[];
+  /** The option that fits best. Absent when none fits, or when two tie. */
+  best?: Option;
+  /** The count of options that tie for best. */
+  tied: number;
+}
+
 /** The ICD messages that the new records of a sampled topic read. */
 interface Found extends ICD.Reuse.Result {
   /**
@@ -251,6 +265,11 @@ interface Found extends ICD.Reuse.Result {
    * reading, else of each ICD that ties for it, best first in each ICD.
    */
   options: Option[][];
+  /**
+   * The messages that the records of each shape can read for its kind, by shape key:
+   * those of each ICD whose records read no message of the shape.
+   */
+  kinds: Map<string, KindFits[]>;
 }
 
 /**
@@ -260,6 +279,8 @@ interface Found extends ICD.Reuse.Result {
 type Choices = Map<string, icd.MessageKey | null>;
 
 const NO_CHOICES: Choices = new Map();
+
+const NO_SHAPES = new Set<string>();
 
 /** The value of the message select that chooses a new message. */
 const NEW_MESSAGE = "new";
@@ -291,7 +312,60 @@ const findReading = (
         .map((fit) => ({ icd: key, name, fit })),
     ),
   );
-  return { ...found, options };
+  const kinds = new Map(
+    sample.shapes.flatMap((shape): [string, KindFits[]][] => {
+      // The select of a shape with a key of no record picks for its new records.
+      if (shapes.includes(shape) || !isExtendable(shape, reads)) return [];
+      const unread = kindsOf(shape, reads);
+      if (unread.length === 0) return [];
+      const one: ICD.Reuse.Source = {
+        shapes: [ICD.Reuse.shapeOf(shape, newestFirst(sample, shape))],
+        stored: new Set(storedAt(topic, [shape], device)),
+      };
+      const reusable = ({ message }: ICD.Reuse.Fit) =>
+        isReusable(shape, ICD.jsonFields(message));
+      const fits = unread.map((key): KindFits => {
+        const held = icds.find((ic) => ic.key === key);
+        if (held == null) throw new Error(`No open ICD has the key ${key}`);
+        const messages = held.messages.filter((m) =>
+          isKindReusable(shape, m, key, sample.shapes, reads),
+        );
+        const optionOf = (fit: ICD.Reuse.Fit): Option => ({
+          icd: key,
+          name: held.name,
+          fit,
+        });
+        const { reading, candidates } = ICD.Reuse.find(one, [{ ...held, messages }]);
+        const best = reading?.fits[0];
+        return {
+          icd: key,
+          options: ICD.Reuse.fitsOf(one.shapes[0], messages, one.stored)
+            .filter(reusable)
+            .map(optionOf),
+          ...(best != null && reusable(best) ? { best: optionOf(best) } : {}),
+          tied: (candidates.at(0)?.fits[0] ?? []).filter(reusable).length,
+        };
+      });
+      return [[json.shapeKey(shape), fits]];
+    }),
+  );
+  return { ...found, options, kinds };
+};
+
+/**
+ * @returns the target of the kind of a shape in the ICD of fits: the message that the
+ * shape chose there, else the best fit. A null choice, or no best fit, makes a new
+ * message.
+ */
+const kindTarget = (
+  { icd: icdKey, options, best }: KindFits,
+  choice: icd.MessageKey | null | undefined,
+): Target => {
+  const option =
+    choice === null
+      ? undefined
+      : (options.find(({ fit }) => fit.message.key === choice) ?? best);
+  return option == null ? { icd: icdKey } : { icd: icdKey, fit: option.fit };
 };
 
 /** What the new records of a free shape read, as the choices of its topic decide. */
@@ -386,8 +460,12 @@ const tieNote = (
     .filter(({ icd: k }) => icdKey == null || k === icdKey)
     .flatMap(({ fits }) => fits[i] ?? [])
     .filter(({ message }) => isReusable(shape, ICD.jsonFields(message))).length;
-  return tied < 2 ? undefined : `Fits ${tied} messages`;
+  return fitsNote(tied);
 };
+
+/** @returns a note on a shape that n messages fit equally, when two or more do. */
+const fitsNote = (n: number): string | undefined =>
+  n < 2 ? undefined : `Fits ${n} messages`;
 
 /**
  * @returns defaults with the text of the Default input of the field at pointer of a
@@ -614,7 +692,12 @@ const TopicValues = ({
     const waits = searching && position >= 0;
     const res =
       block == null && !waits && position >= 0 ? resolved[position] : undefined;
-    const chosen = res?.option?.fit;
+    // The records of a shape with no new record read a message for its kind. The user
+    // chooses it only when they all read one ICD.
+    const kinds = block == null ? found.kinds.get(shapeKey) : undefined;
+    const kind = kinds?.length === 1 ? kinds[0] : undefined;
+    const choice = choices.get(shapeKey);
+    const chosen = kind == null ? res?.option?.fit : kindTarget(kind, choice).fit;
     // A message that the add appends a field to for another shape can stop fitting.
     const unfit =
       chosen != null && value.has(shapeKey) && reused != null && !reused.has(shapeKey);
@@ -625,12 +708,16 @@ const TopicValues = ({
     else if (unfit) note = `${chosen.message.name} no longer fits`;
     else if (res?.movedWith != null)
       note = `Moved with ${titleOf(free[res.movedWith], label)}`;
-    else if (res != null && chosen == null && choices.get(shapeKey) !== null)
+    else if (res != null && chosen == null && choice !== null)
       note = tieNote(found, shape, position, res.icd);
+    else if (kind != null && chosen == null && choice !== null)
+      note = fitsNote(kind.tied);
     const title = titleOf(shape, label);
     const choose = (next: string) =>
       onChoiceChange(shapeKey, next === NEW_MESSAGE ? null : next);
-    const options = res == null ? [] : found.options[position];
+    let options: Option[] = [];
+    if (kind != null) options = kind.options;
+    else if (res != null) options = found.options[position];
     return {
       title,
       note,
@@ -832,7 +919,7 @@ const Content = ({
               prev,
               topic,
               true,
-              ICD.Write.mostCommon(data.shapes, (shape) => shape.count),
+              array.maxBy(data.shapes, (shape) => shape.count) ?? null,
             )
           : prev,
       );
@@ -936,27 +1023,29 @@ const Content = ({
         home,
       );
       const free = freeShapes(sample.data.shapes, held);
-      const resolved = resolve(
-        found,
-        free,
-        groupsOf(free, held),
-        choices.get(pick.topic) ?? NO_CHOICES,
-      );
+      const ofTopic = choices.get(pick.topic) ?? NO_CHOICES;
+      const resolved = resolve(found, free, groupsOf(free, held), ofTopic);
       const targets = targetsOf(found, free, resolved, kept);
-      return [targets == null ? next : { ...next, targets }];
+      const kinds = new Map(
+        [...found.kinds].map(([shape, fits]) => [
+          shape,
+          fits.map((f) => kindTarget(f, ofTopic.get(shape))),
+        ]),
+      );
+      return [
+        {
+          ...next,
+          ...(targets == null ? {} : { targets }),
+          ...(kinds.size === 0 ? {} : { kinds }),
+        },
+      ];
     })
     .sort(compare.by(({ topic }) => topic));
   const addedOf = (topic: string): Picks | undefined =>
     added.find((pick) => pick.topic === topic)?.picks;
   const planned = plan?.(added, holders.icds);
   const reusedIn = (topic: string): Set<string> | undefined =>
-    planned == null
-      ? undefined
-      : new Set(
-          (planned.additions.get(topic) ?? []).flatMap(({ shape, reused }) =>
-            reused === true && shape != null ? [shape] : [],
-          ),
-        );
+    planned == null ? undefined : (planned.reused.get(topic) ?? NO_SHAPES);
 
   const trimmed = term.trim();
   const visible = entries.filter(({ name }) => search.matches(name, trimmed));
@@ -1003,8 +1092,7 @@ const Content = ({
     // A failed read still picks the topic, so the user can add a target offline.
     if (data == null && (entry == null || sampleable(entry)))
       data = await loadSample(topic);
-    const shape =
-      data == null ? null : ICD.Write.mostCommon(data.shapes, (shape) => shape.count);
+    const shape = array.maxBy(data?.shapes ?? [], (shape) => shape.count) ?? null;
     setWholePicks((prev) => withWhole(prev, topic, true, shape));
   };
 
@@ -1124,7 +1212,7 @@ const Content = ({
         : activeTopic == null
           ? "Not listed by the cluster"
           : describeTopic(activeTopic, listing.listedAt);
-    const shape = ICD.Write.mostCommon(data.shapes, (shape) => shape.count);
+    const shape = array.maxBy(data.shapes, (shape) => shape.count);
     pane =
       whole && shape != null ? (
         <WholeValues
@@ -1286,6 +1374,7 @@ const Content = ({
                 message={format?.message.key}
                 onChange={(icdKey, message) => setFormat({ icd: icdKey, message })}
                 onClear={() => setFormat(null)}
+                formats={payload.FORMATS}
                 helpText={FORMAT_HELP}
                 padHelpText
               />
