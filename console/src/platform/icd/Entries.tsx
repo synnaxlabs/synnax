@@ -40,7 +40,7 @@ import {
   MessageSections,
   type MessageSectionsProps,
 } from "@/platform/icd/Details";
-import { planEntries, writtenChannels } from "@/platform/icd/entryChannels";
+import { entryPrefix, planEntries } from "@/platform/icd/entryChannels";
 import {
   type FormatForm,
   formatOf,
@@ -251,7 +251,7 @@ const EntryDetails = ({
 };
 
 interface PanesProps extends EntriesProps {
-  /** The prefix of the names of the channels that deploying creates. */
+  /** The escaped name of the device, which starts the names of new channels. */
   prefix: string;
   /** The key of each selected tree item. */
   selected: string[];
@@ -365,7 +365,7 @@ const Panes = ({
         read={current.read}
         field={current.field}
         format={format}
-        prefix={prefix}
+        prefix={entryPrefix(prefix, entries, entry.key)}
       />
     );
   } else if (entry != null && format != null && current?.kind === "message") {
@@ -374,7 +374,7 @@ const Panes = ({
     details = (
       <MessageDetails
         key={selected[0]}
-        {...messageProps(entry, current.read, prefix)}
+        {...messageProps(entry, current.read, entryPrefix(prefix, entries, entry.key))}
         format={format}
         matchTitle="Values"
         anyLabel="Any value"
@@ -390,7 +390,9 @@ const Panes = ({
         entry={entry.key}
         format={format}
         message={
-          entry.messages.length === 1 ? messageProps(entry, 0, prefix) : undefined
+          entry.messages.length === 1
+            ? messageProps(entry, 0, entryPrefix(prefix, entries, entry.key))
+            : undefined
         }
         onAddField={() => addField(entry.key, 0)}
         onAddMessage={() => addMessage(entry.key)}
@@ -455,10 +457,10 @@ const EntryPlans = ({ prefix, children }: EntryPlansProps): ReactElement => {
     position: read,
     read: source.messages[read],
     message,
-    prefix,
+    prefix: entryPrefix(prefix, entries, source.key),
   }));
   const plans = Task.useChannelPlans(sources, (planner) =>
-    planEntries(planner, prefix, bound, writtenChannels(entries)),
+    planEntries(planner, prefix, entries, bound),
   );
   const reads = bound.map(({ source, read }, i): PlannedRead => ({
     path: entryPath(source.key),
@@ -472,7 +474,8 @@ const EntryPlans = ({ prefix, children }: EntryPlansProps): ReactElement => {
  * The entries of a task that reads ICD messages from a port or a socket, at
  * `config.entries` of its form. Each entry reads messages of one ICD. A new entry with
  * no ICD to join reads a new ICD named after the device. The channels that deploying
- * creates take the name of the device as their prefix.
+ * creates start with the name of the device and the position of the entry, such as
+ * `port_2_pressure`.
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);

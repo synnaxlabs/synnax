@@ -21,7 +21,7 @@ import { retrieveMessages } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
 /** @returns the channels that enabled entries bind. The Core skips disabled ones. */
-export const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
+const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
   const written = new Set(
     entries
       .filter(({ disabled }) => !disabled)
@@ -34,20 +34,33 @@ export const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
 };
 
 /**
- * Plans the channels of each message, in deploy order with one planner. A message plans
- * with the channels that earlier ones keep added to written, so no two messages write
- * one channel.
- * @param prefixOf - Returns the prefix of the channel names of an entry.
+ * @param device - The escaped name of the device.
+ * @returns the start of the channel names of the entry with key, such as `port_2`: the
+ * device and the position of the entry in entries, from 1.
+ */
+export const entryPrefix = (
+  device: string,
+  entries: icd.ReadEntry[],
+  key: string,
+): string => `${device}_${entries.findIndex((e) => e.key === key) + 1}`;
+
+/**
+ * Plans the channels of each message that entries read, in deploy order with one
+ * planner. A message plans with the channels that earlier ones keep, so no two messages
+ * write one channel.
+ * @param device - The escaped name of the device, which starts each channel name.
  */
 export const planEntries = (
   planner: Task.Planner,
-  prefixOf: (entry: icd.ReadEntry) => string,
+  device: string,
+  entries: icd.ReadEntry[],
   bound: BoundMessage<icd.ReadEntry>[],
-  written: Set<channel.Key>,
 ): MessagePlan[] => {
+  const written = writtenChannels(entries);
   const plans: MessagePlan[] = [];
   for (const b of bound) {
-    const plan = planMessage(planner, b, prefixOf(b.source), undefined, written, bound);
+    const prefix = entryPrefix(device, entries, b.source.key);
+    const plan = planMessage(planner, b, prefix, undefined, written, bound);
     keptChannels(plan).forEach((ch) => written.add(ch));
     plans.push(plan);
   }
@@ -80,12 +93,7 @@ export const configureEntries = async (
   );
   const device = channel.escapeInvalidName(dev.name);
   const plans = await Task.planChannels(client, (planner) =>
-    planEntries(
-      planner,
-      (entry) => `${device}_${position(entry)}`,
-      bound,
-      writtenChannels(entries),
-    ),
+    planEntries(planner, device, entries, bound),
   );
   for (const [i, b] of bound.entries()) await applyMessage(client, b, plans[i]);
 };
