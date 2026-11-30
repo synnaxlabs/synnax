@@ -130,32 +130,46 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx).Slaves).To(Equal(m.Slaves))
 	})
 
-	DescribeTable("Should refuse an edit of the bus order other than a set", func(
-		ctx SpecContext,
-		action func() master.Action,
-	) {
-		Expect(dispatch(ctx, m.Key, action())).To(MatchError(validate.ErrValidation))
+	It("Should insert a slave into the bus order", func(ctx SpecContext) {
+		added := uuid.New()
+		after := m.Slaves[0].String()
+		Expect(dispatch(ctx, m.Key, master.NewInsertAction(master.InsertPayload{
+			Path:  []string{"slaves"},
+			Value: added.String(),
+			After: &after,
+		}))).To(Succeed())
+		Expect(retrieve(ctx).Slaves).To(Equal([]uuid.UUID{
+			m.Slaves[0],
+			added,
+			m.Slaves[1],
+		}))
+	})
+
+	It("Should move a slave in the bus order", func(ctx SpecContext) {
+		after := m.Slaves[1].String()
+		Expect(dispatch(ctx, m.Key, master.NewMoveAction(master.MovePayload{
+			Path:  []string{"slaves"},
+			Key:   m.Slaves[0].String(),
+			After: &after,
+		}))).To(Succeed())
+		Expect(retrieve(ctx).Slaves).To(Equal([]uuid.UUID{m.Slaves[1], m.Slaves[0]}))
+	})
+
+	It("Should remove a slave from the bus order", func(ctx SpecContext) {
+		Expect(dispatch(ctx, m.Key, master.NewRemoveAction(master.RemovePayload{
+			Path: []string{"slaves"},
+			Key:  m.Slaves[0].String(),
+		}))).To(Succeed())
+		Expect(retrieve(ctx).Slaves).To(Equal([]uuid.UUID{m.Slaves[1]}))
+	})
+
+	It("Should ignore an insert of a slave on the bus", func(ctx SpecContext) {
+		Expect(dispatch(ctx, m.Key, master.NewInsertAction(master.InsertPayload{
+			Path:  []string{"slaves"},
+			Value: m.Slaves[1].String(),
+		}))).To(Succeed())
 		Expect(retrieve(ctx).Slaves).To(Equal(m.Slaves))
-	},
-		Entry("insert", func() master.Action {
-			return master.NewInsertAction(master.InsertPayload{
-				Path:  []string{"slaves"},
-				Value: uuid.New().String(),
-			})
-		}),
-		Entry("move", func() master.Action {
-			return master.NewMoveAction(master.MovePayload{
-				Path: []string{"slaves"},
-				Key:  m.Slaves[0].String(),
-			})
-		}),
-		Entry("remove", func() master.Action {
-			return master.NewRemoveAction(master.RemovePayload{
-				Path: []string{"slaves"},
-				Key:  m.Slaves[0].String(),
-			})
-		}),
-	)
+	})
 
 	It("Should refuse a remove of a required field", func(ctx SpecContext) {
 		Expect(dispatch(ctx, m.Key, master.NewRemoveAction(master.RemovePayload{
