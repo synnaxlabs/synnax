@@ -166,8 +166,6 @@ func (db *DB) Run(ctx context.Context) error {
 // returns an error wrapping resource.ErrOpen and closes nothing. Close is not safe to
 // call with any other DB methods concurrently.
 //
-// Writers still open after Run returns stop sending to streamers.
-//
 // If there is an error in closing the cesium database, the database will be marked as
 // closed regardless of whether an error occurred.
 func (db *DB) Close() error {
