@@ -87,7 +87,7 @@ func (s *Service) Create(
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse{Groups: req.Groups}, nil
+	return CreateResponse(req), nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single group. DispatchKey is
