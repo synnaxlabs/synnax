@@ -31,6 +31,10 @@ const tableZ = z.object({
         .object({
           document: z.unknown(),
           fields: z.string().array(),
+          containers: z
+            .string()
+            .array()
+            .default(() => []),
           message: z.string().optional(),
           matches: z.string().array().optional(),
         })
@@ -77,8 +81,8 @@ describe("route", () => {
   const route = (
     fields: ReturnType<typeof sampled>[],
     messages: Message[],
-    count = 1,
-  ) => ICD.route({ fields, count }, messages, (m) => m.pointers ?? []);
+    { count = 1, containers = [] }: { count?: number; containers?: string[] } = {},
+  ) => ICD.route({ fields, containers, count }, messages, (m) => m.pointers ?? []);
 
   describe("with a sample cut short", () => {
     // A sample holds at most 64 bytes, so a longer string is no JSON.
@@ -150,10 +154,27 @@ describe("route", () => {
     expect(route(fields, [kind("status", "/kind"), rpm])).toEqual({ message: rpm });
   });
 
+  it("should give the message with no rule when a container is at the pointer of a value rule", () => {
+    const rest = { pointers: [] };
+    const fields = [sampled("/t", 1)];
+    expect(
+      route(fields, [kind("status", "/kind", "/t"), rest], { containers: ["/kind"] }),
+    ).toEqual({ message: rest });
+  });
+
+  it("should give the message of a present rule above a container", () => {
+    const status = { match: { type: "present", pointer: "/status" } as const };
+    const rest = { pointers: ["/t"] };
+    const fields = [sampled("/t", 1)];
+    expect(route(fields, [status, rest], { containers: ["/status/faults"] })).toEqual({
+      message: status,
+    });
+  });
+
   describe("with a shape of many documents", () => {
     // The sample is the last of many values, so it does not tell the values.
     const many = (fields: ReturnType<typeof sampled>[], messages: Message[]) =>
-      route(fields, messages, 3);
+      route(fields, messages, { count: 3 });
 
     it("should give the message that reads the most of the fields over the value rule that the sample meets", () => {
       const status = kind("status", "/kind", "/code");
@@ -216,7 +237,7 @@ describe.each(table.groups)("route: $description", ({ messages, cases }) => {
   const named = (name: string) => routed.find((m) => m.name === name);
   it.each(cases)(
     "should give a shape of the document $document the message of the Core",
-    ({ document, fields, message, matches }) => {
+    ({ document, fields, containers, message, matches }) => {
       let expected = {};
       if (matches != null) expected = { matches: matches.map(named) };
       else if (message != null) expected = { message: named(message) };
@@ -225,7 +246,7 @@ describe.each(table.groups)("route: $description", ({ messages, cases }) => {
       );
       expect(
         ICD.route(
-          { fields: sampledFields, count: 1 },
+          { fields: sampledFields, containers, count: 1 },
           routed,
           ({ pointers }) => pointers,
         ),

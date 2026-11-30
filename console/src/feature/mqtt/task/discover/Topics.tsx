@@ -202,7 +202,7 @@ const takenBy = (
         sample: shape.samples.get(l.pointer) ?? "",
       }));
       const route = ICD.route(
-        { fields: sampled, count: shape.count },
+        { fields: sampled, containers: shape.containers, count: shape.count },
         entry.messages,
         ({ fields }) => fields.map(({ pointer }) => pointer),
       );
