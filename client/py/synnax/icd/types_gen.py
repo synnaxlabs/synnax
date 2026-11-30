@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_
+from synnax import channel as channel_, enumeration as enumeration_
 from synnax.resource import ID
 from x import filter, payload as payload_, telem
 from x.codec import Bytes
@@ -97,6 +97,18 @@ class Poll(BaseModel):
     rate: telem.Rate = Field(
         default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
     )
+
+
+class Word(BaseModel):
+    """Maps one device word to one entry of an enumeration.
+
+    Attributes:
+        text: Is the word that the device sends or receives.
+        entry: Is the key of the entry of the enumeration that the word stands for.
+    """
+
+    text: str
+    entry: str
 
 
 class ConstantTimestampDefault(BaseModel):
@@ -438,6 +450,19 @@ Framing = Annotated[
 ]
 
 
+class States(BaseModel):
+    """Links a field to an enumeration and spells its entries for a device.
+
+    Attributes:
+        enumeration: Is the enumeration whose entries the field holds.
+        words: Are the words of the device. A read takes each word as the value of its
+            entry. A write sends the first word of the entry whose value it writes.
+    """
+
+    enumeration: enumeration_.Key
+    words: list[Word] = Field(default_factory=list)
+
+
 class CANIdentifier(BaseModel):
     """Matches a CAN frame by arbitration identifier."""
 
@@ -591,6 +616,7 @@ class FloatJSONField(JSONBaseField):
 
     type: Literal["float"] = "float"
     enum_values: list[payload_.FloatEntry] = Field(default_factory=list)
+    states: States | None = None
     default: payload_.Float | None = None
 
 
@@ -599,6 +625,7 @@ class IntegerJSONField(JSONBaseField):
 
     type: Literal["integer"] = "integer"
     enum_values: list[payload_.IntegerEntry] = Field(default_factory=list)
+    states: States | None = None
     default: payload_.Integer | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
@@ -609,6 +636,7 @@ class UnsignedJSONField(JSONBaseField):
 
     type: Literal["unsigned"] = "unsigned"
     enum_values: list[payload_.UnsignedEntry] = Field(default_factory=list)
+    states: States | None = None
     default: payload_.Unsigned | None = Field(
         default=None, ge=0, le=18446744073709551615
     )
@@ -627,6 +655,7 @@ class BooleanJSONField(JSONBaseField):
 
     type: Literal["boolean"] = "boolean"
     enum_values: list[payload_.BooleanEntry] = Field(default_factory=list)
+    states: States | None = None
     default: bool | None = None
 
 

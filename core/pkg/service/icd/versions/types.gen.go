@@ -435,3 +435,9 @@ type IntegerRawValue = v1.IntegerRawValue
 
 // UnsignedRawValue is an unsigned integer.
 type UnsignedRawValue = v1.UnsignedRawValue
+
+// Word maps one device word to one entry of an enumeration.
+type Word = v1.Word
+
+// States links a field to an enumeration and spells its entries for a device.
+type States = v1.States

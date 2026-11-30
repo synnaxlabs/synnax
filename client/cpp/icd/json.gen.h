@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
+#include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -319,6 +320,34 @@ inline x::json::json BinaryBaseField::to_json() const {
     return j;
 }
 
+inline Word Word::parse(x::json::Parser parser) {
+    return Word{
+        .text = parser.field<std::string>("text"),
+        .entry = parser.field<std::string>("entry"),
+    };
+}
+
+inline x::json::json Word::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["text"] = this->text;
+    j["entry"] = this->entry;
+    return j;
+}
+
+inline States States::parse(x::json::Parser parser) {
+    return States{
+        .enumeration = parser.field<::synnax::enumeration::Key>("enumeration"),
+        .words = parser.field<std::vector<Word>>("words", std::vector<Word>{}),
+    };
+}
+
+inline x::json::json States::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["enumeration"] = this->enumeration.to_json();
+    j["words"] = x::json::to_array(this->words);
+    return j;
+}
+
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
@@ -544,6 +573,7 @@ inline FloatJSONField FloatJSONField::parse(x::json::Parser parser) {
         "enum_values",
         std::vector<::x::payload::FloatEntry>{}
     );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Float>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -554,6 +584,7 @@ inline x::json::json FloatJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -566,6 +597,7 @@ inline IntegerJSONField IntegerJSONField::parse(x::json::Parser parser) {
         "enum_values",
         std::vector<::x::payload::IntegerEntry>{}
     );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Integer>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -576,6 +608,7 @@ inline x::json::json IntegerJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -588,6 +621,7 @@ inline UnsignedJSONField UnsignedJSONField::parse(x::json::Parser parser) {
         "enum_values",
         std::vector<::x::payload::UnsignedEntry>{}
     );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Unsigned>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -598,6 +632,7 @@ inline x::json::json UnsignedJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -632,6 +667,7 @@ inline BooleanJSONField BooleanJSONField::parse(x::json::Parser parser) {
         "enum_values",
         std::vector<::x::payload::BooleanEntry>{}
     );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<bool>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -642,6 +678,7 @@ inline x::json::json BooleanJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;

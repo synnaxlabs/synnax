@@ -796,6 +796,114 @@ func BinaryBaseFieldsFromPB(pbs []*BinaryBaseField) ([]icd.BinaryBaseField, erro
 	return result, nil
 }
 
+// WordToPB converts Word to Word.
+func WordToPB(r icd.Word) (*Word, error) {
+	pb := &Word{
+		Text:  r.Text,
+		Entry: r.Entry,
+	}
+	return pb, nil
+}
+
+// WordFromPB converts Word to Word.
+func WordFromPB(pb *Word) (icd.Word, error) {
+	var r icd.Word
+	if pb == nil {
+		return r, nil
+	}
+	r.Text = pb.Text
+	r.Entry = pb.Entry
+	return r, nil
+}
+
+// WordsToPB converts a slice of Word to Word.
+func WordsToPB(rs []icd.Word) ([]*Word, error) {
+	result := make([]*Word, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = WordToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// WordsFromPB converts a slice of Word to Word.
+func WordsFromPB(pbs []*Word) ([]icd.Word, error) {
+	result := make([]icd.Word, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = WordFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// StatesToPB converts States to States.
+func StatesToPB(r icd.States) (*States, error) {
+	wordsVal, err := WordsToPB(r.Words)
+	if err != nil {
+		return nil, err
+	}
+	pb := &States{
+		Enumeration: r.Enumeration.String(),
+		Words:       wordsVal,
+	}
+	return pb, nil
+}
+
+// StatesFromPB converts States to States.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func StatesFromPB(pb *States) (icd.States, error) {
+	var r icd.States
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Enumeration, err = uuid.Parse(pb.Enumeration)
+	if err != nil {
+		return icd.States{}, err
+	}
+	r.Words, err = WordsFromPB(pb.Words)
+	if err != nil {
+		return icd.States{}, err
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// StatesListToPB converts a slice of States to States.
+func StatesListToPB(rs []icd.States) ([]*States, error) {
+	result := make([]*States, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = StatesToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// StatesListFromPB converts a slice of States to States.
+func StatesListFromPB(pbs []*States) ([]icd.States, error) {
+	result := make([]icd.States, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = StatesFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // CANIdentifierToPB converts CANIdentifier to IdentifierCanPayload.
 func CANIdentifierToPB(r icd.CANIdentifier) (*IdentifierCanPayload, error) {
 	pb := &IdentifierCanPayload{
@@ -1337,6 +1445,13 @@ func FloatJSONFieldToPB(r icd.FloatJSONField) (*JSONFieldFloatPayload, error) {
 	pb := &JSONFieldFloatPayload{
 		EnumValues: enumValuesVal,
 	}
+	if r.States != nil {
+		var err error
+		pb.States, err = StatesToPB(*r.States)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Default != nil {
 		v := float64(*r.Default)
 		pb.Default = &v
@@ -1354,6 +1469,13 @@ func FloatJSONFieldFromPB(pb *JSONFieldFloatPayload) (icd.FloatJSONField, error)
 	r.EnumValues, err = payloadpb.FloatEntriesFromPB(pb.EnumValues)
 	if err != nil {
 		return icd.FloatJSONField{}, err
+	}
+	if pb.States != nil {
+		val, err := StatesFromPB(pb.States)
+		if err != nil {
+			return icd.FloatJSONField{}, err
+		}
+		r.States = &val
 	}
 	if pb.Default != nil {
 		v := payload.Float(*pb.Default)
@@ -1397,6 +1519,13 @@ func IntegerJSONFieldToPB(r icd.IntegerJSONField) (*JSONFieldIntegerPayload, err
 	pb := &JSONFieldIntegerPayload{
 		EnumValues: enumValuesVal,
 	}
+	if r.States != nil {
+		var err error
+		pb.States, err = StatesToPB(*r.States)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Default != nil {
 		v := int64(*r.Default)
 		pb.Default = &v
@@ -1414,6 +1543,13 @@ func IntegerJSONFieldFromPB(pb *JSONFieldIntegerPayload) (icd.IntegerJSONField, 
 	r.EnumValues, err = payloadpb.IntegerEntriesFromPB(pb.EnumValues)
 	if err != nil {
 		return icd.IntegerJSONField{}, err
+	}
+	if pb.States != nil {
+		val, err := StatesFromPB(pb.States)
+		if err != nil {
+			return icd.IntegerJSONField{}, err
+		}
+		r.States = &val
 	}
 	if pb.Default != nil {
 		v := payload.Integer(*pb.Default)
@@ -1457,6 +1593,13 @@ func UnsignedJSONFieldToPB(r icd.UnsignedJSONField) (*JSONFieldUnsignedPayload, 
 	pb := &JSONFieldUnsignedPayload{
 		EnumValues: enumValuesVal,
 	}
+	if r.States != nil {
+		var err error
+		pb.States, err = StatesToPB(*r.States)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Default != nil {
 		v := uint64(*r.Default)
 		pb.Default = &v
@@ -1474,6 +1617,13 @@ func UnsignedJSONFieldFromPB(pb *JSONFieldUnsignedPayload) (icd.UnsignedJSONFiel
 	r.EnumValues, err = payloadpb.UnsignedEntriesFromPB(pb.EnumValues)
 	if err != nil {
 		return icd.UnsignedJSONField{}, err
+	}
+	if pb.States != nil {
+		val, err := StatesFromPB(pb.States)
+		if err != nil {
+			return icd.UnsignedJSONField{}, err
+		}
+		r.States = &val
 	}
 	if pb.Default != nil {
 		v := payload.Unsigned(*pb.Default)
@@ -1575,6 +1725,13 @@ func BooleanJSONFieldToPB(r icd.BooleanJSONField) (*JSONFieldBooleanPayload, err
 	pb := &JSONFieldBooleanPayload{
 		EnumValues: enumValuesVal,
 	}
+	if r.States != nil {
+		var err error
+		pb.States, err = StatesToPB(*r.States)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Default != nil {
 		pb.Default = r.Default
 	}
@@ -1591,6 +1748,13 @@ func BooleanJSONFieldFromPB(pb *JSONFieldBooleanPayload) (icd.BooleanJSONField, 
 	r.EnumValues, err = payloadpb.BooleanEntriesFromPB(pb.EnumValues)
 	if err != nil {
 		return icd.BooleanJSONField{}, err
+	}
+	if pb.States != nil {
+		val, err := StatesFromPB(pb.States)
+		if err != nil {
+			return icd.BooleanJSONField{}, err
+		}
+		r.States = &val
 	}
 	if pb.Default != nil {
 		r.Default = pb.Default

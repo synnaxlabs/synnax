@@ -13,6 +13,7 @@ import { binary, filter, id, payload, telem, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
+import { enumeration } from "@/enumeration";
 import { resource } from "@/resource";
 
 export const CHECKSUM_ALGORITHMS = [
@@ -62,6 +63,15 @@ export const pollZ = z.object({
   rate: z.number().gt(0).max(1000000000).default(1),
 });
 export interface Poll extends z.infer<typeof pollZ> {}
+
+/** Word maps one device word to one entry of an enumeration. */
+export const wordZ = z.object({
+  /** text is the word that the device sends or receives. */
+  text: z.string(),
+  /** entry is the key of the entry of the enumeration that the word stands for. */
+  entry: z.string(),
+});
+export interface Word extends z.infer<typeof wordZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -464,6 +474,18 @@ export const FRAMING_SCHEMAS: {
   slip: slipFramingZ,
 };
 
+/** States links a field to an enumeration and spells its entries for a device. */
+export const statesZ = z.object({
+  /** enumeration is the enumeration whose entries the field holds. */
+  enumeration: enumeration.keyZ,
+  /**
+   * words are the words of the device. A read takes each word as the value of its
+   * entry. A write sends the first word of the entry whose value it writes.
+   */
+  words: wordZ.array().default(() => []),
+});
+export interface States extends z.infer<typeof statesZ> {}
+
 /** Where is a filter that selects ICDs. */
 export type Where = {
   and?: Where[];
@@ -722,6 +744,8 @@ export const floatJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("float"),
   /** enumValues maps text labels in the document to values. */
   enumValues: payload.floatEntryZ.array().default(() => []),
+  /** states links the field to an enumeration, in place of enum_values. */
+  states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
    * channel is bound.
@@ -735,6 +759,8 @@ export const integerJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("integer"),
   /** enumValues maps text labels in the document to values. */
   enumValues: payload.integerEntryZ.array().default(() => []),
+  /** states links the field to an enumeration, in place of enum_values. */
+  states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
    * channel is bound.
@@ -748,6 +774,8 @@ export const unsignedJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("unsigned"),
   /** enumValues maps text labels in the document to values. */
   enumValues: payload.unsignedEntryZ.array().default(() => []),
+  /** states links the field to an enumeration, in place of enum_values. */
+  states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
    * channel is bound.
@@ -771,6 +799,8 @@ export const booleanJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("boolean"),
   /** enumValues maps text labels in the document to values. */
   enumValues: payload.booleanEntryZ.array().default(() => []),
+  /** states links the field to an enumeration, in place of enum_values. */
+  states: statesZ.optional(),
   /** default is the value when a read finds none or no channel is bound. */
   default: z.boolean().optional(),
 });
