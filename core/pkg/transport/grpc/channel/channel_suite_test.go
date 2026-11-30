@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	grpcchannel "github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 )
@@ -29,6 +30,7 @@ var (
 
 func TestChannel(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Transport gRPC Channel Suite", SuiteConfig())
 }
 

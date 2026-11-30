@@ -17,8 +17,9 @@ option go_package = "github.com/synnaxlabs/x/spatial/pb";
 
 // XLocation is a horizontal-axis location at the left or right edge.
 enum XLocation {
-  X_LOCATION_LEFT = 0;
-  X_LOCATION_RIGHT = 1;
+  X_LOCATION_UNSPECIFIED = 0;
+  X_LOCATION_LEFT = 1;
+  X_LOCATION_RIGHT = 2;
 }
 
 // XY is a 2D coordinate point with x and y values. Used for positioning elements in

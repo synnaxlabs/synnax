@@ -12,6 +12,7 @@ import "schemas/synnax/ethercat_master"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/patch"
 import "schemas/x/telem"
 
 @cpp output "client/cpp/ethercat/slave"
@@ -330,12 +331,15 @@ Slave struct {
     }
     rack               rack.Key            {
         @doc value     "is the key of the rack the slave is connected to."
+        @patch
         @ref kind      place
         @ref on_delete restrict
     }
     name               string              {
         @doc value         "is a human-readable name for the slave."
         @filter
+        @index sorted
+        @patch
         @search
         @validate required
     }
@@ -345,34 +349,42 @@ Slave struct {
         """
         @filter
         @index lookup
+        @patch
     }
     vendor_id          uint32              {
         @doc value "is the EtherCAT vendor ID of the slave."
         @filter
+        @patch
     }
     product_code       uint32              {
         @doc value "is the product code of the slave."
         @filter
+        @patch
     }
     revision           uint32              {
         @doc value "is the revision number of the slave."
+        @patch
     }
     master             ethercat_master.Key {
         @doc value     "is the master on whose bus the slave sits."
+        @patch
         @ref kind      place
         @ref on_delete cascade
     }
     pdos               PDOs = {} {
         @doc value "are the PDO entries that the scan found on the slave."
+        @patch
     }
     op_modes           OpMode[] = [] {
         @doc value "are the synchronization modes that the slave lists in its SII."
+        @patch
     }
     switched_at        telem.TimeStamp?    {
         @doc value """
             is when the Driver last switched the slave to Synnax only. Absent when it
             never has.
         """
+        @patch
     }
     identifier         string = "" {
         @doc value   """
@@ -380,21 +392,26 @@ Slave struct {
             it is empty.
         """
         @go validate pattern "^$|^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
+        @patch
     }
     disabled           bool = false {
         @doc value "is whether the Driver leaves the slave out of the tasks it runs."
+        @patch
     }
     op_mode            OpModeChoice?       {
         @doc value """
             is the synchronization mode the Driver sets up. Absent lets the Driver pick
             it.
         """
+        @patch
     }
     startup_parameters StartupParameter[] = [] {
         @doc value "are the CoE objects the Driver writes to the slave in PRE-OP."
+        @patch
     }
     read_index         channel.Key?        {
         @doc value     "is the index channel of the channels that the slave reads into."
+        @patch
         @ref kind      use
         @ref on_delete restrict
     }
@@ -402,20 +419,40 @@ Slave struct {
         @doc value     """
             is the index channel of the state channels of the slave's outputs.
         """
+        @patch
         @ref kind      use
         @ref on_delete restrict
     }
     read_bindings      ReadBinding[] = [] {
         @doc value "are the channels of the input entries."
+        @patch
     }
     write_bindings     WriteBinding[] = [] {
         @doc value "are the channels of the output entries."
+        @patch
     }
     status             Status?             {
         @doc value  "is the current operational status of the slave."
         @go marshal omit
         @include
     }
+
+    action Create {
+        slave Slave
+
+        @doc value """
+            replaces the slave with the given created state. Emitted by the Core when a
+            slave is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
 
     @create
     @doc value     "is an EtherCAT slave: one module on the bus of a master."

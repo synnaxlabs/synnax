@@ -971,6 +971,9 @@ var _ = Describe("Go PB Plugin", func() {
 					Expect(
 						content,
 					).ToNot(ContainSubstring("default:\n\t\treturn status.Status"))
+					// An unset field reads as the zero member, which only the default
+					// case handles.
+					Expect(content).ToNot(ContainSubstring("STATUS_UNSPECIFIED"))
 				},
 			)
 

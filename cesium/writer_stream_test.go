@@ -46,7 +46,7 @@ var _ = Describe("Stream writer", func() {
 				return telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(s))
 			}
 			low := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-				ControlSubject:   xcontrol.Subject{Key: "low"},
+				ControlSubject:   xcontrol.Subject{Key: "low", Name: "low"},
 				Start:            10 * telem.SecondTS,
 				Channels:         []cesium.ChannelKey{idx},
 				Authorities:      []xcontrol.Authority{1},
@@ -66,7 +66,7 @@ var _ = Describe("Stream writer", func() {
 			Expect(authorized).To(BeTrue())
 			Expect(end).To(Equal(10*telem.SecondTS + 1))
 			high := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				ControlSubject: xcontrol.Subject{Key: "high"},
+				ControlSubject: xcontrol.Subject{Key: "high", Name: "high"},
 				Start:          10 * telem.SecondTS,
 				Channels:       []cesium.ChannelKey{idx},
 				Authorities:    []xcontrol.Authority{2},
@@ -98,7 +98,8 @@ var _ = Describe("Stream writer", func() {
 		key := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, virtualChannel(key, "boulder"))).To(Succeed())
 		w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{key},
+			Channels:       []cesium.ChannelKey{key},
+			ControlSubject: testSubject,
 		}))
 		stop()
 		written := make(chan struct{})
@@ -119,7 +120,8 @@ var _ = Describe("Stream writer", func() {
 		key := createIndex(ctx, db)
 		Expect(db.Close()).To(Succeed())
 		Expect(db.NewStreamWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{key},
+			Channels:       []cesium.ChannelKey{key},
+			ControlSubject: testSubject,
 		})).Error().To(MatchError(cesium.ErrDBClosed))
 	})
 
@@ -135,6 +137,7 @@ var _ = Describe("Stream writer", func() {
 			Start:                    10 * telem.SecondTS,
 			AutoIndexPersistInterval: 200 * telem.Millisecond,
 			Sync:                     new(true),
+			ControlSubject:           testSubject,
 		}))
 		write := func(s telem.TimeStamp) {
 			GinkgoHelper()

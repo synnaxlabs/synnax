@@ -38,15 +38,32 @@ export const removePayloadZ = patch.removeZ;
 
 export type RemovePayload = patch.Remove;
 
+/**
+ * Insert adds an entry to a list. It does nothing when an entry with the same key
+ * exists.
+ */
+export const insertPayloadZ = patch.insertZ;
+
+export type InsertPayload = patch.Insert;
+
+/** Move moves an entry in a list. It does nothing when the entry is missing. */
+export const movePayloadZ = patch.moveZ;
+
+export type MovePayload = patch.Move;
+
 export type Action =
   | { type: "create"; create: CreatePayload }
   | { type: "set"; set: SetPayload }
-  | { type: "remove"; remove: RemovePayload };
+  | { type: "remove"; remove: RemovePayload }
+  | { type: "insert"; insert: InsertPayload }
+  | { type: "move"; move: MovePayload };
 
 export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create"), create: createPayloadZ }),
   z.object({ type: z.literal("set"), set: setPayloadZ }),
   z.object({ type: z.literal("remove"), remove: removePayloadZ }),
+  z.object({ type: z.literal("insert"), insert: insertPayloadZ }),
+  z.object({ type: z.literal("move"), move: movePayloadZ }),
 ]);
 
 export const create = (payload: z.input<typeof createPayloadZ>): Action => ({
@@ -70,6 +87,20 @@ export const remove = (payload: z.input<typeof removePayloadZ>): Action => ({
   }),
 });
 
+export const insert = (payload: z.input<typeof insertPayloadZ>): Action => ({
+  type: "insert",
+  insert: zod.parse(insertPayloadZ, payload, {
+    label: "server insert action payload",
+  }),
+});
+
+export const move = (payload: z.input<typeof movePayloadZ>): Action => ({
+  type: "move",
+  move: zod.parse(movePayloadZ, payload, {
+    label: "server move action payload",
+  }),
+});
+
 export type HandlerResult = actions.HandlerResult<Action>;
 
 export type ReduceAllResult = actions.ReduceAllResult<Server, Action>;
@@ -78,6 +109,8 @@ export interface Handlers {
   create: (state: Draft<Server>, payload: CreatePayload) => HandlerResult;
   set: (state: Draft<Server>, payload: SetPayload) => HandlerResult;
   remove: (state: Draft<Server>, payload: RemovePayload) => HandlerResult;
+  insert: (state: Draft<Server>, payload: InsertPayload) => HandlerResult;
+  move: (state: Draft<Server>, payload: MovePayload) => HandlerResult;
 }
 
 export const createReduceAll = (handlers: Handlers) =>
@@ -89,6 +122,10 @@ export const createReduceAll = (handlers: Handlers) =>
         return handlers.set(state, action.set);
       case "remove":
         return handlers.remove(state, action.remove);
+      case "insert":
+        return handlers.insert(state, action.insert);
+      case "move":
+        return handlers.move(state, action.move);
     }
   });
 

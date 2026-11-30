@@ -264,7 +264,7 @@ describe("writeConfigZ", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.length).toBeGreaterThan(0);
-      expect(result.error.issues[0].message).toContain("used on multiple channels");
+      expect(result.error.issues[0].message).toContain("used for multiple channels");
     }
   });
 

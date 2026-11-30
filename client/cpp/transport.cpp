@@ -26,6 +26,7 @@
 #include "core/pkg/transport/grpc/control/control.pb.h"
 #include "core/pkg/transport/grpc/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/device/device.pb.h"
+#include "core/pkg/transport/grpc/enumeration/enumeration.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.grpc.pb.h"
@@ -114,14 +115,14 @@ Transport::Transport(
         grpc::kv::DeleteRequest,
         google::protobuf::Empty,
         grpc::kv::KVDeleteService>>(pool, base_target);
-    this->range_kv_get = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::GetRequest,
-        grpc::kv::GetResponse,
-        grpc::kv::KVGetService>>(pool, base_target);
-    this->range_kv_set = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::SetRequest,
-        google::protobuf::Empty,
-        grpc::kv::KVSetService>>(pool, base_target);
+    this->range_kv_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::kv::RetrieveRequest,
+        grpc::kv::RetrieveResponse,
+        grpc::kv::KVRetrieveService>>(pool, base_target);
+    this->range_kv_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::kv::CreateRequest,
+        grpc::kv::CreateResponse,
+        grpc::kv::KVCreateService>>(pool, base_target);
     this->rack_create_client = std::make_unique<freighter::grpc::UnaryClient<
         grpc::rack::CreateRequest,
         grpc::rack::CreateResponse,
@@ -274,6 +275,10 @@ Transport::Transport(
         ::api::icd::pb::RetrieveRequest,
         ::api::icd::pb::RetrieveResponse,
         grpc::icd::ICDRetrieveService>>(pool, base_target);
+    this->enumeration_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::enumeration::pb::RetrieveRequest,
+        ::api::enumeration::pb::RetrieveResponse,
+        grpc::enumeration::EnumerationRetrieveService>>(pool, base_target);
     this->connectivity_check = std::make_unique<freighter::grpc::UnaryClient<
         google::protobuf::Empty,
         grpc::connectivity::CheckResponse,
@@ -292,8 +297,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     range_create->use(mw);
     range_dispatch->use(mw);
     range_kv_delete->use(mw);
-    range_kv_get->use(mw);
-    range_kv_set->use(mw);
+    range_kv_retrieve->use(mw);
+    range_kv_create->use(mw);
     rack_create_client->use(mw);
     rack_retrieve->use(mw);
     rack_delete->use(mw);
@@ -332,5 +337,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     arc_delete->use(mw);
     icd_create->use(mw);
     icd_retrieve->use(mw);
+    enumeration_retrieve->use(mw);
 }
 }

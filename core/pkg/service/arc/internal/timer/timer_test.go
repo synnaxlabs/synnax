@@ -16,15 +16,23 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/internal/timer"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Now", func() {
 	It("Should advance at the rate of the system clock", func() {
-		start, wall := timer.Now(), time.Now()
+		// Two reads of the precise wall clock bracket each read of Now, so a preemption
+		// widens the bounds instead of breaking them.
+		beforeStart, start, afterStart := telem.Now(), timer.Now(), telem.Now()
 		time.Sleep(50 * time.Millisecond)
-		Expect(timer.Now() - start).
-			To(BeNumerically("~", time.Since(wall), time.Millisecond))
+		beforeEnd, end, afterEnd := telem.Now(), timer.Now(), telem.Now()
+		shortest := afterStart.Span(beforeEnd).Duration()
+		longest := beforeStart.Span(afterEnd).Duration()
+		// NTP slews the wall clock against the monotonic clock by up to 500 ppm.
+		slew := longest / 1000
+		Expect(end - start).To(BeNumerically(">=", shortest-slew))
+		Expect(end - start).To(BeNumerically("<=", longest+slew))
 	})
 })
 

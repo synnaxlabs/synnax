@@ -719,7 +719,8 @@ type constraintCheckData struct {
 	GoName    string
 	FieldName string
 	// Kind selects the assertion form: non_empty_string, min_len, max_len, max_bytes,
-	// pattern (string), min_bytes (bytes), non_empty_slice, unique (list), non_zero
+	// pattern (string), min_bytes (bytes), non_empty_slice, min_items, unique,
+	// increasing (list), non_zero
 	// (numeric or uuid), or ge, le, lt (numeric).
 	Kind string
 	// Arg is the length or numeric threshold literal for the kinds that take one, the
@@ -727,8 +728,9 @@ type constraintCheckData struct {
 	Arg string
 	// Message is the quoted error message of an lt or pattern check.
 	Message string
-	// KeyGo is the Go name of the item field that a unique check compares. Arg holds
-	// its wire name.
+	// KeyGo is the Go name of the item field that a unique or increasing check
+	// compares. Arg holds its wire name. An increasing check of number items has
+	// neither.
 	KeyGo string
 	// Opens and Closes mark the first and last checks of an optional field, which the
 	// template wraps in one nil guard.
@@ -770,12 +772,7 @@ func goConstraintChecks(
 	var checks []constraintCheckData
 	switch {
 	case validation.IsList(field.Type):
-		if required {
-			checks = append(checks, check("non_empty_slice", ""))
-		}
-		if chk, ok := uniqueCheck(field, rules, check, data.table); ok {
-			checks = append(checks, chk)
-		}
+		checks = listChecks(field, rules, required, check, data.table)
 	case base == "uuid":
 		if required {
 			checks = append(checks, check("non_zero", ""))
@@ -801,33 +798,73 @@ func goConstraintChecks(
 	return checks
 }
 
-// uniqueCheck returns the unique check of a list field. The analyzer ensures that the
-// key names a field of the item struct.
-func uniqueCheck(
+// listChecks returns the length, unique, and increasing checks of a list field.
+// required reports whether the field must be non-empty.
+func listChecks(
+	field resolution.Field,
+	rules *validation.Rules,
+	required bool,
+	check constraintCheck,
+	table *resolution.Table,
+) []constraintCheckData {
+	var checks []constraintCheckData
+	switch {
+	case rules.MinLength != nil && *rules.MinLength > 1:
+		checks = append(
+			checks,
+			check("min_items", strconv.FormatInt(*rules.MinLength, 10)),
+		)
+	case required, rules.MinLength != nil && *rules.MinLength == 1:
+		checks = append(checks, check("non_empty_slice", ""))
+	}
+	checks = append(checks, uniqueChecks(field, rules, check, table)...)
+	if rules.Increasing == nil {
+		return checks
+	}
+	chk := check("increasing", "")
+	if key := *rules.Increasing; key != "" {
+		item, _ := field.Type.TypeArgs[0].Resolve(table)
+		if f, ok := lo.Find(
+			resolution.UnifiedFields(item, table),
+			func(f resolution.Field) bool { return f.Name == key },
+		); ok {
+			chk.Arg = casing.FieldSnake(f.Name)
+			chk.KeyGo = naming.GetFieldName(f)
+		}
+	}
+	return append(checks, chk)
+}
+
+// uniqueChecks returns a check of a list field for each of its unique rules. The
+// analyzer ensures that each key names a field of the item struct.
+func uniqueChecks(
 	field resolution.Field,
 	rules *validation.Rules,
 	check constraintCheck,
 	table *resolution.Table,
-) (constraintCheckData, bool) {
-	if rules.Unique == nil || len(field.Type.TypeArgs) == 0 {
-		return constraintCheckData{}, false
+) []constraintCheckData {
+	if len(rules.Unique) == 0 || len(field.Type.TypeArgs) == 0 {
+		return nil
 	}
 	item, ok := field.Type.TypeArgs[0].Resolve(table)
 	if !ok {
-		return constraintCheckData{}, false
+		return nil
 	}
-	key, ok := lo.Find(
-		resolution.UnifiedFields(item, table),
-		func(f resolution.Field) bool {
-			return f.Name == *rules.Unique
-		},
-	)
-	if !ok {
-		return constraintCheckData{}, false
+	fields := resolution.UnifiedFields(item, table)
+	var checks []constraintCheckData
+	for _, name := range rules.Unique {
+		key, ok := lo.Find(
+			fields,
+			func(f resolution.Field) bool { return f.Name == name },
+		)
+		if !ok {
+			continue
+		}
+		chk := check("unique", casing.FieldSnake(key.Name))
+		chk.KeyGo = naming.GetFieldName(key)
+		checks = append(checks, chk)
 	}
-	chk := check("unique", casing.FieldSnake(key.Name))
-	chk.KeyGo = naming.GetFieldName(key)
-	return chk, true
+	return checks
 }
 
 // bytesChecks returns the min_length check of a bytes field, which counts bytes. The

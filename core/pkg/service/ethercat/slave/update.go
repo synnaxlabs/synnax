@@ -79,46 +79,75 @@ func (u *Update) DecodeMsgpack(dec *msgpack.Decoder) error {
 	return nil
 }
 
-// Apply replaces the field group that update carries on the slave stored under key
-// and keeps the other group as stored. It returns an error wrapping query.ErrNotFound
-// when no slave is stored under key, and a validation error when update is invalid. A
-// rename or rack move updates the status, or writes it as unknown when it is missing.
-func (w Writer) Apply(ctx context.Context, key Key, update Update) error {
-	switch v := update.Variant.(type) {
+// ApplyUpdate replaces the field group that update carries on the slave stored under
+// key and keeps the other group as stored. It applies the group as one set action per
+// field, so subscribers to the action channel see the write. It returns an error
+// wrapping query.ErrNotFound when no slave is stored under key, and a validation error
+// when update is invalid.
+func (w Writer) ApplyUpdate(ctx context.Context, key Key, update Update) error {
+	acts, err := update.actions()
+	if err != nil {
+		return err
+	}
+	return w.Apply(ctx, key, acts...)
+}
+
+// optional returns the value p points to, or nil when p is nil, so a set action clears
+// an absent field.
+func optional[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// list returns s, or an empty slice when s is nil, so a set action never carries a null
+// list.
+func list[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// actions returns one set action for each field of the group that u replaces.
+func (u Update) actions() ([]Action, error) {
+	set := func(path string, value any) Action {
+		return NewSetAction(SetPayload{Path: []string{path}, Value: value})
+	}
+	switch v := u.Variant.(type) {
 	case IdentityUpdate:
 		if err := v.Validate(); err != nil {
-			return err
+			return nil, err
 		}
-		return w.update(ctx, key, func(s Slave) (Slave, error) {
-			s.Rack = v.Rack
-			s.Serial = v.Serial
-			s.VendorID = v.VendorID
-			s.ProductCode = v.ProductCode
-			s.Revision = v.Revision
-			s.Master = v.Master
-			s.PDOs = v.PDOs
-			s.OpModes = v.OpModes
-			s.SwitchedAt = v.SwitchedAt
-			return s, nil
-		})
+		return []Action{
+			set("rack", v.Rack),
+			set("serial", v.Serial),
+			set("vendor_id", v.VendorID),
+			set("product_code", v.ProductCode),
+			set("revision", v.Revision),
+			set("master", v.Master),
+			set("pdos", v.PDOs),
+			set("op_modes", list(v.OpModes)),
+			set("switched_at", optional(v.SwitchedAt)),
+		}, nil
 	case ConfigurationUpdate:
 		if err := v.Validate(); err != nil {
-			return err
+			return nil, err
 		}
-		return w.update(ctx, key, func(s Slave) (Slave, error) {
-			s.Name = v.Name
-			s.Identifier = v.Identifier
-			s.Disabled = v.Disabled
-			s.OpMode = v.OpMode
-			s.StartupParameters = v.StartupParameters
-			s.ReadIndex = v.ReadIndex
-			s.WriteStateIndex = v.WriteStateIndex
-			s.ReadBindings = v.ReadBindings
-			s.WriteBindings = v.WriteBindings
-			return s, nil
-		})
+		return []Action{
+			set("name", v.Name),
+			set("identifier", v.Identifier),
+			set("disabled", v.Disabled),
+			set("op_mode", optional(v.OpMode)),
+			set("startup_parameters", list(v.StartupParameters)),
+			set("read_index", optional(v.ReadIndex)),
+			set("write_state_index", optional(v.WriteStateIndex)),
+			set("read_bindings", list(v.ReadBindings)),
+			set("write_bindings", list(v.WriteBindings)),
+		}, nil
 	default:
-		return errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"slave update has no field group",
 		)

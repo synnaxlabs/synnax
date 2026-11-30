@@ -218,25 +218,6 @@ var _ = Describe("Segment", func() {
 				)
 			})
 
-			DescribeTable(
-				"Should allocate nothing per write once its buffer has grown",
-				func(c segment.Config, data []byte) {
-					w := create(c)
-					Expect(w.Write(data)).To(Succeed())
-					w.PutBack()
-					var err error
-					Expect(testing.AllocsPerRun(10, func() {
-						err = errors.Join(err, w.Write(data))
-						w.PutBack()
-					})).To(BeZero())
-					Expect(err).ToNot(HaveOccurred())
-					Expect(h.Close()).To(Succeed())
-				},
-				Entry("fixed, inside a block", cfg, pattern(512)),
-				Entry("fixed, over blocks", cfg, pattern(3*segment.BlockSize)),
-				Entry("variable, over blocks", varCfg, first(samples(200_000, 7))),
-			)
-
 			It("Should copy nothing of a write that fills no block", func() {
 				h = MustSucceed(budget.Create(nullFS{FS: fs}, "3.seg"))
 				w := segment.NewWriter(h, cfg)
@@ -410,6 +391,29 @@ var _ = Describe("Segment", func() {
 		Expect(length).To(Equal(uint32(1<<32 - 1)))
 		Expect(h.Close()).To(Succeed())
 	})
+
+	// The files keep nothing, so the count leaves out OS file writes, which allocate in
+	// the Go runtime on Windows.
+	DescribeTable(
+		"Should allocate nothing per write once its buffer has grown",
+		func(c segment.Config, data []byte) {
+			budget := MustSucceed(segment.NewBudget(1, 1, goExec))
+			h := MustSucceed(budget.Create(nullFS{FS: xfs.NewMem()}, "1.seg"))
+			w := segment.NewWriter(h, c)
+			Expect(w.Write(data)).To(Succeed())
+			w.PutBack()
+			var err error
+			Expect(testing.AllocsPerRun(10, func() {
+				err = errors.Join(err, w.Write(data))
+				w.PutBack()
+			})).To(BeZero())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(h.Close()).To(Succeed())
+		},
+		Entry("fixed, inside a block", cfg, pattern(512)),
+		Entry("fixed, over blocks", cfg, pattern(3*segment.BlockSize)),
+		Entry("variable, over blocks", varCfg, first(samples(200_000, 7))),
+	)
 
 	DescribeTable(
 		"Should place stream offsets past the trailers of the blocks before them",

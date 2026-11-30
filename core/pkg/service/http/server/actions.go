@@ -30,6 +30,16 @@ func (p RemovePayload) Handle(s Server) (Server, error) {
 	return apply(s, patch.Remove(p))
 }
 
+// Handle applies the insert to the server.
+func (p InsertPayload) Handle(s Server) (Server, error) {
+	return apply(s, patch.Insert(p))
+}
+
+// Handle applies the move to the server.
+func (p MovePayload) Handle(s Server) (Server, error) {
+	return apply(s, patch.Move(p))
+}
+
 func apply[A patch.Action](s Server, a A) (Server, error) {
 	c, err := patch.Begin(a)
 	if err == nil {

@@ -112,6 +112,11 @@ export interface Holder<Key extends record.Key> {
    * echo of a write that the Core committed.
    */
   written?: (key: Key) => void;
+  /**
+   * Returns the keys whose create is in flight. A fetch that misses one of them does
+   * not tombstone it, since the Core may not hold it yet.
+   */
+  creating?: () => Iterable<Key>;
 }
 
 /** A point in a table's write history, handed to a fetch by {@link Table.track}. */
@@ -623,6 +628,18 @@ export class Table<
   }
 
   /**
+   * Returns the keys, which a fetch started at since missed, that are gone: neither
+   * written since nor in a create in flight.
+   */
+  private vanished(keys: Key[], since: Stamp): Key[] {
+    const creating = new Set<Key>();
+    this.holders.forEach((holder) => {
+      for (const key of holder.creating?.() ?? []) creating.add(key);
+    });
+    return keys.filter((key) => !creating.has(key) && !this.writtenSince(key, since));
+  }
+
+  /**
    * Runs a fetch that writes into the table. Hands it a stamp of the current point in
    * the write history to pass to {@link ingest}, so its older records undo neither a
    * write nor a reset that lands while it is in flight. Holds the stamp until the fetch
@@ -734,11 +751,13 @@ export class Table<
 
   /**
    * Tombstones the entries of the given keys, which a fetch that started at the given
-   * stamp found gone. Skips a key the table does not hold or wrote after the stamp.
+   * stamp found gone. Skips a key the table does not hold, wrote after the stamp, or
+   * holds in a create in flight.
    */
   ingestDeletes(keys: Key[], since: Stamp): void {
-    const vanished = keys.filter(
-      (key) => this.entries.has(key) && !this.writtenSince(key, since),
+    const vanished = this.vanished(
+      keys.filter((key) => this.entries.has(key)),
+      since,
     );
     if (vanished.length > 0) this.remove(vanished, "confirmed");
   }
@@ -816,11 +835,9 @@ export class Table<
             // A refresh is authoritative for its keys: cached entries the fetch omitted
             // vanished from the cluster and are tombstoned.
             const present = new Set<Key>(fetched.map(({ key }) => key));
-            const vanished = misses.filter(
-              (key) =>
-                !present.has(key) &&
-                this.entries.has(key) &&
-                !this.writtenSince(key, since),
+            const vanished = this.vanished(
+              misses.filter((key) => !present.has(key) && this.entries.has(key)),
+              since,
             );
             this.batch(() => {
               if (vanished.length > 0) this.remove(vanished, "confirmed");
@@ -992,7 +1009,7 @@ export class Table<
       const missing = keys.filter((k) => !present.has(k));
       // A missing key deleted here during the fetch gets no delete from the Core.
       missing.forEach((k) => this.pendingDeletes.delete(k));
-      const vanished = missing.filter((k) => !this.writtenSince(k, since));
+      const vanished = this.vanished(missing, since);
       this.batch(() => {
         if (vanished.length > 0) this.remove(vanished, "confirmed");
         if (values.length > 0) this.ingest(values, { mode: "set", since });

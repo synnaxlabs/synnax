@@ -39,7 +39,7 @@ const invalidArea = (region: box.Box): boolean =>
 const lineProps = (
   layout: Layout,
   region: box.Box,
-  yScale: scale.Scale,
+  yScale: scale.Transform,
   key: string,
 ): line.LineProps => ({
   region,
@@ -85,7 +85,7 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
 
   private renderLines(
     { layout, plot, canvases }: YAxisProps,
-    yScale: scale.Scale,
+    yScale: scale.Transform,
     raised: Array<() => void>,
   ): void {
     if (!canvases.includes("gl") || invalidArea(plot)) return;
@@ -98,7 +98,7 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
 
   private renderRules(
     { container, plot, canvases }: YAxisProps,
-    decimalToDataScale: scale.Scale,
+    decimalToDataScale: scale.Transform,
   ): void {
     if (!canvases.includes("upper2d")) return;
     const { location } = this.state;
@@ -138,7 +138,7 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     }));
   }
 
-  private yScale(props: Omit<YAxisProps, "canvases">): scale.Scale {
+  private yScale(props: Omit<YAxisProps, "canvases">): scale.Transform {
     const [s, error] = this.dataToDecimalScale(props);
     if (error != null) throw error;
     return s;
@@ -150,11 +150,11 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     hold,
     layout,
     viewport,
-  }: Omit<YAxisProps, "canvases">): [scale.Scale, Error | null] {
+  }: Omit<YAxisProps, "canvases">): [scale.Transform, Error | null] {
     const [b, err] = this.iBounds(hold, () => this.dataBounds(layout));
     const dir = direction.swap(direction.construct(this.state.location));
     return [
-      scale.Scale.scale<number>(b)
+      scale.Transform.scale<number>(b)
         .scale(1)
         .translate(-box.root(viewport)[dir])
         .magnify(1 / box.dim(viewport, dir)),

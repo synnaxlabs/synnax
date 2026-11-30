@@ -13,8 +13,10 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/device/key.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
@@ -22,6 +24,7 @@
 
 namespace synnax::serial {
 
+struct ReadChannels;
 struct ReadConfig;
 struct WriteConfig;
 struct Properties;
@@ -39,6 +42,18 @@ constexpr const char *STOP_BITS_TWO = "2";
 constexpr const char *FLOW_CONTROL_NONE = "none";
 constexpr const char *FLOW_CONTROL_HARDWARE = "hardware";
 constexpr const char *FLOW_CONTROL_SOFTWARE = "software";
+
+/// @brief ReadChannels holds the channels that a deploy made for one message.
+struct ReadChannels {
+    /// @brief index is the index channel of the message's fields.
+    ::synnax::channel::Key index = ::synnax::channel::Key(0);
+    /// @brief channels maps the JSON Pointer of each field to the channel that holds
+    /// it.
+    std::unordered_map<std::string, ::synnax::channel::Key> channels = {};
+
+    static ReadChannels parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
 
 /// @brief ReadConfig configures a serial read task, which reads the frames of a serial
 /// port as ICD messages and writes their fields to channels.
@@ -78,6 +93,10 @@ struct Properties {
     std::string stop_bits = STOP_BITS_ONE;
     /// @brief flow_control is how the port stops a sender that is too fast.
     std::string flow_control = FLOW_CONTROL_NONE;
+    /// @brief read holds the channels that deploying read tasks made for each message,
+    /// keyed by the key of the read entry and the key of the message joined as
+    /// <entry>#<message>. A retried deploy reuses them.
+    std::unordered_map<std::string, ReadChannels> read = {};
 
     static Properties parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

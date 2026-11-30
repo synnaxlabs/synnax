@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
@@ -64,7 +65,12 @@ type crashEngine struct {
 
 // durableDirs syncs the directory of each create, remove, and rename of Cesium, as a
 // Cesium that makes its directory changes durable would. It syncs no file.
-type durableDirs struct{ xfs.FS }
+type durableDirs struct {
+	xfs.FS
+	// mu makes a remove and its sync one step to List, so a removal that List shows is
+	// durable. Cesium removes in the background.
+	mu *sync.Mutex
+}
 
 // parent returns the directory of name, "" for the root of the FS.
 func parent(name string) string {
@@ -87,14 +93,22 @@ func (d durableDirs) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return durableDirs{FS: sub}, d.SyncDir(parent(name))
+	return durableDirs{FS: sub, mu: d.mu}, d.SyncDir(parent(name))
 }
 
 func (d durableDirs) Remove(name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if err := d.FS.Remove(name); err != nil {
 		return err
 	}
 	return d.SyncDir(parent(name))
+}
+
+func (d durableDirs) List(name string) ([]xfs.FileInfo, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.FS.List(name)
 }
 
 func (d durableDirs) Rename(from, to string) error {
@@ -132,7 +146,7 @@ func openEngine(
 		if err = fs.SyncDir(""); err != nil {
 			return nil, err
 		}
-		e.ts = durableDirs{FS: e.ts}
+		e.ts = durableDirs{FS: e.ts, mu: &sync.Mutex{}}
 	}
 	if err = e.openKV(ctx, kv); err != nil {
 		return nil, err

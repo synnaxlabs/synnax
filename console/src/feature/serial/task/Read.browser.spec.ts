@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createSerialDevice } from "@/feature/serial/testutil";
+import { ICD } from "@/platform/icd";
 import { createEntry } from "@/platform/icd/testutil";
 import {
   awaitEditableForm,
@@ -89,5 +90,17 @@ describe("Serial.Task.Read", () => {
     expect((await client.channels.retrieve(binding.channel)).name).toBe(
       `${dev.name}_1_temperature`,
     );
+    const { properties } = await client.devices.retrieve({
+      key: dev.key,
+      schemas: Serial.Device.SCHEMAS,
+    });
+    const stored =
+      properties.read[
+        ICD.Stored.key(
+          deployed.config.entries[0].key,
+          deployed.config.entries[0].messages[0].message,
+        )
+      ];
+    expect(Object.values(stored.channels)).toContain(binding.channel);
   });
 });

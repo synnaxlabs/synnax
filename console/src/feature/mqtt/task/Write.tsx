@@ -355,7 +355,7 @@ const Targets = ({
   const list = PForm.useFieldListUtils(root.config.targets);
   const targets = PForm.useFieldValue(root.config.targets);
   const plain = targets.filter((t) => t.type === "plain");
-  const addDisabledReason = ICD.useAddDisabledReason(plain);
+  const newMessageDisabledReason = ICD.useAddDisabledReason(plain);
   const discover = useDiscoverModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const specs = targets
@@ -411,7 +411,11 @@ const Targets = ({
     const additions = await discover({
       device,
       entries: list.value().map(heldEntry),
-      addDisabledReason,
+      // A topic with no picked format sends a new message.
+      addDisabledReason: (picked) =>
+        picked.some((a) => isDraft(a) && a.format == null)
+          ? newMessageDisabledReason
+          : undefined,
     });
     if (additions == null || additions.length === 0) return;
     const drafts = additions.filter(isDraft);

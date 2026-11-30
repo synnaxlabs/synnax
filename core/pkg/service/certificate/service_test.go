@@ -81,8 +81,8 @@ func newEnv(
 }
 
 // newStore returns an env with the services that a certificate service needs, and no
-// certificate service.
-func newStore(ctx SpecContext) *env {
+// certificate service. Each of secretCfgs overrides the config of the secret service.
+func newStore(ctx SpecContext, secretCfgs ...secret.ServiceConfig) *env {
 	GinkgoHelper()
 	e := &env{}
 	e.now.Store(int64(telem.NewTimeStamp(start)))
@@ -99,13 +99,13 @@ func newStore(ctx SpecContext) *env {
 			Exec(ctx, e.db)).To(Succeed())
 	}
 	grants := MustOpen(grant.OpenService(ctx, grant.ServiceConfig{DB: e.db}))
-	e.secrets = MustOpen(secret.OpenService(ctx, secret.ServiceConfig{
+	e.secrets = MustOpen(secret.OpenService(ctx, append([]secret.ServiceConfig{{
 		DB:            e.db,
 		Grant:         grants,
 		Now:           e.clock,
 		EncryptionKey: secret.NewEncryptionKey(),
 		Rack:          coreRack,
-	}))
+	}}, secretCfgs...)...))
 	return e
 }
 

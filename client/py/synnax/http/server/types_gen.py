@@ -20,6 +20,11 @@ from synnax import channel as channel_, rack as rack_, secret, status as status_
 from synnax.resource import ID
 from x import filter, http, net, telem, validate
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -59,6 +64,18 @@ class ReadRequest(BaseModel):
     method: http.Method = "GET"
     path: str = ""
     query: list[http.QueryParam] = Field(default_factory=list)
+
+
+class Order(BaseModel):
+    """Is a sort of servers.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class HTTPSScheme(BaseModel):
@@ -182,9 +199,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the server at the position.
+        name: Is the name of the server at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class StringResponse(BaseResponse):
@@ -225,10 +244,12 @@ class Write(BaseModel):
     """Binds a request to the channel whose commands send it.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         request: Is the request that commands send.
         channel: Is the channel whose commands send the request.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: Request
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -237,12 +258,14 @@ class Read(BaseModel):
     """Binds a value in the responses of a request to a channel.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         request: Is the request whose responses hold the value.
         pointer: Is the JSON Pointer to the value in the response body.
         index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the value.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: ReadRequest
     pointer: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
@@ -258,6 +281,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
+        order: Sorts the servers. An absent order sorts them by key.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -267,6 +291,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -338,12 +363,16 @@ class Server(BaseModel):
     max_concurrent_requests: int = Field(default=6, ge=1, le=64)
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     health_check: HealthCheck = Field(default_factory=lambda: HealthCheck())
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
+    reads: Annotated[
+        list[Read],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
+    writes: Annotated[
+        list[Write],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
     status: Status | None = None
 
     @_override

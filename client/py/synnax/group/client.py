@@ -30,15 +30,19 @@ from x import filter
 from x.params import deprecate_positional
 
 
-class _CreateReq(BaseModel):
+class _New(BaseModel):
     key: Key | None = None
     name: str
     scope: Type | None = None
     parent: ID | None = None
 
 
+class _CreateReq(BaseModel):
+    groups: list[_New]
+
+
 class _CreateRes(BaseModel):
-    group: Group
+    groups: list[Group]
 
 
 class _DeleteReq(BaseModel):
@@ -79,13 +83,17 @@ class Client:
         return self._client.send(
             "/group/create",
             _CreateReq(
-                key=key or None,
-                name=name,
-                scope=scope,
-                parent=ID(parent) if parent is not None else None,
+                groups=[
+                    _New(
+                        key=key or None,
+                        name=name,
+                        scope=scope,
+                        parent=ID(parent) if parent is not None else None,
+                    )
+                ]
             ),
             _CreateRes,
-        ).group
+        ).groups[0]
 
     @overload
     def retrieve(self, key: Key) -> Group: ...

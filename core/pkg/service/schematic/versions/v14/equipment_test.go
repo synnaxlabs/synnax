@@ -212,9 +212,9 @@ var _ = Describe("InternLights", func() {
 		_ context.Context,
 		name string,
 		entries []enumerationv0.Entry,
-	) (enumerationv0.Key, error) {
+	) (enumerationv0.Enumeration, error) {
 		calls = append(calls, interned{name: name, entries: entries})
-		return uuid.New(), nil
+		return enumerationv0.Enumeration{Key: uuid.New()}, nil
 	}
 	// lift returns a schematic named Panel with a light for each config, lifted to v14.
 	lift := func(ctx SpecContext, lights ...v13.LightNodeConfig) (v14.Schematic, v13.Schematic) {
@@ -264,8 +264,8 @@ var _ = Describe("InternLights", func() {
 				context.Context,
 				string,
 				[]enumerationv0.Entry,
-			) (enumerationv0.Key, error) {
-				return enumerationv0.Key{}, refused
+			) (enumerationv0.Enumeration, error) {
+				return enumerationv0.Enumeration{}, refused
 			})).To(And(
 				MatchError(refused),
 				MatchError(ContainSubstring("node pump")),

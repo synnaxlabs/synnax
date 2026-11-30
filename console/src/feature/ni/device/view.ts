@@ -21,7 +21,7 @@ export interface View extends Pick<
   "rack" | "name" | "model" | "identifier" | "hardware"
 > {
   key: device.Key;
-  /** The DAQmx alias of the device. Empty for a typed device, which stores none. */
+  /** The DAQmx alias of the device. */
   location: string;
 }
 
@@ -33,7 +33,15 @@ export const toView = ({
   model,
   location,
   properties: { identifier, hardware },
-}: Device): View => ({ key, rack, name, model, location, identifier, hardware });
+}: Device): View => ({
+  key,
+  rack,
+  name,
+  model,
+  location,
+  identifier: primitive.isNonZero(identifier) ? identifier : undefined,
+  hardware,
+});
 
 const useGenericViews = (keys: device.Key[]): View[] | undefined =>
   useByKeys(keys)?.map(toView);
@@ -46,12 +54,13 @@ export const fromTyped = ({
   model,
   identifier,
   hardware,
+  alias,
 }: ni.device.Device): View => ({
   key,
   rack,
   name,
   model,
-  location: "",
+  location: alias,
   identifier,
   hardware,
 });

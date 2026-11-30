@@ -28,7 +28,6 @@ const other = createTestClient();
 const configuration = (name: string): ni.device.ConfigurationUpdate => ({
   group: "configuration",
   name,
-  identifier: "",
   analogInput: { channels: {} },
   analogOutput: {},
   counterInput: {},
@@ -51,7 +50,7 @@ describe("NI device", async () => {
     it("should mint a key and store the device", async () => {
       const d = await create();
       expect(d.key).not.toBe("");
-      expect(d.identifier).toBe("");
+      expect(d.identifier).toBeUndefined();
       const retrieved = await client.ni.devices.retrieve({ key: d.key });
       expect(retrieved).toEqual(d);
     });
@@ -261,9 +260,11 @@ describe("NI device", async () => {
         serial: "01ABCDEF",
         resourceName: d.resourceName,
         model: "PXIe-4302",
+        alias: "PXI1Slot2",
       });
       const retrieved = await client.ni.devices.retrieve({ key: d.key });
       expect(retrieved.serial).toBe("01ABCDEF");
+      expect(retrieved.alias).toBe("PXI1Slot2");
       expect(retrieved.model).toBe("PXIe-4302");
       expect(retrieved.name).toBe(d.name);
       expect(stored).toEqual(retrieved);
@@ -279,6 +280,14 @@ describe("NI device", async () => {
   });
 
   describe("dispatch", () => {
+    it("should rename and keep the other fields", async () => {
+      const d = await create();
+      await client.ni.devices.rename(d.key, "Renamed");
+      const retrieved = await client.ni.devices.retrieve({ key: d.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.resourceName).toBe(d.resourceName);
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const d = await create();
       await client.ni.devices.dispatch(
@@ -356,6 +365,7 @@ describe("NI device", async () => {
         serial: "NULLCHASSIS",
         resourceName: d.resourceName,
         model: d.model,
+        alias: d.alias,
       });
       await expect
         .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)

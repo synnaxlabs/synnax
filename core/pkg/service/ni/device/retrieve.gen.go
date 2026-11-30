@@ -42,6 +42,7 @@ type indexes struct {
 	name                      *gorp.SortedIndex[Key, Device, string]
 	serial                    *gorp.LookupIndex[Key, Device, string]
 	resourceName              *gorp.LookupIndex[Key, Device, string]
+	alias                     *gorp.LookupIndex[Key, Device, string]
 	rack                      *gorp.KeyReference[Key, Device, rack.Key]
 	chassis                   *gorp.KeyReference[Key, Device, chassis.Key]
 	analogInputIndex          *gorp.KeyReference[Key, Device, channel.Key]
@@ -76,6 +77,10 @@ func newIndexes() indexes {
 		resourceName: gorp.NewLookupIndex[Key, Device, string](
 			"resource_name",
 			func(e *Device) string { return e.ResourceName },
+		),
+		alias: gorp.NewLookupIndex[Key, Device, string](
+			"alias",
+			func(e *Device) string { return e.Alias },
 		),
 		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, rack.Key]{
 			Name:     "rack",
@@ -647,6 +652,7 @@ func (i indexes) all() []gorp.Index[Key, Device] {
 		i.name,
 		i.serial,
 		i.resourceName,
+		i.alias,
 		i.search,
 	}
 }
@@ -807,6 +813,15 @@ func MatchSerials(vals ...string) Filter {
 func MatchResourceNames(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Device] {
 		return r.indexes.resourceName.Filter(vals...)
+	}
+}
+
+// MatchAliases returns a filter for
+// devices whose Alias matches any of the
+// provided values.
+func MatchAliases(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Device] {
+		return r.indexes.alias.Filter(vals...)
 	}
 }
 

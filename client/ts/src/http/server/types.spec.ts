@@ -65,6 +65,16 @@ describe("serverZ", () => {
     });
   });
 
+  it("should give each binding its own key", () => {
+    const server = http.server.serverZ.parse({
+      ...SERVER,
+      reads: [{ request: {}, index: 1, channel: 2 }],
+      writes: [{ request: {}, channel: 3 }],
+    });
+    expect(server.reads[0].key).not.toEqual("");
+    expect(server.reads[0].key).not.toEqual(server.writes[0].key);
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["an empty host", { address: { host: "" } }],

@@ -23,19 +23,6 @@
 #include "driver/transport/errors.h"
 
 namespace driver::bus {
-namespace {
-/// @returns true when err came from the transport, which closes on any error.
-bool from_transport(const x::errors::Error &err) {
-    return err.matches(
-        std::vector{
-            transport::UNREACHABLE_ERROR,
-            transport::CONFIG_ERROR,
-            transport::CRITICAL_ERROR,
-        }
-    );
-}
-}
-
 Sink::Sink(
     Acquire acquire,
     icd::Sender sender,
@@ -76,7 +63,7 @@ x::errors::Error Sink::write(x::telem::Frame &frame) {
     auto guard = this->conn->lock();
     const auto t = guard.transport();
     auto [warning, err] = this->sender.write(t, frame);
-    if (!t.second && from_transport(err)) guard.fail(err);
+    if (!t.second && transport::closes(err)) guard.fail(err);
     this->warn(std::move(warning));
     return err;
 }
@@ -105,7 +92,7 @@ x::telem::TimeSpan Sink::send() {
         );
     else {
         std::tie(wait, err) = this->sender.send(*t);
-        if (from_transport(err)) guard.fail(err);
+        if (transport::closes(err)) guard.fail(err);
     }
     common::Warning warning;
     if (err) warning = {.message = "Failed to send message", .description = err.data()};
@@ -118,12 +105,13 @@ x::telem::TimeSpan Sink::send() {
     return wait;
 }
 
-std::pair<common::ConfigureResult, x::errors::Error> configure_write(
+std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::StartConfig &cfg,
     const std::vector<synnax::icd::WriteTarget> &targets,
-    Acquire acquire
+    Acquire acquire,
+    const bool datagram
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> commands;
@@ -140,7 +128,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
         targets,
         resources.icds,
         resources.channels,
-        false
+        datagram
     );
     if (sender_err) return {common::ConfigureResult{}, sender_err};
     return {

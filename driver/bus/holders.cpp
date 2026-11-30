@@ -40,10 +40,10 @@ std::pair<std::unique_ptr<Holders::Claim>, std::optional<std::string>> Holders::
     return {std::unique_ptr<Claim>(new Claim(holders, key)), std::nullopt};
 }
 
-Readers::Readers(std::string kind): kind(std::move(kind)) {}
+ReadClaims::ReadClaims(std::string kind): kind(std::move(kind)) {}
 
 std::pair<std::unique_ptr<Holders::Claim>, x::errors::Error>
-Readers::claim(const std::string &device, const synnax::task::Task &task) {
+ReadClaims::claim(const std::string &device, const synnax::task::Task &task) {
     auto [claim, holder] = Holders::take(
         this->holders,
         device,
