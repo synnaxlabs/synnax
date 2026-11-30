@@ -14,7 +14,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -88,51 +87,63 @@ std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
     return common::diff_sets(identity(stored).to_json(), identity(merged).to_json());
 }
 
-/// @brief sets the serial number of each slave whose vendor ID, product code, and
-/// serial number repeat in found to 0, so that assign_bus_keys keys it by bus position.
-/// Hardware with a fixed serial number repeats it. found holds the slaves of one rack.
-inline void clear_repeated_serials(std::vector<SlaveResource> &found) {
-    const auto identity_key = [](const SlaveResource &s) {
-        return std::format("{}:{}:{}", s.vendor_id, s.product_code, s.serial);
-    };
-    std::unordered_map<std::string, std::size_t> counts;
-    for (const auto &s: found)
-        if (s.serial != 0) counts[identity_key(s)]++;
-    for (auto &s: found)
-        if (s.serial != 0 && counts[identity_key(s)] > 1) s.serial = 0;
-}
-
-/// @brief gives each found slave with no serial number the key of a stored slave with
-/// no serial number and the same vendor ID and product code: first the one at its bus
-/// position, then one that no position claimed, and a new key when none is left. found
-/// holds the slaves of one master in bus order, and stored_slaves the stored slaves of
-/// that master.
+/// @brief gives a key to each found slave that matches by bus position, and sets its
+/// serial number to 0 so that match_key and find use the key. A slave matches by bus
+/// position when it has no serial number, when its serial number repeats among found
+/// slaves of its model, as on hardware with a fixed serial number, or when its bus
+/// position holds a stored slave of its model with no serial number and no stored slave
+/// has its serial number. It takes the key of a stored slave of its model with no
+/// serial number or with its own: first the one at its bus position, then one that no
+/// position claimed, and a new key when none is left. found holds the slaves of one
+/// master in bus order, and stored_slaves the stored slaves of that master.
 inline void assign_bus_keys(
     std::vector<SlaveResource> &found,
     const MasterResource &stored,
     const std::vector<SlaveResource> &stored_slaves
 ) {
+    const auto same_model = [](const SlaveResource &a, const SlaveResource &b) {
+        return a.vendor_id == b.vendor_id && a.product_code == b.product_code;
+    };
+    const auto same_serial = [&](const SlaveResource &a, const SlaveResource &b) {
+        return same_model(a, b) && a.serial == b.serial;
+    };
+    const auto stored_at = [&](const std::size_t pos) {
+        if (pos >= stored.slaves.size()) return stored_slaves.end();
+        return std::ranges::find_if(stored_slaves, [&](const auto &st) {
+            return st.key == stored.slaves[pos];
+        });
+    };
+    const auto by_position = [&](const std::size_t pos) {
+        const auto &s = found[pos];
+        if (s.serial == 0) return true;
+        const auto repeats = std::ranges::count_if(found, [&](const auto &o) {
+            return same_serial(o, s);
+        });
+        if (repeats > 1) return true;
+        const auto at = stored_at(pos);
+        return at != stored_slaves.end() && at->serial == 0 && same_model(*at, s) &&
+               std::ranges::none_of(stored_slaves, [&](const auto &st) {
+                   return same_serial(st, s);
+               });
+    };
     std::vector<synnax::ethercat::slave::Key> claimed;
     const auto available = [&](const SlaveResource &st, const SlaveResource &s) {
-        return st.serial == 0 && st.vendor_id == s.vendor_id &&
-               st.product_code == s.product_code &&
+        return same_model(st, s) && (st.serial == 0 || st.serial == s.serial) &&
                std::ranges::find(claimed, st.key) == claimed.end();
     };
+    std::vector<SlaveResource *> keyed;
     std::vector<SlaveResource *> unmatched;
     for (std::size_t pos = 0; pos < found.size(); pos++) {
+        if (!by_position(pos)) continue;
         auto &s = found[pos];
-        if (s.serial != 0) continue;
-        auto it = stored_slaves.end();
-        if (pos < stored.slaves.size())
-            it = std::ranges::find_if(stored_slaves, [&](const auto &st) {
-                return st.key == stored.slaves[pos] && available(st, s);
-            });
-        if (it == stored_slaves.end()) {
+        keyed.push_back(&s);
+        const auto at = stored_at(pos);
+        if (at == stored_slaves.end() || !available(*at, s)) {
             unmatched.push_back(&s);
             continue;
         }
-        s.key = it->key;
-        claimed.push_back(it->key);
+        s.key = at->key;
+        claimed.push_back(at->key);
     }
     for (auto *s: unmatched) {
         const auto it = std::ranges::find_if(stored_slaves, [&](const auto &st) {
@@ -145,6 +156,8 @@ inline void assign_bus_keys(
         s->key = it->key;
         claimed.push_back(it->key);
     }
+    for (auto *s: keyed)
+        s->serial = 0;
 }
 
 /// @brief returns the row on the rack of found, or else the most recently reported

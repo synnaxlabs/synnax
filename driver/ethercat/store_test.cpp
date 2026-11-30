@@ -175,19 +175,48 @@ TEST(Store, SlaveSetsNullForRemovedIdentityField) {
     ASSERT_TRUE(sets[0].value.is_null());
 }
 
-/// @brief it should clear the serial number of slaves that share a vendor ID, product
-/// code, and serial number, so that each one gets its own key.
-TEST(Store, ClearsRepeatedSerials) {
+/// @brief it should key slaves that share a serial number by bus position, and keep
+/// the stored slave that held that serial number.
+TEST(Store, AssignBusKeysKeysRepeatedSerials) {
     const SlaveResource repeated{.serial = 9, .vendor_id = 2, .product_code = 5};
-    auto other_product = repeated;
-    other_product.product_code = 6;
-    std::vector found{repeated, repeated, other_product};
-    clear_repeated_serials(found);
+    auto stored_slave = repeated;
+    stored_slave.key = x::uuid::create();
+    const MasterResource stored{.slaves = {stored_slave.key}};
+    std::vector found{repeated, repeated};
+    assign_bus_keys(found, stored, {stored_slave});
+    ASSERT_EQ(found[0].key, stored_slave.key);
+    ASSERT_FALSE(found[1].key.is_nil());
+    ASSERT_NE(found[1].key, stored_slave.key);
     ASSERT_EQ(found[0].serial, 0U);
     ASSERT_EQ(found[1].serial, 0U);
-    ASSERT_EQ(found[2].serial, 9U);
-    assign_bus_keys(found, MasterResource{}, {});
     const SlaveStore store(nullptr);
     ASSERT_NE(store.match_key(found[0]), store.match_key(found[1]));
+}
+
+/// @brief it should give a slave whose serial number no longer repeats the key of the
+/// stored slave of its model with no serial number at its bus position.
+TEST(Store, AssignBusKeysKeepsSlaveWhoseSerialStopsRepeating) {
+    auto stored_slave = zero_serial(5);
+    stored_slave.key = x::uuid::create();
+    const MasterResource stored{.slaves = {stored_slave.key}};
+    std::vector found{SlaveResource{.serial = 9, .vendor_id = 2, .product_code = 5}};
+    assign_bus_keys(found, stored, {stored_slave});
+    ASSERT_EQ(found[0].key, stored_slave.key);
+    ASSERT_EQ(found[0].serial, 0U);
+}
+
+/// @brief it should leave a unique serial number to match by serial when a stored
+/// slave holds it.
+TEST(Store, AssignBusKeysKeepsStoredSerialMatch) {
+    auto at_position = zero_serial(5);
+    at_position.key = x::uuid::create();
+    auto by_serial = zero_serial(5);
+    by_serial.key = x::uuid::create();
+    by_serial.serial = 9;
+    const MasterResource stored{.slaves = {at_position.key}};
+    std::vector found{SlaveResource{.serial = 9, .vendor_id = 2, .product_code = 5}};
+    assign_bus_keys(found, stored, {at_position, by_serial});
+    ASSERT_TRUE(found[0].key.is_nil());
+    ASSERT_EQ(found[0].serial, 9U);
 }
 }

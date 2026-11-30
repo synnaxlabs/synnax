@@ -285,7 +285,6 @@ TEST(Sync, KeepsSlavesWithRepeatedSerial) {
     );
     const auto m = sync_master(env, masters);
     std::vector found{found_slave(m, env.serial), found_slave(m, env.serial)};
-    clear_repeated_serials(found);
     assign_bus_keys(found, m, {});
     ASSERT_NIL(slaves.sync(found));
     const auto stored = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
