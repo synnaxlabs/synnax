@@ -336,6 +336,41 @@ describe("HTTP.Server.useConnectModal", () => {
     });
   });
 
+  it("should show the body only for a method that sends one", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    await screen.findByPlaceholderText("/health");
+    expect(screen.queryByPlaceholderText('{"check": "ping"}')).toBeNull();
+    await selectFromDropdown("GET", "POST");
+    expect(await screen.findByPlaceholderText('{"check": "ping"}')).toBeTruthy();
+  });
+
+  it("should clear the body and expected value for HEAD", async () => {
+    const server = await createServer({
+      healthCheck: {
+        method: "POST",
+        body: '{"check": "ping"}',
+        response: {
+          pointer: "/status",
+          expectedValueType: "string",
+          expectedValue: "ok",
+        },
+      },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByDisplayValue("/status");
+    await selectFromDropdown("POST", "HEAD");
+    await waitFor(() => expect(screen.queryByText("Expected value")).toBeNull());
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.healthCheck.body).toBe("");
+    expect(stored.healthCheck.response).toBeUndefined();
+  });
+
   it("should clear a stored expected response", async () => {
     const server = await createServer({
       healthCheck: {

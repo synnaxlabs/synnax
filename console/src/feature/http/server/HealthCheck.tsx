@@ -23,6 +23,9 @@ const expectedString = deep.variant(response, "expectedValueType", "string");
 const expectedNumber = deep.variant(response, "expectedValueType", "number");
 const expectedBoolean = deep.variant(response, "expectedValueType", "boolean");
 
+/** The methods that the Driver sends without a request body. */
+const BODILESS_METHODS: ReadonlySet<xhttp.Method> = new Set(["GET", "HEAD", "DELETE"]);
+
 /** Whether a health check accepts any successful response or one value in it. */
 type Accept = "any" | "expected";
 
@@ -36,6 +39,7 @@ const ZERO_RESPONSES: Record<http.server.ResponseType, http.server.Response> = {
 /** The section of the HTTP connect form that edits the health check request. */
 export const HealthCheckSection = (): ReactElement => {
   const ctx = Form.useContext();
+  const method = Form.useFieldValue(path.method);
   const valueType = Form.useFieldValue(path.response, {
     optional: true,
   })?.expectedValueType;
@@ -44,9 +48,14 @@ export const HealthCheckSection = (): ReactElement => {
       deep.widen<http.server.Response | undefined>(path.response),
       validated ? ZERO_RESPONSES.string : undefined,
     );
+  const handleMethodChange = (next: xhttp.Method) => {
+    if (BODILESS_METHODS.has(next)) ctx.set(path.body, "");
+    // A HEAD response has no body, so a check for a value in it never passes.
+    if (next === "HEAD") handleValidate(false);
+  };
   return (
     <Form.Section title="Health check">
-      <MethodField path={path.method} />
+      <MethodField path={path.method} onChange={handleMethodChange} />
       <Form.TextField
         path={path.path}
         label="Path"
@@ -69,22 +78,26 @@ export const HealthCheckSection = (): ReactElement => {
         keyPlaceholder="limit"
         valuePlaceholder="100"
       />
-      <Form.TextField
-        path={path.body}
-        label="Body"
-        padHelpText={false}
-        inputProps={BODY_INPUT_PROPS}
-      />
-      <Input.Item label="Response" padHelpText={false}>
-        <Select.Buttons<Accept>
-          value={valueType == null ? "any" : "expected"}
-          onChange={(accept: Accept) => handleValidate(accept === "expected")}
-        >
-          <Select.Item<Accept> itemKey="any">Any success</Select.Item>
-          <Select.Item<Accept> itemKey="expected">Expected value</Select.Item>
-        </Select.Buttons>
-      </Input.Item>
-      {valueType != null && (
+      {!BODILESS_METHODS.has(method) && (
+        <Form.TextField
+          path={path.body}
+          label="Body"
+          padHelpText={false}
+          inputProps={BODY_INPUT_PROPS}
+        />
+      )}
+      {method !== "HEAD" && (
+        <Input.Item label="Response" padHelpText={false}>
+          <Select.Buttons<Accept>
+            value={valueType == null ? "any" : "expected"}
+            onChange={(accept: Accept) => handleValidate(accept === "expected")}
+          >
+            <Select.Item<Accept> itemKey="any">Any success</Select.Item>
+            <Select.Item<Accept> itemKey="expected">Expected value</Select.Item>
+          </Select.Buttons>
+        </Input.Item>
+      )}
+      {method !== "HEAD" && valueType != null && (
         <>
           <Form.TextField
             path={response.pointer}
