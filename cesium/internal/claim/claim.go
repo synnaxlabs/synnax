@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package claim tracks the time ranges that the writers of one channel hold. A writer
-// that opens inside a live claim joins it and shares its resource. A claim holds no
-// authority: every holder may use the resource.
+// Package claim tracks the time ranges that the writers of one channel hold. An open
+// that is not bounded joins the region its time range reaches, and shares the region's
+// resource. A claim holds no authority: every holder may use the resource. A hold keeps
+// every writer off a time range until it releases.
 package claim
 
 import (
@@ -36,11 +37,17 @@ func held(sentinel error, tr telem.TimeRange) error {
 type Config[R any] struct {
 	// Open opens the resource of a new region. Open runs only for the first claim of a
 	// region, and with no lock held.
+	//
+	// [REQUIRED]
 	Open func() (R, error)
 	// TimeRange is the time range of the claim.
+	//
+	// [REQUIRED]
 	TimeRange telem.TimeRange
 	// Bounded makes the claim cover only its time range, which grows only through
 	// Reach. An open that is not bounded passes over a bounded claim.
+	//
+	// [OPTIONAL] Defaults to false.
 	Bounded bool
 }
 
@@ -326,7 +333,8 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 }
 
 // Release releases the claim. It returns the resource of its region, and true when the
-// claim was the last of the region, which then closes.
+// claim was the last of its region. The caller then owns the resource and must close
+// it: a Set closes no resource.
 func (c *Claim[R]) Release() (R, bool) {
 	r := c.region
 	r.set.mu.Lock()
