@@ -11,7 +11,7 @@ import { device } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Access, Device } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { FC, ReactElement } from "react";
 
 import type { SelectConnect, SelectSource } from "@/platform/device/Select";
 import {
@@ -36,8 +36,15 @@ export interface NoneSelectedParams {
 
 /** The devices of a task form with no device, read from outside the generic table. */
 export interface NoneSelectedSource extends Pick<SelectSource, "retrieve"> {
-  /** Whether at least one device exists. */
-  any: boolean;
+  /**
+   * Renders its children with whether at least one device exists. It mounts only while
+   * the task has no device.
+   */
+  Any: FC<AnyProps>;
+}
+
+export interface AnyProps {
+  children: (any: boolean) => ReactElement;
 }
 
 export interface NoneSelectedProps extends NoneSelectedParams {
@@ -99,7 +106,11 @@ const GenericNoneSelected = ({
 export const NoneSelected = ({ source, ...rest }: NoneSelectedProps): ReactElement => {
   if (source == null) return <GenericNoneSelected {...rest} />;
   const { make: _, ...body } = rest;
-  return <Body {...body} any={source.any} retrieve={source.retrieve} />;
+  return (
+    <source.Any>
+      {(any) => <Body {...body} any={any} retrieve={source.retrieve} />}
+    </source.Any>
+  );
 };
 
 export interface UnconfiguredProps {

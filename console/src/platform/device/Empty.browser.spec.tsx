@@ -183,7 +183,7 @@ describe("device empty states", () => {
 
     it("should prompt to select a device when the source has one", async () => {
       await renderWithSource(
-        { any: true, retrieve: vi.fn() },
+        { Any: ({ children }) => children(true), retrieve: vi.fn() },
         { title: "test hardware", open: vi.fn() },
       );
       await screen.findByText("No device selected");
@@ -194,7 +194,7 @@ describe("device empty states", () => {
       const onConfigure = vi.fn();
       const retrieve = vi.fn(async () => ({ rack: 7, configured: false }));
       await renderWithSource(
-        { any: false, retrieve },
+        { Any: ({ children }) => children(false), retrieve },
         { title: "test hardware", open: async () => "typed-key" },
         onConfigure,
       );

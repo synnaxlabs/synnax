@@ -79,6 +79,21 @@ describe("LabJack.Device.TYPED_SOURCE", async () => {
     expect(onConfigure).not.toHaveBeenCalled();
   });
 
+  it("should prompt to select a device when a typed device exists", async () => {
+    await create("t7_3");
+    await renderWithDeviceForm(
+      <Device.NoneSelected
+        make={LabJack.Device.MAKE}
+        emptyContent="No LabJack devices connected"
+        connect={{ title: "LabJack", open: vi.fn() }}
+        source={LabJack.Device.TYPED_NONE_SELECTED_SOURCE}
+        onConfigure={vi.fn()}
+      />,
+      { deviceKey: "", client },
+    );
+    await screen.findByText("No device selected");
+  });
+
   it("should badge the selected device from its connected flag", async () => {
     const dev = await create("t7_2");
     await renderSelect(vi.fn());

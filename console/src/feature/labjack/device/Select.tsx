@@ -9,8 +9,8 @@
 
 import { HARDWARE, TYPED_HARDWARE } from "@/feature/labjack/device/hardware";
 import {
+  TYPED_NONE_SELECTED_SOURCE,
   TYPED_SOURCE,
-  useTypedNoneSelectedSource,
 } from "@/feature/labjack/device/SelectTyped";
 import { MAKE } from "@/feature/labjack/device/types";
 import { FLAGS } from "@/flags";
@@ -22,11 +22,9 @@ const SOURCE = FLAGS.typedLabJackDevices ? TYPED_SOURCE : undefined;
 /** The hardware whose configure form opens for a device in a task form. */
 export const CONFIGURE_HARDWARE = FLAGS.typedLabJackDevices ? TYPED_HARDWARE : HARDWARE;
 
-const useGenericNoneSelectedSource = (): undefined => undefined;
-
-const useNoneSelectedSource = FLAGS.typedLabJackDevices
-  ? useTypedNoneSelectedSource
-  : useGenericNoneSelectedSource;
+const NONE_SELECTED_SOURCE = FLAGS.typedLabJackDevices
+  ? TYPED_NONE_SELECTED_SOURCE
+  : undefined;
 
 const useConnect = (): Device.SelectConnect => {
   const find = Device.useFindModal();
@@ -37,7 +35,7 @@ export const useNoneSelected = (): Device.NoneSelectedParams => ({
   make: MAKE,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
-  source: useNoneSelectedSource(),
+  source: NONE_SELECTED_SOURCE,
 });
 
 export const Select = () => {
