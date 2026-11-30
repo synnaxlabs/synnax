@@ -8,6 +8,7 @@
 # included in the file licenses/APL.txt.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "net",
@@ -17,4 +18,15 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = ["//x/cpp/json"],
+)
+
+cc_test(
+    name = "net_test",
+    srcs = ["net_test.cpp"],
+    deps = [
+        ":net",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
 )

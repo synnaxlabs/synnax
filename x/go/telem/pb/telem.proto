@@ -20,9 +20,10 @@ option go_package = "github.com/synnaxlabs/x/telem/pb";
 // average keeps the mean of each group, and decimate keeps the first sample of each
 // group.
 enum Aggregation {
-  AGGREGATION_MIN_MAX = 0;
-  AGGREGATION_AVERAGE = 1;
-  AGGREGATION_DECIMATE = 2;
+  AGGREGATION_UNSPECIFIED = 0;
+  AGGREGATION_MIN_MAX = 1;
+  AGGREGATION_AVERAGE = 2;
+  AGGREGATION_DECIMATE = 3;
 }
 
 // TimeRange is a time interval defined by a start and end timestamp. The range is

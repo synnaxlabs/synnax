@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/labjack/device/mock.h"
@@ -151,6 +152,7 @@ TEST_F(FactoryTest, ScannerWarnsUntilLJMLoads) {
     );
     ASSERT_TRUE(handled);
     ASSERT_NE(scan_task, nullptr);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         this->ctx->snapshot().size(),
         4,

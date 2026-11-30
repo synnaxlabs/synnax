@@ -29,11 +29,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIGroup(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Group Suite", SuiteConfig())
 }
 
@@ -46,7 +48,7 @@ var (
 	// create, del, and dispatch run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apigroup.CreateRequest, apigroup.CreateResponse]
 	del      freighter.UnaryHandler[apigroup.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apigroup.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apigroup.DispatchRequest, apigroup.DispatchResponse]
 	// retrieveGroups and retrieveAncestors run their routes as the API layer binds
 	// them.
 	retrieveGroups freighter.UnaryHandler[

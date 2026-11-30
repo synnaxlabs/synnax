@@ -29,6 +29,9 @@ describe("slaveZ", () => {
     expect(slave.disabled).toBe(false);
     expect(slave.pdos).toEqual({ inputs: [], outputs: [] });
     expect(slave.readBindings).toEqual([]);
+    expect(slave.opModes).toEqual([]);
+    expect(slave.opMode).toBeUndefined();
+    expect(slave.switchedAt).toBeUndefined();
   });
 
   it("should parse the PDO entries and channel bindings", () => {
@@ -51,6 +54,8 @@ describe("slaveZ", () => {
       startupParameters: [
         { index: 0x8000, subIndex: 1, dataType: "uint16", value: 500 },
       ],
+      opMode: { index: 0, assignActivate: 0x300, sync0Cycle: 1000 },
+      switchedAt: 5,
     });
     expect(slave.pdos.inputs[0].pdoName).toBeUndefined();
     expect(slave.readBindings[0].samples).toEqual("raw");
@@ -59,6 +64,8 @@ describe("slaveZ", () => {
       dataType: "uint16",
       value: 500,
     });
+    expect(slave.opMode?.sync0Cycle).toEqual(1000);
+    expect(slave.switchedAt?.nanoseconds).toEqual(5);
   });
 
   const ENTRY = { name: "Value", index: 0x6000, subIndex: 1, dataType: "int16" };
@@ -91,6 +98,14 @@ describe("slaveZ", () => {
           { index: 0x8000, subIndex: 1, dataType: "uint8", value: 256 },
         ],
       },
+    ],
+    [
+      "a zero SYNC0 cycle",
+      { opMode: { index: 0, assignActivate: 0x300, sync0Cycle: 0 } },
+    ],
+    [
+      "a SYNC1 cycle over 32 bits",
+      { opMode: { index: 0, assignActivate: 0x300, sync1Cycle: 2 ** 32 } },
     ],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {

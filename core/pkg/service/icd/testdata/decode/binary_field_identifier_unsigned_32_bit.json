@@ -1,0 +1,66 @@
+{
+  "description": "An unsigned 32-bit identifier field matches a value at or above 2^31.",
+  "messages": [
+    {
+      "name": "a",
+      "payload": {
+        "format": "binary",
+        "identifier": {
+          "type": "field",
+          "field": "00000000-0000-4000-8000-000000000002",
+          "value": {
+            "type": "unsigned",
+            "value": "2147483648"
+          }
+        },
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "v",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "multiplex_values": [],
+            "start_bit": 32,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned"
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "kind",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "multiplex_values": [],
+            "start_bit": 0,
+            "bit_length": 32,
+            "byte_order": "little_endian",
+            "kind": "unsigned"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "uint8"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "hex": "000000802a",
+      "message": "a",
+      "samples": [42]
+    },
+    {
+      "hex": "ffffff7f2a",
+      "unmatched": true
+    },
+    {
+      "hex": "000000002a",
+      "unmatched": true
+    }
+  ]
+}

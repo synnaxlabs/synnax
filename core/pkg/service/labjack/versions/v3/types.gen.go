@@ -22,6 +22,7 @@ import (
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/errors"
+	thermocouple "github.com/synnaxlabs/x/thermocouple/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -39,28 +40,7 @@ const (
 )
 
 // ThermocoupleType selects the thermocouple alloy type.
-type ThermocoupleType = v2.ThermocoupleType
-
-const (
-	// ThermocoupleTypeJ pairs iron with copper-nickel.
-	ThermocoupleTypeJ ThermocoupleType = v2.ThermocoupleTypeJ
-	// ThermocoupleTypeK pairs nickel-chromium with nickel-aluminum.
-	ThermocoupleTypeK ThermocoupleType = v2.ThermocoupleTypeK
-	// ThermocoupleTypeN pairs nickel-chromium-silicon with nickel-silicon-magnesium.
-	ThermocoupleTypeN ThermocoupleType = v2.ThermocoupleTypeN
-	// ThermocoupleTypeR pairs platinum-13% rhodium with platinum.
-	ThermocoupleTypeR ThermocoupleType = v2.ThermocoupleTypeR
-	// ThermocoupleTypeS pairs platinum-10% rhodium with platinum.
-	ThermocoupleTypeS ThermocoupleType = v2.ThermocoupleTypeS
-	// ThermocoupleTypeT pairs copper with copper-nickel.
-	ThermocoupleTypeT ThermocoupleType = v2.ThermocoupleTypeT
-	// ThermocoupleTypeB pairs platinum-30% rhodium with platinum-6% rhodium.
-	ThermocoupleTypeB ThermocoupleType = v2.ThermocoupleTypeB
-	// ThermocoupleTypeE pairs nickel-chromium with copper-nickel.
-	ThermocoupleTypeE ThermocoupleType = v2.ThermocoupleTypeE
-	// ThermocoupleTypeC pairs tungsten-5% rhenium with tungsten-26% rhenium.
-	ThermocoupleTypeC ThermocoupleType = v2.ThermocoupleTypeC
-)
+type ThermocoupleType = thermocouple.Type
 
 // BaseReadChannel carries the fields every LabJack read channel shares.
 type BaseReadChannel = v2.BaseReadChannel
@@ -157,7 +137,7 @@ func (ThermocoupleReadChannel) isReadChannelVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (t *ThermocoupleReadChannel) SetDefaults() {
 	t.Port = "AIN0"
-	t.ThermocoupleType = ThermocoupleTypeK
+	t.ThermocoupleType = thermocouple.TypeK
 	t.CJCSource = "TEMPERATURE_DEVICE_K"
 	t.CJCSlope = 1
 	t.Units = TemperatureUnitsKelvin
