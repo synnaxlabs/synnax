@@ -112,7 +112,7 @@ func openMath(
 	g := makeMathGraph(nodeType, dt, inputs)
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 	inputNode := s.Node("input")
 	m := MustSucceed(stlmath.NewHost(ctx, nil))
 	n := MustSucceed(m.Create(node.Config{
@@ -128,7 +128,7 @@ func openMathWithReset(ctx SpecContext, nodeType string, dt types.Type) mathSetu
 	g := makeMathGraphWithReset(nodeType, dt, types.Bool())
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 	inputNode := s.Node("input")
 	m := MustSucceed(stlmath.NewHost(ctx, nil))
 	n := MustSucceed(m.Create(node.Config{
@@ -167,7 +167,7 @@ func openMathWithVar(
 			mathNode = *n
 		}
 	}
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 	host := MustSucceed(stlmath.NewHost(ctx, nil))
 	n := MustSucceed(host.Create(node.Config{
 		Node:    mathNode,
@@ -404,7 +404,7 @@ var _ = Describe("Math", func() {
 				g := makeMathGraph("avg", types.F64(), nil)
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				m := MustSucceed(stlmath.NewHost(ctx, nil))
 				compound := node.CompoundFactory{m}
 				cfg := node.Config{
@@ -422,7 +422,7 @@ var _ = Describe("Math", func() {
 				g := makeMathGraph("derivative", types.F64(), nil)
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				m := MustSucceed(stlmath.NewHost(ctx, nil))
 				compound := node.CompoundFactory{m}
 				cfg := node.Config{
@@ -1027,7 +1027,7 @@ var _ = Describe("Derivative", func() {
 		g := makeDerivGraph(dt)
 		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics.Ok()).To(BeTrue())
-		s := node.New(analyzed)
+		s := MustSucceed(node.New(analyzed))
 		inputNode := s.Node("input")
 		m := MustSucceed(stlmath.NewHost(ctx, nil))
 		n := MustSucceed(m.Create(node.Config{
@@ -1155,7 +1155,7 @@ var _ = Describe("Literal inputs", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			m := MustSucceed(stlmath.NewHost(ctx, nil))
 			n := MustSucceed(m.Create(node.Config{
 				Node:  prog.Nodes[0],
@@ -1184,7 +1184,7 @@ var _ = Describe("Construction validation", func() {
 				Type:    nodeType,
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			m := MustSucceed(stlmath.NewHost(ctx, nil))
 			cfg := node.Config{
 				Node:    prog.Nodes[0],
@@ -1210,7 +1210,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			m := MustSucceed(stlmath.NewHost(ctx, nil))
 			cfg := node.Config{
 				Node:    prog.Nodes[0],
