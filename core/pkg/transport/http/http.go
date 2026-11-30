@@ -35,6 +35,7 @@ import (
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
@@ -696,6 +697,11 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/http/server/delete",
 		),
+		// KAFKA CLUSTER
+		KafkaClusterRetrieve: unary[
+			kafkacluster.RetrieveRequest,
+			kafkacluster.RetrieveResponse,
+		](router, "/api/v1/kafka/cluster/retrieve"),
 
 		// LABJACK DEVICE
 		LabJackDeviceCreate: unary[labjackdevice.CreateRequest, labjackdevice.CreateResponse](

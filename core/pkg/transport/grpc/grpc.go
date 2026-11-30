@@ -31,6 +31,7 @@ import (
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	apilabjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
@@ -187,6 +188,11 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.HTTPServerUpdate = noop.UnaryServer[httpserver.UpdateRequest, struct{}]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
+	// KAFKA CLUSTER
+	t.KafkaClusterRetrieve = noop.UnaryServer[
+		kafkacluster.RetrieveRequest,
+		kafkacluster.RetrieveResponse,
+	]{}
 
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}
