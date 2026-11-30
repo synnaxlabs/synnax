@@ -324,4 +324,16 @@ describe("OPCUA.Device bindings with typed servers", async () => {
     expect(dispatch).not.toHaveBeenCalled();
     dispatch.mockRestore();
   });
+
+  it("should find a binding added in the same configure in any node form", () => {
+    const bindings: OPCUA.Device.Bindings = { indexes: [], reads: [], writes: [] };
+    OPCUA.Device.bindRead(bindings, { nodeId: "NS=2;I=8", field: "", channel: 0 }, 7);
+    OPCUA.Device.bindCommand(bindings, { nodeId: "ns=0;I=85", cmdChannel: 0 }, 9);
+    expect(
+      OPCUA.Device.readChannel(bindings, { nodeId: "NS=2;I=8", field: "", channel: 0 }),
+    ).toBe(7);
+    expect(
+      OPCUA.Device.commandChannel(bindings, { nodeId: "ns=0;I=85", cmdChannel: 0 }),
+    ).toBe(9);
+  });
 });

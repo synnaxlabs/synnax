@@ -220,9 +220,10 @@ const normalizeNode = (id: string): string => {
 };
 
 // A generic device stores its node IDs as record keys, which the Core camel-cases.
-const nodeForms = FLAGS.typedOPCUAServers
-  ? (id: string): string[] => [normalizeNode(id)]
-  : (id: string): string[] => [id, caseconv.snakeToCamel(id)];
+const isNode = FLAGS.typedOPCUAServers
+  ? (stored: string, id: string): boolean => normalizeNode(stored) === normalizeNode(id)
+  : (stored: string, id: string): boolean =>
+      stored === id || stored === caseconv.snakeToCamel(id);
 
 /** A task channel that reads a node, or a member of the node's structure value. */
 export interface ReadSource {
@@ -232,10 +233,10 @@ export interface ReadSource {
   channel: channel.Key;
 }
 
-const isReadOf = ({ nodeId, field }: ReadSource) => {
-  const forms = nodeForms(nodeId);
-  return (b: ReadBinding): boolean => b.field === field && forms.includes(b.node);
-};
+const isReadOf =
+  ({ nodeId, field }: ReadSource) =>
+  (b: ReadBinding): boolean =>
+    b.field === field && isNode(b.node, nodeId);
 
 /**
  * @returns the channel that the bindings bind to the source, or zero for none. The
@@ -267,10 +268,10 @@ export interface WriteSource {
   cmdChannel: channel.Key;
 }
 
-const isWriteOf = ({ nodeId }: WriteSource) => {
-  const forms = nodeForms(nodeId);
-  return (b: WriteBinding): boolean => forms.includes(b.node);
-};
+const isWriteOf =
+  ({ nodeId }: WriteSource) =>
+  (b: WriteBinding): boolean =>
+    isNode(b.node, nodeId);
 
 /**
  * @returns the command channel that the bindings bind to the source, or zero for none.
