@@ -236,7 +236,7 @@ describe("Hardware Task Types", () => {
             result.error.issues.some(
               (issue) =>
                 issue.message ===
-                "Synnax channel with key 1 is used on multiple channels",
+                "Synnax channel with key 1 is used for multiple channels",
             ),
           ).toBe(true);
         }

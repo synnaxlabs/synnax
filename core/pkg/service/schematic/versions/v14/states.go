@@ -159,11 +159,11 @@ func InternStates(
 			if label = strings.TrimSpace(label); label == "" {
 				label = s.Name
 			}
-			k, err := intern(ctx, kind+": "+label, entries)
+			e, err := intern(ctx, kind+": "+label, entries)
 			if err != nil {
 				return errors.Wrapf(err, "node %s", n.Key)
 			}
-			key = &k
+			key = &e.Key
 		}
 		s.Nodes[i].Config.Variant = link(key)
 	}

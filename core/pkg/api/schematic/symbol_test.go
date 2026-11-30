@@ -69,7 +69,11 @@ var _ = Describe("Symbol save", func() {
 		grantUpdateOn(ctx, u.ResourceID(), sym.ResourceID())
 	})
 	// save sets the field of the symbol at path to value as u.
-	save := func(ctx SpecContext, path []string, value any) (struct{}, error) {
+	save := func(
+		ctx SpecContext,
+		path []string,
+		value any,
+	) (apisymbol.DispatchResponse, error) {
 		return dispatchSymbol(AuthedCtx(ctx, u), apisymbol.DispatchRequest{
 			Key: sym.Key,
 			Actions: []symbol.Action{symbol.NewSetAction(symbol.SetPayload{

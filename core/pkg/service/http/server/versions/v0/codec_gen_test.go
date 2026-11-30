@@ -129,16 +129,18 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Read{
+				Key: "test_1",
 				Request: v0.ReadRequest{
 					Method: http.Method("GET"),
-					Path:   "test_3",
-					Query:  []http.QueryParam{{Parameter: "test_5", Value: "test_6"}},
+					Path:   "test_4",
+					Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 				},
-				Pointer: "test_7",
-				Index:   channel.Key(9),
-				Channel: channel.Key(10),
+				Pointer: "test_8",
+				Index:   channel.Key(10),
+				Channel: channel.Key(11),
 			}),
 			Entry("zero values", v0.Read{
+				Key: "",
 				Request: v0.ReadRequest{
 					Method: http.Method(""),
 					Path:   "",
@@ -278,24 +280,26 @@ var _ = Describe("Codec", func() {
 				},
 				Reads: []v0.Read{
 					{
+						Key: "test_26",
 						Request: v0.ReadRequest{
 							Method: http.Method("GET"),
-							Path:   "test_28",
-							Query:  []http.QueryParam{{Parameter: "test_30", Value: "test_31"}},
+							Path:   "test_29",
+							Query:  []http.QueryParam{{Parameter: "test_31", Value: "test_32"}},
 						},
-						Pointer: "test_32",
-						Index:   channel.Key(34),
-						Channel: channel.Key(35),
+						Pointer: "test_33",
+						Index:   channel.Key(35),
+						Channel: channel.Key(36),
 					},
 				},
 				Writes: []v0.Write{
 					{
+						Key: "test_37",
 						Request: v0.Request{
 							Method: http.Method("GET"),
-							Path:   "test_38",
-							Query:  []http.QueryParam{{Parameter: "test_40", Value: "test_41"}},
+							Path:   "test_40",
+							Query:  []http.QueryParam{{Parameter: "test_42", Value: "test_43"}},
 						},
-						Channel: channel.Key(43),
+						Channel: channel.Key(45),
 					},
 				},
 			}),
@@ -358,14 +362,16 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Write{
+				Key: "test_1",
 				Request: v0.Request{
 					Method: http.Method("GET"),
-					Path:   "test_3",
-					Query:  []http.QueryParam{{Parameter: "test_5", Value: "test_6"}},
+					Path:   "test_4",
+					Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 				},
-				Channel: channel.Key(8),
+				Channel: channel.Key(9),
 			}),
 			Entry("zero values", v0.Write{
+				Key: "",
 				Request: v0.Request{
 					Method: http.Method(""),
 					Path:   "",
@@ -440,14 +446,15 @@ func BenchmarkEncodeDecodeHealthCheck(b *testing.B) {
 
 func BenchmarkEncodeDecodeRead(b *testing.B) {
 	seed := v0.Read{
+		Key: "test_1",
 		Request: v0.ReadRequest{
 			Method: http.Method("GET"),
-			Path:   "test_3",
-			Query:  []http.QueryParam{{Parameter: "test_5", Value: "test_6"}},
+			Path:   "test_4",
+			Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 		},
-		Pointer: "test_7",
-		Index:   channel.Key(9),
-		Channel: channel.Key(10),
+		Pointer: "test_8",
+		Index:   channel.Key(10),
+		Channel: channel.Key(11),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -567,24 +574,26 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		},
 		Reads: []v0.Read{
 			{
+				Key: "test_26",
 				Request: v0.ReadRequest{
 					Method: http.Method("GET"),
-					Path:   "test_28",
-					Query:  []http.QueryParam{{Parameter: "test_30", Value: "test_31"}},
+					Path:   "test_29",
+					Query:  []http.QueryParam{{Parameter: "test_31", Value: "test_32"}},
 				},
-				Pointer: "test_32",
-				Index:   channel.Key(34),
-				Channel: channel.Key(35),
+				Pointer: "test_33",
+				Index:   channel.Key(35),
+				Channel: channel.Key(36),
 			},
 		},
 		Writes: []v0.Write{
 			{
+				Key: "test_37",
 				Request: v0.Request{
 					Method: http.Method("GET"),
-					Path:   "test_38",
-					Query:  []http.QueryParam{{Parameter: "test_40", Value: "test_41"}},
+					Path:   "test_40",
+					Query:  []http.QueryParam{{Parameter: "test_42", Value: "test_43"}},
 				},
-				Channel: channel.Key(43),
+				Channel: channel.Key(45),
 			},
 		},
 	}
@@ -605,12 +614,13 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 
 func BenchmarkEncodeDecodeWrite(b *testing.B) {
 	seed := v0.Write{
+		Key: "test_1",
 		Request: v0.Request{
 			Method: http.Method("GET"),
-			Path:   "test_3",
-			Query:  []http.QueryParam{{Parameter: "test_5", Value: "test_6"}},
+			Path:   "test_4",
+			Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 		},
-		Channel: channel.Key(8),
+		Channel: channel.Key(9),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -815,14 +825,15 @@ func FuzzDecodeHealthCheck(f *testing.F) {
 func FuzzDecodeRead(f *testing.F) {
 	{
 		seed := v0.Read{
+			Key: "test_1",
 			Request: v0.ReadRequest{
 				Method: http.Method("GET"),
-				Path:   "test_3",
-				Query:  []http.QueryParam{{Parameter: "test_5", Value: "test_6"}},
+				Path:   "test_4",
+				Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 			},
-			Pointer: "test_7",
-			Index:   channel.Key(9),
-			Channel: channel.Key(10),
+			Pointer: "test_8",
+			Index:   channel.Key(10),
+			Channel: channel.Key(11),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -832,6 +843,7 @@ func FuzzDecodeRead(f *testing.F) {
 	}
 	{
 		seed := v0.Read{
+			Key: "",
 			Request: v0.ReadRequest{
 				Method: http.Method(""),
 				Path:   "",
@@ -1112,24 +1124,26 @@ func FuzzDecodeServer(f *testing.F) {
 			},
 			Reads: []v0.Read{
 				{
+					Key: "test_26",
 					Request: v0.ReadRequest{
 						Method: http.Method("GET"),
-						Path:   "test_28",
-						Query:  []http.QueryParam{{Parameter: "test_30", Value: "test_31"}},
+						Path:   "test_29",
+						Query:  []http.QueryParam{{Parameter: "test_31", Value: "test_32"}},
 					},
-					Pointer: "test_32",
-					Index:   channel.Key(34),
-					Channel: channel.Key(35),
+					Pointer: "test_33",
+					Index:   channel.Key(35),
+					Channel: channel.Key(36),
 				},
 			},
 			Writes: []v0.Write{
 				{
+					Key: "test_37",
 					Request: v0.Request{
 						Method: http.Method("GET"),
-						Path:   "test_38",
-						Query:  []http.QueryParam{{Parameter: "test_40", Value: "test_41"}},
+						Path:   "test_40",
+						Query:  []http.QueryParam{{Parameter: "test_42", Value: "test_43"}},
 					},
-					Channel: channel.Key(43),
+					Channel: channel.Key(45),
 				},
 			},
 		}
@@ -1223,12 +1237,13 @@ func FuzzDecodeServer(f *testing.F) {
 func FuzzDecodeWrite(f *testing.F) {
 	{
 		seed := v0.Write{
+			Key: "test_1",
 			Request: v0.Request{
 				Method: http.Method("GET"),
-				Path:   "test_3",
-				Query:  []http.QueryParam{{Parameter: "test_5", Value: "test_6"}},
+				Path:   "test_4",
+				Query:  []http.QueryParam{{Parameter: "test_6", Value: "test_7"}},
 			},
-			Channel: channel.Key(8),
+			Channel: channel.Key(9),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1238,6 +1253,7 @@ func FuzzDecodeWrite(f *testing.F) {
 	}
 	{
 		seed := v0.Write{
+			Key: "",
 			Request: v0.Request{
 				Method: http.Method(""),
 				Path:   "",

@@ -224,32 +224,14 @@ var _ = Describe("Service", func() {
 			).To(Equal(device.StatusDetails{Rack: rackKey, Device: d.Key}))
 		})
 
-		It(
-			"Should move an existing status to a replaced device",
-			func(ctx SpecContext) {
-				d := create(ctx)
-				s := retrieveStatus(ctx, d.Key)
-				s.Variant = status.VariantSuccess
-				Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				d.Rack = other.Key
-				d.Name = "Replaced"
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-				got := retrieveStatus(ctx, d.Key)
-				Expect(got.Name).To(Equal("Replaced"))
-				Expect(got.Details.Rack).To(Equal(other.Key))
-				Expect(got.Variant).To(Equal(status.VariantSuccess))
-			},
-		)
-
-		It("Should keep a status that already exists", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := create(ctx)
-			s := retrieveStatus(ctx, d.Key)
-			s.Variant = status.VariantSuccess
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-			Expect(retrieveStatus(ctx, d.Key).Variant).To(Equal(status.VariantSuccess))
+			d.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		It("Should refuse a device on a rack that does not exist", func(
@@ -423,6 +405,7 @@ var _ = Describe("Service", func() {
 					Rack:         rackKey,
 					Serial:       "02B",
 					ResourceName: "Mod2",
+					Alias:        "cDAQ1Mod2",
 					Model:        "PXI-6259",
 					Hardware:     &device.Hardware{AIMinRate: 10},
 				}},
@@ -430,6 +413,7 @@ var _ = Describe("Service", func() {
 			got := retrieve(ctx, d.Key)
 			Expect(got.Serial).To(Equal("02B"))
 			Expect(got.ResourceName).To(Equal("Mod2"))
+			Expect(got.Alias).To(Equal("cDAQ1Mod2"))
 			Expect(got.Model).To(Equal("PXI-6259"))
 			Expect(got.Hardware).To(HaveField("AIMinRate", BeEquivalentTo(10)))
 			Expect(got.Name).To(Equal(d.Name))
@@ -802,6 +786,25 @@ var _ = Describe("Service", func() {
 			Expect(got.AnalogInput.Channels).
 				To(Equal(map[uint16]channel.Key{0: kept}))
 			Expect(got.Validate()).To(Succeed())
+		})
+	})
+
+	Describe("DropDangling", func() {
+		It("Should drop channels that do not exist and keep the rest", func(
+			ctx SpecContext,
+		) {
+			kept := createChannels(ctx, 1)[0]
+			d := newDevice()
+			d.AnalogInput.Channels = map[uint16]channel.Key{0: kept, 1: 999999}
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
+			Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{0: kept}))
+		})
+
+		It("Should report false when every channel exists", func(ctx SpecContext) {
+			kept := createChannels(ctx, 1)[0]
+			d := newDevice()
+			d.AnalogInput.Channels = map[uint16]channel.Key{0: kept}
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeFalse())
 		})
 	})
 

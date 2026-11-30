@@ -72,9 +72,10 @@ def unreachable_client(host: str) -> HTTPClient:
 
 class TestUnreachable:
     def test_send(self, unreachable_client: HTTPClient) -> None:
-        """Should raise Unreachable when a send cannot connect."""
-        with pytest.raises(freighter.Unreachable):
+        """Should raise Unreachable with the reason the connection failed."""
+        with pytest.raises(freighter.Unreachable) as exc:
             unreachable_client.send("/echo", Message(id=1, message="hello"), Message)
+        assert "Failed to establish a new connection" in str(exc.value)
 
     def test_upload(self, unreachable_client: HTTPClient, tmp_path: Path) -> None:
         """Should raise Unreachable when an upload cannot connect."""

@@ -50,10 +50,11 @@ export const ACTION_CHANNEL_NAME = "sy_arc_directory_action_set";
 export const DELETE_CHANNEL_NAME = "sy_arc_directory_delete";
 
 const createReqZ = z.object({
-  parent: keyZ,
-  directory: z.object({ key: keyZ.optional(), name: z.string() }),
+  directories: z.array(
+    z.object({ key: keyZ.optional(), name: z.string(), parent: keyZ }),
+  ),
 });
-const createResZ = z.object({ directory: directoryZ });
+const createResZ = z.object({ directories: directoryZ.array() });
 const deleteReqZ = z.object({ keys: z.array(keyZ) });
 const emptyResZ = z.object({});
 
@@ -199,7 +200,7 @@ export class Client extends query.Retriever<
     name,
   }: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
     validateIdentifier(name);
-    const payload = { parent, directory: { key, name } };
+    const payload = { directories: [{ key, name, parent }] };
     if (key == null) return { endpoint: "/arc/directory/create", payload };
     return {
       endpoint: "/arc/directory/create",
@@ -215,7 +216,9 @@ export class Client extends query.Retriever<
    */
   async create(params: CreateParams): Promise<Directory> {
     const { endpoint, payload, apply } = this.createRequest(params);
-    const { directory } = await query.optimistic({
+    const {
+      directories: [directory],
+    } = await query.optimistic({
       rollbacks: apply == null ? [] : [apply()],
       commit: async () =>
         await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ),

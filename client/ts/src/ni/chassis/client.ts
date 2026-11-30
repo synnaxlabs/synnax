@@ -18,6 +18,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/ni/chassis/actions.gen";
 import {
   type Chassis,
@@ -201,9 +202,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the chassis, or replaces the chassis whose keys exist. The Core gives each
-   * new chassis an unknown status.
-   * @throws {ValidationError} if a chassis is invalid or its rack does not exist.
+   * Creates the chassis. The Core gives each one an unknown status.
+   * @throws {ValidationError} if a chassis is invalid, its key exists, or its rack
+   * does not exist.
    */
   async create(chassis: New, opts?: query.WriteOptions): Promise<Chassis>;
   async create(chassis: New[], opts?: query.WriteOptions): Promise<Chassis[]>;
@@ -248,6 +249,15 @@ export class Client extends query.Retriever<
     // during the request.
     this.store.set([stripStatus(chassis)]);
     return chassis;
+  }
+
+  /**
+   * Renames the chassis.
+   * @throws {NotFoundError} if the chassis does not exist.
+   * @throws {PathError} if the name is empty.
+   */
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatch(key, set({ path: ["name"], value: name }));
   }
 
   /**
