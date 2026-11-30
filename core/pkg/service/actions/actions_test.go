@@ -90,6 +90,10 @@ var _ = Describe("DispatchResponse", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(string(MustSucceed(json.Marshal(res)))).To(Equal(`{"actions":[]}`))
 	})
+	It("Should return a zero response and the error of a failed dispatch", func() {
+		err := errors.New("failed")
+		Expect(actions.NoneAdded[testAction](err)).Error().To(MatchError(err))
+	})
 })
 
 var _ = Describe("State", func() {
