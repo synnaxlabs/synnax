@@ -1268,11 +1268,11 @@ func renderNestedRefs(
 	out := make([]nestedRef, 0, len(walked))
 	for _, ref := range walked {
 		mode := ref.sites[0].mode
-		info, directions, err := walkedRefInfo(typ, ref, ownTable, rt, table, r, ctx)
+		info, split, err := walkedRefInfo(typ, ref, ownTable, rt, table, r, ctx)
 		if err != nil {
 			return nil, err
 		}
-		if directions {
+		if split {
 			parts, err := renderNestedRefs(
 				typ, ref.byVariant(), ownTable, keyType, entryType, rt, table, r, ctx,
 			)
@@ -1315,9 +1315,9 @@ func renderNestedRefs(
 	return out, nil
 }
 
-// walkedRefInfo returns the reference that every site of ref holds, and whether the
-// sites differ only in direction, which makes one reference of each variant. It returns
-// an error when the sites differ in shape or in anything else.
+// walkedRefInfo returns the reference that every site of ref holds, and true when the
+// sites differ only in direction. It returns an error when the sites differ in shape or
+// in anything else.
 func walkedRefInfo(
 	typ resolution.Type,
 	ref *walkedRef,
@@ -1354,13 +1354,13 @@ func walkedRefInfo(
 	if err != nil {
 		return refInfo{}, false, err
 	}
-	directions := false
+	split := false
 	for _, s := range ref.sites[1:] {
 		o, err := extract(s)
 		if err != nil {
 			return refInfo{}, false, err
 		}
-		directions = directions || o.Direction != info.Direction
+		split = split || o.Direction != info.Direction
 		o.Direction = info.Direction
 		if !sameReference(info, o) {
 			return refInfo{}, false, errors.Newf(
@@ -1370,7 +1370,7 @@ func walkedRefInfo(
 			)
 		}
 	}
-	return info, directions, nil
+	return info, split, nil
 }
 
 // referencesInfo holds extracted data about a @retrieve references type, which a
