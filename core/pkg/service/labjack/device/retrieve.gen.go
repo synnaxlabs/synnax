@@ -14,6 +14,7 @@ package device
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -235,54 +236,86 @@ func newIndexes() indexes {
 				return targets
 			},
 			Locate: func(e *Device, t channel.Key) []string {
-				switch v12 := e.Ports.Variant.(type) {
+				switch v18 := e.Ports.Variant.(type) {
 				case T4Ports:
-					for k13, v14 := range v12.AnalogOutput {
-						if v14.Command == t {
-							return []string{"ports", "analog_output", fmt.Sprint(k13), "command"}
+					for k19, v20 := range v18.AnalogOutput {
+						if v20.Command == t {
+							return []string{"ports", "analog_output", fmt.Sprint(k19), "command"}
 						}
 					}
 				case T7Ports:
-					for k15, v16 := range v12.AnalogOutput {
-						if v16.Command == t {
-							return []string{"ports", "analog_output", fmt.Sprint(k15), "command"}
+					for k21, v22 := range v18.AnalogOutput {
+						if v22.Command == t {
+							return []string{"ports", "analog_output", fmt.Sprint(k21), "command"}
 						}
 					}
 				case T8Ports:
-					for k17, v18 := range v12.AnalogOutput {
-						if v18.Command == t {
-							return []string{"ports", "analog_output", fmt.Sprint(k17), "command"}
+					for k23, v24 := range v18.AnalogOutput {
+						if v24.Command == t {
+							return []string{"ports", "analog_output", fmt.Sprint(k23), "command"}
 						}
 					}
 				}
 				return nil
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Detach: func(e *Device, t channel.Key) {
 				switch v5 := e.Ports.Variant.(type) {
 				case T4Ports:
-					for k7, v6 := range v5.AnalogOutput {
-						if t, ok := to[v6.Command]; ok {
-							v6.Command = t
+					maps.DeleteFunc(v5.AnalogOutput, func(_ AnalogOutputPort, v6 CommandStatePair) bool {
+						if v6.Command == t {
+							return true
 						}
-						v5.AnalogOutput[k7] = v6
-					}
+						return false
+					})
 					e.Ports.Variant = v5
+				}
+				switch v7 := e.Ports.Variant.(type) {
 				case T7Ports:
-					for k9, v8 := range v5.AnalogOutput {
-						if t, ok := to[v8.Command]; ok {
-							v8.Command = t
+					maps.DeleteFunc(v7.AnalogOutput, func(_ AnalogOutputPort, v8 CommandStatePair) bool {
+						if v8.Command == t {
+							return true
 						}
-						v5.AnalogOutput[k9] = v8
-					}
-					e.Ports.Variant = v5
+						return false
+					})
+					e.Ports.Variant = v7
+				}
+				switch v9 := e.Ports.Variant.(type) {
 				case T8Ports:
-					for k11, v10 := range v5.AnalogOutput {
-						if t, ok := to[v10.Command]; ok {
-							v10.Command = t
+					maps.DeleteFunc(v9.AnalogOutput, func(_ AnalogOutputPort, v10 CommandStatePair) bool {
+						if v10.Command == t {
+							return true
 						}
-						v5.AnalogOutput[k11] = v10
+						return false
+					})
+					e.Ports.Variant = v9
+				}
+			},
+			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+				switch v11 := e.Ports.Variant.(type) {
+				case T4Ports:
+					for k13, v12 := range v11.AnalogOutput {
+						if t, ok := to[v12.Command]; ok {
+							v12.Command = t
+						}
+						v11.AnalogOutput[k13] = v12
 					}
-					e.Ports.Variant = v5
+					e.Ports.Variant = v11
+				case T7Ports:
+					for k15, v14 := range v11.AnalogOutput {
+						if t, ok := to[v14.Command]; ok {
+							v14.Command = t
+						}
+						v11.AnalogOutput[k15] = v14
+					}
+					e.Ports.Variant = v11
+				case T8Ports:
+					for k17, v16 := range v11.AnalogOutput {
+						if t, ok := to[v16.Command]; ok {
+							v16.Command = t
+						}
+						v11.AnalogOutput[k17] = v16
+					}
+					e.Ports.Variant = v11
 				}
 			},
 		}),
@@ -525,54 +558,86 @@ func newIndexes() indexes {
 				return targets
 			},
 			Locate: func(e *Device, t channel.Key) []string {
-				switch v12 := e.Ports.Variant.(type) {
+				switch v18 := e.Ports.Variant.(type) {
 				case T4Ports:
-					for k13, v14 := range v12.DigitalOutput {
-						if v14.Command == t {
-							return []string{"ports", "digital_output", fmt.Sprint(k13), "command"}
+					for k19, v20 := range v18.DigitalOutput {
+						if v20.Command == t {
+							return []string{"ports", "digital_output", fmt.Sprint(k19), "command"}
 						}
 					}
 				case T7Ports:
-					for k15, v16 := range v12.DigitalOutput {
-						if v16.Command == t {
-							return []string{"ports", "digital_output", fmt.Sprint(k15), "command"}
+					for k21, v22 := range v18.DigitalOutput {
+						if v22.Command == t {
+							return []string{"ports", "digital_output", fmt.Sprint(k21), "command"}
 						}
 					}
 				case T8Ports:
-					for k17, v18 := range v12.DigitalOutput {
-						if v18.Command == t {
-							return []string{"ports", "digital_output", fmt.Sprint(k17), "command"}
+					for k23, v24 := range v18.DigitalOutput {
+						if v24.Command == t {
+							return []string{"ports", "digital_output", fmt.Sprint(k23), "command"}
 						}
 					}
 				}
 				return nil
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Detach: func(e *Device, t channel.Key) {
 				switch v5 := e.Ports.Variant.(type) {
 				case T4Ports:
-					for k7, v6 := range v5.DigitalOutput {
-						if t, ok := to[v6.Command]; ok {
-							v6.Command = t
+					maps.DeleteFunc(v5.DigitalOutput, func(_ T4DigitalPort, v6 CommandStatePair) bool {
+						if v6.Command == t {
+							return true
 						}
-						v5.DigitalOutput[k7] = v6
-					}
+						return false
+					})
 					e.Ports.Variant = v5
+				}
+				switch v7 := e.Ports.Variant.(type) {
 				case T7Ports:
-					for k9, v8 := range v5.DigitalOutput {
-						if t, ok := to[v8.Command]; ok {
-							v8.Command = t
+					maps.DeleteFunc(v7.DigitalOutput, func(_ T7DigitalPort, v8 CommandStatePair) bool {
+						if v8.Command == t {
+							return true
 						}
-						v5.DigitalOutput[k9] = v8
-					}
-					e.Ports.Variant = v5
+						return false
+					})
+					e.Ports.Variant = v7
+				}
+				switch v9 := e.Ports.Variant.(type) {
 				case T8Ports:
-					for k11, v10 := range v5.DigitalOutput {
-						if t, ok := to[v10.Command]; ok {
-							v10.Command = t
+					maps.DeleteFunc(v9.DigitalOutput, func(_ T8DigitalPort, v10 CommandStatePair) bool {
+						if v10.Command == t {
+							return true
 						}
-						v5.DigitalOutput[k11] = v10
+						return false
+					})
+					e.Ports.Variant = v9
+				}
+			},
+			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+				switch v11 := e.Ports.Variant.(type) {
+				case T4Ports:
+					for k13, v12 := range v11.DigitalOutput {
+						if t, ok := to[v12.Command]; ok {
+							v12.Command = t
+						}
+						v11.DigitalOutput[k13] = v12
 					}
-					e.Ports.Variant = v5
+					e.Ports.Variant = v11
+				case T7Ports:
+					for k15, v14 := range v11.DigitalOutput {
+						if t, ok := to[v14.Command]; ok {
+							v14.Command = t
+						}
+						v11.DigitalOutput[k15] = v14
+					}
+					e.Ports.Variant = v11
+				case T8Ports:
+					for k17, v16 := range v11.DigitalOutput {
+						if t, ok := to[v16.Command]; ok {
+							v16.Command = t
+						}
+						v11.DigitalOutput[k17] = v16
+					}
+					e.Ports.Variant = v11
 				}
 			},
 		}),

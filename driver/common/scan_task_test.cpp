@@ -20,6 +20,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -1099,6 +1100,7 @@ TEST(TestScanTask, TestUserEditDuringFailedUpdate) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 4);
     scan_task.stop();
     EXPECT_EQ(cluster_api_ptr->dispatch_attempts, 2);
@@ -1168,6 +1170,7 @@ TEST(TestScanTask, TestDeleteDuringFailedUpdate) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 4);
     scan_task.stop();
     EXPECT_EQ(cluster_api_ptr->dispatch_attempts, 1);
@@ -1659,14 +1662,15 @@ TEST(TestScanTask, testRunningTransitions) {
     const auto scan_task = new_test_task(ctx, task);
 
     scan_task->start();
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    EXPECT_TRUE(ctx->statuses[0].details.running);
-    EXPECT_EQ(ctx->statuses[0].message, "Started scan task");
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_TRUE(ctx->snapshot()[0].details.running);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started scan task");
 
     scan_task->stop(false);
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    EXPECT_FALSE(ctx->statuses[1].details.running);
-    EXPECT_EQ(ctx->statuses[1].message, "Stopped scan task");
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    EXPECT_FALSE(ctx->snapshot()[1].details.running);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Stopped scan task");
 }
 
 /// @brief it should refuse a start while disabled, and answer it with a status that
@@ -1698,8 +1702,8 @@ TEST(TestScanTask, testDisabledRefusesStart) {
     };
     scan_task.exec(cmd, cancel);
     EXPECT_FALSE(scan_task.running());
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto &s = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto s = ctx->snapshot()[0];
     EXPECT_EQ(s.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_EQ(s.message, "Scanner disabled");
     EXPECT_EQ(s.description, "Enable the scanner to scan for devices.");
@@ -1750,19 +1754,20 @@ TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
     };
     scan_task.exec(start, cancel);
     EXPECT_FALSE(scan_task.running());
-    ASSERT_EQ(ctx->statuses.size(), 3);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_TRUE(ctx->statuses[0].details.data.has_value());
-    for (std::size_t i = 1; i < ctx->statuses.size(); i++) {
-        const auto &s = ctx->statuses[i];
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 3);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(statuses[0].details.data.has_value());
+    for (std::size_t i = 1; i < statuses.size(); i++) {
+        const auto &s = statuses[i];
         EXPECT_EQ(s.variant, synnax::status::VARIANT_DISABLED);
         EXPECT_EQ(s.message, "Scanner disabled");
         EXPECT_EQ(s.description, "Enable the scanner to scan for devices.");
         EXPECT_FALSE(s.details.data.has_value());
         EXPECT_FALSE(s.details.running);
     }
-    EXPECT_EQ(ctx->statuses[1].details.cmd, "stop_1");
-    EXPECT_EQ(ctx->statuses[2].details.cmd, "start_1");
+    EXPECT_EQ(statuses[1].details.cmd, "stop_1");
+    EXPECT_EQ(statuses[2].details.cmd, "start_1");
 }
 
 /// @brief it should come up on a second start after the first one failed. run() exits
@@ -1782,12 +1787,13 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     };
     cancel.start();
     scan_task->exec(cmd, cancel);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     cancel.stop();
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to start scan task");
-    EXPECT_EQ(ctx->statuses[0].description, "scanner unavailable");
-    EXPECT_FALSE(ctx->statuses[0].details.running);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to start scan task");
+    EXPECT_EQ(ctx->snapshot()[0].description, "scanner unavailable");
+    EXPECT_FALSE(ctx->snapshot()[0].details.running);
     // The thread is over once run() returns, so the pipeline must report stopped.
     ASSERT_EVENTUALLY_FALSE(scan_task->running());
 
@@ -1799,12 +1805,11 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     cancel.start();
     scan_task->exec(retry, cancel);
     cancel.stop();
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[1].message, "Started scan task");
-    EXPECT_TRUE(ctx->statuses[1].details.running);
-    EXPECT_EQ(ctx->statuses[1].details.cmd, "start_2");
-    scan_task->stop(false);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Started scan task");
+    EXPECT_TRUE(ctx->snapshot()[1].details.running);
+    EXPECT_EQ(ctx->snapshot()[1].details.cmd, "start_2");
 }
 
 /// @brief it should answer a start on an already-running task with its current
@@ -1815,7 +1820,8 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
 
     synnax::task::Command cmd{
         .task = task.key,
@@ -1827,15 +1833,14 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     scan_task->exec(cmd, cancel);
     cancel.stop();
 
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto ack = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto ack = ctx->snapshot()[1];
     EXPECT_EQ(ack.details.cmd, "start_again");
     EXPECT_TRUE(ack.details.running);
     EXPECT_EQ(ack.details.config_hash, "hash-1");
     // The status object outlives every write, so its timestamp has to be refreshed
     // rather than kept from construction.
     EXPECT_GE(ack.time, before);
-    scan_task->stop(false);
 }
 
 /// @brief it should answer a stop on a task that never started, using the variant
@@ -1855,8 +1860,8 @@ TEST(TestScanTask, testStopOnStoppedTaskAcknowledges) {
     scan_task->exec(cmd, cancel);
     cancel.stop();
 
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto ack = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto ack = ctx->snapshot()[0];
     EXPECT_EQ(ack.details.cmd, "stop_1");
     EXPECT_FALSE(ack.details.running);
     EXPECT_EQ(ack.variant, synnax::status::VARIANT_SUCCESS);
@@ -1879,8 +1884,8 @@ TEST(TestScanTask, testUnknownCommandAnswersWithError) {
     scan_task->exec(cmd, cancel);
     cancel.stop();
 
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    const auto ack = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto ack = ctx->snapshot()[0];
     EXPECT_EQ(ack.details.cmd, "unknown_1");
     EXPECT_EQ(ack.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(ack.message, "Failed to execute command");
@@ -1902,15 +1907,15 @@ TEST(TestScanTask, testScanWarningDoesNotClaimCommand) {
     };
     cancel.start();
     scan_task->exec(cmd, cancel);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     cancel.stop();
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[0].details.cmd, "start_cmd");
-    const auto warning = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[0].details.cmd, "start_cmd");
+    const auto warning = ctx->snapshot()[1];
     EXPECT_EQ(warning.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(warning.details.cmd, driver::task::NO_COMMAND);
     EXPECT_TRUE(warning.details.running);
-    scan_task->stop(false);
 }
 
 /// @brief it should move a device under its new parent when the parent changes.
@@ -2253,12 +2258,11 @@ TEST(TestScanTask, testSignalMonitoringAddsDevicesToContext) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
 
     // Wait for signal thread to process and device to appear in ctx.devices
     ASSERT_EVENTUALLY_GE(scanner_ptr->device_count(), 1);
     EXPECT_TRUE(scanner_ptr->has_device("signaled-device"));
-
-    scan_task.stop();
 }
 
 /// @brief it should remove devices from context when device delete signal arrives.
@@ -2311,6 +2315,7 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_TRUE(scanner_ptr->has_device("device-to-delete"));
     x::telem::Frame signal_frame(1);
     signal_frame.emplace(
@@ -2323,8 +2328,6 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
     const auto scans = cluster_api_ptr->scans.load();
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), scans + 2);
     EXPECT_FALSE(scanner_ptr->has_device("device-to-delete"));
-
-    scan_task.stop();
 }
 
 /// @brief it should filter devices by make and not add mismatched devices.
@@ -2441,18 +2444,19 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
         {partial, partial}
     );
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         3,
         std::chrono::seconds(4),
         std::chrono::milliseconds(1)
     );
     scan_task->stop(false);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(ctx->statuses[1].message, "Failed to scan for devices");
-    EXPECT_EQ(ctx->statuses[1].description, "eth1: cannot open");
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[2].message, "Scan task running");
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Failed to scan for devices");
+    EXPECT_EQ(ctx->snapshot()[1].description, "eth1: cannot open");
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[2].message, "Scan task running");
 }
 
 /// @brief it should send the data of the scanner with a scan warning, and warn again
@@ -2470,17 +2474,18 @@ TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
         {first, first, second}
     );
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         3,
         std::chrono::seconds(4),
         std::chrono::milliseconds(1)
     );
     scan_task->stop(false);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(ctx->statuses[1].details.data, first);
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(ctx->statuses[2].details.data, second);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[1].details.data, first);
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[2].details.data, second);
 }
 
 /// @brief it should send the scan warning again after the scanner answers a command
@@ -2491,7 +2496,8 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const auto scan_task = new_test_task(ctx, task, {partial, partial, partial});
     scan_task->start();
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     synnax::task::Command cmd{
         .task = task.key,
         .type = ANSWERED_CMD_TYPE,
@@ -2500,15 +2506,15 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
     x::breaker::Breaker cancel;
     scan_task->exec(cmd, cancel);
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         4,
         std::chrono::seconds(4),
         std::chrono::milliseconds(1)
     );
     scan_task->stop(false);
-    EXPECT_EQ(ctx->statuses[2].message, "Answered");
-    EXPECT_EQ(ctx->statuses[3].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(ctx->statuses[3].description, "eth1: cannot open");
+    EXPECT_EQ(ctx->snapshot()[2].message, "Answered");
+    EXPECT_EQ(ctx->snapshot()[3].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[3].description, "eth1: cannot open");
 }
 /// @brief it should send the running status again after the scanner answers a command
 /// with its own status.
@@ -2517,7 +2523,8 @@ TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { scan_task->stop(false); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     synnax::task::Command cmd{
         .task = task.key,
         .type = ANSWERED_CMD_TYPE,
@@ -2526,15 +2533,15 @@ TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
     x::breaker::Breaker cancel;
     scan_task->exec(cmd, cancel);
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        ctx->statuses.size(),
+        ctx->snapshot().size(),
         3,
         std::chrono::seconds(4),
         std::chrono::milliseconds(1)
     );
     scan_task->stop(false);
-    EXPECT_EQ(ctx->statuses[1].message, "Answered");
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[2].message, "Scan task running");
+    EXPECT_EQ(ctx->snapshot()[1].message, "Answered");
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[2].message, "Scan task running");
 }
 
 /// @brief a scanner that keeps its own resources and records the signals it gets.
@@ -2596,6 +2603,7 @@ TEST(TestScanTask, PassesScannerSignalsToScanner) {
         std::move(cluster_api)
     );
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     x::telem::Frame frame(1);
     frame.emplace(thing_set.key, x::telem::Series(std::string(R"({"key":"a"})")));
     cluster_api_ptr->signals->send(std::move(frame));
@@ -2655,6 +2663,7 @@ TEST(TestScanTask, OpensNoStreamWithoutSignals) {
         std::move(cluster_api)
     );
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 2);
     scan_task.stop();
     EXPECT_TRUE(cluster_api_ptr->requested_channels.empty());

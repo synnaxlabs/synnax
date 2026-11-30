@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	kafkav1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -61,6 +62,7 @@ import (
 	lineplotv0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logv0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	svcnode "github.com/synnaxlabs/synnax/pkg/service/node"
@@ -80,6 +82,7 @@ import (
 	schematicv0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	tablev0 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v0"
@@ -1457,10 +1460,12 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
 		Entry("Group", resource.TypeGroup),
 		Entry("HTTPServer", resource.TypeHTTPServer),
+		Entry("KafkaCluster", resource.TypeKafkaCluster),
 		Entry("Label", resource.TypeLabel),
 		Entry("LabjackDevice", resource.TypeLabjackDevice),
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
+		Entry("MqttBroker", resource.TypeMqttBroker),
 		Entry("NiChassis", resource.TypeNIChassis),
 		Entry("NiDevice", resource.TypeNIDevice),
 		Entry("Node", resource.TypeNode),
@@ -1473,6 +1478,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
+		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
 		Entry("Task", resource.TypeTask),
@@ -1578,6 +1584,88 @@ var _ = Describe("Resource search", Ordered, func() {
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(s.ResourceID()))
+	})
+
+	It("Should find MQTT brokers by name", func(ctx SpecContext) {
+		b := broker.Broker{
+			Key:       uuid.New(),
+			Rack:      layer.Rack.EmbeddedKey,
+			Name:      "Pump Broker",
+			Host:      "pump.example.com",
+			Transport: broker.Transport{Variant: broker.TCPTransport{}},
+			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
+			Sparkplug: broker.Sparkplug{
+				Mode: broker.SparkplugMode{Variant: broker.PassiveSparkplugMode{}},
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[broker.Key, broker.Broker]().
+				Entry(&b).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump broker",
+			Types: []resource.Type{resource.TypeMqttBroker},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(b.ResourceID()))
+	})
+
+	It("Should find Sift environments by name", func(ctx SpecContext) {
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
+		e := environment.Environment{
+			Key:       uuid.New(),
+			Rack:      layer.Rack.EmbeddedKey,
+			Name:      "Pump Sift",
+			Address:   net.Address{Host: "pump.example.com"},
+			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Secret.NewWriter(tx).Set(
+				ctx,
+				&apiKey,
+				[]byte("key"),
+			); err != nil {
+				return err
+			}
+			e.APIKey = apiKey.Base().Key
+			return gorp.NewCreate[environment.Key, environment.Environment]().
+				Entry(&e).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump",
+			Types: []resource.Type{resource.TypeSiftEnvironment},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(e.ResourceID()))
+	})
+
+	It("Should find Kafka clusters by name", func(ctx SpecContext) {
+		c := cluster.Cluster{
+			Key:       uuid.New(),
+			Rack:      layer.Rack.EmbeddedKey,
+			Name:      "Pump Cluster",
+			Brokers:   []net.Address{{Host: "pump.example.com"}},
+			Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+			Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[cluster.Key, cluster.Cluster]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump cluster",
+			Types: []resource.Type{resource.TypeKafkaCluster},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
 	})
 })
 

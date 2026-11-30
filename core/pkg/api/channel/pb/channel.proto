@@ -21,7 +21,8 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/channel/pb";
 
 // OrderField is a field that channels can be sorted by.
 enum OrderField {
-  ORDER_FIELD_NAME = 0;
+  ORDER_FIELD_UNSPECIFIED = 0;
+  ORDER_FIELD_NAME = 1;
 }
 
 // Channel is a logical collection of samples emitted by or representing values from a
