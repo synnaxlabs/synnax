@@ -30,7 +30,7 @@ const Wrapper = createSynnaxWrapper({
   additionalRegistry: {
     ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
     ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
-    ...stalenessTest.createRegistry(scale.Transform.TYPE, scale.Transform.z),
+    ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z),
     ...stalenessTest.createRegistry(
       stringValue.StringValue.TYPE,
       stringValue.StringValue.z,

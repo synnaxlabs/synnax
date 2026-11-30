@@ -98,7 +98,7 @@ collapse: a gap shorter than the two margins merges.
 The layout is NEW, in `pluto/src/lineplot/aether/layout.ts`. It is built once per frame
 from the trace extents, the margins, and the open breaks. It holds a sorted list of
 segments. Each segment has its time bounds, its position bounds in home decimal, and its
-own affine `scale.Scale` (`x/ts/src/spatial/scale/scale.ts`). It gives:
+own affine `scale.Transform` (`x/ts/src/spatial/scale/scale.ts`). It gives:
 
 - **`pos(time)`**: Position in home decimal, by binary search. A time in a closed gap
   maps to its seam.

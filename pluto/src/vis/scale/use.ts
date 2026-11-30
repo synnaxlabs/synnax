@@ -19,7 +19,7 @@ export const levelColorFallback = scale.levelColorFallback;
 export const axisColorFallback = scale.axisColorFallback;
 export const textColorFallback = scale.textColorFallback;
 
-export interface UseProps extends Omit<z.input<typeof scale.Transform.z>, "stale"> {
+export interface UseProps extends Omit<z.input<typeof scale.Scale.z>, "stale"> {
   aetherKey: string;
 }
 
@@ -31,8 +31,8 @@ export const use = ({ aetherKey, ...rest }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual(rest);
   const { setState, subscribe, getSnapshot } = Aether.useLifecycle({
     aetherKey,
-    type: scale.Transform.TYPE,
-    schema: scale.Transform.z,
+    type: scale.Scale.TYPE,
+    schema: scale.Scale.z,
     initialState: memoProps,
   });
   useEffect(

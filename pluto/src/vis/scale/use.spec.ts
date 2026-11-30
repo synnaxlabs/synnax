@@ -17,9 +17,9 @@ import { Scale } from "@/vis/scale";
 import { scale } from "@/vis/scale/aether";
 
 // Stands in for the worker component and reports its source as stale.
-class StaleScale extends aether.Leaf<typeof scale.Transform.z> {
-  static readonly TYPE = scale.Transform.TYPE;
-  override schema = scale.Transform.z;
+class StaleScale extends aether.Leaf<typeof scale.Scale.z> {
+  static readonly TYPE = scale.Scale.TYPE;
+  override schema = scale.Scale.z;
 
   override afterUpdate(): void {
     if (!this.state.stale) this.setState((s) => ({ ...s, stale: true }));
