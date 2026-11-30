@@ -107,8 +107,8 @@ type UpdateRequest struct {
 }
 
 // Update writes the field group of req to the broker stored under req.Key, as
-// broker.Writer.ApplyUpdate does. It returns a validation error when the request carries no
-// group.
+// broker.Writer.ApplyUpdate does. It returns a validation error when the request
+// carries no group.
 func (s *Service) Update(
 	ctx context.Context,
 	tx gorp.Tx,
