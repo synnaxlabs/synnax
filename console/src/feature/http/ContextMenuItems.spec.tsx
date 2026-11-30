@@ -30,16 +30,19 @@ const client = createTestClient();
 
 const renderContextMenuItems = async () => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
-  const dev = await client.devices.create({
-    key: id.create(),
-    name: "http_dev",
-    make: "http",
-    model: "HTTP server",
-    location: "http://localhost",
-    rack: rack.key,
-    configured: true,
-    properties: HTTP.Device.ZERO_PROPERTIES,
-  });
+  const dev = await client.devices.create(
+    {
+      key: id.create(),
+      name: "http_dev",
+      make: "http",
+      model: "HTTP server",
+      location: "http://localhost",
+      rack: rack.key,
+      configured: true,
+      properties: HTTP.Device.ZERO_PROPERTIES,
+    },
+    HTTP.Device.SCHEMAS,
+  );
   const resource = createDeviceResource(dev);
   const { wrapper, store } = await createConsoleWrapper({ client });
   const proj = await client.projects.create({

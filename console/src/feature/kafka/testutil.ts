@@ -25,18 +25,22 @@ export const createKafkaDevice = async (
   client: Synnax,
   { configured = true, properties }: CreateKafkaDeviceOptions = {},
 ): Promise<device.Device> =>
-  await createTestDevice(client, {
-    name: uniqueName("kafka_cluster"),
-    make: Device.MAKE,
-    model: "cluster",
-    configured,
-    properties: {
-      brokers: ["localhost:9092"],
-      secure: false,
-      sasl: { mechanism: "none" },
-      ...properties,
+  await createTestDevice(
+    client,
+    {
+      name: uniqueName("kafka_cluster"),
+      make: Device.MAKE,
+      model: "cluster",
+      configured,
+      properties: {
+        brokers: ["localhost:9092"],
+        secure: false,
+        sasl: { mechanism: "none" },
+        ...properties,
+      },
     },
-  });
+    Device.SCHEMAS,
+  );
 
 /** Creates a Kafka scan task on the rack of dev, with a heartbeat. */
 export const createScanTask = async (
