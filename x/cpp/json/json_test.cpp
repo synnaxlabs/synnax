@@ -2032,4 +2032,13 @@ TEST(testShape, testAbsentIndexAndPresent) {
     EXPECT_EQ(shape.fields[0].enum_labels, std::vector<std::string>({"OFF", "ON"}));
     EXPECT_EQ(shape.to_json(), wire);
 }
+
+/// @brief it should count each UTF-8 code point once.
+TEST(CodePoints, CountEachCodePointOnce) {
+    EXPECT_EQ(code_points(""), 0u);
+    EXPECT_EQ(code_points("abc"), 3u);
+    EXPECT_EQ(code_points("h\xc3\xa9llo"), 5u);
+    EXPECT_EQ(code_points("\xe6\x97\xa5\xe6\x9c\xac"), 2u);
+    EXPECT_EQ(code_points("\xf0\x9f\x98\x80"), 1u);
+}
 }

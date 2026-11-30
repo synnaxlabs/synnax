@@ -49,6 +49,8 @@ inline BaseField BaseField::parse(x::json::Parser parser) {
     if (result.max.has_value() && !parser.field_has_err("max") &&
         !std::isfinite(*result.max))
         parser.field_err("max", "must be finite");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
     return result;
 }
 
@@ -105,12 +107,15 @@ inline x::json::json JSONBaseMatch::to_json() const {
 }
 
 inline Message Message::parse(x::json::Parser parser) {
-    return Message{
+    Message result{
         .key = parser.field<MessageKey>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .payload = parse_payload(parser.child("payload")),
         .cycle_time = parser.field<std::optional<::x::telem::TimeSpan>>("cycle_time"),
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json Message::to_json() const {
@@ -137,7 +142,7 @@ inline x::json::json Checksum::to_json() const {
 }
 
 inline ICD ICD::parse(x::json::Parser parser) {
-    return ICD{
+    ICD result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .messages = parser.field<std::vector<Message>>(
@@ -148,6 +153,9 @@ inline ICD ICD::parse(x::json::Parser parser) {
                      ? std::optional<Framing>(parse_framing(parser.child("framing")))
                      : std::nullopt,
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json ICD::to_json() const {
@@ -263,6 +271,8 @@ inline Poll Poll::parse(x::json::Parser parser) {
         parser.field_err("rate", "must be greater than 0");
     if (!parser.field_has_err("rate") && result.rate.hz() > 1000000000)
         parser.field_err("rate", "must be less than or equal to 1e+09");
+    if (!parser.field_has_err("query") && result.query.size() < 1)
+        parser.field_err("query", "must be at least 1 bytes long");
     return result;
 }
 
@@ -955,6 +965,8 @@ inline TextPayload TextPayload::parse(x::json::Parser parser) {
         return result;
     }();
     result.format = parser.field<std::string>("format");
+    if (!parser.field_has_err("delimiter") && result.delimiter.empty())
+        parser.field_err("delimiter", "This field is required");
     return result;
 }
 
@@ -1006,6 +1018,8 @@ inline DelimitedFraming DelimitedFraming::parse(x::json::Parser parser) {
     DelimitedFraming result;
     result.delimiter = parser.field<std::string>("delimiter", "\n");
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("delimiter") && result.delimiter.empty())
+        parser.field_err("delimiter", "This field is required");
     return result;
 }
 
@@ -1048,6 +1062,8 @@ inline SyncFraming SyncFraming::parse(x::json::Parser parser) {
         parser.field_err("max_length", "must be greater than or equal to 1");
     if (!parser.field_has_err("max_length") && result.max_length > 65536)
         parser.field_err("max_length", "must be less than or equal to 65536");
+    if (!parser.field_has_err("sync") && result.sync.size() < 1)
+        parser.field_err("sync", "must be at least 1 bytes long");
     return result;
 }
 
