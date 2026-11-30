@@ -124,14 +124,14 @@ type TimestampDefaultType = versions.TimestampDefaultType
 const (
 	// ConstantTimestampDefaultType is one fixed timestamp.
 	ConstantTimestampDefaultType TimestampDefaultType = versions.ConstantTimestampDefaultType
-	// NowTimestampDefaultType is the time of each read or write.
+	// NowTimestampDefaultType is the time of each write. A read ignores it.
 	NowTimestampDefaultType TimestampDefaultType = versions.NowTimestampDefaultType
 )
 
 // ConstantTimestampDefault is one fixed timestamp.
 type ConstantTimestampDefault = versions.ConstantTimestampDefault
 
-// NowTimestampDefault is the time of each read or write.
+// NowTimestampDefault is the time of each write. A read ignores it.
 type NowTimestampDefault = versions.NowTimestampDefault
 
 // UUIDDefault is the default of a UUID field.
@@ -146,21 +146,21 @@ type UUIDDefaultType = versions.UUIDDefaultType
 const (
 	// ConstantUUIDDefaultType is one fixed UUID.
 	ConstantUUIDDefaultType UUIDDefaultType = versions.ConstantUUIDDefaultType
-	// RandomUUIDDefaultType is a new random UUID for each read or write.
+	// RandomUUIDDefaultType is a new random UUID for each write. A read ignores it.
 	RandomUUIDDefaultType UUIDDefaultType = versions.RandomUUIDDefaultType
 )
 
 // ConstantUUIDDefault is one fixed UUID.
 type ConstantUUIDDefault = versions.ConstantUUIDDefault
 
-// RandomUUIDDefault is a new random UUID for each read or write.
+// RandomUUIDDefault is a new random UUID for each write. A read ignores it.
 type RandomUUIDDefault = versions.RandomUUIDDefault
 
 // JSONBaseField carries the parts every JSON field shares.
 type JSONBaseField = versions.JSONBaseField
 
-// JSONField is a field read from a JSON document. With no default, a read needs its
-// value and a write needs a channel.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 type JSONField = versions.JSONField
 
 // JSONFieldVariant is implemented by every JSONField variant.

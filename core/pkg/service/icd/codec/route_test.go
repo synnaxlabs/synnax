@@ -35,15 +35,17 @@ type routeGroup struct {
 	Cases       []routeCase      `json:"cases"`
 }
 
-// routeCase is a document, the pointers of the fields that inference gives it, and the
-// message that it belongs to. Unmatched is true when it belongs to no message. Matches
-// names the two messages whose rules it meets, when the Core refuses it.
+// routeCase is a document, the pointers of the fields and containers that inference
+// gives it, and the message that it belongs to. Unmatched is true when it belongs to no
+// message. Matches names the two messages whose rules it meets, when the Core refuses
+// it.
 type routeCase struct {
-	Document  json.RawMessage `json:"document"`
-	Fields    []string        `json:"fields"`
-	Message   string          `json:"message"`
-	Unmatched bool            `json:"unmatched"`
-	Matches   []string        `json:"matches"`
+	Document   json.RawMessage `json:"document"`
+	Fields     []string        `json:"fields"`
+	Containers []string        `json:"containers"`
+	Message    string          `json:"message"`
+	Unmatched  bool            `json:"unmatched"`
+	Matches    []string        `json:"matches"`
 }
 
 var _ = Describe("Routes", func() {
@@ -92,6 +94,7 @@ var _ = Describe("Routes", func() {
 					func(f xjson.InferredField, _ int) string { return f.Pointer },
 				)
 				Expect(pointers).To(ConsistOf(c.Fields))
+				Expect(shapes[0].Containers).To(ConsistOf(c.Containers))
 			}
 		},
 		groups,

@@ -7,18 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { InferredField } from "@/json/types.gen";
+import type { InferredField, Shape } from "@/json/types.gen";
 
 /**
- * @returns a key for a shape that stays the same across samples while its set of field
- * pointers does.
+ * @returns a key for a shape that stays the same across samples while its sets of field
+ * and container pointers do.
  */
 export const shapeKey = ({
   fields,
-}: {
-  fields: Pick<InferredField, "pointer">[];
-}): string =>
-  fields
-    .map(({ pointer }) => pointer)
+  containers,
+}: Pick<Shape, "containers"> & { fields: Pick<InferredField, "pointer">[] }): string =>
+  // A pointer is empty or starts with a slash, so the mark of a container starts none.
+  [...fields.map(({ pointer }) => pointer), ...containers.map((p) => `[]${p}`)]
     .sort()
     .join("\n");

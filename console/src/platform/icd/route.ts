@@ -16,6 +16,11 @@ type Field = Pick<json.InferredField, "pointer" | "sample" | "enumLabels">;
 /** A shape of documents. */
 interface Shape {
   fields: Field[];
+  /**
+   * The pointers of the containers of the documents: arrays, and objects that hold no
+   * field or container.
+   */
+  containers: string[];
   /** The number of documents of the shape. Absent when not known. */
   count?: number;
 }
@@ -72,10 +77,11 @@ const meets = (match: icd.JSONMatch, value: unknown): boolean => {
 
 /**
  * @returns the message of messages that the Core gives the documents of shape: the
- * message whose rule they meet, else the message with no rule. Matches holds the
- * messages of documents that meet two rules, and split is set when the values of the
- * shape go to more than one message. When the values at the pointer of a value rule are
- * not known, the message that reads the most of the fields wins, and a tie is a split.
+ * message whose rule they meet, else the message with no rule. A field or container at
+ * or inside the pointer of a present rule meets it. Matches holds the messages of
+ * documents that meet two rules, and split is set when the values of the shape go to
+ * more than one message. When the values at the pointer of a value rule are not known,
+ * the message that reads the most of the fields wins, and a tie is a split.
  * @param pointersOf - The pointers of the fields that a message reads.
  */
 export const route = <M extends { match?: icd.JSONMatch }>(
@@ -83,9 +89,9 @@ export const route = <M extends { match?: icd.JSONMatch }>(
   messages: M[],
   pointersOf: (message: M) => Iterable<string>,
 ): Route<M> => {
-  const { fields } = shape;
-  const holds = (at: string): boolean =>
-    fields.some(({ pointer }) => within(pointer, at));
+  const { fields, containers } = shape;
+  const present = [...fields.map(({ pointer }) => pointer), ...containers];
+  const holds = (at: string): boolean => present.some((pointer) => within(pointer, at));
   const met = messages.filter(
     ({ match }) => match?.type === "present" && holds(match.pointer),
   );
