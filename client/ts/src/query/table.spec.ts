@@ -14,9 +14,11 @@ import { z } from "zod";
 
 import {
   AccessDeniedError,
+  ExpiredTokenError,
   InvalidTokenError,
   MissingCredentialsError,
   NotFoundError,
+  SessionEndedError,
 } from "@/index";
 import { query } from "@/query";
 
@@ -1973,7 +1975,9 @@ describe("delete rollback", () => {
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
-    ["runs after its session ended", () => new InvalidTokenError()],
+    ["runs with an invalid token", () => new InvalidTokenError()],
+    ["runs with an expired token", () => new ExpiredTokenError()],
+    ["runs after its session ended", () => new SessionEndedError()],
   ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {
