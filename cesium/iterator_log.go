@@ -28,12 +28,10 @@ import (
 )
 
 // logView holds the Channels of a home clock, of the keys of a read whose newest
-// segment names it, and of each other clock that their segments name. It loads them
-// from one request of the state's owner at the first seek of each step in which the
-// state published, and loads again when a segment names a clock that it lacks. A key
-// that a load drops keeps its last Channel for the rest of the read, and so does every
-// key once a load drops a clock or cuts its stamps. The cover of the engine keeps the
-// segments of a kept Channel until the read closes.
+// segment names it, and of each other clock that their segments name. It loads them at
+// the first seek of each step in which the state published, and again when a segment
+// names a clock that it lacks. A key that a load drops keeps its last Channel until the
+// read closes, and so does every key once a load drops a clock or cuts its stamps.
 type logView struct {
 	e   *engine
 	ins alamos.Instrumentation
