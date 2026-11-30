@@ -47,7 +47,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
-const prefixOf = (identifier: string): string | null =>
+const prefixOf = (identifier?: string): string | null =>
   Device.channelPrefix({ properties: { identifier } });
 
 /**
