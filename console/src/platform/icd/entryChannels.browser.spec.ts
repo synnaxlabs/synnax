@@ -109,6 +109,30 @@ describe("ICD.configureEntries", () => {
     expect(channelOf(entries[1])).toBe(0);
   });
 
+  it("should not give an entry the stored channel that a disabled entry binds", async () => {
+    const dev = { name: uniqueName("port") };
+    const first = await createEntry(client, text("pressure"));
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [first], dev, stored);
+    const bound = channelOf(first);
+    const disabled = { ...first, disabled: true };
+    const entry = icd.readEntryZ.parse({
+      ...first,
+      key: undefined,
+      messages: first.messages.map((read) => ({
+        ...read,
+        bindings: read.bindings.map((b) => ({ ...b, channel: 0 })),
+      })),
+    });
+    const { message } = first.messages[0];
+    stored[ICD.Stored.key(entry.key, message)] =
+      stored[ICD.Stored.key(first.key, message)];
+    await ICD.configureEntries(client, [disabled, entry], dev, stored);
+    expect(channelOf(disabled)).toBe(bound);
+    expect(channelOf(entry)).not.toBe(0);
+    expect(channelOf(entry)).not.toBe(bound);
+  });
+
   it("should refuse an entry that reads no fields, named by its position", async () => {
     const entries = [
       await createEntry(client, text("temperature"), { disabled: true }),

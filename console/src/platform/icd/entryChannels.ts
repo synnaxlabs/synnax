@@ -13,59 +13,16 @@ import {
   applyMessage,
   type BoundMessage,
   boundMessage,
-  keptChannels,
-  type MessagePlan,
-  planMessage,
+  planMessages,
+  writtenChannels,
 } from "@/platform/icd/configure";
 import { retrieveMessages } from "@/platform/icd/read";
 import { key as storedKey } from "@/platform/icd/stored/channels";
 import { Task } from "@/platform/task";
 
-/** @returns the channels that enabled entries bind. The Core skips disabled ones. */
-const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
-  const written = new Set(
-    entries
-      .filter(({ disabled }) => !disabled)
-      .flatMap(({ messages }) =>
-        messages.flatMap(({ bindings }) => bindings.map((b) => b.channel)),
-      ),
-  );
-  written.delete(0);
-  return written;
-};
-
 /** @returns the key under which a device stores the channels of a message. */
 const storedKeyOf = ({ source, read }: BoundMessage<icd.ReadEntry>): string =>
   storedKey(source.key, source.messages[read].message);
-
-/**
- * Plans the channels of each message, in deploy order with one planner. A message plans
- * with the channels that earlier ones keep added to written, so no two messages write
- * one channel.
- * @param prefixOf - Returns the prefix of the channel names of an entry.
- */
-const planEntries = (
-  planner: Task.Planner,
-  prefixOf: (entry: icd.ReadEntry) => string,
-  bound: BoundMessage<icd.ReadEntry>[],
-  stored: Task.StoredChannels["read"],
-  written: Set<channel.Key>,
-): MessagePlan[] => {
-  const plans: MessagePlan[] = [];
-  for (const b of bound) {
-    const plan = planMessage(
-      planner,
-      b,
-      prefixOf(b.source),
-      stored[storedKeyOf(b)],
-      written,
-      bound,
-    );
-    keptChannels(plan).forEach((ch) => written.add(ch));
-    plans.push(plan);
-  }
-  return plans;
-};
 
 /**
  * Gives each field that an enabled entry reads a channel, named after the device and
@@ -95,12 +52,12 @@ export const configureEntries = async (
   );
   const device = channel.escapeInvalidName(dev.name);
   const plans = await Task.planChannels(client, (planner) =>
-    planEntries(
+    planMessages(
       planner,
-      (entry) => `${device}_${position(entry)}`,
       bound,
-      stored,
       writtenChannels(entries),
+      ({ source }) => `${device}_${position(source)}`,
+      (b) => stored[storedKeyOf(b)],
     ),
   );
   for (const [i, b] of bound.entries())
