@@ -37,16 +37,17 @@ const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
  * Plans the channels of each message, in deploy order with one planner. A message plans
  * with the channels that earlier ones keep added to written, so no two messages write
  * one channel.
+ * @param prefixOf - Returns the prefix of the channel names of an entry.
  */
 const planEntries = (
   planner: Task.Planner,
-  prefix: string,
+  prefixOf: (entry: icd.ReadEntry) => string,
   bound: BoundMessage<icd.ReadEntry>[],
   written: Set<channel.Key>,
 ): MessagePlan[] => {
   const plans: MessagePlan[] = [];
   for (const b of bound) {
-    const plan = planMessage(planner, b, prefix, undefined, written, bound);
+    const plan = planMessage(planner, b, prefixOf(b.source), undefined, written, bound);
     keptChannels(plan).forEach((ch) => written.add(ch));
     plans.push(plan);
   }
@@ -54,8 +55,9 @@ const planEntries = (
 };
 
 /**
- * Gives each field that an enabled entry reads a channel, named after the device, and
- * binds it. Rewrites the reads of entries in place.
+ * Gives each field that an enabled entry reads a channel, named after the device and
+ * the position of the entry, such as `port_2_pressure`, and binds it. Rewrites the
+ * reads of entries in place.
  *
  * @throws {ValidationError} if the task cannot read a message of an enabled entry.
  */
@@ -69,15 +71,21 @@ export const configureEntries = async (
     client,
     enabled.map(({ icd }) => icd),
   );
+  const position = (entry: icd.ReadEntry): number => entries.indexOf(entry) + 1;
   // Every message is checked before any channel is created.
   const bound = enabled.flatMap((entry) =>
     entry.messages.map((_, read) =>
-      boundMessage(messages, entry, read, `entry ${entries.indexOf(entry) + 1}`),
+      boundMessage(messages, entry, read, `entry ${position(entry)}`),
     ),
   );
-  const prefix = channel.escapeInvalidName(dev.name);
+  const device = channel.escapeInvalidName(dev.name);
   const plans = await Task.planChannels(client, (planner) =>
-    planEntries(planner, prefix, bound, writtenChannels(entries)),
+    planEntries(
+      planner,
+      (entry) => `${device}_${position(entry)}`,
+      bound,
+      writtenChannels(entries),
+    ),
   );
   for (const [i, b] of bound.entries()) await applyMessage(client, b, plans[i]);
 };

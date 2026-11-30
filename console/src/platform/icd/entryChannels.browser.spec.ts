@@ -29,7 +29,7 @@ const text = (...names: string[]): icd.TextPayload =>
 const channelOf = ({ messages }: icd.ReadEntry) => messages[0].bindings[0].channel;
 
 describe("ICD.configureEntries", () => {
-  it("should create and bind a channel named after the device for each field", async () => {
+  it("should create and bind a channel named after the device and the entry for each field", async () => {
     const name = uniqueName("port");
     const entries = [
       await createEntry(client, text("temperature")),
@@ -38,8 +38,20 @@ describe("ICD.configureEntries", () => {
     await ICD.configureEntries(client, entries, { name });
     const channels = await client.channels.retrieve(entries.map(channelOf));
     expect(channels.map((ch) => ch.name)).toEqual([
-      `${name}_temperature`,
-      `${name}_pressure`,
+      `${name}_1_temperature`,
+      `${name}_2_pressure`,
+    ]);
+  });
+
+  it("should tell apart the channels of two entries that read one ICD", async () => {
+    const name = uniqueName("port");
+    const first = await createEntry(client, text("pressure"));
+    const entries = [first, icd.readEntryZ.parse({ ...first, key: undefined })];
+    await ICD.configureEntries(client, entries, { name });
+    const channels = await client.channels.retrieve(entries.map(channelOf));
+    expect(channels.map((ch) => ch.name)).toEqual([
+      `${name}_1_pressure`,
+      `${name}_2_pressure`,
     ]);
   });
 
