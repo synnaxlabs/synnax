@@ -19,4 +19,4 @@ functions. Language spec: `arc/docs/spec.md`.
   are no bitwise operators.
 - Stage flows run concurrently each cycle; no same-tick read-after-write; first truthy
   `=>` transition in line order wins; stage entry ignores pre-activation channel writes.
-  Details + test patterns: `docs/claude/integration-test.md`.
+  Details + test patterns: `docs/agents/integration-test.md`.

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <optional>
 
 #include "gtest/gtest.h"
 
@@ -999,24 +1000,23 @@ TEST_F(EtherCATReadTest, ReadTaskRetriesFailedCyclesWithoutALimit) {
     synnax::task::Command start{.task = task.key, .type = "start"};
     read_task->exec(start, this->cancel);
     x::defer::defer stop_task([&] { read_task->stop(false); });
-    // The first read fails after 400 ms, which is 40 cycles at 100 Hz.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        this->mock_master->call_count("receive"),
-        60,
+    const auto find_warning = [this]() -> std::optional<synnax::task::Status> {
+        for (const auto &status: this->ctx->snapshot())
+            if (status.variant == synnax::status::VARIANT_WARNING) return status;
+        return std::nullopt;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        find_warning().has_value(),
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
     synnax::task::Command stop{.task = task.key, .type = "stop"};
     read_task->exec(stop, this->cancel);
-    const auto warning = std::ranges::find(
-        this->ctx->statuses,
-        std::string(synnax::status::VARIANT_WARNING),
-        &synnax::task::Status::variant
-    );
-    ASSERT_NE(warning, this->ctx->statuses.end());
-    EXPECT_EQ(warning->message, "Failed to read data");
+    const auto warning = find_warning();
+    ASSERT_TRUE(warning.has_value());
+    EXPECT_EQ(warning.value().message, "Failed to read data");
     EXPECT_EQ(
-        warning->description,
+        warning.value().description,
         "Every bus cycle failed: expected 3, got 1. Next retry 1/∞ in 1.0 s."
     );
 }

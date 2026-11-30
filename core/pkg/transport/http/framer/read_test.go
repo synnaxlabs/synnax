@@ -85,8 +85,9 @@ func write(
 	)
 	series = append([]telem.Series{timestamps}, series...)
 	w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-		Start: timestamps.ValueAt[telem.TimeStamp](0),
-		Keys:  keys,
+		Start:          timestamps.ValueAt[telem.TimeStamp](0),
+		Keys:           keys,
+		ControlSubject: testSubject,
 	}))
 	Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
@@ -102,8 +103,9 @@ func writeData(
 ) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-		Start: start,
-		Keys:  svcchannel.Keys{ch.Key()},
+		Start:          start,
+		Keys:           svcchannel.Keys{ch.Key()},
+		ControlSubject: testSubject,
 	}))
 	Expect(w.Write(frame.NewUnary(ch.Key(), series))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())

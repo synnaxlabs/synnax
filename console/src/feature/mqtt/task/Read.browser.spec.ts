@@ -30,6 +30,7 @@ import {
   type ScannerReply,
 } from "@/feature/mqtt/testutil";
 import {
+  createICDReaderClient,
   focusedIn,
   pickMessageFormat,
   pickNewMessage,
@@ -49,6 +50,7 @@ import {
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskStopped,
   START_FAILURE,
   toggleRefused,
 } from "@/platform/task/testutil";
@@ -1315,6 +1317,127 @@ describe("MQTT read form", () => {
     );
     const labels = await screen.findAllByText("plant/kiln");
     expect(labels.map(treatment)).not.toContain("code");
+  });
+
+  describe("an ICD that the user cannot edit", () => {
+    /** Renders a task that reads TOPIC, as a user who can only read ICDs. */
+    const renderLocked = async () => {
+      const result = await renderRead({
+        fields: [createField("temperature", "float")],
+        as: await createICDReaderClient(client),
+      });
+      const entry = plainOf((await retrieveEntries(result.draft.key))[0]);
+      return { ...result, ic: await client.icds.retrieve(entry.icd) };
+    };
+
+    /** Opens Add data on a broker where the topic publishes the number at /name. */
+    const openOnTopic = async (rackKey: rack.Key, topic: string, name: string) => {
+      const scanner = await openScanner(client, rackKey);
+      const dialog = await openAddData();
+      const scanned = {
+        topic,
+        payload: `{"${name}": 1}`,
+        shapes: [
+          {
+            fields: [
+              {
+                pointer: `/${name}`,
+                type: "number",
+                kind: "float",
+                sample: "1",
+                enumLabels: [],
+                optional: false,
+              },
+            ],
+            count: 1,
+          },
+        ],
+        retained: true,
+      };
+      await scanner.answer({ data: { topics: [scanned], truncated: false } });
+      fireEvent.click(await dialog.findByRole("checkbox", { name: `Record ${name}` }));
+      return dialog;
+    };
+
+    /** Checks that the button is off and says why, then clicks it. */
+    const expectRefused = async (button: HTMLElement, reason: string) => {
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.pointerOver(button, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(reason);
+      fireEvent.click(button);
+    };
+
+    const expectUnchanged = async (taskKey: string, ic: icd.ICD) => {
+      expect(await retrieveEntries(taskKey)).toHaveLength(1);
+      expect((await client.icds.retrieve(ic.key)).messages).toEqual(ic.messages);
+    };
+
+    it("should turn off adding a topic by name", async () => {
+      const { draft, ic } = await renderLocked();
+      const dialog = await openAddData();
+      await expectRefused(
+        dialog.getByRole("button", { name: "Add a topic by name" }),
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      await expectUnchanged(draft.key, ic);
+    });
+
+    it("should leave adding a topic that the task reads by name on, since it adds no fields", async () => {
+      await renderLocked();
+      const dialog = await openAddData();
+      fireEvent.change(dialog.getByPlaceholderText("Search topics"), {
+        target: { value: TOPIC },
+      });
+      const add = await dialog.findByRole("button", {
+        name: `Add “${TOPIC}” as a topic`,
+      });
+      expect(add.getAttribute("aria-disabled")).not.toBe("true");
+    });
+
+    it("should turn off adding the values of a topic that the task does not read", async () => {
+      const { draft, dev, ic } = await renderLocked();
+      const dialog = await openOnTopic(dev.rack, "plant/kiln", "pressure");
+      await expectRefused(
+        dialog.getByRole("button", { name: "Add 1 field" }),
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      await expectUnchanged(draft.key, ic);
+    });
+
+    it("should turn off adding values to the message of a topic that the task reads", async () => {
+      const { draft, dev, ic } = await renderLocked();
+      const dialog = await openOnTopic(dev.rack, TOPIC, "pressure");
+      await expectRefused(
+        dialog.getByRole("button", { name: "Add 1 field" }),
+        `Adds to ${ic.messages[0].name} of ${ic.name}, which you cannot edit`,
+      );
+      await expectUnchanged(draft.key, ic);
+    });
+
+    it("should turn off adding a tag by name while a picked value needs a new message", async () => {
+      const { draft, dev, ic } = await renderLocked();
+      const dialog = await openOnTopic(dev.rack, "plant/kiln", "pressure");
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      await expectRefused(
+        await dialog.findByRole("button", { name: "Add a tag by name" }),
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      await expectUnchanged(draft.key, ic);
+    });
+
+    it("should add a tag by name, since a tag needs no ICD", async () => {
+      const { draft, ic } = await renderLocked();
+      const dialog = await openAddData();
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
+      await waitFor(async () =>
+        expect(await retrieveEntries(draft.key)).toMatchObject([
+          { type: "plain" },
+          { type: "sparkplug" },
+        ]),
+      );
+      expect((await client.icds.retrieve(ic.key)).messages).toEqual(ic.messages);
+    });
   });
 
   it("should draw the topic names of the Add data tree in Inter", async () => {
@@ -4705,7 +4828,7 @@ describe("MQTT read form", () => {
       );
     });
 
-    it("should give a new entry the stored channel that only a disabled entry binds", async () => {
+    it("should not give a new entry the stored channel that a disabled entry binds", async () => {
       const time = await createTimeChannel();
       const ch = await client.channels.create({
         name: uniqueName("temperature"),
@@ -4718,9 +4841,12 @@ describe("MQTT read form", () => {
         bound: { [temperature.key]: ch.key },
       });
       disabled.disabled = true;
+      // Two enabled entries cannot read one topic.
+      const kiln = "plant/kiln";
       const entry = {
         ...disabled,
         key: uuid.create(),
+        topic: kiln,
         disabled: false,
         messages: disabled.messages.map((read) => ({
           ...read,
@@ -4732,6 +4858,43 @@ describe("MQTT read form", () => {
         entries: [disabled, entry],
         properties: {
           read: {
+            [`${kiln}#${message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
+        },
+      });
+      const created = await deploy(container, draft.key);
+      const bound = plainOf(created.config.entries[1]).messages[0].bindings[0].channel;
+      expect(bound).not.toBe(0);
+      expect(bound).not.toBe(ch.key);
+      await reportTaskStopped(client, created.payload);
+      fireEvent.contextMenu(
+        await screen.findByRole("treeitem", { name: new RegExp(TOPIC) }),
+      );
+      fireEvent.click(await screen.findByText("Enable"));
+      const enabled = await deploy(container, draft.key);
+      const [first, second] = enabled.config.entries.map(plainOf);
+      expect(first.disabled).toBe(false);
+      expect(first.messages[0].bindings[0].channel).toBe(ch.key);
+      expect(second.messages[0].bindings[0].channel).toBe(bound);
+    });
+
+    it("should not give an entry the stored channel that a disabled tag binds", async () => {
+      const time = await createTimeChannel();
+      const ch = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      });
+      const temperature = createField("temperature", "float");
+      const entry = await createEntry({ fields: [temperature] });
+      const { message } = entry.messages[0];
+      const { container, draft } = await renderRead({
+        entries: [createTagEntry("flow", { channel: ch.key, disabled: true }), entry],
+        properties: {
+          read: {
             [`${TOPIC}#${message}`]: {
               index: time.key,
               channels: { "/temperature": ch.key },
@@ -4740,9 +4903,10 @@ describe("MQTT read form", () => {
         },
       });
       const created = await deploy(container, draft.key);
-      expect(plainOf(created.config.entries[1]).messages[0].bindings[0].channel).toBe(
-        ch.key,
-      );
+      const bound = plainOf(created.config.entries[1]).messages[0].bindings[0].channel;
+      expect(bound).not.toBe(0);
+      expect(bound).not.toBe(ch.key);
+      expect(sparkplugOf(created.config.entries[0]).channel).toBe(ch.key);
     });
 
     it("should create an index and a data channel for each tag", async () => {

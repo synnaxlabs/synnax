@@ -207,6 +207,10 @@ ReadRequest struct {
 }
 
 Read struct {
+    key     string = create {
+        @doc value         "uniquely identifies the binding within the server."
+        @validate required
+    }
     request ReadRequest {
         @doc value "is the request whose responses hold the value."
     }
@@ -232,6 +236,10 @@ Read struct {
 }
 
 Write struct {
+    key     string = create {
+        @doc value         "uniquely identifies the binding within the server."
+        @validate required
+    }
     request Request     {
         @doc value "is the request that commands send."
     }
@@ -278,6 +286,7 @@ Server struct {
     name                    string         {
         @doc value         "is a human-readable name for the server."
         @filter
+        @index sorted
         @patch
         @search
         @validate required
@@ -323,11 +332,13 @@ Server struct {
         @doc value       "bind the values that read tasks poll to channels."
         @patch
         @validate unique channel
+        @validate unique key
     }
     writes                  Write[] = [] {
         @doc value       "bind the requests that write tasks send to channels."
         @patch
         @validate unique channel
+        @validate unique key
     }
     status                  Status?        {
         @doc value  "is the current connection status of the server."
@@ -347,6 +358,10 @@ Server struct {
     action Set = patch.Set
 
     action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
 
     @create
     @doc value     "is an HTTP server that a rack's Driver connects to."

@@ -118,6 +118,10 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[user.Key, user.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[user.Action]
+
 // Dispatch applies the action sequence to the target user atomically. It returns
 // access.ErrDenied when the subject cannot update the user, checked before the write
 // reads the user, and the errors of user.Writer.Apply.
@@ -125,17 +129,19 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
+) (DispatchResponse, error) {
 	if err := s.enforceOnUsers(
 		ctx,
 		access.ActionUpdate,
 		[]user.Key{req.Key},
 	); err != nil {
-		return struct{}{}, err
+		return DispatchResponse{}, err
 	}
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	return actions.NoneAdded[user.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}

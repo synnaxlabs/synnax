@@ -12,6 +12,7 @@ package task_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -791,26 +792,6 @@ var _ = Describe("Task", Ordered, func() {
 				).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
-		It(
-			"Should copy the config record when a task is copied",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type:   testType,
-					Rack:   testRack.Key,
-					Name:   "Copy Source Task",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				copied := MustSucceed(w.Copy(ctx, t.Key, "Copied"))
-				Expect(copied.Config).To(
-					HaveKeyWithValue("routing_key", routingKey1),
-				)
-				Expect(copied.Key).ToNot(Equal(t.Key))
-				store := MustBeOk(configs.Store(testType))
-				data := MustSucceed(store.Read(ctx, tx, copied.Key))
-				Expect(data).To(HaveKeyWithValue("routing_key", routingKey1))
-			},
-		)
 	})
 
 	Describe("CreateMany", func() {
@@ -839,63 +820,54 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
-	Describe("Copy", func() {
-		It("Should copy a task", func(ctx SpecContext) {
-			openTx()
-			m := &task.Task{
-				Type: testType,
-				Rack: testRack.Key,
-				Name: "Test Task",
-			}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(m.Name).To(Equal("Test Task"))
-			t := MustSucceed(w.Copy(ctx, m.Key, "Copied Task"))
-			Expect(t.Key).ToNot(Equal(uuid.Nil()))
-			Expect(t.Key).ToNot(Equal(m.Key))
-		})
-
-		It("Should reject a copy with an empty name", func(ctx SpecContext) {
-			openTx()
-			m := &task.Task{Type: testType, Rack: testRack.Key, Name: "Test Task"}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(w.Copy(ctx, m.Key, "")).Error().
-				To(MatchError(ContainSubstring("name: required")))
-		})
-
+	Describe("Create from a retrieved config", func() {
 		It(
-			"Should broadcast a create of the copy after the commit",
+			"Should create the same config from a retrieved task",
 			func(ctx SpecContext) {
-				m := &task.Task{
+				create := func(t *task.Task) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, t)
+					})).To(Succeed())
+					DeferCleanup(func(ctx SpecContext) {
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							return svc.NewWriter(tx).Delete(ctx, t.Key, true)
+						})).To(Succeed())
+					})
+				}
+				retrieveConfig := func(key task.Key) msgpack.EncodedJSON {
+					GinkgoHelper()
+					var t task.Task
+					Expect(svc.NewRetrieve().
+						Where(task.MatchKeys(key)).
+						Entry(&t).
+						Exec(ctx, db)).To(Succeed())
+					delete(t.Config, "key")
+					return t.Config
+				}
+				orig := &task.Task{
+					Type: testType,
+					Rack: testRack.Key,
+					Name: "Original",
+					Config: msgpack.EncodedJSON{
+						"plain_routing_key": "plain-key",
+						"alerts": []any{
+							map[string]any{"key": "a", "status": "st-a"},
+						},
+					},
+				}
+				create(orig)
+				stored := retrieveConfig(orig.Key)
+				Expect(stored).ToNot(HaveKey("plain_routing_key"))
+				Expect(stored).To(HaveKey("routing_key"))
+				copied := &task.Task{
 					Type:   testType,
 					Rack:   testRack.Key,
-					Name:   "Original",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+					Name:   "Copied",
+					Config: maps.Clone(stored),
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, m)
-				})).To(Succeed())
-				openTx()
-				frames := collect()
-				copied := MustSucceed(w.WithDispatchKey("dk-copy").
-					Copy(ctx, m.Key, "Copied"))
-				Expect(*frames).To(BeEmpty())
-				Expect(tx.Commit(ctx)).To(Succeed())
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Delete(ctx, m.Key, true)
-					})).To(Succeed())
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Delete(ctx, copied.Key, true)
-					})).To(Succeed())
-				})
-				Expect(*frames).To(HaveLen(1))
-				f := (*frames)[0]
-				Expect(f.Key).To(Equal(copied.Key))
-				Expect(f.DispatchKey).To(Equal("dk-copy"))
-				Expect(f.Actions).To(Equal([]task.Action{
-					task.NewCreateAction(task.CreatePayload{Task: copied}),
-				}))
-				Expect(copied.Config).To(HaveKeyWithValue("routing_key", routingKey1))
+				create(copied)
+				Expect(retrieveConfig(copied.Key)).To(Equal(stored))
 			},
 		)
 	})
@@ -1378,6 +1350,12 @@ var _ = Describe("Task", Ordered, func() {
 			It("Should keep the details of a running instance in the error", func(
 				ctx SpecContext,
 			) {
+				// A running status that names the test rack ends its outage, so the
+				// monitor copies a new outage onto running tasks. The frozen clock
+				// holds it off until the checks end, and the wait keeps it out of later
+				// specs.
+				frozenNow.Store(int64(telem.Now()))
+				DeferCleanup(func() { frozenNow.Store(0) })
 				details := task.StatusDetails{
 					Running:    true,
 					ConfigHash: watched.ConfigHash,
@@ -1395,6 +1373,11 @@ var _ = Describe("Task", Ordered, func() {
 					"The task still runs its last deployed config. " + unfitDescription,
 				))
 				Expect(st.Details).To(Equal(details))
+				frozenNow.Store(0)
+				Eventually(func(g Gomega) {
+					g.Expect(taskStatus(ctx).Message).
+						To(Equal("Task stopped responding"))
+				}).Should(Succeed())
 			})
 
 			It("Should restore the placeholder once the config of a task that was "+
@@ -1453,30 +1436,6 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(Equal("The config no longer fits: device: " +
 					"names no status. Change the config, then deploy the task."))
-			})
-
-			It("Should report a copied config that no longer fits on the status of "+
-				"the copy", func(ctx SpecContext) {
-				setStatus(ctx, db, stat, "st-watch", brokenMessage)
-				var cp task.Task
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					var err error
-					cp, err = svc.NewWriter(tx).Copy(ctx, watched.Key, "Copy")
-					return err
-				})).To(Succeed())
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Delete(ctx, cp.Key, true)
-					})).To(Succeed())
-				})
-				var st task.Status
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchOwners[task.StatusDetails](cp.ResourceID())).
-					Entry(&st).
-					Exec(ctx, db)).To(Succeed())
-				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Message).To(Equal("Task cannot start"))
-				Expect(st.Description).To(Equal(unfitDescription))
 			})
 
 			It("Should store, return, and broadcast the error status of a created "+
@@ -2017,31 +1976,6 @@ var _ = Describe("Task", Ordered, func() {
 					m.Status.Message,
 				).To(Equal("Task not deployed"))
 				Expect(m.Status.Owner).To(HaveValue(Equal(m.ResourceID())))
-			},
-		)
-
-		It(
-			"Should create a not-deployed status when copying a task",
-			func(ctx SpecContext) {
-				m := &task.Task{
-					Type: testType,
-					Rack: testRack.Key,
-					Name: "Original Task",
-				}
-				Expect(w.Create(ctx, m)).To(Succeed())
-
-				copied := MustSucceed(w.Copy(ctx, m.Key, "Copied Task"))
-
-				var copiedStatus task.Status
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchOwners[task.StatusDetails](copied.ResourceID())).
-					Entry(&copiedStatus).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(copiedStatus.Variant).To(Equal(status.VariantDisabled))
-				Expect(
-					copiedStatus.Message,
-				).To(Equal("Task not deployed"))
-				Expect(copiedStatus.Owner).To(HaveValue(Equal(copied.ResourceID())))
 			},
 		)
 	})
@@ -2807,37 +2741,6 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			})
 			wg.Wait()
 			expectStoredHash(ctx, t.Key)
-		},
-	)
-
-	It(
-		"Should copy the config that matches the copied hash during concurrent applies",
-		func(ctx SpecContext) {
-			src := newTask(uuid.New(), 0)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &src)
-			})).To(Succeed())
-			var (
-				wg   sync.WaitGroup
-				done atomic.Bool
-			)
-			for range 2 {
-				wg.Go(applyUntil(ctx, &done, src.Key))
-			}
-			wg.Go(func() {
-				defer GinkgoRecover()
-				defer done.Store(true)
-				for range 50 {
-					var c task.Task
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-						c, err = svc.NewWriter(tx).
-							Copy(ctx, src.Key, "Copy")
-						return err
-					})).To(Succeed())
-					expectStoredHash(ctx, c.Key)
-				}
-			})
-			wg.Wait()
 		},
 	)
 })

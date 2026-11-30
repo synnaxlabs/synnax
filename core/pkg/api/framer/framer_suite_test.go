@@ -34,6 +34,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -43,6 +45,7 @@ import (
 
 func TestAPIFramer(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Framer Suite", SuiteConfig())
 }
 
@@ -134,3 +137,5 @@ func createUserGranted(ctx SpecContext, objects ...resource.ID) user.User {
 	)
 	return u
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

@@ -22,6 +22,7 @@
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
+#include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/ni/client.h"
@@ -225,6 +226,8 @@ public:
     control::Client control;
     /// @brief Client for creating and retrieving ICDs.
     icd::Client icds;
+    /// @brief Client for retrieving enumerations.
+    enumeration::Client enumerations;
 
     /// @brief constructs the Synnax client from the provided configuration. When cfg
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
@@ -263,8 +266,8 @@ public:
             std::move(this->t.range_create),
             std::move(this->t.range_dispatch),
             ranger::kv::Client(
-                this->t.range_kv_get,
-                this->t.range_kv_set,
+                this->t.range_kv_retrieve,
+                this->t.range_kv_create,
                 this->t.range_kv_delete
             )
         ),
@@ -323,7 +326,8 @@ public:
         ),
         arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_delete),
         control(this->t.control_retrieve),
-        icds(this->t.icd_create, this->t.icd_retrieve) {
+        icds(this->t.icd_create, this->t.icd_retrieve),
+        enumerations(this->t.enumeration_retrieve) {
         details::check_little_endian();
     }
 

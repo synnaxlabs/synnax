@@ -153,6 +153,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_MQTT_BROKER, nil
 	case resource.TypeKafkaCluster:
 		return Type_TYPE_KAFKA_CLUSTER, nil
+	case resource.TypeSiftEnvironment:
+		return Type_TYPE_SIFT_ENVIRONMENT, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -241,6 +243,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeMqttBroker, nil
 	case Type_TYPE_KAFKA_CLUSTER:
 		return resource.TypeKafkaCluster, nil
+	case Type_TYPE_SIFT_ENVIRONMENT:
+		return resource.TypeSiftEnvironment, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

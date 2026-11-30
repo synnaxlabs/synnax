@@ -79,7 +79,7 @@ describe("Serial.Device.useConnectModal", () => {
     pressSaveTrigger();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
-    const dev = await client.devices.retrieve({ key });
+    const dev = await client.devices.retrieve({ key, schemas: Serial.Device.SCHEMAS });
     expect(dev).toMatchObject({
       name,
       make: "serial",
@@ -93,6 +93,37 @@ describe("Serial.Device.useConnectModal", () => {
         integration: "serial",
       }),
     );
+  });
+
+  it("should keep the channels that deploys stored when it saves an existing device", async () => {
+    const rack = await createRunningRack(client, Serial.Device.INTEGRATION_KEY);
+    const read = { "entry_1#message": { index: 7, channels: { "/flow_rate": 8 } } };
+    const dev = await createTestDevice(
+      client,
+      {
+        make: Serial.Device.MAKE,
+        model: Serial.Device.MAKE,
+        rack: rack.key,
+        properties: { ...PROPERTIES, read },
+      },
+      Serial.Device.SCHEMAS,
+    );
+    const { result } = await renderModalOpener(
+      Serial.Device.useConnectModal,
+      [{ deviceKey: dev.key }],
+      { client },
+    );
+    commitFieldInput(
+      await screen.findByDisplayValue<HTMLInputElement>("115200"),
+      "9600",
+    );
+    pressSaveTrigger();
+    await result();
+    const saved = await client.devices.retrieve({
+      key: dev.key,
+      schemas: Serial.Device.SCHEMAS,
+    });
+    expect(saved.properties).toMatchObject({ baudRate: 9600, read });
   });
 
   it("should show the schema error of a blank port at its input", async () => {

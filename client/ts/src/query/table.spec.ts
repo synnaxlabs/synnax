@@ -2469,6 +2469,15 @@ describe("mirror", () => {
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
     });
 
+    it("should keep a key whose create is in flight", async () => {
+      const table = newHeld();
+      table.hold({ held: () => [], creating: () => ["k1"] });
+      await table.reconcile();
+      await table.retrieve(["k1"], { refresh: true });
+      await table.track(async (since) => table.ingestDeletes(["k1"], since));
+      expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+    });
+
     it("should apply a streamed set to a key a reconcile found missing", async () => {
       const table = newHeld();
       await table.reconcile();

@@ -18,10 +18,11 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("TLS", func() {
-	It("Should apply the defaults", func() {
+	It("Should default to the system roots", func() {
 		var t v0.TLS
 		t.SetDefaults()
 		Expect(t).To(Equal(v0.TLS{
@@ -29,12 +30,16 @@ var _ = Describe("TLS", func() {
 		}))
 	})
 
-	DescribeTable("Should round trip a TLS configuration through JSON",
+	DescribeTable("Should round trip a TLS configuration",
 		func(t v0.TLS) {
 			var fromJSON v0.TLS
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(t)), &fromJSON)).
 				To(Succeed())
 			Expect(fromJSON).To(Equal(t))
+			var fromMsgpack v0.TLS
+			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(t)), &fromMsgpack)).
+				To(Succeed())
+			Expect(fromMsgpack).To(Equal(t))
 		},
 		Entry("with the system roots", v0.TLS{
 			ServerTrust: v0.ServerTrust{Variant: v0.SystemRootsServerTrust{}},
@@ -49,6 +54,19 @@ var _ = Describe("TLS", func() {
 			ServerTrust: v0.ServerTrust{Variant: v0.ValidationDisabledServerTrust{}},
 		}),
 	)
+
+	It("Should refuse an unknown server trust type in msgpack", func() {
+		data := MustSucceed(msgpack.Marshal(map[string]string{"type": "pinned"}))
+		var trust v0.ServerTrust
+		Expect(msgpack.Unmarshal(data, &trust)).To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should clear the server trust on a msgpack nil", func() {
+		trust := v0.ServerTrust{Variant: v0.SystemRootsServerTrust{}}
+		Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(nil)), &trust)).
+			To(Succeed())
+		Expect(trust.Variant).To(BeNil())
+	})
 })
 
 var _ = Describe("Transport", func() {

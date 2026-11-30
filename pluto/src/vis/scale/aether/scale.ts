@@ -162,8 +162,8 @@ export class Scale
     i.tickLevel = this.state.level;
 
     const { lower, upper } = this.state.bounds;
-    const decimal = scale.Scale.scale<number>(0, 1);
-    // Scale.scale orders its bounds, so an inverted scale flips the decimal first.
+    const decimal = scale.Transform.scale<number>(0, 1);
+    // Transform.scale orders its bounds, so an inverted scale flips the decimal first.
     const decimalToDataScale = (lower > upper ? decimal.invert() : decimal).scale(
       lower,
       upper,

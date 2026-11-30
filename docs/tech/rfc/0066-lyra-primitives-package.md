@@ -59,7 +59,7 @@ Measured on `main` at `e61d9bcdd8`, 2026-09-23:
    carried by the module's own import. No aggregate bundle, no aggregate stylesheet.
 3. **Extension by addition, never re-export**: Pluto adds Synnax-aware members under a
    lyra namespace's name. It never re-exports lyra, and a consumer that needs both
-   halves aliases the lyra one `as Base` (`docs/claude/toolchains/typescript.md` Rule
+   halves aliases the lyra one `as Base` (`docs/agents/toolchains/typescript.md` Rule
    4).
 4. **Cut the seam before moving the module**: Every edge from a primitive into Aether,
    `Status`, or `Telem` is cut inside Pluto, in its own pull request, before the module

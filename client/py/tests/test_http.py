@@ -797,6 +797,25 @@ class TestHTTPServerResource:
         assert action.set.path == ["name"]
         assert action.set.value == "Other API"
 
+    def test_builds_a_move_action(self) -> None:
+        """Should build a move action that names a binding by its key."""
+        action = sy.http.server.move(
+            sy.http.server.MovePayload(path=["reads"], key="temp")
+        )
+        assert action.move.key == "temp"
+
+    def test_gives_each_binding_a_key(self) -> None:
+        """Should give each binding its own key when it has none."""
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "reads": [{"request": {}, "index": 1, "channel": 2}],
+                "writes": [{"request": {}, "channel": 3}],
+            }
+        )
+        assert server.reads[0].key != ""
+        assert server.reads[0].key != server.writes[0].key
+
     def test_parses_secret_credentials(self) -> None:
         """Should parse an API key auth that names its key by secret."""
         key = uuid4()

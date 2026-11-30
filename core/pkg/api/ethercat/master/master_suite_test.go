@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIEtherCATMaster(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API EtherCAT Master Suite", SuiteConfig())
 }
 
@@ -44,6 +46,7 @@ var (
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apimaster.CreateRequest, apimaster.CreateResponse]
 	update   freighter.UnaryHandler[apimaster.UpdateRequest, struct{}]
+	dispatch freighter.UnaryHandler[apimaster.DispatchRequest, apimaster.DispatchResponse]
 	del      freighter.UnaryHandler[apimaster.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apimaster.RetrieveRequest,
@@ -67,6 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	update = bind.Write(binder, apiSvc.Update)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

@@ -10,7 +10,7 @@
 import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { NotFoundError, ValidationError } from "@/index";
+import { NotFoundError, PathError, ValidationError } from "@/index";
 import { labjack } from "@/labjack";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -281,6 +281,24 @@ describe("LabJack device", async () => {
       expect(retrieved.name).toBe("Renamed");
       expect(retrieved.identifier).toBe("dev");
       expect(retrieved.serial).toBe(d.serial);
+    });
+
+    it("should rename the device", async () => {
+      const d = await create();
+      await client.labjack.devices.rename(d.key, "Renamed");
+      const retrieved = await client.labjack.devices.retrieve({ key: d.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.serial).toBe(d.serial);
+    });
+
+    it("should refuse an empty name and restore the cached name", async () => {
+      const d = await create();
+      const rename = client.labjack.devices.rename(d.key, "");
+      await expect(rename).rejects.toThrow(PathError);
+      await expect(rename).rejects.toThrow("name: required");
+      expect(expectLive(client.labjack.devices.watch(d.key).getCached()).name).toBe(
+        d.name,
+      );
     });
 
     it("should set a channel map of the ports", async () => {

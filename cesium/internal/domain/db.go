@@ -216,6 +216,13 @@ func (db *DB) MarkClosed() error {
 // UnmarkClosed opens a DB that MarkClosed marked closed.
 func (db *DB) UnmarkClosed() { db.closed.Store(false) }
 
+// Retain counts a user of db that is not one of its writers or iterators. MarkClosed
+// returns an error wrapping resource.ErrOpen until the caller calls release.
+func (db *DB) Retain() (release func()) {
+	db.resourceCount.Add(1)
+	return func() { db.resourceCount.Add(-1) }
+}
+
 // Release frees the files of a DB that MarkClosed marked closed.
 func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
 

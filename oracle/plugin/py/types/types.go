@@ -1141,8 +1141,18 @@ func annotateChecks(
 	if rules.MaxBytes != nil {
 		checks = append(checks, fmt.Sprintf("max_bytes(%d)", *rules.MaxBytes))
 	}
-	if rules.Unique != nil {
-		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(*rules.Unique)))
+	for _, key := range rules.Unique {
+		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(key)))
+	}
+	switch {
+	case rules.Increasing == nil:
+	case *rules.Increasing == "":
+		checks = append(checks, "increasing()")
+	default:
+		checks = append(
+			checks,
+			fmt.Sprintf("increasing(%q)", fieldName(*rules.Increasing)),
+		)
 	}
 	if len(checks) == 0 {
 		return pyType
@@ -1287,7 +1297,7 @@ func collectValidation(
 	}
 	required := rules.Required && refusesZero
 	var constraints []string
-	primitive := key.ResolvePrimitive(typeRef, table)
+	primitive := resolution.PrimitiveBase(typeRef, table)
 	isString := resolution.IsStringPrimitive(primitive)
 	// A required string, aliased or not, is nonempty. A UUID has no length.
 	requiredString := required && resolution.PrimitiveBase(typeRef, table) == "string"
@@ -1304,8 +1314,16 @@ func collectValidation(
 	if resolution.IsNumberPrimitive(primitive) {
 		constraints = appendNumberConstraints(constraints, rules, primitive, required)
 	}
-	if required && validation.IsList(typeRef) {
-		constraints = append(constraints, "min_length=1")
+	if validation.IsList(typeRef) {
+		switch {
+		case rules.MinLength != nil:
+			constraints = append(
+				constraints,
+				fmt.Sprintf("min_length=%d", *rules.MinLength),
+			)
+		case required:
+			constraints = append(constraints, "min_length=1")
+		}
 	}
 	if defaultVal != nil {
 		constraints = appendDefault(

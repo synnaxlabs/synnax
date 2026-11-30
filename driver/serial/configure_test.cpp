@@ -38,7 +38,7 @@ protected:
     std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
         this->client
     );
-    Factory factory;
+    std::unique_ptr<task::Factory> factory = create_factory();
     synnax::device::Device dev;
 
     void SetUp() override {
@@ -67,7 +67,7 @@ protected:
         cfg.device = this->dev.key;
         cfg.entries = entries;
         this->cancel.start();
-        auto [tsk, handled] = this->factory.configure_task(
+        auto [tsk, handled] = this->factory->configure_task(
             this->ctx,
             synnax::task::Task{
                 .key = x::uuid::create(),
@@ -125,7 +125,7 @@ protected:
         cfg.device = this->dev.key;
         cfg.targets = targets;
         this->cancel.start();
-        auto [tsk, handled] = this->factory.configure_task(
+        auto [tsk, handled] = this->factory->configure_task(
             this->ctx,
             synnax::task::Task{
                 .key = x::uuid::create(),

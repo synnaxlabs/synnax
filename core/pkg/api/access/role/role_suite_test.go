@@ -28,11 +28,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIRole(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Access Role Suite", SuiteConfig())
 }
 
@@ -45,7 +47,7 @@ var (
 	// create, del, and retrieve run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apirole.CreateRequest, apirole.CreateResponse]
 	del      freighter.UnaryHandler[apirole.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apirole.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apirole.DispatchRequest, apirole.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apirole.RetrieveRequest,
 		apirole.RetrieveResponse,

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ni, task } from "@synnaxlabs/client";
+import { type ni, type rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -16,7 +16,6 @@ import { assert, describe, expect, it, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
 import {
-  awaitStatusDescription,
   createHardware,
   createNIDevice,
   renderNITaskForm,
@@ -462,20 +461,6 @@ describe("AnalogRead", () => {
     );
   });
 
-  it("should surface an error when channels span devices on different racks", async () => {
-    const devA = await createNIDevice(client);
-    const devB = await createNIDevice(client);
-    const { statuses, container } = await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [
-        createChannel("ai_voltage", 0, { device: devA.key }),
-        createChannel("ai_voltage", 1, { device: devB.key }),
-      ],
-    });
-    await clickDeploy(container);
-    await awaitStatusDescription(statuses, /are on different racks/);
-  });
-
   it("should mark the channel list when the task has no channels", async () => {
     const { container } = await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
@@ -522,9 +507,15 @@ describe("AnalogRead", () => {
         { lower: -upper, upper },
       ],
     });
+    const first = await createNIDevice(client, {
+      properties: { hardware: hardware(5) },
+    });
     const devices = [
-      await createNIDevice(client, { properties: { hardware: hardware(5) } }),
-      await createNIDevice(client, { properties: { hardware: hardware(60) } }),
+      first,
+      await createNIDevice(client, {
+        rack: first.rack,
+        properties: { hardware: hardware(60) },
+      }),
     ];
     const tsk = await createWithHook(
       NI.Task.useCreateAnalogRead,
@@ -542,7 +533,8 @@ describe("AnalogRead", () => {
   });
 
   it("should create the task with a channel on each of the given devices", async () => {
-    const devices = [await createNIDevice(client), await createNIDevice(client)];
+    const first = await createNIDevice(client);
+    const devices = [first, await createNIDevice(client, { rack: first.rack })];
     const keys = devices.map((d) => d.key);
     const tsk = await createWithHook(
       NI.Task.useCreateAnalogRead,
@@ -556,8 +548,11 @@ describe("AnalogRead", () => {
 });
 
 describe("AnalogRead ports", () => {
-  const createDevice = async () =>
-    await createNIDevice(client, { properties: { hardware: createHardware() } });
+  const createDevice = async (rackKey?: rack.Key) =>
+    await createNIDevice(client, {
+      rack: rackKey,
+      properties: { hardware: createHardware() },
+    });
 
   const renderWith = async (channels: NI.Task.AIChannel[]) =>
     await renderAnalogRead({
@@ -1096,7 +1091,7 @@ describe("AnalogRead ports", () => {
 
   it("should not mark a low sample rate on a device with no minimum", async () => {
     const hardware = createHardware();
-    hardware.aiMinRate = 0;
+    hardware.aiMinRate = undefined;
     const dev = await createNIDevice(client, { properties: { hardware } });
     await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
@@ -1121,7 +1116,7 @@ describe("AnalogRead ports", () => {
 
   it("should not mark the sample rate of a device that reports no rates", async () => {
     const hardware = createHardware();
-    hardware.aiMinRate = 0;
+    hardware.aiMinRate = undefined;
     hardware.aiMaxSingleChannelRate = undefined;
     hardware.aiMaxMultiChannelRate = undefined;
     const dev = await createNIDevice(client, { properties: { hardware } });
@@ -1298,7 +1293,7 @@ describe("AnalogRead ports", () => {
 
   it("should add a channel on the lowest free port of the selected channel's device", async () => {
     const devA = await createNIDevice(client);
-    const devB = await createNIDevice(client);
+    const devB = await createNIDevice(client, { rack: devA.rack });
     const { container, draft } = await renderWith([
       createChannel("ai_voltage", 0, { device: devA.key }),
       createChannel("ai_voltage", 1, { device: devA.key }),
@@ -1360,7 +1355,7 @@ describe("AnalogRead ports", () => {
 
   it("should not mark one port that channels on two devices use", async () => {
     const devA = await createDevice();
-    const devB = await createDevice();
+    const devB = await createDevice(devA.rack);
     await renderWith([
       createChannel("ai_voltage", 0, { device: devA.key }),
       createChannel("ai_voltage", 0, { device: devB.key }),

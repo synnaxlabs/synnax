@@ -241,6 +241,8 @@ interface Pending<Action> {
   echo?: Action[];
   /** Fires when the echo is late. */
   deadline?: ReturnType<typeof setTimeout>;
+  /** Whether the entry is a create. */
+  create?: boolean;
 }
 
 /** The dispatch state of a doc that has pending entries. */
@@ -382,6 +384,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // A doc with local edits or undo history must stay cached.
     this.docs.hold({
       held: () => [...this.rebases.keys(), ...this.queues.keys(), ...this.undos.keys()],
+      creating: () => this.creating(),
     });
     this.docs.intercept({
       base: (key) => (this.writing ? undefined : this.rebases.get(key)?.base),
@@ -709,6 +712,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const r = this.rebases.get(key);
     const p = r?.pending.find((p) => p.dispatchKey === dispatchKey);
     if (r == null || p == null) return;
+    // A fetch that started before the Core held the doc no longer proves it gone.
+    if (p.create === true) this.docs.stampWrite(key);
     const echo = [...p.actions, ...added];
     p.echo = echo;
     if (added.length > 0) {
@@ -1033,9 +1038,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return keys.filter((key) => {
       const current = this.docs.get(key);
       if (current == null) return false;
-      this.track(key, current, this.createPending(dispatchKey), current);
+      this.track(
+        key,
+        current,
+        { ...this.createPending(dispatchKey), create: true },
+        current,
+      );
       return true;
     });
+  }
+
+  /** Returns the keys of the cached docs whose create the Core has not answered. */
+  private creating(): Key[] {
+    return [...this.rebases]
+      .filter(([, r]) => r.pending.some((p) => p.create === true && p.echo == null))
+      .map(([key]) => key);
   }
 
   /**

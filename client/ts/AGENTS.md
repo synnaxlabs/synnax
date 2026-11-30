@@ -1,4 +1,6 @@
 TypeScript development rules for this package:
-@../../docs/claude/toolchains/typescript.md
+@../../docs/agents/toolchains/typescript.md
 
-Tests connect to a live Core. See "Live-Core tests" in `docs/claude/testing.md`.
+Client library principles: @../../docs/agents/client.md
+
+Tests connect to a live Core. See "Live-Core tests" in `docs/agents/testing.md`.

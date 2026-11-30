@@ -5,14 +5,14 @@ description:
   Portal, and the docs site. Use whenever a change affects how something looks or
   behaves (CSS, layout, spacing, color, type, icons, motion, modals, forms, menus,
   keycaps, overflow, interaction flows) and whenever you propose a visual design. Loads
-  `docs/claude/ux.md`, then enforces the process: start from the named problem, scope
+  `docs/agents/ux.md`, then enforces the process: start from the named problem, scope
   every selector, build in the real app, judge renders in both themes, and show one
   proposal against today.
 ---
 
 # UX work
 
-Read `docs/claude/ux.md` before you change or propose anything. It holds the rules and
+Read `docs/agents/ux.md` before you change or propose anything. It holds the rules and
 the prior art. This skill holds the process.
 
 ## Process
@@ -37,7 +37,7 @@ the prior art. This skill holds the process.
    next to each other on one page, with today first. Never show a grid of variants built
    from reference numbers.
 7. **Write down what locks.** When the founder accepts a value or a rule, add it to
-   `docs/claude/ux.md` in the same PR.
+   `docs/agents/ux.md` in the same PR.
 8. **Update the tests that read the UI.** A changed placeholder, label, role name, or
    class can break Console specs and the helpers in `integration/console/`. Search both
    for the old text, and update them in the same PR.

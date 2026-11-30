@@ -256,6 +256,8 @@ struct Where {
     ::x::filter::Field<::x::filter::String> serial;
     /// @brief resource_name selects by resource_name.
     ::x::filter::Field<::x::filter::String> resource_name;
+    /// @brief alias selects by alias.
+    ::x::filter::Field<::x::filter::String> alias;
     /// @brief model selects by model.
     ::x::filter::Field<::x::filter::String> model;
     /// @brief rack selects by rack.
@@ -302,8 +304,7 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief device is the key of the device.
     Key device;
-    /// @brief connected is true while the Driver confirms that it can reach the device.
-    /// A device whose state is unknown is not connected.
+    /// @brief connected is true when the latest Driver scan found the device.
     bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
@@ -366,7 +367,7 @@ struct AnalogInputPort {
     std::vector<std::string> types = {};
     /// @brief negative is the port that a differential channel on this port uses as its
     /// negative input. Absent when the port has no pair.
-    std::optional<std::uint32_t> negative;
+    std::optional<std::uint16_t> negative;
 
     static AnalogInputPort parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -439,9 +440,9 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct Configuration {
     /// @brief name is a human-readable name for the device.
     std::string name;
-    /// @brief identifier is the prefix of the device's channel names. The device is
-    /// unconfigured while it is empty.
-    std::string identifier = "";
+    /// @brief identifier is the prefix of the device's channel names. Absent while the
+    /// device is unconfigured.
+    std::optional<std::string> identifier;
     /// @brief analog_input are the channels of the analog input ports.
     AnalogInputPorts analog_input = {};
     /// @brief analog_output maps an analog output port number to its channels.
@@ -479,9 +480,9 @@ struct Hardware {
     /// @brief terminals are the terminals of the device, such as PFI0, without the
     /// device name.
     std::vector<std::string> terminals = {};
-    /// @brief ai_min_rate is the lowest analog input sample rate. 0 means that the
+    /// @brief ai_min_rate is the lowest analog input sample rate. Absent when the
     /// device has no minimum.
-    ::x::telem::Rate ai_min_rate = ::x::telem::Rate(0);
+    std::optional<::x::telem::Rate> ai_min_rate;
     /// @brief ai_max_single_channel_rate is the highest analog input sample rate of one
     /// channel. Absent when the device does not support the attribute.
     std::optional<::x::telem::Rate> ai_max_single_channel_rate;
@@ -576,6 +577,9 @@ struct Device {
     /// @brief resource_name is the NI-MAX resource name of the device, a GUID that
     /// survives renames.
     std::string resource_name;
+    /// @brief alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner
+    /// sets it on every scan, so it follows a rename.
+    std::string alias = "";
     /// @brief model is the product name of the device.
     std::string model;
     /// @brief chassis is the chassis that holds the device. Absent for a standalone
@@ -584,9 +588,9 @@ struct Device {
     /// @brief hardware is what the Driver read from DAQmx about the device. Absent
     /// until the Driver reads it.
     std::optional<Hardware> hardware;
-    /// @brief identifier is the prefix of the device's channel names. The device is
-    /// unconfigured while it is empty.
-    std::string identifier = "";
+    /// @brief identifier is the prefix of the device's channel names. Absent while the
+    /// device is unconfigured.
+    std::optional<std::string> identifier;
     /// @brief analog_input are the channels of the analog input ports.
     AnalogInputPorts analog_input = {};
     /// @brief analog_output maps an analog output port number to its channels.
@@ -619,6 +623,8 @@ struct Identity {
     /// @brief resource_name is the NI-MAX resource name of the device, a GUID that
     /// survives renames.
     std::string resource_name;
+    /// @brief alias is the NI-MAX alias of the device, such as cDAQ1Mod1.
+    std::string alias = "";
     /// @brief model is the product name of the device.
     std::string model;
     /// @brief chassis is the chassis that holds the device. Absent for a standalone

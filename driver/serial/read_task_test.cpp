@@ -95,7 +95,7 @@ protected:
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::shared_ptr<Ports> ports = std::make_shared<Ports>();
-    bus::Readers readers{INTEGRATION_NAME};
+    bus::ReadClaims claims{INTEGRATION_NAME};
     Device device;
     std::unique_ptr<common::ReadTask> task;
 
@@ -121,7 +121,7 @@ protected:
         t.key = x::uuid::create();
         t.name = "serial read";
         this->device = Device{.key = "device", .name = "device", .props = props};
-        auto claim = ASSERT_NIL_P(this->readers.claim("device", t));
+        auto claim = ASSERT_NIL_P(this->claims.claim("device", t));
         this->task = std::make_unique<common::ReadTask>(
             t,
             this->ctx,

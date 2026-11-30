@@ -11,7 +11,9 @@ package master
 
 import (
 	"context"
+	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/vmihailenco/msgpack/v5"
@@ -79,34 +81,42 @@ func (u *Update) DecodeMsgpack(dec *msgpack.Decoder) error {
 	return nil
 }
 
-// Apply replaces the field group that update carries on the master stored under key
-// and keeps the other group as stored. It returns an error wrapping query.ErrNotFound
-// when no master is stored under key, and a validation error when update is invalid or
-// repeats a slave key. A rename or rack move updates the status, or writes it as
-// unknown when it is missing.
-func (w Writer) Apply(ctx context.Context, key Key, update Update) error {
-	switch v := update.Variant.(type) {
+// ApplyUpdate replaces the field group that update carries on the master stored under
+// key and keeps the other group as stored. It applies the group as one set action per
+// field, so subscribers to the action channel see the write. It returns an error
+// wrapping query.ErrNotFound when no master is stored under key, and a validation error
+// when update is invalid or repeats a slave key.
+func (w Writer) ApplyUpdate(ctx context.Context, key Key, update Update) error {
+	acts, err := update.actions()
+	if err != nil {
+		return err
+	}
+	return w.Apply(ctx, key, acts...)
+}
+
+// actions returns one set action for each field of the group that u replaces.
+func (u Update) actions() ([]Action, error) {
+	set := func(path string, value any) Action {
+		return NewSetAction(SetPayload{Path: []string{path}, Value: value})
+	}
+	switch v := u.Variant.(type) {
 	case IdentityUpdate:
 		if err := v.Validate(); err != nil {
-			return err
+			return nil, err
 		}
-		return w.update(ctx, key, func(m Master) (Master, error) {
-			m.Rack = v.Rack
-			m.Interface = v.Interface
-			m.NetworkName = v.NetworkName
-			m.Slaves = v.Slaves
-			return m, nil
-		})
+		return []Action{
+			set("rack", v.Rack),
+			set("interface", v.Interface),
+			set("network_name", v.NetworkName),
+			set("slaves", lo.Ternary(v.Slaves == nil, []uuid.UUID{}, v.Slaves)),
+		}, nil
 	case ConfigurationUpdate:
 		if err := v.Validate(); err != nil {
-			return err
+			return nil, err
 		}
-		return w.update(ctx, key, func(m Master) (Master, error) {
-			m.Name = v.Name
-			return m, nil
-		})
+		return []Action{set("name", v.Name)}, nil
 	default:
-		return errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"master update has no field group",
 		)

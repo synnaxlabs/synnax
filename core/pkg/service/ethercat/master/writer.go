@@ -15,6 +15,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -26,10 +27,18 @@ import (
 // Service.NewWriter. A rack change moves only the master. The scanner moves each slave
 // when it finds the slave on the new rack.
 type Writer struct {
-	tx       gorp.Tx
-	status   status.Writer
-	statuses *status.Service
-	table    *gorp.Table[Key, Master]
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	table      *gorp.Table[Key, Master]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
 }
 
 func (w Writer) setStatus(ctx context.Context, m Master) error {
@@ -66,7 +75,10 @@ func validateMaster(m Master) error {
 
 // Create stores m and writes an unknown status when it has none. An existing status
 // takes the name and rack of m. A master with a nil key gets a new one. It returns a
-// validation error when m is invalid, repeats a slave key, or its rack does not exist.
+// validation error when m is invalid, repeats a slave key, its rack does not exist, or
+// a master with its key exists.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored master.
 func (w Writer) Create(ctx context.Context, m *Master) error {
 	if m.Key == uuid.Nil() {
 		m.Key = uuid.New()
@@ -74,10 +86,30 @@ func (w Writer) Create(ctx context.Context, m *Master) error {
 	if err := validateMaster(*m); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(m).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(m).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.setStatus(ctx, *m)
+	if err := w.setStatus(ctx, *m); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, m.Key, NewCreateAction(CreatePayload{Master: *m}))
+	return nil
+}
+
+// Apply applies the actions to the master stored under key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path, so concurrent edits to different fields both survive.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid, and an error wrapping query.ErrNotFound when no master is
+// stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if err := w.update(ctx, key, func(m Master) (Master, error) {
+		return Reduce(m, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
 }
 
 // update applies change to the master stored under key and writes the status on a

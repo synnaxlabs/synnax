@@ -19,6 +19,8 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/proto.gen.h"
+#include "x/cpp/control/json.gen.h"
+#include "x/cpp/control/proto.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/filter/proto.gen.h"
@@ -60,7 +62,7 @@ operation_type_from_pb(::service::channel::pb::OperationType pb) {
         case ::service::channel::pb::OPERATION_TYPE_DERIVATIVE:
             return {OPERATION_TYPE_DERIVATIVE, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OperationType protobuf value")};
+            return {{}, x::errors::Error("unrecognized OperationType protobuf value")};
     }
 }
 
@@ -82,7 +84,7 @@ order_field_from_pb(::api::channel::pb::OrderField pb) {
         case ::api::channel::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 
@@ -218,7 +220,11 @@ Channel::to_proto() const {
         if (err) return {{}, err};
         *pb.add_operations() = v;
     }
-    pb.set_concurrency(static_cast<::x::control::pb::Concurrency>(this->concurrency));
+    {
+        auto [v, err] = ::x::control::concurrency_to_pb(this->concurrency);
+        if (err) return {{}, err};
+        pb.set_concurrency(v);
+    }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
         if (err) return {{}, err};
@@ -244,7 +250,11 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
             pb.operations()
         ))
         return {{}, err};
-    cpp.concurrency = static_cast<::x::control::Concurrency>(pb.concurrency());
+    {
+        auto [v, err] = ::x::control::concurrency_from_pb(pb.concurrency());
+        if (err) return {{}, err};
+        cpp.concurrency = v;
+    }
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};

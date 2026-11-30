@@ -12,12 +12,14 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax.labjack.device import actions_gen
 from synnax.labjack.device.actions_gen import Action
 from synnax.labjack.device.types_gen import (
     Cursor,
     Device,
     Key,
     Model,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Where,
@@ -86,6 +88,17 @@ class Client:
         """
         req = _DispatchRequest(key=key, actions=normalize(actions))
         self._client.send("/labjack/device/dispatch", req, Empty)
+
+    def rename(self, key: Key, name: str) -> None:
+        """Renames a device.
+
+        :param key: The key of the device.
+        :param name: The new name of the device.
+        :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        self.dispatch(key, action)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes devices with their statuses. Deleting a missing device succeeds.
@@ -169,6 +182,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
@@ -181,6 +195,7 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
@@ -204,8 +219,9 @@ class Client:
         :param where: A filter tree that the devices must also match.
         :param keys: Keeps devices with one of these keys.
         :param search_term: Keeps the devices whose names match, closest match first.
+        :param order: Sorts the devices. With no order, they sort by key.
         :param limit: The most devices to return.
-        :param after: Retrieves the devices past this key.
+        :param after: Retrieves the devices strictly past this position in their order.
         :param include_status: Whether to fill the status of each device.
         :param one: Returns one device for any filter.
         :returns: One device for a plain ``key`` or ``name`` or when ``one`` is set,
@@ -222,6 +238,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
             include_status=include_status,

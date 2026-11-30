@@ -13,12 +13,12 @@ import { box } from "@/spatial/box";
 import { location } from "@/spatial/location";
 import { scale } from "@/spatial/scale";
 
-type ScaleSpec = [name: string, scale: scale.Scale<number>, i: number, o: number];
+type ScaleSpec = [name: string, scale: scale.Transform<number>, i: number, o: number];
 
-describe("Scale", () => {
-  const simpleScale = scale.Scale.scale<number>(0, 10).scale(0, 1);
-  const translateScale = scale.Scale.scale<number>(0, 10).translate(5).scale(0, 1);
-  const translateMagnifyScale = scale.Scale.scale<number>(0, 10)
+describe("Transform", () => {
+  const simpleScale = scale.Transform.scale<number>(0, 10).scale(0, 1);
+  const translateScale = scale.Transform.scale<number>(0, 10).translate(5).scale(0, 1);
+  const translateMagnifyScale = scale.Transform.scale<number>(0, 10)
     .translate(5)
     .magnify(2)
     .scale(0, 1);
@@ -44,12 +44,12 @@ describe("Scale", () => {
     });
   });
   it("should sort a reversed pair of bounds it scales from", () => {
-    const reversed = scale.Scale.scale<number>(10, 0).scale(0, 1);
+    const reversed = scale.Transform.scale<number>(10, 0).scale(0, 1);
     expect(reversed.pos(0)).toBe(0);
     expect(reversed.pos(10)).toBe(1);
-    expect(scale.Scale.scale<number>({ lower: 10, upper: 0 }).scale(0, 1).pos(10)).toBe(
-      1,
-    );
+    expect(
+      scale.Transform.scale<number>({ lower: 10, upper: 0 }).scale(0, 1).pos(10),
+    ).toBe(1);
   });
   describe("dimension", () => {
     const dimensionSpecs: ScaleSpec[] = [
@@ -88,8 +88,8 @@ describe("Scale", () => {
   });
   describe("IDENTITY", () => {
     it("should stay the identity after a scale derives from it", () => {
-      scale.Scale.IDENTITY.translate(5).magnify(2).reverse();
-      expect(scale.Scale.IDENTITY.pos(3)).toBe(3);
+      scale.Transform.IDENTITY.translate(5).magnify(2).reverse();
+      expect(scale.Transform.IDENTITY.pos(3)).toBe(3);
     });
     it("should stay the identity after an XY scale derives from it", () => {
       scale.XY.IDENTITY.translate({ x: 5, y: 5 }).scale(box.construct(0, 0, 10, 10));
@@ -98,7 +98,10 @@ describe("Scale", () => {
   });
   describe("transform", () => {
     it("should return the correct transform", () => {
-      const s = scale.Scale.scale<number>(0, 10).translate(5).magnify(2).scale(0, 1);
+      const s = scale.Transform.scale<number>(0, 10)
+        .translate(5)
+        .magnify(2)
+        .scale(0, 1);
       const t = s.transform;
       expect(t.scale).toBe(0.2);
       expect(t.offset).toBe(1);

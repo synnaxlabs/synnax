@@ -38,9 +38,18 @@ using SetPayload = ::x::patch::Set;
 /// @brief RemovePayload removes an entry from a list or a field from an object.
 using RemovePayload = ::x::patch::Remove;
 
+/// @brief InsertPayload adds an entry to a list. It does nothing when an entry with the
+/// same key exists.
+using InsertPayload = ::x::patch::Insert;
+
+/// @brief MovePayload moves an entry in a list. It does nothing when the entry is
+/// missing.
+using MovePayload = ::x::patch::Move;
+
 /// @brief Action is a discriminated union for all Server mutations. Its JSON form is
 /// {"type": t, t: payload}, where t is the type of the action.
-using Action = std::variant<CreatePayload, SetPayload, RemovePayload>;
+using Action = std::
+    variant<CreatePayload, SetPayload, RemovePayload, InsertPayload, MovePayload>;
 
 /// @brief parses an Action from its JSON form.
 Action parse_action(x::json::Parser parser);
@@ -62,6 +71,16 @@ inline Action remove(RemovePayload payload) {
     return payload;
 }
 
+/// @brief returns an Action that carries the given payload.
+inline Action insert(InsertPayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action move(MovePayload payload) {
+    return payload;
+}
+
 inline CreatePayload CreatePayload::parse(x::json::Parser parser) {
     return CreatePayload{
         .server = parser.field<Server>("server"),
@@ -79,6 +98,8 @@ inline Action parse_action(x::json::Parser parser) {
     if (type == "create") return CreatePayload::parse(parser.child("create"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
+    if (type == "insert") return InsertPayload::parse(parser.child("insert"));
+    if (type == "move") return MovePayload::parse(parser.child("move"));
     parser.field_err("type", "unknown Action type: " + type);
     return {};
 }
@@ -94,6 +115,10 @@ inline x::json::json to_json(const Action &value) {
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)
                 type = "remove";
+            else if constexpr (std::is_same_v<Payload, InsertPayload>)
+                type = "insert";
+            else if constexpr (std::is_same_v<Payload, MovePayload>)
+                type = "move";
             x::json::json j = x::json::json::object();
             j["type"] = type;
             j[type] = payload.to_json();

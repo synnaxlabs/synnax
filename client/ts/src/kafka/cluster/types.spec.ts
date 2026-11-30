@@ -44,7 +44,11 @@ describe("clusterZ", () => {
       transport: { type: "tls", clientCertificate: SECRET },
       auth: { mechanism: "scram_sha_256", username: "admin", password: SECRET },
     });
-    expect(cluster.transport).toEqual({ type: "tls", clientCertificate: SECRET });
+    expect(cluster.transport).toEqual({
+      type: "tls",
+      serverTrust: { type: "system_roots" },
+      clientCertificate: SECRET,
+    });
     expect(cluster.auth).toEqual({
       mechanism: "scram_sha_256",
       username: "admin",

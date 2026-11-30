@@ -36,10 +36,11 @@ inline Device Device::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .serial = parser.field<std::string>("serial", ""),
         .resource_name = parser.required_field<std::string>("resource_name"),
+        .alias = parser.field<std::string>("alias", ""),
         .model = parser.required_field<std::string>("model"),
         .chassis = parser.field<std::optional<::synnax::ni::chassis::Key>>("chassis"),
         .hardware = parser.field<std::optional<Hardware>>("hardware"),
-        .identifier = parser.field<std::string>("identifier", ""),
+        .identifier = parser.field<std::optional<std::string>>("identifier"),
         .analog_input = parser.field<AnalogInputPorts>(
             "analog_input",
             AnalogInputPorts{}
@@ -75,10 +76,11 @@ inline x::json::json Device::to_json() const {
     j["name"] = this->name;
     j["serial"] = this->serial;
     j["resource_name"] = this->resource_name;
+    j["alias"] = this->alias;
     j["model"] = this->model;
     if (this->chassis.has_value()) j["chassis"] = this->chassis->to_json();
     if (this->hardware.has_value()) j["hardware"] = this->hardware->to_json();
-    j["identifier"] = this->identifier;
+    if (this->identifier.has_value()) j["identifier"] = *this->identifier;
     j["analog_input"] = this->analog_input.to_json();
     {
         auto obj = x::json::json::object();
@@ -119,6 +121,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .resource_name = parser.field<std::optional<::x::filter::String>>(
             "resource_name"
         ),
+        .alias = parser.field<std::optional<::x::filter::String>>("alias"),
         .model = parser.field<std::optional<::x::filter::String>>("model"),
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
             "rack"
@@ -136,6 +139,7 @@ inline x::json::json Where::to_json() const {
     if (this->serial.has_value()) j["serial"] = this->serial->to_json();
     if (this->resource_name.has_value())
         j["resource_name"] = this->resource_name->to_json();
+    if (this->alias.has_value()) j["alias"] = this->alias->to_json();
     if (this->model.has_value()) j["model"] = this->model->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
     return j;
@@ -281,6 +285,7 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .serial = parser.field<std::string>("serial", ""),
         .resource_name = parser.required_field<std::string>("resource_name"),
+        .alias = parser.field<std::string>("alias", ""),
         .model = parser.required_field<std::string>("model"),
         .chassis = parser.field<std::optional<::synnax::ni::chassis::Key>>("chassis"),
         .hardware = parser.field<std::optional<Hardware>>("hardware"),
@@ -292,6 +297,7 @@ inline x::json::json Identity::to_json() const {
     j["rack"] = this->rack;
     j["serial"] = this->serial;
     j["resource_name"] = this->resource_name;
+    j["alias"] = this->alias;
     j["model"] = this->model;
     if (this->chassis.has_value()) j["chassis"] = this->chassis->to_json();
     if (this->hardware.has_value()) j["hardware"] = this->hardware->to_json();
@@ -301,7 +307,7 @@ inline x::json::json Identity::to_json() const {
 inline Configuration Configuration::parse(x::json::Parser parser) {
     return Configuration{
         .name = parser.required_field<std::string>("name"),
-        .identifier = parser.field<std::string>("identifier", ""),
+        .identifier = parser.field<std::optional<std::string>>("identifier"),
         .analog_input = parser.field<AnalogInputPorts>(
             "analog_input",
             AnalogInputPorts{}
@@ -332,7 +338,7 @@ inline Configuration Configuration::parse(x::json::Parser parser) {
 inline x::json::json Configuration::to_json() const {
     x::json::json j = x::json::json::object();
     j["name"] = this->name;
-    j["identifier"] = this->identifier;
+    if (this->identifier.has_value()) j["identifier"] = *this->identifier;
     j["analog_input"] = this->analog_input.to_json();
     {
         auto obj = x::json::json::object();
@@ -375,7 +381,7 @@ inline AnalogInputPort AnalogInputPort::parse(x::json::Parser parser) {
             "types",
             std::vector<std::string>{}
         ),
-        .negative = parser.field<std::optional<std::uint32_t>>("negative"),
+        .negative = parser.field<std::optional<std::uint16_t>>("negative"),
     };
 }
 
@@ -473,8 +479,7 @@ inline Hardware Hardware::parse(x::json::Parser parser) {
             "terminals",
             std::vector<std::string>{}
         ),
-        .ai_min_rate = parser
-                           .field<::x::telem::Rate>("ai_min_rate", ::x::telem::Rate(0)),
+        .ai_min_rate = parser.field<std::optional<::x::telem::Rate>>("ai_min_rate"),
         .ai_max_single_channel_rate = parser.field<std::optional<::x::telem::Rate>>(
             "ai_max_single_channel_rate"
         ),
@@ -509,7 +514,7 @@ inline x::json::json Hardware::to_json() const {
     j["counter_outputs"] = x::json::to_array(this->counter_outputs);
     j["digital_ports"] = x::json::to_array(this->digital_ports);
     j["terminals"] = this->terminals;
-    j["ai_min_rate"] = this->ai_min_rate;
+    if (this->ai_min_rate.has_value()) j["ai_min_rate"] = *this->ai_min_rate;
     if (this->ai_max_single_channel_rate.has_value())
         j["ai_max_single_channel_rate"] = *this->ai_max_single_channel_rate;
     if (this->ai_max_multi_channel_rate.has_value())

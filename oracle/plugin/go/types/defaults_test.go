@@ -1113,6 +1113,30 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			},
 		)
 
+		It("Should check a rule on a field typed by a defaulted type parameter",
+			func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Range struct<T extends numeric = float64> {
+						lower T {
+							@validate min 0
+						}
+					}
+
+					Holder struct {
+						range Range
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"func (r Range) Validate() error {",
+					`v.GreaterThanEq("lower", r.Lower, 0)`,
+					`h.Range.Validate()`,
+				)
+			},
+		)
+
 		It("Should fill the defaults of a struct whose type parameters have defaults",
 			func() {
 				source := `
@@ -1602,6 +1626,57 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			ExpectContent(resp, "types.gen.go").ToContain(
 				`v.MaxBytes("node", r.Node, 4096)`,
 				`v.Unique("reads", "channel", len(c.Reads), func(i int) any { return c.Reads[i].Channel })`,
+			)
+		})
+
+		It("Should check a list length and increasing items in Validate", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Point struct {
+					x float64
+				}
+
+				Cfg struct {
+					points Point[] {
+						@validate min_length 2
+						@validate increasing x
+					}
+					coeffs float64[] {
+						@validate min_length 1
+						@validate increasing
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.MinItems("points", c.Points, 2)`,
+				`v.Increasing("points", "x", len(c.Points), func(i int) bool { return c.Points[i-1].X < c.Points[i].X })`,
+				`v.NotEmptySlice("coeffs", c.Coeffs)`,
+				`v.Increasing("coeffs", "", len(c.Coeffs), func(i int) bool { return c.Coeffs[i-1] < c.Coeffs[i] })`,
+			)
+		})
+
+		It("Should check each unique rule of a list", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Read struct {
+					key     string
+					channel uint32
+				}
+
+				Cfg struct {
+					reads Read[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.Unique("reads", "channel", len(c.Reads), func(i int) any { return c.Reads[i].Channel })`,
+				`v.Unique("reads", "key", len(c.Reads), func(i int) any { return c.Reads[i].Key })`,
 			)
 		})
 

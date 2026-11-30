@@ -178,6 +178,9 @@ ReadRequest struct {
 }
 
 Read struct {
+    key     string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     request ReadRequest {
         @doc value "is the request whose responses hold the value."
     }
@@ -196,6 +199,9 @@ Read struct {
 }
 
 Write struct {
+    key     string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     request Request     {
         @doc value "is the request that commands send."
     }
@@ -263,10 +269,12 @@ Server struct {
     reads                   Read[] = [] {
         @doc value       "bind the values that read tasks poll to channels."
         @validate unique channel
+        @validate unique key
     }
     writes                  Write[] = [] {
         @doc value       "bind the requests that write tasks send to channels."
         @validate unique channel
+        @validate unique key
     }
     status                  Status?        {
         @doc value  "is the current connection status of the server."

@@ -114,19 +114,6 @@
       "caller": "sy-6599-name-every-path-describe-and-refuse-ambiguous-names"
     },
     {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/telem",
-      "receiver": "DataTypeCode",
-      "name": "DataType",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/7949"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/telem",
-      "name": "CodeOf",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/7949"
-    },
-    {
       "module": "gorp",
       "package": "github.com/synnaxlabs/gorp",
       "name": "ReferenceID",
@@ -160,14 +147,8 @@
     {
       "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
-      "name": "Validate",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8098"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
-      "name": "Certificates",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8098"
+      "name": "ClientConfig",
+      "caller": "sy-5127-kafka-typed-scan"
     },
     {
       "module": "x/go",
@@ -723,16 +704,18 @@
       "caller": "sy-6398-17c-pointer-log-engine"
     },
     {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/read",
-      "name": "DetachEach",
-      "caller": "sy-6990-fix-http-mqtt-kafka-tasks"
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/validate",
+      "receiver": "Validator",
+      "name": "Increasing",
+      "caller": "sy-5127-scale-oracle"
     },
     {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/write",
-      "name": "DetachEach",
-      "caller": "sy-6990-fix-http-mqtt-kafka-tasks"
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/validate",
+      "receiver": "Validator",
+      "name": "MinItems",
+      "caller": "sy-5127-scale-oracle"
     }
   ]
 }

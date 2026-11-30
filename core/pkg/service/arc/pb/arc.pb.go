@@ -42,19 +42,22 @@ const (
 type Type int32
 
 const (
-	Type_TYPE_AUTOMATION Type = 0
-	Type_TYPE_MODULE     Type = 1
+	Type_TYPE_UNSPECIFIED Type = 0
+	Type_TYPE_AUTOMATION  Type = 1
+	Type_TYPE_MODULE      Type = 2
 )
 
 // Enum value maps for Type.
 var (
 	Type_name = map[int32]string{
-		0: "TYPE_AUTOMATION",
-		1: "TYPE_MODULE",
+		0: "TYPE_UNSPECIFIED",
+		1: "TYPE_AUTOMATION",
+		2: "TYPE_MODULE",
 	}
 	Type_value = map[string]int32{
-		"TYPE_AUTOMATION": 0,
-		"TYPE_MODULE":     1,
+		"TYPE_UNSPECIFIED": 0,
+		"TYPE_AUTOMATION":  1,
+		"TYPE_MODULE":      2,
 	}
 )
 
@@ -90,22 +93,25 @@ func (Type) EnumDescriptor() ([]byte, []int) {
 type ChangeKind int32
 
 const (
-	ChangeKind_CHANGE_KIND_CHANGED ChangeKind = 0
-	ChangeKind_CHANGE_KIND_ADDED   ChangeKind = 1
-	ChangeKind_CHANGE_KIND_REMOVED ChangeKind = 2
+	ChangeKind_CHANGE_KIND_UNSPECIFIED ChangeKind = 0
+	ChangeKind_CHANGE_KIND_CHANGED     ChangeKind = 1
+	ChangeKind_CHANGE_KIND_ADDED       ChangeKind = 2
+	ChangeKind_CHANGE_KIND_REMOVED     ChangeKind = 3
 )
 
 // Enum value maps for ChangeKind.
 var (
 	ChangeKind_name = map[int32]string{
-		0: "CHANGE_KIND_CHANGED",
-		1: "CHANGE_KIND_ADDED",
-		2: "CHANGE_KIND_REMOVED",
+		0: "CHANGE_KIND_UNSPECIFIED",
+		1: "CHANGE_KIND_CHANGED",
+		2: "CHANGE_KIND_ADDED",
+		3: "CHANGE_KIND_REMOVED",
 	}
 	ChangeKind_value = map[string]int32{
-		"CHANGE_KIND_CHANGED": 0,
-		"CHANGE_KIND_ADDED":   1,
-		"CHANGE_KIND_REMOVED": 2,
+		"CHANGE_KIND_UNSPECIFIED": 0,
+		"CHANGE_KIND_CHANGED":     1,
+		"CHANGE_KIND_ADDED":       2,
+		"CHANGE_KIND_REMOVED":     3,
 	}
 )
 
@@ -140,19 +146,22 @@ func (ChangeKind) EnumDescriptor() ([]byte, []int) {
 type Mode int32
 
 const (
-	Mode_MODE_TEXT  Mode = 0
-	Mode_MODE_GRAPH Mode = 1
+	Mode_MODE_UNSPECIFIED Mode = 0
+	Mode_MODE_TEXT        Mode = 1
+	Mode_MODE_GRAPH       Mode = 2
 )
 
 // Enum value maps for Mode.
 var (
 	Mode_name = map[int32]string{
-		0: "MODE_TEXT",
-		1: "MODE_GRAPH",
+		0: "MODE_UNSPECIFIED",
+		1: "MODE_TEXT",
+		2: "MODE_GRAPH",
 	}
 	Mode_value = map[string]int32{
-		"MODE_TEXT":  0,
-		"MODE_GRAPH": 1,
+		"MODE_UNSPECIFIED": 0,
+		"MODE_TEXT":        1,
+		"MODE_GRAPH":       2,
 	}
 )
 
@@ -303,7 +312,7 @@ func (x *Change) GetType() Type {
 	if x != nil {
 		return x.Type
 	}
-	return Type_TYPE_AUTOMATION
+	return Type_TYPE_UNSPECIFIED
 }
 
 func (x *Change) GetPath() string {
@@ -317,7 +326,7 @@ func (x *Change) GetKind() ChangeKind {
 	if x != nil {
 		return x.Kind
 	}
-	return ChangeKind_CHANGE_KIND_CHANGED
+	return ChangeKind_CHANGE_KIND_UNSPECIFIED
 }
 
 type WhereList struct {
@@ -1044,19 +1053,22 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"automation\x18\x02 \x01(\v2$.service.arc.pb.ArcAutomationPayloadH\x00R\n" +
 	"automation\x12:\n" +
 	"\x06module\x18\x03 \x01(\v2 .service.arc.pb.ArcModulePayloadH\x00R\x06moduleB\t\n" +
-	"\avariant*,\n" +
-	"\x04Type\x12\x13\n" +
-	"\x0fTYPE_AUTOMATION\x10\x00\x12\x0f\n" +
-	"\vTYPE_MODULE\x10\x01*U\n" +
+	"\avariant*B\n" +
+	"\x04Type\x12\x14\n" +
+	"\x10TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fTYPE_AUTOMATION\x10\x01\x12\x0f\n" +
+	"\vTYPE_MODULE\x10\x02*r\n" +
 	"\n" +
-	"ChangeKind\x12\x17\n" +
-	"\x13CHANGE_KIND_CHANGED\x10\x00\x12\x15\n" +
-	"\x11CHANGE_KIND_ADDED\x10\x01\x12\x17\n" +
-	"\x13CHANGE_KIND_REMOVED\x10\x02*%\n" +
-	"\x04Mode\x12\r\n" +
-	"\tMODE_TEXT\x10\x00\x12\x0e\n" +
+	"ChangeKind\x12\x1b\n" +
+	"\x17CHANGE_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13CHANGE_KIND_CHANGED\x10\x01\x12\x15\n" +
+	"\x11CHANGE_KIND_ADDED\x10\x02\x12\x17\n" +
+	"\x13CHANGE_KIND_REMOVED\x10\x03*;\n" +
+	"\x04Mode\x12\x14\n" +
+	"\x10MODE_UNSPECIFIED\x10\x00\x12\r\n" +
+	"\tMODE_TEXT\x10\x01\x12\x0e\n" +
 	"\n" +
-	"MODE_GRAPH\x10\x01B\xa9\x01\n" +
+	"MODE_GRAPH\x10\x02B\xa9\x01\n" +
 	"\x12com.service.arc.pbB\bArcProtoP\x01Z/github.com/synnaxlabs/synnax/pkg/service/arc/pb\xa2\x02\x03SAP\xaa\x02\x0eService.Arc.Pb\xca\x02\x0eService\\Arc\\Pb\xe2\x02\x1aService\\Arc\\Pb\\GPBMetadata\xea\x02\x10Service::Arc::Pbb\x06proto3"
 
 var (

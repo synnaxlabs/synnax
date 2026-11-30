@@ -91,15 +91,14 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await configure(client, key, { name });
+    await client.ni.devices.rename(key, name);
     return data;
   },
 });
 
-export interface SaveParams extends Pick<
-  ni.device.Device,
-  "key" | "name" | "identifier"
-> {}
+export interface SaveParams extends Pick<ni.device.Device, "key" | "name"> {
+  identifier: string;
+}
 
 /** Names an NI device and sets its identifier. */
 export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
@@ -112,10 +111,9 @@ export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
   },
 });
 
-export interface ChangeIdentifierParams extends Pick<
-  ni.device.Device,
-  "key" | "identifier"
-> {}
+export interface ChangeIdentifierParams extends Pick<ni.device.Device, "key"> {
+  identifier: string;
+}
 
 export const { useUpdate: useChangeIdentifier } =
   Flux.createUpdate<ChangeIdentifierParams>({
