@@ -97,21 +97,8 @@ func Convert(s Series, dt DataType) (Series, error) {
 	if s.DataType == dt {
 		return s, nil
 	}
-	if s.DataType == UUIDT && dt == StringT {
-		s.DataType, s.Data = StringT, uuidText(s.Data)
-		return s, nil
-	}
-	if isText(s.DataType) && isText(dt) {
-		s.DataType = dt
-		return s, nil
-	}
-	if s.DataType == StringT && dt == UUIDT {
-		data, err := uuidsOfText(s.Data)
-		if err != nil {
-			return Series{}, err
-		}
-		s.DataType, s.Data = UUIDT, data
-		return s, nil
+	if converted, ok, err := convertText(s, dt); ok {
+		return converted, err
 	}
 	t, ok := targetOf(dt)
 	if _, from := targetOf(s.DataType); !ok || !from {
@@ -318,6 +305,26 @@ func uuidText(data []byte) []byte {
 		b = appendUUIDText(b, data[i:i+size])
 	}
 	return b
+}
+
+// convertText converts s to dt when one is text and the other is text or a uuid. It
+// reports false when s and dt are not such a pair.
+func convertText(s Series, dt DataType) (Series, bool, error) {
+	switch {
+	case s.DataType == UUIDT && dt == StringT:
+		s.DataType, s.Data = StringT, uuidText(s.Data)
+	case isText(s.DataType) && isText(dt):
+		s.DataType = dt
+	case s.DataType == StringT && dt == UUIDT:
+		data, err := uuidsOfText(s.Data)
+		if err != nil {
+			return Series{}, true, err
+		}
+		s.DataType, s.Data = UUIDT, data
+	default:
+		return s, false, nil
+	}
+	return s, true, nil
 }
 
 // isText reports whether dt holds length-prefixed text that reads as a string.
