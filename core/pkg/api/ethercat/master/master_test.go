@@ -295,7 +295,11 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apimaster.RetrieveRequest{
 							Where: &master.Where{Name: &filter.String{
-								In: []string{prefix + "beta", prefix + "Alpha", prefix + "gamma"},
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "gamma",
+								},
 							}},
 							Order: &order,
 							After: after,
@@ -317,7 +321,10 @@ var _ = Describe("Service", func() {
 			})
 
 			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apimaster.Order{Field: apimaster.OrderFieldName, Descending: true}
+				order := apimaster.Order{
+					Field:      apimaster.OrderFieldName,
+					Descending: true,
+				}
 				desc := slices.Clone(byName)
 				slices.Reverse(desc)
 				Expect(page(ctx, order)).To(Equal(desc))
