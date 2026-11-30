@@ -27,10 +27,14 @@ export interface GetFieldSchemaOptions<
 }
 
 export interface GetFieldSchema {
-  (schema: z.ZodType, path: string, options?: GetFieldSchemaOptions<false>): z.ZodType;
   (
     schema: z.ZodType,
-    path: string,
+    path: string | string[],
+    options?: GetFieldSchemaOptions<false>,
+  ): z.ZodType;
+  (
+    schema: z.ZodType,
+    path: string | string[],
     options?: GetFieldSchemaOptions<boolean | undefined>,
   ): z.ZodType | null;
 }
@@ -170,7 +174,8 @@ const walk = (
 };
 
 /**
- * Finds the schema of the field at a dot-separated path.
+ * Finds the schema of the field at a dot-separated path, or at a list of segments when
+ * a segment can hold a dot.
  *
  * A segment may name an object key, the key or index of an array element, a tuple
  * index, or a record key. Wrappers such as optional, default, and pipe are transparent.
@@ -183,14 +188,19 @@ const walk = (
  */
 export const getFieldSchema: GetFieldSchema = ((
   schema: z.ZodType,
-  path: string,
+  path: string | string[],
   { optional = false, values }: GetFieldSchemaOptions = {},
 ): z.ZodType | null => {
-  if (path === "") return schema;
-  const res = walk(schema, path.split(deep.SEPARATOR), 0, values, []);
+  const parts = Array.isArray(path)
+    ? path
+    : path === ""
+      ? []
+      : path.split(deep.SEPARATOR);
+  if (parts.length === 0) return schema;
+  const res = walk(schema, parts, 0, values, []);
   if (res !== NOT_FOUND) return res as z.ZodType;
   if (optional) return null;
-  throw new Error(`Schema does not contain the path ${path}`);
+  throw new Error(`Schema does not contain the path ${parts.join(deep.SEPARATOR)}`);
 }) as GetFieldSchema;
 
 /**
