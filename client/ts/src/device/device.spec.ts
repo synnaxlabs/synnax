@@ -410,6 +410,18 @@ describe("Device", async () => {
       );
     });
 
+    it("should cache a typed create of another client in the form that the Core stores it in", async () => {
+      const local = createTestClient();
+      await local.connect();
+      await waitForStreamLive(local.connection);
+      const d = await create();
+      await expect
+        .poll(() => query.isLive(local.devices.watch(d.key).getCached()))
+        .toBe(true);
+      const cached = expectLive(local.devices.watch(d.key).getCached());
+      expect(cached.properties).toEqual(stored);
+    });
+
     it("should retrieve the properties with their keys kept", async () => {
       const d = await create();
       const retrieved = await createTestClient().devices.retrieve({

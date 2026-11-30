@@ -28,7 +28,7 @@ const client = createTestClient();
 const ADAPTER = Device.createLegacyAdapter({
   make: "make",
   zeroProperties: { rate: 10, channels: {} },
-  schema: record.unknownZ(),
+  schemas: { properties: record.unknownZ() },
   suggestIdentifiers: () => [],
 });
 
@@ -98,7 +98,7 @@ describe("createLegacyAdapter", () => {
       const adapter = Device.createLegacyAdapter({
         make: "make",
         zeroProperties,
-        schema: record.unknownZ(),
+        schemas: { properties: record.unknownZ() },
         suggestIdentifiers: () => [],
       });
       const name = uniqueName("named");

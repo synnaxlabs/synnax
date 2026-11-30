@@ -123,7 +123,7 @@ describe("TaskContextMenuItems", () => {
           useCreate: () => multiCreate,
           configureMany: {
             zeroProperties: { rate: 10 },
-            schema: record.unknownZ(),
+            schemas: { properties: record.unknownZ() },
             suggestIdentifiers: ({ name }) =>
               ideas ?? strings.createShortIdentifiers(name),
           },

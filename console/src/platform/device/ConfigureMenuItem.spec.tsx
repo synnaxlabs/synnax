@@ -24,7 +24,7 @@ import { createSelection } from "@/platform/tree/testutil";
 const ADAPTER = Device.createLegacyAdapter({
   make: "acme",
   zeroProperties: {},
-  schema: record.unknownZ(),
+  schemas: { properties: record.unknownZ() },
   suggestIdentifiers: () => [],
 });
 const ConfigureMenuItem = Device.createConfigureMenuItem(ADAPTER);

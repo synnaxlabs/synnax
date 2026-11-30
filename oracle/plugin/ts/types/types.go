@@ -1865,12 +1865,8 @@ func (p *Plugin) fieldSchema(
 	if validation.IsEmpty(rules) && elemDefault == nil {
 		return
 	}
-	// A type-param field's schema is "param ?? fallback", and only the fallback takes
-	// the rules.
-	paramPart, target := "", fd.ZodType
-	if sepIndex := strings.Index(fd.ZodType, " ?? "); sepIndex > 0 {
-		paramPart, target = fd.ZodType[:sepIndex+4], fd.ZodType[sepIndex+4:]
-	}
+	// Only the fallback of a type-param field takes the rules.
+	paramPart, target := splitTypeParam(fd.ZodType)
 	result := p.applyValidation(
 		target,
 		rules,
@@ -2073,27 +2069,44 @@ func (p *Plugin) processField(
 		fd.ZodType = fmt.Sprintf("%s.pick({ %s: true })", fd.ZodType, camel)
 		fd.TSType = fmt.Sprintf("Pick<%s, %q>", fd.TSType, camel)
 	}
-	p.wrapCollection(&fd, field, table, data)
-	if hasPreserveCase(field) {
-		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
-		fd.ZodType = wrapFallback(fd.ZodType, "caseconv.preserveCase(%s)")
-	}
-	if hasPreserveKeys(field) {
-		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
-		fd.ZodType = wrapFallback(fd.ZodType, "caseconv.preserveKeys(%s)")
+	// A type-param field takes its case markers on the fallback alone, before an
+	// optional wrap covers the caller's schema too.
+	if field.Type.IsTypeParam() {
+		wrapCase(&fd, field, data)
+		p.wrapCollection(&fd, field, table, data)
+	} else {
+		p.wrapCollection(&fd, field, table, data)
+		wrapCase(&fd, field, data)
 	}
 	return fd
 }
 
-// wrapFallback returns schema wrapped in format. A type-param field's schema is "param
-// ?? fallback", and only the fallback is wrapped, since a caller's schema carries its
-// own
-// case markers.
-func wrapFallback(schema, format string) string {
-	if i := strings.Index(schema, " ?? "); i > 0 {
-		return schema[:i+4] + fmt.Sprintf(format, schema[i+4:])
+// wrapCase applies the case markers of field to the fallback of fd's schema.
+func wrapCase(fd *fieldData, field resolution.Field, data *templateData) {
+	for _, m := range []struct {
+		on     bool
+		format string
+	}{
+		{hasPreserveCase(field), "caseconv.preserveCase(%s)"},
+		{hasPreserveKeys(field), "caseconv.preserveKeys(%s)"},
+	} {
+		if !m.on {
+			continue
+		}
+		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
+		param, fallback := splitTypeParam(fd.ZodType)
+		fd.ZodType = param + fmt.Sprintf(m.format, fallback)
 	}
-	return fmt.Sprintf(format, schema)
+}
+
+// splitTypeParam splits a type-param field's schema "param ?? fallback" into "param ??
+// "
+// and the fallback. Any other schema is all fallback.
+func splitTypeParam(schema string) (param, fallback string) {
+	if i := strings.Index(schema, " ?? "); i > 0 {
+		return schema[:i+4], schema[i+4:]
+	}
+	return "", schema
 }
 
 // wrapCollection applies the array, map, or record handling that the type of field

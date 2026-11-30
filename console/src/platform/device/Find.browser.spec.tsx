@@ -42,7 +42,7 @@ const createHardware = (): Device.Hardware => ({
     adapter: Device.createLegacyAdapter({
       make: "acme",
       zeroProperties: {},
-      schema: record.unknownZ(),
+      schemas: { properties: record.unknownZ() },
       suggestIdentifiers: () => [],
     }),
   }),

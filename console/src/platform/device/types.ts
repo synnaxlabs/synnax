@@ -81,16 +81,13 @@ export const identifierZ = z
   );
 
 /**
- * @returns the properties of a device that the user configures with identifier, in the
- * form that the Core stores them in: zero under stored.
- * @param stored - The properties of the device as the Core stores them.
- * @param zero - The properties that a configured device starts with.
- * @param schema - The schema of the properties of the device.
+ * @returns the properties of a configured device in the form that the Core stores them
+ * in: stored over zero, with identifier set.
  */
 export const configuredProperties = (
   stored: record.Unknown,
   zero: record.Unknown,
-  schema: z.ZodType,
+  { properties: schema }: Pick<device.DeviceSchemas, "properties">,
   identifier: string,
 ): record.Unknown => ({
   ...caseconv.camelToSnake(zero, { schema }),

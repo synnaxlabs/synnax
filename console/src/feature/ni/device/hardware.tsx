@@ -32,7 +32,7 @@ const ICON = <Icon.Logo.NI />;
 export const ADAPTER = Device.createLegacyAdapter({
   make: MAKE,
   zeroProperties: ZERO_PROPERTIES,
-  schema: SCHEMAS.properties,
+  schemas: SCHEMAS,
   suggestIdentifiers,
 });
 

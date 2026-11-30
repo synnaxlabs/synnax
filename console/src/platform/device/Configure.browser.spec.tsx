@@ -52,7 +52,7 @@ const HARDWARE: Device.Hardware = {
     adapter: Device.createLegacyAdapter({
       make: "acme",
       zeroProperties: { vendor: "acme" },
-      schema: record.unknownZ(),
+      schemas: { properties: record.unknownZ() },
       suggestIdentifiers: suggestFirstWord,
     }),
   }),
@@ -63,7 +63,7 @@ const Configure = Device.createConfigure({
   adapter: Device.createLegacyAdapter({
     make: "acme",
     zeroProperties: {},
-    schema: record.unknownZ(),
+    schemas: { properties: record.unknownZ() },
     suggestIdentifiers: suggestFirstWord,
   }),
 });

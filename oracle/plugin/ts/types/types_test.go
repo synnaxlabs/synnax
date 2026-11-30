@@ -1178,6 +1178,31 @@ var _ = Describe("TS Types Plugin", func() {
 		)
 
 		It(
+			"Should keep an optional type parameter field optional for a caller's schema",
+			func() {
+				source := `
+				@ts output "out"
+
+				Task struct<Config extends record = record> {
+					name string
+					config Config? {
+						@ts preserve_case
+					}
+				}
+			`
+				table, diag := Analyze(source, "task", loader)
+				Expect(diag.Ok()).To(BeTrue())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+					"config: (config ?? caseconv.preserveCase(" +
+						"record.unknownZ().default(() => ({})))).optional()",
+				))
+			},
+		)
+
+		It(
 			"Should not wrap field with caseconv.preserveCase when @ts no_preserve_case overrides inherited directive",
 			func() {
 				source := `

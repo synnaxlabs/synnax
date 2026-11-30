@@ -10,7 +10,6 @@
 import { actions, device, type resource } from "@synnaxlabs/client";
 import { Device, Flux } from "@synnaxlabs/pluto";
 import { type record, verbs } from "@synnaxlabs/x";
-import type { z } from "zod";
 
 import { configuredProperties } from "@/platform/device/types";
 
@@ -59,8 +58,8 @@ export interface CreateLegacyAdapterArgs {
   make: string;
   /** The properties a device starts with when the user configures it. */
   zeroProperties: record.Unknown;
-  /** The schema of the properties of the device. */
-  schema: z.ZodType;
+  /** The schemas of the device, of which only the properties are read. */
+  schemas: Pick<device.DeviceSchemas, "properties">;
   /**
    * @returns the identifiers that the form suggests for the device, which holds the
    * name that the user entered.
@@ -72,7 +71,7 @@ export interface CreateLegacyAdapterArgs {
 export const createLegacyAdapter = ({
   make,
   zeroProperties,
-  schema,
+  schemas,
   suggestIdentifiers,
 }: CreateLegacyAdapterArgs): Adapter => {
   const useConfigurable = (key: string): Configurable => {
@@ -104,7 +103,7 @@ export const createLegacyAdapter = ({
           properties: configuredProperties(
             prev.properties,
             zeroProperties,
-            schema,
+            schemas,
             identifier,
           ),
         };

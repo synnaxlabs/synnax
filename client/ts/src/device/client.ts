@@ -147,10 +147,13 @@ const singleQueryZ = z
 const stripStatus = ({ status: _, ...device }: Device): Omit<Device, "status"> =>
   device;
 
-// parseWith returns dev parsed by schemas, or dev in the form that the Core stores it
-// when schemas is undefined.
-const parseWith = (dev: Device, schemas?: DeviceSchemas): Device =>
-  schemas == null ? dev : deviceZ(schemas).parse(decode(dev, schemas));
+// parser returns a function that parses a device with schemas, or that keeps the form
+// that the Core stores it in when schemas is undefined.
+const parser = (schemas?: DeviceSchemas): ((dev: Device) => Device) => {
+  if (schemas == null) return (dev) => dev;
+  const z = deviceZ(schemas);
+  return (dev) => z.parse(decode(dev, schemas));
+};
 
 /**
  * Removes the status of a device. A create of the result stores the default status of a
@@ -387,7 +390,7 @@ export class Client extends query.Retriever<
       return res;
     });
     this.store.set(res.devices.map(stripStatus));
-    const created = res.devices.map((d) => parseWith(d, schemas));
+    const created = res.devices.map(parser(schemas));
     return isSingle ? created[0] : created;
   }
 
@@ -486,7 +489,7 @@ export class Client extends query.Retriever<
           devices.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });
-          return devices.map((d) => parseWith(d, schemas));
+          return devices.map(parser(schemas));
         }),
     );
   }

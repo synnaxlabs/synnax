@@ -10,7 +10,6 @@
 import { actions, channel, device } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { type record, verbs } from "@synnaxlabs/x";
-import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import {
@@ -37,8 +36,8 @@ export interface ConfigureManyParams {
   keys: device.Key[];
   /** The properties that each device starts with. */
   zeroProperties: record.Unknown;
-  /** The schema of the properties of each device. */
-  schema: z.ZodType;
+  /** The schemas of the device, of which only the properties are read. */
+  schemas: Pick<device.DeviceSchemas, "properties">;
   /** @returns the identifiers to try for the device, the best first. */
   suggestIdentifiers: (device: device.Device) => string[];
 }
@@ -51,7 +50,7 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
   name: "devices",
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { keys, zeroProperties, schema, suggestIdentifiers, capture } = data;
+    const { keys, zeroProperties, schemas, suggestIdentifiers, capture } = data;
     for (const key of keys) {
       // A fresh read sees the identifiers that other runs already saved, not their
       // pending picks.
@@ -76,7 +75,7 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
         properties: configuredProperties(
           prev.properties,
           zeroProperties,
-          schema,
+          schemas,
           identifier,
         ),
       };
