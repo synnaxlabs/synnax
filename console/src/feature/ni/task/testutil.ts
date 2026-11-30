@@ -9,7 +9,7 @@
 
 import { type device, ni, type Synnax } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { id } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import type { FC } from "react";
@@ -42,7 +42,7 @@ export const createNIDevice = async (
     rack ?? (await client.racks.create({ name: uniqueName("ni_rack") })).key;
   const dev = await client.devices.create(
     {
-      key: id.create(),
+      key: uuid.create(),
       name: uniqueName("ni_dev"),
       rack: rackKey,
       location: "Dev1",
