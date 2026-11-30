@@ -39,6 +39,15 @@ type ReferenceConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	Locate func(e *E, target Key) []string
 }
 
+// EntryKeys returns the keys of the entries of e.
+func EntryKeys(e Enumeration) set.Set[string] {
+	keys := make(set.Set[string], len(e.Entries))
+	for _, entry := range e.Entries {
+		keys.Add(entry.Key)
+	}
+	return keys
+}
+
 // EntryRef is a place in an entry that names an entry of an enumeration.
 type EntryRef struct {
 	// Path is the path to the place from the root of the entry.
@@ -70,10 +79,7 @@ func NewReference[K gorp.Key, E gorp.Entry[K]](
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			keys := make(set.Set[string], len(en.Entries))
-			for _, entry := range en.Entries {
-				keys.Add(entry.Key)
-			}
+			keys := EntryKeys(en)
 			var errs []error
 			for _, ref := range cfg.Entries(e, target) {
 				if !keys.Contains(ref.Key) {

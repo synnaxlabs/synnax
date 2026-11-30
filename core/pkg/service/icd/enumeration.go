@@ -128,10 +128,7 @@ func (s *Service) dropRemovedWords(
 					Exec(ctx, tx); err != nil {
 					return err
 				}
-				keys = make(set.Set[string], len(en.Entries))
-				for _, e := range en.Entries {
-					keys.Add(e.Key)
-				}
+				keys = enumeration.EntryKeys(en)
 				entries[f.states.Enumeration] = keys
 			}
 			kept := lo.Filter(f.states.Words, func(w Word, _ int) bool {
