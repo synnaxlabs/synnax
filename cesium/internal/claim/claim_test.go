@@ -54,11 +54,18 @@ var _ = Describe("Claim", func() {
 			MatchError("time range "+tr+": held by another writer"),
 		)
 	}
-	// invalid matches the refusal of a resize on a held range that prints as tr.
+	// invalid matches the refusal of a resize on a held range that prints as tr. It
+	// checks both sentinels with the standard errors.Is, through MatchError, and with
+	// x/errors.Is.
 	invalid := func(tr string) types.GomegaMatcher {
 		return SatisfyAll(
+			MatchError(claim.ErrHeld),
 			MatchError(validate.ErrValidation),
-			MatchError("time range "+tr+" is held by another writer: validation error"),
+			Satisfy(func(err error) bool {
+				return errors.Is(err, claim.ErrHeld) &&
+					errors.Is(err, validate.ErrValidation)
+			}),
+			MatchError("time range "+tr+": held by another writer: validation error"),
 		)
 	}
 	// opening returns live(10 * telem.SecondTS) with an Open that calls then only after
