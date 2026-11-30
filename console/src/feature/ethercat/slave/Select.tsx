@@ -15,10 +15,11 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
+import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { HARDWARE } from "@/feature/ethercat/device/hardware";
 import { formatLocation } from "@/feature/ethercat/device/location";
 import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
 import { slotOf } from "@/feature/ethercat/slave/hardware";
@@ -45,9 +46,12 @@ const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
         <Text.Text el="span" overflow="fade">
           {item.name}
         </Text.Text>
-        <Text.Text el="span" level="small" color={9} overflow="fade">
-          {slot == null ? "" : formatLocation("", slot)}
-        </Text.Text>
+        {slot != null && (
+          <Location.Location
+            value={formatLocation("", slot)}
+            format={HARDWARE.location}
+          />
+        )}
       </Flex.Box>
       <Status.Indicator status={item.status} tooltipLocation="left" />
     </Select.Item>
