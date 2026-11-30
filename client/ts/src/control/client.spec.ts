@@ -49,6 +49,17 @@ describe("control client", () => {
       }
     });
 
+    it("should name a writer opened without a subject TypeScript client", async () => {
+      const ch = await createVirtual();
+      const w = await client.openWriter({ start: TimeStamp.now(), channels: [ch.key] });
+      try {
+        const state = await client.control.retrieve(ch.key);
+        expect(state.subject.name).toEqual("TypeScript client");
+      } finally {
+        await w.close();
+      }
+    });
+
     it("should omit a channel that no subject controls", async () => {
       const ch = await createVirtual();
       expect(await client.control.retrieve([ch.key])).toHaveLength(0);

@@ -99,7 +99,7 @@ class Client:
         channels: channel.Params | None = None,
         *,
         authorities: CrudeAuthority | list[CrudeAuthority] = Authority.ABSOLUTE,
-        name: str = "",
+        name: str = "Python client",
         group: int = 0,
         strict: bool = False,
         suppress_warnings: bool = True,
@@ -121,7 +121,8 @@ class Client:
         authorities: The control authority to set for each channel on the writer.
         Defaults to absolute authority. If not working with concurrent control, it's
         best to leave this as the default.
-        :param name: The name of the writer used in control subject.
+        :param name: The name of the writer used in its control subject. Defaults to
+        "Python client".
         :param strict: Sets whether the writer will fail to write if the data for a
         particular channel does not exactly match this data type. When False, the
         default, the writer will automatically convert the data to the correct type if

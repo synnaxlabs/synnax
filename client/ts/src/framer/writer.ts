@@ -15,6 +15,7 @@ import {
   errors,
   TimeSpan,
   TimeStamp,
+  uuid,
   zod,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -112,6 +113,15 @@ export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
 // Intermediate utility type to allow for the use of paramsZ in the writer config.
 const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   channels: channel.paramsZ,
+  /**
+   * controlSubject sets the control subject of the writer. It defaults to a new key
+   * and the name "TypeScript client".
+   */
+  controlSubject: control.subjectZ.default(() => ({
+    key: uuid.create(),
+    name: "TypeScript client",
+    group: 0,
+  })),
 });
 
 /** Zod schema for {@link WriterConfig}. A bare channel list parses as a config. */
