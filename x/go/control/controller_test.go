@@ -113,9 +113,10 @@ var _ = Describe("Control", func() {
 					Expect(t.IsAcquire()).To(BeTrue())
 					Expect(createCount()).To(Equal(1))
 					Expect(g).ToNot(BeNil())
-					Expect(g.Authority()).To(Equal(control.AuthorityAbsolute))
-					Expect(g.Subject().Key).To(Equal("test"))
-					Expect(g.Subject().Name).To(Equal("test"))
+					state := c.LeadingState()
+					Expect(state.Authority).To(Equal(control.AuthorityAbsolute))
+					Expect(state.Subject.Key).To(Equal("test"))
+					Expect(state.Subject.Name).To(Equal("test"))
 				},
 			)
 
@@ -381,14 +382,14 @@ var _ = Describe("Control", func() {
 				expectControlled(telem.NewRangeSeconds(1, 5), false)
 			})
 			It("Should not move the region into another region", func() {
-				other := openAt("other", telem.NewRangeSeconds(1, 3))
+				openAt("other", telem.NewRangeSeconds(1, 3))
 				g := openAt("test", telem.NewRangeSeconds(10, 20))
 				Expect(g.MoveStart(2 * telem.SecondTS)).To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"cannot write to time range %v because writer %v holds it",
 						telem.NewRangeSeconds(2, 3),
-						other.Subject(),
+						control.Subject{Key: "other", Name: "test"},
 					))),
 				))
 				expectControlled(telem.NewRangeSeconds(5, 6), false)
@@ -525,7 +526,7 @@ var _ = Describe("Control", func() {
 				},
 			)
 			It("Should fail to open a bounded gate over a bounded region", func() {
-				other := openBounded("backfill", telem.NewRangeSeconds(1, 5))
+				openBounded("backfill", telem.NewRangeSeconds(1, 5))
 				cfg, _ := baseConfig(1)
 				cfg.Subject.Key = "second"
 				cfg.TimeRange = telem.NewRangeSeconds(3, 8)
@@ -535,7 +536,7 @@ var _ = Describe("Control", func() {
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"cannot access time range %v because writer %v holds it",
 						telem.NewRangeSeconds(3, 5),
-						other.Subject(),
+						control.Subject{Key: "backfill", Name: "test"},
 					))),
 				))
 			})
