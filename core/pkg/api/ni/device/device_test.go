@@ -151,7 +151,7 @@ var _ = Describe("Service", func() {
 					Devices: []device.Device{{
 						Rack:         svc.Rack.EmbeddedKey,
 						Name:         "Module",
-						Serial:       uuid.New().String(),
+						Serial:       new(uuid.New().String()),
 						ResourceName: uuid.New().String(),
 						Model:        "PXI-6255",
 					}},
