@@ -243,9 +243,16 @@ class ScanTask final : public task::Task, public pipeline::Base {
     const bool is_disabled;
     std::unique_ptr<Scanner> scanner;
     std::shared_ptr<task::Context> ctx;
-    /// @brief guards status. The scan thread and the command thread both send it.
+    /// @brief guards status, start_cmd, and stop_cmd. The scan thread and the command
+    /// thread both send the status.
     std::mutex status_mu;
+    /// @brief the status of the task. It never holds a command key, so a status sent
+    /// by one thread cannot answer the command of the other.
     synnax::task::Status status;
+    /// @brief the key of the start command that run() answers.
+    std::string start_cmd = driver::task::NO_COMMAND;
+    /// @brief the key of the stop command that run() answers.
+    std::string stop_cmd = driver::task::NO_COMMAND;
     /// @brief whether the scanner answered a command with a status of its own since the
     /// last scan started.
     std::atomic<bool> status_replaced = false;
@@ -279,33 +286,36 @@ class ScanTask final : public task::Task, public pipeline::Base {
     std::thread signal_thread;
     std::mutex mu;
 
-    /// @brief sends the current status, then clears the command key so later
-    /// unsolicited updates do not claim it.
-    void send_status() {
+    /// @brief sends the current status as the answer to cmd_key.
+    void send_status(const std::string &cmd_key) {
         std::lock_guard lock(this->status_mu);
-        this->send_status_locked();
+        this->send_status_locked(cmd_key);
     }
 
     /// @brief implements send_status. Requires status_mu.
-    void send_status_locked() {
+    void send_status_locked(const std::string &cmd_key) {
         this->status.time = x::telem::TimeStamp::now();
+        this->status.details.cmd = cmd_key;
         this->ctx->set_status(this->status);
         this->status.details.cmd = driver::task::NO_COMMAND;
     }
 
-    /// @brief sets the variant, text, and scanner data of the status, then sends it.
+    /// @brief sets the variant, text, and scanner data of the status, then sends it as
+    /// the answer to cmd_key.
     void send_status(
+        const std::string &cmd_key,
         const std::string &variant,
         const std::string &message,
         const std::string &description = "",
         const std::optional<x::json::json::object_t> &data = std::nullopt
     ) {
         std::lock_guard lock(this->status_mu);
-        this->set_status_locked(variant, message, description, data);
+        this->set_status_locked(cmd_key, variant, message, description, data);
     }
 
     /// @brief implements send_status with a new variant and text. Requires status_mu.
     void set_status_locked(
+        const std::string &cmd_key,
         const std::string &variant,
         const std::string &message,
         const std::string &description = "",
@@ -315,7 +325,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
         this->status.message = message;
         this->status.description = description;
         this->status.details.data = data;
-        this->send_status_locked();
+        this->send_status_locked(cmd_key);
     }
 
     /// @brief sets whether the status shows the scan task as running.
@@ -324,23 +334,30 @@ class ScanTask final : public task::Task, public pipeline::Base {
         this->status.details.running = running;
     }
 
-    /// @brief sets the command key that the next status answers.
-    void set_cmd(const std::string &key) {
+    /// @brief sets cmd to key.
+    void set_cmd(std::string &cmd, const std::string &key) {
         std::lock_guard lock(this->status_mu);
-        this->status.details.cmd = key;
+        cmd = key;
+    }
+
+    /// @brief returns cmd and clears it.
+    std::string take_cmd(std::string &cmd) {
+        std::lock_guard lock(this->status_mu);
+        return std::exchange(cmd, driver::task::NO_COMMAND);
     }
 
     /// @brief answers a start or a stop that changes nothing with the disabled status,
     /// or with the current status when the scan task is enabled.
-    void send_unchanged() {
+    void send_unchanged(const std::string &cmd_key) {
         if (this->is_disabled)
             this->send_status(
+                cmd_key,
                 synnax::status::VARIANT_DISABLED,
                 "Scanner disabled",
                 "Enable the scanner to scan for devices."
             );
         else
-            this->send_status();
+            this->send_status(cmd_key);
     }
 
     /// @brief sends a warning when the scan error changes, and a success once scans
@@ -356,6 +373,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
                 return;
             LOG(WARNING) << this->log_prefix << "failed to scan for devices: " << err;
             this->set_status_locked(
+                driver::task::NO_COMMAND,
                 synnax::status::VARIANT_WARNING,
                 "Failed to scan for devices",
                 err.data(),
@@ -363,6 +381,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
             );
         } else if (replaced || this->status.variant != synnax::status::VARIANT_SUCCESS)
             this->set_status_locked(
+                driver::task::NO_COMMAND,
                 synnax::status::VARIANT_SUCCESS,
                 "Scan task running"
             );
@@ -654,6 +673,7 @@ public:
         this->set_running(false);
         if (const auto err = this->init()) {
             this->send_status(
+                this->take_cmd(this->start_cmd),
                 synnax::status::VARIANT_ERROR,
                 "Failed to start scan task",
                 err.data()
@@ -663,6 +683,7 @@ public:
 
         if (const auto err = this->scanner->start()) {
             this->send_status(
+                this->take_cmd(this->start_cmd),
                 synnax::status::VARIANT_ERROR,
                 "Failed to start scan task",
                 err.data()
@@ -675,7 +696,11 @@ public:
                          << "failed to start signal monitoring: " << err;
 
         this->set_running(true);
-        this->send_status(synnax::status::VARIANT_SUCCESS, "Started scan task");
+        this->send_status(
+            this->take_cmd(this->start_cmd),
+            synnax::status::VARIANT_SUCCESS,
+            "Started scan task"
+        );
         while (this->breaker.running()) {
             const bool replaced = this->status_replaced.exchange(false);
             this->report_scan(this->scan(), replaced);
@@ -686,17 +711,23 @@ public:
         this->set_running(false);
         if (const auto err = this->scanner->stop())
             this->send_status(
+                this->take_cmd(this->stop_cmd),
                 synnax::status::VARIANT_ERROR,
                 "Failed to stop scan task",
                 err.data()
             );
         else
-            this->send_status(synnax::status::VARIANT_SUCCESS, "Stopped scan task");
+            this->send_status(
+                this->take_cmd(this->stop_cmd),
+                synnax::status::VARIANT_SUCCESS,
+                "Stopped scan task"
+            );
     }
 
     void stopped_with_err(const x::errors::Error &err) override {
         this->set_running(false);
         this->send_status(
+            this->take_cmd(this->start_cmd),
             synnax::status::VARIANT_ERROR,
             "Failed to scan for devices",
             err.data()
@@ -704,20 +735,22 @@ public:
     }
 
     void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
-        this->set_cmd(cmd.key);
         // run() writes the status that answers a start or a stop. A command that
         // changes nothing never reaches it, so exec answers it here.
         if (cmd.type == synnax::task::STOP_CMD_TYPE) {
-            if (!this->stop()) this->send_unchanged();
+            this->set_cmd(this->stop_cmd, cmd.key);
+            if (!this->stop()) this->send_unchanged(this->take_cmd(this->stop_cmd));
             return;
         }
         if (cmd.type == synnax::task::START_CMD_TYPE) {
-            if (!this->start()) this->send_unchanged();
+            this->set_cmd(this->start_cmd, cmd.key);
+            if (!this->start()) this->send_unchanged(this->take_cmd(this->start_cmd));
             return;
         }
         if (cmd.type == common::SCAN_CMD_TYPE) {
             if (const auto [err, data] = this->scan(); err)
                 this->send_status(
+                    cmd.key,
                     err.matches(PARTIAL_SCAN_ERROR) ? synnax::status::VARIANT_WARNING
                                                     : synnax::status::VARIANT_ERROR,
                     "Failed to scan for devices",
@@ -725,17 +758,21 @@ public:
                     data
                 );
             else
-                this->send_status(synnax::status::VARIANT_SUCCESS, "Scan complete");
+                this->send_status(
+                    cmd.key,
+                    synnax::status::VARIANT_SUCCESS,
+                    "Scan complete"
+                );
             return;
         }
         // The scanner answers the commands it handles with its own status.
         if (this->scanner->exec(cmd, this->task, this->ctx)) {
-            this->set_cmd(driver::task::NO_COMMAND);
             this->status_replaced = true;
             return;
         }
         LOG(ERROR) << this->log_prefix << "unknown command type: " << cmd.type;
         this->send_status(
+            cmd.key,
             synnax::status::VARIANT_ERROR,
             "Failed to execute command",
             "Unknown command type '" + cmd.type + "'."
