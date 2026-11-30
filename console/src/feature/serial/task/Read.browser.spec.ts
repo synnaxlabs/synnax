@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import { icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createSerialDevice } from "@/feature/serial/testutil";
+import { createEntry } from "@/platform/icd/testutil";
 import {
   awaitEditableForm,
+  deployAndAwaitTask,
   findListButton,
   preloadForms,
   renderTaskFormTab,
@@ -27,14 +29,20 @@ const client = createTestClient();
 
 const { READ_SCHEMAS, READ_TYPE } = Serial.Task;
 
-/** Renders the form of a draft task that reads entries from a new serial device. */
-const renderRead = async (entries: icd.ReadEntry[] = []) => {
-  const dev = await createSerialDevice(client);
+const TEXT = icd.textPayloadZ.parse({
+  format: "text",
+  fields: [
+    icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
+  ],
+});
+
+/** Renders the form of a draft read task on the device with key device. */
+const renderDraft = async (device: string, entries: icd.ReadEntry[] = []) => {
   const draft = await client.tasks.create(
     {
       name: "Serial read task",
       type: READ_TYPE,
-      config: READ_SCHEMAS.config.parse({ device: dev.key, entries }),
+      config: READ_SCHEMAS.config.parse({ device, entries }),
     },
     READ_SCHEMAS,
   );
@@ -42,11 +50,24 @@ const renderRead = async (entries: icd.ReadEntry[] = []) => {
     client,
     taskKey: draft.key,
   });
+  return { ...rendered, key: draft.key };
+};
+
+/** Renders the form of a draft task that reads entries from a new serial device. */
+const renderRead = async (entries: icd.ReadEntry[] = []) => {
+  const dev = await createSerialDevice(client);
+  const rendered = await renderDraft(dev.key, entries);
   await awaitEditableForm();
-  return { ...rendered, dev, key: draft.key };
+  return { ...rendered, dev };
 };
 
 describe("Serial.Task.Read", () => {
+  it("should ask for a device while the task has none", async () => {
+    await createSerialDevice(client);
+    await renderDraft("");
+    await screen.findByText("No device selected");
+  });
+
   it("should add an entry that reads a message of an ICD named after the device", async () => {
     const { dev, key } = await renderRead();
     fireEvent.click(await findListButton("Add entry"));
@@ -57,5 +78,12 @@ describe("Serial.Task.Read", () => {
       return tsk;
     });
     expect((await client.icds.retrieve(config.entries[0].icd)).name).toBe(dev.name);
+  });
+
+  it("should deploy to the rack of the device", async () => {
+    const { container, dev, key } = await renderRead([await createEntry(client, TEXT)]);
+    await screen.findByRole("treeitem", { name: /^temperature/ });
+    const deployed = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
+    expect(deployed.rack).toBe(dev.rack);
   });
 });
