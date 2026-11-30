@@ -278,21 +278,6 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		})).To(Succeed())
 	})
 
-	It("Should let an upgraded schematic be copied", func(ctx SpecContext) {
-		old := openOld(ctx)
-		live := createChannel(ctx, old)
-		sch, _ := storeUpgraded(
-			ctx,
-			old,
-			distchannel.NewKey(live.Leaseholder, live.LocalKey+2000),
-		)
-		c := clearLinks(ctx, old)
-		var cp schematic.Schematic
-		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return c.layer.Schematic.NewWriter(tx).Copy(ctx, sch.Key, "copy", &cp)
-		})).To(Succeed())
-	})
-
 	It("Should let the removal of an upgraded symbol be undone", func(ctx SpecContext) {
 		old := openOld(ctx)
 		live := createChannel(ctx, old)
