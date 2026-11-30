@@ -555,6 +555,34 @@ var _ = Describe("Validation Rules", func() {
 		)
 	})
 
+	It("Should check a list length and increasing items", func() {
+		source := `
+			@ts output "out"
+
+			Point struct {
+				pre_scaled float64
+			}
+
+			Item struct {
+				points Point[] {
+					@validate min_length 2
+					@validate increasing pre_scaled
+				}
+				coeffs float64[] {
+					@validate min_length 1
+					@validate increasing
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`points: pointZ.array().min(2, "must hold at least 2 items")`+
+				`.check(zod.increasing((item: Point) => item.preScaled, "preScaled")),`,
+			`.array().min(1, "must be non-empty")`+
+				`.check(zod.increasing((item: number) => item)),`,
+		)
+	})
+
 	It("Should keep a length check chainable with a default", func() {
 		source := `
 			@ts output "out"
@@ -634,6 +662,64 @@ var _ = Describe("Validation Rules", func() {
 		)
 	})
 
+	Describe("Restated fields", func() {
+		const base = `
+			@ts output "out"
+
+			Base struct {
+				rate float64 = 10 { @validate gt 0 }
+			}
+		`
+
+		It("Should keep the parent rules when a child changes the default", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64 = 50
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(`rate: z.number().gt(0).default(50),`)
+		})
+
+		It("Should restate a field whose only change is a rule", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64 = 10 { @validate max 100 }
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				`.omit({ rate: true })`,
+				`rate: z.number().gt(0).max(100).default(10),`,
+			)
+		})
+
+		It("Should restate a field that becomes optional and adds a rule", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64? { @validate max 100 }
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(`.omit({ rate: true })`, `rate: z.number().gt(0).max(100)`).
+				ToNotContain(`.partial(`)
+		})
+
+		It(
+			"Should keep the base rules when a union variant changes the default",
+			func() {
+				resp := MustGenerate(base+`
+				Choice union on type extends Base {
+					first {
+						rate float64 = 7
+					}
+				}
+			`, "item", loader, p)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain(`rate: z.number().gt(0).default(7),`)
+			},
+		)
+	})
+
 	It("Should leave fields without validation untouched", func() {
 		source := `
 			@ts output "out"
@@ -649,4 +735,24 @@ var _ = Describe("Validation Rules", func() {
 		Expect(content).ToNot(ContainSubstring(".regex("))
 		Expect(content).ToNot(ContainSubstring(".default("))
 	})
+
+	It(
+		"Should apply a rule on a defaulted type parameter field to its fallback",
+		func() {
+			source := `
+			@ts output "out"
+
+			Range struct<T extends numeric = float64> {
+				lower T {
+					@validate min 0
+				}
+			}
+		`
+			resp := MustGenerate(source, "range", loader, p)
+			ExpectContent(
+				resp,
+				"types.gen.ts",
+			).ToContain(`lower: t ?? z.number().min(0),`)
+		},
+	)
 })

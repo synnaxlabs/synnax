@@ -45,7 +45,7 @@ func (aip AnalogInputPort) EncodeOrc(w *orc.Writer) error {
 	}
 	if aip.Negative != nil {
 		w.Bool(true)
-		w.Uint32(uint32(*aip.Negative))
+		w.Uint16(uint16(*aip.Negative))
 	} else {
 		w.Bool(false)
 	}
@@ -125,8 +125,8 @@ func (aip *AnalogInputPort) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv uint32
-			if hv, err = r.Uint32(); err != nil {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
 				return err
 			}
 			aip.Negative = &hv
@@ -558,7 +558,12 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.String(d.Identifier)
+	if d.Identifier != nil {
+		w.Bool(true)
+		w.String(*d.Identifier)
+	} else {
+		w.Bool(false)
+	}
 	if err := d.AnalogInput.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -659,8 +664,18 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 			d.Hardware = &hv
 		}
 	}
-	if d.Identifier, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			d.Identifier = &hv
+		}
 	}
 	if err = d.AnalogInput.DecodeOrc(r); err != nil {
 		return err
@@ -981,7 +996,12 @@ func (h Hardware) EncodeOrc(w *orc.Writer) error {
 			w.String(h.Terminals[i])
 		}
 	}
-	w.Float64(float64(h.AIMinRate))
+	if h.AIMinRate != nil {
+		w.Bool(true)
+		w.Float64(float64(*h.AIMinRate))
+	} else {
+		w.Bool(false)
+	}
 	if h.AIMaxSingleChannelRate != nil {
 		w.Bool(true)
 		w.Float64(float64(*h.AIMaxSingleChannelRate))
@@ -1146,11 +1166,21 @@ func (h *Hardware) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	{
-		rawV, err := r.Float64()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		h.AIMinRate = telem.Rate(rawV)
+		if present {
+			var hv telem.Rate
+			{
+				rawV, err := r.Float64()
+				if err != nil {
+					return err
+				}
+				hv = telem.Rate(rawV)
+			}
+			h.AIMinRate = &hv
+		}
 	}
 	{
 		present, err := r.Bool()

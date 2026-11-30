@@ -52,6 +52,27 @@ func (cv *Connection) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (r *Read) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&r.Key, c.Next())
+	case "node":
+		return patch.Value(&r.Node, c.Next())
+	case "field":
+		return patch.Value(&r.Field, c.Next())
+	case "index":
+		return patch.Value(&r.Index, c.Next())
+	case "channel":
+		return patch.Value(&r.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (r *Read) PatchKey() string { return r.Key }
+
+// Patch applies the path action at c, which is not done, to the value.
 func (s *Server) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "rack":
@@ -66,13 +87,32 @@ func (s *Server) Patch(c patch.Cursor) error {
 		}
 		return s.Connection.Patch(c)
 	case "reads":
-		return patch.Value(&s.Reads, c.Next())
+		return patch.List(&s.Reads, c.Next())
 	case "writes":
-		return patch.Value(&s.Writes, c.Next())
+		return patch.List(&s.Writes, c.Next())
+	case "unresolved":
+		return patch.List(&s.Unresolved, c.Next())
 	default:
 		return c.UnknownField()
 	}
 }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (w *Write) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&w.Key, c.Next())
+	case "node":
+		return patch.Value(&w.Node, c.Next())
+	case "channel":
+		return patch.Value(&w.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (w *Write) PatchKey() string { return w.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
 func (a *Auth) Patch(c patch.Cursor) error {
@@ -312,6 +352,83 @@ func (pst *PinnedServerTrust) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (vdst *ValidationDisabledServerTrust) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (u *Unresolved) Patch(c patch.Cursor) error {
+	switch v := u.Variant.(type) {
+	case ReadUnresolved:
+		c, ok := c.Guard("kind", "read")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "kind" {
+			return patch.Discriminator(u, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		u.Variant = v
+		return nil
+	case WriteUnresolved:
+		c, ok := c.Guard("kind", "write")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "kind" {
+			return patch.Discriminator(u, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		u.Variant = v
+		return nil
+	default:
+		return patch.Absent(u, c, "kind")
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (u *Unresolved) PatchKey() string {
+	switch v := u.Variant.(type) {
+	case ReadUnresolved:
+		return v.Read.Key
+	case WriteUnresolved:
+		return v.Write.Key
+	}
+	return ""
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (ru *ReadUnresolved) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&ru.Read.Key, c.Next())
+	case "node":
+		return patch.Value(&ru.Read.Node, c.Next())
+	case "field":
+		return patch.Value(&ru.Read.Field, c.Next())
+	case "index":
+		return patch.Value(&ru.Read.Index, c.Next())
+	case "channel":
+		return patch.Value(&ru.Read.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wu *WriteUnresolved) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&wu.Write.Key, c.Next())
+	case "node":
+		return patch.Value(&wu.Write.Node, c.Next())
+	case "channel":
+		return patch.Value(&wu.Write.Channel, c.Next())
 	default:
 		return c.UnknownField()
 	}

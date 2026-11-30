@@ -870,22 +870,4 @@ var _ = Describe("Writer", func() {
 			},
 		)
 	})
-
-	Describe("Copy", func() {
-		It(
-			"Should copy a Schematic with a new name under the same project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				s := schematic.Schematic{Project: &proj.Key, Name: "test"}
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				var cpy schematic.Schematic
-				Expect(
-					svc.NewWriter(tx).Copy(ctx, s.Key, "test2", &cpy),
-				).To(Succeed())
-				Expect(cpy.Key).ToNot(Equal(s.Key))
-				Expect(cpy.Name).To(Equal("test2"))
-				Expect(cpy.Project).To(HaveValue(Equal(proj.Key)))
-			},
-		)
-	})
 })

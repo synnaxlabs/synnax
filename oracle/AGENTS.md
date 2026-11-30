@@ -290,6 +290,14 @@ whitespace sets. Use it for a format that every client must refuse, such as a ho
 value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
 compile.
 
+## List rules
+
+`@validate min_length <n>` on a `T[]` field requires at least `n` items, so an absent
+list fails and the analyzer refuses a default. `@validate increasing` on a number list,
+or `@validate increasing <field>` on a struct list with a required number field,
+requires each item to be greater than the item before it. Go, Zod, and Pydantic check
+both. C++ checks only that a list with a positive `min_length` is present.
+
 ## Contextual validation
 
 A rule that needs facts outside the config, such as the data type of a referenced
@@ -352,6 +360,9 @@ struct with a hand-written Go JSON decoder, such as `color.Color`, declares
 `@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
 runs the decoder.
 
+A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
+insert or remove of one value keeps a concurrent edit of another value.
+
 `@patch` on a field of a list entry, such as `Node.config`, limits the paths into that
 entry to its `@patch` fields. A path that ends at the list or at one entry then fails,
 so only a declared action adds, removes, or replaces an entry. A struct with `@patch`
@@ -376,8 +387,9 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
   annotations in the live file.
 - Before changing plugin output, mirror the nearest existing `.gen` analog — never
   invent new generated shapes.
-- Wire-format or generator-wide changes hit every language at once: describe the blast
-  radius and get explicit user sign-off first.
+- Wire-format or generator-wide changes hit every language at once. Fix the schema
+  declaration first, then name every language and package the change reaches in the PR
+  description.
 - Schema migrations: `oracle migrate` scaffolds the next version file; sync then
   regenerates `migrate.gen.go`, the frozen packages, and the live projection.
 - A task schema may import a device schema, never the reverse; protocol types that both

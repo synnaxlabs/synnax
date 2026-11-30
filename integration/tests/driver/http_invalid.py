@@ -20,7 +20,6 @@ from synnax import http
 from tests.driver.http_task import create_read_endpoint
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
-    assert_configure_rejected,
     assert_create_refused,
     assert_start_rejected,
     cleanup_task,
@@ -55,7 +54,7 @@ class HTTPInvalidConfig(SimulatorCase):
         self.test_duplicate_channel()
 
     def test_nonexistent_device(self) -> None:
-        """Configure a read task with a device key that doesn't exist."""
+        """Save a read task with a missing device key. The Core refuses it."""
         self.log("Testing: Nonexistent device key")
         idx = create_index(self.client, "http_inv_dev_idx")
         task = sy.http.ReadTask(
@@ -82,7 +81,7 @@ class HTTPInvalidConfig(SimulatorCase):
                 ),
             ],
         )
-        message = assert_configure_rejected(self.client, task, "nonexistent device")
+        message = assert_create_refused(self.client, task, "nonexistent device")
         self.log(f"  Correctly rejected (nonexistent device): {message}")
 
     def test_no_messages(self) -> None:

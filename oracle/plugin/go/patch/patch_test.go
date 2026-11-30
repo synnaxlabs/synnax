@@ -594,6 +594,10 @@ var _ = Describe("Go Patch Plugin", func() {
 				payload  any
 				fill     any?
 				id       uuid
+				tags     string[]
+				ids      uuid[]
+				modes    Mode[]
+				counts   int32[]
 
 				@patch
 			}
@@ -613,6 +617,10 @@ var _ = Describe("Go Patch Plugin", func() {
 					"return patch.Value(&cv.Points, c.Next())",
 					"return patch.Any(&cv.Payload, c.Next())",
 					"return patch.OptionalAny(&cv.Fill, c.Next())",
+					"return patch.Values(&cv.Tags, c.Next())",
+					"return patch.Values(&cv.IDs, c.Next())",
+					"return patch.Values(&cv.Modes, c.Next())",
+					"return patch.Value(&cv.Counts, c.Next())",
 				).
 				ToNotContain("func (p *Point) Patch", "func (p *Point) PatchKey")
 		})

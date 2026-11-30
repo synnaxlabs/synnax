@@ -124,8 +124,9 @@ var _ = Describe("Write task", func() {
 	) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  keys,
-			Start: telem.Now(),
+			Keys:           keys,
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		e := Eventually(func(g Gomega) {
@@ -492,8 +493,9 @@ var _ = Describe("Write task", func() {
 				ctx, icd.FloatJSONField{},
 			)))
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{x.Key(), y.Key()},
-				Start: telem.Now(),
+				Keys:           channel.Keys{x.Key(), y.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
 			}))
 			// The start opens the streamer, so one write is enough. A second write that
 			// is still on its way at the stop reaches the next run.
@@ -507,8 +509,9 @@ var _ = Describe("Write task", func() {
 			Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "again"})).
 				To(Succeed())
 			w = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{x.Key()},
-				Start: telem.Now(),
+				Keys:           channel.Keys{x.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
 			}))
 			Consistently(func(g Gomega) {
 				g.Expect(w.Write(frame.NewUnary(x.Key(), telem.NewSeriesV(3.0)))).
@@ -609,8 +612,9 @@ var _ = Describe("Write task", func() {
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 5*time.Second).Should(Succeed())
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{ch.Key()},
-					Start: telem.Now(),
+					Keys:           channel.Keys{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.0)))).
 					To(BeTrue())

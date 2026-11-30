@@ -56,7 +56,7 @@ var _ = Describe("Handler", func() {
 		) (chassis.CreateResponse, error) {
 			received = req
 			req.Chassis[0].Key = key
-			return chassis.CreateResponse(req), nil
+			return chassis.CreateResponse{Chassis: req.Chassis}, nil
 		})
 		pbChassis := MustSucceed(chassispb.ChassisToPB(svcchassis.Chassis{
 			Rack:         rack.NewKey(1, 2),
@@ -129,9 +129,9 @@ var _ = Describe("Handler", func() {
 		transport.NIChassisDispatch.BindHandler(func(
 			_ context.Context,
 			req chassis.DispatchRequest,
-		) (struct{}, error) {
+		) (chassis.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return chassis.DispatchResponse{}, nil
 		})
 		MustSucceed(grpcchassis.NewNIChassisDispatchServiceClient(conn).Exec(
 			ctx,
@@ -154,9 +154,9 @@ var _ = Describe("Handler", func() {
 		transport.NIChassisDispatch.BindHandler(func(
 			context.Context,
 			chassis.DispatchRequest,
-		) (struct{}, error) {
+		) (chassis.DispatchResponse, error) {
 			Fail("the handler received a request that should not decode")
-			return struct{}{}, nil
+			return chassis.DispatchResponse{}, nil
 		})
 	}
 
@@ -222,7 +222,7 @@ var _ = Describe("Handler", func() {
 				req chassis.CreateRequest,
 			) (chassis.CreateResponse, error) {
 				req.Chassis[0].Status = &svcchassis.Status{Variant: "bogus"}
-				return chassis.CreateResponse(req), nil
+				return chassis.CreateResponse{Chassis: req.Chassis}, nil
 			})
 			pbChassis := MustSucceed(chassispb.ChassisToPB(svcchassis.Chassis{
 				Key: uuid.New(),

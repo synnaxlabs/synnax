@@ -54,18 +54,14 @@ var (
 	rbacSvc      *rbac.Service
 	schematicSvc *schematic.Service
 	apiSvc       *apischematic.Service
-	// create, del, dispatch, copySchematic, retrieve, dispatchSymbol, and importFile
-	// run their routes as the API layer binds them.
+	// create, del, dispatch, retrieve, dispatchSymbol, and importFile run their routes
+	// as the API layer binds them.
 	create freighter.UnaryHandler[
 		apischematic.CreateRequest,
 		apischematic.CreateResponse,
 	]
-	del           freighter.UnaryHandler[apischematic.DeleteRequest, struct{}]
-	dispatch      freighter.UnaryHandler[apischematic.DispatchRequest, apischematic.DispatchResponse]
-	copySchematic freighter.UnaryHandler[
-		apischematic.CopyRequest,
-		apischematic.CopyResponse,
-	]
+	del      freighter.UnaryHandler[apischematic.DeleteRequest, struct{}]
+	dispatch freighter.UnaryHandler[apischematic.DispatchRequest, apischematic.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apischematic.RetrieveRequest,
 		apischematic.RetrieveResponse,
@@ -128,7 +124,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
-	copySchematic = bind.Write(binder, apiSvc.Copy)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	symbolSvc := MustSucceed(apisymbol.NewService(apisymbol.ServiceConfig{
 		Symbol: schematicSvc.Symbol,

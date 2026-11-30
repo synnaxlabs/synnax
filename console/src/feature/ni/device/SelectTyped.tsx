@@ -99,6 +99,6 @@ export const TYPED_SOURCE: Device.SelectSource = {
   List: SelectList,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ni.devices.retrieve({ key });
-    return { rack, configured: identifier !== "" };
+    return { rack, configured: identifier != null };
   },
 };

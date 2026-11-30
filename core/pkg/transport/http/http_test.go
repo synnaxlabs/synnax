@@ -220,6 +220,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/mqtt/broker/retrieve",
 			),
 			Entry(
+				"unary Modbus server create",
+				http.MethodPost,
+				"/api/v1/modbus/server/create",
+			),
+			Entry(
+				"unary Modbus server retrieve",
+				http.MethodPost,
+				"/api/v1/modbus/server/retrieve",
+			),
+			Entry(
 				"unary OPC UA server create",
 				http.MethodPost,
 				"/api/v1/opcua/server/create",
@@ -350,6 +360,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/sift/environment/retrieve",
 			),
 			Entry(
+				"unary Sift environment dispatch",
+				http.MethodPost,
+				"/api/v1/sift/environment/dispatch",
+			),
+			Entry(
 				"unary Sift environment delete",
 				http.MethodPost,
 				"/api/v1/sift/environment/delete",
@@ -373,6 +388,16 @@ var _ = Describe("HTTP", func() {
 				"unary Kafka cluster delete",
 				http.MethodPost,
 				"/api/v1/kafka/cluster/delete",
+			),
+			Entry(
+				"unary Modbus server update",
+				http.MethodPost,
+				"/api/v1/modbus/server/update",
+			),
+			Entry(
+				"unary Modbus server delete",
+				http.MethodPost,
+				"/api/v1/modbus/server/delete",
 			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
 			Entry(
@@ -411,6 +436,7 @@ var _ = Describe("HTTP", func() {
 			Entry("range set end", "/range/set-end"),
 			Entry("group rename", "/group/rename"),
 			Entry("group set parent", "/group/set-parent"),
+			Entry("group retrieve ancestors", "/group/retrieve-ancestors"),
 			Entry("project rename", "/project/rename"),
 			Entry("project set group", "/project/set-group"),
 			Entry("schematic symbol rename", "/schematic/symbol/rename"),
@@ -423,6 +449,8 @@ var _ = Describe("HTTP", func() {
 			Entry("view rename", "/view/rename"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
+			Entry("range KV get", "/range/kv/get"),
+			Entry("range KV set", "/range/kv/set"),
 		)
 
 		It("Should not register a route for an unknown path", func() {
@@ -858,6 +886,7 @@ var _ = Describe("HTTP", func() {
 				apipassword.RetrieveRequest{},
 				&res,
 			)).To(Equal(http.StatusOK))
+			var dispatched apipassword.DispatchResponse
 			Expect(res.Passwords).To(ConsistOf(HaveField("Username", creds.Username)))
 			Expect(call(
 				"/api/v1/auth/password/dispatch",
@@ -868,8 +897,9 @@ var _ = Describe("HTTP", func() {
 						password.SetUsernamePayload{Username: "renamed"},
 					)},
 				},
-				nil,
+				&dispatched,
 			)).To(Equal(http.StatusOK))
+			Expect(dispatched.Actions).To(Equal([]password.Action{}))
 			login(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: "renamed",
 				Password: creds.Password,

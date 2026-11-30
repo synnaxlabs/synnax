@@ -1283,6 +1283,97 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 		})
 
+		It(
+			"Should accept a finite rule on a type parameter with a float default",
+			func() {
+				_, diag := Analyze(`
+				Range struct<T extends numeric = float64> {
+					lower T { @validate finite }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
+		DescribeTable(
+			"Should reject a restated field that loosens a parent rule",
+			func(typ, rule, own string) {
+				_, diag := Analyze(`
+					Base struct {
+						value `+typ+` { `+rule+` }
+					}
+					Child struct extends Base {
+						value `+typ+` { `+own+` }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"test.Child.value restates the",
+				))
+			},
+			Entry("min", "int32", "@validate min 5", "@validate min 1"),
+			Entry("gt", "int32", "@validate gt 5", "@validate gt 1"),
+			Entry("max", "int32", "@validate max 5", "@validate max 9"),
+			Entry(
+				"multiple_of",
+				"int32",
+				"@validate multiple_of 4",
+				"@validate multiple_of 6",
+			),
+			Entry(
+				"min_length",
+				"string",
+				"@validate min_length 4",
+				"@validate min_length 2",
+			),
+			Entry(
+				"max_bytes",
+				"string",
+				"@validate max_bytes 4",
+				"@validate max_bytes 8",
+			),
+			Entry(
+				"pattern",
+				"string",
+				`@validate pattern "^a$"`,
+				`@validate pattern "^b$"`,
+			),
+		)
+
+		It("Should reject a union variant that loosens a base rule", func() {
+			_, diag := Analyze(`
+				Base struct {
+					name string { @validate max_length 4 }
+				}
+				Choice union on type extends Base {
+					first {
+						name string { @validate max_length 8 }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("max_length rule of its parent"))
+		})
+
+		It(
+			"Should accept a restated field that tightens or keeps a parent rule",
+			func() {
+				_, diag := Analyze(`
+				Base struct {
+					value int32 { @validate min 1 }
+					step  int32 { @validate multiple_of 2 }
+					name  string { @validate required }
+				}
+				Child struct extends Base {
+					value int32 { @validate min 5 }
+					step  int32 { @validate multiple_of 4 }
+					name  string { @validate required }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
 		DescribeTable(
 			"Should reject a finite rule on a type that is not a float",
 			func(source, want string) {
@@ -1303,6 +1394,11 @@ Node union on variant {
 			Entry("a distinct integer", `
 				Count int32 { @validate finite }
 			`, "test.Count has a finite rule, but its type is not a float"),
+			Entry("a type parameter with an integer default", `
+				Range struct<T extends numeric = int32> {
+					lower T { @validate finite }
+				}
+			`, "test.Range.lower has a finite rule, but its type is not a float"),
 		)
 
 		DescribeTable(
@@ -1881,13 +1977,91 @@ Node union on variant {
 
 	Describe("Length rules", func() {
 		DescribeTable(
+			"Should reject a length rule that a list cannot have",
+			func(field, want string) {
+				_, diag := Analyze(
+					"Entry struct {\n"+field+"\n}", "test", loader,
+				)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("a max_length", `value string[] { @validate max_length 64 }`,
+				"test.Entry.value has a max_length rule, which a list cannot have"),
+			Entry("a min_length below 1", `value float64[] { @validate min_length 0 }`,
+				"test.Entry.value has a min_length rule below 1"),
+			Entry("a min_length with a default",
+				`value float64[] = [] { @validate min_length 2 }`,
+				"test.Entry.value has a min_length rule and a default"),
+		)
+
+		It("Should accept a min_length rule on a list", func() {
+			table, diag := Analyze(`
+				Entry struct {
+					value bytes[] { @validate min_length 2 }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			entry := MustBeOk(table.Get("test.Entry"))
+			form, _ := entry.Form.(resolution.StructForm)
+			field := MustBeOk(form.Field("value"))
+			Expect(validation.NonEmpty(field)).To(BeTrue())
+		})
+
+		DescribeTable(
+			"Should reject an increasing rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a field that is not a list", `
+				Entry struct { value float64 { @validate increasing } }
+			`, "test.Entry.value has an increasing rule, but only a T[] field"),
+			Entry("on a list of strings", `
+				Entry struct { names string[] { @validate increasing } }
+			`, "its items are not numbers, so it must name a field of the item"),
+			Entry("with an unknown key", `
+				Point struct { x float64 }
+				Entry struct { points Point[] { @validate increasing y } }
+			`, "test.Point has no field y"),
+			Entry("with a key that is not a number", `
+				Point struct { name string }
+				Entry struct { points Point[] { @validate increasing name } }
+			`, "its key name is not a required number field"),
+			Entry("with an optional key", `
+				Point struct { x float64? }
+				Entry struct { points Point[] { @validate increasing x } }
+			`, "its key x is not a required number field"),
+			Entry("with a key that TypeScript hand-writes", `
+				Stamp int64 { @ts hand }
+				Point struct { at Stamp }
+				Entry struct { points Point[] { @validate increasing at } }
+			`, "its key at has a hand-written TypeScript type"),
+			Entry("on items that TypeScript hand-writes", `
+				Stamp int64 { @ts hand }
+				Entry struct { stamps Stamp[] { @validate increasing } }
+			`, "its items are a hand-written TypeScript type"),
+		)
+
+		It("Should accept an increasing rule on numbers and on a number key", func() {
+			_, diag := Analyze(`
+				Point struct { x float64 }
+				Entry struct {
+					coeffs float64[] { @validate increasing }
+					points Point[] { @validate increasing x }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable(
 			"Should reject a length rule on a field that is not a string or bytes",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
 				Expect(diag.Ok()).To(BeFalse())
 				Expect(diag.String()).To(ContainSubstring(
 					"test.Entry.value has a length rule, " +
-						"but its type is not a string or bytes",
+						"but its type is not a string, bytes, or a list",
 				))
 			},
 			Entry("a uuid with max_length", `
@@ -1903,16 +2077,6 @@ Node union on variant {
 			Entry("a number", `
 				Entry struct {
 					value int32 { @validate min_length 2 }
-				}
-			`),
-			Entry("an array of strings", `
-				Entry struct {
-					value string[] { @validate max_length 64 }
-				}
-			`),
-			Entry("an array of bytes", `
-				Entry struct {
-					value bytes[] { @validate min_length 1 }
 				}
 			`),
 			Entry("an alias of uuid", `
