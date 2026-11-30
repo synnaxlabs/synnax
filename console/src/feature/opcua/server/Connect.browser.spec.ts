@@ -303,7 +303,12 @@ describe("OPCUA.Server.useConnectModal", () => {
     const cert = await createPrivateCertificate();
     const { scan } = await openStored(async () => ({
       ...STORED,
-      security: { mode: "sign", policy: "Basic256Sha256", clientCertificate: cert.key },
+      security: {
+        mode: "sign",
+        policy: "Basic256Sha256",
+        clientCertificate: cert.key,
+        serverTrust: { type: "first_use" },
+      },
     }));
     await testThroughGrant(scan);
   });
