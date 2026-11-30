@@ -208,24 +208,16 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(environments);
     const normalized = array.toArray(environments).map((m) => environmentZ.parse(m));
     const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/sift/environment/create",
-            { environments: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.environments.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
+    const res = await query.optimistic({
+      rollbacks: apply(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () =>
+        await this.cfg.unary.send(
+          "/sift/environment/create",
+          { environments: normalized },
+          createReqZ,
+          createResZ,
+        ),
     });
     this.store.set(res.environments.map(stripStatus));
     return isSingle ? res.environments[0] : res.environments;
