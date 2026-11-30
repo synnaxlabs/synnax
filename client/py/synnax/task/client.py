@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from typing import (
     Any,
@@ -408,6 +408,7 @@ class Client:
     _frame_client: framer.Client
     _racks: rack_.Client
     _device_client: device_.Client
+    _device_racks: Mapping[str, Callable[[str], rack_.Key]]
     instrumentation: Instrumentation = NOOP
 
     def __init__(
@@ -417,12 +418,19 @@ class Client:
         frame_client: framer.Client,
         rack_client: rack_.Client,
         device_client: device_.Client,
+        device_racks: Mapping[str, Callable[[str], rack_.Key]],
         instrumentation: Instrumentation = NOOP,
     ) -> None:
+        """
+        :param device_racks: Maps an integration whose tasks name typed devices to a
+            function that returns the rack of the device with a key. The tasks of any
+            other integration name devices from device_client.
+        """
         self._client = client
         self._frame_client = frame_client
         self._racks = rack_client
         self._device_client = device_client
+        self._device_racks = device_racks
         self.instrumentation = instrumentation
 
     @overload
@@ -490,6 +498,9 @@ class Client:
         pld.rack = rack
         return pld
 
+    def _legacy_device_rack(self, key: str) -> rack_.Key:
+        return self._device_client.retrieve(key=key).rack
+
     def configure(self, task: P) -> P:
         """Saves the task's configuration to the cluster. The config is deployed
         to the driver on the next start command. A task that names devices, in its
@@ -510,7 +521,10 @@ class Client:
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])
         if devices := _config_devices(pld.config):
-            racks = {self._device_client.retrieve(key=d).rack for d in devices}
+            rack_of = self._device_racks.get(
+                pld.type.split("_", 1)[0], self._legacy_device_rack
+            )
+            racks = {rack_of(d) for d in devices}
             if len(racks) > 1:
                 raise exceptions.ValidationError(
                     f"The devices {devices} of task {pld.name} must be on one rack, "

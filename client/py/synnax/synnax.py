@@ -16,6 +16,7 @@ import threading
 import weakref
 from collections.abc import Callable
 from typing import Self, overload
+from uuid import UUID
 
 from urllib3.exceptions import MaxRetryError
 
@@ -354,6 +355,9 @@ class Synnax(framer.Client):
             frame_client=self,
             rack_client=self.racks,
             device_client=self.devices,
+            device_racks={
+                "ni": lambda key: self.ni.devices.retrieve(key=UUID(key)).rack,
+            },
         )
 
     @_Lazy
