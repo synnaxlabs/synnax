@@ -751,7 +751,8 @@ export class Table<
 
   /**
    * Tombstones the entries of the given keys, which a fetch that started at the given
-   * stamp found gone. Skips a key the table does not hold or wrote after the stamp.
+   * stamp found gone. Skips a key the table does not hold, wrote after the stamp, or
+   * holds in a create in flight.
    */
   ingestDeletes(keys: Key[], since: Stamp): void {
     const vanished = this.vanished(

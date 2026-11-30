@@ -2474,6 +2474,7 @@ describe("mirror", () => {
       table.hold({ held: () => [], creating: () => ["k1"] });
       await table.reconcile();
       await table.retrieve(["k1"], { refresh: true });
+      await table.track(async (since) => table.ingestDeletes(["k1"], since));
       expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
     });
 

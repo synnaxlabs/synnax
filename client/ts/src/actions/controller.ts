@@ -712,6 +712,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const r = this.rebases.get(key);
     const p = r?.pending.find((p) => p.dispatchKey === dispatchKey);
     if (r == null || p == null) return;
+    // A fetch that started before the Core held the doc no longer proves it gone.
+    if (p.create === true) this.docs.stampWrite(key);
     const echo = [...p.actions, ...added];
     p.echo = echo;
     if (added.length > 0) {
