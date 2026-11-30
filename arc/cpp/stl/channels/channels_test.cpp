@@ -2177,6 +2177,35 @@ public:
     return s;
 }
 
+/// @brief it should pair each series of a channel with the time of its own clock when
+/// two clocks hold time at the alignment of a series.
+TEST(OnTest, PairsEachSeriesWithTheTimeOfItsOwnClock) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    ::x::telem::Frame frame(5);
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(1.0f), 0), 21));
+    frame.emplace(
+        21,
+        clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(100)), 0), 21)
+    );
+    frame.emplace(
+        21,
+        clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(999)), 5), 21)
+    );
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 5), 11));
+    frame.emplace(
+        11,
+        clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(500)), 5), 11)
+    );
+    on.s->ingest(frame);
+    bool changed = false;
+    auto ctx = make_context(&changed);
+    for (const int64_t time: {100, 500}) {
+        ASSERT_NIL(on.node->next(ctx));
+        auto checker = ASSERT_NIL_P(on.s->node("source"));
+        EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), time);
+    }
+}
+
 /// @brief it should give a series with no clock synthetic time when another series of
 /// the channel is on a clock with time.
 TEST(OnClockTest, StampsASeriesWithNoClockBesideAClockedSeries) {
