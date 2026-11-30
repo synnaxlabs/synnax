@@ -54,10 +54,10 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 	var (
 		internal []*unary.Iterator
 		cache    = index.NewCache()
-		views    map[ChannelKey]*logView
+		byClock  map[ChannelKey]*logView
 	)
 	if db.engine != nil {
-		views = make(map[ChannelKey]*logView, 1)
+		byClock = make(map[ChannelKey]*logView, 1)
 	}
 	defer func() {
 		if err == nil {
@@ -77,7 +77,7 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 			Cache:         cache,
 		}
 		if db.engine != nil {
-			iter, iterErr := db.openLogIterator(key, ucfg, views)
+			iter, iterErr := db.openLogIterator(key, ucfg, byClock)
 			if iterErr != nil {
 				return nil, iterErr
 			}
@@ -95,9 +95,9 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 		return nil, channel.NewNotFoundError(key)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
-	viewList := make([]*logView, 0, len(views))
-	for _, v := range views {
-		viewList = append(viewList, v)
+	views := make([]*logView, 0, len(byClock))
+	for _, v := range byClock {
+		views = append(views, v)
 	}
 	return &streamIterator{
 		internal: internal,
@@ -106,7 +106,7 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 			IteratorCommandSetBounds,
 		),
 		cache:     cache,
-		views:     viewList,
+		views:     views,
 		limited:   limited,
 		chunkSize: db.chunkSize,
 	}, nil
@@ -114,12 +114,12 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 
 // openLogIterator opens the iterator of key on the pointer log layout, which takes the
 // stamps of each range from the clock that its segment names. The keys whose newest
-// segment names one clock share its view in views, so they read one state in each step
-// and share the lookups of cfg.Cache. The caller holds db.mu.
+// segment names one clock share its view in byClock, so they read one state in each
+// step and share the lookups of cfg.Cache. The caller holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
-	views map[ChannelKey]*logView,
+	byClock map[ChannelKey]*logView,
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
@@ -129,14 +129,14 @@ func (db *DB) openLogIterator(
 	if st := db.engine.state.Channel(key); st != nil && len(st.Segments) > 0 {
 		clock = st.Segments[len(st.Segments)-1].Clock
 	}
-	view, ok := views[clock]
+	view, ok := byClock[clock]
 	if !ok {
 		clockCh, ok := db.mu.channels[clock]
 		if !ok {
 			clockCh = Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT}
 		}
 		view = newLogView(db.engine, db.Instrumentation, clockCh)
-		views[clock] = view
+		byClock[clock] = view
 	}
 	data := &logSource{view: view, slot: view.add(key)}
 	cfg.Index = view
