@@ -302,6 +302,49 @@ const createICD = async (
   return { added, held: [] };
 };
 
+/** Where a draft goes: the held message that it extends, or the ICD of its new message. */
+interface Destination {
+  /** The entry that reads the topic of the draft, if any. */
+  entry?: PlainReadEntry;
+  icd: icd.Key;
+  /** The held message that the draft appends its fields to. Absent for a new message. */
+  extended?: icd.Message;
+}
+
+/** @param home - The ICD that takes the messages of new topics. */
+const destinationOf = (
+  draft: Draft,
+  entries: PlainReadEntry[],
+  messages: ICD.Messages,
+  home: icd.Key,
+): Destination => {
+  const entry = entries.find((e) => e.topic === draft.topic);
+  const extended =
+    entry == null || draft.read == null
+      ? undefined
+      : ICD.messageOf(messages, entry, draft.read);
+  return { entry, icd: entry?.icd ?? home, extended };
+};
+
+/**
+ * @returns the edits that addTopics makes to ICDs for drafts. With no home, the add
+ * makes a new ICD, so it edits none.
+ */
+const editsOf = (
+  drafts: Draft[],
+  entries: PlainReadEntry[],
+  messages: ICD.Messages,
+  home?: icd.Key,
+): ICD.Edit[] => {
+  if (home == null) return [];
+  return drafts.flatMap((draft): ICD.Edit[] => {
+    const { icd: key, extended } = destinationOf(draft, entries, messages, home);
+    if (extended == null) return [{ icd: key }];
+    // A topic added by name that the task reads adds no fields.
+    return draft.fields.length === 0 ? [] : [{ icd: key, appendsTo: extended.key }];
+  });
+};
+
 interface AddTopicsParams {
   client: Synnax;
   /** The form of the ICD that takes the messages of new topics. */
@@ -334,20 +377,19 @@ const addTopics = async ({
   const reads: [topic: string, Read][] = [];
   format.form.batch(() => {
     for (const draft of drafts) {
-      const entry = entries.find((e) => e.topic === draft.topic);
-      const key = entry?.icd ?? format.key;
+      const {
+        entry,
+        icd: key,
+        extended,
+      } = destinationOf(draft, entries, messages, format.key);
       const { read } = draft;
-      const message =
-        entry == null || read == null
-          ? undefined
-          : ICD.messageOf(messages, entry, read);
-      if (entry != null && message != null) {
-        const appended = ICD.appendFields(inserterOf(key), message, draft.fields);
+      if (entry != null && extended != null) {
+        const appended = ICD.appendFields(inserterOf(key), extended, draft.fields);
         result.held.push({
           key: entry.key,
           read,
           index: draft.index,
-          bindings: bind(draft, appended, message.key),
+          bindings: bind(draft, appended, extended.key),
         });
         continue;
       }
@@ -688,6 +730,17 @@ const Entries: FC<EntriesProps> = ({
   });
   const home = ICD.mostRead(entries.filter(isPlain));
   const format = home == null ? undefined : formats.get(home);
+  const addDisabledReason = (additions: Addition[]): string | undefined =>
+    ICD.addDisabledReason({
+      client,
+      formats,
+      edits: editsOf(
+        additions.filter(isDraft),
+        entries.filter(isPlain),
+        ICD.messagesOf(formats),
+        home,
+      ),
+    });
 
   const add = async () => {
     if (client == null) throw new DisconnectedError();
@@ -706,7 +759,7 @@ const Entries: FC<EntriesProps> = ({
         }),
       };
     });
-    const additions = await discover({ device, entries: held });
+    const additions = await discover({ device, entries: held, addDisabledReason });
     if (additions == null || additions.length === 0) return;
     const drafts = additions.filter(isDraft);
     const tags = additions.filter((a): a is SparkplugReadEntry => !isDraft(a));
