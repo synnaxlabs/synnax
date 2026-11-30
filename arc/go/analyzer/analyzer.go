@@ -15,6 +15,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/analyzer/body"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/constant"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
@@ -22,7 +23,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/function"
-	"github.com/synnaxlabs/arc/analyzer/sequence"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -115,7 +115,7 @@ func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
 
 func collectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 	function.CollectDeclarations(ctx)
-	sequence.CollectDeclarations(ctx)
+	body.CollectDeclarations(ctx)
 }
 
 // propagateCallChannels runs a fixpoint loop over recorded call edges to ensure
@@ -230,12 +230,12 @@ func detectCallCycles(edges *[]acontext.CallEdge, diag *diagnostics.Diagnostics)
 				anySafe = true
 				break
 			}
-			body := findFuncBody(sites[0])
-			if body == nil {
+			block := findFuncBody(sites[0])
+			if block == nil {
 				anySafe = true
 				break
 			}
-			if !blockAlwaysCalls(body, sites) {
+			if !blockAlwaysCalls(block, sites) {
 				anySafe = true
 				break
 			}
@@ -264,23 +264,23 @@ func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
 		adj       = make(map[string][]string)
 		nouns     = make(map[string]string)
 	)
-	for _, body := range root.Children() {
-		if !body.IsTemplate() {
+	for _, holder := range root.Children() {
+		if !holder.IsTemplate() {
 			continue
 		}
-		nouns[body.Name] = flow.BodyNoun(body)
-		bodyUses(ctx, root, body.AST, func(
+		nouns[holder.Name] = flow.BodyNoun(holder)
+		bodyUses(ctx, root, holder.AST, func(
 			callee *symbol.Symbol,
 			site antlr.ParserRuleContext,
 		) {
 			if callee.Parent != root {
 				return
 			}
-			callGraph[body.Name] = append(
-				callGraph[body.Name],
+			callGraph[holder.Name] = append(
+				callGraph[holder.Name],
 				callEdgeInfo{callee: callee.Name, callSite: site},
 			)
-			adj[body.Name] = append(adj[body.Name], callee.Name)
+			adj[holder.Name] = append(adj[holder.Name], callee.Name)
 		})
 	}
 	for _, scc := range graph.TarjanSCC(adj) {
@@ -505,7 +505,7 @@ func analyzeTopLevelAssignment(ctx acontext.Context[parser.IAssignmentContext]) 
 		return
 	}
 	if !ctx.RejectTopLevel(sym, name) {
-		sequence.RejectReactiveAssignment(ctx.Diagnostics, ctx.AST)
+		body.RejectReactiveAssignment(ctx.Diagnostics, ctx.AST)
 	}
 }
 
@@ -518,19 +518,19 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 		} else if decl, _ := parser.DeclarationOf(item); decl != nil {
 			switch decl := decl.(type) {
 			case parser.ISequenceDeclarationContext:
-				sequence.Analyze(ctx.Child(decl))
+				body.AnalyzeSequence(ctx.Child(decl))
 			case parser.IStageDeclarationContext:
-				sequence.AnalyzeTopLevelStage(ctx.Child(decl))
+				body.AnalyzeTopLevelStage(ctx.Child(decl))
 			}
-		} else if body := item.InlineBody(); body != nil {
-			flow.AnalyzeInline(ctx.Child(body))
+		} else if inline := item.InlineBody(); inline != nil {
+			flow.AnalyzeInline(ctx.Child(inline))
 		} else if varDecl := item.VariableDeclaration(); varDecl != nil {
 			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		} else if assign := item.Assignment(); assign != nil {
 			analyzeTopLevelAssignment(ctx.Child(assign))
 		}
 	}
-	sequence.AnalyzeAnonymousBodies(ctx)
+	body.AnalyzeAnonymous(ctx)
 }
 
 func AnalyzeBlock(ctx acontext.Context[parser.IBlockContext]) {

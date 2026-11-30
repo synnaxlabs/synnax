@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package sequence
+package body
 
 import (
 	"strconv"
@@ -264,9 +264,9 @@ func declarationOf[T antlr.ParserRuleContext](
 	return decl
 }
 
-// AnalyzeAnonymousBodies analyzes every synth anonymous scope in the tree; must run
+// AnalyzeAnonymous analyzes every synth anonymous scope in the tree; must run
 // after the top-level analyze loop so bodies can resolve forward references.
-func AnalyzeAnonymousBodies(ctx context.Context[parser.IProgramContext]) {
+func AnalyzeAnonymous(ctx context.Context[parser.IProgramContext]) {
 	var walk func(parent *symbol.Symbol)
 	walk = func(parent *symbol.Symbol) {
 		for _, child := range parent.Children() {
@@ -275,7 +275,7 @@ func AnalyzeAnonymousBodies(ctx context.Context[parser.IProgramContext]) {
 				case parser.IStageDeclarationContext:
 					AnalyzeTopLevelStage(ctx.Child(decl).WithScope(parent))
 				case parser.ISequenceDeclarationContext:
-					Analyze(ctx.Child(decl).WithScope(parent))
+					AnalyzeSequence(ctx.Child(decl).WithScope(parent))
 				}
 			}
 			walk(child)
@@ -435,7 +435,7 @@ func analyzeBody[T antlr.ParserRuleContext](
 		case parser.IStageDeclarationContext:
 			analyzeStage(ctx.Child(decl))
 		case parser.ISequenceDeclarationContext:
-			Analyze(ctx.Child(decl))
+			AnalyzeSequence(ctx.Child(decl))
 		}
 		if body := item.InlineBody(); body != nil {
 			flow.AnalyzeInline(ctx.Child(body))
@@ -452,8 +452,8 @@ func analyzeBody[T antlr.ParserRuleContext](
 	}
 }
 
-// Analyze performs second-pass semantic analysis on a sequence declaration.
-func Analyze(ctx context.Context[parser.ISequenceDeclarationContext]) {
+// AnalyzeSequence performs second-pass semantic analysis on a sequence declaration.
+func AnalyzeSequence(ctx context.Context[parser.ISequenceDeclarationContext]) {
 	seqScope, err := context.ResolveOwnScope(ctx)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))

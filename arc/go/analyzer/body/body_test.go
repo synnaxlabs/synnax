@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package sequence_test
+package body_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/body"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
-	"github.com/synnaxlabs/arc/analyzer/sequence"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -855,7 +855,7 @@ var _ = Describe("Sequence Analyzer", func() {
 		It("Should point the assignment at a flow write", func() {
 			stmt := MustSucceed(parser.ParseStatement("valve = 1"))
 			var diag diagnostics.Diagnostics
-			sequence.RejectReactiveAssignment(&diag, stmt.Assignment())
+			body.RejectReactiveAssignment(&diag, stmt.Assignment())
 			Expect(diag).To(HaveLen(1))
 			Expect(diag[0].Message).
 				To(Equal("invalid assignment: use '<value> -> valve' to write to 'valve'"))
@@ -1264,7 +1264,7 @@ var _ = Describe("Parameters", func() {
 			}
 		`))
 		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
-		sequence.CollectDeclarations(ctx)
+		body.CollectDeclarations(ctx)
 		main := MustSucceed(ctx.Scope.Resolve(bCtx, "main"))
 		Expect(main.Type.Inputs).To(Equal(types.Params{
 			{Name: "valve", Type: types.Chan(types.F64())},
