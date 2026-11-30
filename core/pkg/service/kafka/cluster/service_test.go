@@ -401,7 +401,7 @@ var _ = Describe("Service", func() {
 			c := create(ctx)
 			update := identity(c)
 			update.Rack = 999
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
 				Variant: cluster.IdentityUpdate{Identity: update},
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -608,7 +608,7 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			update := identity(c)
 			update.Rack = createRack(ctx, cluster.Integration)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
 				Variant: cluster.IdentityUpdate{Identity: update},
 			})).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
@@ -627,7 +627,7 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Apply", func() {
+	Describe("ApplyUpdate", func() {
 		It("Should write the identity group and keep the reads", func(
 			ctx SpecContext,
 		) {
@@ -639,7 +639,7 @@ var _ = Describe("Service", func() {
 			update.Brokers = []net.Address{
 				{Host: "10.0.0.2", Port: new(uint16(9093))},
 			}
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
 				Variant: cluster.IdentityUpdate{Identity: update},
 			})).To(Succeed())
 			got := retrieve(ctx, c.Key)
@@ -656,7 +656,7 @@ var _ = Describe("Service", func() {
 			configuration := cluster.Configuration{
 				Reads: []cluster.Read{read("plant", new("pump"), "/t", uuid.New())},
 			}
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
 				Variant: cluster.ConfigurationUpdate{Configuration: configuration},
 			})).To(Succeed())
 			got := retrieve(ctx, c.Key)
@@ -668,7 +668,7 @@ var _ = Describe("Service", func() {
 			c := create(ctx)
 			update := identity(c)
 			update.Rack = createRack(ctx, cluster.Integration)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
 				Variant: cluster.IdentityUpdate{Identity: update},
 			})).To(Succeed())
 			Expect(retrieveStatus(ctx, c.Key).Details.Rack).To(Equal(update.Rack))
@@ -683,7 +683,7 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			update := identity(c)
 			update.Rack = createRack(ctx, cluster.Integration)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
 				Variant: cluster.IdentityUpdate{Identity: update},
 			})).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
@@ -693,7 +693,7 @@ var _ = Describe("Service", func() {
 			"Should reject an invalid update",
 			func(ctx SpecContext, update func(cluster.Cluster) cluster.Update) {
 				c := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, c.Key, update(c))).
+				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, update(c))).
 					To(MatchError(validate.ErrValidation))
 				Expect(retrieve(ctx, c.Key)).To(Equal(c))
 			},
@@ -732,14 +732,14 @@ var _ = Describe("Service", func() {
 			c := create(ctx)
 			update := identity(c)
 			update.Rack = createRack(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
 				Variant: cluster.IdentityUpdate{Identity: update},
 			})).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
 		})
 
 		It("Should return not found for a missing cluster", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), cluster.Update{
 				Variant: cluster.ConfigurationUpdate{},
 			})).To(MatchError(query.ErrNotFound))
 		})
@@ -747,9 +747,99 @@ var _ = Describe("Service", func() {
 		It("Should return not found before it checks an identity", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), cluster.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), cluster.Update{
 				Variant: cluster.IdentityUpdate{},
 			})).To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Apply", func() {
+		set := func(path string, value any) cluster.Action {
+			return cluster.NewSetAction(cluster.SetPayload{
+				Path:  []string{path},
+				Value: value,
+			})
+		}
+
+		It("Should keep edits to different fields from separate dispatches", func(
+			ctx SpecContext,
+		) {
+			c := create(ctx)
+			brokers := []net.Address{{Host: "kafka-2.example.com"}}
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("name", "Mixer"))).
+				To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("brokers", brokers))).
+				To(Succeed())
+			got := retrieve(ctx, c.Key)
+			Expect(got.Name).To(Equal("Mixer"))
+			Expect(got.Brokers).To(Equal(brokers))
+			Expect(retrieveStatus(ctx, c.Key).Name).To(Equal("Mixer"))
+		})
+
+		It("Should write the reads and keep the brokers", func(ctx SpecContext) {
+			c := create(ctx)
+			reads := []cluster.Read{read("plant", nil, "/t", uuid.New())}
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("reads", reads))).
+				To(Succeed())
+			got := retrieve(ctx, c.Key)
+			Expect(got.Reads).To(Equal(reads))
+			Expect(got.Brokers).To(Equal(c.Brokers))
+		})
+
+		It("Should move the status with the rack", func(ctx SpecContext) {
+			c := create(ctx)
+			r := createRack(ctx, cluster.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("rack", r))).To(Succeed())
+			Expect(retrieveStatus(ctx, c.Key).Details.Rack).To(Equal(r))
+		})
+
+		It("Should reject a move to a rack that does not run Kafka", func(
+			ctx SpecContext,
+		) {
+			c := create(ctx)
+			r := createRack(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("rack", r))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
+		})
+
+		It("Should reject an empty broker list", func(ctx SpecContext) {
+			c := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				c.Key,
+				set("brokers", []net.Address{}),
+			)).To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, c.Key)).To(Equal(c))
+		})
+
+		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
+			c := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				c.Key,
+				set("name", "Mixer"),
+				set("key", uuid.New()),
+			)).To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, c.Key)).To(Equal(c))
+		})
+
+		It("Should refuse a create action", func(ctx SpecContext) {
+			c := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				c.Key,
+				cluster.NewCreateAction(cluster.CreatePayload{Cluster: c}),
+			)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should do nothing for an empty action list", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
+		})
+
+		It("Should return not found for a missing cluster", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("name", "Mixer"))).
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 
