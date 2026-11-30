@@ -12,6 +12,7 @@
 import { z } from "zod";
 
 import * as spatial from "@/spatial/types.gen";
+import { zod } from "@/zod";
 
 /** Breakpoint is one point of a table scale. */
 export const breakpointZ = z.object({
@@ -53,7 +54,10 @@ export interface MapScale extends z.infer<typeof mapScaleZ> {}
 export const tableScaleZ = z.object({
   type: z.literal("table"),
   /** breakpoints are the breakpoints, in increasing order of raw value. */
-  breakpoints: breakpointZ.array().default(() => []),
+  breakpoints: breakpointZ
+    .array()
+    .min(2, "must hold at least 2 items")
+    .check(zod.increasing((item: Breakpoint) => item.preScaled, "preScaled")),
 });
 export interface TableScale extends z.infer<typeof tableScaleZ> {}
 
@@ -64,10 +68,7 @@ export const polynomialScaleZ = z.object({
    * coeffs are the coefficients from the constant term up, so that index i holds the
    * coefficient of x^i.
    */
-  coeffs: z
-    .number()
-    .array()
-    .default(() => []),
+  coeffs: z.number().array().min(1, "must be non-empty"),
 });
 export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
 

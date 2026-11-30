@@ -53,8 +53,12 @@ Scale union on type {
         @doc value "maps a raw range linearly onto a scaled range."
     }
     table {
-        breakpoints Breakpoint[] = [] {
-            @doc value "are the breakpoints, in increasing order of raw value."
+        breakpoints Breakpoint[] {
+            @doc value           """
+                are the breakpoints, in increasing order of raw value.
+            """
+            @validate increasing pre_scaled
+            @validate min_length 2
         }
 
         @doc value """
@@ -64,11 +68,12 @@ Scale union on type {
         """
     }
     polynomial {
-        coeffs float64[] = [] {
-            @doc value """
+        coeffs float64[] {
+            @doc value           """
                 are the coefficients from the constant term up, so that index i holds
                 the coefficient of x^i.
             """
+            @validate min_length 1
         }
 
         @doc value "maps raw values to engineering units with a polynomial."

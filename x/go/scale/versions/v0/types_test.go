@@ -56,6 +56,18 @@ var _ = Describe("Scale", func() {
 			v0.Scale{Variant: v0.TableScale{
 				Breakpoints: []v0.Breakpoint{{PreScaled: math.Inf(1)}},
 			}}, false),
+		Entry("a table with one breakpoint",
+			v0.Scale{Variant: v0.TableScale{
+				Breakpoints: []v0.Breakpoint{{PreScaled: 0}},
+			}}, false),
+		Entry("a table whose raw values do not increase",
+			v0.Scale{Variant: v0.TableScale{
+				Breakpoints: []v0.Breakpoint{{PreScaled: 1}, {PreScaled: 1}},
+			}}, false),
+		Entry("a polynomial with no coefficients",
+			v0.Scale{Variant: v0.PolynomialScale{}}, false),
+		Entry("a polynomial with a coefficient",
+			v0.Scale{Variant: v0.PolynomialScale{Coeffs: []float64{0, 1}}}, true),
 		Entry("an empty raw range",
 			v0.Scale{Variant: v0.MapScale{
 				PreScaled: spatial.ClosedBounds{Lower: 1, Upper: 1},

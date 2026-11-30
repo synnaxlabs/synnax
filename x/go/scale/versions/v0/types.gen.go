@@ -122,6 +122,8 @@ func (TableScale) isScaleVariant() {}
 // schema constraints.
 func (t TableScale) Validate() error {
 	v := validate.New("TableScale")
+	v.MinItems("breakpoints", t.Breakpoints, 2)
+	v.Increasing("breakpoints", "pre_scaled", len(t.Breakpoints), func(i int) bool { return t.Breakpoints[i-1].PreScaled < t.Breakpoints[i].PreScaled })
 	for i := range t.Breakpoints {
 		v.Exec(func() error { return validate.PathedError(t.Breakpoints[i].Validate(), "breakpoints", strconv.Itoa(i)) })
 	}
@@ -136,6 +138,14 @@ type PolynomialScale struct {
 }
 
 func (PolynomialScale) isScaleVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PolynomialScale) Validate() error {
+	v := validate.New("PolynomialScale")
+	v.NotEmptySlice("coeffs", p.Coeffs)
+	return v.Error()
+}
 
 // Scale transforms raw hardware values to engineering units.
 type Scale struct {
@@ -266,6 +276,8 @@ func (u Scale) Validate() error {
 	case MapScale:
 		v.Exec(variant.Validate)
 	case TableScale:
+		v.Exec(variant.Validate)
+	case PolynomialScale:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()

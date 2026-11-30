@@ -155,6 +155,21 @@ describe("Transform", () => {
       });
       expect(result.success).toBe(false);
     });
+    it("should reject a table whose raw values do not increase", () => {
+      const result = scale.scaleZ.safeParse({
+        type: "table",
+        breakpoints: [
+          { preScaled: 1, scaled: 0 },
+          { preScaled: 1, scaled: 1 },
+        ],
+      });
+      expect(result.success).toBe(false);
+    });
+    it("should reject a polynomial with no coefficients", () => {
+      expect(scale.scaleZ.safeParse({ type: "polynomial", coeffs: [] }).success).toBe(
+        false,
+      );
+    });
     it("should accept a map scale with an inverted scaled range", () => {
       const result = scale.scaleZ.safeParse({
         type: "map",
