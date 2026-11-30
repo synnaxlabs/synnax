@@ -85,6 +85,11 @@ var _ = Describe("DispatchResponse", func() {
 		Expect(json.Unmarshal(b, &decoded)).To(Succeed())
 		Expect(decoded).To(HaveKeyWithValue("actions", HaveLen(1)))
 	})
+	It("Should send an empty list when the Core added no actions", func() {
+		res, err := actions.NoneAdded[testAction](nil)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(string(MustSucceed(json.Marshal(res)))).To(Equal(`{"actions":[]}`))
+	})
 })
 
 var _ = Describe("State", func() {

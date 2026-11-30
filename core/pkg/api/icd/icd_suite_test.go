@@ -48,7 +48,7 @@ var (
 	create     freighter.UnaryHandler[apiicd.CreateRequest, apiicd.CreateResponse]
 	retrieve   freighter.UnaryHandler[apiicd.RetrieveRequest, apiicd.RetrieveResponse]
 	check      freighter.UnaryHandler[apiicd.CheckRequest, apiicd.CheckResponse]
-	dispatch   freighter.UnaryHandler[apiicd.DispatchRequest, struct{}]
+	dispatch   freighter.UnaryHandler[apiicd.DispatchRequest, apiicd.DispatchResponse]
 	importFile freighter.UnaryHandler[apiicd.ImportRequest, apiicd.ImportResponse]
 	del        freighter.UnaryHandler[apiicd.DeleteRequest, struct{}]
 )

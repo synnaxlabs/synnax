@@ -78,6 +78,12 @@ type DispatchResponse[A any] struct {
 	Actions []A `json:"actions"`
 }
 
+// NoneAdded returns the response to a dispatch to which the Core added no actions, and
+// err.
+func NoneAdded[A any](err error) (DispatchResponse[A], error) {
+	return DispatchResponse[A]{Actions: []A{}}, err
+}
+
 // State attaches the action batches of one service to the transactions that apply
 // them. Construct it once in OpenService and hand Dispatcher() to each Writer.
 type State[K comparable, A any] struct {

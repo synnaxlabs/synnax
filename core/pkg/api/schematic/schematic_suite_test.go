@@ -68,7 +68,7 @@ var (
 		apischematic.RetrieveRequest,
 		apischematic.RetrieveResponse,
 	]
-	dispatchSymbol freighter.UnaryHandler[apisymbol.DispatchRequest, struct{}]
+	dispatchSymbol freighter.UnaryHandler[apisymbol.DispatchRequest, apisymbol.DispatchResponse]
 	importFile     freighter.UnaryHandler[apiimex.ImportRequest, apiimex.ImportResponse]
 	proj           project.Project
 	projectSvc     *project.Service

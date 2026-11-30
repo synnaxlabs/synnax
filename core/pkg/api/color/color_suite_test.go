@@ -44,7 +44,7 @@ var (
 	// create, del, dispatch, and retrieve run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apicolor.CreateRequest, apicolor.CreateResponse]
 	del      freighter.UnaryHandler[apicolor.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apicolor.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apicolor.DispatchRequest, apicolor.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apicolor.RetrieveRequest,
 		apicolor.RetrieveResponse,
