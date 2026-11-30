@@ -66,11 +66,16 @@ public:
 
 struct Program {
     ir::IR ir;
-    state::State state;
+    std::shared_ptr<state::State> state;
 
     explicit Program(const std::string &node_type):
         ir(build_ir(node_type)),
-        state(state::Config{.ir = ir, .channels = {}}, errors::noop_handler) {}
+        state(ASSERT_NIL_P(
+            state::State::open(
+                state::Config{.ir = ir, .channels = {}},
+                errors::noop_handler
+            )
+        )) {}
 
     static ir::IR build_ir(const std::string &node_type) {
         ir::Node node;
@@ -82,7 +87,11 @@ struct Program {
     }
 
     Config config() {
-        return Config(this->ir, this->ir.nodes[0], ASSERT_NIL_P(this->state.node("n")));
+        return Config(
+            this->ir,
+            this->ir.nodes[0],
+            ASSERT_NIL_P(this->state->node("n"))
+        );
     }
 };
 
