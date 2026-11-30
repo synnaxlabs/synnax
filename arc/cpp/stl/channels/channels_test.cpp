@@ -2126,7 +2126,7 @@ TEST(BoolChannelTest, NormalizesNonzeroWriteToOne) {
 class OnUnderTest {
 public:
     ir::IR ir;
-    std::unique_ptr<runtime::state::State> s;
+    std::shared_ptr<runtime::state::State> s;
     std::unique_ptr<runtime::node::Node> node;
 
     OnUnderTest(
@@ -2148,9 +2148,8 @@ public:
         ir_node.inputs.push_back(channel_config);
         this->ir.nodes.push_back(ir_node);
         runtime::state::Config cfg{.ir = this->ir, .channels = channels};
-        this->s = std::make_unique<runtime::state::State>(
-            cfg,
-            runtime::errors::noop_handler
+        this->s = ASSERT_NIL_P(
+            runtime::state::State::open(cfg, runtime::errors::noop_handler)
         );
         channels::Module module(nullptr, nullptr);
         this->node = ASSERT_NIL_P(module.create(
