@@ -742,13 +742,16 @@ describe("wrapForm", () => {
       const Renderer = createRenderer({
         Form: DeviceProbe,
         onConfigure: async (_client, config) => {
+          // The edit can reach the form before the dispatch resolves, so the wait
+          // starts first to cover its render.
+          const shown = screen.findByText(`device:${DEVICES.remote}`);
           expect(
             await other.tasks.dispatch(
               draft.key,
               task.set({ path: ["config", "device"], value: DEVICES.remote }),
             ),
           ).toBe(true);
-          await screen.findByText(`device:${DEVICES.remote}`);
+          await shown;
           return [config, 0];
         },
       });
