@@ -144,7 +144,7 @@ var _ = Describe("Dispatch", func() {
 		server, ok := transport.DeviceDispatch.(*fgrpc.UnaryServer[
 			device.DispatchRequest,
 			*grpcdevice.DispatchRequest,
-			struct{},
+			device.DispatchResponse,
 			*emptypb.Empty,
 		])
 		Expect(ok).To(BeTrue())

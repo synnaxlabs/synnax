@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/freighter/grpc"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/freighter/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 // The servers under test take the backward request and forward response translators
@@ -71,11 +72,10 @@ func (responseBackwardTranslator) Backward(
 
 var _ = Describe("DropTranslator", func() {
 	It("Should forward any response as an empty message", func(ctx SpecContext) {
-		res, err := grpc.DropTranslator[testutil.Response]{}.Forward(
+		res := MustSucceed(grpc.DropTranslator[testutil.Response]{}.Forward(
 			ctx,
 			testutil.Response{ID: 1, Message: "dropped"},
-		)
-		Expect(err).ToNot(HaveOccurred())
+		))
 		Expect(res).ToNot(BeNil())
 	})
 })

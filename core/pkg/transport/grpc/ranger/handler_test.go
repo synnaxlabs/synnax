@@ -152,7 +152,7 @@ var _ = Describe("Dispatch", func() {
 		server, ok := transport.RangeDispatch.(*fgrpc.UnaryServer[
 			ranger.DispatchRequest,
 			*grpcranger.DispatchRequest,
-			struct{},
+			ranger.DispatchResponse,
 			*emptypb.Empty,
 		])
 		Expect(ok).To(BeTrue())
