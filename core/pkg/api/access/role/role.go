@@ -64,6 +64,9 @@ type (
 	// CreateRequest holds the roles to create.
 	CreateRequest struct {
 		Roles []rbacrole.Role `json:"roles"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse holds the created roles.
 	CreateResponse struct {
@@ -78,11 +81,11 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.Role.NewWriter(tx, allowInternal)
+	w := s.internal.Role.NewWriter(tx, allowInternal).WithDispatchKey(req.DispatchKey)
 	if err := w.CreateMany(ctx, &req.Roles); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Roles: req.Roles}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single role. DispatchKey is

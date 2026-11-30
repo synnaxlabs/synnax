@@ -131,15 +131,17 @@ static ir::IR sole_derivation_ir() {
 /// out, so a Program must stay put for the test's duration.
 class Program {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     explicit Program(ir::IR prog):
         prog(std::move(prog)),
-        state(
-            runtime::state::Config{.ir = this->prog, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = this->prog, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
     Program(const Program &) = delete;
     Program &operator=(const Program &) = delete;
@@ -147,7 +149,7 @@ public:
     [[nodiscard]] const ir::IR &ir() const { return this->prog; }
 
     runtime::state::Node node(const std::string &key) {
-        return ASSERT_NIL_P(this->state.node(key));
+        return ASSERT_NIL_P(this->state->node(key));
     }
 };
 

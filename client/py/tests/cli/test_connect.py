@@ -61,7 +61,7 @@ class TestPromptedConnection:
         assert not connect.login(user.prompt, clusters)
         assert not any("CA certificate" in q for q in user.questions)
         assert user.err.getvalue().splitlines()[-1] == (
-            f"Cannot reach Synnax server at 127.0.0.1:{closed_port}"
+            f"Cannot reach Core at 127.0.0.1:{closed_port}"
         )
         assert clusters.get() is None
 
@@ -71,7 +71,7 @@ class TestPromptedConnection:
         user = Scripted("127.0.0.1", silent_port, "admin", "secret", "n")
         assert not connect.login(user.prompt, clusters)
         assert user.err.getvalue().splitlines()[-1] == (
-            f"No response from Synnax server at 127.0.0.1:{silent_port}"
+            f"No response from Core at 127.0.0.1:{silent_port}"
         )
         assert clusters.get() is None
 

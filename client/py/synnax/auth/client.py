@@ -29,7 +29,6 @@ from synnax.auth import apikey, password, session
 from synnax.auth.types_gen import PasswordProof, Proof, Session
 from synnax.exceptions import ExpiredToken, InvalidToken, SessionEnded
 from synnax.user.types_gen import User
-from synnax.util.send_required import send_required
 
 _API_KEY_PREFIX = "syk_"
 
@@ -115,8 +114,7 @@ class Client:
 
     def authenticate(self) -> None:
         """Opens a session with the stored proof."""
-        res = send_required(
-            self.client,
+        res = self.client.send(
             _SESSION_CREATE_ENDPOINT,
             _SessionCreateRequest(proof=self.proof),
             _SessionCreateResponse,
@@ -128,9 +126,7 @@ class Client:
 
     def retrieve_methods(self) -> list[str]:
         """Returns the login methods the Core accepts. Needs no session."""
-        return send_required(
-            self.client, _METHODS_ENDPOINT, Empty(), _MethodsResponse
-        ).methods
+        return self.client.send(_METHODS_ENDPOINT, Empty(), _MethodsResponse).methods
 
     @property
     def subject(self) -> resource.ID | None:
@@ -141,9 +137,7 @@ class Client:
         """Reports activity on the session so it does not idle out, and returns the
         session the Core sees.
         """
-        res = send_required(
-            self.client, _SESSION_RENEW_ENDPOINT, Empty(), _SessionRenewResponse
-        )
+        res = self.client.send(_SESSION_RENEW_ENDPOINT, Empty(), _SessionRenewResponse)
         self.session = res.session
         self.user = res.user
         return res.session

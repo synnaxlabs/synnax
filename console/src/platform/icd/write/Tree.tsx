@@ -12,6 +12,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
+import { ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, type record, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -23,12 +24,17 @@ import {
 } from "react";
 
 import { copyName, copyPointer } from "@/platform/icd/fieldNames";
-import { createJSONField } from "@/platform/icd/Fields";
-import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
-import { fieldsPath, jsonFields } from "@/platform/icd/read";
+import { createMessageField } from "@/platform/icd/Fields";
+import {
+  type FormatForm,
+  formatOf,
+  heldMessage,
+  useFormats,
+} from "@/platform/icd/Formats";
+import { type Field, fieldsPath, jsonFields, writeFields } from "@/platform/icd/read";
 import { Tree as ICDTree } from "@/platform/icd/tree";
 import { FieldDetails } from "@/platform/icd/write/Details";
-import type { ChannelNaming } from "@/platform/icd/write/write";
+import { type ChannelNaming, unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** A target of a write task, in the task's form. */
@@ -54,13 +60,16 @@ export interface Pane {
   details: ReactNode;
 }
 
-/** What the tree shows of a field. Its pointer tells whether a copy can take one. */
-type TreeField = Pick<icd.JSONField, "key" | "name" | "pointer">;
+/** What the tree shows of a field, and whether a copy can take a place of its own. */
+interface TreeField extends Pick<Field, "key" | "name"> {
+  copyable: boolean;
+}
 
-const treeFieldOf = ({ key, name, pointer }: icd.JSONField): TreeField => ({
-  key,
-  name,
-  pointer,
+// Only a JSON field copies, and one at the whole document leaves no pointer free.
+const treeFieldOf = (field: Field): TreeField => ({
+  key: field.key,
+  name: field.name,
+  copyable: "pointer" in field && field.pointer !== "",
 });
 
 /** A node of the tree that is not a group. */
@@ -153,6 +162,9 @@ const plannedOf = (
 interface FieldItemProps extends Tree.ItemRenderProps<string> {
   bindingsPath: deep.Path<icd.WriteBinding[]>;
   disabledPath: deep.Path<boolean>;
+  /** The open form of the ICD of the message. */
+  format: FormatForm;
+  message: icd.MessageKey;
   field: TreeField;
   stored: channel.Key;
 }
@@ -160,12 +172,19 @@ interface FieldItemProps extends Tree.ItemRenderProps<string> {
 const FieldItem = ({
   bindingsPath: path,
   disabledPath,
+  format,
+  message,
   field,
   stored,
   ...props
 }: FieldItemProps) => {
   const bindings = PForm.useFieldValue(path);
   const skipped = PForm.useFieldValue(disabledPath);
+  const payload = PForm.useFieldValue(PICD.formPath.messages[message].payload, {
+    ctx: format,
+  });
+  const unsent =
+    payload.format === "binary" && unselected(payload, bindings).has(field.key);
   const i = bindings.findIndex((b) => b.field === field.key);
   const source = i < 0 ? "default" : bindings[i].type;
   return (
@@ -182,7 +201,7 @@ const FieldItem = ({
     >
       {source !== "channel" && (
         <Text.Text level="small" color={8}>
-          {source === "value" ? "Value" : "Default"}
+          {unsent ? "Not sent" : source === "value" ? "Value" : "Default"}
         </Text.Text>
       )}
     </Task.Views.TreeFieldItem>
@@ -223,7 +242,9 @@ export const useTree = <T extends Target>({
           ? null
           : [
               sent.message,
-              jsonFields(heldMessage(formats, sent.icd, sent.message)).map(treeFieldOf),
+              writeFields(heldMessage(formats, sent.icd, sent.message)).map(
+                treeFieldOf,
+              ),
             ],
       ];
     }),
@@ -301,29 +322,24 @@ export const useTree = <T extends Target>({
     if (sent == null) throw new Error(`Target ${target} sends no message`);
     return sent;
   };
-  const sendsJSON = (target: string): boolean => {
+  const takesFields = (target: string): boolean => {
     const sent = sentBy(target);
-    if (sent == null) return false;
-    return (
-      formats
-        .get(sent.icd)
-        ?.value()
-        .messages.find(({ key }) => key === sent.message)?.payload.format === "json"
-    );
+    return sent != null && heldMessage(formats, sent.icd, sent.message) != null;
   };
 
   /**
-   * Adds a field to the JSON message of a target and to its ICD, and selects it. The
-   * Suit of the target binds it.
+   * Adds a field to the message of a target and to its ICD, and selects it. The Suit of
+   * the target binds it.
    */
   const addField = (target: string) => {
     const sent = sending(target);
-    const fields = jsonFields(heldMessage(formats, sent.icd, sent.message));
-    const field = createJSONField(fields);
+    const held = heldMessage(formats, sent.icd, sent.message);
+    if (held == null) throw new Error(`ICD ${sent.icd} has no message ${sent.message}`);
+    const field = createMessageField(held.payload);
     formatOf(formats, sent.icd).insert(
       fieldsPath(sent.message),
       field,
-      fields.at(-1)?.key,
+      held.payload.fields.at(-1)?.key,
     );
     setAdded(field.key);
     setCreated((prev) => [...prev, field.key]);
@@ -450,8 +466,7 @@ export const useTree = <T extends Target>({
     });
     if (fields.length > 0) {
       const onlyFields = fields.length === keys.length;
-      // A field at the whole document leaves no pointer free for a copy.
-      const copyable = onlyFields && fields.every(({ field }) => field.pointer !== "");
+      const copyable = onlyFields && fields.every(({ field }) => field.copyable);
       const deleted = fields.map(({ target, field }) => {
         const { icd: icdKey, message } = sending(target);
         return { icd: icdKey, message, field };
@@ -470,7 +485,7 @@ export const useTree = <T extends Target>({
     const off = chosen.filter((key) => ctx.get(disabledPath(key)).value);
     const [only] = keys;
     const addable =
-      keys.length === 1 && byKey.get(only)?.kind === "target" && sendsJSON(only);
+      keys.length === 1 && byKey.get(only)?.kind === "target" && takesFields(only);
     return (
       <Task.Views.ContextMenu
         keys={chosen}
@@ -498,6 +513,8 @@ export const useTree = <T extends Target>({
           {...p}
           bindingsPath={sent.path.bindings}
           disabledPath={disabledPath(node.target)}
+          format={formatOf(formats, sent.icd)}
+          message={sent.message}
           field={node.field}
           stored={plannedOf(plans, sent, node.field).stored}
         />
