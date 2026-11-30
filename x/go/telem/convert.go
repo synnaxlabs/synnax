@@ -54,7 +54,6 @@ func (e conversionError) Error() string {
 	return fmt.Sprintf("cannot convert %s series to %s", withArticle(e.From), e.To)
 }
 
-// withArticle returns dt after the indefinite article of its name.
 // textError is the error of a text sample that is not the canonical text of a value of
 // the data type it converts to.
 type textError struct {
@@ -75,6 +74,7 @@ func (e textError) Error() string {
 	)
 }
 
+// withArticle returns dt after the indefinite article of its name.
 func withArticle(dt DataType) string {
 	if strings.HasPrefix(string(dt), "int") {
 		return "an " + string(dt)
@@ -87,9 +87,8 @@ func withArticle(dt DataType) string {
 // zero for an integer type. A boolean is 1 or 0 as a number, and a number is true as a
 // boolean unless it is 0. A uuid converts to a string as the canonical text of each
 // value, and a string converts to a uuid by parsing that text. A string and JSON
-// convert
-// to each other as they are. It returns s when dt is its data type. It returns an
-// OutOfRangeError when a sample is out of the range of dt or is a NaN for an integer
+// convert to each other as they are. It returns s when dt is its data type. It returns
+// an OutOfRangeError when a sample is out of the range of dt or is a NaN for an integer
 // type, an error that names a string sample that is not the canonical text of a uuid,
 // and an error for any other pair of types that are not numbers, timestamps, or
 // booleans.
