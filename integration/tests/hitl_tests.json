@@ -30,6 +30,10 @@
       ]
     },
     {
+      "sequence_name": "Modbus",
+      "tests": [{ "case": "hitl/modbus_relay" }]
+    },
+    {
       "sequence_name": "EtherCAT Driver restarts",
       "isolated": true,
       "tests": [{ "case": "hitl/ethercat_restarts" }]
