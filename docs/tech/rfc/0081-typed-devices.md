@@ -466,8 +466,10 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
 
    Modbus rows change as follows:
    - No `transport` is TCP; `*_ms` become spans; `swap_*` become `*_swapped`.
-   - `max_registers` becomes `max_read_registers` and `write_codes` becomes
-     `write_function`. A `max_gap` above 125 clamps to 125.
+   - TCP `host` and `port` become `address`; port 502 becomes absent. An empty host or
+     port 0 quarantines the row.
+   - `requests` becomes `request_policy`. `max_registers` becomes `max_read_registers`
+     and `write_codes` becomes `write_function`. A `max_gap` above 125 clamps to 125.
    - A channel key parses (type prefix, address, data type or bit) to a location; a read
      takes its channel's index, or drops with a warning. A whole-value register key with
      no data type takes its channel's. When two keys give one location, the key with a
