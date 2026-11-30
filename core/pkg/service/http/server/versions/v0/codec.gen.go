@@ -471,12 +471,8 @@ func (s Server) EncodeOrc(w *orc.Writer) error {
 	if err := s.Scheme.EncodeOrc(w); err != nil {
 		return err
 	}
-	w.String(s.Host)
-	if s.Port != nil {
-		w.Bool(true)
-		w.Uint16(uint16(*s.Port))
-	} else {
-		w.Bool(false)
+	if err := s.Address.EncodeOrc(w); err != nil {
+		return err
 	}
 	w.String(s.BasePath)
 	w.Int64(int64(s.Timeout))
@@ -527,21 +523,8 @@ func (s *Server) DecodeOrc(r *orc.Reader) error {
 	if err = s.Scheme.DecodeOrc(r); err != nil {
 		return err
 	}
-	if s.Host, err = r.String(); err != nil {
+	if err = s.Address.DecodeOrc(r); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv uint16
-			if hv, err = r.Uint16(); err != nil {
-				return err
-			}
-			s.Port = &hv
-		}
 	}
 	if s.BasePath, err = r.String(); err != nil {
 		return err

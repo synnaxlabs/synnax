@@ -24,6 +24,7 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/net/json.gen.h"
 #include "x/cpp/telem/telem.h"
 
 namespace synnax::http::server {
@@ -165,8 +166,7 @@ inline Server Server::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
                                        : Scheme{HTTPSScheme{}},
-        .host = parser.required_field<std::string>("host"),
-        .port = parser.field<std::optional<std::uint16_t>>("port"),
+        .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
             "timeout",
@@ -191,8 +191,7 @@ inline x::json::json Server::to_json() const {
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["scheme"] = ::synnax::http::server::to_json(this->scheme);
-    j["host"] = this->host;
-    if (this->port.has_value()) j["port"] = *this->port;
+    j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
     j["max_concurrent_requests"] = this->max_concurrent_requests;
@@ -234,8 +233,7 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
                                        : Scheme{HTTPSScheme{}},
-        .host = parser.required_field<std::string>("host"),
-        .port = parser.field<std::optional<std::uint16_t>>("port"),
+        .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
             "timeout",
@@ -256,8 +254,7 @@ inline x::json::json Identity::to_json() const {
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["scheme"] = ::synnax::http::server::to_json(this->scheme);
-    j["host"] = this->host;
-    if (this->port.has_value()) j["port"] = *this->port;
+    j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
     j["max_concurrent_requests"] = this->max_concurrent_requests;
