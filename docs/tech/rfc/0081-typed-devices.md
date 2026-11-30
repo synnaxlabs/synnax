@@ -546,11 +546,15 @@ green at every step. The migration brings 0.59 data forward near the end.
   These shapes have not shipped, so no migration rewrites them.
 - **Phases 8a to 8c: Schemas and services.** MQTT, Kafka, Sift, with types and roles.
 - **Phase 8d: Create and rename.** For every make, LabJack included, `Create` refuses a
-  key that exists, a batch accepts the `dispatch` route, and each client gets `rename`.
+  key that exists, and each client gets `rename`. For every make with a `dispatch`
+  route, a batch accepts it. EtherCAT and HTTP get it in their phase below.
 - **Phases 8e to 8j: Dispatch-only edits, one resource each.** NI chassis, NI device,
-  OPC UA server, EtherCAT master, EtherCAT slave, and HTTP server. Each phase deletes
-  the `Update` union, the `Update` handler, and the `/update` route, and moves every
-  client and the Console to `dispatch`. After 8j, `dispatch` is the only edit route.
+  OPC UA server, EtherCAT master, EtherCAT slave, and HTTP server. EtherCAT and HTTP
+  have no `dispatch` route yet, so their phases first add one: actions, `Writer.Apply`,
+  the action channel, the batch entry, and `rename` in each client. Each phase then
+  deletes the `Update` union, the `Update` handler, and the `/update` route, and moves
+  every client and the Console to `dispatch`. After 8j, `dispatch` is the only edit
+  route.
 - **Phase 8k: Edit route guard.** A Core spec fails when an API service registers an
   `update` route for a resource that has a `dispatch` route.
 - **Phases 9 to 14: Driver, one integration each.** Scanner and tasks on the typed
