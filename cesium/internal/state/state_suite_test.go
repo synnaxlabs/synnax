@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -28,7 +29,10 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // refused matches the error of a log record or a head that breaks a rule of the state.
 func refused() types.GomegaMatcher {
-	return MatchError(ContainSubstring("refused by the state"))
+	return SatisfyAll(
+		MatchError(state.ErrRefused),
+		MatchError(ContainSubstring("refused by the state")),
+	)
 }
 
 // conflict matches the error of a writer open or a commit that reaches stored data or

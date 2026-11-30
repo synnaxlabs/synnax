@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -198,7 +199,7 @@ var _ = Describe("Log", func() {
 	})
 
 	DescribeTable(
-		"Should refuse a config with a field that is not set",
+		"Should refuse a config with a field that is not set or not valid",
 		func(change func(*log.Config), field string) {
 			cfg := log.Config{
 				FS:         xfs.NewMem(),
@@ -228,6 +229,11 @@ var _ = Describe("Log", func() {
 		),
 		Entry("generation", func(c *log.Config) { c.Generation = 0 }, "generation"),
 		Entry("sequence", func(c *log.Config) { c.Sequence = 0 }, "sequence"),
+		Entry(
+			"negative prepare retry",
+			func(c *log.Config) { c.PrepareRetry = -time.Second },
+			"prepare_retry",
+		),
 	)
 
 	for fsName, makeFS := range fstestutil.FileSystems {

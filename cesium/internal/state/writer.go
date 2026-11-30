@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -26,9 +27,9 @@ var (
 	// errConflict is the error of a writer open or a commit that reaches stored data or
 	// another writer's claim.
 	errConflict = errors.Wrap(validate.ErrValidation, "write conflict")
-	// errExhausted is the error of a new stretch when every stored alignment number is
+	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
-	errExhausted = errors.New("alignment numbers are exhausted")
+	ErrExhausted = errors.New("alignment numbers are exhausted")
 )
 
 const (
@@ -47,14 +48,22 @@ type WriterKey struct {
 // WriterConfig is the configuration of a writer.
 type WriterConfig struct {
 	// Keys are the keys that the writer writes. Each is timed by Clock.
+	//
+	// [OPTIONAL]
 	Keys []WriterKey
 	// Clock is the clock key of every key. A writer that writes data against stored
 	// stamps does not list its clock in Keys, and pins the clock over its commits.
+	//
+	// [OPTIONAL]
 	Clock uint32
 	// Start is the first stamp that the writer may write.
+	//
+	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Bounded makes each claim cover one nanosecond at Start and grow to the end of
 	// each commit. A claim that is not bounded runs from Start to the end of time.
+	//
+	// [OPTIONAL]
 	Bounded bool
 }
 
@@ -98,12 +107,13 @@ func (r *openRequest) fail(err error) { r.w.done <- err }
 
 func (r *openRequest) run(s *State) { r.w.done <- s.openWriter(r.w) }
 
-// OpenWriter opens a writer of cfg. It returns an error that wraps
-// validate.ErrValidation when the start lies in stored data of one of its keys, when a
-// bounded claim starts inside another claim, or when another writer that is not bounded
-// claims one of its keys. The writer takes over each open segment of its keys that no
-// writer holds, when it has the same clock, type, and version, and every commit of it
-// is durable. The open queues until Run runs it: when ctx ends first, OpenWriter
+// OpenWriter opens a writer of cfg. It returns an error that wraps query.ErrNotFound
+// when one of its keys or its clock has a live delete intent. It returns an error that
+// wraps validate.ErrValidation when the start lies in stored data of one of its keys,
+// when a bounded claim starts inside another claim, or when another writer that is not
+// bounded claims one of its keys. The writer takes over each open segment of its keys
+// that no writer holds, when it has the same clock, type, and version, and every commit
+// of it is durable. The open queues until Run runs it: when ctx ends first, OpenWriter
 // returns the error of ctx, and the open never runs.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
@@ -125,6 +135,10 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 
 func (s *State) openWriter(w *Writer) error {
 	start := w.cfg.Start
+	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
+	if err := s.core.liveIntent(keys); err != nil {
+		return err
+	}
 	for key := range w.types {
 		ch := s.core.channels[key]
 		if ch == nil {
@@ -160,7 +174,6 @@ func (s *State) openWriter(w *Writer) error {
 	if w.cfg.Bounded {
 		end = start
 	}
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
 			continue
@@ -179,6 +192,17 @@ func (s *State) openWriter(w *Writer) error {
 	}
 	s.takeOver(w)
 	s.storeKeysIfChanged()
+	return nil
+}
+
+// liveIntent returns an error that wraps query.ErrNotFound for the first of keys with a
+// live delete intent.
+func (c *core) liveIntent(keys []uint32) error {
+	for _, key := range keys {
+		if c.intents.Contains(key) {
+			return errors.Wrapf(query.ErrNotFound, "key %d has a delete intent", key)
+		}
+	}
 	return nil
 }
 
@@ -262,7 +286,7 @@ func (r *alignmentRequest) run(s *State) {
 		s.reserveAhead()
 		r.w.done <- nil
 	case s.core.limits.Alignments >= uint64(telem.LeadingDomain):
-		r.w.done <- errExhausted
+		r.w.done <- ErrExhausted
 	default:
 		s.park(r)
 	}
@@ -413,7 +437,7 @@ func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
 
-// NewAlignment gives out the alignment number of a new stretch. It returns an error
+// NewAlignment gives out the alignment number of a new stretch. It returns ErrExhausted
 // when every number below the numbers of unstored data is given out.
 func (w *Writer) NewAlignment() (uint32, error) {
 	r := &alignmentRequest{w: w}

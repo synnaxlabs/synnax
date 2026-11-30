@@ -28,16 +28,26 @@ var errClosed = errors.New("state is closed")
 // Config is the configuration of a state.
 type Config struct {
 	// Versions are the segment format versions that this binary reads.
+	//
+	// [REQUIRED]
 	Versions set.Set[uint16]
 	// Version is the segment format version of new segments, one of Versions.
+	//
+	// [REQUIRED]
 	Version uint16
 	// Append queues an entry for the log and returns at once. The state appends a
 	// Reserve with it before it gives out a value above the durable limit.
+	//
+	// [REQUIRED]
 	Append func(e *log.Entry)
 	// Executor runs each step of the owner. It must run every function it gets.
+	//
+	// [REQUIRED]
 	Executor func(f func())
 	// OnHead gets the durable snapshot that the head of the log of generation holds, on
 	// a step of the owner. It must return at once.
+	//
+	// [REQUIRED]
 	OnHead func(generation uint64, s *Snapshot)
 }
 
@@ -90,8 +100,8 @@ type State struct {
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
-// head at once. It returns an error when a value of head breaks a rule, or
-// log.ErrUnknown for a segment format version that this binary does not read.
+// head at once. It returns an error that wraps ErrRefused when a value of head breaks a
+// rule, or log.ErrUnknown for a segment format version that this binary does not read.
 func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -112,8 +122,8 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 }
 
 // Replay applies the records of the durable entry of sequence, in replay mode, before
-// Run. It returns an error for a record that breaks a rule, or log.ErrUnknown for one
-// this binary does not apply.
+// Run. It returns an error that wraps ErrRefused for a record that breaks a rule, or
+// log.ErrUnknown for one this binary does not apply.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
 	return s.core.apply(sequence, records)
 }

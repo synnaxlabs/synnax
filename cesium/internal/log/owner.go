@@ -15,9 +15,12 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/override"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -82,17 +85,34 @@ type Config struct {
 	// OnDurable gets the sequence and the records of each entry once its frame is
 	// synced, in log order and before the entry's ack, on the step of the owner. It
 	// must not block on the log.
+	//
+	// [REQUIRED]
 	OnDurable func(sequence uint64, records []Record)
 	// OnRefused gets the records of each entry that the log refuses and the error that
 	// refuses it, before the entry's ack. The log calls it on its step, or on the
 	// caller of Append for an entry refused at once. It must return at once.
+	//
+	// [REQUIRED]
 	OnRefused func(records []Record, err error)
 	// Prepare asks for the file of the log of generation next and returns at once. The
 	// hook later answers with Log.Prepared.
+	//
+	// [REQUIRED]
 	Prepare func(next uint64)
+	// PrepareRetry is the least time from a failed answer to Prepare until the log asks
+	// for the file again, on the first frame past three quarters after it.
+	//
+	// [OPTIONAL] Default: 1 second
+	PrepareRetry time.Duration
+	// Clock times PrepareRetry.
+	//
+	// [OPTIONAL] Default: xtime.Real
+	Clock xtime.Clock
 	// OnSwitched reports that the log of generation is live, after every entry of the
 	// log before it went to OnDurable and before any entry of it does. It must return
 	// at once.
+	//
+	// [REQUIRED]
 	OnSwitched func(generation uint64)
 	// DB is the identity of the database.
 	//
@@ -112,8 +132,15 @@ type Config struct {
 	PrevCRC uint32
 }
 
+// withDefaults returns c with each optional field that is not set at its default.
+func (c Config) withDefaults() Config {
+	c.PrepareRetry = override.Numeric(time.Second, c.PrepareRetry)
+	c.Clock = override.Nil(xtime.Real, c.Clock)
+	return c
+}
+
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
-// set.
+// set or not valid.
 func (c Config) validate() error {
 	v := validate.New("log.Config")
 	v.NotNil("fs", c.FS)
@@ -124,6 +151,7 @@ func (c Config) validate() error {
 	v.NotNil("on_switched", c.OnSwitched)
 	v.Positive("generation", c.Generation)
 	v.Positive("sequence", c.Sequence)
+	v.Positive("prepare_retry", c.PrepareRetry)
 	return v.Error()
 }
 
@@ -154,9 +182,10 @@ type Log struct {
 		err     error
 		closing bool
 		// prepared is the newest generation whose file is ready, and prepareErr the
-		// error of the last Prepare that failed.
+		// error of the last Prepare that failed, answered at failedAt.
 		prepared   uint64
 		prepareErr error
+		failedAt   time.Time
 		// asked is true while the log waits for the answer to a Prepare that it asked
 		// again after a failure.
 		asked bool
@@ -182,6 +211,7 @@ type Log struct {
 // log, ready for its first frame. The size of the file is the size of the log, a whole
 // number of blocks of at least 8 times DeleteReserve.
 func Start(cfg Config) (*Log, error) {
+	cfg = cfg.withDefaults()
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}

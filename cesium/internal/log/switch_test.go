@@ -13,6 +13,8 @@ import (
 	"context"
 	"encoding/binary"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +23,15 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+)
+
+const (
+	// zeroFill is how long a spec waits for Prepare to zero a log file of logSize
+	// bytes, which takes seconds on a loaded host.
+	zeroFill = 10 * time.Second
+	// retry is the PrepareRetry of each log under test.
+	retry = time.Minute
 )
 
 // switches records the calls that a log makes to its switch hooks.
@@ -57,13 +68,16 @@ var _ = Describe("Switch", func() {
 				ran   chan error
 				hook  *durables
 				calls *switches
+				clock *timetestutil.Clock
 			)
 
 			// open starts log 3 of logSize bytes, and answers each Prepare with answer.
 			open := func(answer func(next uint64)) {
 				GinkgoHelper()
+				var answers sync.WaitGroup
 				fs = opfs.New(makeFS(), "write", "sync", "syncdir")
 				hook, calls = &durables{}, &switches{}
+				clock = timetestutil.NewClock(time.Unix(0, 0))
 				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
 				l = MustSucceed(log.Start(log.Config{
 					FS:        fs,
@@ -72,12 +86,14 @@ var _ = Describe("Switch", func() {
 					OnRefused: hook.onRefused,
 					Prepare: func(next uint64) {
 						calls.prepare(next)
-						go answer(next)
+						answers.Go(func() { answer(next) })
 					},
-					OnSwitched: calls.onSwitched,
-					DB:         db,
-					Generation: generation,
-					Sequence:   5,
+					OnSwitched:   calls.onSwitched,
+					PrepareRetry: retry,
+					Clock:        clock,
+					DB:           db,
+					Generation:   generation,
+					Sequence:     5,
 				}))
 				ran = make(chan error, 1)
 				ctx, cancel := context.WithCancel(context.Background())
@@ -86,6 +102,7 @@ var _ = Describe("Switch", func() {
 					Expect(l.Close()).To(Succeed())
 					Eventually(ran).Should(Receive(BeNil()))
 					cancel()
+					answers.Wait()
 				})
 			}
 
@@ -142,7 +159,8 @@ var _ = Describe("Switch", func() {
 						ready(next)
 						done <- next
 					})
-					Eventually(done).Should(Receive(Equal(uint64(generation + 1))))
+					Eventually(done, zeroFill).
+						Should(Receive(Equal(uint64(generation + 1))))
 					last := fill()
 					Expect(last).To(Equal(uint64(7)))
 					old := walkLog(logBytes(fs, generation), generation)
@@ -190,7 +208,8 @@ var _ = Describe("Switch", func() {
 					ready(next)
 					done <- next
 				})
-				Eventually(done).Should(Receive(Equal(uint64(generation + 1))))
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
 				Expect(l.Append(commitEntry(log.MaxFrame)).Wait()).Error().
 					To(MatchError(ContainSubstring("does not fit in log 3")))
 				Expect(l.Append(commitEntry(64)).Wait()).Error().To(MatchError(
@@ -205,22 +224,82 @@ var _ = Describe("Switch", func() {
 				Expect(switched).To(Equal([]uint64{4}))
 			})
 
-			It("Should stay in the live log when the next file fails, and ask again",
-				func() {
-					open(func(next uint64) { l.Prepared(next, errors.New("no space")) })
-					Expect(fill()).To(Equal(uint64(7)))
-					var entries uint32
-					for _, f := range walk(fileBytes(fs)) {
-						entries += f.Count
+			// failing answers each Prepare with an error, and sends its generation on
+			// failed once the log has the answer.
+			failing := func(failed chan<- uint64) func(next uint64) {
+				return func(next uint64) {
+					l.Prepared(next, errors.New("no space"))
+					failed <- next
+				}
+			}
+
+			prepared := func() []uint64 {
+				p, _ := calls.get()
+				return p
+			}
+
+			It("Should stay in the live log when the next file fails, and not ask "+
+				"again before the retry interval passes", func() {
+				failed := make(chan uint64, 4)
+				open(failing(failed))
+				Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+				Expect(fill()).To(Equal(uint64(7)))
+				clock.Advance(retry - time.Nanosecond)
+				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).To(Equal(uint64(8)))
+				var entries uint32
+				for _, f := range walk(fileBytes(fs)) {
+					entries += f.Count
+				}
+				Expect(entries).To(Equal(uint32(4)))
+				Expect(prepared()).To(Equal([]uint64{4}))
+				_, switched := calls.get()
+				Expect(switched).To(BeEmpty())
+			})
+
+			It("Should ask again once for a failed next file, on the first frame past "+
+				"three quarters at least the retry interval after the failure", func() {
+				failed := make(chan uint64, 4)
+				open(failing(failed))
+				Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+				Expect(fill()).To(Equal(uint64(7)))
+				clock.Advance(retry)
+				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).To(Equal(uint64(8)))
+				Expect(prepared()).To(Equal([]uint64{4, 4}))
+				Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+				Expect(l.Append(of(&log.Drop{Key: 2})).Wait()).To(Equal(uint64(9)))
+				Expect(prepared()).To(Equal([]uint64{4, 4}))
+			})
+
+			It("Should switch a log that refuses every Commit for space once the next "+
+				"file is ready after the retry interval", func() {
+				failed, done := make(chan uint64, 4), make(chan uint64, 4)
+				var answers atomic.Int32
+				open(func(next uint64) {
+					if answers.Add(1) == 1 {
+						failing(failed)(next)
+						return
 					}
-					Expect(entries).To(Equal(uint32(3)))
-					Eventually(func() []uint64 {
-						p, _ := calls.get()
-						return p
-					}).Should(Equal([]uint64{4, 4}))
-					_, switched := calls.get()
-					Expect(switched).To(BeEmpty())
+					ready(next)
+					done <- next
 				})
+				Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+				Expect(fill()).To(Equal(uint64(7)))
+				Expect(l.Append(commitEntry(logSize / 4)).Wait()).Error().
+					To(MatchError(ContainSubstring(full)))
+				Expect(prepared()).To(Equal([]uint64{4}))
+				clock.Advance(retry)
+				Expect(l.Append(commitEntry(64)).Wait()).Error().To(MatchError(
+					ContainSubstring(
+						"log 3 refuses each Commit after one that did not fit",
+					),
+				))
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
+				Expect(l.Append(commitEntry(64)).Wait()).To(Equal(uint64(8)))
+				Expect(prepared()).To(Equal([]uint64{4, 4, 5}))
+				_, switched := calls.get()
+				Expect(switched).To(Equal([]uint64{4}))
+			})
 		})
 	}
 })
