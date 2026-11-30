@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, device, type task } from "@synnaxlabs/client";
+import type { channel, device, task } from "@synnaxlabs/client";
 import type { Task } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { z } from "zod";
