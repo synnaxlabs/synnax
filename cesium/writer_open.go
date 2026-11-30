@@ -87,8 +87,9 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
-	// Mode sets the persistence and streaming mode of the writer. The default mode is
-	// WriterModePersistStream. See the WriterMode documentation for more.
+	// Mode sets whether the writer persists its samples. A Writer never relays them to
+	// streamers: the framer relays what it writes. With WriterModeStreamOnly a Writer
+	// does not persist, and only holds control.
 	//
 	// [OPTIONAL] - Defaults to WriterModePersistStream.
 	Mode WriterMode
@@ -147,7 +148,8 @@ func (c WriterConfig) authority(i int) xcontrol.Authority {
 	return c.Authorities[i]
 }
 
-// OpenWriter implements DB.
+// OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
+// ErrDBClosed if db is closed.
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
 	return db.newWriter(ctx, cfgs...)
 }
@@ -242,9 +244,9 @@ func (db *DB) notifyControlUpdate(update ControlUpdate) {
 	db.controlUpdates.notify(update)
 }
 
-// channelDBsFor returns cfg with AutoIndex applied, and the DBs of its channels and of
-// their indexes. Writers open on these copies with db.mu unlocked, because an open can
-// block on the file system. It returns ErrDBClosed if db is closed.
+// channelDBsFor returns cfg, and the DBs of its channels and of their indexes. Writers
+// open on these copies with db.mu unlocked, because an open can block on the file
+// system. It returns ErrDBClosed if db is closed.
 func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()

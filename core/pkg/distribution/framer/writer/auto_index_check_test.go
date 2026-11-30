@@ -86,6 +86,8 @@ var _ = Describe("Auto index check", func() {
 		Expect(ts[0]).To(BeNumerically(">=", before))
 		Expect(ts[1]).To(Equal(ts[0] + 1))
 		Expect(ts[2]).To(BeNumerically(">=", between))
-		Expect(ts[2]).To(BeNumerically("<=", after))
+		// A coarse clock can read one time for before, between, and after, so the
+		// stamp can follow ts[1] by 1 ns to after+2.
+		Expect(ts[2]).To(BeNumerically("<=", after+2))
 	})
 })

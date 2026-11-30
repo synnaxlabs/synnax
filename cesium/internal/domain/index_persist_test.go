@@ -168,6 +168,37 @@ var _ = Describe("Index Persist", Ordered, func() {
 				)
 			})
 
+			Describe("DB Persist", func() {
+				It("Should write the commits of an open writer to the index file", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+						Start:                    10 * telem.SecondTS,
+						EnableAutoCommit:         new(true),
+						AutoIndexPersistInterval: telem.Hour,
+					}))
+					MustSucceed(w.Write([]byte{10, 11}))
+					Expect(w.Commit(ctx, 11*telem.SecondTS+1, nil)).To(Succeed())
+					// persisted reads what a DB opened on the same files sees.
+					persisted := func() []byte {
+						GinkgoHelper()
+						probe := MustSucceed(domain.Open(domain.Config{
+							FS:              fs,
+							FileSize:        5 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						defer func() { Expect(probe.Close()).To(Succeed()) }()
+						return MustSucceed(
+							testutil.ReadDomain(ctx, probe, telem.TimeRangeMax),
+						)
+					}
+					Expect(persisted()).To(BeEmpty())
+					Expect(db.Persist()).To(Succeed())
+					Expect(persisted()).To(Equal([]byte{10, 11}))
+					Expect(w.Close()).To(Succeed())
+				})
+			})
+
 			Describe("Happy path", func() {
 				It("Should persist the index", func(ctx SpecContext) {
 					By("Writing some data")

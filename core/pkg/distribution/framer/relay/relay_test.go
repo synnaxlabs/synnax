@@ -191,6 +191,26 @@ var _ = Describe("Relay", func() {
 			).To(MatchError(ContainSubstring("run called after close")))
 		})
 
+		It("Should close Stopped when Run returns", func() {
+			r := openRelay(relay.Config{
+				Writes: confluence.NewStream[relay.Response](1),
+			})
+			stop := StartRun(r.Run)
+			Expect(r.Stopped()).ToNot(BeClosed())
+			stop()
+			Expect(r.Stopped()).To(BeClosed())
+			Expect(r.Close()).To(Succeed())
+		})
+
+		It("Should close Stopped at a Close with no Run", func() {
+			r := openRelay(relay.Config{
+				Writes: confluence.NewStream[relay.Response](1),
+			})
+			Expect(r.Stopped()).ToNot(BeClosed())
+			Expect(r.Close()).To(Succeed())
+			Expect(r.Stopped()).To(BeClosed())
+		})
+
 		It("Should close after Run returns", func() {
 			r := openRelay(relay.Config{
 				Writes: confluence.NewStream[relay.Response](1),
