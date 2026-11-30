@@ -15,4 +15,5 @@ export const LINES: Lines = {
   parents: ({ parent }, ids) =>
     parent != null && ids.some((id) => resource.idsEqual(id, parent)),
   nested: ({ parent }, nested) => (parent != null) === nested,
+  ancestorsOf: null,
 };
