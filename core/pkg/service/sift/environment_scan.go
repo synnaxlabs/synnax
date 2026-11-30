@@ -112,7 +112,10 @@ type environmentScanner struct{ cfg FactoryConfig }
 var _ driver.Scanner[environment.Environment] = environmentScanner{}
 
 // Check implements driver.Scanner.
-func (s environmentScanner) Check(ctx context.Context, e environment.Environment) error {
+func (s environmentScanner) Check(
+	ctx context.Context,
+	e environment.Environment,
+) error {
 	var c connection
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		c, err = environmentConnection(ctx, snap, s.cfg, e)

@@ -18,6 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
@@ -25,12 +27,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Typed environment scan", func() {
-	const apiKey = "sift-api-key"
 	var (
 		f        driver.Factory
 		server   *fake.Server
@@ -41,7 +43,7 @@ var _ = Describe("Typed environment scan", func() {
 		cfg := factoryConfig()
 		cfg.Typed = true
 		f = MustOpen(sift.OpenFactory(cfg))
-		server = MustOpen(fake.Open(fake.Config{APIKey: apiKey}))
+		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		r := rack.Rack{Name: "Sift", Integrations: []string{environment.Integration}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
@@ -70,7 +72,7 @@ var _ = Describe("Typed environment scan", func() {
 		p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
 		return xnet.Address{Host: host, Port: &p}
 	}
-	create := func(
+	newEnvironment := func(
 		ctx SpecContext,
 		addr xnet.Address,
 		key string,
@@ -83,10 +85,30 @@ var _ = Describe("Typed environment scan", func() {
 		e.Address = addr
 		e.Transport = environment.Transport{Variant: environment.PlaintextTransport{}}
 		e.APIKey = createAPIKey(ctx, key)
+		return e
+	}
+	store := func(ctx SpecContext, e environment.Environment) environment.Environment {
+		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return siftSvc.Environments.NewWriter(tx).Create(ctx, &e)
 		})).To(Succeed())
 		return e
+	}
+	create := func(
+		ctx SpecContext,
+		addr xnet.Address,
+		key string,
+	) environment.Environment {
+		GinkgoHelper()
+		return store(ctx, newEnvironment(ctx, addr, key))
+	}
+	// closedAddress returns a local address that nothing listens on.
+	closedAddress := func() xnet.Address {
+		GinkgoHelper()
+		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+		addr := ln.Addr().String()
+		Expect(ln.Close()).To(Succeed())
+		return addressOf(addr)
 	}
 	eventualStatus := func(
 		ctx SpecContext,
@@ -100,13 +122,14 @@ var _ = Describe("Typed environment scan", func() {
 				Where(status.MatchOwners[environment.StatusDetails](e.ResourceID())).
 				Entry(&stat).
 				Exec(ctx, db)).To(Succeed())
+			g.Expect(stat.Message).ToNot(Equal("Status unknown"))
 			g.Expect(stat.Variant).To(Equal(variant))
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 		return stat
 	}
 
 	It("Should mark a reachable environment as connected", func(ctx SpecContext) {
-		e := create(ctx, addressOf(server.Address()), apiKey)
+		e := create(ctx, addressOf(server.Address()), fakeKey)
 		start(ctx)
 		stat := eventualStatus(ctx, e, status.VariantSuccess)
 		Expect(stat.Message).To(Equal("Connected to Sift"))
@@ -128,13 +151,83 @@ var _ = Describe("Typed environment scan", func() {
 	})
 
 	It("Should report an environment that does not answer", func(ctx SpecContext) {
-		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr := ln.Addr().String()
-		Expect(ln.Close()).To(Succeed())
-		e := create(ctx, addressOf(addr), apiKey)
+		e := create(ctx, closedAddress(), fakeKey)
 		start(ctx)
 		stat := eventualStatus(ctx, e, status.VariantWarning)
 		Expect(stat.Description).To(ContainSubstring("Failed to reach Sift"))
+	})
+
+	It("Should dial port 443 when the address has no port", func(ctx SpecContext) {
+		e := create(ctx, xnet.Address{Host: "127.0.0.1"}, fakeKey)
+		start(ctx)
+		stat := eventualStatus(ctx, e, status.VariantWarning)
+		Expect(stat.Description).To(ContainSubstring("127.0.0.1:443"))
+	})
+
+	It("Should connect over TLS with a stored authority", func(ctx SpecContext) {
+		pemText, keyText := certtestutil.NewPair()
+		ca := certificate.Certificate{Variant: certificate.StoredCertificate{
+			Base: certificate.Base{Name: "Sift CA"},
+			Pem:  pemText,
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return certSvc.NewWriter(tx).Set(ctx, &ca, []byte(keyText))
+		})).To(Succeed())
+		e := newEnvironment(ctx, addressOf(server.Address()), fakeKey)
+		e.Transport = environment.Transport{Variant: environment.TLSTransport{
+			TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+				Variant: tls.CertificateAuthorityServerTrust{
+					Certificate: ca.Base().Key,
+				},
+			}},
+		}}
+		e = store(ctx, e)
+		start(ctx)
+		// The fake serves plain text, so the TLS handshake fails.
+		stat := eventualStatus(ctx, e, status.VariantWarning)
+		Expect(stat.Message).To(Equal("Failed to connect to Sift"))
+		Expect(stat.Description).ToNot(BeEmpty())
+	})
+
+	It("Should leave an environment of another rack unchecked", func(
+		ctx SpecContext,
+	) {
+		r := rack.Rack{Name: "Other", Integrations: []string{environment.Integration}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return rackSvc.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
+		e := newEnvironment(ctx, addressOf(server.Address()), fakeKey)
+		e.Rack = r.Key
+		other := store(ctx, e)
+		own := create(ctx, addressOf(server.Address()), fakeKey)
+		start(ctx)
+		eventualStatus(ctx, own, status.VariantSuccess)
+		var stat environment.Status
+		Expect(statusSvc.NewRetrieve[environment.StatusDetails]().
+			Where(status.MatchOwners[environment.StatusDetails](other.ResourceID())).
+			Entry(&stat).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stat.Message).To(Equal("Status unknown"))
+	})
+
+	It("Should check an environment again when it changes", func(ctx SpecContext) {
+		scanTask.Config = toJSON(map[string]any{"rate": 0.001})
+		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+			To(Succeed())
+		e := create(ctx, closedAddress(), fakeKey)
+		start(ctx)
+		eventualStatus(ctx, e, status.VariantWarning)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return siftSvc.Environments.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				environment.NewSetAction(environment.SetPayload{
+					Path:  []string{"address"},
+					Value: addressOf(server.Address()),
+				}),
+			)
+		})).To(Succeed())
+		eventualStatus(ctx, e, status.VariantSuccess)
 	})
 
 	It("Should answer no commands", func(ctx SpecContext) {
