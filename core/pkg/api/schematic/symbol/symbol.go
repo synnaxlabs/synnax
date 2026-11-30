@@ -68,6 +68,9 @@ type (
 	CreateRequest struct {
 		// Symbols are the symbols to create. The Core mints a key for each.
 		Symbols []symbol.Symbol `json:"symbols"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created symbols with their keys stamped.
 	CreateResponse struct {
@@ -83,10 +86,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Symbols); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Symbols); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Symbols: req.Symbols}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single symbol. DispatchKey
@@ -94,16 +99,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[symbol.Key, symbol.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[symbol.Action]
+
 // Dispatch applies the action sequence to the target symbol atomically. Subscribers to
 // the symbol action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[symbol.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}

@@ -14,7 +14,9 @@ import (
 	"context"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -65,6 +67,70 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{cfg: cfg}, nil
+}
+
+type (
+	// CreateRequest carries the brokers to create.
+	CreateRequest struct {
+		// Brokers are the brokers to store. A nil key mints a new one.
+		Brokers []broker.Broker `json:"brokers" msgpack:"brokers"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	}
+	// CreateResponse carries the created brokers with their keys.
+	CreateResponse struct {
+		// Brokers are the stored brokers, without their statuses.
+		Brokers []broker.Broker `json:"brokers" msgpack:"brokers"`
+	}
+)
+
+// Create stores the given brokers.
+func (s *Service) Create(
+	ctx context.Context,
+	tx gorp.Tx,
+	req CreateRequest,
+) (CreateResponse, error) {
+	w := s.cfg.Broker.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	for i := range req.Brokers {
+		req.Brokers[i].Status = nil
+		if err := w.Create(ctx, &req.Brokers[i]); err != nil {
+			return CreateResponse{}, err
+		}
+	}
+	return CreateResponse{Brokers: req.Brokers}, nil
+}
+
+// DispatchRequest carries an action sequence to apply to one broker. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[broker.Key, broker.Action]
+
+// Dispatch applies the action sequence to the broker atomically. Subscribers to
+// sy_mqtt_broker_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Broker.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
+}
+
+// DeleteRequest carries the keys of the brokers to delete.
+type DeleteRequest struct {
+	// Keys selects the brokers to delete.
+	Keys []broker.Key `json:"keys" msgpack:"keys"`
+}
+
+// Delete removes the given brokers with their statuses.
+func (s *Service) Delete(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DeleteRequest,
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Broker.NewWriter(tx).Delete(ctx, req.Keys...)
 }
 
 var _ bind.Named = RetrieveRequest{}

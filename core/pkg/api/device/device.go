@@ -83,6 +83,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type (
 	CreateRequest struct {
 		Devices []device.Device `json:"devices"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
 		Devices []device.Device `json:"devices"`
@@ -97,13 +100,15 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.device.NewWriter(tx).CreateMany(ctx, &req.Devices); err != nil {
+	if err := s.device.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Devices); err != nil {
 		return CreateResponse{}, err
 	}
 	if err := s.attachReadableStatuses(ctx, tx, req.Devices); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Devices: req.Devices}, nil
 }
 
 func (s *Service) attachReadableStatuses(
@@ -158,16 +163,22 @@ func (s *Service) attachStatuses(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[device.Action]
+
 // Dispatch applies the action sequence to the target device atomically. Subscribers to
 // the device action channel receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.device.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[device.Action](
+		s.device.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}

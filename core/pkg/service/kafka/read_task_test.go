@@ -661,6 +661,7 @@ var _ = Describe("Read task", func() {
 					Keys:              channel.Keys{index.Key(), data.Key()},
 					Start:             telem.Now(),
 					ErrOnUnauthorized: new(true),
+					ControlSubject:    testSubject,
 				})
 				if err != nil {
 					return err
@@ -953,6 +954,7 @@ var _ = Describe("Read task", func() {
 				Keys:              channel.Keys{index.Key(), data.Key()},
 				Start:             telem.Now(),
 				ErrOnUnauthorized: new(true),
+				ControlSubject:    testSubject,
 			}))
 			Expect(w.Close()).To(Succeed())
 		},

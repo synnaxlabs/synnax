@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIView(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API View Suite", SuiteConfig())
 }
 
@@ -44,7 +46,7 @@ var (
 	retrieve freighter.UnaryHandler[apiview.RetrieveRequest, apiview.RetrieveResponse]
 	create   freighter.UnaryHandler[apiview.CreateRequest, apiview.CreateResponse]
 	del      freighter.UnaryHandler[apiview.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apiview.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiview.DispatchRequest, apiview.DispatchResponse]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {

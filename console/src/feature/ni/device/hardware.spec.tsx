@@ -32,7 +32,7 @@ const Suggestions = ({ deviceKey }: { deviceKey: string }) => {
   return <span>{dev.suggestIdentifiers("Thermo Couples").join(",")}</span>;
 };
 
-const renderItems = async (identifier: string): Promise<void> => {
+const renderItems = async (identifier?: string): Promise<void> => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
   const dev = await client.ni.devices.create({
     rack: rack.key,
@@ -55,7 +55,7 @@ const renderItems = async (identifier: string): Promise<void> => {
 
 describe("TYPED_ADAPTER", () => {
   it("should offer to configure a device without an identifier", async () => {
-    await renderItems("");
+    await renderItems();
     await screen.findByText("Configure");
     expect(screen.queryByText("Change identifier")).toBeNull();
   });
@@ -68,17 +68,18 @@ describe("TYPED_ADAPTER", () => {
 });
 
 describe("TYPED_ADAPTER.use", () => {
-  it("should suggest identifiers from the name alone", async () => {
+  it("should suggest identifiers from the stored alias and the name", async () => {
     const rack = await client.racks.create({ name: uniqueName("ni_rack") });
     const dev = await client.ni.devices.create({
       rack: rack.key,
       name: uniqueName("ni_dev"),
       resourceName: id.create(),
       model: "PXIe-4300",
+      alias: "cDAQ1Mod1",
     });
     await renderMenuItem(<Suggestions deviceKey={dev.key} />, { client });
     const expected = NI.Device.suggestIdentifiers({
-      location: "",
+      location: "cDAQ1Mod1",
       name: "Thermo Couples",
     });
     expect(expected.length).toBeGreaterThan(0);

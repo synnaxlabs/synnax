@@ -42,6 +42,7 @@ inline synnax::ni::device::Identity identity(const synnax::ni::device::Device &d
         .rack = d.rack,
         .serial = d.serial,
         .resource_name = d.resource_name,
+        .alias = d.alias,
         .model = d.model,
         .chassis = d.chassis,
         .hardware = d.hardware,
@@ -85,6 +86,7 @@ inline synnax::ni::device::Device merge_identity(
     stored.rack = found.rack;
     stored.serial = found.serial;
     stored.resource_name = found.resource_name;
+    stored.alias = found.alias;
     stored.model = found.model;
     stored.chassis = found.chassis;
     if (found.hardware.has_value()) stored.hardware = found.hardware;
@@ -129,11 +131,12 @@ struct Resource<synnax::ni::device::Device> {
     /// @brief the member of synnax::ni::Client that holds the client of the resource.
     static constexpr auto client = &synnax::ni::Client::devices;
 
-    /// @brief sets the owner and the details of status from the resource, replacing
-    /// the details it held.
+    /// @brief sets the owner and the details of status from the resource, and keeps
+    /// whether the device is connected.
     static void set_owner(Status &status, const synnax::ni::device::Device &d) {
         status.owner = synnax::ni::device::resource_id(d.key);
-        status.details = {.rack = d.rack, .device = d.key};
+        status.details.rack = d.rack;
+        status.details.device = d.key;
     }
 };
 

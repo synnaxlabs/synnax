@@ -293,7 +293,8 @@ type Layer struct {
 	// HTTP owns the HTTP servers and the stored configuration records of the HTTP task
 	// types.
 	HTTP *http.Service
-	// Kafka owns the stored configuration records of the Kafka task types.
+	// Kafka owns the Kafka clusters and the stored configuration records of the Kafka
+	// task types.
 	Kafka *kafka.Service
 	// Serial owns the stored configuration records of the serial task types.
 	Serial *serial.Service
@@ -313,7 +314,8 @@ type Layer struct {
 	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
 	// types.
 	MQTT *mqtt.Service
-	// Sift owns the stored configuration records of the Sift task types.
+	// Sift owns the Sift environments and the stored configuration records of the Sift
+	// task types.
 	Sift *sift.Service
 	// File owns the stored configuration records of the file browser task type.
 	File *file.Service
@@ -1043,6 +1045,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.Kafka) {
 		return nil, err
 	}
@@ -1106,6 +1113,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
 		Signals:         l.Signals,
 	}); !ok(err, l.MQTT) {
 		return nil, err
@@ -1113,6 +1124,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
@@ -1143,6 +1159,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Configs:         taskConfigs,
 		MatchArcs:       l.ArcTask.MatchArcs,
 		ICDUses:         l.ICD.Uses,
+		RackOf:          rack.Of,
 		// An Arc task holds a key and hash pointing at an Arc document, so it has no
 		// file form of its own, and the Arc service owns the "arc" file type.
 		ImExExcluded: []string{arctask.Type},
@@ -1197,6 +1214,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
+			resource.TypeKafkaCluster:    l.Kafka.Clusters.Resources(),
 			resource.TypeLabel:           l.Label.Resources(),
 			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),
@@ -1215,6 +1233,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),
+			resource.TypeSiftEnvironment: l.Sift.Environments.Resources(),
 			resource.TypeStatus:          l.Status.Resources(),
 			resource.TypeTable:           l.Table.Resources(),
 			resource.TypeTask:            l.Task.Resources(),
@@ -1271,6 +1290,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Channel.UntypedDeleteMigration(),
 			opcua.PasswordMigration(l.Secret),
 			opcua.CertificateMigration(l.Certificate, l.Status),
+			newArcTextMigration(parser.Config{
+				AllowDashedNames: !l.Channel.ShouldValidateNames(),
+			}),
 			newRenameReport(l.Resource, l.Status, l.Channel),
 		),
 	}); !ok(err, nil) {

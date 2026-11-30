@@ -74,6 +74,41 @@ describe("setProperties", () => {
     expect(stored.properties).toEqual(properties);
   });
 
+  it("should change, add, remove, and reorder entries of a keyed list", async () => {
+    const listSchemas = {
+      ...schemas,
+      properties: z.object({
+        ports: z.object({ key: z.string(), rate: z.number() }).array(),
+      }),
+    };
+    const before = {
+      ports: [
+        { key: "a", rate: 1 },
+        { key: "b", rate: 1 },
+        { key: "c", rate: 1 },
+      ],
+    };
+    const created = await createTestDevice(client, { properties: before }, listSchemas);
+    const properties = {
+      ports: [
+        { key: "c", rate: 1 },
+        { key: "a", rate: 2 },
+        { key: "d", rate: 3 },
+      ],
+    };
+    await Device.setProperties(
+      client,
+      { key: created.key, properties },
+      before,
+      listSchemas,
+    );
+    const stored = await client.devices.retrieve({
+      key: created.key,
+      schemas: listSchemas,
+    });
+    expect(stored.properties).toEqual(properties);
+  });
+
   it("should write every property of a versioned device", async () => {
     const v1 = z.object({
       version: z.literal(1),

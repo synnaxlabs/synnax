@@ -520,6 +520,24 @@ class TestICD:
         retrieved = client.icds.retrieve(keys=[ic.key for ic in icds])
         assert sorted(ic.name for ic in retrieved) == ["A", "B"]
 
+    def test_retrieve_order(self, client: sy.Synnax) -> None:
+        """Should page through ICDs by name without regard to case."""
+        token = uuid4().hex
+        names = [f"{token}b", f"{token}A", f"{token}c"]
+        keys = [ic.key for ic in client.icds.create([create_icd(n) for n in names])]
+        order = sy.icd.Order(field="name", descending=True)
+        pages: list[list[sy.ICD]] = []
+        after: sy.icd.Cursor | None = None
+        while page := client.icds.retrieve(
+            keys=keys, order=order, after=after, limit=2
+        ):
+            pages.append(page)
+            after = sy.icd.Cursor(key=page[-1].key, name=page[-1].name)
+        assert [len(p) for p in pages] == [2, 1]
+        assert [ic.name for p in pages for ic in p] == sorted(
+            names, key=str.lower, reverse=True
+        )
+
     def test_retrieve_with_search_term(self, client: sy.Synnax) -> None:
         """Should search for ICDs by name."""
         name = f"{uuid4()} ICD"

@@ -11,35 +11,23 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, override as _override
+from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import (
-    certificate,
     channel as channel_,
     icd,
     rack as rack_,
     secret,
     status as status_,
+    tls,
 )
 from synnax.resource import ID
-from x import validate
+from x import filter, net, validate
 
 Key: TypeAlias = UUID
-
-
-class Broker(BaseModel):
-    """Is a bootstrap broker of a cluster.
-
-    Attributes:
-        host: Is the hostname or IP address of the broker.
-        port: Is the TCP port. Absent takes 9092.
-    """
-
-    host: str = Field(min_length=1)
-    port: int | None = Field(default=None, ge=1, le=65535)
 
 
 class Credentials(BaseModel):
@@ -82,12 +70,10 @@ class PlaintextTransport(BaseModel):
     type: Literal["plaintext"] = "plaintext"
 
 
-class TLSTransport(BaseModel):
+class TLSTransport(tls.TLS):
     """Connects over TLS."""
 
     type: Literal["tls"] = "tls"
-    ca_certificate: certificate.Key | None = None
-    client_certificate: certificate.Key | None = None
 
 
 # Is the transport that the Core connects to the brokers of a cluster over.
@@ -109,6 +95,54 @@ class StatusDetails(BaseModel):
     rack: rack_.Key = Field(ge=0, le=4294967295)
     cluster: Key
     connected: bool = False
+
+
+class Where(BaseModel):
+    """Is a filter that selects Kafka clusters.
+
+    Attributes:
+        and_: Matches when every child matches.
+        or_: Matches when any child matches.
+        not_: Matches when the child does not match.
+        key: Selects by key.
+        name: Selects by name.
+        rack: Selects by rack.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    and_: list[Where] | None = Field(default=None, alias="and")
+    or_: list[Where] | None = Field(default=None, alias="or")
+    not_: Where | None = Field(default=None, alias="not")
+    key: filter.Set[Key] | None = None
+    name: filter.String | None = None
+    rack: filter.Set[rack_.Key] | None = None
+
+
+# WhereInput is a Where written as a partial record.
+# A plain value or a list stands for an operator.
+WhereInput = TypedDict(
+    "WhereInput",
+    {
+        "and": list["WhereInput"],
+        "or": list["WhereInput"],
+        "not": "WhereInput",
+        "key": filter.SetInput[Key],
+        "name": filter.StringInput,
+        "rack": filter.SetInput[rack_.Key],
+    },
+    total=False,
+)
+
+
+class Cursor(BaseModel):
+    """Is a position in an order of clusters: the sort value and the key of a cluster.
+
+    Attributes:
+        key: Is the key of the cluster at the position.
+    """
+
+    key: Key
 
 
 class NoneAuth(BaseModel):
@@ -141,7 +175,59 @@ Auth = Annotated[
     Field(discriminator="mechanism"),
 ]
 
+
+class Configuration(BaseModel):
+    """Holds the cluster fields that the task forms own.
+
+    Attributes:
+        reads: Bind the values that read tasks consume to channels.
+    """
+
+    reads: list[Read] = Field(default_factory=list)
+
+
 Status: TypeAlias = status_.Status[StatusDetails]
+
+
+class RetrieveRequest(BaseModel):
+    """Is a request to retrieve clusters.
+
+    Attributes:
+        where: Selects the clusters to retrieve. An absent where selects all of them.
+        search_term: Keeps the clusters that match the term, closest match first.
+        after: Starts the clusters strictly past this position in their order.
+        limit: Is the most clusters to return.
+        include_status: Includes the status of each record.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    where: Where | None = None
+    search_term: str = ""
+    after: Cursor | None = None
+    limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_status: bool = False
+
+
+class Identity(BaseModel):
+    """Holds the cluster fields that the connect form owns.
+
+    Attributes:
+        rack: Is the key of the rack that connects to the cluster.
+        name: Is a human-readable name for the cluster.
+        brokers: Are the bootstrap brokers of the cluster. A cluster has at least one,
+            and a broker with no port takes 9092.
+        transport: Is the transport that the Core connects to the brokers over.
+        auth: Is the authentication that the brokers require.
+    """
+
+    rack: rack_.Key = Field(gt=0, le=4294967295)
+    name: str = Field(min_length=1)
+    brokers: list[net.Address] = Field(min_length=1)
+    transport: Transport = Field(
+        default_factory=lambda: PlaintextTransport(type="plaintext")
+    )
+    auth: Auth = Field(default_factory=lambda: NoneAuth(mechanism="none"))
 
 
 class Cluster(BaseModel):
@@ -151,7 +237,8 @@ class Cluster(BaseModel):
         key: Uniquely identifies the cluster.
         rack: Is the key of the rack that connects to the cluster.
         name: Is a human-readable name for the cluster.
-        brokers: Are the bootstrap brokers of the cluster. A cluster has at least one.
+        brokers: Are the bootstrap brokers of the cluster. A cluster has at least one,
+            and a broker with no port takes 9092.
         transport: Is the transport that the Core connects to the brokers over.
         auth: Is the authentication that the brokers require.
         reads: Bind the values that read tasks consume to channels.
@@ -161,7 +248,7 @@ class Cluster(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    brokers: list[Broker] = Field(min_length=1)
+    brokers: list[net.Address] = Field(min_length=1)
     transport: Transport = Field(
         default_factory=lambda: PlaintextTransport(type="plaintext")
     )
@@ -172,6 +259,40 @@ class Cluster(BaseModel):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class IdentityUpdate(Identity):
+    """Writes the fields of the cluster that the connect form owns."""
+
+    group: Literal["identity"] = "identity"
+
+
+class ConfigurationUpdate(Configuration):
+    """Replaces the reads of the cluster. A client sends the whole group, because a
+    field it leaves out is cleared.
+    """
+
+    group: Literal["configuration"] = "configuration"
+
+
+# Is a write to one field group of a cluster.
+Update = Annotated[
+    IdentityUpdate | ConfigurationUpdate,
+    Field(discriminator="group"),
+]
+
+
+class RetrieveResponse(BaseModel):
+    """Holds the clusters a RetrieveRequest selects.
+
+    Attributes:
+        clusters: Are the clusters the request selects.
+    """
+
+    clusters: list[Cluster] = Field(default_factory=list)
+
+
+Where.model_rebuild()
 
 
 TYPE_RESOURCE_ID = ID(type="kafka_cluster")

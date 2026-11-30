@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPISecret(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Secret Suite", SuiteConfig())
 }
 
@@ -47,7 +49,7 @@ var (
 		apisecret.RetrieveResponse,
 	]
 	del         freighter.UnaryHandler[apisecret.DeleteRequest, struct{}]
-	dispatch    freighter.UnaryHandler[apisecret.DispatchRequest, struct{}]
+	dispatch    freighter.UnaryHandler[apisecret.DispatchRequest, apisecret.DispatchResponse]
 	createGrant freighter.UnaryHandler[
 		apisecret.GrantCreateRequest,
 		apisecret.GrantCreateResponse,

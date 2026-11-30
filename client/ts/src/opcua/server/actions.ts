@@ -18,7 +18,13 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/opcua/server/actions.gen";
-import { connectionZ, readZ, type Server, writeZ } from "@/opcua/server/types.gen";
+import {
+  connectionZ,
+  readZ,
+  type Server,
+  unresolvedZ,
+  writeZ,
+} from "@/opcua/server/types.gen";
 import { rack } from "@/rack";
 
 // The fields that path actions edit, checked for shape only. The Core validates them.
@@ -28,6 +34,7 @@ const documentZ = z.object({
   connection: connectionZ,
   reads: readZ.array(),
   writes: writeZ.array(),
+  unresolved: unresolvedZ.array(),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

@@ -37,6 +37,11 @@ BYTE_ORDER_BIG_ENDIAN: Literal["big_endian"] = "big_endian"
 
 ByteOrder = Literal["little_endian", "big_endian"]
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 IMPORT_FORMAT_DBC: Literal["dbc"] = "dbc"
 
 IMPORT_FORMAT_CSV: Literal["csv"] = "csv"
@@ -109,6 +114,18 @@ class Word(BaseModel):
 
     text: str
     entry: str
+
+
+class Order(BaseModel):
+    """Is a sort of icds.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class ConstantTimestampDefault(BaseModel):
@@ -289,9 +306,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the icd at the position.
+        name: Is the name of the icd at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class BaseField(BaseModel):
@@ -495,6 +514,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the icds to retrieve. An absent where selects all of them.
         search_term: Keeps the icds that match the term, closest match first.
+        order: Sorts the icds. An absent order sorts them by key.
         after: Starts the icds strictly past this position in their order.
         limit: Is the most icds to return.
     """
@@ -503,6 +523,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 

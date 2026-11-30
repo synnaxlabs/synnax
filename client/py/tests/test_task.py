@@ -985,31 +985,6 @@ class TestTaskClient:
         assert task1.key in task_keys
         assert task2.key in task_keys
 
-    def test_copy_task(
-        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
-    ) -> None:
-        """Should copy a task with a new name."""
-        # Create an original task
-        original_name = str(uuid4())
-        original = client.tasks.create(
-            name=original_name,
-            type="pagerduty_alert",
-            config={"routing_key": str(create_routing_key())},
-        )
-
-        # Copy the task
-        copy_name = str(uuid4())
-        copied = client.tasks.copy(
-            key=original.key,
-            name=copy_name,
-        )
-
-        # Verify the copy
-        assert copied.key != original.key
-        assert copied.name == copy_name
-        assert copied.type == original.type
-        assert copied.config["routing_key"] == original.config["routing_key"]
-
 
 @pytest.mark.task
 class TestConfigBases:

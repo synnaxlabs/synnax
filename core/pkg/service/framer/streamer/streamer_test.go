@@ -117,8 +117,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(
 				streamerSvc.New(ctx, streamer.Config{Keys: keys, SendOpenAck: true}),
@@ -166,8 +167,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				Expect(res.Frame.Empty()).To(BeTrue())
 
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.Now(),
-					Keys:  keys,
+					Start:          telem.Now(),
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 				writtenFr := frame.NewUnary(
 					ch.Key(),
@@ -227,8 +229,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 			keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -272,8 +275,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				}))
 				keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keys,
+					Start:          telem.SecondTS,
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -350,13 +354,15 @@ var _ = Describe("Streamer", Ordered, func() {
 
 				keysA := []channel.Key{idxA.Key(), dataA.Key()}
 				wA := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keysA,
+					Start:          telem.SecondTS,
+					Keys:           keysA,
+					ControlSubject: testSubject,
 				}))
 				keysB := []channel.Key{idxB.Key(), dataB.Key()}
 				wB := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keysB,
+					Start:          telem.SecondTS,
+					Keys:           keysB,
+					ControlSubject: testSubject,
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -411,8 +417,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:             keys,
@@ -448,8 +455,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				})).To(Succeed())
 				keys := []channel.Key{ch.Key()}
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.Now(),
-					Keys:  keys,
+					Start:          telem.Now(),
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:             keys,
@@ -522,8 +530,9 @@ var _ = Describe("Streamer", Ordered, func() {
 
 				keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keys,
+					Start:          telem.SecondTS,
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -601,8 +610,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 			keys := []channel.Key{indexCh.Key(), dataCh.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:             []channel.Key{total.Key()},
@@ -686,8 +696,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			cfg.Keys = keys
 			cfg.SendOpenAck = true
@@ -758,8 +769,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			throttleRate := telem.Rate(5)
@@ -798,8 +810,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -837,8 +850,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -882,8 +896,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			throttleRate := telem.Rate(5)
@@ -922,8 +937,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -961,8 +977,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{

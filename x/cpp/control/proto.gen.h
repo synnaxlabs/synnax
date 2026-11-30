@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <string>
 #include <utility>
 
 #include "x/cpp/control/json.gen.h"
@@ -21,6 +23,36 @@
 #include "x/go/control/pb/control.pb.h"
 
 namespace x::control {
+
+inline std::pair<::x::control::pb::Concurrency, x::errors::Error>
+concurrency_to_pb(const Concurrency cpp) {
+    switch (cpp) {
+        case Concurrency::Exclusive:
+            return {::x::control::pb::CONCURRENCY_EXCLUSIVE, x::errors::NIL};
+        case Concurrency::Shared:
+            return {::x::control::pb::CONCURRENCY_SHARED, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(
+                    "unrecognized Concurrency value: " +
+                    std::to_string(static_cast<std::int64_t>(cpp))
+                )
+            };
+    }
+}
+
+inline std::pair<Concurrency, x::errors::Error>
+concurrency_from_pb(::x::control::pb::Concurrency pb) {
+    switch (pb) {
+        case ::x::control::pb::CONCURRENCY_EXCLUSIVE:
+            return {Concurrency::Exclusive, x::errors::NIL};
+        case ::x::control::pb::CONCURRENCY_SHARED:
+            return {Concurrency::Shared, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized Concurrency protobuf value")};
+    }
+}
 
 inline std::pair<::x::control::pb::Subject, x::errors::Error>
 Subject::to_proto() const {
