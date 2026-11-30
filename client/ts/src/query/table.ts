@@ -35,6 +35,14 @@ import type { Listener } from "@/query/streamer";
  */
 export type EntryStatus = "present" | "tombstoned" | "unknown";
 
+/**
+ * Where a set came from: "stream" for a change that the change stream delivered, from
+ * any writer, "fetch" for a record that a fetch read, and "local" for a write that this
+ * client made, such as an optimistic write or its rollback. A derived table keeps the
+ * origin of its source set, and a recompose that another table causes is "local".
+ */
+export type SetOrigin = "stream" | "fetch" | "local";
+
 /** A change to a single entry of a {@link Table}. */
 export type TableEvent<
   Key extends record.Key = record.Key,
@@ -44,11 +52,14 @@ export type TableEvent<
       variant: "set";
       key: Key;
       value: Value;
+      origin: SetOrigin;
       /**
        * Set when a fetch found a record that the table did not hold. The record is new
        * to the table, not changed on the Core.
        */
       discovered?: boolean;
+      /** Set when the table did not hold the key before the set. */
+      added?: boolean;
     }
   | { variant: "delete"; key: Key };
 
@@ -212,6 +223,8 @@ interface Meta {
   touch: number;
   /** Set while the last write was a fetch that found a record new to the table. */
   discovered: boolean;
+  /** The origin of the last write. */
+  origin: SetOrigin;
 }
 
 /**
@@ -338,13 +351,20 @@ export class Table<
           });
   }
 
-  private applySet(key: Key, value: Value, discovered: boolean): void {
+  private applySet(
+    key: Key,
+    value: Value,
+    origin: SetOrigin,
+    discovered: boolean,
+  ): void {
     this.entries.set(key, value);
     const meta = this.meta.get(key);
-    if (meta == null) this.meta.set(key, { touch: ++this.touchSeq, discovered });
+    if (meta == null)
+      this.meta.set(key, { touch: ++this.touchSeq, discovered, origin });
     else {
       meta.touch = ++this.touchSeq;
       meta.discovered = discovered;
+      meta.origin = origin;
     }
     for (const index of this.indexes) index.set(key, value);
   }
@@ -455,11 +475,12 @@ export class Table<
   /**
    * Notifies the subscribers of the key with its value, though the value is unchanged.
    * The value can come to answer differently at the Core, such as when the Core applies
-   * an edit that the table already shows, so lists place the key again.
+   * an edit that the table already shows, so lists place the key again. The set has
+   * the "local" origin, as the value is one that this client wrote.
    */
   renotify(key: Key): void {
     const value = this.entries.get(key);
-    if (value != null) this.notify({ variant: "set", key, value });
+    if (value != null) this.notify({ variant: "set", key, value, origin: "local" });
   }
 
   private base(key: Key): Value | undefined {
@@ -470,21 +491,31 @@ export class Table<
    * Writes the value as the base of the key and shows the result if it changed or if
    * forced.
    */
-  private show(key: Key, value: Value, discovered = false, forced = false): void {
+  private show(
+    key: Key,
+    value: Value,
+    origin: SetOrigin,
+    discovered = false,
+    forced = false,
+  ): void {
     const next = this.interceptor == null ? value : this.interceptor.apply(key, value);
     const shown = this.entries.get(key);
     if (shown != null && !forced && this.equal(next, shown, key)) return;
-    this.applySet(key, next, discovered);
-    this.notify(
-      discovered
-        ? { variant: "set", key, value: next, discovered }
-        : { variant: "set", key, value: next },
-    );
+    this.applySet(key, next, origin, discovered);
+    this.notify({
+      variant: "set",
+      key,
+      value: next,
+      origin,
+      ...(discovered && { discovered }),
+      ...(shown == null && { added: true }),
+    });
   }
 
   private setOne(
     key: Key,
     value: state.SetArg<Value | undefined>,
+    origin: SetOrigin,
     fetched = false,
   ): destructor.Destructor | undefined {
     const prev = this.base(key);
@@ -494,12 +525,16 @@ export class Table<
     const discovered = fetched && this.status(key) === "unknown";
     // Lists skip a discovery, so the first change after one shows even when equal: it
     // can be the stream set of a record that the Core just created.
-    const forced = !fetched && this.meta.get(key)?.discovered === true;
+    // A stream set equal to what a fetch read first still reports the stream write.
+    const meta = this.meta.get(key);
+    const forced =
+      (!fetched && meta?.discovered === true) ||
+      (origin === "stream" && meta?.origin === "fetch");
     if (prev != null && !forced && this.equal(next, prev, key)) return undefined;
     const prevTombstone = this.tombstones.get(key);
     const prevStamp = this.writeStamps.get(key);
     this.tombstones.delete(key);
-    this.show(key, next, discovered, forced);
+    this.show(key, next, origin, discovered, forced);
 
     return () => {
       if (prev === undefined) {
@@ -507,7 +542,7 @@ export class Table<
         if (prevTombstone != null) this.tombstones.set(key, prevTombstone);
         if (prevStamp != null) this.writeStamps.set(key, prevStamp);
         this.notify({ variant: "delete", key });
-      } else this.show(key, prev);
+      } else this.show(key, prev, "local");
     };
   }
 
@@ -526,25 +561,46 @@ export class Table<
     keyOrValues: Key | Keyed<Key, Value> | Array<Keyed<Key, Value>>,
     value?: state.SetArg<Value | undefined>,
   ): destructor.Destructor {
-    if (typeof keyOrValues !== "object") {
-      const rollback = this.setOne(keyOrValues as Key, value) ?? destructor.NOOP;
-      this.stampWrite(keyOrValues as Key);
-      return rollback;
-    }
-    const values = array.toArray(keyOrValues);
-    const rollback = this.setMany(values);
-    values.forEach(({ key }) => this.stampWrite(key));
+    if (typeof keyOrValues !== "object")
+      return this.setKey(keyOrValues as Key, value, "local");
+    return this.relay(keyOrValues, "local");
+  }
+
+  /**
+   * Sets every given keyed value as {@link set} does, with the given origin.
+   * Cache-internal surface: called by writers that relay records from elsewhere, such
+   * as derived tables.
+   * @returns A rollback that undoes the inserted values in reverse order.
+   */
+  relay(
+    values: Keyed<Key, Value> | Array<Keyed<Key, Value>>,
+    origin: SetOrigin,
+  ): destructor.Destructor {
+    const arr = array.toArray(values);
+    const rollback = this.setMany(arr, origin);
+    arr.forEach(({ key }) => this.stampWrite(key));
+    return rollback;
+  }
+
+  private setKey(
+    key: Key,
+    value: state.SetArg<Value | undefined>,
+    origin: SetOrigin,
+  ): destructor.Destructor {
+    const rollback = this.setOne(key, value, origin) ?? destructor.NOOP;
+    this.stampWrite(key);
     return rollback;
   }
 
   private setMany(
     values: Array<Keyed<Key, Value>>,
+    origin: SetOrigin,
     fetched = false,
   ): destructor.Destructor {
     const rollbacks: destructor.Destructor[] = [];
     this.batch(() =>
       values.forEach((val) => {
-        const rollback = this.setOne(val.key, val, fetched);
+        const rollback = this.setOne(val.key, val, origin, fetched);
         if (rollback != null) rollbacks.push(rollback);
       }),
     );
@@ -603,7 +659,7 @@ export class Table<
     this.batch(() =>
       values.forEach((val) => {
         if (this.entries.has(val.key)) return;
-        const rollback = this.setOne(val.key, val, fetched);
+        const rollback = this.setOne(val.key, val, "fetch", fetched);
         if (rollback != null) rollbacks.push(rollback);
       }),
     );
@@ -642,7 +698,8 @@ export class Table<
         (mode !== "if-absent" || !this.entries.has(key))
       )
         rollback =
-          this.setOne(key, valueOrOptions as Value, !changed) ?? destructor.NOOP;
+          this.setOne(key, valueOrOptions as Value, "fetch", !changed) ??
+          destructor.NOOP;
       this.touch(key);
       return rollback;
     }
@@ -656,7 +713,7 @@ export class Table<
     const rollback =
       mode === "if-absent"
         ? this.setIfAbsent(arr, !changed)
-        : this.setMany(arr, !changed);
+        : this.setMany(arr, "fetch", !changed);
     values.forEach(({ key }) => this.touch(key));
     return rollback;
   }
@@ -813,11 +870,12 @@ export class Table<
   /**
    * Applies a set that the change stream delivered, as {@link set} does. Skips the key
    * while a local delete of it waits for its stream delete, since the Core committed
-   * the set before that delete. Cache-internal surface: called by mirror listeners.
+   * the set before that delete. Its event has the "stream" origin. Cache-internal
+   * surface: called by mirror listeners and action controllers.
    */
   mirrorSet(key: Key, value: state.SetArg<Value | undefined>): void {
     if (this.pendingDeletes.has(key)) return;
-    this.set(key, value);
+    this.setKey(key, value, "stream");
   }
 
   /**
@@ -874,7 +932,7 @@ export class Table<
           if (value == null) return;
           this.tombstones.delete(k);
           this.pendingDeletes.delete(k);
-          this.show(k, value);
+          this.show(k, value, "local");
           this.stampWrite(k);
           restored.push(k);
         }),

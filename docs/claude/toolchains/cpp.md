@@ -94,7 +94,8 @@ if (err) return {nullptr, err.wrap("failed to perform operation")};
 `*_test.cpp` co-located with source. `TEST` / `TEST_F` with `SetUp`/`TearDown` fixtures;
 mock via interface implementations. Utilities from `x/cpp/testutil/testutil.h`:
 
-- Async assertions: `ASSERT_EVENTUALLY_EQ/GE/LE/TRUE/FALSE/NIL`.
+- Async assertions: `ASSERT_EVENTUALLY_EQ/GE/LE/TRUE/FALSE/NIL`. Each has an
+  `EXPECT_EVENTUALLY_*` form for a helper that returns a value.
 - `Error` success path: `ASSERT_NIL(fn());`, or `EXPECT_NIL(fn());` in a helper that
   returns a value, where an `ASSERT_*` macro does not compile.
 - `pair<T, Error>` success path: `const auto val = ASSERT_NIL_P(fn());`
