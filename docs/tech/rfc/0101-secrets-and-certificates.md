@@ -324,8 +324,8 @@ the new name, connect fails with an error that names the folder and the file. Th
 saves details only after a connect that reads every file (§3.5), and the expiry check
 writes no status for a certificate with no details. So the warning stays until the
 certificate first gets details, and the first expiry status after that replaces it.
-Details come from the reader once the key is in place, or earlier from a replace that
-picks the certificate file in the file browser.
+Details come from the reader once the key is in place, or earlier from a new certificate
+that picks the certificate file in the file browser.
 
 An empty field makes no item and stays empty, as an empty PagerDuty routing key does
 (`core/pkg/service/pagerduty/versions/v2/migrate.go:30`). So an anonymous MQTT broker
