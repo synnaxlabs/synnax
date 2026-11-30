@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
@@ -45,6 +47,18 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Device *device.Service
+	// Clusters holds the typed Kafka clusters that a typed scan task checks.
+	//
+	// [REQUIRED]
+	Clusters *cluster.Service
+	// Secret reveals the passwords of typed clusters.
+	//
+	// [REQUIRED]
+	Secret *secret.Service
+	// Certificate reveals the TLS certificates of typed clusters.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
 	// Channel resolves the channels tasks read and write.
 	//
 	// [REQUIRED]
@@ -75,6 +89,11 @@ type FactoryConfig struct {
 	// [OPTIONAL] - Defaults to driver.SkipHold.
 	SkipHold telem.TimeSpan
 	alamos.Instrumentation
+	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
+	// place of the cluster devices.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Typed bool
 }
 
 var (
@@ -91,6 +110,10 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Device = override.Nil(c.Device, other.Device)
+	c.Clusters = override.Nil(c.Clusters, other.Clusters)
+	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
+	c.Typed = c.Typed || other.Typed
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Status = override.Nil(c.Status, other.Status)
@@ -106,6 +129,9 @@ func (c FactoryConfig) Validate() error {
 	v := validate.New("kafka.factory")
 	v.NotNil("db", c.DB)
 	v.NotNil("device", c.Device)
+	v.NotNil("clusters", c.Clusters)
+	v.NotNil("secret", c.Secret)
+	v.NotNil("certificate", c.Certificate)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("status", c.Status)
