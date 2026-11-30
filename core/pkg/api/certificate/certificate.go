@@ -94,7 +94,9 @@ type Input struct {
 	PrivateKeyPem string `json:"private_key_pem"`
 	// CertificatePath is the path of a file certificate on the computer that uses it.
 	CertificatePath string `json:"certificate_path"`
-	// Key selects the certificate to replace. A zero key creates a new certificate.
+	// Key is the key of the certificate. On set, it selects the certificate to replace. On
+	// create, it is the key of the new certificate, and create fails when it exists. A
+	// zero key creates a certificate with a new key.
 	Key Key `json:"key"`
 	// Rack is the rack that reads the files of a file certificate.
 	Rack rack.Key `json:"rack"`

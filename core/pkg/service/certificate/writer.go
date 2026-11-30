@@ -91,30 +91,15 @@ func (w Writer) write(
 		err  error
 	)
 	if !exclusive {
-		err = w.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Certificate](base.Key)).
-			Entry(&prev).
-			Exec(ctx, w.tx)
-		if errors.Skip(err, query.ErrNotFound) != nil {
-			return err
-		}
-		if err = checkSource(prev, *c); err != nil {
+		if prev, err = w.retrieveReplaced(ctx, *c); err != nil {
 			return err
 		}
 	}
-	// A rack may use a certificate that has no key, so a key added later would reach
-	// the rack through a use that no user vouched for.
 	switch variant := c.Variant.(type) {
 	case StoredCertificate:
-		prevStored, replaced := prev.Variant.(StoredCertificate)
-		if replaced && prevStored.PrivateKey == nil && len(privateKey) != 0 {
-			v := validate.New("certificate")
-			v.Ternary(
-				"private_key_pem",
-				true,
-				"must be empty for a certificate saved without a private key",
-			)
-			return v.Error()
+		prevStored, _ := prev.Variant.(StoredCertificate)
+		if err = checkKeyAdded(prev, privateKey); err != nil {
+			return err
 		}
 		if variant, err = w.prepareStored(
 			ctx,
@@ -139,6 +124,40 @@ func (w Writer) write(
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Certificate: *c}))
 	return w.writeStatus(ctx, prev, *c)
+}
+
+// retrieveReplaced returns the certificate that c replaces, or a zero certificate when
+// none has its key. It returns a validation error when the source changes.
+func (w Writer) retrieveReplaced(
+	ctx context.Context,
+	c Certificate,
+) (Certificate, error) {
+	var prev Certificate
+	err := w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Certificate](c.Base().Key)).
+		Entry(&prev).
+		Exec(ctx, w.tx)
+	if errors.Skip(err, query.ErrNotFound) != nil {
+		return prev, err
+	}
+	return prev, checkSource(prev, c)
+}
+
+// checkKeyAdded returns a validation error when privateKey adds a key to a stored
+// certificate saved without one. A rack may use a certificate that has no key, so a
+// key added later would reach the rack through a use that no user vouched for.
+func checkKeyAdded(prev Certificate, privateKey []byte) error {
+	prevStored, replaced := prev.Variant.(StoredCertificate)
+	if !replaced || prevStored.PrivateKey != nil || len(privateKey) == 0 {
+		return nil
+	}
+	v := validate.New("certificate")
+	v.Ternary(
+		"private_key_pem",
+		true,
+		"must be empty for a certificate saved without a private key",
+	)
+	return v.Error()
 }
 
 // checkSource returns a validation error when c replaces a certificate of another
