@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { kafka } from "@synnaxlabs/client";
+import { actions, kafka, query as clientQuery } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { z } from "zod";
 
 const RESOURCE_NAME = "Kafka cluster";
 
@@ -54,4 +55,65 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
     await client.kafka.clusters.delete(data);
     return data;
   },
+});
+
+/** The form values of a cluster. A new cluster has an empty key. */
+export const formSchema = kafka.cluster.clusterZ.extend({
+  key: z.union([kafka.cluster.keyZ, z.literal("")]),
+});
+
+export type FormValues = z.infer<typeof formSchema>;
+
+const formPath = deep.path<FormValues>();
+
+const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
+  "name",
+  "rack",
+  "brokers",
+  "transport",
+  "auth",
+];
+
+export const ZERO_FORM_VALUES: FormValues = {
+  key: "",
+  rack: 0,
+  name: "",
+  brokers: [{ host: "" }],
+  transport: { type: "plaintext" },
+  auth: { mechanism: "none" },
+  reads: [],
+};
+
+/**
+ * The form of a Kafka cluster. Saving a new cluster creates it. Saving a stored one
+ * dispatches a set action for each field that changed.
+ */
+export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
+  name: RESOURCE_NAME,
+  schema: formSchema,
+  initialValues: ZERO_FORM_VALUES,
+  retrieve: async ({ client, query }) => await client.kafka.clusters.retrieve(query),
+  getCached: ({ client, query }) => {
+    const cached = client.kafka.clusters.watch(query).getCached();
+    return clientQuery.isLive(cached) ? cached : undefined;
+  },
+  update: async ({ value, client, set, stored }) => {
+    const { key, status: _, ...data } = value();
+    // The key is set before the create, so a retry after a failed create sends it.
+    if (stored == null) {
+      let created = key;
+      if (primitive.isZero(created)) {
+        created = uuid.create();
+        set(formPath.key, created);
+      }
+      await client.kafka.clusters.create({ ...data, key: created });
+      return;
+    }
+    const edits = actions.diffFields(formSchema, stored, data, EDITABLE_FIELDS);
+    if (edits.length > 0) await client.kafka.clusters.dispatch(key, edits);
+  },
+  mountListeners: ({ client, query: { key }, reset }) =>
+    client.kafka.clusters.onSet((changed) => {
+      if (changed.key === key) reset(changed);
+    }),
 });
