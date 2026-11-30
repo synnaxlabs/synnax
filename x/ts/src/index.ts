@@ -23,6 +23,7 @@ export * from "@/disposable";
 export * from "@/errors";
 export * from "@/filename";
 export * from "@/filter";
+export * from "@/fractional";
 export * from "@/grid";
 export * from "@/http";
 export * from "@/id";
