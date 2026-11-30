@@ -294,6 +294,13 @@ client_py: &client_py
   - *x_py
   - client/py/**
 
+dead_code_go:
+  - *core
+  - *freighter_integration
+  - *oracle
+  - .github/dead-code-go.json
+  - scripts/check_dead_code_go.py
+
 dead_code_py:
   - "**/*.py"
   - .github/dead-code-py.json
@@ -309,6 +316,7 @@ exports_go:
 exports_py:
   - *client_py
   - *py
+  - .github/exports-py.json
   - integration/**
   - scripts/check_exports_py.py
 

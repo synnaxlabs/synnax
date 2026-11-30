@@ -53,6 +53,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
@@ -357,6 +358,18 @@ type Transport struct {
 	KafkaClusterUpdate freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
 	KafkaClusterDelete freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
+	// MODBUS SERVER
+	ModbusServerCreate freighter.UnaryServer[
+		modbusserver.CreateRequest,
+		modbusserver.CreateResponse,
+	]
+	ModbusServerRetrieve freighter.UnaryServer[
+		modbusserver.RetrieveRequest,
+		modbusserver.RetrieveResponse,
+	]
+	ModbusServerUpdate freighter.UnaryServer[modbusserver.UpdateRequest, struct{}]
+	ModbusServerDelete freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -456,6 +469,7 @@ type Layer struct {
 	Device         *device.Service
 	NIDevice       *nidevice.Service
 	NIChassis      *nichassis.Service
+	ModbusServer   *modbusserver.Service
 	OPCUAServer    *server.Service
 	HTTPServer     *httpserver.Service
 	LabJackDevice  *labjackdevice.Service
@@ -707,6 +721,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.KafkaClusterRetrieve,
 		t.KafkaClusterUpdate,
 		t.KafkaClusterDelete,
+
+		// MODBUS SERVER
+		t.ModbusServerCreate,
+		t.ModbusServerRetrieve,
+		t.ModbusServerUpdate,
+		t.ModbusServerDelete,
 
 		// HTTP SERVER
 		t.HTTPServerCreate,
@@ -1053,6 +1073,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
 	t.KafkaClusterUpdate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Update))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
+
+	// MODBUS SERVER
+	t.ModbusServerCreate.BindHandler(bind.Write(l.binder, l.ModbusServer.Create))
+	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
+	t.ModbusServerUpdate.BindHandler(bind.Write(l.binder, l.ModbusServer.Update))
+	t.ModbusServerDelete.BindHandler(bind.Write(l.binder, l.ModbusServer.Delete))
 
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
@@ -1420,6 +1446,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.SiftEnvironment, err = environment.NewService(environment.ServiceConfig{
 		Environment: cfg.Service.Sift.Environments,
 		Status:      cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.ModbusServer, err = modbusserver.NewService(modbusserver.ServiceConfig{
+		Server: cfg.Service.Modbus.Servers,
+		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}

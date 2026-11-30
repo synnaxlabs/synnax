@@ -1,7 +1,7 @@
 ---
 name: design
 description:
-  Process and hard rules for designing and planning complex new features, refactors, and
+  Process and rules for designing and planning complex new features, refactors, and
   re-architectures. Use whenever producing an RFC or implementation plan, evaluating
   whether to follow or break an existing pattern, deciding package boundaries or where a
   behavior lives, researching prior art or user workflows, or interviewing the user to
