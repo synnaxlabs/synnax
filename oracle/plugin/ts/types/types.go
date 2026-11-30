@@ -12,6 +12,7 @@ package types
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -1050,6 +1051,10 @@ func (p *Plugin) processExtendingFields(
 	}
 	for _, field := range form.Fields {
 		parentField, existsInParent := parentFields[field.Name]
+		if existsInParent {
+			// The omit below drops the parent's rules, so restate them.
+			field = resolution.MergeOverrideField(parentField, field)
+		}
 		if existsInParent && isFieldUnchanged(parentField, field) {
 			continue
 		}
@@ -1214,6 +1219,12 @@ func isFieldUnchanged(parent, child resolution.Field) bool {
 		return false
 	}
 	if !sameDefault(parent.Default, child.Default) {
+		return false
+	}
+	if !reflect.DeepEqual(
+		validation.Parse(parent.Domains["validate"]),
+		validation.Parse(child.Domains["validate"]),
+	) {
 		return false
 	}
 	return sameBaseType(parent.Type, child.Type)
