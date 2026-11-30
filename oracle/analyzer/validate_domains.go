@@ -864,8 +864,9 @@ func nonPortableSyntax(pattern string) string {
 			}
 			i++
 		case inClass:
-			if strings.HasPrefix(rest, "[:") {
-				return "[:"
+			if strings.HasPrefix(rest, "[:") || strings.HasPrefix(rest, "[.") ||
+				strings.HasPrefix(rest, "[=") {
+				return rest[:2]
 			}
 			inClass = rest[0] != ']'
 		case rest[0] == '[':

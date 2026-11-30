@@ -1587,6 +1587,16 @@ Node union on variant {
 					name string { @validate pattern "^[[:alpha:]]+$" }
 				}
 			`, "test.Device.name has a pattern rule with [:, which Go, JavaScript"),
+			Entry("with a portable pattern with a collating element", `
+				Device struct {
+					name string { @validate pattern "^[[.a-z]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [., which Go, JavaScript"),
+			Entry("with a portable pattern with an equivalence class", `
+				Device struct {
+					name string { @validate pattern "^[[=a=]]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [=, which Go, JavaScript"),
 			Entry("with a portable pattern with a Unicode class in a class", `
 				Device struct {
 					name string { @validate pattern "^[a\\s]+$" }
