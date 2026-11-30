@@ -206,6 +206,25 @@ var _ = Describe("Enumeration", func() {
 		Expect(wordsOf(stored, 1)).To(BeEmpty())
 	})
 
+	It("Should move a field to the enumeration that replaces its own", func(
+		ctx SpecContext,
+	) {
+		shut := create(ctx, enumeration.Enumeration{
+			Name:    "Shut",
+			Entries: []enumeration.Entry{{Key: "shut", Value: 0, Name: "Shut"}},
+		})
+		ic := linked(valve.Key, "closed", "open")
+		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
+		Expect(enums.NewWriter(tx).Replace(ctx, valve.Key, shut.Key)).To(Succeed())
+		stored := retrieveICD(ctx, svc, tx, ic.Key)
+		jp, ok := stored.Messages[0].Payload.Variant.(icd.JSONPayload)
+		Expect(ok).To(BeTrue())
+		f, ok := jp.Fields[0].Variant.(icd.FloatJSONField)
+		Expect(ok).To(BeTrue())
+		Expect(f.States.Enumeration).To(Equal(shut.Key))
+		Expect(f.States.Words).To(Equal([]icd.Word{{Text: "Wclosed", Entry: "shut"}}))
+	})
+
 	It("Should keep the words of an enumeration that keeps its entries", func(
 		ctx SpecContext,
 	) {

@@ -37,6 +37,9 @@ type ReferenceConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// Locate returns the path to the first place in e that names target. See
 	// gorp.KeyReferenceConfig.Locate.
 	Locate func(e *E, target Key) []string
+	// Retarget moves e from each enumeration that to holds to the one that to maps it
+	// to. See gorp.KeyReferenceConfig.Retarget.
+	Retarget func(ctx context.Context, tx gorp.Tx, e *E, to map[Key]Key) error
 }
 
 // EntryKeys returns the keys of the entries of e.
@@ -71,6 +74,7 @@ func NewReference[K gorp.Key, E gorp.Entry[K]](
 		Kind:     gorp.Use,
 		Targets:  cfg.Targets,
 		Locate:   cfg.Locate,
+		Retarget: cfg.Retarget,
 		Check: func(ctx context.Context, tx gorp.Tx, e *E, target Key) error {
 			var en Enumeration
 			if err := enumerations.NewRetrieve().

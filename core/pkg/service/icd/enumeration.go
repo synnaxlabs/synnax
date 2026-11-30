@@ -26,7 +26,8 @@ type linkedField struct {
 	indexPath []string
 	// keyPath is the path to the field's states in its ICD, by key, as actions take it.
 	keyPath []string
-	states  States
+	// states points at the states of the field in its ICD.
+	states *States
 }
 
 // linkedFields returns each JSON field of ic that links an enumeration, in message and
@@ -53,7 +54,7 @@ func linkedFields(ic ICD) []linkedField {
 						"messages", m.Key.String(), "payload", "fields",
 						f.Base().Key.String(), "states",
 					},
-					states: *st,
+					states: st,
 				})
 			}
 		}
@@ -115,6 +116,66 @@ func newEnumerationReference(
 			}
 			return nil
 		},
+		Retarget: retargetFields(enumerations),
+	})
+}
+
+// retargetFields returns a function that moves each field of an ICD from an enumeration
+// that to holds to the one that to maps it to, and remaps its words with remapWords.
+func retargetFields(
+	enumerations *enumeration.Service,
+) func(context.Context, gorp.Tx, *ICD, map[enumeration.Key]enumeration.Key) error {
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		ic *ICD,
+		to map[enumeration.Key]enumeration.Key,
+	) error {
+		retrieve := func(key enumeration.Key) (en enumeration.Enumeration, err error) {
+			err = enumerations.NewRetrieve().
+				Where(enumeration.MatchKeys(key)).
+				Entry(&en).
+				Exec(ctx, tx)
+			return en, err
+		}
+		for _, f := range linkedFields(*ic) {
+			target, ok := to[f.states.Enumeration]
+			if !ok {
+				continue
+			}
+			from, err := retrieve(f.states.Enumeration)
+			if err != nil {
+				return err
+			}
+			next, err := retrieve(target)
+			if err != nil {
+				return err
+			}
+			f.states.Enumeration = target
+			f.states.Words = remapWords(f.states.Words, from, next)
+		}
+		return nil
+	}
+}
+
+// remapWords returns words with each entry of from renamed to the entry of to that has
+// the same value. A word whose value to lacks is dropped.
+func remapWords(words []Word, from, to enumeration.Enumeration) []Word {
+	byValue := make(map[float64]string, len(to.Entries))
+	for _, e := range to.Entries {
+		byValue[e.Value] = e.Key
+	}
+	values := make(map[string]float64, len(from.Entries))
+	for _, e := range from.Entries {
+		values[e.Key] = e.Value
+	}
+	return lo.FilterMap(words, func(w Word, _ int) (Word, bool) {
+		value, ok := values[w.Entry]
+		if !ok {
+			return w, false
+		}
+		key, ok := byValue[value]
+		return Word{Text: w.Text, Entry: key}, ok
 	})
 }
 
