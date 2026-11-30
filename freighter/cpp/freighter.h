@@ -18,9 +18,9 @@
 #include "x/cpp/url/url.h"
 
 namespace freighter {
-const std::string ERR_TYPE_UNREACHABLE = "freighter.unreachable";
-const std::string ERR_TYPE_NIL = "nil";
-const std::string ERR_TYPE_UNKNOWN = "unknown";
+inline const std::string ERR_TYPE_UNREACHABLE = "freighter.unreachable";
+inline const std::string ERR_TYPE_NIL = "nil";
+inline const std::string ERR_TYPE_UNKNOWN = "unknown";
 
 inline const x::errors::Error STREAM_CLOSED = {
     "freighter.stream_closed",

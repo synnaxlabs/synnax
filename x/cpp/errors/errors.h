@@ -22,7 +22,7 @@ namespace x::errors {
 /// @brief the type of a nil error. Inline, so every file reads one string, set up
 /// before the error constants that follow it.
 inline const std::string TYPE_NIL = "nil";
-const std::string TYPE_UNKNOWN = "unknown";
+inline const std::string TYPE_UNKNOWN = "unknown";
 
 /// @brief a network transportable error with a type and string encoded data. Copies
 /// share one immutable payload. A nil error has empty data.

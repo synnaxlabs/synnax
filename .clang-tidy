@@ -240,7 +240,7 @@ CustomChecks:
     - Name: inline-error-constant
       Query: |
           match varDecl(
-              hasDeclContext(namespaceDecl()),
+              hasDeclContext(anyOf(namespaceDecl(), translationUnitDecl())),
               isExpansionInFileMatching("[.]h$"),
               unless(isInline()),
               hasType(qualType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(
