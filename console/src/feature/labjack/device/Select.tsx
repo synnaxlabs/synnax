@@ -7,15 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { HARDWARE } from "@/feature/labjack/device/hardware";
+import { HARDWARE, TYPED_HARDWARE } from "@/feature/labjack/device/hardware";
+import { TYPED_SOURCE } from "@/feature/labjack/device/SelectTyped";
 import { MAKE } from "@/feature/labjack/device/types";
+import { FLAGS } from "@/flags";
 import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No LabJack devices connected";
 
+const SOURCE = FLAGS.typedLabJackDevices ? TYPED_SOURCE : undefined;
+const CONFIGURE_HARDWARE = FLAGS.typedLabJackDevices ? TYPED_HARDWARE : HARDWARE;
+
 const useConnect = (): Device.SelectConnect => {
   const find = Device.useFindModal();
-  return { title: HARDWARE.title, open: () => find({ hardware: HARDWARE }) };
+  return { title: HARDWARE.title, open: () => find({ hardware: CONFIGURE_HARDWARE }) };
 };
 
 export const useNoneSelected = (): Device.NoneSelectedParams => ({
@@ -29,7 +34,10 @@ export const Select = () => {
   const connect = useConnect();
   return (
     <Device.Select
-      onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
+      source={SOURCE}
+      onConfigure={(deviceKey) =>
+        configure({ deviceKey, hardware: CONFIGURE_HARDWARE })
+      }
       emptyContent={EMPTY_CONTENT}
       make={MAKE}
       icon={HARDWARE.icon}
