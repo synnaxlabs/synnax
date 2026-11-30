@@ -22,8 +22,8 @@ import (
 
 // linkedField is a JSON field that links an enumeration.
 type linkedField struct {
-	// path is the path to the field's states in its ICD, by index.
-	path []string
+	// indexPath is the path to the field's states in its ICD, by index.
+	indexPath []string
 	// keyPath is the path to the field's states in its ICD, by key, as actions take it.
 	keyPath []string
 	states  States
@@ -43,9 +43,9 @@ func linkedFields(ic ICD) []linkedField {
 				path := []string{"messages", strconv.Itoa(i), "payload", "fields"}
 				keyPath := []string{"messages", m.Key.String(), "payload", "fields"}
 				out = append(out, linkedField{
-					path:    append(path, strconv.Itoa(j), "states"),
-					keyPath: append(keyPath, f.Base().Key.String(), "states"),
-					states:  *st,
+					indexPath: append(path, strconv.Itoa(j), "states"),
+					keyPath:   append(keyPath, f.Base().Key.String(), "states"),
+					states:    *st,
 				})
 			}
 		}
@@ -91,7 +91,7 @@ func newEnumerationReference(
 				for k, w := range f.states.Words {
 					at := []string{"words", strconv.Itoa(k), "entry"}
 					refs = append(refs, enumeration.EntryRef{
-						Path: slices.Concat(f.path, at),
+						Path: slices.Concat(f.indexPath, at),
 						Key:  w.Entry,
 					})
 				}
@@ -101,7 +101,7 @@ func newEnumerationReference(
 		Locate: func(ic *ICD, target enumeration.Key) []string {
 			for _, f := range linkedFields(*ic) {
 				if f.states.Enumeration == target {
-					return slices.Concat(f.path, []string{"enumeration"})
+					return slices.Concat(f.indexPath, []string{"enumeration"})
 				}
 			}
 			return nil
