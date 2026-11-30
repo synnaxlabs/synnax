@@ -15,7 +15,7 @@ import socket
 import ssl
 from pathlib import Path
 from typing import override
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from asyncua import ua
 from asyncua.client.client import Client
@@ -55,10 +55,12 @@ def read_server_certificate() -> str:
     return ssl.DER_cert_to_PEM_cert(der)
 
 
-# Fixed keys, so that each device creation reuses the certificates instead of adding
-# them.
+# A fixed key, so that each device creation reuses the server certificate instead of
+# adding one.
 SERVER_CERTIFICATE_KEY = UUID("4cf6f0fe-ef6b-462b-b358-081b64c1094d")
-CLIENT_CERTIFICATE_KEY = UUID("0d39be54-6541-45bc-ac8d-4606a6d467c3")
+# The client certificate key derives from the certificate file, so regenerated files
+# get a new certificate and unchanged files reuse the saved one.
+CLIENT_CERTIFICATE_NAMESPACE = UUID("0d39be54-6541-45bc-ac8d-4606a6d467c3")
 
 
 def create_certificates(client: sy.Synnax) -> tuple[UUID, UUID]:
@@ -68,11 +70,13 @@ def create_certificates(client: sy.Synnax) -> tuple[UUID, UUID]:
 
     :returns: The keys of the server and client certificates.
     """
+    client_pem = ssl.DER_cert_to_PEM_cert(
+        (CERT_DIR / "client-certificate.der").read_bytes()
+    )
+    client_key = uuid5(CLIENT_CERTIFICATE_NAMESPACE, client_pem)
     saved = {
         c.key
-        for c in client.certificates.retrieve(
-            keys=[SERVER_CERTIFICATE_KEY, CLIENT_CERTIFICATE_KEY]
-        )
+        for c in client.certificates.retrieve(keys=[SERVER_CERTIFICATE_KEY, client_key])
     }
     server_pem = read_server_certificate()
     if SERVER_CERTIFICATE_KEY in saved:
@@ -85,18 +89,16 @@ def create_certificates(client: sy.Synnax) -> tuple[UUID, UUID]:
                 pem=server_pem,
             )
         )
-    if CLIENT_CERTIFICATE_KEY not in saved:
+    if client_key not in saved:
         client.certificates.create(
             certificate.NewStored(
-                key=CLIENT_CERTIFICATE_KEY,
+                key=client_key,
                 name="OPC UA simulator client certificate",
-                pem=ssl.DER_cert_to_PEM_cert(
-                    (CERT_DIR / "client-certificate.der").read_bytes()
-                ),
+                pem=client_pem,
                 private_key_pem=(CERT_DIR / "client-private-key.pem").read_text(),
             )
         )
-    return SERVER_CERTIFICATE_KEY, CLIENT_CERTIFICATE_KEY
+    return SERVER_CERTIFICATE_KEY, client_key
 
 
 async def write_array_dimensions(node: Node, size: int) -> None:
@@ -541,7 +543,7 @@ class OPCUATLSDriverCertificateSim(OPCUATLSSim):
 
 TLS_AUTH_USERNAME = "testuser"
 TLS_AUTH_PASSWORD = "testpass"
-# A fixed key, so that each device creation replaces one secret instead of adding one.
+# A fixed key, so that each device creation reuses one secret instead of adding one.
 TLS_AUTH_PASSWORD_KEY = UUID("6f1d0a52-3c1e-4c55-9a43-1b2a7e5d9c20")
 
 
