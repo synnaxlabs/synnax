@@ -13,6 +13,7 @@ package lifetime
 
 import (
 	"context"
+	"fmt"
 	"runtime/debug"
 	"runtime/pprof"
 	"slices"
@@ -34,13 +35,15 @@ type Stack struct {
 
 type layer struct {
 	name   string
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	done   chan struct{}
 	err    error
 	closer func() error
-	// closeErr is written by the goroutine of closer, and read only after it returns.
-	closeErr error
-	closed   bool
+	// closeErr and closePanic are written by the goroutine of closer, and read only
+	// after it returns.
+	closeErr   error
+	closePanic string
+	closed     bool
 }
 
 // NewStack returns an empty Stack.
@@ -48,8 +51,9 @@ func NewStack() *Stack { return &Stack{failed: make(chan struct{})} }
 
 // Go starts run in a goroutine with a child of ctx, and returns that child for the
 // next Go. It labels the goroutine with name for profiles and tracebacks. The child
-// ends when Stop reaches run, or when ctx ends. Stop calls closer after run returns and
-// before it ends the next older lifetime. closer may be nil.
+// ends when Stop reaches run, with a cause that names the lifetime, or when ctx ends.
+// Stop calls closer after run returns and before it ends the next older lifetime.
+// closer may be nil.
 //
 // A run that returns before Stop does not end its context, so the runs inside it keep
 // running. When it returns an error, Failed closes. Go must not be called after Stop.
@@ -59,7 +63,7 @@ func (s *Stack) Go(
 	run func(ctx context.Context) error,
 	closer func() error,
 ) context.Context {
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancelCause(ctx)
 	l := &layer{name: name, cancel: cancel, done: make(chan struct{}), closer: closer}
 	s.layers = append(s.layers, l)
 	go pprof.Do(ctx, pprof.Labels("routine", name), func(ctx context.Context) {
@@ -77,17 +81,19 @@ func (s *Stack) Failed() <-chan struct{} { return s.failed }
 
 // Stop ends the newest lifetime, waits for its run to return, and waits for its closer
 // to return. It then does the same for each older one. It returns the errors of the
-// runs and closers joined, with a closer panic as an error. No goroutine that Go or
-// Stop started runs after Stop returns, unless ctx ends first.
+// runs and closers joined. When a closer panics, Stop panics with the value and stack
+// of that panic, and closes no older lifetime. No goroutine that Go or Stop started
+// runs after Stop returns, unless ctx ends first.
 //
 // ctx bounds the whole of Stop. When ctx ends first, Stop ends every lifetime that is
-// left, calls no more closers, and returns at once. The run or closer it waited on
-// keeps running until it returns. The error then wraps ctx.Err(), names that run or
-// closer, and counts the older lifetimes left open. Call Stop once.
+// left with the deadline error as the cause, calls no more closers, and returns at
+// once. The run or closer it waited on keeps running until it returns. The error then
+// wraps ctx.Err(), names that run or closer, and counts the older lifetimes left open.
+// Call Stop once.
 func (s *Stack) Stop(ctx context.Context) error {
 	var errs []error
 	for i, l := range slices.Backward(s.layers) {
-		l.cancel()
+		l.cancel(errors.Newf("%s stopped", l.name))
 		if !wait(ctx, l.done) {
 			return s.abort(ctx, errs, i, "return")
 		}
@@ -100,16 +106,23 @@ func (s *Stack) Stop(ctx context.Context) error {
 		closed := make(chan struct{})
 		go func() {
 			defer close(closed)
-			// %v, not a wrap, so a context.Canceled panic is not a clean stop.
 			defer func() {
 				if r := recover(); r != nil {
-					l.closeErr = errors.Newf("panic: %v\n%s", r, debug.Stack())
+					l.closePanic = fmt.Sprintf(
+						"%s close: %v\n\n%s",
+						l.name,
+						r,
+						debug.Stack(),
+					)
 				}
 			}()
 			l.closeErr = l.closer()
 		}()
 		if !wait(ctx, closed) {
 			return s.abort(ctx, errs, i, "close")
+		}
+		if l.closePanic != "" {
+			panic(l.closePanic)
 		}
 		if l.closeErr != nil {
 			errs = append(errs, errors.Wrapf(l.closeErr, "%s close", l.name))
@@ -160,20 +173,20 @@ func (s *Stack) abort(ctx context.Context, errs []error, i int, step string) err
 		default:
 		}
 	}
-	for _, l := range older {
-		l.cancel()
-	}
 	noun := "lifetimes"
 	if len(older) == 1 {
 		noun = "lifetime"
 	}
-	errs = append(errs, errors.Wrapf(
+	cause := errors.Wrapf(
 		ctx.Err(),
 		"%s did not %s, %d older %s left open",
 		s.layers[i].name,
 		step,
 		len(older),
 		noun,
-	))
-	return errors.Join(errs...)
+	)
+	for _, l := range older {
+		l.cancel(cause)
+	}
+	return errors.Join(append(errs, cause)...)
 }
