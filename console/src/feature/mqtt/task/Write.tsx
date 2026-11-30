@@ -16,7 +16,7 @@ import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, primitive, unique } from "@synnaxlabs/x";
+import { deep, id, payload, primitive, unique } from "@synnaxlabs/x";
 import {
   type Dispatch,
   type FC,
@@ -190,7 +190,7 @@ const PlainTargetPane = ({
           path={path.topic}
           label="Topic"
           padHelpText={false}
-          inputProps={target.topic === "" ? EMPTY_TOPIC_INPUT_PROPS : TOPIC_INPUT_PROPS}
+          inputProps={TOPIC_INPUT_PROPS}
           onChange={handleTopicChange}
         />
         <QoSField path={path.qos} />
@@ -198,23 +198,19 @@ const PlainTargetPane = ({
       </PForm.Section>
       <PForm.Section
         title="Message"
-        actions={
-          <ICD.AddField
-            onClick={onAddField}
-            disabled={message?.payload.format !== "json"}
-          />
-        }
+        actions={<ICD.AddField onClick={onAddField} disabled={message == null} />}
       >
         <ICD.MessageFormatField
           icdKey={target.icd}
           message={target.message.message}
           onChange={handleFormatChange}
+          formats={payload.FORMATS}
           preview={isPreview}
         />
         <ICD.MessageWarning
           message={message}
           missingDescription={ICD.Write.MISSING_DESCRIPTION}
-          jsonOnly
+          written
         />
       </PForm.Section>
     </PForm.Sections>
@@ -222,8 +218,6 @@ const PlainTargetPane = ({
 };
 
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/valve/set" } as const;
-// A topic added by name has no topic yet, so its details open on the topic.
-const EMPTY_TOPIC_INPUT_PROPS = { ...TOPIC_INPUT_PROPS, autoFocus: true } as const;
 
 interface TargetPaneProps
   extends
@@ -424,8 +418,16 @@ const Targets = ({
           : undefined,
     });
     if (additions == null || additions.length === 0) return;
-    const inferred = additions.filter(isDraft).filter(({ format }) => format == null);
-    const made: Format[] = [];
+    const drafts = additions.filter(isDraft);
+    const writes = new Map<Draft, { icd: icd.Key; message: icd.WriteMessage }>();
+    // A picked format sends before any edit, so a failed send leaves nothing behind.
+    for (const d of drafts)
+      if (d.format != null)
+        writes.set(d, {
+          icd: d.format.icd,
+          message: await ICD.Write.send({ client, formats, ...d.format }),
+        });
+    const inferred = drafts.filter(({ format }) => format == null);
     if (inferred.length > 0) {
       const { icd: key, messages } = await ICD.Write.addMessages({
         client,
@@ -434,19 +436,17 @@ const Targets = ({
         name: device.name,
         messages: inferred.map(({ topic, fields }) => ({ name: topic, fields })),
       });
-      made.push(...messages.map((message) => ({ icd: key, message })));
+      inferred.forEach((d, i) =>
+        writes.set(d, { icd: key, message: ICD.Write.create(messages[i]) }),
+      );
       onCreate((prev) => [...prev, ...messages.map(({ key }) => key)]);
     }
-    const created: (PlainWriteTarget | SparkplugWriteTarget)[] = [];
-    for (const a of additions) {
-      if (!isDraft(a)) {
-        created.push(a);
-        continue;
-      }
-      const format = a.format ?? made[inferred.indexOf(a)];
-      const message = await ICD.Write.send({ client, formats, ...format });
-      created.push(createPlainTarget(a.topic, format.icd, message));
-    }
+    const created = additions.map((a): PlainWriteTarget | SparkplugWriteTarget => {
+      if (!isDraft(a)) return a;
+      const write = writes.get(a);
+      if (write == null) throw new Error(`No write was made for ${a.topic}`);
+      return createPlainTarget(a.topic, write.icd, write.message);
+    });
     list.push(created);
     onSelect([created[0].key]);
     onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf(created)]));

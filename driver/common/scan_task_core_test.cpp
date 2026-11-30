@@ -16,6 +16,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -150,6 +151,7 @@ TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(scanner_ptr->reload_count.load(), 2);
     const auto scans = scanner_ptr->scan_count.load();
     ASSERT_EVENTUALLY_GE(scanner_ptr->scan_count.load(), scans + 10);

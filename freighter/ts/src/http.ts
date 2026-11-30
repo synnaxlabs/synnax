@@ -13,7 +13,7 @@ import {
   errors,
   runtime,
   TimeSpan,
-  type url,
+  url,
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
@@ -145,9 +145,8 @@ const appendQueryParams = (
   { params, paramsSchema }: FileOptions,
 ): string => {
   if (params == null) return target;
-  const search = new URLSearchParams();
-  search.set(PARAMS_QUERY_KEY, binary.JSON_CODEC.encodeString(params, paramsSchema));
-  return `${target}?${search.toString()}`;
+  const json = binary.JSON_CODEC.encodeString(params, paramsSchema);
+  return `${target}${url.buildQueryString({ [PARAMS_QUERY_KEY]: json })}`;
 };
 
 /* * Reports whether this engine implements streaming request bodies. */

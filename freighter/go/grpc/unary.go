@@ -11,7 +11,6 @@ package grpc
 
 import (
 	"context"
-	"path"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -32,7 +31,6 @@ var (
 //  2. That RPC method must be named Exec for UnaryClient to properly implement the
 //     interface.
 type UnaryClient[RQ, RQT, RS, RST freighter.Payload] struct {
-	TargetPrefix address.Address
 	// RequestTranslator translates the given Go request into a gRPC payload.
 	// See Translator for more information.
 	RequestTranslator Translator[RQ, RQT]
@@ -91,7 +89,6 @@ func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 	target address.Address,
 	req RQ,
 ) (res RS, err error) {
-	target = address.Address(path.Join(u.TargetPrefix.String(), target.String()))
 	_, err = u.MiddlewareCollector.Exec(
 		freighter.Context{
 			Context:  ctx,

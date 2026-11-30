@@ -37,6 +37,7 @@ import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
 import { errorsMiddleware, isConnectionError } from "@/errors";
+import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import { icd } from "@/icd";
@@ -227,15 +228,22 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     enumeration.ACTION_CHANNEL_NAME,
     enumeration.DELETE_CHANNEL_NAME,
   ),
-  ethercat_master: null,
-  ethercat_slave: null,
+  ethercat_master: changes(
+    ethercat.master.SET_CHANNEL_NAME,
+    ethercat.master.DELETE_CHANNEL_NAME,
+  ),
+  ethercat_slave: changes(
+    ethercat.slave.SET_CHANNEL_NAME,
+    ethercat.slave.DELETE_CHANNEL_NAME,
+  ),
   framer: null,
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: null,
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
+  kafka_cluster: null,
   label: changes(label.ACTION_CHANNEL_NAME, label.DELETE_CHANNEL_NAME),
   labjack_device: changes(
-    labjack.device.SET_CHANNEL_NAME,
+    labjack.device.ACTION_CHANNEL_NAME,
     labjack.device.DELETE_CHANNEL_NAME,
   ),
   lineplot: changes(lineplot.SET_CHANNEL_NAME, lineplot.DELETE_CHANNEL_NAME),
@@ -301,6 +309,7 @@ export default class Synnax extends framer.Client {
   readonly tasks: task.Client;
   readonly racks: rack.Client;
   readonly devices: device.Client;
+  readonly ethercat: ethercat.Client;
   readonly labjack: labjack.Client;
   readonly ni: ni.Client;
   readonly opcua: opcua.Client;
@@ -539,6 +548,7 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
     });
+    this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });

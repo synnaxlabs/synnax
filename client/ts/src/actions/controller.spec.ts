@@ -2108,16 +2108,58 @@ describe("actions.Controller", () => {
     });
   });
 
-  describe("request", () => {
-    const resZ = z.object({ actions: z.custom<Action>().array() });
-    /** A batch client whose Core answers each send with the given added actions. */
-    const createBatch = (...added: Action[][]) => {
-      const send = vi.fn();
-      added.forEach((a) => send.mockResolvedValueOnce({ responses: [{ actions: a }] }));
-      send.mockRejectedValue(new Error("boom"));
-      return new batch.Client({ send, use: vi.fn() });
-    };
+  const resZ = z.object({ actions: z.custom<Action>().array() });
+  /** A batch client whose Core answers each send with the given added actions. */
+  const createBatch = (...added: Action[][]) => {
+    const send = vi.fn();
+    added.forEach((a) => send.mockResolvedValueOnce({ responses: [{ actions: a }] }));
+    send.mockRejectedValue(new Error("boom"));
+    return new batch.Client({ send, use: vi.fn() });
+  };
 
+  describe("createRequest", () => {
+    const payload = (dispatchKey: string) => ({ dispatchKey });
+
+    it("holds the create pending until its echo arrives", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      await createBatch([]).send([req]);
+      expect(controller.hasPending("k")).toBe(true);
+      controller.applyRemote("k", 1, req.payload.dispatchKey, [
+        { type: "create", doc: { values: { a: 0 } } },
+      ]);
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
+    it("removes the pending create when the batch fails", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      await expect(createBatch().send([req])).rejects.toThrow("boom");
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
+    it("sends a dispatch made during the batch after the batch", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const committed = Promise.withResolvers<{ responses: unknown[] }>();
+      const commit = vi.fn();
+      commit.mockReturnValueOnce(committed.promise);
+      const client = new batch.Client({ send: commit, use: vi.fn() });
+      const done = client.send([controller.createRequest("/c", ["k"], payload)]);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+      expect(send).not.toHaveBeenCalled();
+      committed.resolve({ responses: [{}] });
+      await done;
+      expect(await dispatched).toBe(true);
+      expect(send.mock.calls[0][1]).toEqual([set("a", 1)]);
+    });
+  });
+
+  describe("request", () => {
     it("does not revert a later batch when the echo of an earlier one arrives", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
