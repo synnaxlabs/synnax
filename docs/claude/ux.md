@@ -28,9 +28,9 @@ it. When the founder locks a new rule, add it here in the same PR as the change.
 
 **Balance friction and safety** (default)
 
-- Default: ask only when a mistake loses something for good or touches running
-  hardware. Everything else happens at once and is reported or can be undone. For a
-  change that touches links between records (`stored-data.md`, principle 11):
+- Default: ask only when a mistake loses something for good or touches running hardware.
+  Everything else happens at once and is reported or can be undone. For a change that
+  touches links between records (`stored-data.md`, principle 11):
   1. Plan every change that touches links before it runs: rename, move, delete, and
      edits to part of a record.
   2. Fix and count a dependent that only describes the target. Ask about a dependent

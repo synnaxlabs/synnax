@@ -117,8 +117,8 @@ with a deviation record (root `AGENTS.md`, "How rules work"). Client libraries a
 - Deviate when: a thin layer enforces a boundary (principle 1).
 - Generalizes to: user interfaces as much as code. Not to placement: a deep module can
   still hold logic that belongs elsewhere, as control logic inside Cesium did.
-- Checked by: the plan and PR reviews. A narrow surface over a trivial body is a
-  shallow wrapper: deleting it would push no complexity onto its callers.
+- Checked by: the plan and PR reviews. A narrow surface over a trivial body is a shallow
+  wrapper: deleting it would push no complexity onto its callers.
 
 ### 3. Composition
 
@@ -169,21 +169,21 @@ with a deviation record (root `AGENTS.md`, "How rules work"). Client libraries a
 - Generalizes to: every source of I/O or nondeterminism. Not to pure in-process logic:
   test it directly.
 - Checked by: the plan review. A test fake counts as a second implementation only when
-  it stands in for something outside the process, passes the same suite as the real
-  one, and brings real yield in software, test, or production quality.
+  it stands in for something outside the process, passes the same suite as the real one,
+  and brings real yield in software, test, or production quality.
 
 ### 6. When a seam deserves to exist
 
 **A costly seam earns its place** (default)
 
-- Default: this aims at interfaces that other code implements and contracts that
-  outside users depend on. A module boundary that callers only call is cheap. A costly
-  seam needs a reason: an existing process, trust, or storage boundary; a published
-  contract; two or more real implementations; or a hard decision it hides. Every
-  current user fits it without reaching inside. Signs that one does not: an export
-  added for one consumer, a cast on an interface value, optional members piling up for
-  one consumer, a flag added to shared code for one caller. At the second consumer that
-  needs internals, stop widening: remove the seam, move it, or generalize it on purpose.
+- Default: this aims at interfaces that other code implements and contracts that outside
+  users depend on. A module boundary that callers only call is cheap. A costly seam
+  needs a reason: an existing process, trust, or storage boundary; a published contract;
+  two or more real implementations; or a hard decision it hides. Every current user fits
+  it without reaching inside. Signs that one does not: an export added for one consumer,
+  a cast on an interface value, optional members piling up for one consumer, a flag
+  added to shared code for one caller. At the second consumer that needs internals, stop
+  widening: remove the seam, move it, or generalize it on purpose.
 - Why: a misplaced seam grows until it is shallow. The Pluto log source widened the
   telemetry seam one optional member at a time.
 - Deviate when: a general-purpose seam comes before its second implementation. That is

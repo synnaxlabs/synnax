@@ -1,4 +1,5 @@
 Go development rules for this module: @../docs/claude/toolchains/go.md
+
 Stored data and link principles: @../docs/claude/stored-data.md
 
 # Core server

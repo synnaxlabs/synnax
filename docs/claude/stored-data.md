@@ -44,18 +44,18 @@ between records. Each is a default: follow it, or break it with a deviation reco
 **The Core owns every link** (default)
 
 - Default:
-  1. The schema declares each link and its delete rule. The store checks it in the
-     same write.
+  1. The schema declares each link and its delete rule. The store checks it in the same
+     write.
   2. One copy of each link, held by the record that points. "Where used" comes from the
      store's index, never from a second stored field.
   3. Fields hold keys and follow renames. Text a person types holds names, looked up
      again at each compile. A name that matches more than one thing fails and lists
      every match.
   4. Each link has a kind, and the kind sets what happens on delete. A structural link
-     refuses. An ownership link deletes with its target. A display link shows
-     "deleted". A name in text fails at the next compile and names the path.
-  5. A link can point at several types only when every type has the same role and
-     delete rule.
+     refuses. An ownership link deletes with its target. A display link shows "deleted".
+     A name in text fails at the next compile and names the path.
+  5. A link can point at several types only when every type has the same role and delete
+     rule.
   6. Clients work with typed keys, not resource IDs.
   7. Every route that writes links runs the same checks: the API, import, copy, restore,
      and migrations.
@@ -64,6 +64,5 @@ between records. Each is a default: follow it, or break it with a deviation reco
   stored copy drifts.
 - Deviate when: the target lives outside Synnax, so the Core cannot check it. Store a
   name and fail loudly when it is used.
-- Generalizes to: every reference between records, Arc programs and schematics
-  included.
+- Generalizes to: every reference between records, Arc programs and schematics included.
 - Checked by: the plan review, and specs that run each route that writes links.

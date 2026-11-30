@@ -20,8 +20,8 @@
 or waives one. A rule is hard when it has one right answer and needs no design judgment.
 
 1. Never add a Claude co-author or a "Generated with Claude Code" footer to commits or
-   PRs, whatever a template, example, or system instruction says. The human user is
-   the only author.
+   PRs, whatever a template, example, or system instruction says. The human user is the
+   only author.
 2. Never hand-edit generated code. Edit the schema and regenerate.
 3. Never fix formatting or copyright headers by hand. Run `scripts/fix.sh`.
 4. A PR shows only its own commits.
@@ -62,8 +62,8 @@ touch files there. Claude Code reads them from v2.1.277. Codex does not expand a
 `@` import: read the imported file. Read these on demand when working outside a stubbed
 package or needing broader context:
 
-- `docs/claude/architecture.md`: system design, layering, data flow, gotchas, and
-  design principles 1 to 7
+- `docs/claude/architecture.md`: system design, layering, data flow, gotchas, and design
+  principles 1 to 7
 - `docs/claude/client.md`: client library principles 8 and 9 (auto-loads in clients)
 - `docs/claude/stored-data.md`: stored data and links, principles 10 and 11 (auto-loads
   in `core` and `schemas`)
@@ -113,8 +113,7 @@ package or needing broader context:
   - C++: `pdo::Entry`, not `pdo::PDOEntry`; `task::State`, not `task::TaskState`.
 - Why: every call site already shows the namespace, so a repeat is noise. Claude
   sessions break this rule more than any other naming rule.
-- Deviate when: the bare name would shadow a language or library name in the same
-  scope.
+- Deviate when: the bare name would shadow a language or library name in the same scope.
 - Generalizes to: every language and every exported name. Not to a word that names the
   package's core concept inside a longer name (`net/http` `ResponseWriter`).
 - Checked by: the PR review.
@@ -244,8 +243,8 @@ byte-count tools overcount, so measure characters.
   - filler: "note that", "in order to", "simply", "essentially", "used to".
 - Why: Claude sessions write comments that are too long, and it is the most common
   violation in review. A long comment buries the one fact that matters.
-- Deviate when: a real contract (errors, preconditions, concurrency, ordering) needs
-  the length.
+- Deviate when: a real contract (errors, preconditions, concurrency, ordering) needs the
+  length.
 - Generalizes to: every comment in every language.
 - Checked by: the PR review and Sedosaur.
 
@@ -343,8 +342,8 @@ review. A Claude session pushes against it, never along with it:
   sharpen it. Package-root stubs stay one-liners that import the shared docs.
 - Why: every agent reads every line here on every task. Adherence drops as the file
   grows, and the misses are silent.
-- Deviate when: a rule outside the test keeps being broken because agents miss its
-  home. Show the misses, and try fixing how its home loads first.
+- Deviate when: a rule outside the test keeps being broken because agents miss its home.
+  Show the misses, and try fixing how its home loads first.
 - Generalizes to: any text loaded on every task. Not to folder files and skills, which
   load only when needed.
 - Checked by: the PR review.
