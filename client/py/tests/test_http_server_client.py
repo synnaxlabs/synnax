@@ -37,6 +37,13 @@ class TestHTTPServerClient:
         assert got.rack == rack.key
         assert got.status is not None
 
+    def test_create_existing_key(self, client: sy.Synnax) -> None:
+        """Should raise a validation error when the key exists."""
+        rack = client.racks.create(name="http_server_rack")
+        created = _create(client, rack)
+        with pytest.raises(sy.ValidationError):
+            client.http.servers.create(created)
+
     def test_retrieve_by_filter(self, client: sy.Synnax) -> None:
         """Should retrieve the servers that a filter field selects."""
         rack = client.racks.create(name="http_server_rack")

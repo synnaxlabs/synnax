@@ -61,12 +61,12 @@ class Client:
     def create(self, servers: list[Server]) -> list[Server]: ...
 
     def create(self, servers: Server | list[Server]) -> Server | list[Server]:
-        """Creates HTTP servers, or replaces the servers whose keys exist.
+        """Creates HTTP servers. Use ``dispatch`` to edit a server that exists.
 
         :param servers: The server to create, or a list of servers.
         :returns: The created server, or the list of created servers.
-        :raises ValidationError: If a server is invalid or names a rack or secret
-            that does not exist.
+        :raises ValidationError: If a server is invalid, its key exists, or it names a
+            rack or secret that does not exist.
         """
         res = self._client.send(
             "/http/server/create",
