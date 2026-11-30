@@ -35,10 +35,13 @@ export interface LinearScale extends z.infer<typeof linearScaleZ> {}
 /** MapScale maps a raw range linearly onto a scaled range. */
 export const mapScaleZ = z.object({
   type: z.literal("map"),
-  /** preScaled is the raw input range. */
+  /** preScaled is the raw input range. It must not be empty. */
   preScaled: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
-  /** scaled is the scaled output range. */
-  scaled: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
+  /**
+   * scaled is the scaled output range. Its lower may be above its upper, which maps the
+   * raw range onto the scaled range inverted.
+   */
+  scaled: spatial.endpointsZ.prefault({ lower: 0, upper: 1 }),
 });
 export interface MapScale extends z.infer<typeof mapScaleZ> {}
 

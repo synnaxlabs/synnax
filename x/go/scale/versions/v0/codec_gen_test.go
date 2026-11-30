@@ -52,7 +52,7 @@ var _ = Describe("Codec", func() {
 			Entry("linear variant", v0.Scale{Variant: v0.LinearScale{Slope: 1.5, Offset: 2.5}}),
 			Entry("map variant", v0.Scale{Variant: v0.MapScale{
 				PreScaled: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5},
-				Scaled:    spatial.ClosedBounds{Lower: 5.5, Upper: 6.5},
+				Scaled:    spatial.Endpoints{Lower: 5.5, Upper: 6.5},
 			}}),
 			Entry("table variant", v0.Scale{Variant: v0.TableScale{
 				Breakpoints: []v0.Breakpoint{{PreScaled: 2.5, Scaled: 3.5}},
@@ -147,7 +147,7 @@ func FuzzDecodeScale(f *testing.F) {
 	{
 		seed := v0.Scale{Variant: v0.MapScale{
 			PreScaled: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5},
-			Scaled:    spatial.ClosedBounds{Lower: 5.5, Upper: 6.5},
+			Scaled:    spatial.Endpoints{Lower: 5.5, Upper: 6.5},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -46,8 +46,9 @@ func (s Scale) EncodeOrc(w *orc.Writer) error {
 		w.String("map")
 		w.Float64(float64(v.PreScaled.Lower))
 		w.Float64(float64(v.PreScaled.Upper))
-		w.Float64(float64(v.Scaled.Lower))
-		w.Float64(float64(v.Scaled.Upper))
+		if err := v.Scaled.EncodeOrc(w); err != nil {
+			return err
+		}
 	case TableScale:
 		w.String("table")
 		w.Bool(v.Breakpoints != nil)
@@ -98,10 +99,7 @@ func (s *Scale) DecodeOrc(r *orc.Reader) error {
 		if v.PreScaled.Upper, err = r.Float64(); err != nil {
 			return err
 		}
-		if v.Scaled.Lower, err = r.Float64(); err != nil {
-			return err
-		}
-		if v.Scaled.Upper, err = r.Float64(); err != nil {
+		if err = v.Scaled.DecodeOrc(r); err != nil {
 			return err
 		}
 		s.Variant = v

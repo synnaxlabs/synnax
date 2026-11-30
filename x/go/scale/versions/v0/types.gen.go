@@ -85,10 +85,11 @@ func (l LinearScale) Validate() error {
 
 // MapScale maps a raw range linearly onto a scaled range.
 type MapScale struct {
-	// PreScaled is the raw input range.
+	// PreScaled is the raw input range. It must not be empty.
 	PreScaled spatial.ClosedBounds `json:"pre_scaled" msgpack:"pre_scaled"`
-	// Scaled is the scaled output range.
-	Scaled spatial.ClosedBounds `json:"scaled" msgpack:"scaled"`
+	// Scaled is the scaled output range. Its lower may be above its upper, which maps
+	// the raw range onto the scaled range inverted.
+	Scaled spatial.Endpoints `json:"scaled" msgpack:"scaled"`
 }
 
 func (MapScale) isScaleVariant() {}
@@ -104,7 +105,6 @@ func (m *MapScale) SetDefaults() {
 func (m MapScale) Validate() error {
 	v := validate.New("MapScale")
 	v.Exec(func() error { return validate.PathedError(m.PreScaled.Validate(), "pre_scaled") })
-	v.Exec(func() error { return validate.PathedError(m.Scaled.Validate(), "scaled") })
 	return v.Error()
 }
 

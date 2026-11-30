@@ -34,10 +34,13 @@ Scale union on type {
     }
     map {
         pre_scaled spatial.ClosedBounds = { lower = 0, upper = 1 } {
-            @doc value "is the raw input range."
+            @doc value "is the raw input range. It must not be empty."
         }
-        scaled     spatial.ClosedBounds = { lower = 0, upper = 1 } {
-            @doc value "is the scaled output range."
+        scaled     spatial.Endpoints = { lower = 0, upper = 1 } {
+            @doc value """
+                is the scaled output range. Its lower may be above its upper, which maps
+                the raw range onto the scaled range inverted.
+            """
         }
 
         @doc value "maps a raw range linearly onto a scaled range."

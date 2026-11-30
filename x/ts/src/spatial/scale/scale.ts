@@ -138,7 +138,9 @@ export class Transform<T extends numeric.Value = number> {
   /** @returns a transform that applies a stored linear or map scale. */
   static fromScale(s: LinearScale | MapScale): Transform {
     if (s.type === "linear") return Transform.magnify(s.slope).translate(s.offset);
-    return Transform.scale<number>(s.preScaled).scale(s.scaled);
+    const { lower, upper } = s.scaled;
+    const t = Transform.scale<number>(s.preScaled);
+    return (lower > upper ? t.invert() : t).scale(lower, upper);
   }
 
   /** @returns a copy whose next operation translates by value. */

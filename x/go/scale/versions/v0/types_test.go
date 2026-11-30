@@ -36,7 +36,7 @@ var _ = Describe("Scale", func() {
 			`{"type":"map"}`,
 			v0.MapScale{
 				PreScaled: spatial.ClosedBounds{Upper: 1},
-				Scaled:    spatial.ClosedBounds{Upper: 1},
+				Scaled:    spatial.Endpoints{Upper: 1},
 			}),
 	)
 
@@ -56,11 +56,16 @@ var _ = Describe("Scale", func() {
 			v0.Scale{Variant: v0.TableScale{
 				Breakpoints: []v0.Breakpoint{{PreScaled: math.Inf(1)}},
 			}}, false),
-		Entry("map bounds that do not increase",
+		Entry("an empty raw range",
 			v0.Scale{Variant: v0.MapScale{
 				PreScaled: spatial.ClosedBounds{Lower: 1, Upper: 1},
-				Scaled:    spatial.ClosedBounds{Upper: 1},
+				Scaled:    spatial.Endpoints{Upper: 1},
 			}}, false),
+		Entry("an inverted scaled range",
+			v0.Scale{Variant: v0.MapScale{
+				PreScaled: spatial.ClosedBounds{Upper: 1},
+				Scaled:    spatial.Endpoints{Lower: 1},
+			}}, true),
 	)
 
 	It("Should round-trip a table scale through JSON", func() {
