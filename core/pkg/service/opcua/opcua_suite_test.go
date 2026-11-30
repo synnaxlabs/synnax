@@ -49,6 +49,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 
 func TestOPCUA(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service OPC UA Suite", SuiteConfig())
 }
 
