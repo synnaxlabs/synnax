@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -73,6 +74,18 @@ var lightConfig = enumeration.ReferenceConfig[string, light]{
 		return refs
 	},
 }
+
+var _ = Describe("EntryKeys", func() {
+	It("Should return the key of each entry", func() {
+		Expect(enumeration.EntryKeys(enumeration.Enumeration{
+			Entries: []enumeration.Entry{{Key: "closed"}, {Key: "open"}},
+		})).To(Equal(set.New("closed", "open")))
+	})
+
+	It("Should return an empty set for an enumeration with no entries", func() {
+		Expect(enumeration.EntryKeys(enumeration.Enumeration{})).To(BeEmpty())
+	})
+})
 
 var _ = Describe("NewReference", func() {
 	var (
