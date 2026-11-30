@@ -12,17 +12,9 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { joints } from "@/schematic/edge/common/lines/joints";
-import { GAP as LABEL_GAP, spanOf } from "@/schematic/edge/common/lines/labels";
+import { Labels } from "@/schematic/edge/common/lines/labels";
 import type { Line } from "@/schematic/edge/common/lines/layout";
-import {
-  corners,
-  fit,
-  free,
-  type Part,
-  parts,
-  type Span,
-  spread,
-} from "@/schematic/edge/common/lines/strokes";
+import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import { Route } from "@/schematic/edge/common/route";
 import type { Glyph, Stroke } from "@/schematic/edge/spec";
 
@@ -76,8 +68,8 @@ const parallel = (a: number, b: number): boolean => {
 };
 
 /** restsOf returns the spans of a part where no glyph may sit. */
-const restsOf = (line: Line, part: Part): Span[] => {
-  const rests: Span[] = [
+const restsOf = (line: Line, part: Strokes.Part): Strokes.Span[] => {
+  const rests: Strokes.Span[] = [
     [-Infinity, part.first ? END : CLEAR],
     [part.length - (part.last ? END : CLEAR), Infinity],
   ];
@@ -97,8 +89,8 @@ const restsOf = (line: Line, part: Part): Span[] => {
     if (parallel(label.angle, part.angle))
       near(
         label.at,
-        line.width / 2 + LABEL_GAP + label.size + 1,
-        spanOf(label) / 2 + CLEAR,
+        line.width / 2 + Labels.GAP + label.size + 1,
+        Labels.spanOf(label) / 2 + CLEAR,
       );
   return rests;
 };
@@ -175,20 +167,20 @@ export interface SignalProps {
 export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElement => {
   const scale = Math.sqrt(line.strokeWidth / BASE);
   const pen = (PEN * line.strokeWidth) / BASE;
-  const ps = parts(line.points, radius);
+  const ps = Strokes.parts(line.points, radius);
   let base: ReactElement;
   if (stroke.dashed !== true) base = <path d={d} />;
   else {
     const dash = DASH * scale;
     const gap = GAP * scale;
-    const arcs = corners(line.points, radius);
+    const arcs = Strokes.corners(line.points, radius);
     base = (
       <>
         <path d={d} opacity={UNDERTONE} />
         {arcs !== "" && <path d={arcs} />}
         {ps.map((p, i) => {
           const run = `M${p.from.x},${p.from.y}L${p.to.x},${p.to.y}`;
-          const f = fit(p.length, dash, gap);
+          const f = Strokes.fit(p.length, dash, gap);
           // A round cap reaches half the pen past each end of a dash.
           return f == null ? (
             <path key={i} d={run} />
@@ -207,7 +199,7 @@ export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElem
   const glyphs: ReactElement[] = [];
   if (stroke.glyph != null) {
     const shape = shapeOf(stroke.glyph, scale, pen);
-    const at = (p: Part, t: number): void => {
+    const at = (p: Strokes.Part, t: number): void => {
       const c = xy.translate(p.from, xy.scale(p.u, t));
       glyphs.push(
         <g
@@ -218,11 +210,11 @@ export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElem
         </g>,
       );
     };
-    const room = ([a, b]: Span): number => b - a;
-    let best: { part: Part; span: Span } | null = null;
+    const room = ([a, b]: Strokes.Span): number => b - a;
+    let best: { part: Strokes.Part; span: Strokes.Span } | null = null;
     for (const p of ps)
-      for (const span of free(p.length, restsOf(line, p))) {
-        for (const t of spread(span, shape.extent, STEP * scale)) at(p, t);
+      for (const span of Strokes.free(p.length, restsOf(line, p))) {
+        for (const t of Strokes.spread(span, shape.extent, STEP * scale)) at(p, t);
         if (best == null || room(span) > room(best.span)) best = { part: p, span };
       }
     // A line too short for even spacing still shows what it is, if one glyph fits.

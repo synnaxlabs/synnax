@@ -757,8 +757,7 @@ export const stitchEdge = ({
   for (const dir of ["x", "y"] as const) {
     const gap = tgtTip[dir] - end[dir];
     if (Math.abs(gap) < 0.5) continue;
-    let last = middle.length - 1;
-    while (last >= 0 && middle[last].direction !== dir) last--;
+    const last = middle.findLastIndex((s) => s.direction === dir);
     const run = last >= 0 ? middle[last] : null;
     if (run != null && Math.sign(run.length + gap) === Math.sign(run.length))
       middle[last] = { ...run, length: run.length + gap };

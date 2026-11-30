@@ -9,6 +9,7 @@
 
 import { xy } from "@synnaxlabs/x";
 
+import { disjoint } from "@/schematic/edge/common/disjoint";
 import { simplify, SNAP } from "@/schematic/edge/common/route/route";
 
 /** Junction is a point where several lines start or end. */
@@ -52,8 +53,8 @@ const armOf = (pts: xy.XY[]): Arm => {
 };
 
 /**
- * start moves the first point of pts onto hub. A rigid main run stays and the hub
- * steps to it. Any other main run slides onto the hub.
+ * start moves the first point of pts onto hub. A rigid main run stays and the hub steps
+ * to it. Any other main run slides onto the hub.
  */
 const start = (pts: xy.XY[], hub: xy.XY): xy.XY[] => {
   const arm = armOf(pts);
@@ -64,20 +65,6 @@ const start = (pts: xy.XY[], hub: xy.XY): xy.XY[] => {
   const meet = arm.vertical ? { x: arm.at, y: hub.y } : { x: hub.x, y: arm.at };
   return xy.equals(meet, hub, 0.01) ? [hub, b, ...tail] : [hub, meet, b, ...tail];
 };
-
-class Sets {
-  private readonly parent = new Map<string, string>();
-  find(k: string): string {
-    const p = this.parent.get(k) ?? k;
-    if (p === k) return k;
-    const root = this.find(p);
-    this.parent.set(k, root);
-    return root;
-  }
-  union(a: string, b: string): void {
-    this.parent.set(this.find(a), this.find(b));
-  }
-}
 
 /**
  * join moves each junction onto the runs of the lines that meet it, so that a short
@@ -91,8 +78,8 @@ export const join = (
   junctions: Junction[],
 ): Map<string, xy.XY[]> => {
   const at = new Map<string, xy.XY>();
-  // ends of each line: the junction at its first and at its last point.
-  const ends = new Map<string, { first?: string; last?: string }>();
+  // ends holds the path of each line and the junctions at its first and last points.
+  const ends = new Map<string, { path: xy.XY[]; first?: string; last?: string }>();
   // A line is passive at one junction, so the set holds junction and line pairs.
   const passive = new Set<string>();
   for (const j of junctions)
@@ -102,29 +89,27 @@ export const join = (
       if (path == null || path.length < 2) continue;
       if (xy.distance(first ? path[0] : path[path.length - 1], j.at) > 0.5) continue;
       at.set(j.key, j.at);
-      const e = ends.get(line) ?? {};
+      const e = ends.get(line) ?? { path };
       e[first ? "first" : "last"] = j.key;
       ends.set(line, e);
     }
-  const columns = new Sets();
-  const rows = new Sets();
-  const links = new Set<string>();
-  for (const [line, e] of ends) {
-    const path = paths.get(line)!;
-    if (e.first == null || e.last == null || path.length !== 2) continue;
-    links.add(line);
-    if (Math.abs(path[0].x - path[1].x) < 0.01) columns.union(e.first, e.last);
-    else if (Math.abs(path[0].y - path[1].y) < 0.01) rows.union(e.first, e.last);
+  const columns = new disjoint.Sets();
+  const rows = new disjoint.Sets();
+  const links = new Map<string, [string, string]>();
+  for (const [line, { path, first, last }] of ends) {
+    if (first == null || last == null || path.length !== 2) continue;
+    links.set(line, [first, last]);
+    if (Math.abs(path[0].x - path[1].x) < 0.01) columns.union(first, last);
+    else if (Math.abs(path[0].y - path[1].y) < 0.01) rows.union(first, last);
   }
   // Each column (row) takes the x (y) of a straight arm through it, else a stepped one.
   const fixed = new Map<string, number>();
   const stepped = new Map<string, number>();
   for (const [line, e] of ends) {
     if (links.has(line)) continue;
-    const path = paths.get(line)!;
     for (const [key, pts] of [
-      [e.first, path],
-      [e.last, [...path].reverse()],
+      [e.first, e.path],
+      [e.last, [...e.path].reverse()],
     ] as const) {
       if (key == null || passive.has(`${key}:${line}`)) continue;
       const arm = armOf(pts);
@@ -145,10 +130,11 @@ export const join = (
   };
   const out = new Map(paths);
   for (const [line, e] of ends) {
-    let pts = paths.get(line)!;
-    if (links.has(line)) {
-      const a = hubOf(e.first!);
-      const b = hubOf(e.last!);
+    let pts = e.path;
+    const link = links.get(line);
+    if (link != null) {
+      const a = hubOf(link[0]);
+      const b = hubOf(link[1]);
       const straight = Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01;
       const mid = (a.y + b.y) / 2;
       out.set(line, straight ? [a, b] : [a, { x: a.x, y: mid }, { x: b.x, y: mid }, b]);

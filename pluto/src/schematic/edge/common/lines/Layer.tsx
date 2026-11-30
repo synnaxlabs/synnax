@@ -26,7 +26,7 @@ import {
 } from "@/schematic/edge/common/lines/layout";
 import { END, INK, Signal, TEXT } from "@/schematic/edge/common/lines/signal";
 import { DRAFT } from "@/schematic/edge/common/lines/store";
-import { ribs } from "@/schematic/edge/common/lines/strokes";
+import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import { Path } from "@/schematic/edge/common/path";
 import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
@@ -230,7 +230,7 @@ export const Drawing = ({
       into.ribs.push(
         <path
           key={key}
-          d={ribs(
+          d={Strokes.ribs(
             ln.points,
             radius,
             tube / 2 - WALL,

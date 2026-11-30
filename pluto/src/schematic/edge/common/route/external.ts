@@ -17,10 +17,9 @@ export {
   type Options,
   OUTWARD,
   owes,
+  type Params,
   type Request,
   route,
-  type RouteParams,
   simplify,
   TUCK,
 } from "@/schematic/edge/common/route/route";
-export { toSegments } from "@/schematic/edge/common/route/segments";

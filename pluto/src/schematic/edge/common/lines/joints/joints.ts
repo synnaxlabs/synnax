@@ -9,7 +9,7 @@
 
 import { xy } from "@synnaxlabs/x";
 
-import type { Bridge } from "@/schematic/edge/common/lines/crossings";
+import type { Crossings } from "@/schematic/edge/common/lines/crossings";
 
 /** Tube is the drawn center line of one line and its full width. */
 export interface Tube {
@@ -70,7 +70,10 @@ export const GAP = 3;
  * patch cuts the other line, `GAP` clear of each side of `over`, and holds only `over`
  * inside it. Its sides run along both lines, so it fits a crossing at any angle.
  */
-export const bridge = (over: Tube, { at, under, direction }: Bridge): string => {
+export const bridge = (
+  over: Tube,
+  { at, under, direction }: Crossings.Bridge,
+): string => {
   const { u } = nearest(over.points, at);
   const n = { x: -u.y, y: u.x };
   // m points across the line passed over, on the side u points to, so every patch winds
