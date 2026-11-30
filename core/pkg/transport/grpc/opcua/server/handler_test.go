@@ -45,8 +45,9 @@ var _ = Describe("Retrieve", func() {
 				SecureChannelLifetime: 10 * telem.Minute,
 				SessionTimeout:        20 * telem.Minute,
 			},
-			Reads:  []svcserver.Read{{Node: "i=2258", Index: 1, Channel: 2}},
-			Writes: []svcserver.Write{{Node: "i=2259", Channel: 3}},
+			Reads:      []svcserver.Read{{Node: "i=2258", Index: 1, Channel: 2}},
+			Writes:     []svcserver.Write{{Node: "i=2259", Channel: 3}},
+			Unresolved: []svcserver.Unresolved{},
 		}
 		var received server.RetrieveRequest
 		transport.OPCUAServerRetrieve.BindHandler(func(
