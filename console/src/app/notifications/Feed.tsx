@@ -51,7 +51,7 @@ const RULES: Notifications.Rules = {
   arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,
   device: Device.NOTIFICATION_RULE,
-  ...(FLAGS.typedNIDevices ? { ni_device: NI.Device.NOTIFICATION_RULE } : {}),
+  ni_device: FLAGS.typedNIDevices ? NI.Device.NOTIFICATION_RULE : HARDWARE_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(Device.INTEGRATIONS, [
     FileBrowser.TASK_TYPE,
