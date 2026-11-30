@@ -183,6 +183,13 @@ var _ = Describe("Directories", func() {
 					To(ConsistOf(directory.ResourceID(outer.Key)))
 			},
 		)
+		It("Should reject a request that holds no directories", func(ctx SpecContext) {
+			grantCreate(ctx, root)
+			Expect(createDirectory(
+				AuthedCtx(ctx, author),
+				apiarc.CreateDirectoryRequest{},
+			)).Error().To(MatchError(validate.ErrRequired))
+		})
 		It("Should reject a directory without a parent", func(ctx SpecContext) {
 			grantCreate(ctx, root)
 			Expect(createDirectory(

@@ -55,13 +55,18 @@ type (
 )
 
 // CreateDirectory creates the directories, in order, so a directory may go in one
-// created before it. It returns an error wrapping validate.ErrValidation when a
-// directory has no parent.
+// created before it. It returns an error wrapping validate.ErrValidation when the
+// request holds no directories or a directory has no parent.
 func (s *Service) CreateDirectory(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateDirectoryRequest,
 ) (CreateDirectoryResponse, error) {
+	if len(req.Directories) == 0 {
+		return CreateDirectoryResponse{}, validate.PathedError(
+			validate.ErrRequired, "directories",
+		)
+	}
 	w := s.internal.NewWriter(tx)
 	for i := range req.Directories {
 		d := &req.Directories[i]
