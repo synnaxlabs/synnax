@@ -11,7 +11,7 @@ import { device } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
-import { CONNECT_COMMAND } from "@/feature/mqtt/broker/commands";
+import { Broker } from "@/feature/mqtt/broker";
 import { useConnectModal } from "@/feature/mqtt/device/useConnectModal";
 import { FLAGS } from "@/flags";
 import { Command } from "@/platform/command";
@@ -25,5 +25,5 @@ const ConnectBrokerCommand = Command.create({
 });
 
 export const COMMANDS = [
-  FLAGS.typedMQTTBrokers ? CONNECT_COMMAND : ConnectBrokerCommand,
+  FLAGS.typedMQTTBrokers ? Broker.CONNECT_COMMAND : ConnectBrokerCommand,
 ];
