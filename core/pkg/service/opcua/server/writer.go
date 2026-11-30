@@ -312,7 +312,7 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // action edits only its path of the server that the transaction reads, so edits to
 // other paths that committed before it survive. A set of a whole list replaces edits to
 // that list that committed before it. An insert or remove by key does not check the
-// content of the entry, so a resolve can bring back a binding that a user removed or
+// content of the entry. A resolve does nothing to a binding that a user removed or
 // edited after the scan read it. When the Core stores a read or write node ID in
 // another form than an action set it, Apply adds a set of the stored reads or writes
 // after the actions and returns the sets it added. Unresolved node IDs are stored as
