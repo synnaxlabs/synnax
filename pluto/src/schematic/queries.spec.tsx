@@ -1075,8 +1075,8 @@ describe("schematic queries", () => {
         { wrapper: Wrapper },
       );
       act(() => result.current.form.set(element.variant, "electric"));
-      act(() => result.current.form.set(element.variant, "secondary"));
-      expect(result.current.form.get(element.variant).value).toBe("secondary");
+      act(() => result.current.form.set(element.variant, "hose"));
+      expect(result.current.form.get(element.variant).value).toBe("hose");
     });
 
     it("should send a change of an edge's variant to the Core", async () => {

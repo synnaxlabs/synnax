@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { schematic } from "@synnaxlabs/client";
 import { render } from "@testing-library/react";
 import { type Node, ReactFlowProvider } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
@@ -24,11 +25,13 @@ const NODES: Node[] = [
 const VARIANTS: Edge.Variant[] = [
   "pipe",
   "electric",
-  "secondary",
   "jacketed",
   "hydraulic",
   "pneumatic",
   "data",
+  "connection",
+  "hose",
+  "capillary",
 ];
 
 interface RenderOptions {
@@ -74,6 +77,16 @@ const symbolWidths = (svg: SVGElement): Array<string | null> =>
   Array.from(
     svg.querySelectorAll("[stroke-width]:not(.react-flow__edge-interaction)"),
   ).map((el) => el.getAttribute("stroke-width"));
+
+describe("Schematic.Edge.isConfig", () => {
+  it("should accept an edge config", () => {
+    expect(Edge.isConfig(schematic.edgeConfigZ.parse({ variant: "hose" }))).toBe(true);
+  });
+
+  it("should reject a node config", () => {
+    expect(Edge.isConfig(schematic.nodeConfigZ.parse({ variant: "tank" }))).toBe(false);
+  });
+});
 
 describe("edge registry", () => {
   it.each(VARIANTS)("should draw every %s line at the stroke width", (variant) => {

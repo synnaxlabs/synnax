@@ -147,8 +147,10 @@ describe("schematic clipboard", () => {
       expect(n1.config).toMatchObject(tank("Pump"));
       expect(payload.edges[0].config).toEqual({
         variant: "pipe",
+        bends: [],
         segments: [],
         strokeWidth: 2,
+        label: { text: "", level: "small", positions: [] },
       });
       // Centroid of n1 (0,0) and n2 (100,100) = (50,50).
       expect(payload.anchor).toEqual({ x: 50, y: 50 });

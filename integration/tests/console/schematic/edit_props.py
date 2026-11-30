@@ -20,9 +20,11 @@ INDEX_NAME = "button_idx"
 # list guards every option the user can pick.
 EDGE_VARIANTS = [
     "Pipe",
-    "Electrical",
-    "Secondary",
+    "Hose",
     "Jacketed",
+    "Connection",
+    "Capillary",
+    "Electrical",
     "Hydraulic",
     "Pneumatic",
     "Data",

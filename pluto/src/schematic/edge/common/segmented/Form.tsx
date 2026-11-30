@@ -45,9 +45,11 @@ interface SelectVariantProps extends Omit<
 const SelectVariant = (props: SelectVariantProps): ReactElement => (
   <Select.Simple<Variant> {...props} resourceName="edge type" style={SELECT_STYLE}>
     <Select.Item itemKey="pipe">Pipe</Select.Item>
-    <Select.Item itemKey="electric">Electrical</Select.Item>
-    <Select.Item itemKey="secondary">Secondary</Select.Item>
+    <Select.Item itemKey="hose">Hose</Select.Item>
     <Select.Item itemKey="jacketed">Jacketed</Select.Item>
+    <Select.Item itemKey="connection">Connection</Select.Item>
+    <Select.Item itemKey="capillary">Capillary</Select.Item>
+    <Select.Item itemKey="electric">Electrical</Select.Item>
     <Select.Item itemKey="hydraulic">Hydraulic</Select.Item>
     <Select.Item itemKey="pneumatic">Pneumatic</Select.Item>
     <Select.Item itemKey="data">Data</Select.Item>
