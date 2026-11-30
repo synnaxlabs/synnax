@@ -613,16 +613,13 @@ var _ = Describe("ResolveLeafPrimitive", func() {
 			Form:          resolution.EnumForm{IsIntEnum: true},
 		}
 		Expect(table.Add(enumType)).To(Succeed())
-		prim, cast, err := typemap.ResolveLeafPrimitive(
+		Expect(typemap.ResolveLeafPrimitive(
 			enumType,
 			table,
 			func(resolution.Type) (string, error) {
 				return "", errors.New("bad output path")
 			},
-		)
-		Expect(err).To(MatchError("bad output path"))
-		Expect(prim).To(BeEmpty())
-		Expect(cast).To(BeEmpty())
+		)).Error().To(MatchError("bad output path"))
 	})
 
 	It("should error when distinct base is unresolvable", func() {
