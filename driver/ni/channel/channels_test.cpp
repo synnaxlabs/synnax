@@ -1430,7 +1430,7 @@ TEST_P(ChannelRangeTest, PassesRangeToDAQmx) {
         {"port", 0},
         {"range", {{"lower", -2}, {"upper", 3}}},
         {"custom_scale", {{"type", "none"}}},
-        {"device", "cdaq1Mod2"}
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
     const auto check = [&](const auto &chan) {
