@@ -15,15 +15,18 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/sasl"
 	"github.com/twmb/franz-go/pkg/sasl/plain"
@@ -33,13 +36,16 @@ import (
 // defaultBrokerPort is the port of a broker with no port.
 const defaultBrokerPort = 9092
 
-// clusterConnection returns the connection to c, with the password and certificates
-// that the Core's rack reads in snap.
+// passwords returns the value of the password secret with a key.
+type passwords func(secret.Key) ([]byte, error)
+
+// clusterConnection returns the connection to c, with the password from passwords and
+// the certificates that the Core's rack reads in snap.
 func clusterConnection(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	secrets *secret.Service,
 	certs *certificate.Service,
+	password passwords,
 	c cluster.Cluster,
 ) (connection, error) {
 	var conn connection
@@ -88,12 +94,62 @@ func clusterConnection(
 	default:
 		return connection{}, errors.Newf("unknown SASL mechanism %T", a)
 	}
-	values, err := secrets.Reveal(ctx, snap, creds.Password)
+	value, err := password(creds.Password)
 	if err != nil {
 		return connection{}, err
 	}
-	conn.sasl = mechanism(creds.Username, string(values[creds.Password]))
+	conn.sasl = mechanism(creds.Username, string(value))
 	return conn, nil
+}
+
+// revealed returns the passwords that the Core's rack reads in snap.
+func revealed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	secrets *secret.Service,
+) passwords {
+	return func(key secret.Key) ([]byte, error) {
+		values, err := secrets.Reveal(ctx, snap, key)
+		return values[key], err
+	}
+}
+
+// granted returns the passwords in values, which a grant holds. A password that the
+// grant does not hold is access.ErrDenied, as is every password when there is no grant.
+func granted(values map[secret.Key][]byte) passwords {
+	return func(key secret.Key) ([]byte, error) {
+		value, ok := values[key]
+		if !ok {
+			return nil, errors.Wrapf(
+				access.ErrDenied,
+				"grant does not hold password %s",
+				key,
+			)
+		}
+		return value, nil
+	}
+}
+
+// validateClusterConnection validates the fields of c that a connection uses.
+func validateClusterConnection(c cluster.Cluster) error {
+	v := validate.New("cluster")
+	v.NotEmptySlice("brokers", c.Brokers)
+	for i := range c.Brokers {
+		v.Exec(func() error {
+			return validate.PathedError(
+				c.Brokers[i].Validate(),
+				"brokers",
+				strconv.Itoa(i),
+			)
+		})
+	}
+	v.Exec(
+		func() error {
+			return validate.PathedError(c.Transport.Validate(), "transport")
+		},
+	)
+	v.Exec(func() error { return validate.PathedError(c.Auth.Validate(), "auth") })
+	return v.Error()
 }
 
 // clusterResources returns the Kafka clusters on rackKey, for a scan task to check.
@@ -130,8 +186,11 @@ func clusterResources(
 // clusterTestConnectionArgs are the arguments of a test_connection command for a typed
 // cluster.
 type clusterTestConnectionArgs struct {
-	// Cluster is the cluster to test. It need not be stored yet, but its password and
-	// certificates must be.
+	// Grant is the grant that holds the command to run and the password of its
+	// cluster. A cluster with a password needs one.
+	Grant *grant.Key `json:"grant,omitempty"`
+	// Cluster is the cluster to test when there is no grant. It need not be stored
+	// yet, but its certificates must be.
 	Cluster cluster.Cluster `json:"cluster"`
 }
 
@@ -149,7 +208,11 @@ type clusterSampleArgs struct {
 }
 
 // clusterScanner pings typed Kafka clusters and answers the commands of the scan task.
-type clusterScanner struct{ cfg FactoryConfig }
+type clusterScanner struct {
+	cfg FactoryConfig
+	// rack is the rack of the scan task, which redeems the grants of its commands.
+	rack rack.Key
+}
 
 var _ driver.Scanner[cluster.Cluster] = clusterScanner{}
 
@@ -157,7 +220,13 @@ var _ driver.Scanner[cluster.Cluster] = clusterScanner{}
 func (s clusterScanner) Check(ctx context.Context, c cluster.Cluster) error {
 	var conn connection
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		conn, err = clusterConnection(ctx, snap, s.cfg.Secret, s.cfg.Certificate, c)
+		conn, err = clusterConnection(
+			ctx,
+			snap,
+			s.cfg.Certificate,
+			revealed(ctx, snap, s.cfg.Secret),
+			c,
+		)
 		return err
 	}); err != nil {
 		return err
@@ -174,26 +243,17 @@ func (s clusterScanner) Exec(
 ) (msgpack.EncodedJSON, error) {
 	switch cmd.Type {
 	case testConnectionCommand:
-		var args clusterTestConnectionArgs
-		if err := unmarshalArgs(cmd, &args); err != nil {
-			return nil, err
-		}
-		if err := args.Cluster.Validate(); err != nil {
-			return nil, settingsFailure(err)
-		}
-		conn, err := s.connection(ctx, func(gorp.Snapshot) (cluster.Cluster, error) {
-			return args.Cluster, nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		return nil, testConnection(ctx, conn)
+		return nil, s.testConnection(ctx, cmd)
 	case browseCommand:
 		var args clusterBrowseArgs
 		if err := unmarshalArgs(cmd, &args); err != nil {
 			return nil, err
 		}
-		conn, err := s.connection(ctx, s.stored(ctx, args.Cluster))
+		conn, err := s.connection(
+			ctx,
+			s.stored(ctx, args.Cluster),
+			s.storedPasswords(ctx),
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -203,13 +263,58 @@ func (s clusterScanner) Exec(
 		if err := unmarshalArgs(cmd, &args); err != nil {
 			return nil, err
 		}
-		conn, err := s.connection(ctx, s.stored(ctx, args.Cluster))
+		conn, err := s.connection(
+			ctx,
+			s.stored(ctx, args.Cluster),
+			s.storedPasswords(ctx),
+		)
 		if err != nil {
 			return nil, err
 		}
 		return sample(ctx, conn, args.sampleOptions)
 	}
 	return nil, driver.ErrUnsupportedCommand
+}
+
+// testConnection tests the cluster of cmd, or the cluster of the command that the grant
+// of cmd holds, with the passwords that the grant holds.
+func (s clusterScanner) testConnection(ctx context.Context, cmd task.Command) error {
+	var args clusterTestConnectionArgs
+	if err := unmarshalArgs(cmd, &args); err != nil {
+		return err
+	}
+	var values map[secret.Key][]byte
+	if args.Grant != nil {
+		var (
+			g   grant.Grant
+			err error
+		)
+		g, values, err = s.cfg.Secret.Resolve(
+			ctx,
+			s.rack.ResourceID(),
+			cmd.Task,
+			*args.Grant,
+		)
+		if err != nil {
+			return err
+		}
+		args = clusterTestConnectionArgs{}
+		if err = g.Command.Args.Unmarshal(&args); err != nil {
+			return errors.Wrapf(validate.ErrValidation, "invalid grant: %s", err)
+		}
+	}
+	if err := validateClusterConnection(args.Cluster); err != nil {
+		return settingsFailure(err)
+	}
+	conn, err := s.connection(
+		ctx,
+		func(gorp.Snapshot) (cluster.Cluster, error) { return args.Cluster, nil },
+		func(gorp.Snapshot) passwords { return granted(values) },
+	)
+	if err != nil {
+		return err
+	}
+	return testConnection(ctx, conn)
 }
 
 // stored returns a function that retrieves the cluster with key from a snapshot.
@@ -227,12 +332,23 @@ func (s clusterScanner) stored(
 	}
 }
 
-// connection returns the connection to the cluster that get returns, in one snapshot.
-// It returns a driver.Failure when the cluster holds settings that cannot open a
-// client, such as a certificate file of another rack.
+// storedPasswords returns the passwords that the Core's rack reads in a snapshot.
+func (s clusterScanner) storedPasswords(
+	ctx context.Context,
+) func(gorp.Snapshot) passwords {
+	return func(snap gorp.Snapshot) passwords {
+		return revealed(ctx, snap, s.cfg.Secret)
+	}
+}
+
+// connection returns the connection to the cluster that get returns, with the
+// passwords that password returns, in one snapshot. It returns a driver.Failure when
+// the cluster holds settings that cannot open a client, such as a missing secret or a
+// certificate file of another rack.
 func (s clusterScanner) connection(
 	ctx context.Context,
 	get func(gorp.Snapshot) (cluster.Cluster, error),
+	password func(gorp.Snapshot) passwords,
 ) (connection, error) {
 	var conn connection
 	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -240,11 +356,11 @@ func (s clusterScanner) connection(
 		if err != nil {
 			return err
 		}
-		conn, err = clusterConnection(ctx, snap, s.cfg.Secret, s.cfg.Certificate, c)
+		conn, err = clusterConnection(ctx, snap, s.cfg.Certificate, password(snap), c)
+		if errors.Is(err, validate.ErrValidation) || errors.Is(err, query.ErrNotFound) {
+			return settingsFailure(err)
+		}
 		return err
 	})
-	if errors.Is(err, validate.ErrValidation) {
-		return connection{}, settingsFailure(err)
-	}
 	return conn, err
 }

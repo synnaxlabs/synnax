@@ -26,6 +26,7 @@ import (
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -338,19 +339,149 @@ var _ = Describe("Typed cluster scan", func() {
 		return fake
 	}
 
-	It("Should test the connection to a cluster that is not stored", func(
+	// grantTest lets the scan task test c once with the passwords with keys, and
+	// returns
+	// the arguments of the test_connection command that carries the grant.
+	grantTest := func(
 		ctx SpecContext,
-	) {
-		args := map[string]any{"cluster": newCluster(brokers(cluster))}
-		expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
-	})
-
-	It("Should refuse to test a cluster with no brokers", func(ctx SpecContext) {
-		args := map[string]any{"cluster": newCluster(nil)}
-		stat := command(ctx, start(ctx), "test_connection", args, nil)
+		c kcluster.Cluster,
+		keys ...secret.Key,
+	) map[string]any {
+		GinkgoHelper()
+		cmd := task.Command{
+			Task: scanTask.Key,
+			Type: "test_connection",
+			Key:  uuid.New().String(),
+			Args: toJSON(map[string]any{"cluster": c}),
+		}
+		var g grant.Key
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			g, err = secretSvc.Grant(ctx, tx, grant.Grant{
+				Subject: rackKey.ResourceID(),
+				Secrets: keys,
+				Command: cmd,
+			})
+			return err
+		})).To(Succeed())
+		return map[string]any{"grant": g}
+	}
+	// expectSettingsFailure checks that stat answers a command with invalid settings.
+	expectSettingsFailure := func(stat task.Status, description string) {
+		GinkgoHelper()
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Invalid cluster settings"))
-		Expect(stat.Description).To(ContainSubstring("brokers"))
+		Expect(stat.Description).To(ContainSubstring(description))
+	}
+	// saslCluster returns a cluster with PLAIN auth whose password is a secret, on a
+	// fake cluster that accepts it, and the key of the password.
+	saslCluster := func(ctx SpecContext) (kcluster.Cluster, secret.Key) {
+		GinkgoHelper()
+		fake := MustSucceed(kfake.NewCluster(
+			kfake.NumBrokers(1),
+			kfake.EnableSASL(),
+			kfake.Superuser("PLAIN", "admin", "hunter2"),
+		))
+		DeferCleanup(fake.Close)
+		password := createPassword(ctx, "hunter2")
+		c := newCluster(brokers(fake))
+		c.Auth = kcluster.Auth{
+			Variant: kcluster.PlainAuth{Credentials: creds(password)},
+		}
+		return c, password
+	}
+
+	Describe("test_connection", func() {
+		It("Should test the connection to a cluster that is not stored", func(
+			ctx SpecContext,
+		) {
+			args := map[string]any{"cluster": newCluster(brokers(cluster))}
+			expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
+		})
+
+		It("Should check only the fields that a connection uses", func(
+			ctx SpecContext,
+		) {
+			c := newCluster(brokers(cluster))
+			c.Name = ""
+			c.Reads = []kcluster.Read{{Topic: "plant"}}
+			args := map[string]any{"cluster": c}
+			expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
+		})
+
+		It("Should authenticate with a password that the grant holds", func(
+			ctx SpecContext,
+		) {
+			c, password := saslCluster(ctx)
+			args := grantTest(ctx, c, password)
+			expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
+		})
+
+		It("Should refuse a password with no grant", func(
+			ctx SpecContext,
+		) {
+			c, _ := saslCluster(ctx)
+			args := map[string]any{"cluster": c}
+			stat := command(ctx, start(ctx), "test_connection", args, nil)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Description).To(ContainSubstring("grant does not hold"))
+		})
+
+		It("Should refuse a grant that does not exist", func(ctx SpecContext) {
+			args := map[string]any{"grant": uuid.New()}
+			stat := command(ctx, start(ctx), "test_connection", args, nil)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+		})
+
+		It("Should refuse to test a cluster with no brokers", func(ctx SpecContext) {
+			args := map[string]any{"cluster": newCluster(nil)}
+			stat := command(ctx, start(ctx), "test_connection", args, nil)
+			expectSettingsFailure(stat, "brokers")
+		})
+
+		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
+			c := newCluster(brokers(cluster))
+			c.Transport = kcluster.Transport{Variant: kcluster.TLSTransport{
+				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{
+						Certificate: uuid.New(),
+					},
+				}},
+			}}
+			stat := command(
+				ctx,
+				start(ctx),
+				"test_connection",
+				map[string]any{"cluster": c},
+				nil,
+			)
+			expectSettingsFailure(stat, "")
+		})
+	})
+
+	It("Should refuse to browse a cluster whose password cannot be read", func(
+		ctx SpecContext,
+	) {
+		password := secret.Secret{Variant: secret.FileSecret{
+			Base:     secret.Base{Name: "Cluster password file"},
+			FileName: "password.txt",
+			Rack:     rackKey,
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return secretSvc.NewWriter(tx).Set(ctx, &password, nil)
+		})).To(Succeed())
+		c := newCluster(brokers(cluster))
+		c.Auth = kcluster.Auth{Variant: kcluster.PlainAuth{
+			Credentials: creds(password.Base().Key),
+		}}
+		c = create(ctx, c)
+		stat := command(
+			ctx,
+			start(ctx),
+			"browse",
+			map[string]any{"cluster": c.Key},
+			nil,
+		)
+		expectSettingsFailure(stat, "")
 	})
 
 	It("Should browse the topics of a stored cluster", func(ctx SpecContext) {
@@ -360,7 +491,13 @@ var _ = Describe("Typed cluster scan", func() {
 				Name string `json:"name"`
 			} `json:"topics"`
 		}
-		stat := command(ctx, start(ctx), "browse", map[string]any{"cluster": c.Key}, &res)
+		stat := command(
+			ctx,
+			start(ctx),
+			"browse",
+			map[string]any{"cluster": c.Key},
+			&res,
+		)
 		expectAnswered(stat)
 		Expect(res.Topics).To(HaveLen(1))
 		Expect(res.Topics[0].Name).To(Equal("plant"))

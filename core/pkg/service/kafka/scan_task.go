@@ -186,7 +186,7 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 			cluster.StatusDetails,
 		]{
 			Instrumentation:    f.cfg.Child("scan"),
-			Scanner:            clusterScanner{cfg: f.cfg},
+			Scanner:            clusterScanner{cfg: f.cfg, rack: t.Rack},
 			DB:                 f.cfg.DB,
 			Status:             f.cfg.Status,
 			Resources:          clusterResources(f.cfg.Clusters, t.Rack),
