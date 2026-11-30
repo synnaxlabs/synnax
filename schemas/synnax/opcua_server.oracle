@@ -321,6 +321,32 @@ Server struct {
         """
     }
 
+    action Pin {
+        endpoint    string
+        policy      SecurityPolicy
+        certificate certificate.Key
+
+        @doc value """
+            trusts only the given server certificate on a connection that trusts the
+            first certificate it receives. The Driver dispatches it with the endpoint
+            and policy that it connected with, and it fails when either differs.
+        """
+    }
+
+    action DisableValidation {
+        @doc value """
+            makes a secured connection accept any server certificate. It fails when the
+            connection is not secured.
+        """
+    }
+
+    action ResetTrust {
+        @doc value """
+            makes a secured connection trust the first certificate it receives again. It
+            fails when the connection is not secured.
+        """
+    }
+
     action Set = patch.Set
 
     action Remove = patch.Remove
