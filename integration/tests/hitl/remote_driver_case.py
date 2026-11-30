@@ -50,6 +50,7 @@ class RemoteDriverCase(HardwareCase):
         self.check_clock()
         # A run that the conductor abandoned can leave its Driver running.
         self.ssh(f"(pkill -9 -x synnax-driver; rm -rf {_DIR}) && mkdir -p {_DIR}")
+        # scp does not expand $HOME. A relative scp path starts at the home directory.
         self._scp([str(self.binary), f"{self.host}:hitl/synnax-driver"])
         self.ssh(f"chmod +x {_DIR}/synnax-driver")
         self.prepare_binary()

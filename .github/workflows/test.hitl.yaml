@@ -95,8 +95,7 @@ jobs:
       actions: read
       contents: read
     env:
-      # The station's address on the office network, where the cRIO and the CX reach
-      # the Core.
+      # The station's office network address, where the cRIO and the CX reach the Core.
       CORE_HOST: 10.1.10.200
       CORE_PORT: 9190
     steps:
