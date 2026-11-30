@@ -101,7 +101,12 @@ describe("Browser with typed servers", () => {
     );
     const read = await answerNextCommand(client, scan, {
       type: OPCUA.Device.READ_NODE_COMMAND_TYPE,
-      data: { node: TANK, nodeClass: "Variable", typeName: "Double" },
+      data: {
+        node: TANK,
+        nodeClass: "Variable",
+        browseName: TANK.name,
+        typeName: "Double",
+      },
     });
     fireEvent.click(await screen.findByText(TANK.name));
     const { args } = await read.answered;

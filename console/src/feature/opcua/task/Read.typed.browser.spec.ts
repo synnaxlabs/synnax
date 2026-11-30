@@ -13,7 +13,7 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { dragNode } from "@/feature/opcua/testutil";
+import { createOPCDevice, dragNode } from "@/feature/opcua/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import {
   answerNextCommand,
@@ -49,6 +49,18 @@ const createReadChannel = (): OPCUA.Task.ReadChannel => {
   };
 };
 
+// Task configs still reference the generic device table, so the server keeps a legacy
+// device under its key, as a migrated server does.
+const createServer = async (rack: number, endpoint: string) => {
+  const server = await client.opcua.servers.create({
+    rack,
+    name: uniqueName("opcua_server"),
+    connection: { endpoint },
+  });
+  await createOPCDevice(client, { rack, key: server.key });
+  return server;
+};
+
 const createDraft = async (device: string, channels: OPCUA.Task.ReadChannel[]) =>
   await client.tasks.create(
     {
@@ -80,11 +92,7 @@ const deploy = async (taskKey: string, nodeName: string) => {
 describe("Read with typed servers", () => {
   it("should bind the channels on the server and keep them on reconfigure", async () => {
     const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
-    const server = await client.opcua.servers.create({
-      rack: rack.key,
-      name: uniqueName("opcua_server"),
-      connection: { endpoint: "opc.tcp://localhost:4840" },
-    });
+    const server = await createServer(rack.key, "opc.tcp://localhost:4840");
     const channels = [createReadChannel(), createReadChannel()];
     const draft = await createDraft(server.key, channels);
     const first = await deploy(draft.key, channels[0].nodeName);
@@ -119,11 +127,7 @@ describe("Read with typed servers", () => {
       type: OPCUA.Device.SCAN_TYPE,
       config: {},
     });
-    const server = await client.opcua.servers.create({
-      rack: rack.key,
-      name: uniqueName("opcua_server"),
-      connection: { endpoint: "opc.tcp://plc:4840" },
-    });
+    const server = await createServer(rack.key, "opc.tcp://plc:4840");
     const held = createReadChannel();
     const draft = await createDraft(server.key, [held]);
     const folderName = uniqueName("Line").replace(/_/g, "");
