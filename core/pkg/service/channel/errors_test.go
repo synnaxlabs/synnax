@@ -146,6 +146,18 @@ var _ = Describe("NameErrors", func() {
 		)))
 	})
 
+	It("Should name the error inside a path error", func(ctx SpecContext) {
+		err := validate.PathedError(channelErr(data.Key()), "index")
+		pathErr := MustBeOk(errors.AsType[validate.PathError](
+			svc.NameErrors(ctx, err, nil),
+		))
+		Expect(pathErr.Path).To(Equal([]string{"index"}))
+		Expect(pathErr.Err).To(MatchError(fmt.Sprintf(
+			"channel %q: bad write: validation error",
+			data.Name,
+		)))
+	})
+
 	It("Should keep a key that the error prints only in its text", func(
 		ctx SpecContext,
 	) {

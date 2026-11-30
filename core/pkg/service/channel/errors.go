@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -59,7 +60,7 @@ func (s *Service) NameErrors(
 	if len(labels) == 0 {
 		return err
 	}
-	return named{err: err, labels: labels, msg: render(err, nil, labels)}
+	return newNamed(err, labels)
 }
 
 // addErrorKeys adds the key of each cesium.ChannelError in err to keys.
@@ -129,6 +130,10 @@ type named struct {
 	msg    string
 }
 
+func newNamed(err error, labels map[Key]string) named {
+	return named{err: err, labels: labels, msg: render(err, nil, labels)}
+}
+
 // Error implements error.
 func (n named) Error() string { return n.msg }
 
@@ -138,3 +143,18 @@ func (n named) Unwrap() error { return n.err }
 // MessageWithout returns the message of n without ref, as errors.MessageWithout returns
 // the message of n.err.
 func (n named) MessageWithout(ref error) string { return render(n.err, ref, n.labels) }
+
+// As sets a *validate.PathError target to the path error in n with its error named, so
+// that an encoder of the path error sends the names.
+func (n named) As(target any) bool {
+	p, ok := target.(*validate.PathError)
+	if !ok {
+		return false
+	}
+	pathErr, ok := errors.AsType[validate.PathError](n.err)
+	if !ok {
+		return false
+	}
+	*p = validate.PathError{Path: pathErr.Path, Err: newNamed(pathErr.Err, n.labels)}
+	return true
+}
