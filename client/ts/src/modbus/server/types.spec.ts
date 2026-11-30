@@ -15,7 +15,7 @@ const SERVER = {
   key: "22222222-2222-4222-8222-222222222222",
   rack: 1,
   name: "PLC",
-  connection: { transport: "tcp", host: "plc" },
+  connection: { transport: "tcp", address: { host: "plc" } },
 } as const;
 
 describe("serverZ", () => {
@@ -23,8 +23,7 @@ describe("serverZ", () => {
     const server = modbus.server.serverZ.parse(SERVER);
     expect(server.connection).toEqual({
       transport: "tcp",
-      host: "plc",
-      port: 502,
+      address: { host: "plc" },
       unitId: 255,
       bytesSwapped: false,
       wordsSwapped: false,
@@ -122,13 +121,16 @@ describe("serverZ", () => {
       { connection: { transport: "rtu", serialPort: "COM3", baudRate: 14400 } },
     ],
     ["an empty name", { name: "" }],
-    ["no transport", { connection: { host: "plc", port: 502 } }],
-    ["port 0", { connection: { ...SERVER.connection, port: 0 } }],
+    ["no transport", { connection: { address: { host: "plc", port: 502 } } }],
+    [
+      "port 0",
+      { connection: { ...SERVER.connection, address: { host: "plc", port: 0 } } },
+    ],
     [
       "three stop bits",
       { connection: { transport: "rtu", serialPort: "COM3", stopBits: 3 } },
     ],
-    ["an empty host", { connection: { ...SERVER.connection, host: "" } }],
+    ["an empty host", { connection: { ...SERVER.connection, address: { host: "" } } }],
     [
       "a timeout under a millisecond",
       { connection: { ...SERVER.connection, timeout: 1 } },

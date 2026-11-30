@@ -19,7 +19,7 @@ from pydantic import AfterValidator, BaseModel, Field
 
 from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
-from x import telem, validate
+from x import net, telem, validate
 
 WRITE_FUNCTION_MULTIPLE: Literal["multiple"] = "multiple"
 
@@ -163,8 +163,7 @@ class TCPConnection(BaseConnection):
     """Connects to a server over Modbus TCP."""
 
     transport: Literal["tcp"] = "tcp"
-    host: str = Field(min_length=1)
-    port: int = Field(default=502, ge=1, le=65535)
+    address: net.Address
     unit_id: int = Field(default=255, ge=0, le=255)
 
 

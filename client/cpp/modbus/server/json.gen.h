@@ -21,6 +21,7 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/net/json.gen.h"
 #include "x/cpp/telem/telem.h"
 
 namespace synnax::modbus::server {
@@ -218,8 +219,7 @@ inline x::json::json Server::to_json() const {
 inline TCPConnection TCPConnection::parse(x::json::Parser parser) {
     TCPConnection result;
     static_cast<BaseConnection &>(result) = BaseConnection::parse(parser);
-    result.host = parser.required_field<std::string>("host");
-    result.port = parser.field<std::uint16_t>("port", 502);
+    result.address = parser.field<::x::net::Address>("address");
     result.unit_id = parser.field<std::uint8_t>("unit_id", 255);
     result.transport = parser.field<std::string>("transport");
     return result;
@@ -229,8 +229,7 @@ inline x::json::json TCPConnection::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseConnection::to_json(); parent.is_object())
         j.update(parent);
-    j["host"] = this->host;
-    j["port"] = this->port;
+    j["address"] = this->address.to_json();
     j["unit_id"] = this->unit_id;
     j["transport"] = this->transport;
     return j;

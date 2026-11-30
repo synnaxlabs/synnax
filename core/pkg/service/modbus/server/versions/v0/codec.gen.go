@@ -73,8 +73,9 @@ func (c Connection) EncodeOrc(w *orc.Writer) error {
 		if err := v.BaseConnection.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.String(v.Host)
-		w.Uint16(uint16(v.Port))
+		if err := v.Address.EncodeOrc(w); err != nil {
+			return err
+		}
 		w.Uint8(uint8(v.UnitID))
 	case RtuConnection:
 		w.String("rtu")
@@ -104,10 +105,7 @@ func (c *Connection) DecodeOrc(r *orc.Reader) error {
 		if err := v.BaseConnection.DecodeOrc(r); err != nil {
 			return err
 		}
-		if v.Host, err = r.String(); err != nil {
-			return err
-		}
-		if v.Port, err = r.Uint16(); err != nil {
+		if err = v.Address.DecodeOrc(r); err != nil {
 			return err
 		}
 		if v.UnitID, err = r.Uint8(); err != nil {

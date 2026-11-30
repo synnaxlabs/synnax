@@ -22,6 +22,7 @@ import (
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -180,10 +181,8 @@ type ConnectionVariant interface {
 // TCPConnection connects to a server over Modbus TCP.
 type TCPConnection struct {
 	BaseConnection
-	// Host is the hostname, IPv4, or IPv6 address of the server.
-	Host string `json:"host" msgpack:"host"`
-	// Port is the TCP port of the server.
-	Port uint16 `json:"port" msgpack:"port"`
+	// Address is the address of the server. Absent port takes 502.
+	Address net.Address `json:"address" msgpack:"address"`
 	// UnitID is the unit that requests address.
 	UnitID uint8 `json:"unit_id" msgpack:"unit_id"`
 }
@@ -193,7 +192,6 @@ func (TCPConnection) isConnectionVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (t *TCPConnection) SetDefaults() {
 	t.BaseConnection.SetDefaults()
-	t.Port = 502
 	t.UnitID = 255
 }
 
@@ -201,9 +199,8 @@ func (t *TCPConnection) SetDefaults() {
 // schema constraints.
 func (t TCPConnection) Validate() error {
 	v := validate.New("TCPConnection")
-	v.NotEmptyString("host", t.Host)
-	v.GreaterThanEq("port", t.Port, 1)
 	v.Exec(t.BaseConnection.Validate)
+	v.Exec(func() error { return validate.PathedError(t.Address.Validate(), "address") })
 	return v.Error()
 }
 

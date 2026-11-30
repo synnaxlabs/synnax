@@ -23,6 +23,7 @@ cc_library(
         "//client/cpp/resource",
         "//client/cpp/status",
         "//x/cpp/json",
+        "//x/cpp/net",
         "//x/cpp/telem",
         "//x/cpp/uuid",
     ],

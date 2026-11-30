@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -90,9 +91,8 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("tcp variant", v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: fullyPopulatedBaseConnection,
-				Host:           "test_1",
-				Port:           3,
-				UnitID:         4,
+				Address:        net.Address{Host: "test_2", Port: new(uint16(4))},
+				UnitID:         5,
 			}}),
 			Entry("rtu variant", v0.Connection{Variant: v0.RtuConnection{
 				BaseConnection: fullyPopulatedBaseConnection,
@@ -234,31 +234,30 @@ var _ = Describe("Codec", func() {
 				Name: "test_3",
 				Connection: v0.Connection{Variant: v0.TCPConnection{
 					BaseConnection: fullyPopulatedBaseConnection,
-					Host:           "test_5",
-					Port:           7,
-					UnitID:         8,
+					Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
+					UnitID:         9,
 				}},
 				RequestPolicy: v0.RequestPolicy{
-					MaxReadRegisters:   10,
-					MaxWriteRegisters:  11,
-					MaxReadBits:        12,
-					MaxWriteBits:       13,
-					MaxGap:             14,
+					MaxReadRegisters:   11,
+					MaxWriteRegisters:  12,
+					MaxReadBits:        13,
+					MaxWriteBits:       14,
+					MaxGap:             15,
 					WriteFunction:      v0.WriteFunction("multiple"),
-					MaskWriteSupported: true,
-					Delay:              telem.TimeSpan(17),
+					MaskWriteSupported: false,
+					Delay:              telem.TimeSpan(18),
 				},
 				Reads: []v0.Read{
 					{
 						Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Index:    channel.Key(20),
-						Channel:  channel.Key(21),
+						Index:    channel.Key(21),
+						Channel:  channel.Key(22),
 					},
 				},
 				Writes: []v0.Write{
 					{
 						Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-						Channel:  channel.Key(24),
+						Channel:  channel.Key(25),
 					},
 				},
 			}),
@@ -273,9 +272,8 @@ var _ = Describe("Codec", func() {
 						Timeout:      telem.TimeSpan(0),
 						Retries:      0,
 					},
-					Host:   "",
-					Port:   0,
-					UnitID: 0,
+					Address: net.Address{Host: "", Port: nil},
+					UnitID:  0,
 				}},
 				RequestPolicy: v0.RequestPolicy{
 					MaxReadRegisters:   0,
@@ -301,19 +299,18 @@ var _ = Describe("Codec", func() {
 						Timeout:      telem.TimeSpan(8),
 						Retries:      9,
 					},
-					Host:   "test_9",
-					Port:   11,
-					UnitID: 12,
+					Address: net.Address{Host: "test_10", Port: new(uint16(12))},
+					UnitID:  13,
 				}},
 				RequestPolicy: v0.RequestPolicy{
-					MaxReadRegisters:   14,
-					MaxWriteRegisters:  15,
-					MaxReadBits:        16,
-					MaxWriteBits:       17,
-					MaxGap:             18,
+					MaxReadRegisters:   15,
+					MaxWriteRegisters:  16,
+					MaxReadBits:        17,
+					MaxWriteBits:       18,
+					MaxGap:             19,
 					WriteFunction:      v0.WriteFunction("multiple"),
-					MaskWriteSupported: true,
-					Delay:              telem.TimeSpan(21),
+					MaskWriteSupported: false,
+					Delay:              telem.TimeSpan(22),
 				},
 				Reads:  []v0.Read{},
 				Writes: []v0.Write{},
@@ -429,9 +426,8 @@ func BenchmarkEncodeDecodeBaseLocation(b *testing.B) {
 func BenchmarkEncodeDecodeConnection(b *testing.B) {
 	seed := v0.Connection{Variant: v0.TCPConnection{
 		BaseConnection: fullyPopulatedBaseConnection,
-		Host:           "test_1",
-		Port:           3,
-		UnitID:         4,
+		Address:        net.Address{Host: "test_2", Port: new(uint16(4))},
+		UnitID:         5,
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -553,31 +549,30 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		Name: "test_3",
 		Connection: v0.Connection{Variant: v0.TCPConnection{
 			BaseConnection: fullyPopulatedBaseConnection,
-			Host:           "test_5",
-			Port:           7,
-			UnitID:         8,
+			Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
+			UnitID:         9,
 		}},
 		RequestPolicy: v0.RequestPolicy{
-			MaxReadRegisters:   10,
-			MaxWriteRegisters:  11,
-			MaxReadBits:        12,
-			MaxWriteBits:       13,
-			MaxGap:             14,
+			MaxReadRegisters:   11,
+			MaxWriteRegisters:  12,
+			MaxReadBits:        13,
+			MaxWriteBits:       14,
+			MaxGap:             15,
 			WriteFunction:      v0.WriteFunction("multiple"),
-			MaskWriteSupported: true,
-			Delay:              telem.TimeSpan(17),
+			MaskWriteSupported: false,
+			Delay:              telem.TimeSpan(18),
 		},
 		Reads: []v0.Read{
 			{
 				Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Index:    channel.Key(20),
-				Channel:  channel.Key(21),
+				Index:    channel.Key(21),
+				Channel:  channel.Key(22),
 			},
 		},
 		Writes: []v0.Write{
 			{
 				Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-				Channel:  channel.Key(24),
+				Channel:  channel.Key(25),
 			},
 		},
 	}
@@ -754,9 +749,8 @@ func FuzzDecodeConnection(f *testing.F) {
 	{
 		seed := v0.Connection{Variant: v0.TCPConnection{
 			BaseConnection: fullyPopulatedBaseConnection,
-			Host:           "test_1",
-			Port:           3,
-			UnitID:         4,
+			Address:        net.Address{Host: "test_2", Port: new(uint16(4))},
+			UnitID:         5,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1056,31 +1050,30 @@ func FuzzDecodeServer(f *testing.F) {
 			Name: "test_3",
 			Connection: v0.Connection{Variant: v0.TCPConnection{
 				BaseConnection: fullyPopulatedBaseConnection,
-				Host:           "test_5",
-				Port:           7,
-				UnitID:         8,
+				Address:        net.Address{Host: "test_6", Port: new(uint16(8))},
+				UnitID:         9,
 			}},
 			RequestPolicy: v0.RequestPolicy{
-				MaxReadRegisters:   10,
-				MaxWriteRegisters:  11,
-				MaxReadBits:        12,
-				MaxWriteBits:       13,
-				MaxGap:             14,
+				MaxReadRegisters:   11,
+				MaxWriteRegisters:  12,
+				MaxReadBits:        13,
+				MaxWriteBits:       14,
+				MaxGap:             15,
 				WriteFunction:      v0.WriteFunction("multiple"),
-				MaskWriteSupported: true,
-				Delay:              telem.TimeSpan(17),
+				MaskWriteSupported: false,
+				Delay:              telem.TimeSpan(18),
 			},
 			Reads: []v0.Read{
 				{
 					Location: v0.Location{Variant: v0.CoilLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Index:    channel.Key(20),
-					Channel:  channel.Key(21),
+					Index:    channel.Key(21),
+					Channel:  channel.Key(22),
 				},
 			},
 			Writes: []v0.Write{
 				{
 					Location: v0.WriteLocation{Variant: v0.CoilWriteLocation{BaseLocation: fullyPopulatedBaseLocation}},
-					Channel:  channel.Key(24),
+					Channel:  channel.Key(25),
 				},
 			},
 		}
@@ -1102,9 +1095,8 @@ func FuzzDecodeServer(f *testing.F) {
 					Timeout:      telem.TimeSpan(0),
 					Retries:      0,
 				},
-				Host:   "",
-				Port:   0,
-				UnitID: 0,
+				Address: net.Address{Host: "", Port: nil},
+				UnitID:  0,
 			}},
 			RequestPolicy: v0.RequestPolicy{
 				MaxReadRegisters:   0,
@@ -1137,19 +1129,18 @@ func FuzzDecodeServer(f *testing.F) {
 					Timeout:      telem.TimeSpan(8),
 					Retries:      9,
 				},
-				Host:   "test_9",
-				Port:   11,
-				UnitID: 12,
+				Address: net.Address{Host: "test_10", Port: new(uint16(12))},
+				UnitID:  13,
 			}},
 			RequestPolicy: v0.RequestPolicy{
-				MaxReadRegisters:   14,
-				MaxWriteRegisters:  15,
-				MaxReadBits:        16,
-				MaxWriteBits:       17,
-				MaxGap:             18,
+				MaxReadRegisters:   15,
+				MaxWriteRegisters:  16,
+				MaxReadBits:        17,
+				MaxWriteBits:       18,
+				MaxGap:             19,
 				WriteFunction:      v0.WriteFunction("multiple"),
-				MaskWriteSupported: true,
-				Delay:              telem.TimeSpan(21),
+				MaskWriteSupported: false,
+				Delay:              telem.TimeSpan(22),
 			},
 			Reads:  []v0.Read{},
 			Writes: []v0.Write{},
