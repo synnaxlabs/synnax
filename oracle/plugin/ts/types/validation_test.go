@@ -541,7 +541,10 @@ var _ = Describe("Validation Rules", func() {
 			}
 
 			Item struct {
-				reads Read[] @validate { unique channel_key unique key }
+				reads Read[] {
+					@validate unique channel_key
+					@validate unique key
+				}
 			}
 		`
 		resp := MustGenerate(source, "item", loader, p)

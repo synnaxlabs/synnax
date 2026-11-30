@@ -816,6 +816,46 @@ var _ = Describe("Domain", func() {
 			Expect(ok).To(BeTrue())
 			Expect(expr.Values[0].StringValue).To(Equal("new/path"))
 		})
+
+		It("keeps one unique rule for each key", func() {
+			unique := func(key string) resolution.Expression {
+				return resolution.Expression{
+					Name:   "unique",
+					Values: []resolution.ExpressionValue{{IdentValue: key}},
+				}
+			}
+			parent := resolution.Domain{
+				Name:        "validate",
+				Expressions: resolution.Expressions{unique("channel"), unique("key")},
+			}
+			child := resolution.Domain{
+				Name:        "validate",
+				Expressions: resolution.Expressions{unique("key"), unique("name")},
+			}
+			Expect(child.Merge(parent).Expressions).To(Equal(resolution.Expressions{
+				unique("channel"),
+				unique("key"),
+				unique("name"),
+			}))
+		})
+	})
+
+	Describe("Expression.Identity", func() {
+		It("is the name of a rule that is not unique", func() {
+			expr := resolution.Expression{
+				Name:   "min",
+				Values: []resolution.ExpressionValue{{IntValue: 5}},
+			}
+			Expect(expr.Identity()).To(Equal("min"))
+		})
+
+		It("is the name and key of a unique rule", func() {
+			expr := resolution.Expression{
+				Name:   "unique",
+				Values: []resolution.ExpressionValue{{IdentValue: "key"}},
+			}
+			Expect(expr.Identity()).To(Equal("unique key"))
+		})
 	})
 
 	Describe("Expressions.Find", func() {
