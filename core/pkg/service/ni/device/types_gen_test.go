@@ -21,11 +21,12 @@ import (
 
 var _ = Describe("Hardware", func() {
 	DescribeTable(
-		"Should reject a minimum analog input rate that is not a non-negative number",
+		"Should reject a minimum analog input rate that is not a positive number",
 		func(rate telem.Rate) {
-			Expect(device.Hardware{AIMinRate: rate}.Validate()).
+			Expect(device.Hardware{AIMinRate: &rate}.Validate()).
 				To(MatchError(ContainSubstring("ai_min_rate")))
 		},
+		Entry("zero", telem.Rate(0)),
 		Entry("negative", telem.Rate(-1)),
 		Entry("positive infinity", telem.Rate(math.Inf(1))),
 		Entry("NaN", telem.Rate(math.NaN())),

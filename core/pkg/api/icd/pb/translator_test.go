@@ -37,6 +37,10 @@ var _ = Describe("Translator", func() {
 			After:      &icd.Cursor{Key: uuid.New()},
 			Limit:      new(uint32(10)),
 		}),
+		Entry("that sorts by name and resumes past a name", icd.RetrieveRequest{
+			Order: &icd.Order{Field: icd.OrderFieldName, Descending: true},
+			After: &icd.Cursor{Key: uuid.New(), Name: new("Rig")},
+		}),
 	)
 
 	It("Should round trip a retrieve response", func() {

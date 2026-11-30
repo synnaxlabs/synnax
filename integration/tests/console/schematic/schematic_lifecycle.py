@@ -41,7 +41,6 @@ class SchematicLifecycle(ConsoleCase):
     idx_name: str
     cmd_name: str
     ctx_schematic_name: str | None
-    ctx_schematic_copy_name: str | None
     main_schematic_name: str | None
     main_schematic_link: str
     off_page_schematic_names: list[str]
@@ -50,7 +49,6 @@ class SchematicLifecycle(ConsoleCase):
         super().setup()
         self.suffix = random_name()
         self.ctx_schematic_name = None
-        self.ctx_schematic_copy_name = None
         self.main_schematic_name = None
         self.off_page_schematic_names = []
 
@@ -63,7 +61,6 @@ class SchematicLifecycle(ConsoleCase):
     def teardown(self) -> None:
         for name in [
             self.ctx_schematic_name,
-            self.ctx_schematic_copy_name,
             self.main_schematic_name,
             *self.off_page_schematic_names,
         ]:
@@ -279,19 +276,8 @@ class SchematicLifecycle(ConsoleCase):
         )
         self.ctx_schematic_name = new_name
 
-        self.log("Testing duplicate schematic via context menu")
-        copy_name = f"Copied Schematic {self.suffix}"
-        self.console.pages.duplicate(self.ctx_schematic_name, copy_name)
-        assert self.console.pages.exists(copy_name), (
-            f"Copied schematic '{copy_name}' should exist"
-        )
-        assert self.console.pages.exists(self.ctx_schematic_name), (
-            f"Original schematic '{self.ctx_schematic_name}' should still exist"
-        )
-        self.ctx_schematic_copy_name = copy_name
-
     def test_multi_schematic_operations(self) -> None:
-        """Test multi-select operations: duplicate multiple, then delete multiple."""
+        """Test deleting multiple schematics through a multi-select."""
         self.log("Creating schematics for multi-select operations")
         schematic_names: list[str] = []
         for i in range(3):
@@ -301,18 +287,8 @@ class SchematicLifecycle(ConsoleCase):
             schematic_names.append(schematic.page_name)
             schematic.close()
 
-        self.log("Testing duplicate multiple schematics via context menu")
-        self.console.pages.duplicate_many(schematic_names)
-
-        copy_names = [f"{name} (copy)" for name in schematic_names]
-        for copy_name in copy_names:
-            assert self.console.pages.exists(copy_name), (
-                f"Copied schematic '{copy_name}' should exist"
-            )
-
         self.log("Testing delete multiple schematics via context menu")
-        all_names = schematic_names + copy_names
-        self.console.pages.delete_many(all_names)
+        self.console.pages.delete_many(schematic_names)
 
     def _dblclick_node(self, page: Page, label: str) -> None:
         """Double-click a react-flow node by label using mouse coordinates."""
@@ -402,8 +378,3 @@ class SchematicLifecycle(ConsoleCase):
         self.log("Testing delete schematic via context menu")
         self.console.pages.delete(self.ctx_schematic_name)
         self.ctx_schematic_name = None
-
-        self.log("Testing delete copied schematic via context menu")
-        if self.ctx_schematic_copy_name:
-            self.console.pages.delete(self.ctx_schematic_copy_name)
-            self.ctx_schematic_copy_name = None

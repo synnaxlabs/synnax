@@ -19,6 +19,7 @@ from synnax.labjack.device.types_gen import (
     Device,
     Key,
     Model,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Where,
@@ -181,6 +182,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
@@ -193,6 +195,7 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
@@ -216,8 +219,9 @@ class Client:
         :param where: A filter tree that the devices must also match.
         :param keys: Keeps devices with one of these keys.
         :param search_term: Keeps the devices whose names match, closest match first.
+        :param order: Sorts the devices. With no order, they sort by key.
         :param limit: The most devices to return.
-        :param after: Retrieves the devices past this key.
+        :param after: Retrieves the devices strictly past this position in their order.
         :param include_status: Whether to fill the status of each device.
         :param one: Returns one device for any filter.
         :returns: One device for a plain ``key`` or ``name`` or when ``one`` is set,
@@ -234,6 +238,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
             include_status=include_status,

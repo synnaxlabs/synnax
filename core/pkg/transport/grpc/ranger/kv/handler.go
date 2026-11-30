@@ -22,17 +22,17 @@ import (
 )
 
 type (
-	getServer = grpc.UnaryServer[
-		kv.GetRequest,
-		*GetRequest,
-		kv.GetResponse,
-		*GetResponse,
+	retrieveServer = grpc.UnaryServer[
+		kv.RetrieveRequest,
+		*RetrieveRequest,
+		kv.RetrieveResponse,
+		*RetrieveResponse,
 	]
-	setServer = grpc.UnaryServer[
-		kv.SetRequest,
-		*SetRequest,
-		struct{},
-		*emptypb.Empty,
+	createServer = grpc.UnaryServer[
+		kv.CreateRequest,
+		*CreateRequest,
+		kv.CreateResponse,
+		*CreateResponse,
 	]
 	deleteServer = grpc.UnaryServer[
 		kv.DeleteRequest,
@@ -43,83 +43,106 @@ type (
 )
 
 type (
-	getRequestTranslator    struct{}
-	getResponseTranslator   struct{}
-	setRequestTranslator    struct{}
-	deleteRequestTranslator struct{}
+	retrieveRequestTranslator  struct{}
+	retrieveResponseTranslator struct{}
+	createRequestTranslator    struct{}
+	createResponseTranslator   struct{}
+	deleteRequestTranslator    struct{}
 )
 
 var (
-	_ grpc.Translator[kv.GetRequest, *GetRequest]       = (*getRequestTranslator)(nil)
-	_ grpc.Translator[kv.GetResponse, *GetResponse]     = (*getResponseTranslator)(nil)
-	_ grpc.Translator[kv.SetRequest, *SetRequest]       = (*setRequestTranslator)(nil)
-	_ grpc.Translator[kv.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
-		nil,
-	)
+	_ grpc.Translator[kv.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[
+		kv.RetrieveResponse,
+		*RetrieveResponse,
+	] = retrieveResponseTranslator{}
+	_ grpc.Translator[kv.CreateRequest, *CreateRequest]   = createRequestTranslator{}
+	_ grpc.Translator[kv.CreateResponse, *CreateResponse] = createResponseTranslator{}
+	_ grpc.Translator[kv.DeleteRequest, *DeleteRequest]   = deleteRequestTranslator{}
 )
 
-func (getRequestTranslator) Forward(
+func (retrieveRequestTranslator) Forward(
 	_ context.Context,
-	r kv.GetRequest,
-) (*GetRequest, error) {
-	return &GetRequest{
-		Range: r.Range.String(), Keys: r.Keys,
-	}, nil
+	r kv.RetrieveRequest,
+) (*RetrieveRequest, error) {
+	return &RetrieveRequest{Range: r.Range.String(), Keys: r.Keys}, nil
 }
 
-func (getRequestTranslator) Backward(
+func (retrieveRequestTranslator) Backward(
 	_ context.Context,
-	r *GetRequest,
-) (kv.GetRequest, error) {
+	r *RetrieveRequest,
+) (kv.RetrieveRequest, error) {
 	key, err := uuid.Parse(r.Range)
 	if err != nil {
-		return kv.GetRequest{}, err
+		return kv.RetrieveRequest{}, err
 	}
-	return kv.GetRequest{Range: key, Keys: r.Keys}, nil
+	return kv.RetrieveRequest{Range: key, Keys: r.Keys}, nil
 }
 
-func (getResponseTranslator) Forward(
+func (retrieveResponseTranslator) Forward(
 	_ context.Context,
-	r kv.GetResponse,
-) (*GetResponse, error) {
+	r kv.RetrieveResponse,
+) (*RetrieveResponse, error) {
 	pairs, err := pb.PairsToPB(r.Pairs)
 	if err != nil {
 		return nil, err
 	}
-	return &GetResponse{Pairs: pairs}, nil
+	return &RetrieveResponse{Pairs: pairs}, nil
 }
 
-func (getResponseTranslator) Backward(
+func (retrieveResponseTranslator) Backward(
 	_ context.Context,
-	r *GetResponse,
-) (kv.GetResponse, error) {
+	r *RetrieveResponse,
+) (kv.RetrieveResponse, error) {
 	pairs, err := pb.PairsFromPB(r.Pairs)
 	if err != nil {
-		return kv.GetResponse{}, err
+		return kv.RetrieveResponse{}, err
 	}
-	return kv.GetResponse{Pairs: pairs}, nil
+	return kv.RetrieveResponse{Pairs: pairs}, nil
 }
 
-func (setRequestTranslator) Forward(
+func (createRequestTranslator) Forward(
 	_ context.Context,
-	r kv.SetRequest,
-) (*SetRequest, error) {
+	r kv.CreateRequest,
+) (*CreateRequest, error) {
 	pairs, err := pb.PairsToPB(r.Pairs)
 	if err != nil {
 		return nil, err
 	}
-	return &SetRequest{Pairs: pairs}, nil
+	return &CreateRequest{Pairs: pairs, DispatchKey: r.DispatchKey}, nil
 }
 
-func (setRequestTranslator) Backward(
+func (createRequestTranslator) Backward(
 	_ context.Context,
-	r *SetRequest,
-) (kv.SetRequest, error) {
+	r *CreateRequest,
+) (kv.CreateRequest, error) {
 	pairs, err := pb.PairsFromPB(r.Pairs)
 	if err != nil {
-		return kv.SetRequest{}, err
+		return kv.CreateRequest{}, err
 	}
-	return kv.SetRequest{Pairs: pairs}, nil
+	return kv.CreateRequest{Pairs: pairs, DispatchKey: r.DispatchKey}, nil
+}
+
+func (createResponseTranslator) Forward(
+	_ context.Context,
+	r kv.CreateResponse,
+) (*CreateResponse, error) {
+	pairs, err := pb.PairsToPB(r.Pairs)
+	if err != nil {
+		return nil, err
+	}
+	return &CreateResponse{Pairs: pairs}, nil
+}
+
+func (createResponseTranslator) Backward(
+	_ context.Context,
+	r *CreateResponse,
+) (kv.CreateResponse, error) {
+	pairs, err := pb.PairsFromPB(r.Pairs)
+	if err != nil {
+		return kv.CreateResponse{}, err
+	}
+	return kv.CreateResponse{Pairs: pairs}, nil
 }
 
 func (deleteRequestTranslator) Forward(
@@ -141,20 +164,20 @@ func (deleteRequestTranslator) Backward(
 }
 
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
-	get := &getServer{
-		RequestTranslator:  getRequestTranslator{},
-		ResponseTranslator: getResponseTranslator{},
-		ServiceDesc:        &KVGetService_ServiceDesc,
+	retrieve := &retrieveServer{
+		RequestTranslator:  retrieveRequestTranslator{},
+		ResponseTranslator: retrieveResponseTranslator{},
+		ServiceDesc:        &KVRetrieveService_ServiceDesc,
 		Errors:             errs,
 	}
-	t.KVGet = get
-	set := &setServer{
-		RequestTranslator:  setRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
-		ServiceDesc:        &KVSetService_ServiceDesc,
+	t.KVRetrieve = retrieve
+	create := &createServer{
+		RequestTranslator:  createRequestTranslator{},
+		ResponseTranslator: createResponseTranslator{},
+		ServiceDesc:        &KVCreateService_ServiceDesc,
 		Errors:             errs,
 	}
-	t.KVSet = set
+	t.KVCreate = create
 	del := &deleteServer{
 		RequestTranslator:  deleteRequestTranslator{},
 		ResponseTranslator: grpc.EmptyTranslator{},
@@ -162,5 +185,5 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.KVDelete = del
-	return grpc.CompoundBindableTransport{get, set, del}
+	return grpc.CompoundBindableTransport{retrieve, create, del}
 }

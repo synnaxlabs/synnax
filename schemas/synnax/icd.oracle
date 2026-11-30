@@ -614,6 +614,7 @@ ICD struct {
     }
     name     string    {
         @doc value           "is a human-readable name for the ICD."
+        @index sorted
         @search
         @validate min_length 1
     }

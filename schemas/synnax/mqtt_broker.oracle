@@ -283,6 +283,7 @@ Broker struct {
     name          string         {
         @doc value         "is a human-readable name for the broker."
         @filter
+        @index sorted
         @patch
         @search
         @validate required

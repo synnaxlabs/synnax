@@ -42,8 +42,9 @@ var _ = Describe("Deleter", Ordered, func() {
 				var i *iterator.Iterator
 				BeforeEach(func(ctx SpecContext) {
 					w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
-						Keys:  s.keys,
-						Start: 10 * telem.SecondTS,
+						Keys:           s.keys,
+						Start:          10 * telem.SecondTS,
+						ControlSubject: testSubject,
 					}))
 					Expect(w.Write(frame.NewMulti(
 						s.keys,
