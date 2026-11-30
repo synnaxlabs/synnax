@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
-	apilabjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
@@ -65,6 +64,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/labjack/device"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
@@ -101,6 +101,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		arc.New(&t, errs),
 		control.New(&t, errs),
 		nidevice.New(&t, errs),
+		labjackdevice.New(&t, errs),
 		nichassis.New(&t, errs),
 		master.New(&t, errs),
 		secret.New(&t, errs),
@@ -216,11 +217,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ModbusServerUpdate = noop.UnaryServer[modbusserver.UpdateRequest, struct{}]{}
 	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
 
-	// LABJACK DEVICE
-	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}
-	t.LabJackDeviceRetrieve = noop.UnaryServer[apilabjackdevice.RetrieveRequest, apilabjackdevice.RetrieveResponse]{}
-	t.LabJackDeviceDispatch = noop.UnaryServer[apilabjackdevice.DispatchRequest, apilabjackdevice.DispatchResponse]{}
-	t.LabJackDeviceDelete = noop.UnaryServer[apilabjackdevice.DeleteRequest, struct{}]{}
 	// MQTT BROKER
 	t.MQTTBrokerCreate = noop.UnaryServer[
 		mqttbroker.CreateRequest,
