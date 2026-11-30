@@ -85,3 +85,62 @@ func (vdst *ValidationDisabledServerTrust) Patch(c patch.Cursor) error {
 		return c.UnknownField()
 	}
 }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (t *Transport) Patch(c patch.Cursor) error {
+	switch v := t.Variant.(type) {
+	case PlaintextTransport:
+		c, ok := c.Guard("type", "plaintext")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(t, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		t.Variant = v
+		return nil
+	case TLSTransport:
+		c, ok := c.Guard("type", "tls")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(t, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		t.Variant = v
+		return nil
+	default:
+		return patch.Absent(t, c, "type")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (pt *PlaintextTransport) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (tlst *TLSTransport) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "server_trust":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tlst.TLS.ServerTrust, c, func(def *TLSTransport) {
+				tlst.TLS.ServerTrust = def.TLS.ServerTrust
+			})
+		}
+		return tlst.TLS.ServerTrust.Patch(c)
+	case "client_certificate":
+		return patch.OptionalValue(&tlst.TLS.ClientCertificate, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
