@@ -79,7 +79,7 @@ func (s *Service) CreateDirectory(
 			return CreateDirectoryResponse{}, err
 		}
 	}
-	return CreateDirectoryResponse{Directories: req.Directories}, nil
+	return CreateDirectoryResponse(req), nil
 }
 
 // DispatchDirectoryRequest carries a sequence of actions to apply to one directory.
