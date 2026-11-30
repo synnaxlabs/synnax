@@ -32,10 +32,8 @@ var _ = Describe("Actions", func() {
 			Name:    "Production",
 			Address: net.Address{Host: "api.siftstack.com"},
 			Transport: environment.Transport{Variant: environment.TLSTransport{
-				TLS: tls.TLS{
-					ServerTrust:       tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
-					ClientCertificate: &client,
-				},
+				ServerTrust:       tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+				ClientCertificate: &client,
 			}},
 			APIKey: uuid.New(),
 		}
@@ -52,9 +50,7 @@ var _ = Describe("Actions", func() {
 			},
 		)))
 		Expect(res.Transport.Variant).To(Equal(environment.TLSTransport{
-			TLS: tls.TLS{
-				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
-			},
+			ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 		}))
 		Expect(res.Name).To(Equal(base.Name))
 		Expect(res.APIKey).To(Equal(base.APIKey))
