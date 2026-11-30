@@ -60,7 +60,11 @@ jobs:
       github.event.check_run.name == 'Sedosaur Review' &&
       github.event.check_run.pull_requests[0]) || (github.event_name == 'status' &&
       github.event.context == 'license/cla')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-build-bot
+    # A sparse checkout would turn the shared workspace of the bot into a partial clone.
+    defaults:
+      run:
+        working-directory: main-scripts
     timeout-minutes: 10
     steps:
       # A release branch keeps the scripts it was cut with, so they judge nothing.
@@ -68,6 +72,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
+          path: main-scripts
           persist-credentials: false
           sparse-checkout: .github/scripts
 
