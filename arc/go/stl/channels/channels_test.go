@@ -325,7 +325,7 @@ var _ = Describe("Channel", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			rtState = rnode.New(analyzed)
+			rtState = MustSucceed(rnode.New(analyzed))
 		})
 
 		Describe("Source Creation", func() {
@@ -500,7 +500,7 @@ var _ = Describe("Channel", func() {
 				{Key: 12, DataType: telem.StringT, Index: 13},
 				{Key: 20, DataType: telem.Int32T, Index: 0},
 			})
-			progState = rnode.New(inter)
+			progState = MustSucceed(rnode.New(inter))
 			factory = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		})
 
@@ -1194,7 +1194,7 @@ var _ = Describe("Channel", func() {
 				mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 				analyzed2, diagnostics2 := graph.Analyze(ctx, g2, NewGraphRoot(nil))
 				Expect(diagnostics2.Ok()).To(BeTrue())
-				s2 := rnode.New(analyzed2)
+				s2 := MustSucceed(rnode.New(analyzed2))
 				channelState := channels.NewProgramState([]channels.Digest{
 					{Key: 30, DataType: telem.Float64T, Index: 31},
 				})
@@ -1279,7 +1279,7 @@ var _ = Describe("Channel", func() {
 				{Key: 30, DataType: telem.Float32T, Index: 31},
 				{Key: 40, DataType: telem.Float32T, Index: 0},
 			})
-			progState = rnode.New(inter)
+			progState = MustSucceed(rnode.New(inter))
 			factory = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		})
 
@@ -1841,7 +1841,7 @@ var _ = Describe("Channel", func() {
 			mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			progState = rnode.New(analyzed)
+			progState = MustSucceed(rnode.New(analyzed))
 			factory = mod
 		})
 
@@ -2116,7 +2116,7 @@ var _ = Describe("Channel", func() {
 				mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := rnode.New(analyzed)
+				s := MustSucceed(rnode.New(analyzed))
 				source := MustSucceed(mod.Create(rnode.Config{
 					Node: ir.Node{
 						Type: "on",
@@ -2245,7 +2245,7 @@ var _ = Describe("Channel", func() {
 					mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 					analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 					Expect(diagnostics.Ok()).To(BeTrue())
-					s := rnode.New(analyzed)
+					s := MustSucceed(rnode.New(analyzed))
 
 					factory := mod
 					source1 := MustSucceed(factory.Create(rnode.Config{
@@ -2395,7 +2395,7 @@ var _ = Describe("Source Rebind", func() {
 			{Key: 10, DataType: telem.Float32T},
 			{Key: 20, DataType: telem.Float32T},
 		})
-		progState = rnode.New(prog)
+		progState = MustSucceed(rnode.New(prog))
 		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		source = MustSucceed(factory.Create(rnode.Config{
 			Node: prog.Nodes[1], State: progState.Node("source"),
@@ -2495,7 +2495,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 			}}}
-			s := rnode.New(prog)
+			s := MustSucceed(rnode.New(prog))
 			factory := MustSucceed(channels.NewHost(ctx, nil, nil, nil))
 			cfg := rnode.Config{Node: prog.Nodes[0], State: s.Node("write")}
 			Expect(factory.Create(cfg)).Error().

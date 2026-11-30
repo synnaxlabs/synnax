@@ -17,40 +17,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/validate"
 )
 
-func translateResponse(
-	_ context.Context,
-	res cesium.IteratorResponse,
-) (Response, bool, error) {
-	return Response{
-		Ack:     res.Ack,
-		Variant: ResponseVariant(res.Variant),
-		SeqNum:  res.SeqNum,
-		Error:   res.Err,
-		Command: Command(res.Command),
-		Frame:   frame.NewFromStorage(res.Frame),
-	}, true, nil
-}
-
-func newStorageRequestTranslator() func(
-	ctx context.Context,
-	in Request,
-) (cesium.IteratorRequest, bool, error) {
-	seqNum := 0
-	return func(ctx context.Context, req Request) (cesium.IteratorRequest, bool, error) {
-		oReq := cesium.IteratorRequest{
-			Command: cesium.IteratorCommand(req.Command),
-			Span:    req.Span,
-			Stamp:   req.Stamp,
-			Bounds:  req.Bounds,
-			SeqNum:  seqNum,
-		}
-		seqNum++
-		return oReq, true, nil
-	}
+// storage runs the requests of a stream on one storage iterator, in order. It answers
+// each request with an acknowledgement, after one data response for each chunk that a
+// Next or a Prev reads.
+type storage struct {
+	confluence.UnarySink[Request]
+	confluence.AbstractUnarySource[Response]
+	iter *cesium.Iterator
+	// stamper is nil when no key of the read has a clock to read.
+	stamper *stamper
+	// seqNum is the sequence number of the next request.
+	seqNum int
 }
 
 func (s *Service) newStorage(
@@ -67,7 +49,7 @@ func (s *Service) newStorage(
 			return nil, err
 		}
 	}
-	iter, err := s.cfg.TS.NewStreamIterator(cesium.IteratorConfig{
+	iter, err := s.cfg.TS.OpenIterator(cesium.IteratorConfig{
 		Bounds:        cfg.Bounds,
 		Channels:      lo.Without(cfg.Keys, clocks...).Uint32(),
 		AutoChunkSize: cfg.ChunkSize,
@@ -79,25 +61,91 @@ func (s *Service) newStorage(
 		}
 		return nil, err
 	}
-	pipe := plumber.New()
-	reqT := &confluence.LinearTransform[Request, cesium.IteratorRequest]{}
-	reqT.Transform = newStorageRequestTranslator()
-	resT := &confluence.LinearTransform[cesium.IteratorResponse, Response]{}
-	resT.Transform = translateResponse
-	var resOpts []confluence.Option
-	if st != nil {
-		resT.Transform = st.translate
-		resOpts = append(resOpts, confluence.DeferErr(st.reader.Close))
+	return &storage{iter: iter, stamper: st}, nil
+}
+
+// Flow implements confluence.Segment.
+func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
+	o := confluence.NewOptions(opts)
+	o.AttachClosables(s.Out)
+	sCtx.Go(func(ctx context.Context) error {
+		for {
+			select {
+			case <-ctx.Done():
+				return errors.Combine(s.close(), ctx.Err())
+			case req, ok := <-s.In.Outlet():
+				if !ok {
+					return s.close()
+				}
+				seqNum := s.seqNum
+				s.seqNum++
+				ok, err := s.exec(ctx, req, seqNum)
+				if sendErr := signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
+					Variant: ResponseVariantAck,
+					Command: req.Command,
+					SeqNum:  seqNum,
+					Ack:     ok,
+					Error:   err,
+				}); sendErr != nil {
+					return errors.Combine(s.close(), sendErr)
+				}
+			}
+		}
+	}, o.Signal...)
+}
+
+func (s *storage) close() error {
+	err := s.iter.Close()
+	if s.stamper != nil {
+		err = errors.Combine(err, s.stamper.reader.Close())
 	}
-	pipe.SetSegment[cesium.IteratorRequest, cesium.IteratorResponse]("storage", iter)
-	pipe.SetSegment[Request, cesium.IteratorRequest]("requests", reqT)
-	pipe.SetSegment[cesium.IteratorResponse, Response]("responses", resT, resOpts...)
-	pipe.MustConnect[cesium.IteratorRequest]("requests", "storage", 1)
-	pipe.MustConnect[cesium.IteratorResponse]("storage", "responses", 1)
-	seg := &plumber.Segment[Request, Response]{Pipeline: pipe}
-	lo.Must0(seg.RouteInletTo("requests"))
-	lo.Must0(seg.RouteOutletFrom("responses"))
-	return seg, nil
+	return err
+}
+
+func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, error) {
+	emit := func(fr cesium.Frame) error {
+		out := frame.NewFromStorage(fr)
+		if s.stamper != nil {
+			var err error
+			if out, err = s.stamper.time(out); err != nil {
+				return err
+			}
+		}
+		return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
+			Variant: ResponseVariantData,
+			// main's wire labels the data of a Prev as CommandNext too.
+			Command: CommandNext,
+			SeqNum:  seqNum,
+			Frame:   out,
+		})
+	}
+	switch req.Command {
+	case CommandNext:
+		return s.iter.NextChunks(ctx, req.Span, emit)
+	case CommandPrev:
+		return s.iter.PrevChunks(ctx, req.Span, emit)
+	case CommandSeekFirst:
+		return s.iter.SeekFirst(), nil
+	case CommandSeekLast:
+		return s.iter.SeekLast(), nil
+	case CommandSeekLE:
+		return s.iter.SeekLE(req.Stamp), nil
+	case CommandSeekGE:
+		return s.iter.SeekGE(req.Stamp), nil
+	case CommandValid:
+		return s.iter.Valid(), nil
+	case CommandError:
+		return false, s.iter.Error()
+	case CommandSetBounds:
+		s.iter.SetBounds(req.Bounds)
+		return true, nil
+	default:
+		return false, errors.Wrapf(
+			validate.ErrValidation,
+			"invalid iterator command %d",
+			req.Command,
+		)
+	}
 }
 
 // clocksOf returns the index of each key of cfg outside cfg.UntimedKeys that an index

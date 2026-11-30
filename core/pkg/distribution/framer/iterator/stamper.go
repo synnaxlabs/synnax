@@ -10,8 +10,6 @@
 package iterator
 
 import (
-	"context"
-
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -48,19 +46,6 @@ func newStamper(ts *cesium.DB, cfg Config, clocks channel.Keys) (*stamper, error
 		clocks:    set.New(clocks...),
 		reduction: cfg.Reduction,
 	}, nil
-}
-
-// translate translates res and adds the time of each timed series of a data response.
-func (st *stamper) translate(
-	ctx context.Context,
-	res cesium.IteratorResponse,
-) (Response, bool, error) {
-	out, ok, err := translateResponse(ctx, res)
-	if err != nil || out.Variant != ResponseVariantData {
-		return out, ok, err
-	}
-	out.Frame, err = st.time(out.Frame)
-	return out, ok, err
 }
 
 // time returns fr with the time of each of its timed series that fr does not already

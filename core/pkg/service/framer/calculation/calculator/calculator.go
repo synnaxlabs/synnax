@@ -138,7 +138,9 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		}
 		f = append(f, mod)
 	}
-	cs.nodes = node.New(cfg.Module.IR)
+	if cs.nodes, err = node.New(cfg.Module.IR); err != nil {
+		return nil, err
+	}
 	nodes, err := createNodes(f, cfg.Module, cs.nodes)
 	if err != nil {
 		return nil, err
