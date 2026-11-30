@@ -47,9 +47,6 @@ var _ = Describe("Claim", func() {
 			Bounded:   true,
 		}
 	}
-	exclusive := func(tr telem.TimeRange) claim.Config[*int] {
-		return claim.Config[*int]{Open: open, TimeRange: tr, Exclusive: true}
-	}
 	// refused matches the refusal of an open on a held range that prints as tr.
 	refused := func(tr string) types.GomegaMatcher {
 		return SatisfyAll(
@@ -98,28 +95,20 @@ var _ = Describe("Claim", func() {
 			Expect(opened).To(Equal(1))
 		})
 
-		It("Should refuse an exclusive claim that reaches a claim", func() {
-			MustSucceed(s.Open(live(10 * telem.SecondTS)))
-			Expect(s.Open(exclusive(
-				(5 * telem.SecondTS).Range(15 * telem.SecondTS),
-			))).Error().To(refused("1970-01-01T00:00:10Z - :15 (5s)"))
-		})
-
-		It("Should wait for an exclusive claim that it reaches to release", func() {
-			ex := MustSucceed(s.Open(exclusive(
-				(5 * telem.SecondTS).Range(15 * telem.SecondTS),
-			)))
+		It("Should wait for a hold that it reaches to release", func() {
+			release := MustSucceed(
+				s.Hold((5 * telem.SecondTS).Range(15 * telem.SecondTS)),
+			)
 			joined := make(chan *claim.Claim[*int], 1)
 			go func() {
 				defer GinkgoRecover()
 				joined <- MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			}()
 			Consistently(joined).ShouldNot(Receive())
-			_, last := ex.Release()
-			Expect(last).To(BeTrue())
+			release()
 			var c *claim.Claim[*int]
 			Eventually(joined).Should(Receive(&c))
-			Expect(*c.Resource()).To(Equal(2))
+			Expect(c.Resource()).To(HaveValue(Equal(1)))
 		})
 
 		It("Should refuse a bounded claim that starts inside a claim", func() {
@@ -230,6 +219,65 @@ var _ = Describe("Claim", func() {
 		)
 	})
 
+	Describe("Hold", func() {
+		DescribeTable(
+			"Should refuse a time range that reaches a claim",
+			func(cfg claim.Config[*int], tr string) {
+				MustSucceed(s.Open(cfg))
+				Expect(s.Hold((5 * telem.SecondTS).Range(15 * telem.SecondTS))).Error().
+					To(refused(tr))
+			},
+			Entry(
+				"that is not bounded",
+				live(10*telem.SecondTS),
+				"1970-01-01T00:00:10Z - :15 (5s)",
+			),
+			Entry(
+				"that is bounded",
+				bounded(10*telem.SecondTS),
+				"1970-01-01T00:00:10Z - .000000001 (1ns)",
+			),
+		)
+
+		It("Should wait for a region that is opening, then refuse its claim", func() {
+			release := make(chan struct{})
+			cfg, started := opening(release, open)
+			first := make(chan *claim.Claim[*int], 1)
+			go func() {
+				defer GinkgoRecover()
+				first <- MustSucceed(s.Open(cfg))
+			}()
+			Eventually(started).Should(BeClosed())
+			refusedHold := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(refusedHold)
+				Expect(s.Hold((5 * telem.SecondTS).Range(15 * telem.SecondTS))).Error().
+					To(refused("1970-01-01T00:00:10Z - :15 (5s)"))
+			}()
+			Consistently(refusedHold).ShouldNot(BeClosed())
+			close(release)
+			Eventually(first).Should(Receive())
+			Eventually(refusedHold).Should(BeClosed())
+		})
+
+		It("Should wait for a hold that it reaches to release", func() {
+			release := MustSucceed(
+				s.Hold((5 * telem.SecondTS).Range(15 * telem.SecondTS)),
+			)
+			second := make(chan func(), 1)
+			go func() {
+				defer GinkgoRecover()
+				second <- MustSucceed(s.Hold(
+					(10 * telem.SecondTS).Range(20 * telem.SecondTS),
+				))
+			}()
+			Consistently(second).ShouldNot(Receive())
+			release()
+			Eventually(second).Should(Receive())
+		})
+	})
+
 	Describe("ResourceAt", func() {
 		It("Should return the resource of a region the range reaches", func() {
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
@@ -270,15 +318,35 @@ var _ = Describe("Claim", func() {
 			Eventually(first).Should(Receive(&c))
 			Eventually(found).Should(Receive(BeIdenticalTo(c.Resource())))
 		})
+
+		It("Should wait for a hold that the range reaches to release", func() {
+			release := MustSucceed(
+				s.Hold((10 * telem.SecondTS).Range(20 * telem.SecondTS)),
+			)
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				Expect(s.ResourceAt((15 * telem.SecondTS).SpanRange(1))).To(BeNil())
+			}()
+			Consistently(done).ShouldNot(BeClosed())
+			release()
+			Eventually(done).Should(BeClosed())
+		})
 	})
 
 	Describe("MoveStart and Reach", func() {
 		It("Should free the time before a moved start", func() {
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			Expect(c.MoveStart(20 * telem.SecondTS)).To(Succeed())
-			MustSucceed(s.Open(exclusive(
-				(10 * telem.SecondTS).Range(20 * telem.SecondTS),
-			)))
+			MustSucceed(s.Hold((10 * telem.SecondTS).Range(20 * telem.SecondTS)))
+		})
+
+		It("Should refuse a reach into a hold", func() {
+			c := MustSucceed(s.Open(bounded(10 * telem.SecondTS)))
+			MustSucceed(s.Hold((20 * telem.SecondTS).Range(30 * telem.SecondTS)))
+			Expect(c.Reach(25 * telem.SecondTS)).
+				To(invalid("1970-01-01T00:00:20Z - :25 (5s)"))
 		})
 
 		It("Should refuse a move back that reaches another region", func() {
