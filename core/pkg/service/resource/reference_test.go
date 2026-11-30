@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -46,7 +46,7 @@ var _ = Describe("Reference", func() {
 		dependents *gorp.Table[string, dependent]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)))
 		StartRun(db.Run)
 		targets = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, target]{
 			DB:   db,

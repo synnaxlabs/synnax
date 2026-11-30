@@ -45,7 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -523,7 +523,7 @@ var _ = Describe("HTTP", func() {
 					http.MethodPost,
 					path,
 					bytes.NewReader(
-						MustSucceed(msgpacktest.Codec.Encode(map[string]any{})),
+						MustSucceed(msgpacktestutil.Codec.Encode(map[string]any{})),
 					),
 				)
 				req.Header.Set(fiber.HeaderContentType, "application/msgpack")

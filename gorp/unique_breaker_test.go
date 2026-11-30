@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -67,7 +67,7 @@ var _ = Describe("UniqueIndex breaker", func() {
 		items   *gorp.Table[uint32, uniqueItem]
 		folders *gorp.Table[string, uniqueFolder]
 		openDB  = func(store kv.DB) {
-			db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpacktest.Codec)))
+			db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpacktestutil.Codec)))
 			StartRun(db.Run)
 		}
 		openFolders = func(ctx context.Context) {

@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/arc/program/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -30,7 +30,7 @@ var _ = Describe("Legacy msgpack decode", func() {
 		type program struct {
 			Output output `msgpack:"Output"`
 		}
-		data := MustSucceed(msgpacktest.Marshal(program{output{
+		data := MustSucceed(msgpacktestutil.Marshal(program{output{
 			WASM:              []byte{0xDE, 0xAD},
 			OutputMemoryBases: map[string]uint32{"main": 7},
 		}}))
@@ -48,7 +48,7 @@ var _ = Describe("Legacy msgpack decode", func() {
 		type program struct {
 			Output output `msgpack:"Output"`
 		}
-		data := MustSucceed(msgpacktest.Marshal(program{output{
+		data := MustSucceed(msgpacktestutil.Marshal(program{output{
 			WASM:              []byte{0xBE, 0xEF},
 			OutputMemoryBases: map[string]uint32{"main": 3},
 		}}))
@@ -59,7 +59,7 @@ var _ = Describe("Legacy msgpack decode", func() {
 	})
 
 	It("Should decode the flat tagged shape", func() {
-		data := MustSucceed(msgpacktest.Marshal(map[string]any{
+		data := MustSucceed(msgpacktestutil.Marshal(map[string]any{
 			"wasm":                []byte{0x01},
 			"output_memory_bases": map[string]uint32{"main": 1},
 		}))

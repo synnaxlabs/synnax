@@ -22,7 +22,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
@@ -151,7 +151,7 @@ func (t failingCommitTx) Commit(ctx context.Context, opts ...any) error {
 }
 
 func wrapMsgpack(kvDB kv.DB) *gorp.DB {
-	return gorp.Wrap(kvDB, gorp.WithCodec(msgpacktest.Codec))
+	return gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec))
 }
 
 var _ = Describe("Index", func() {
@@ -1832,7 +1832,7 @@ var _ = Describe("Populate failure", func() {
 		mem := DeferClose(memkv.New())
 		db = gorp.Wrap(
 			&failOnceDB{DB: mem, err: errors.New("populate boom")},
-			gorp.WithCodec(msgpacktest.Codec),
+			gorp.WithCodec(msgpacktestutil.Codec),
 		)
 		StartRun(db.Run)
 		seed := []indexedEntry{

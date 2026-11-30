@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,7 +47,7 @@ var _ = Describe("StagedMigration", func() {
 		moveErr error
 	)
 	BeforeEach(func() {
-		sdb = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
+		sdb = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)))
 		StartRun(sdb.Run)
 		names, asked, moveErr = map[uuid.UUID]string{}, nil, nil
 		lookup = func(

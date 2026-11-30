@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/arc/ir/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -89,7 +89,7 @@ var _ = Describe("Edge", func() {
 				Target: v0.Handle{Node: "b", Param: "in"},
 				Kind:   v0.EdgeKindContinuous,
 			}
-			data := MustSucceed(msgpacktest.Marshal(original))
+			data := MustSucceed(msgpacktestutil.Marshal(original))
 			var decoded v0.Edge
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(original))
@@ -104,7 +104,7 @@ var _ = Describe("Edge", func() {
 				Target: v0.Handle{Node: "b", Param: "in"},
 				Kind:   v0.EdgeKindConditional,
 			}
-			data := MustSucceed(msgpacktest.Marshal(legacy))
+			data := MustSucceed(msgpacktestutil.Marshal(legacy))
 			var decoded v0.Edge
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Source.Node).To(Equal("a"))

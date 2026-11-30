@@ -20,7 +20,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	statusv2 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -132,7 +132,7 @@ var _ = Describe("NormalizeKeys", func() {
 		"Should lift a Device row stored under the pre-v0.54 key format",
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
-			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktest.Codec)))
+			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec)))
 			StartRun(db.Run)
 			e := v0.Device{Key: "dev-1", Rack: 1, Name: "DAQ"}
 			legacy := gorptestutil.SetPreV54Row(

@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap"
@@ -34,7 +34,7 @@ var _ = Describe("NewDeleteMigration", func() {
 		stored  []vis
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
+		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)))
 		StartRun(db.Run)
 		Expect(gorp.NewCreate[uuid.UUID, vis]().
 			Entries(&[]vis{kept, deleted}).

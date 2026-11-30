@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -573,7 +573,7 @@ var _ = Describe("Filter Combinators", func() {
 				countingTx gorp.Tx
 			)
 			BeforeEach(func(ctx SpecContext) {
-				codec = &decodeCountingCodec{Codec: msgpacktest.Codec}
+				codec = &decodeCountingCodec{Codec: msgpacktestutil.Codec}
 				countingDB = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(codec)))
 				countingTx = DeferClose(countingDB.OpenTx())
 				es := make([]entry, 10)

@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -29,7 +29,7 @@ var (
 var _ = BeforeSuite(func() {
 	ShouldNotLeakGoroutines()
 	kvDB = memkv.New()
-	db = DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktest.Codec)))
+	db = DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec)))
 	StartRun(db.Run)
 })
 

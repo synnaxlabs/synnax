@@ -20,7 +20,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v0"
 	access "github.com/synnaxlabs/synnax/pkg/service/access/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -33,7 +33,7 @@ var _ = Describe("Migration", func() {
 	BeforeEach(func() {
 		kvDB := DeferClose(memkv.New())
 		db = gorp.Wrap(kvDB)
-		legacyDB = gorp.Wrap(kvDB, gorp.WithCodec(msgpacktest.Codec))
+		legacyDB = gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec))
 	})
 
 	run := func(ctx SpecContext) {
@@ -171,7 +171,7 @@ var _ = Describe("NormalizeKeys", func() {
 		"Should lift a Policy row stored under the pre-v0.54 key format",
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
-			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktest.Codec)))
+			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec)))
 			StartRun(db.Run)
 			e := v0.Policy{Key: uuid.New()}
 			legacy := gorptestutil.SetPreV54Row(

@@ -17,7 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -102,7 +102,9 @@ var _ = Describe("UniqueIndex", func() {
 		items   *gorp.Table[uint32, uniqueItem]
 		folders *gorp.Table[string, uniqueFolder]
 		openDB  = func() {
-			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
+			db = DeferClose(
+				gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)),
+			)
 			StartRun(db.Run)
 		}
 		openFolders = func(ctx SpecContext) {

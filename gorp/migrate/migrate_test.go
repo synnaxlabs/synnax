@@ -22,7 +22,7 @@ import (
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -250,7 +250,10 @@ var _ = Describe("Migrate", func() {
 				fallbackDB := gorp.Wrap(
 					kvDB,
 					gorp.WithCodec(
-						encoding.NewDecodeFallbackCodec(msgpacktest.Codec, json.Codec),
+						encoding.NewDecodeFallbackCodec(
+							msgpacktestutil.Codec,
+							json.Codec,
+						),
 					),
 				)
 				migration := migrate.Codec[int32, entryV1]("json_to_msgpack")
@@ -262,7 +265,7 @@ var _ = Describe("Migrate", func() {
 
 				// Verify entries are now readable with plain MessagePack (no fallback
 				// needed).
-				msgpackDB := gorp.Wrap(kvDB, gorp.WithCodec(msgpacktest.Codec))
+				msgpackDB := gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec))
 				r := gorp.WrapReader[int32, entryV1](msgpackDB)
 				Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("one"))
 				Expect(MustSucceed(r.Get(ctx, 2)).Data).To(Equal("two"))

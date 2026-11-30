@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -25,7 +25,7 @@ var _ = Describe("Param", func() {
 				Name: "rate",
 				Type: types.Type{Kind: types.KindF64},
 			}
-			data := MustSucceed(msgpacktest.Marshal(original))
+			data := MustSucceed(msgpacktestutil.Marshal(original))
 			var decoded types.Param
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Name).To(Equal("rate"))
@@ -41,7 +41,7 @@ var _ = Describe("Param", func() {
 				Type:  types.Type{Kind: types.KindF32},
 				Value: "100",
 			}
-			data := MustSucceed(msgpacktest.Marshal(legacy))
+			data := MustSucceed(msgpacktestutil.Marshal(legacy))
 			var decoded types.Param
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Name).To(Equal("rate"))

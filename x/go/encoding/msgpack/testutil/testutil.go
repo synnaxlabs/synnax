@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package msgpacktest writes MessagePack the way earlier releases stored it, so specs
+// Package testutil writes MessagePack the way earlier releases stored it, so specs
 // can build legacy data. Only tests import it.
-package msgpacktest
+package testutil
 
 import (
 	"bytes"

@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
@@ -76,7 +76,7 @@ var _ = Describe("Update", func() {
 		func(update server.Update) {
 			var got server.Update
 			Expect(msgpack.Unmarshal(
-				MustSucceed(msgpacktest.Marshal(update)),
+				MustSucceed(msgpacktestutil.Marshal(update)),
 				&got,
 			)).To(Succeed())
 			Expect(got).To(Equal(update))
@@ -133,7 +133,7 @@ var _ = Describe("Update", func() {
 	It("Should match the JSON shape in msgpack", func() {
 		var wire map[string]any
 		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpacktest.Marshal(identity)),
+			MustSucceed(msgpacktestutil.Marshal(identity)),
 			&wire,
 		)).To(Succeed())
 		var fromJSON map[string]any
@@ -148,7 +148,7 @@ var _ = Describe("Update", func() {
 	It("Should encode an empty update as nil", func() {
 		var got server.Update
 		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpacktest.Marshal(server.Update{})),
+			MustSucceed(msgpacktestutil.Marshal(server.Update{})),
 			&got,
 		)).To(Succeed())
 		Expect(got.Variant).To(BeNil())
@@ -157,13 +157,13 @@ var _ = Describe("Update", func() {
 	It("Should reject msgpack that is not an update", func() {
 		var got server.Update
 		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpacktest.Marshal("not an update")),
+			MustSucceed(msgpacktestutil.Marshal("not an update")),
 			&got,
 		)).To(MatchError(ContainSubstring("msgpack")))
 	})
 
 	It("Should apply the identity defaults that msgpack leaves out", func() {
-		raw := MustSucceed(msgpacktest.Marshal(map[string]any{
+		raw := MustSucceed(msgpacktestutil.Marshal(map[string]any{
 			"group":   "identity",
 			"rack":    1,
 			"name":    "Weather API",
@@ -181,7 +181,7 @@ var _ = Describe("Update", func() {
 	})
 
 	It("Should reject an unknown group", func() {
-		raw := MustSucceed(msgpacktest.Marshal(map[string]any{"group": "other"}))
+		raw := MustSucceed(msgpacktestutil.Marshal(map[string]any{"group": "other"}))
 		var got server.Update
 		Expect(msgpack.Unmarshal(raw, &got)).To(MatchError(validate.ErrValidation))
 	})

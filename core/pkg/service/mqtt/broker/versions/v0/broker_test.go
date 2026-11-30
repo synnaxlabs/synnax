@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -298,7 +298,7 @@ var _ = Describe("msgpack", func() {
 	roundTrip := func(in, out any) {
 		GinkgoHelper()
 		Expect(
-			msgpack.Unmarshal(MustSucceed(msgpacktest.Marshal(in)), out),
+			msgpack.Unmarshal(MustSucceed(msgpacktestutil.Marshal(in)), out),
 		).To(Succeed())
 	}
 
@@ -375,7 +375,9 @@ var _ = Describe("msgpack", func() {
 
 	DescribeTable("Should reject an unknown type",
 		func(target any) {
-			raw := MustSucceed(msgpacktest.Marshal(map[string]any{"type": "unknown"}))
+			raw := MustSucceed(
+				msgpacktestutil.Marshal(map[string]any{"type": "unknown"}),
+			)
 			Expect(msgpack.Unmarshal(raw, target)).
 				To(MatchError(validate.ErrValidation))
 		},
@@ -388,7 +390,7 @@ var _ = Describe("msgpack", func() {
 	DescribeTable(
 		"Should reject a variant whose fields have the wrong type",
 		func(target any, fields map[string]any) {
-			raw := MustSucceed(msgpacktest.Marshal(fields))
+			raw := MustSucceed(msgpacktestutil.Marshal(fields))
 			Expect(msgpack.Unmarshal(raw, target)).
 				To(MatchError(ContainSubstring("msgpack: ")))
 		},

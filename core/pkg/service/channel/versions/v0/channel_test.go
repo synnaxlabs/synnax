@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -235,7 +235,7 @@ var _ = Describe("Channel", func() {
 
 	Describe("DecodeMsgpack", func() {
 		It("Should decode a channel from msgpack", func() {
-			data := MustSucceed(msgpacktest.Marshal(map[string]any{
+			data := MustSucceed(msgpacktestutil.Marshal(map[string]any{
 				"name":        "test",
 				"leaseholder": 3,
 			}))
@@ -245,7 +245,7 @@ var _ = Describe("Channel", func() {
 			Expect(c.Leaseholder).To(Equal(node.Key(3)))
 		})
 		It("Should fall back to node_id when leaseholder is absent", func() {
-			data := MustSucceed(msgpacktest.Marshal(map[string]any{
+			data := MustSucceed(msgpacktestutil.Marshal(map[string]any{
 				"name":    "test",
 				"node_id": 7,
 			}))
@@ -254,7 +254,7 @@ var _ = Describe("Channel", func() {
 			Expect(c.Leaseholder).To(Equal(node.Key(7)))
 		})
 		It("Should decode a channel with legacy operations embedded", func() {
-			data := MustSucceed(msgpacktest.Marshal(map[string]any{
+			data := MustSucceed(msgpacktestutil.Marshal(map[string]any{
 				"name":        "fuel_tc_avg",
 				"leaseholder": 1,
 				"local_key":   5,
@@ -274,14 +274,16 @@ var _ = Describe("Channel", func() {
 			)
 		})
 		It("Should return an error when the value is not a channel", func() {
-			data := MustSucceed(msgpacktest.Marshal("not a channel"))
+			data := MustSucceed(msgpacktestutil.Marshal("not a channel"))
 			var c v0.Channel
 			Expect(xmsgpack.Unmarshal(data, &c)).To(
 				MatchError(ContainSubstring("failed to decode channel from msgpack")),
 			)
 		})
 		It("Should return an error when the legacy node_id field is malformed", func() {
-			data := MustSucceed(msgpacktest.Marshal(map[string]any{"node_id": "abc"}))
+			data := MustSucceed(
+				msgpacktestutil.Marshal(map[string]any{"node_id": "abc"}),
+			)
 			var c v0.Channel
 			Expect(xmsgpack.Unmarshal(data, &c)).To(
 				MatchError(
@@ -309,7 +311,7 @@ var _ = Describe("Operation", func() {
 				ResetChannel: 42,
 				Duration:     5000000000,
 			}
-			data := MustSucceed(msgpacktest.Marshal(original))
+			data := MustSucceed(msgpacktestutil.Marshal(original))
 			var decoded v0.Operation
 			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Type).To(Equal(v0.OperationTypeAvg))
@@ -326,7 +328,7 @@ var _ = Describe("Operation", func() {
 				ResetChannel: 10,
 				Duration:     1000000000,
 			}
-			data := MustSucceed(msgpacktest.Marshal(legacy))
+			data := MustSucceed(msgpacktestutil.Marshal(legacy))
 			var decoded v0.Operation
 			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Type).To(Equal(v0.OperationTypeMax))
@@ -340,7 +342,7 @@ var _ = Describe("Operation", func() {
 			)
 		})
 		It("Should return an error when the value is not an operation", func() {
-			data := MustSucceed(msgpacktest.Marshal("not an operation"))
+			data := MustSucceed(msgpacktestutil.Marshal("not an operation"))
 			var o v0.Operation
 			Expect(xmsgpack.Unmarshal(data, &o)).To(
 				MatchError(ContainSubstring("failed to decode operation from msgpack")),
@@ -348,7 +350,7 @@ var _ = Describe("Operation", func() {
 		})
 		It("Should return an error when a legacy operation field is malformed", func() {
 			data := MustSucceed(
-				msgpacktest.Marshal(map[string]any{"ResetChannel": "abc"}),
+				msgpacktestutil.Marshal(map[string]any{"ResetChannel": "abc"}),
 			)
 			var o v0.Operation
 			Expect(xmsgpack.Unmarshal(data, &o)).To(
@@ -365,7 +367,7 @@ var _ = Describe("NormalizeKeys", func() {
 		"Should lift a Channel row stored under the pre-v0.54 key format",
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
-			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktest.Codec)))
+			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec)))
 			StartRun(db.Run)
 			e := v0.Channel{
 				LocalKey:    2,

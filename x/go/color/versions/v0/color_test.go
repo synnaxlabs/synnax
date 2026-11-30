@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/x/color/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -173,7 +173,7 @@ var _ = Describe("Color", func() {
 		It("Should keep a transparent black color through MessagePack", func() {
 			var out optional
 			Expect(msgpack.Unmarshal(
-				MustSucceed(msgpacktest.Marshal(optional{Set: &v0.Color{}})), &out,
+				MustSucceed(msgpacktestutil.Marshal(optional{Set: &v0.Color{}})), &out,
 			)).To(Succeed())
 			Expect(out).To(Equal(optional{Set: &v0.Color{}}))
 		})
@@ -181,14 +181,14 @@ var _ = Describe("Color", func() {
 
 	Describe("MessagePack", func() {
 		It("Should decode from a string (backwards compat)", func() {
-			encoded := MustSucceed(msgpacktest.Marshal("#ff0000"))
+			encoded := MustSucceed(msgpacktestutil.Marshal("#ff0000"))
 			var c v0.Color
 			Expect(msgpack.Unmarshal(encoded, &c)).To(Succeed())
 			Expect(c).To(Equal(v0.Color{R: 255, G: 0, B: 0, A: 1}))
 		})
 		DescribeTable("Should decode a string that is not hex as no color",
 			func(s string) {
-				encoded := MustSucceed(msgpacktest.Marshal(s))
+				encoded := MustSucceed(msgpacktestutil.Marshal(s))
 				c := v0.Color{R: 1, G: 2, B: 3, A: 1}
 				Expect(msgpack.Unmarshal(encoded, &c)).To(Succeed())
 				Expect(c).To(Equal(v0.Color{}))
@@ -197,7 +197,7 @@ var _ = Describe("Color", func() {
 			Entry("a short hex color", "#f00"),
 		)
 		It("Should decode from a string with alpha (backwards compat)", func() {
-			encoded := MustSucceed(msgpacktest.Marshal("#00ff0080"))
+			encoded := MustSucceed(msgpacktestutil.Marshal("#00ff0080"))
 			var c v0.Color
 			Expect(msgpack.Unmarshal(encoded, &c)).To(Succeed())
 			Expect(c.R).To(Equal(uint8(0)))
@@ -207,37 +207,37 @@ var _ = Describe("Color", func() {
 		})
 		It("Should round-trip msgpack correctly", func() {
 			original := v0.Color{R: 100, G: 200, B: 50, A: 0.75}
-			data := MustSucceed(msgpacktest.Marshal(original))
+			data := MustSucceed(msgpacktestutil.Marshal(original))
 			var decoded v0.Color
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(original))
 		})
 		It("Should decode #000000 as black with full alpha", func() {
-			encoded := MustSucceed(msgpacktest.Marshal("#000000"))
+			encoded := MustSucceed(msgpacktestutil.Marshal("#000000"))
 			var c v0.Color
 			Expect(msgpack.Unmarshal(encoded, &c)).To(Succeed())
 			Expect(c).To(Equal(v0.Color{R: 0, G: 0, B: 0, A: 1}))
 		})
 		It("Should decode an empty string as zero color", func() {
-			encoded := MustSucceed(msgpacktest.Marshal(""))
+			encoded := MustSucceed(msgpacktestutil.Marshal(""))
 			var c v0.Color
 			Expect(msgpack.Unmarshal(encoded, &c)).To(Succeed())
 			Expect(c).To(Equal(v0.Color{}))
 		})
 		It("Should decode nil as zero color", func() {
-			encoded := MustSucceed(msgpacktest.Marshal(nil))
+			encoded := MustSucceed(msgpacktestutil.Marshal(nil))
 			var c v0.Color
 			Expect(msgpack.Unmarshal(encoded, &c)).To(Succeed())
 			Expect(c).To(Equal(v0.Color{}))
 		})
 		It("Should lift a legacy 0-255 alpha in an array", func() {
-			encoded := MustSucceed(msgpacktest.Marshal([]any{28, 28, 28, 255}))
+			encoded := MustSucceed(msgpacktestutil.Marshal([]any{28, 28, 28, 255}))
 			var c v0.Color
 			Expect(msgpack.Unmarshal(encoded, &c)).To(Succeed())
 			Expect(c).To(Equal(v0.Color{R: 28, G: 28, B: 28, A: 1}))
 		})
 		It("Should lift a legacy 0-255 alpha in a map", func() {
-			encoded := MustSucceed(msgpacktest.Marshal(
+			encoded := MustSucceed(msgpacktestutil.Marshal(
 				map[string]any{"r": 5, "g": 5, "b": 5, "a": 255},
 			))
 			var c v0.Color

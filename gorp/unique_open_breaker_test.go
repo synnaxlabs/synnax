@@ -17,7 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -44,7 +44,7 @@ var _ = Describe("UniqueIndex failed open", func() {
 			var releaseOnce sync.Once
 			release := func() { releaseOnce.Do(func() { close(gated.release) }) }
 			DeferCleanup(release)
-			db := DeferClose(gorp.Wrap(gated, gorp.WithCodec(msgpacktest.Codec)))
+			db := DeferClose(gorp.Wrap(gated, gorp.WithCodec(msgpacktestutil.Codec)))
 			StartRun(db.Run)
 			folders := MustOpen(
 				gorp.OpenTable(ctx, gorp.TableConfig[string, uniqueFolder]{

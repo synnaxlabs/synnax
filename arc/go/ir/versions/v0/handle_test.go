@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/arc/ir/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -29,7 +29,7 @@ var _ = Describe("Handle", func() {
 	Describe("DecodeMsgpack", func() {
 		It("Should decode new lowercase msgpack fields", func() {
 			original := v0.Handle{Node: "node1", Param: "input"}
-			data := MustSucceed(msgpacktest.Marshal(original))
+			data := MustSucceed(msgpacktestutil.Marshal(original))
 			var decoded v0.Handle
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(original))
@@ -39,7 +39,7 @@ var _ = Describe("Handle", func() {
 				Node  string
 				Param string
 			}{Node: "node1", Param: "input"}
-			data := MustSucceed(msgpacktest.Marshal(legacy))
+			data := MustSucceed(msgpacktestutil.Marshal(legacy))
 			var decoded v0.Handle
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Node).To(Equal("node1"))

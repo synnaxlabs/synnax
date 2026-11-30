@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -59,7 +59,7 @@ var _ = Describe("Changes", func() {
 		// encodeB returns the encoded entry 1 with data "b".
 		encodeB = func() []byte {
 			GinkgoHelper()
-			return MustSucceed(msgpacktest.Codec.Encode(entry{ID: 1, Data: "b"}))
+			return MustSucceed(msgpacktestutil.Codec.Encode(entry{ID: 1, Data: "b"}))
 		}
 		create = func(data string) write {
 			return func(ctx SpecContext, tx gorp.Tx) error {
@@ -93,7 +93,7 @@ var _ = Describe("Changes", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)))
 		StartRun(db.Run)
 		records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
 			DB:   db,
@@ -468,7 +468,7 @@ var _ = Describe("Changes", func() {
 					Record:  gorp.NewTarget("device", "d"),
 					Kind:    gorp.ChangeUpdate,
 					Derived: true,
-					Value:   MustSucceed(msgpacktest.Codec.Encode(detached)),
+					Value:   MustSucceed(msgpacktestutil.Codec.Encode(detached)),
 					Removed: []gorp.Link{labelLink("l1")},
 					Links:   []gorp.Link{rackLink(1), labelLink("l2")},
 				},
@@ -480,7 +480,7 @@ var _ = Describe("Changes", func() {
 		"Should read the links before a write from the index or the stored record",
 		func(ctx SpecContext, loaded bool) {
 			kvs := DeferClose(memkv.New())
-			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpacktest.Codec))
+			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec))
 			Expect(gorp.NewCreate[uint32, refRack]().
 				Entries(&[]refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, pre)).To(Succeed())
@@ -494,7 +494,7 @@ var _ = Describe("Changes", func() {
 			if !loaded {
 				store = &failOnceDB{DB: kvs, err: errors.New("populate failed")}
 			}
-			linked := gorp.Wrap(store, gorp.WithCodec(msgpacktest.Codec))
+			linked := gorp.Wrap(store, gorp.WithCodec(msgpacktestutil.Codec))
 			StartRun(linked.Run)
 			refs := newDeviceRefs()
 			devices := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refDevice]{
@@ -538,7 +538,7 @@ var _ = Describe("Changes", func() {
 		"Should fail a write whose stored record cannot be decoded, naming the record",
 		func(ctx SpecContext) {
 			kvs := DeferClose(memkv.New())
-			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpacktest.Codec))
+			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec))
 			Expect(gorp.NewCreate[uint32, refRack]().
 				Entry(&refRack{Key: 1}).
 				Exec(ctx, pre)).To(Succeed())
@@ -547,7 +547,7 @@ var _ = Describe("Changes", func() {
 				Exec(ctx, pre)).To(Succeed())
 			linked := gorp.Wrap(
 				kvs,
-				gorp.WithCodec(deviceRefusingCodec{Codec: msgpacktest.Codec}),
+				gorp.WithCodec(deviceRefusingCodec{Codec: msgpacktestutil.Codec}),
 			)
 			StartRun(linked.Run)
 			refs := newDeviceRefs()
