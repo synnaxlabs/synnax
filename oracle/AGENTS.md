@@ -82,7 +82,9 @@ or generator logic and schemas disagree.
 - **Change workflow**: mint a new version only when the change makes the stored bytes on
   disk different from what a shipped release wrote. Every other change, including one to
   a shipped version, edits the current vN file in place: an unshipped version, an
-  `@go marshal omit` field, a doc, or a validation rule. To mint,
+  `@go marshal omit` field, a doc, or a validation rule that does not tighten.
+  Tightening a rule that clients check in parse needs a new version whose migration
+  repairs or quarantines the rows that break it. To mint,
   `oracle migrate <resource>` scaffolds v(N+1).oracle (alias lines to definers,
   omit-transient declarations redeclared, imports carried), then convert the changed
   types to full declarations and run `oracle sync`. A version is shipped when the
@@ -297,8 +299,8 @@ channel, belongs in the Core service, on the write path only.
 
 - The Core is the one layer every client passes through, so Python and TypeScript
   inherit the rule without writing any validation of their own.
-- Tightening a rule needs a new version file whose migration repairs or quarantines the
-  rows that break it. Every client parses stored records with the current rules.
+- Never check a contextual rule on read. Its facts, such as a channel's data type, drift
+  after the write.
 - The Driver keeps its own check as a second line, because channels drift between config
   time and deploy.
 - The Console duplicates a rule only for better messages, never as the guarantee.
