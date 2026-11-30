@@ -236,6 +236,10 @@ func (c cutover) hardware(d legacy.Device, raw jsontext.Value) *device.Hardware 
 	}
 	var h device.Hardware
 	err := json.Unmarshal(raw, &h)
+	// A 0.62 Driver stored 0 for a device with no minimum rate.
+	if err == nil && h.AIMinRate != nil && *h.AIMinRate == 0 {
+		h.AIMinRate = nil
+	}
 	if err == nil {
 		err = h.Validate()
 	}
@@ -427,7 +431,7 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		DigitalOutput: make(map[uint16]device.DigitalOutputChannels),
 	}
 	if legacyIdentifier.MatchString(p.Identifier) {
-		next.Identifier = p.Identifier
+		next.Identifier = new(p.Identifier)
 	}
 	next.AnalogInput.Channels = make(map[uint16]channel.Key)
 	for k, ch := range p.AnalogInput.Channels {

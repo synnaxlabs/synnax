@@ -645,19 +645,6 @@ describe("Task", async () => {
     });
   });
 
-  describe("copy", () => {
-    it("should correctly copy the task", async () => {
-      const m = await testRack.createTask({
-        name: "test",
-        config: { routingKey: ROUTING_KEY },
-        type: "pagerduty_alert",
-      });
-      const copy = await client.tasks.copy(m.key, "New Name");
-      expect(copy.name).toBe("New Name");
-      expect(copy.config).toMatchObject({ routingKey: ROUTING_KEY });
-    });
-  });
-
   describe("dispatch", () => {
     const routingKey = (value: string) =>
       task.set({ path: ["config", "routingKey"], value });

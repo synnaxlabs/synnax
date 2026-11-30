@@ -113,6 +113,32 @@ type walkedRef struct {
 	sites []refSite
 }
 
+// byVariant splits r into one reference for each path through the variants of its
+// sites, such as unresolved.read.channel.
+func (r *walkedRef) byVariant() []*walkedRef {
+	var out []*walkedRef
+	for _, s := range r.sites {
+		var segs []string
+		for _, st := range s.steps {
+			switch st.kind {
+			case stepField, stepLeaf:
+				segs = append(segs, st.name)
+			case stepVariant:
+				segs = append(segs, st.variant)
+			case stepArray, stepMap:
+			}
+		}
+		path := strings.Join(segs, ".")
+		at := slices.IndexFunc(out, func(o *walkedRef) bool { return o.path == path })
+		if at < 0 {
+			out = append(out, &walkedRef{path: path})
+			at = len(out) - 1
+		}
+		out[at].sites = append(out[at].sites, s)
+	}
+	return out
+}
+
 // tree returns the tree that the steps of the sites of r form.
 func (r *walkedRef) tree() []*stepNode {
 	steps := make([][]refStep, len(r.sites))
@@ -1242,9 +1268,19 @@ func renderNestedRefs(
 	out := make([]nestedRef, 0, len(walked))
 	for _, ref := range walked {
 		mode := ref.sites[0].mode
-		info, err := walkedRefInfo(typ, ref, ownTable, rt, table, r, ctx)
+		info, split, err := walkedRefInfo(typ, ref, ownTable, rt, table, r, ctx)
 		if err != nil {
 			return nil, err
+		}
+		if split {
+			parts, err := renderNestedRefs(
+				typ, ref.byVariant(), ownTable, keyType, entryType, rt, table, r, ctx,
+			)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, parts...)
+			continue
 		}
 		var structField strings.Builder
 		for seg := range strings.SplitSeq(ref.path, ".") {
@@ -1279,8 +1315,9 @@ func renderNestedRefs(
 	return out, nil
 }
 
-// walkedRefInfo returns the reference that every site of ref holds. It returns an error
-// when the sites differ in shape or reference.
+// walkedRefInfo returns the reference that every site of ref holds, and true when the
+// sites differ only in direction. It returns an error when the sites differ in shape or
+// in anything else.
 func walkedRefInfo(
 	typ resolution.Type,
 	ref *walkedRef,
@@ -1289,11 +1326,11 @@ func walkedRefInfo(
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
-) (refInfo, error) {
+) (refInfo, bool, error) {
 	mode := ref.sites[0].mode
 	for _, s := range ref.sites[1:] {
 		if s.mode != mode {
-			return refInfo{}, errors.Newf(
+			return refInfo{}, false, errors.Newf(
 				"%s: @ref field %s holds targets in different shapes",
 				typ.QualifiedName,
 				ref.path,
@@ -1315,22 +1352,25 @@ func walkedRefInfo(
 	}
 	info, err := extract(ref.sites[0])
 	if err != nil {
-		return refInfo{}, err
+		return refInfo{}, false, err
 	}
+	split := false
 	for _, s := range ref.sites[1:] {
 		o, err := extract(s)
 		if err != nil {
-			return refInfo{}, err
+			return refInfo{}, false, err
 		}
+		split = split || o.Direction != info.Direction
+		o.Direction = info.Direction
 		if !sameReference(info, o) {
-			return refInfo{}, errors.Newf(
+			return refInfo{}, false, errors.Newf(
 				"%s: @ref field %s declares different references in its variants",
 				typ.QualifiedName,
 				ref.path,
 			)
 		}
 	}
-	return info, nil
+	return info, split, nil
 }
 
 // referencesInfo holds extracted data about a @retrieve references type, which a

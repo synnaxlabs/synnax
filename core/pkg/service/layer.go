@@ -1308,6 +1308,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Table,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
+			newArcTextMigration(parser.Config{
+				AllowDashedNames: !l.Channel.ShouldValidateNames(),
+			}),
 			newRenameReport(l.Resource, l.Status, l.Channel),
 		),
 	}); !ok(err, nil) {

@@ -2,7 +2,7 @@
 title: "Visualizations in code"
 description:
   "Create projects, line plots, logs, and panels from a Python or TypeScript script,
-  edit logs, and copy, find, rename, and delete visualizations."
+  edit logs, and find, rename, and delete visualizations."
 clients: ["python", "typescript"]
 ---
 
@@ -225,45 +225,6 @@ A swap keeps the position and settings of the channel that it replaces. An add d
 nothing when the log already shows the channel. The other channel actions do nothing
 when the log does not show the channel. Other actions set the color, notation, and
 timestamp format of a channel, and hide the timestamps or channel names of each line.
-
-<Divider.Divider x />
-
-## Copy a schematic
-
-Draw a schematic in the Console, then copy it from a script. A common job is to keep a
-copy of the schematic at the end of each test.
-
-<Client.Tabs exclude={["console"]}>
-
-  <Fragment slot="python">
-
-```python
-schematics = client.schematics.retrieve(projects=project.key)
-pid = next((s for s in schematics if s.name == "Stand 2 P&ID"), None)
-if pid is None:
-    raise ValueError("No schematic is named Stand 2 P&ID")
-
-client.schematics.copy(pid.key, name="Stand 2 P&ID (Burn 2)")
-```
-
-  </Fragment>
-
-  <Fragment slot="typescript">
-
-```typescript
-const query = { projects: [project.key] };
-const schematics = await client.schematics.retrieve(query);
-const pid = schematics.find((s) => s.name === "Stand 2 P&ID");
-if (pid == null) throw new Error("No schematic is named Stand 2 P&ID");
-
-await client.schematics.copy({ key: pid.key, name: "Stand 2 P&ID (Burn 2)" });
-```
-
-  </Fragment>
-
-</Client.Tabs>
-
-The copy goes in the project of the original schematic.
 
 <Divider.Divider x />
 

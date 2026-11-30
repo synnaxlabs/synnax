@@ -131,11 +131,12 @@ struct Resource<synnax::ni::device::Device> {
     /// @brief the member of synnax::ni::Client that holds the client of the resource.
     static constexpr auto client = &synnax::ni::Client::devices;
 
-    /// @brief sets the owner and the details of status from the resource, replacing
-    /// the details it held.
+    /// @brief sets the owner and the details of status from the resource, and keeps
+    /// whether the device is connected.
     static void set_owner(Status &status, const synnax::ni::device::Device &d) {
         status.owner = synnax::ni::device::resource_id(d.key);
-        status.details = {.rack = d.rack, .device = d.key};
+        status.details.rack = d.rack;
+        status.details.device = d.key;
     }
 };
 

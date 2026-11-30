@@ -99,6 +99,7 @@ func openWriter(
 		Keys:             channel.Keys{key},
 		Start:            start,
 		EnableAutoCommit: new(false),
+		ControlSubject:   testSubject,
 	}))
 	DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 	return w
@@ -116,8 +117,9 @@ func writeAndCommit(w *framer.Writer, key channel.Key, stamps ...telem.TimeStamp
 func write(ctx context.Context, key channel.Key, stamps ...telem.TimeStamp) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{key},
-		Start: stamps[0] * telem.SecondTS,
+		Keys:           channel.Keys{key},
+		Start:          stamps[0] * telem.SecondTS,
+		ControlSubject: testSubject,
 	}))
 	writeAndCommit(w, key, stamps...)
 	Expect(w.Close()).To(Succeed())

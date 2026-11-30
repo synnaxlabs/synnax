@@ -54,8 +54,9 @@ var _ = Describe("Check: the errors of a writer", func() {
 	broken := func(ctx context.Context) (*cesium.Writer, error) {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Start:    10 * telem.SecondTS,
+			Channels:       keys,
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		_, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
@@ -81,7 +82,8 @@ var _ = Describe("Check: the errors of a writer", func() {
 		}),
 		Entry("SetAuthority", func(_ context.Context, w *cesium.Writer) error {
 			return w.SetAuthority(cesium.WriterConfig{
-				Authorities: []control.Authority{control.AuthorityAbsolute - 1},
+				Authorities:    []control.Authority{control.AuthorityAbsolute - 1},
+				ControlSubject: testSubject,
 			})
 		}),
 		Entry("EndDomain", func(ctx context.Context, w *cesium.Writer) error {
@@ -126,8 +128,9 @@ var _ = Describe("Check: the errors of a writer", func() {
 			},
 		)).To(Succeed())
 		holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{other},
-			Start:    10 * telem.SecondTS,
+			Channels:       []cesium.ChannelKey{other},
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		Expect(db.Write(
 			ctx,
