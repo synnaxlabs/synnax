@@ -62,6 +62,7 @@ import {
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskStopped,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
@@ -5355,6 +5356,10 @@ describe("Kafka read form", () => {
 
     it("should deploy after enabling a record whose channel a new record stored", async () => {
       const { container, draft, shared, bindings } = await deployShared(true);
+      await reportTaskStopped(
+        client,
+        (await client.tasks.retrieve({ key: draft.key })).payload,
+      );
       fireEvent.contextMenu(
         await screen.findByRole("treeitem", { name: /JSON.*pump-1/ }),
       );

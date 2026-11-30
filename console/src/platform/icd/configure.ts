@@ -115,7 +115,7 @@ export interface MessagePlan {
  * names a channel the same, a new channel takes the kind of its message, such as
  * `plant_pump_code_ts`, or the name of a text or binary message.
  */
-export const planMessage = (
+const planMessage = (
   planner: Task.Planner,
   { source, read: r, message, fields }: BoundMessage<ReadSource>,
   prefix: string,
@@ -235,7 +235,7 @@ export const planMessage = (
  * @returns the channels that a message binds once deployed, other than the ones that
  * deploying creates.
  */
-export const keptChannels = ({ channels: plan }: MessagePlan): channel.Key[] => {
+const keptChannels = ({ channels: plan }: MessagePlan): channel.Key[] => {
   const kept = Object.values(plan.channels);
   if (plan.indexField != null && plan.newIndex == null && plan.props != null)
     kept.push(plan.props.index);

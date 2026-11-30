@@ -50,6 +50,7 @@ import {
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskStopped,
   START_FAILURE,
   toggleRefused,
 } from "@/platform/task/testutil";
@@ -4840,9 +4841,12 @@ describe("MQTT read form", () => {
         bound: { [temperature.key]: ch.key },
       });
       disabled.disabled = true;
+      // Two enabled entries cannot read one topic.
+      const kiln = "plant/kiln";
       const entry = {
         ...disabled,
         key: uuid.create(),
+        topic: kiln,
         disabled: false,
         messages: disabled.messages.map((read) => ({
           ...read,
@@ -4854,7 +4858,7 @@ describe("MQTT read form", () => {
         entries: [disabled, entry],
         properties: {
           read: {
-            [`${TOPIC}#${message}`]: {
+            [`${kiln}#${message}`]: {
               index: time.key,
               channels: { "/temperature": ch.key },
             },
@@ -4865,8 +4869,9 @@ describe("MQTT read form", () => {
       const bound = plainOf(created.config.entries[1]).messages[0].bindings[0].channel;
       expect(bound).not.toBe(0);
       expect(bound).not.toBe(ch.key);
+      await reportTaskStopped(client, created.payload);
       fireEvent.contextMenu(
-        (await screen.findAllByRole("treeitem", { name: new RegExp(TOPIC) }))[0],
+        await screen.findByRole("treeitem", { name: new RegExp(TOPIC) }),
       );
       fireEvent.click(await screen.findByText("Enable"));
       const enabled = await deploy(container, draft.key);
