@@ -177,8 +177,9 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
   const isPreview = Task.useIsPreview();
   const ep = PForm.useFieldValue(path);
   const message = ICD.useMessage(ep.icd, ep.message.message);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...ep, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) => set(path, { ...ep, icd: icdKey, message: sent }));
   return (
     <PForm.Section
       title="Message"
@@ -206,8 +207,9 @@ const MessagePick = ({ epKey }: { epKey: string }) => {
   const { set } = PForm.useContext();
   const isPreview = Task.useIsPreview();
   const ep = PForm.useFieldValue(path);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...ep, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) => set(path, { ...ep, icd: icdKey, message: sent }));
   return (
     <PForm.Section title="Message">
       <ICD.MessageFormatField
@@ -299,6 +301,7 @@ const Endpoints = ({
   const list = PForm.useFieldListUtils(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const sending = endpoints.filter(sendsICD);
+  const addDisabledReason = ICD.useAddDisabledReason(sending);
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const specs = sending
     .filter(({ disabled }) => !disabled)
@@ -377,6 +380,7 @@ const Endpoints = ({
           emptyMessage="No endpoints"
           addLabel="Add endpoint"
           onAdd={handleAdd}
+          addDisabledReason={addDisabledReason}
         >
           {renderItem}
         </Task.Views.TreeList>

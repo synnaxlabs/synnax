@@ -1062,7 +1062,13 @@ const writeCommands = async (
   commands: KeyedCommand[],
 ): Promise<void> => {
   const w = await frameClient.openWriter(COMMAND_CHANNEL_NAME);
-  await w.write(COMMAND_CHANNEL_NAME, commands);
+  try {
+    await w.write(COMMAND_CHANNEL_NAME, commands);
+  } catch (e) {
+    // The write error is the cause; a close error would only hide it.
+    await w.close().catch(() => {});
+    throw errors.fromUnknown(e);
+  }
   await w.close();
 };
 

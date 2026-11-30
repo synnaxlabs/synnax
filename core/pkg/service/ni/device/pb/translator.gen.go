@@ -40,6 +40,7 @@ func DeviceToPB(r device.Device) (*Device, error) {
 		Name:         r.Name,
 		Serial:       r.Serial,
 		ResourceName: r.ResourceName,
+		Alias:        r.Alias,
 		Model:        r.Model,
 		Identifier:   r.Identifier,
 		Key:          r.Key.String(),
@@ -131,6 +132,7 @@ func DeviceFromPB(pb *Device) (device.Device, error) {
 	r.Name = pb.Name
 	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
+	r.Alias = pb.Alias
 	r.Model = pb.Model
 	r.Identifier = pb.Identifier
 	if pb.Chassis != nil {
@@ -419,6 +421,13 @@ func WhereToPB(r device.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Alias != nil {
+		var err error
+		pb.Alias, err = filterpb.StringToPB(*r.Alias)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Model != nil {
 		var err error
 		pb.Model, err = filterpb.StringToPB(*r.Model)
@@ -490,6 +499,13 @@ func WhereFromPB(pb *Where) (device.Where, error) {
 			return device.Where{}, err
 		}
 		r.ResourceName = &val
+	}
+	if pb.Alias != nil {
+		val, err := filterpb.StringFromPB(pb.Alias)
+		if err != nil {
+			return device.Where{}, err
+		}
+		r.Alias = &val
 	}
 	if pb.Model != nil {
 		val, err := filterpb.StringFromPB(pb.Model)
@@ -1002,6 +1018,7 @@ func IdentityToPB(r device.Identity) (*Identity, error) {
 		Rack:         uint32(r.Rack),
 		Serial:       r.Serial,
 		ResourceName: r.ResourceName,
+		Alias:        r.Alias,
 		Model:        r.Model,
 	}
 	if r.Chassis != nil {
@@ -1031,6 +1048,7 @@ func IdentityFromPB(pb *Identity) (device.Identity, error) {
 	r.Rack = rack.Key(pb.Rack)
 	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
+	r.Alias = pb.Alias
 	r.Model = pb.Model
 	if pb.Chassis != nil {
 		v, err := uuid.Parse(*pb.Chassis)

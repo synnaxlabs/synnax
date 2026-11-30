@@ -291,6 +291,8 @@ Response parse_response(x::json::Parser parser);
 
 /// @brief Write binds a request to the channel whose commands send it.
 struct Write {
+    /// @brief key uniquely identifies the binding within the server.
+    std::string key;
     /// @brief request is the request that commands send.
     Request request;
     /// @brief channel is the channel whose commands send the request.
@@ -302,6 +304,8 @@ struct Write {
 
 /// @brief Read binds a value in the responses of a request to a channel.
 struct Read {
+    /// @brief key uniquely identifies the binding within the server.
+    std::string key;
     /// @brief request is the request whose responses hold the value.
     ReadRequest request;
     /// @brief pointer is the JSON Pointer to the value in the response body.

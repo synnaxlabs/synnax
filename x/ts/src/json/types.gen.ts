@@ -57,13 +57,23 @@ export const shapeZ = z.object({
   /** fields are the fields of the documents, in the order first seen. */
   fields: inferredFieldZ.array().default(() => []),
   /**
+   * containers are the pointers of the arrays of the documents, and of the objects that
+   * hold no field or container, in the order first seen. Inference reads no field
+   * inside a container.
+   */
+  containers: z
+    .string()
+    .array()
+    .default(() => []),
+  /**
    * index is the pointer of the timestamp field that indexes the documents. Absent when
    * no field can.
    */
   index: z.string().optional(),
   /**
-   * present is the pointer of the field that only the documents of the shape hold,
-   * among the shapes of their sources. Absent when the shape has none.
+   * present is the pointer of the field, or else of the container, that only the
+   * documents of the shape hold, among the shapes of their sources. Absent when the
+   * shape has none.
    */
   present: z.string().optional(),
   /** count is the number of documents of the shape. */

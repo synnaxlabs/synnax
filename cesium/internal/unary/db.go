@@ -115,6 +115,10 @@ func (db *DB) OpenHold(
 // Size returns the total size of all data stored in the database.
 func (db *DB) Size() telem.Size { return db.domain.Size() }
 
+// Persist writes the index of the domains of the channel to disk, so that a reopen sees
+// every commit made before the call. It needs no writer and no control.
+func (db *DB) Persist() error { return db.wrapError(db.domain.Persist()) }
+
 // Close closes the unary database, releasing all resources associated with it. Close
 // will return an error if there are any unclosed writers, iterators, or delete
 // operations being executed on the database. Close is idempotent, and will return nil

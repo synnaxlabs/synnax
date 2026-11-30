@@ -7,19 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type icd, type Synnax } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
-import { DataType } from "@synnaxlabs/x";
+import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
+import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { DataType, deep } from "@synnaxlabs/x";
 
 import { bindingDataType, encodes, valueKind } from "@/platform/icd/dataType";
-import { formatOf, type Formats, useMessages } from "@/platform/icd/Formats";
+import { ZERO_DEFAULTS } from "@/platform/icd/default";
+import {
+  appendFields,
+  editable,
+  type EditParams,
+  formatOf,
+  type Formats,
+  type Inserter,
+  useFormats,
+  useMessages,
+} from "@/platform/icd/Formats";
 import { createMessage } from "@/platform/icd/inferred";
 import {
   type Field,
+  jsonFields,
   mostRead,
   retrieveMessages,
   writeFields,
 } from "@/platform/icd/read";
+import { Reuse } from "@/platform/icd/reuse";
 import { Task } from "@/platform/task";
 
 const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
@@ -59,7 +72,7 @@ export const unselected = (
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const fixedOf = ({ key, default: fallback }: icd.BinaryField): number | undefined => {
     if (identifier?.type === "field" && identifier.field === key)
-      return identifier.value;
+      return Number(identifier.value.value);
     const b = bindings.find(({ field }) => field === key);
     if (b?.type === "channel") return undefined;
     const value = b == null ? fallback : b.value.value;
@@ -116,11 +129,72 @@ export const suit = (
   return [channelBinding(first.key), ...suited.filter((b) => b.field !== first.key)];
 };
 
-/** @returns the write of message, with the bindings that a new pick starts with. */
-export const create = (message: icd.Message): icd.WriteMessage => ({
-  message: message.key,
-  bindings: suit([], message),
-});
+type ValueMatch = Exclude<icd.JSONMatch, { type: "present" }>;
+
+const NUMBER_TYPES: readonly string[] = ["float", "integer", "unsigned"];
+
+/** @returns rule's value as a value of field, or undefined if field cannot hold it. */
+const ruleValue = (
+  rule: ValueMatch,
+  field: icd.JSONField,
+): icd.WriteValue | undefined => {
+  const numeric = NUMBER_TYPES.includes(rule.type) && NUMBER_TYPES.includes(field.type);
+  if (!numeric && rule.type !== field.type) return undefined;
+  let value: unknown = rule.value;
+  if (numeric) value = field.type === "float" ? Number(rule.value) : String(rule.value);
+  const parsed = icd.writeValueZ.safeParse({ type: field.type, value });
+  return parsed.success ? parsed.data : undefined;
+};
+
+/**
+ * @returns the write of message, with the bindings that a new pick starts with. The
+ * field that a value match rule reads sends the value of the rule, so each write meets
+ * the rule, or takes a channel when its type cannot hold the value.
+ * @param bound - The keys of the fields that take a channel even with a default.
+ */
+export const create = (
+  message: icd.Message,
+  bound: icd.FieldKey[] = [],
+): icd.WriteMessage => {
+  const fields = jsonFields(message);
+  const match = message.payload.format === "json" ? message.payload.match : undefined;
+  const rule = match?.type === "present" ? undefined : match;
+  const ruled =
+    rule == null ? undefined : fields.find(({ pointer }) => pointer === rule.pointer);
+  const fixed: icd.WriteBinding[] = [];
+  if (rule != null && ruled != null) {
+    const value = ruleValue(rule, ruled);
+    fixed.push(
+      value == null
+        ? channelBinding(ruled.key)
+        : { type: "value", field: ruled.key, value },
+    );
+  }
+  const channels = bound.filter((key) => key !== ruled?.key).map(channelBinding);
+  return { message: message.key, bindings: suit([...fixed, ...channels], message) };
+};
+
+/**
+ * Appends each of fields at a pointer that no field of message covers, with the zero of
+ * its type as its default when it has none, so each other write of the message still
+ * sends it.
+ * @returns the fields it appends.
+ */
+export const append = (
+  to: Inserter,
+  message: icd.Message,
+  fields: icd.JSONField[],
+): icd.JSONField[] => {
+  const held = jsonFields(message);
+  const lacked = fields
+    .filter(({ pointer }) => !held.some((f) => Reuse.covers(f, pointer)))
+    .map((field) =>
+      field.default == null
+        ? icd.jsonFieldZ.parse({ ...field, default: ZERO_DEFAULTS[field.type] })
+        : field,
+    );
+  return appendFields(to, message, lacked);
+};
 
 export interface AddMessagesParams {
   client: Synnax;
@@ -140,11 +214,83 @@ export interface AddMessagesResult {
   messages: icd.Message[];
 }
 
+const takesWriteTime = (field: icd.JSONField): field is icd.TimestampJSONField =>
+  field.type === "timestamp" && field.default == null;
+
 /** @returns field, sending the write time when it is a timestamp with no default. */
 const sendWriteTime = (field: icd.JSONField): icd.JSONField =>
-  field.type === "timestamp" && field.default == null
-    ? { ...field, default: { type: "now" } }
-    : field;
+  takesWriteTime(field) ? { ...field, default: ZERO_DEFAULTS.timestamp } : field;
+
+/**
+ * @returns whether send gives field of the ICD the "now" default: it is a timestamp
+ * with no default, and the user can edit the ICD.
+ */
+export const sendsWriteTime = (field: icd.JSONField, params: EditParams): boolean =>
+  takesWriteTime(field) && editable(params);
+
+export interface SendParams extends EditParams {
+  client: Synnax;
+  message: icd.Message;
+  /** The keys of the fields that take a channel even with a default. */
+  bound?: icd.FieldKey[];
+}
+
+/**
+ * @returns the write of message for a new target, as create gives it. Each timestamp
+ * field with no default that the write leaves unbound gains the "now" default in the
+ * ICD, through its open form or else on the Core, so it sends the time of each write. A
+ * target that binds the field keeps its channel. When the user cannot edit the ICD, the
+ * field takes a channel instead.
+ */
+export const send = async ({
+  client,
+  formats,
+  icd: key,
+  message,
+  bound = [],
+}: SendParams): Promise<icd.WriteMessage> => {
+  if (message.payload.format !== "json" || !editable({ client, formats, icd: key }))
+    return create(message, bound);
+  const { fields } = message.payload;
+  const write = create(
+    { ...message, payload: { ...message.payload, fields: fields.map(sendWriteTime) } },
+    bound,
+  );
+  const { payload } = PICD.formPath.messages[message.key];
+  const held = deep.variant(payload, "format", "json").fields;
+  const paths = fields
+    .filter((f) => takesWriteTime(f) && !write.bindings.some((b) => b.field === f.key))
+    .map(({ key: field }) => deep.variant(held[field], "type", "timestamp").default);
+  if (paths.length === 0) return write;
+  const value = ZERO_DEFAULTS.timestamp;
+  const form = formats.get(key);
+  if (form != null) form.batch(() => paths.forEach((path) => form.set(path, value)));
+  else
+    await client.icds.dispatch(
+      key,
+      paths.map((path) => icd.set({ path: String(path).split("."), value })),
+    );
+  return write;
+};
+
+/**
+ * @returns a function that sends the message of a format pick, as send does, then
+ * calls onSent with its write. A failure shows an error status.
+ */
+export const usePick = (): ((
+  key: icd.Key,
+  message: icd.Message,
+  onSent: (write: icd.WriteMessage) => void,
+) => void) => {
+  const client = PSynnax.use();
+  const formats = useFormats();
+  const handleError = Status.useErrorHandler();
+  return (key, message, onSent) =>
+    handleError(async () => {
+      if (client == null) throw new DisconnectedError();
+      onSent(await send({ client, formats, icd: key, message }));
+    }, "Failed to pick message format");
+};
 
 const createMessages = (
   messages: AddMessagesParams["messages"],

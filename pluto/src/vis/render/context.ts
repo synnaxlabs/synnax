@@ -445,12 +445,12 @@ export class Context {
    */
   scaleRegion(b: box.Box): scale.XY {
     return new scale.XY(
-      scale.Scale.scale<number>(0, 1)
+      scale.Transform.scale<number>(0, 1)
         .scale(box.width(b))
         .translate(box.left(b))
         .reBound(box.width(this.region))
         .scale(-1, 1),
-      scale.Scale.scale<number>(0, 1)
+      scale.Transform.scale<number>(0, 1)
         .scale(box.height(b))
         // Invert the scale since we read pixels from the top.
         .invert()
