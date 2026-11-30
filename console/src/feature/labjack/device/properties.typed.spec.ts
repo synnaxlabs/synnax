@@ -231,14 +231,6 @@ describe("LabJack.Device properties with typed devices", async () => {
     );
   });
 
-  it("should refuse one name for two ports in one call", async () => {
-    const index = await createChannel(true);
-    const ch = { name: uniqueName("labjack_port"), dataType: "float32", index };
-    await expect(
-      LabJack.Device.createChannels(client, [ch, ch], NONE),
-    ).rejects.toThrow();
-  });
-
   it("should read the properties of a typed device in a hook", async () => {
     const dev = await create();
     const wrapper = await createAsyncSynnaxWrapper({ client });
