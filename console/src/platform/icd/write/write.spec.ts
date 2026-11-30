@@ -224,7 +224,7 @@ describe("ICD.Write.suit of a multiplexed binary message", () => {
     const message = createBinaryMessage([id, valve, speed], {
       type: "field",
       field: id.key,
-      value: 4,
+      value: { type: "unsigned", value: "4" },
     });
     expect(ICD.Write.suit([], message)).toEqual([onChannel(valve)]);
   });

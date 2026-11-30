@@ -510,6 +510,109 @@ describe("ICD editor", () => {
     });
   });
 
+  describe("field identifier", () => {
+    const createMode = (
+      kind: "integer" | "unsigned",
+      bitLength: number = 8,
+    ): icd.BinaryField => ({
+      key: uuid.create(),
+      name: "Mode",
+      startBit: 0,
+      bitLength,
+      byteOrder: "little_endian",
+      kind,
+      scale: 1,
+      offset: 0,
+      units: "",
+      multiplexValues: [],
+    });
+
+    const renderField = async (
+      kind: "integer" | "unsigned",
+      bitLength: number,
+    ): Promise<icd.ICD> => {
+      const mode = createMode(kind, bitLength);
+      const ic = await createICD([
+        {
+          ...createMessage([]),
+          payload: {
+            format: "binary",
+            fields: [mode],
+            identifier: {
+              type: "field",
+              field: mode.key,
+              value: { type: kind, value: "1" },
+            },
+          },
+        },
+      ]);
+      await renderEditor(ic);
+      return ic;
+    };
+
+    const expectStored = async (key: icd.Key, value: icd.RawValue): Promise<void> =>
+      await waitFor(async () =>
+        expect((await retrieveMessage(key)).payload).toMatchObject({
+          identifier: { value },
+        }),
+      );
+
+    it("should store a value above 2^31 in an unsigned 32-bit field", async () => {
+      const ic = await renderField("unsigned", 32);
+      await typeText(/^Value$/, "4294967295");
+      await expectStored(ic.key, { type: "unsigned", value: "4294967295" });
+      await screen.findByText("Mode = 4294967295 · 1 field");
+    });
+
+    it.each(["-128", "127"])(
+      "should store %s in a signed field as a signed integer",
+      async (text) => {
+        const ic = await renderField("integer", 8);
+        await typeText(/^Value$/, text);
+        await expectStored(ic.key, { type: "integer", value: text });
+      },
+    );
+
+    it("should store a value that does not fit the field and show the problem", async () => {
+      const ic = await renderField("unsigned", 8);
+      const value = await typeText(/^Value$/, "300");
+      await expectStored(ic.key, { type: "unsigned", value: "300" });
+      await expectRefused(value, "300", 'value 300 does not fit the field "Mode"');
+    });
+
+    it("should store a value above any signed integer as unsigned in a signed field", async () => {
+      const ic = await renderField("integer", 64);
+      const value = await typeText(/^Value$/, "9223372036854775808");
+      await expectStored(ic.key, { type: "unsigned", value: "9223372036854775808" });
+      await expectRefused(
+        value,
+        "9223372036854775808",
+        'value 9223372036854775808 does not fit the field "Mode"',
+      );
+    });
+
+    it.each(["1.5", "18446744073709551616"])(
+      "should keep %s, which is not a whole number of 64 bits, with its error",
+      async (text) => {
+        const ic = await renderField("unsigned", 8);
+        const value = await typeText(/^Value$/, text);
+        await expectRefused(
+          value,
+          text,
+          "Value must be a whole number that fits 64 bits",
+        );
+        await expectStored(ic.key, { type: "unsigned", value: "1" });
+      },
+    );
+
+    it("should start a field identifier of a signed field at a signed zero", async () => {
+      const ic = await createICD([createMessage([createMode("integer")])]);
+      await renderEditor(ic);
+      await pick(/^Identifier/, "Field value");
+      await expectStored(ic.key, { type: "integer", value: "0" });
+    });
+  });
+
   describe("CAN identifier", () => {
     const renderCAN = async (extended: boolean = false): Promise<icd.ICD> => {
       const ic = await createICD([

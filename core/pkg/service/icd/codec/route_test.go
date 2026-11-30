@@ -37,7 +37,7 @@ type routeGroup struct {
 
 // routeCase is a document, the pointers of the fields that inference gives it, and the
 // message that it belongs to. Unmatched is true when it belongs to no message. Matches
-// names the two messages whose present rules it meets, when the Core refuses it.
+// names the two messages whose rules it meets, when the Core refuses it.
 type routeCase struct {
 	Document  json.RawMessage `json:"document"`
 	Fields    []string        `json:"fields"`
