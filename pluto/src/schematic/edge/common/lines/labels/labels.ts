@@ -21,7 +21,7 @@ const CLEAR = 24;
 /** PAD is the least gap between a label and either end of its part. */
 const PAD = 4;
 /** GAP is the clear space between the side of a line and its label. */
-const GAP = 5;
+export const GAP = 5;
 /** ASCENT and DESCENT are how far a label reaches above and below its baseline, per
  * pixel of font size. */
 const ASCENT = 1;

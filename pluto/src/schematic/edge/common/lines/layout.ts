@@ -26,7 +26,7 @@ import type { diagram } from "@/vis/diagram/aether";
 export const tubeWidth = (strokeWidth: number): number => 2 + 4 * strokeWidth;
 
 /** WALL is the stroke of a tube wall or a jacket, in diagram units. */
-const WALL = 1.5;
+export const WALL = 1.5;
 
 /** JACKET_GAP is the clear space between a tube's wall and its jacket. */
 const JACKET_GAP = 3;
@@ -139,8 +139,6 @@ const stitch = (pipe: Pipe, source: Body, target: Body): xy.XY[] | null => {
         targetBox: target.box,
         middleSegments: pipe.segments,
       }),
-      1,
-      false,
     ),
   );
   const n = points.length;

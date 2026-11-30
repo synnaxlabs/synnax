@@ -34,3 +34,8 @@ export {
   targetsOf,
   type TargetsParams,
 } from "@/schematic/edge/common/pen/snap";
+export {
+  collect,
+  type CollectParams,
+  type Drawn,
+} from "@/schematic/edge/common/pen/targets";

@@ -515,7 +515,7 @@ describe("connector", () => {
     for (const { name, target } of SPECS)
       it(name, () => {
         const conn = connector.createConnector(buildProps(target));
-        const points = connector.segmentsToPoints(SOURCE, conn, 1, false);
+        const points = connector.segmentsToPoints(SOURCE, conn);
         expect(selfCrosses(points)).toBe(false);
         expect(connector.travelSegments(SOURCE, ...conn)).toEqual(target);
       });
@@ -526,7 +526,7 @@ describe("connector", () => {
           if (dx === 0 && dy === 0) continue;
           const target = { x: dx, y: dy };
           const conn = connector.createConnector(buildProps(target));
-          const points = connector.segmentsToPoints(SOURCE, conn, 1, false);
+          const points = connector.segmentsToPoints(SOURCE, conn);
           expect(selfCrosses(points), `dx=${dx} dy=${dy}`).toBe(false);
           expect(
             connector.travelSegments(SOURCE, ...conn),

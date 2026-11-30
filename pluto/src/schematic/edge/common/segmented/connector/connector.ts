@@ -122,46 +122,15 @@ export const travelSegments = (source: xy.XY, ...segments: Segment[]): xy.XY => 
   return current;
 };
 
-export const segmentsToPoints = (
-  source: xy.XY,
-  segments: Segment[],
-  zoom: number,
-  applyTransform: boolean,
-): xy.XY[] => {
-  try {
-    let current = source;
-    const points: xy.XY[] = [
-      source,
-      ...segments.map((s) => {
-        current = xy.translate(current, s.direction, s.length);
-        return current;
-      }),
-    ];
-    if (!applyTransform) return points;
-
-    const firstSeg = segments[0];
-    const firstSegOrientation = orientationFromLength(
-      firstSeg.direction,
-      firstSeg.length,
-    );
-    const firstMag = orientationMagnitude(firstSegOrientation);
-    const zoomMultiplier = 4 * (2 - zoom ** 0.5);
-    points[0] = xy.translate(points[0], {
-      [firstSeg.direction]: -1 * firstMag * zoomMultiplier,
-      [direction.swap(firstSeg.direction)]: 0,
-    } as const as xy.XY);
-    const lastSeg = segments[segments.length - 1];
-    const lastSegOrientation = orientationFromLength(lastSeg.direction, lastSeg.length);
-    const lastMag = orientationMagnitude(lastSegOrientation);
-    points[points.length - 1] = xy.translate(points[points.length - 1], {
-      [lastSeg.direction]: lastMag * zoomMultiplier,
-      [direction.swap(lastSeg.direction)]: 0,
-    } as const as xy.XY);
-
-    return points;
-  } catch {
-    return [];
-  }
+export const segmentsToPoints = (source: xy.XY, segments: Segment[]): xy.XY[] => {
+  let current = source;
+  return [
+    source,
+    ...segments.map((s) => {
+      current = xy.translate(current, s.direction, s.length);
+      return current;
+    }),
+  ];
 };
 
 export interface BuildNew {

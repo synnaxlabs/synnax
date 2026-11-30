@@ -873,6 +873,22 @@ describe("schematic queries", () => {
         expect(getEdgeCfg()?.segments).toEqual(longSegments);
       });
     });
+
+    it("undoes a whole drag in one step when its last frame moves nothing", async () => {
+      await dispatch(setSegments(SEGMENTS));
+      await waitFor(() => expect(getEdgeCfg()?.segments).toEqual(SEGMENTS));
+      const to = schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } });
+      await dispatch(to);
+      await dispatch(to);
+      await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 0 }));
+
+      await undo();
+
+      await waitFor(() => {
+        expect(getNode("n1")?.position).toEqual({ x: 0, y: 0 });
+        expect(getEdgeCfg()?.segments).toEqual(SEGMENTS);
+      });
+    });
   });
 
   describe("useGroup / useUngroup", () => {
@@ -1075,8 +1091,8 @@ describe("schematic queries", () => {
         { wrapper: Wrapper },
       );
       act(() => result.current.form.set(element.variant, "electric"));
-      act(() => result.current.form.set(element.variant, "hose"));
-      expect(result.current.form.get(element.variant).value).toBe("hose");
+      act(() => result.current.form.set(element.variant, "hydraulic"));
+      expect(result.current.form.get(element.variant).value).toBe("hydraulic");
     });
 
     it("should send a change of an edge's variant to the Core", async () => {
@@ -1218,5 +1234,24 @@ describe("schematic queries", () => {
         scaleVisible: false,
       });
     });
+  });
+});
+
+describe("inheritedColor", () => {
+  it("should return the stroke color of a symbol", () => {
+    const tank = schematic.elementConfigZ.parse({
+      variant: "tank",
+      strokeColor: { type: "fixed", value: "#0000ff" },
+    });
+    expect(Schematic.inheritedColor(tank)).toEqual({
+      type: "fixed",
+      value: [0, 0, 255, 255],
+    });
+  });
+
+  it("should return undefined for a symbol with no stroke", () => {
+    const tank = schematic.elementConfigZ.parse({ variant: "tank" });
+    expect(Schematic.inheritedColor(tank)).toBeUndefined();
+    expect(Schematic.inheritedColor(undefined)).toBeUndefined();
   });
 });
