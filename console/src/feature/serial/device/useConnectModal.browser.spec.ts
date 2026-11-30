@@ -79,7 +79,7 @@ describe("Serial.Device.useConnectModal", () => {
     pressSaveTrigger();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
-    const dev = await client.devices.retrieve({ key });
+    const dev = await client.devices.retrieve({ key, schemas: Serial.Device.SCHEMAS });
     expect(dev).toMatchObject({
       name,
       make: "serial",

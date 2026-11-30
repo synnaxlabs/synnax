@@ -14,6 +14,7 @@ import {
   INTEGRATION_KEY,
   MAKE,
   SCAN_TYPE,
+  SCHEMAS,
   ZERO_PROPERTIES,
 } from "@/feature/labjack/device/types";
 import { Device } from "@/platform/device";
@@ -24,6 +25,7 @@ const ICON = <Icon.Logo.LabJack />;
 export const ADAPTER = Device.createLegacyAdapter({
   make: MAKE,
   zeroProperties: ZERO_PROPERTIES,
+  schemas: SCHEMAS,
   suggestIdentifiers,
 });
 

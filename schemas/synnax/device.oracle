@@ -100,10 +100,11 @@ Device struct<
         """
     }
     properties Properties {
-        @doc value """
+        @doc value        """
             contains device-specific configuration properties stored as JSON. Structure
             varies by device make and model.
         """
+        @ts preserve_case
     }
     status     Status?    {
         @doc value  "is the current operational status of the device."

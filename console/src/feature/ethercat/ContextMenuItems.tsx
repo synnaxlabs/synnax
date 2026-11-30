@@ -33,6 +33,7 @@ const ConfigureItem = ({ deviceKey, onConfigure }: ConfigureItemProps) => (
 
 const CONFIGURE_MANY = {
   zeroProperties: {},
+  schemas: Device.SLAVE_SCHEMAS,
   suggestIdentifiers: ({ name }: device.Device) => strings.createShortIdentifiers(name),
 };
 

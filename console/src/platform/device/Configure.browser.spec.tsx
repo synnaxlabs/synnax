@@ -10,7 +10,7 @@
 import type { device } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { id } from "@synnaxlabs/x";
+import { id, record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +52,7 @@ const HARDWARE: Device.Hardware = {
     adapter: Device.createLegacyAdapter({
       make: "acme",
       zeroProperties: { vendor: "acme" },
+      schemas: { properties: record.unknownZ() },
       suggestIdentifiers: suggestFirstWord,
     }),
   }),
@@ -62,6 +63,7 @@ const Configure = Device.createConfigure({
   adapter: Device.createLegacyAdapter({
     make: "acme",
     zeroProperties: {},
+    schemas: { properties: record.unknownZ() },
     suggestIdentifiers: suggestFirstWord,
   }),
 });

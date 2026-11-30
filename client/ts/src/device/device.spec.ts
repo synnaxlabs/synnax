@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, record, sleep, TimeSpan, TimeStamp, unique } from "@synnaxlabs/x";
+import {
+  caseconv,
+  id,
+  record,
+  sleep,
+  TimeSpan,
+  TimeStamp,
+  unique,
+} from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -333,12 +341,12 @@ describe("Device", async () => {
     });
   });
 
-  it("should properly encode and decode properties", async () => {
+  it("should keep the properties of a device without schemas as given", async () => {
     const properties = {
       rate: 10,
-      stateIndexChannel: 234,
-      inputChannels: { port1: 34214 },
-      outputChannels: [{ port2: 232 }],
+      state_index_channel: 234,
+      input_channels: { port_1: 34214 },
+      output_channels: [{ port_2: 232 }],
     };
     const d = await client.devices.create({
       key: id.create(),
@@ -352,6 +360,82 @@ describe("Device", async () => {
     const retrieved = await client.devices.retrieve(d.key);
     expect(retrieved.key).toEqual(d.key);
     expect(retrieved.properties).toEqual(properties);
+  });
+
+  describe("schemas", () => {
+    const SCHEMAS = {
+      properties: z.object({
+        baudRate: z.number(),
+        read: caseconv.preserveKeys(
+          z.record(
+            z.string(),
+            z.object({
+              channels: caseconv.preserveKeys(z.record(z.string(), z.number())),
+            }),
+          ),
+        ),
+      }),
+      make: z.string(),
+      model: z.string(),
+    };
+    const properties = {
+      baudRate: 9600,
+      read: { "entry_1#message": { channels: { "/flow_rate": 8 } } },
+    };
+    const stored = {
+      baud_rate: 9600,
+      read: { "entry_1#message": { channels: { "/flow_rate": 8 } } },
+    };
+    const create = async () =>
+      await client.devices.create(
+        {
+          key: id.create(),
+          rack: testRack.key,
+          location: "Dev1",
+          name: "typed",
+          make: "typed",
+          model: "typed",
+          properties,
+        },
+        SCHEMAS,
+      );
+
+    it("should cache the properties in the form that the Core stores them in", async () => {
+      const d = await create();
+      expect(d.properties).toEqual(properties);
+      const cached = expectLive(client.devices.watch(d.key).getCached());
+      expect(cached.properties).toEqual(stored);
+      expect((await createTestClient().devices.retrieve(d.key)).properties).toEqual(
+        stored,
+      );
+    });
+
+    it("should cache a typed create of another client in the form that the Core stores it in", async () => {
+      const local = createTestClient();
+      await local.connect();
+      await waitForStreamLive(local.connection);
+      const d = await create();
+      await expect
+        .poll(() => query.isLive(local.devices.watch(d.key).getCached()))
+        .toBe(true);
+      const cached = expectLive(local.devices.watch(d.key).getCached());
+      expect(cached.properties).toEqual(stored);
+    });
+
+    it("should retrieve the properties with their keys kept", async () => {
+      const d = await create();
+      const retrieved = await createTestClient().devices.retrieve({
+        key: d.key,
+        schemas: SCHEMAS,
+      });
+      expect(retrieved.properties).toEqual(properties);
+    });
+
+    it("should decode a cached device with schemas", async () => {
+      const d = await create();
+      const cached = expectLive(client.devices.watch(d.key).getCached());
+      expect(device.decode(cached, SCHEMAS).properties).toEqual(properties);
+    });
   });
 
   describe("rename", () => {
@@ -468,7 +552,7 @@ describe("Device", async () => {
         name: "device-dispatch-properties",
         make: "ni",
         model: "dog",
-        properties: { readIndex: 1, identifier: "dev" },
+        properties: { read_index: 1, identifier: "dev" },
       });
       await client.devices.dispatch(d.key, [
         device.set({ path: ["configured"], value: true }),
@@ -476,9 +560,9 @@ describe("Device", async () => {
         device.set({ path: ["properties", "write_state"], value: { state_index: 3 } }),
       ]);
       const properties = {
-        readIndex: 2,
+        read_index: 2,
         identifier: "dev",
-        writeState: { stateIndex: 3 },
+        write_state: { state_index: 3 },
       };
       const cached = expectLive(client.devices.watch(d.key).getCached());
       expect(cached.configured).toBe(true);

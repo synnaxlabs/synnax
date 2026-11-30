@@ -15,6 +15,7 @@ import { Device as PlatformDevice } from "@/platform/device";
 
 const CONFIGURE_MANY = {
   zeroProperties: Device.ZERO_PROPERTIES,
+  schemas: Device.SCHEMAS,
   suggestIdentifiers: Device.suggestIdentifiers,
 };
 
