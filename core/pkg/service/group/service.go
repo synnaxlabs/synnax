@@ -392,7 +392,8 @@ func (w Writer) parentScope(
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
-		resource.TypeMqttBroker:
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster:
 	}
 	return "", validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,
