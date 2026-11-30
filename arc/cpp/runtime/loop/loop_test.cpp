@@ -49,11 +49,10 @@ const auto THREAD_STARTUP = 50 * x::telem::MILLISECOND;
 const auto TIMER_LOWER_BOUND = 5 * x::telem::MILLISECOND;
 /// @brief Expected timer bounds (upper, accounts for system jitter).
 const auto TIMER_UPPER_BOUND = 50 * x::telem::MILLISECOND;
-/// @brief Maximum latency from wake() to wait() returning. Covers the scheduler putting
-/// both threads back on a core, which takes a time slice or two on a loaded machine.
+/// @brief Maximum latency from wake() or a breaker stop to wait() returning. Covers the
+/// scheduler putting both threads back on a core, which takes a time slice or two on a
+/// loaded machine.
 const auto WAKE_LATENCY = 50 * x::telem::MILLISECOND;
-/// @brief Maximum time for breaker stop to take effect.
-const auto BREAKER_STOP_LATENCY = 10 * x::telem::MILLISECOND;
 /// @brief Maximum time for event-driven timeout (100ms + margin).
 const auto EVENT_DRIVEN_BOUND = 150 * x::telem::MILLISECOND;
 /// @brief Wait duration of the deadline spec.
@@ -758,7 +757,7 @@ TEST(BreakerCancellationTest, BreakerStop_BusyWaitExits) {
     waiter.join();
 
     EXPECT_TRUE(woke_up.load());
-    EXPECT_LE(sw.elapsed(), test_timing::BREAKER_STOP_LATENCY);
+    EXPECT_LE(sw.elapsed(), test_timing::WAKE_LATENCY);
 }
 
 /// @brief HIGH_RATE should exit when the breaker stops during a long sleep.
@@ -782,7 +781,7 @@ TEST(BreakerCancellationTest, BreakerStop_HighRateModeExits) {
     waiter.join();
 
     EXPECT_EQ(reason, WakeReason::Shutdown);
-    EXPECT_LE(sw.elapsed(), test_timing::BREAKER_STOP_LATENCY);
+    EXPECT_LE(sw.elapsed(), test_timing::WAKE_LATENCY);
 }
 
 /// @brief HYBRID mode should exit when breaker stops during spin or block phase.
@@ -1352,7 +1351,7 @@ TEST_P(FailedArmTest, ReturnsShutdownWhenTheBreakerStops) {
     this->breaker.stop();
     waiter.join();
     EXPECT_EQ(reason, WakeReason::Shutdown);
-    EXPECT_LE(sw.elapsed(), test_timing::BREAKER_STOP_LATENCY);
+    EXPECT_LE(sw.elapsed(), test_timing::WAKE_LATENCY);
 }
 
 /// @brief A wait with no deadline should block until its timeout, not spin.

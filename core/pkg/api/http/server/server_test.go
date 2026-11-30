@@ -374,6 +374,7 @@ var _ = Describe("Service", func() {
 			s := createServer(ctx, func(s *server.Server) {
 				s.Reads = []server.Read{
 					{
+						Key: "temp",
 						Request: server.ReadRequest{
 							Method: http.MethodGet,
 							Path:   "/weather",
@@ -408,6 +409,7 @@ var _ = Describe("Service", func() {
 					Update: server.Update{Variant: server.ConfigurationUpdate{
 						Configuration: server.Configuration{
 							Writes: []server.Write{{
+								Key: "valve",
 								Request: server.Request{
 									Method: http.MethodPost,
 									Path:   "/valve",

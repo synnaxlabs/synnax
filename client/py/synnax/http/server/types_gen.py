@@ -225,10 +225,12 @@ class Write(BaseModel):
     """Binds a request to the channel whose commands send it.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         request: Is the request that commands send.
         channel: Is the channel whose commands send the request.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: Request
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -237,12 +239,14 @@ class Read(BaseModel):
     """Binds a value in the responses of a request to a channel.
 
     Attributes:
+        key: Uniquely identifies the binding within the server.
         request: Is the request whose responses hold the value.
         pointer: Is the JSON Pointer to the value in the response body.
         index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the value.
     """
 
+    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: ReadRequest
     pointer: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
@@ -338,12 +342,16 @@ class Server(BaseModel):
     max_concurrent_requests: int = Field(default=6, ge=1, le=64)
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     health_check: HealthCheck = Field(default_factory=lambda: HealthCheck())
-    reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
-    writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
-        default_factory=list
-    )
+    reads: Annotated[
+        list[Read],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
+    writes: Annotated[
+        list[Write],
+        AfterValidator(validate.unique("channel")),
+        AfterValidator(validate.unique("key")),
+    ] = Field(default_factory=list)
     status: Status | None = None
 
     @_override
