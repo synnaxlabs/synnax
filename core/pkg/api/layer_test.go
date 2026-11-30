@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -467,6 +468,84 @@ var _ = Describe("Layer", func() {
 			))
 			Expect(retrieveICD(ctx, key)).Error().To(MatchError(query.ErrNotFound))
 			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal("Held"))
+		})
+	})
+
+	Describe("Enumeration entries", func() {
+		// retrieveEnumeration returns the enumeration with key, or the error of its
+		// retrieve.
+		retrieveEnumeration := func(
+			ctx context.Context,
+			key enumeration.Key,
+		) (enumeration.Enumeration, error) {
+			var e enumeration.Enumeration
+			err := svc.Enumeration.NewRetrieve().
+				Where(enumeration.MatchKeys(key)).
+				Entry(&e).
+				Exec(ctx, db)
+			return e, err
+		}
+		// createBody returns a batch that creates the enumeration with key and the ICD
+		// with icdKey, then runs the requests of rest.
+		createBody := func(key, icdKey uuid.UUID, rest string) string {
+			return fmt.Sprintf(`{"requests": [
+				{"endpoint": "/enumeration/create", "payload": {"enumerations": [
+					{"key": %[1]q, "name": "Valve states"}
+				]}},
+				{
+					"endpoint": "/icd/create",
+					"payload": {"icds": [{"key": %[2]q, "name": "Valves"}]}
+				}%[3]s
+			]}`, key, icdKey, rest)
+		}
+
+		It("Should create an enumeration and an ICD in one batch", func(
+			ctx SpecContext,
+		) {
+			u := newUser(ctx, resource.TypeEnumeration, resource.TypeICD)
+			key, icdKey := uuid.New(), uuid.New()
+			MustSucceed(execBatch(ctx, u, createBody(key, icdKey, "")))
+			Expect(MustSucceed(retrieveEnumeration(ctx, key)).Name).
+				To(Equal("Valve states"))
+			Expect(MustSucceed(svc.ICD.NewRetrieve().
+				Where(icd.MatchKeys(icdKey)).
+				Count(ctx, db))).To(Equal(1))
+		})
+
+		It("Should commit no enumeration when a later request fails", func(
+			ctx SpecContext,
+		) {
+			u := newUser(ctx, resource.TypeEnumeration, resource.TypeICD)
+			key, icdKey, missing := uuid.New(), uuid.New(), uuid.New()
+			Expect(execBatch(ctx, u, createBody(key, icdKey, fmt.Sprintf(`,
+				{"endpoint": "/icd/dispatch", "payload": {"key": %q, "actions": [
+					{"type": "set", "set": {"path": ["name"], "value": "Missing"}}
+				]}}`, missing)))).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(fmt.Sprintf(
+					"requests.2: ICDS with keys [%s] not found: not found: query",
+					missing,
+				)),
+			))
+			Expect(retrieveEnumeration(ctx, key)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should refuse an enumeration create from a subject that cannot create "+
+			"enumerations", func(ctx SpecContext) {
+			u := newUser(ctx, resource.TypeICD)
+			key, icdKey := uuid.New(), uuid.New()
+			Expect(execBatch(ctx, u, createBody(key, icdKey, ""))).Error().
+				To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						"%s cannot create %s",
+						u.ResourceID(),
+						enumeration.ResourceID(key),
+					)),
+				))
+			Expect(retrieveEnumeration(ctx, key)).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 })

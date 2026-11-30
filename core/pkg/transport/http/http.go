@@ -534,7 +534,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EnumerationCreate: unary[
 			enumeration.CreateRequest,
 			enumeration.CreateResponse,
-		](router, "/api/v1/enumeration/create"),
+		](router, "/api/v1"+api.PathEnumerationCreate),
 		EnumerationRetrieve: unary[
 			enumeration.RetrieveRequest,
 			enumeration.RetrieveResponse,
