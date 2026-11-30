@@ -202,7 +202,8 @@ var _ = Describe("Cutover", func() {
 		d := retrieve(ctx, openLabJack(ctx), "470010001")
 		Expect(d.ReadIndex).To(BeNil())
 		Expect(d.WriteStateIndex).To(BeNil())
-		ports := d.Ports.Variant.(device.T7Ports)
+		ports, ok := d.Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
 		Expect(ports.AnalogOutput).To(Equal(
 			map[device.AnalogOutputPort]device.CommandStatePair{
 				"DAC1": {Command: keys[0]},
@@ -232,7 +233,8 @@ var _ = Describe("Cutover", func() {
 		})
 		d := retrieve(ctx, openLabJack(ctx), "480010001")
 		Expect(d.Model).To(Equal(device.ModelT8))
-		ports := d.Ports.Variant.(device.T8Ports)
+		ports, ok := d.Ports.Variant.(device.T8Ports)
+		Expect(ok).To(BeTrue())
 		Expect(ports.AnalogInput).To(Equal(
 			map[device.T8AnalogInputPort]channel.Key{"AIN0": keys[1]},
 		))
@@ -256,8 +258,9 @@ var _ = Describe("Cutover", func() {
 				}},
 			},
 		})
-		ports := retrieve(ctx, openLabJack(ctx), "470010001").
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
 			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
 		Expect(ports.DigitalInput).To(BeEmpty())
 		Expect(ports.DigitalOutput).To(HaveKey(device.T7DigitalPort("DIO4")))
 	})
@@ -275,8 +278,9 @@ var _ = Describe("Cutover", func() {
 				}},
 			},
 		})
-		ports := retrieve(ctx, openLabJack(ctx), "470010001").
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
 			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
 		Expect(ports.DigitalInput).To(HaveKey(device.T7DigitalPort("DIO4")))
 		Expect(ports.DigitalOutput).To(BeEmpty())
 	})
@@ -293,8 +297,9 @@ var _ = Describe("Cutover", func() {
 				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[1]}},
 			},
 		})
-		ports := retrieve(ctx, openLabJack(ctx), "440010001").
+		ports, ok := retrieve(ctx, openLabJack(ctx), "440010001").
 			Ports.Variant.(device.T4Ports)
+		Expect(ok).To(BeTrue())
 		Expect(ports.AnalogInput).To(BeEmpty())
 		Expect(ports.DigitalInput).To(HaveKey(device.T4DigitalPort("DIO4")))
 	})
@@ -310,8 +315,9 @@ var _ = Describe("Cutover", func() {
 				"DI": map[string]any{"channels": map[string]any{"DIO20": keys[1]}},
 			},
 		})
-		ports := retrieve(ctx, openLabJack(ctx), "470010001").
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
 			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
 		Expect(ports.Mux80Attached).To(BeTrue())
 		Expect(ports.DigitalInput).To(BeEmpty())
 	})
