@@ -473,6 +473,93 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Dispatch", func() {
+		set := func(path []string, value any) cluster.Action {
+			return cluster.NewSetAction(cluster.SetPayload{Path: path, Value: value})
+		}
+		request := func(
+			key cluster.Key,
+			acts ...cluster.Action,
+		) apicluster.DispatchRequest {
+			return apicluster.DispatchRequest{Key: key, Actions: acts}
+		}
+
+		It("Should apply the actions and keep the other fields", func(
+			ctx SpecContext,
+		) {
+			s := createCluster(ctx)
+			grantWrites(ctx, s.Rack)
+			brokers := []net.Address{{Host: "kafka-2.example.com"}}
+			MustSucceed(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				request(
+					s.Key,
+					set([]string{"name"}, "Renamed"),
+					set([]string{"brokers"}, brokers),
+				),
+			))
+			got := retrieveCluster(ctx, s.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Brokers).To(Equal(brokers))
+			Expect(got.Auth).To(Equal(s.Auth))
+		})
+
+		It("Should reject a read of a channel the user cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
+			s := createCluster(ctx)
+			grantWrites(ctx, s.Rack)
+			reads := []cluster.Read{{
+				Topic:   "plant",
+				Message: uuid.New(),
+				Index:   chs[0],
+				Channel: chs[1],
+			}}
+			Expect(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				request(s.Key, set([]string{"reads"}, reads)),
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveCluster(ctx, s.Key).Reads).To(BeEmpty())
+		})
+
+		It("Should move a cluster only with update access on the new rack", func(
+			ctx SpecContext,
+		) {
+			other := rack.Rack{
+				Name:         "Other",
+				Integrations: []string{cluster.Integration},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Rack.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Rack.NewWriter(tx).Delete(ctx, nil, other.Key)
+				})).To(Succeed())
+			})
+			s := createCluster(ctx)
+			move := request(s.Key, set([]string{"rack"}, other.Key))
+			grantWrites(ctx, s.Rack)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
+				Error().To(MatchError(access.ErrDenied))
+			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
+			Expect(retrieveCluster(ctx, s.Key).Rack).To(Equal(other.Key))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			s := createCluster(ctx)
+			Expect(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				request(s.Key, set([]string{"name"}, "Renamed")),
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveCluster(ctx, s.Key).Name).To(Equal(s.Name))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the cluster when delete is granted", func(ctx SpecContext) {
 			s := createCluster(ctx)
