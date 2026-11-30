@@ -84,14 +84,9 @@ package_module_name_map = { synnax-freighter = "freighter", synnax-x = "x" }
 exclude = ["\\.venv", "framework/tests"]
 # The tests import the simulators in the client examples.
 known_first_party = ["examples"]
-# The client example simulators that the tests import use these.
-per_rule_ignores = { DEP002 = [
-    "asyncua",
-    "confluent-kafka",
-    "flask",
-    "protobuf",
-    "pymodbus",
-] }
+# Only the client example simulators that the tests import use asyncua, flask, and
+# protobuf.
+per_rule_ignores = { DEP002 = ["asyncua", "flask", "protobuf"] }
 
 [tool.mypy]
 python_version = "3.13"
