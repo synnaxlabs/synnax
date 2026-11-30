@@ -392,9 +392,8 @@ TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
             ScanTaskConfig(p),
             synnax::task::Task{}
         );
-        const auto [devices, err] = scanner.scan(common::ScannerContext{});
-        ASSERT_OCCURRED_AS(
-            err,
+        const auto devices = ASSERT_OCCURRED_AS_P(
+            scanner.scan(common::ScannerContext{}),
             x::errors::Error(
                 "failed to retrieve error message for status code -2147467263"
             )
