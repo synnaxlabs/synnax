@@ -161,7 +161,6 @@ TEST_F(SinkClaimTest, testSinkWritesStateAfterReconnect) {
     EXPECT_EQ(mock->name_write_calls[3].at("DAC0"), 5);
     ASSERT_NIL(sink.stop());
 }
-}
 
 /// @brief it should refuse a write task config that names no device.
 TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
@@ -183,4 +182,5 @@ TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
     WriteTaskConfig cfg(client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     ASSERT_NE(p.error().message().find("device"), std::string::npos);
+}
 }
