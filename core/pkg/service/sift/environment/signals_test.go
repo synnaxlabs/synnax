@@ -133,7 +133,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Base: secret.Base{Name: "Sift API key"},
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
 		})).To(Succeed())
 		s := environment.Environment{
 			Key:       uuid.New(),

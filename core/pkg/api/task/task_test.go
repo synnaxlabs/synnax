@@ -112,7 +112,7 @@ func createSecret(ctx SpecContext) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "Key"}}}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("rk"))
+		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("rk"))
 	})).To(Succeed())
 	return s.Base().Key
 }
@@ -203,7 +203,7 @@ var _ = Describe("Dispatch", func() {
 			Base: secret.Base{Key: uuid.MustParse(routingKey), Name: "Routing key"},
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("rk"))
+			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("rk"))
 		})).To(Succeed())
 	})
 	createDraft := func(ctx SpecContext) task.Task {
