@@ -416,8 +416,8 @@ func (in InlineWrite) Validate() error {
 type WriteTargetType string
 
 const (
-	// PlainWriteTargetType publishes the JSON documents of one ICD message to one
-	// topic.
+	// PlainWriteTargetType publishes the JSON, text, or binary payloads of one ICD
+	// message to one topic.
 	PlainWriteTargetType WriteTargetType = "plain"
 	// SparkplugWriteTargetType sends a Sparkplug B command for one tag.
 	SparkplugWriteTargetType WriteTargetType = "sparkplug"
@@ -428,7 +428,8 @@ type WriteTargetVariant interface {
 	isWriteTargetVariant()
 }
 
-// PlainWriteTarget publishes the JSON documents of one ICD message to one topic.
+// PlainWriteTarget publishes the JSON, text, or binary payloads of one ICD message to
+// one topic.
 type PlainWriteTarget struct {
 	BaseWriteTarget
 	// Topic is the topic to publish to.
@@ -440,7 +441,7 @@ type PlainWriteTarget struct {
 	// ICD is the key of the ICD that holds the message.
 	ICD icd.Key `json:"icd" msgpack:"icd"`
 	// Message is the message the target publishes. A command on any bound channel
-	// publishes one document.
+	// publishes one payload.
 	Message icd.WriteMessage `json:"message" msgpack:"message"`
 }
 
