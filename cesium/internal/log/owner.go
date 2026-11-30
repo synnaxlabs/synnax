@@ -82,17 +82,25 @@ type Config struct {
 	// OnDurable gets the sequence and the records of each entry once its frame is
 	// synced, in log order and before the entry's ack, on the step of the owner. It
 	// must not block on the log.
+	//
+	// [REQUIRED]
 	OnDurable func(sequence uint64, records []Record)
 	// OnRefused gets the records of each entry that the log refuses and the error that
 	// refuses it, before the entry's ack. The log calls it on its step, or on the
 	// caller of Append for an entry refused at once. It must return at once.
+	//
+	// [REQUIRED]
 	OnRefused func(records []Record, err error)
 	// Prepare asks for the file of the log of generation next and returns at once. The
 	// hook later answers with Log.Prepared.
+	//
+	// [REQUIRED]
 	Prepare func(next uint64)
 	// OnSwitched reports that the log of generation is live, after every entry of the
 	// log before it went to OnDurable and before any entry of it does. It must return
 	// at once.
+	//
+	// [REQUIRED]
 	OnSwitched func(generation uint64)
 	// DB is the identity of the database.
 	//

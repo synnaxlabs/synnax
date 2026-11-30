@@ -28,16 +28,26 @@ var errClosed = errors.New("state is closed")
 // Config is the configuration of a state.
 type Config struct {
 	// Versions are the segment format versions that this binary reads.
+	//
+	// [REQUIRED]
 	Versions set.Set[uint16]
 	// Version is the segment format version of new segments, one of Versions.
+	//
+	// [REQUIRED]
 	Version uint16
 	// Append queues an entry for the log and returns at once. The state appends a
 	// Reserve with it before it gives out a value above the durable limit.
+	//
+	// [REQUIRED]
 	Append func(e *log.Entry)
 	// Executor runs each step of the owner. It must run every function it gets.
+	//
+	// [REQUIRED]
 	Executor func(f func())
 	// OnHead gets the durable snapshot that the head of the log of generation holds, on
 	// a step of the owner. It must return at once.
+	//
+	// [REQUIRED]
 	OnHead func(generation uint64, s *Snapshot)
 }
 

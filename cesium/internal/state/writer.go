@@ -47,14 +47,22 @@ type WriterKey struct {
 // WriterConfig is the configuration of a writer.
 type WriterConfig struct {
 	// Keys are the keys that the writer writes. Each is timed by Clock.
+	//
+	// [OPTIONAL]
 	Keys []WriterKey
 	// Clock is the clock key of every key. A writer that writes data against stored
 	// stamps does not list its clock in Keys, and pins the clock over its commits.
+	//
+	// [OPTIONAL]
 	Clock uint32
 	// Start is the first stamp that the writer may write.
+	//
+	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Bounded makes each claim cover one nanosecond at Start and grow to the end of
 	// each commit. A claim that is not bounded runs from Start to the end of time.
+	//
+	// [OPTIONAL]
 	Bounded bool
 }
 
