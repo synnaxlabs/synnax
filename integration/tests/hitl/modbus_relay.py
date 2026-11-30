@@ -11,8 +11,8 @@
 by the embedded Driver.
 
 The relay answers as unit 1 on port 4196. Coils 0 to 7 switch relays 1 to 8, and
-discrete inputs 0 to 7 read DI1 to DI8. The normally open contact of each of relays 1
-to 4 connects its DI to DGND, so relay N on reads DI N on.
+discrete inputs 0 to 7 read DI1 to DI8. The normally open contact of each of relays 1 to
+4 connects its DI to DGND, so relay N on reads DI N on.
 """
 
 import synnax as sy
@@ -29,8 +29,9 @@ HOST = "10.1.10.233"
 PORT = 4196
 UNIT = 1
 
-_WIRED = 4
+_WIRED_RELAYS = 4
 """Relays 1 to 4 connect to DI1 to DI4."""
+_LEVELS = [(1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1), (0, 0, 0, 0)]
 _LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
@@ -41,10 +42,6 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
     task_name = "HITL Modbus Relay Loopback"
     SAMPLE_RATE = 20 * sy.Rate.HZ
     STREAM_RATE = 10 * sy.Rate.HZ
-    LEVELS = [
-        *(tuple(int(i == on) for i in range(_WIRED)) for on in range(_WIRED)),
-        (0,) * _WIRED,
-    ]
 
     @classmethod
     def resources(cls) -> frozenset[str]:
@@ -89,7 +86,7 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                         index=idx.key,
                     ),
                 )
-                for n in range(_WIRED)
+                for n in range(_WIRED_RELAYS)
             ],
         )
 
@@ -107,7 +104,7 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                 data_type=sy.DataType.UINT8,
                 index=cmd_idx.key,
             )
-            for n in range(_WIRED)
+            for n in range(_WIRED_RELAYS)
         ]
         write = sy.modbus.WriteTask(
             name=f"{self.task_name} Write",
@@ -129,8 +126,8 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                     enable_auto_commit=True,
                 ) as writer,
             ):
-                for levels in self.LEVELS:
-                    self.log(f"Testing: relays 1 to {_WIRED} at {levels}")
+                for levels in _LEVELS:
+                    self.log(f"Testing: relays 1 to {_WIRED_RELAYS} at {levels}")
                     writer.write(
                         {
                             **dict(zip(commands, levels, strict=True)),
@@ -160,4 +157,4 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                 for samples, level in zip(got, levels, strict=True)
             ):
                 return
-        self.fail(f"DI1 to DI{_WIRED} read {got}, not {list(levels)}")
+        self.fail(f"DI1 to DI{_WIRED_RELAYS} read {got}, not {list(levels)}")
