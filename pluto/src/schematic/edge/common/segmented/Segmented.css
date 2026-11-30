@@ -112,6 +112,14 @@
     z-index: 10000;
 }
 
-.pluto-schematic-edge-form {
-    padding: 2rem;
+/* A line's type select is as wide as a text field. */
+.pluto-schematic-edge-form__type {
+    --pluto-control-width: 40rem;
+}
+
+/* The state of the path is as tall as a control, so it lines up with its label. */
+.pluto-schematic-edge-form__route {
+    display: flex;
+    align-items: center;
+    height: var(--pluto-height-medium);
 }
