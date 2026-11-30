@@ -214,12 +214,12 @@ export class Client extends query.Retriever<
   ): Promise<Chassis | Chassis[]> {
     const isSingle = !Array.isArray(chassis);
     const normalized = array.toArray(chassis).map((c) => chassisZ.parse(c));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
     const res = await this.dispatcher.create(
       normalized.map(({ key }) => key),
       async (dispatchKey) =>
         await query.optimistic({
-          rollbacks: apply(),
+          rollbacks,
           onOptimistic: opts.onOptimistic,
           commit: async () =>
             await this.cfg.unary.send(

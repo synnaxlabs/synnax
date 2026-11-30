@@ -206,7 +206,7 @@ export class Client extends query.Retriever<
   ): Promise<Slave | Slave[]> {
     const isSingle = !Array.isArray(slaves);
     const normalized = array.toArray(slaves).map((m) => slaveZ.parse(m));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
     const { store: statuses } = this.cfg.statuses;
     // A status streamed during the request is newer than the reply.
     const res = await this.dispatcher.create(
@@ -214,7 +214,7 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await statuses.track(async (since) => {
           const res = await query.optimistic({
-            rollbacks: apply(),
+            rollbacks,
             onOptimistic: opts.onOptimistic,
             commit: async () =>
               await this.cfg.unary.send(
