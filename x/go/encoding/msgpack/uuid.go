@@ -20,8 +20,7 @@ import (
 // RegisterUUID makes MessagePack encode a UUID as its 16 raw bytes, for the whole
 // process. Without it, uuid.UUID marshals to its 36 character text, and records that
 // earlier versions wrote fail to decode. Decoding accepts both widths. Call it once at
-// the start of a program, before any encoding: msgpack.Marshal and msgpack.Unmarshal
-// encode without going through Codec.
+// the start of a program, before any encoding or decoding.
 func RegisterUUID() {
 	msgpack.Register(
 		uuid.UUID{},

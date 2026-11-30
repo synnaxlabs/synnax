@@ -34,11 +34,7 @@ var NormalizeKeys = migrate.NormalizeKeys[string, Pair]("Pair")
 var RecoverKVPairKeys = migrate.New(
 	"v59_recover_kvpair_keys",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) (err error) {
-		prefix, err := msgpack.Codec.Encode("KVPair")
-		if err != nil {
-			return err
-		}
-		itr, err := tx.OpenIterator(kv.IterPrefix(prefix))
+		itr, err := tx.OpenIterator(kv.IterPrefix(msgpack.EncodeString("KVPair")))
 		if err != nil {
 			return err
 		}

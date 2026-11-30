@@ -46,7 +46,7 @@ var (
 	// Cores wrote Gob.
 	identityCodec = encoding.NewDecodeFallbackCodec(
 		json.Codec,
-		msgpack.Codec,
+		msgpack.Decoder,
 		gob.Codec,
 	)
 )

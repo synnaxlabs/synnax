@@ -32,18 +32,15 @@ var _ = Describe("UUID", func() {
 		xmsgpack.RegisterUUID()
 		Expect(msgpack.Marshal(key)).To(Equal(raw))
 	})
-	It("Should encode a UUID as its 16 raw bytes", func() {
-		Expect(xmsgpack.Codec.Encode(key)).To(Equal(raw))
-	})
 	It("Should decode a UUID from its 16 raw bytes", func() {
 		var decoded uuid.UUID
-		Expect(xmsgpack.Codec.Decode(raw, &decoded)).To(Succeed())
+		Expect(xmsgpack.Decoder.Decode(raw, &decoded)).To(Succeed())
 		Expect(decoded).To(Equal(key))
 	})
 	It("Should decode a UUID from its textual form", func() {
 		b := MustSucceed(msgpack.Marshal([]byte(key.String())))
 		var decoded uuid.UUID
-		Expect(xmsgpack.Codec.Decode(b, &decoded)).To(Succeed())
+		Expect(xmsgpack.Decoder.Decode(b, &decoded)).To(Succeed())
 		Expect(decoded).To(Equal(key))
 	})
 	It("Should return an error for an unparseable UUID", func() {

@@ -37,9 +37,7 @@ func Migrations(namespace string) []byte { return []byte(migrationPrefix + names
 
 // LegacyPrefix returns the key prefix that releases before v0.54 used for the table of
 // typeName: the type name encoded with msgpack.
-func LegacyPrefix(typeName string) ([]byte, error) {
-	return msgpack.Codec.Encode(typeName)
-}
+func LegacyPrefix(typeName string) []byte { return msgpack.EncodeString(typeName) }
 
 // primitive is a primary key type that a Codec can encode.
 type primitive interface {

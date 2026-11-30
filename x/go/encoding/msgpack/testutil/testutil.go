@@ -58,8 +58,13 @@ func (codec) EncodeStream(w io.Writer, v any) error {
 	return nil
 }
 
-func (codec) Decode(data []byte, v any) error { return xmsgpack.Codec.Decode(data, v) }
+func (codec) Decode(
+	data []byte,
+	v any,
+) error {
+	return xmsgpack.Decoder.Decode(data, v)
+}
 
 func (codec) DecodeStream(r io.Reader, v any) error {
-	return xmsgpack.Codec.DecodeStream(r, v)
+	return xmsgpack.Decoder.DecodeStream(r, v)
 }
