@@ -55,11 +55,11 @@ interface Request {
  * Creates a secret client on a fake transport and a pushed change stream. Each secret
  * that the transport returns has the uses of `core.usesOf`. A retrieve that asks for
  * uses waits in `core.held` while `core.holding` is set, then throws `core.failure` if
- * set. A create waits for `core.create`. A retrieve that selects by no key is a list fetch:
- * it counts in `listFetches` and returns no secrets. The cache reports errors to
- * `errors`, and a spec fails on each error that it does not take out.
- * With `closed`, the stream opens only once `open` is called. With `streamless`, the
- * cache has no stream, as a client with no cache has.
+ * set. A create waits for `core.create`. A retrieve that selects by no key is a list
+ * fetch: it counts in `listFetches` and returns no secrets. The cache reports errors to
+ * `errors`, and a spec fails on each error that it does not take out. With `closed`,
+ * the stream opens only once `open` is called. With `streamless`, the cache has no
+ * stream, as a client with no cache has.
  * @returns the client, the fake Core, the keys of each retrieve that asks for uses, and
  * functions that push a frame, send one change on the channel of uses, drop the stream
  * and wait for the reconnect, open a closed stream, and close the cache.
