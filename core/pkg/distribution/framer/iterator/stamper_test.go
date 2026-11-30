@@ -295,3 +295,71 @@ var _ = Describe("Reduced time", func() {
 		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
 	})
 })
+
+var _ = Describe("Time of clocks at different rates", func() {
+	It("Should read the time of a slow clock's series beside a fast clock", func(
+		ctx SpecContext,
+	) {
+		kv := DeferClose(memkv.New())
+		store := &storage.Layer{
+			KV:   kv,
+			Gorp: gorp.Wrap(kv),
+			TS: DeferClose(MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(xfs.NewMem()),
+				cesium.WithChunkSize(64),
+			))),
+		}
+		StartRun(store.Run)
+		dist := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+		// clocked creates an index and a data channel on it, and writes count samples
+		// of each, step apart from one second.
+		clocked := func(
+			name string,
+			count int,
+			step telem.TimeSpan,
+		) (channel.Channel, channel.Channel) {
+			index := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+				Name:     name + "_time",
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}}))[0]
+			data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+				Name:       name,
+				DataType:   telem.Float32T,
+				LocalIndex: index.LocalKey,
+			}}))[0]
+			stamps := make([]telem.TimeStamp, count)
+			for i := range stamps {
+				stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * step)
+			}
+			keys := channel.Keys{index.Key(), data.Key()}
+			w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:  keys,
+				Start: telem.SecondTS,
+				Sync:  new(true),
+			}))
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeries(stamps),
+				telem.MakeSeries(telem.Float32T, count),
+			}))).To(BeTrue())
+			MustCommit(w)
+			Expect(w.Close()).To(Succeed())
+			return index, data
+		}
+		slowIndex, slow := clocked("slow", 10, telem.Second)
+		_, fast := clocked("fast", 1000, 10*telem.Millisecond)
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      channel.Keys{slow.Key(), fast.Key()},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: 10,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		Expect(fr.Get(slow.Key()).Len()).To(Equal(int64(10)))
+		Expect(fr.Get(slowIndex.Key()).Len()).To(Equal(int64(10)))
+	})
+})
