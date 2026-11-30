@@ -2529,7 +2529,7 @@ describe("Series", () => {
     it("should keep only the samples of a sub series", () => {
       const original = new Series({ data: new Float64Array([1, 2, 3, 4]) });
       const realigned = original.sub(2).reAlign(10n);
-      expect(Array.from(realigned.data)).toEqual([3, 4]);
+      expect(Array.from(realigned)).toEqual([3, 4]);
       expect(realigned.length).toBe(2);
       expect(realigned.alignmentBounds).toEqual({ lower: 10n, upper: 12n });
     });
@@ -2538,7 +2538,7 @@ describe("Series", () => {
       const alloc = Series.alloc({ capacity: 4, dataType: DataType.FLOAT64 });
       alloc.write(new Series({ data: new Float64Array([1, 2]) }));
       const realigned = alloc.reAlign(10n);
-      expect(Array.from(realigned.data)).toEqual([1, 2]);
+      expect(Array.from(realigned)).toEqual([1, 2]);
       expect(realigned.length).toBe(2);
     });
 
