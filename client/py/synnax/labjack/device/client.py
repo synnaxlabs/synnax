@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax.labjack.device import actions_gen
 from synnax.labjack.device.actions_gen import Action
 from synnax.labjack.device.types_gen import (
     Cursor,
@@ -62,13 +63,12 @@ class Client:
     def create(self, devices: list[Device]) -> list[Device]: ...
 
     def create(self, devices: Device | list[Device]) -> Device | list[Device]:
-        """Creates devices, or replaces the devices whose keys exist. The Core gives
-        each new device an unknown status.
+        """Creates devices. The Core gives each one an unknown status.
 
-        :param devices: The devices to create or replace.
+        :param devices: The devices to create.
         :returns: The stored devices, without their statuses.
-        :raises ValidationError: If a device is invalid, its rack does not exist, or it
-            replaces a device of another model.
+        :raises ValidationError: If a device is invalid, its key exists, or its rack
+            does not exist.
         """
         is_single = not isinstance(devices, list)
         req = _CreateRequest(devices=normalize(devices))
@@ -87,6 +87,17 @@ class Client:
         """
         req = _DispatchRequest(key=key, actions=normalize(actions))
         self._client.send("/labjack/device/dispatch", req, Empty)
+
+    def rename(self, key: Key, name: str) -> None:
+        """Renames a device.
+
+        :param key: The key of the device.
+        :param name: The new name of the device.
+        :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        self.dispatch(key, action)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes devices with their statuses. Deleting a missing device succeeds.

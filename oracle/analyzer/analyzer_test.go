@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -227,6 +228,55 @@ var _ = Describe("Analyzer", func() {
 			Expect(field.Domains["validate"].Expressions).To(HaveExactElements(
 				HaveField("Name", "min"),
 				HaveField("Name", "max"),
+			))
+		})
+
+		DescribeTable("Should keep a unique rule for each key",
+			func(items string) {
+				source := `
+					Item struct {
+						channel uint32
+						key     uint32
+					}
+					Entry struct {
+						` + items + `
+					}
+				`
+				table, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				entry := MustBeOk(table.Get("test.Entry"))
+				form, ok := entry.Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				field := MustBeOk(form.Field("items"))
+				Expect(validation.Parse(field.Domains["validate"]).Unique).
+					To(HaveExactElements("channel", "key"))
+			},
+			Entry("on two lines", `items Item[] {
+				@validate unique channel
+				@validate unique key
+			}`),
+			Entry("in one block", `items Item[] {
+				@validate {
+					unique channel
+					unique key
+				}
+			}`),
+		)
+
+		It("Should reject a unique rule that a field declares twice", func() {
+			source := `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] {
+						@validate unique channel
+						@validate unique channel
+					}
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring(
+				"field items declares @validate unique channel twice",
 			))
 		})
 	})
@@ -1315,6 +1365,15 @@ Node union on variant {
 					items Item[] { @validate unique index }
 				}
 			`, "test.Entry.items has a unique rule, but test.Item has no field index"),
+			Entry("with an unknown second key", `
+				Item struct { channel uint32 }
+				Entry struct {
+					items Item[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`, "test.Entry.items has a unique rule, but test.Item has no field key"),
 			Entry("with a key path", `
 				Item struct { channel uint32 }
 				Entry struct {
@@ -1333,6 +1392,25 @@ Node union on variant {
 					items Item[] { @validate unique channels }
 				}
 			`, "its key channels is not a required scalar field"),
+		)
+
+		DescribeTable(
+			"Should accept a portable pattern",
+			func(pattern string) {
+				_, diag := Analyze(`
+					Device struct {
+						host string { @validate pattern "`+pattern+`" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+			Entry("with a non-capturing group", `^(?:[a-z0-9-]+[.])*[a-z]+$`),
+			Entry("with an escaped parenthesis before a ?", `^\\(?[0-9]{3}\\)?$`),
+			Entry("with (? in a class", `^[(?]+$`),
+			Entry("with an escaped backslash before d", `^\\\\d$`),
+			Entry("with counted repeats", `^[a-z]{2}[0-9]{1,}[a-f]{1,4}$`),
+			Entry("with braces in a class", `^[{}a-z]+$`),
+			Entry("with an escaped brace", `^\\{[a-z]+\\}$`),
 		)
 
 		It("Should accept a unique rule on a scalar field of the items", func() {
@@ -1465,6 +1543,133 @@ Node union on variant {
 					min float64 { @go validate max 3 }
 				}
 			`, "test.Range.min has a @go validate rule, but only lt <field> and"),
+			Entry("with a portable pattern that is not a regex", `
+				Device struct {
+					name string { @validate pattern "^(a$" }
+				}
+			`, "test.Device.name has a pattern rule that is not valid"),
+			Entry("with both a portable and a Go pattern", `
+				Device struct {
+					name string {
+						@validate pattern "^a$"
+						@go validate pattern "^b$"
+					}
+				}
+			`, "test.Device.name has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern that hides the pattern of its type", `
+				Host = string { @validate pattern "^h" }
+				Device struct {
+					host Host { @go validate pattern "^x" }
+				}
+			`, "test.Device.host has both a @validate and a @go validate pattern rule"),
+			Entry("with a portable pattern in RE2-only syntax", `
+				Device struct {
+					name string { @validate pattern "(?i)^a$" }
+				}
+			`, "test.Device.name has a pattern rule with (?i, which Go, JavaScript"),
+			Entry("with a portable pattern with a dot", `
+				Device struct {
+					name string { @validate pattern "^a.b$" }
+				}
+			`, "test.Device.name has a pattern rule with ., which Go, JavaScript"),
+			Entry("with a portable pattern with a negated class", `
+				Device struct {
+					name string { @validate pattern "^[^/]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [^, which Go, JavaScript"),
+			Entry("with a portable pattern with non-ASCII text", `
+				Device struct {
+					name string { @validate pattern "^é+$" }
+				}
+			`, "test.Device.name has a pattern rule with é, which Go, JavaScript"),
+			Entry("with a portable pattern with a POSIX class", `
+				Device struct {
+					name string { @validate pattern "^[[:alpha:]]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [:, which Go, JavaScript"),
+			Entry("with a portable pattern with a collating element", `
+				Device struct {
+					name string { @validate pattern "^[[.a-z]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [., which Go, JavaScript"),
+			Entry("with a portable pattern with an equivalence class", `
+				Device struct {
+					name string { @validate pattern "^[[=a=]]+$" }
+				}
+			`, "test.Device.name has a pattern rule with [=, which Go, JavaScript"),
+			Entry("with a portable pattern with a Unicode class in a class", `
+				Device struct {
+					name string { @validate pattern "^[a\\s]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\s, which Go, JavaScript"),
+			Entry("with a portable pattern with a named group", `
+				Device struct {
+					name string { @validate pattern "^(?P<n>a)$" }
+				}
+			`, "test.Device.name has a pattern rule with (?P, which Go, JavaScript"),
+			Entry("with a portable pattern with a Unicode class", `
+				Device struct {
+					name string { @validate pattern "^\\d+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\d, which Go, JavaScript"),
+			Entry("with a portable pattern with a literal brace", `
+				Device struct {
+					name string { @validate pattern "^{[a-z]+}$" }
+				}
+			`, "test.Device.name has a pattern rule with {, which Go, JavaScript"),
+			Entry("with a portable pattern with a repeat with no lower bound", `
+				Device struct {
+					name string { @validate pattern "^a{,3}$" }
+				}
+			`, "test.Device.name has a pattern rule with {, which Go, JavaScript"),
+			Entry("with a portable pattern with a lone closing brace", `
+				Device struct {
+					name string { @validate pattern "^a{2}}$" }
+				}
+			`, "test.Device.name has a pattern rule with }, which Go, JavaScript"),
+			Entry("with a portable pattern with a bell escape", `
+				Device struct {
+					name string { @validate pattern "^\\a$" }
+				}
+			`, "test.Device.name has a pattern rule with \\a, which Go, JavaScript"),
+			Entry("with a portable pattern with a word-boundary escape", `
+				Device struct {
+					name string { @validate pattern "^\\<[a-z]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\<, which Go, JavaScript"),
+			Entry("with a portable pattern with a hex escape", `
+				Device struct {
+					name string { @validate pattern "^[a-z\\xE0-\\xFF]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\x, which Go, JavaScript"),
+			Entry("with a portable pattern with an octal escape", `
+				Device struct {
+					name string { @validate pattern "^\\351$" }
+				}
+			`, "test.Device.name has a pattern rule with \\3, which Go, JavaScript"),
+			Entry("with a portable pattern on a number", `
+				Range struct {
+					min float64 { @validate pattern "^a$" }
+				}
+			`, "test.Range.min has a pattern rule, but only a string can"),
+			Entry("with a portable pattern on a uuid", `
+				Device struct {
+					key uuid { @validate pattern "^a$" }
+				}
+			`, "test.Device.key has a pattern rule, but only a string can"),
+			Entry("with an empty portable pattern", `
+				Device struct {
+					name string { @validate pattern "" }
+				}
+			`, "test.Device.name has a pattern rule, but it takes a"),
+			Entry("with a portable pattern that is not a string", `
+				Device struct {
+					name string { @validate pattern foo }
+				}
+			`, "test.Device.name has a pattern rule, but it takes a"),
+			Entry("with a portable pattern on a number alias", `
+				Count = int32 { @validate pattern "^1" }
+			`, "test.Count has a pattern rule, but only a string can"),
 			Entry("with a pattern on a number", `
 				Range struct {
 					min float64 { @go validate pattern "^a$" }

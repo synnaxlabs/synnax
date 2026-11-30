@@ -14,7 +14,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { compare, id, map, math, search, unique } from "@synnaxlabs/x";
+import { array, compare, id, map, math, search, unique } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -134,8 +134,8 @@ export type TopicPick = Map<string, ShapePick>;
 export type TopicPicks = Map<string, TopicPick>;
 
 /** @returns the pick of the shape that the most messages had, which sets a format. */
-export const formatOf = (pick: TopicPick): ShapePick | null =>
-  ICD.Write.mostCommon([...pick.values()], ({ shape }) => shape.count ?? 0);
+export const formatOf = (pick: TopicPick): ShapePick | undefined =>
+  array.maxBy([...pick.values()], ({ shape }) => shape.count ?? 0);
 
 /**
  * @returns the picks of a topic that each add a message, and the picks that extend each
@@ -197,8 +197,14 @@ const takenBy = (
     const takenOf = (shape: Shape): ShapeTaken => {
       // A target holds a whole topic, so one in the task takes all its values.
       if (whole) return { pointers: new Set(shape.leaves.map((l) => l.pointer)) };
-      const route = ICD.route(shape.leaves, entry.messages, ({ fields }) =>
-        fields.map(({ pointer }) => pointer),
+      const sampled = shape.leaves.map((l) => ({
+        ...l,
+        sample: shape.samples.get(l.pointer) ?? "",
+      }));
+      const route = ICD.route(
+        { fields: sampled, containers: shape.containers, count: shape.count },
+        entry.messages,
+        ({ fields }) => fields.map(({ pointer }) => pointer),
       );
       const { message } = route;
       const pointers = new Set(message?.fields.map((f) => f.pointer));
@@ -464,6 +470,11 @@ export interface TopicPickerProps {
   value: TopicPicks;
   onChange: (value: TopicPicks) => void;
   onAddByName: (topic: string) => void;
+  /**
+   * @returns why adding topic by name is off, or undefined when it is on. Topic is ""
+   * until the user names it.
+   */
+  addByNameDisabledReason?: (topic: string) => string | undefined;
   /** Shows at the foot of the list, such as a field that every pick shares. */
   children?: ReactNode;
 }
@@ -478,6 +489,7 @@ export const TopicPicker = ({
   value,
   onChange,
   onAddByName,
+  addByNameDisabledReason,
   children,
 }: TopicPickerProps) => {
   const [term, setTerm] = useState("");
@@ -584,7 +596,11 @@ export const TopicPicker = ({
   else pane = <ICD.Picker.Notice message="Select a topic to see what it sends." />;
 
   const addByName = (
-    <ICD.Picker.SideAction hint={unlistedHint} onClick={() => onAddByName(trimmed)}>
+    <ICD.Picker.SideAction
+      hint={unlistedHint}
+      disabledReason={addByNameDisabledReason?.(trimmed)}
+      onClick={() => onAddByName(trimmed)}
+    >
       {trimmed === "" ? "Add a topic by name" : `Add “${trimmed}” as a topic`}
     </ICD.Picker.SideAction>
   );

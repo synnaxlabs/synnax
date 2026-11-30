@@ -61,16 +61,16 @@ public:
     );
 };
 
-/// @brief Readers gives each device of an integration one read task at a time, since
+/// @brief ReadClaims gives each device of an integration one read task at a time, since
 /// two tasks that read one stream would each get only part of it. It is safe for
 /// concurrent use.
-class Readers {
+class ReadClaims {
     std::string kind;
     std::shared_ptr<Holders> holders = std::make_shared<Holders>();
 
 public:
     /// @param kind names the devices in errors, such as "serial".
-    explicit Readers(std::string kind);
+    explicit ReadClaims(std::string kind);
 
     /// @brief claims the device with key for task until the claim is destroyed. A task
     /// can claim a device that it holds again.

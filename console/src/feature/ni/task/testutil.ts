@@ -13,7 +13,6 @@ import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import type { FC } from "react";
-import { expect } from "vitest";
 
 import { Device } from "@/feature/ni/device";
 import type { Task } from "@/platform/task";
@@ -31,19 +30,21 @@ export interface CreateNIDeviceOptions extends Partial<Omit<New, "properties">> 
 }
 
 /**
- * Creates a rack and a configured NI device on the live Core. The device gets a unique
- * identifier so channels created from it never collide across runs.
+ * Creates a configured NI device on the live Core, on a new rack unless the options
+ * name one. The device gets a unique identifier so channels created from it never
+ * collide across runs.
  */
 export const createNIDevice = async (
   client: Synnax,
-  { properties, ...overrides }: CreateNIDeviceOptions = {},
+  { properties, rack, ...overrides }: CreateNIDeviceOptions = {},
 ): Promise<Device.Device> => {
-  const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+  const rackKey =
+    rack ?? (await client.racks.create({ name: uniqueName("ni_rack") })).key;
   const dev = await client.devices.create(
     {
       key: id.create(),
       name: uniqueName("ni_dev"),
-      rack: rack.key,
+      rack: rackKey,
       location: "Dev1",
       make: Device.MAKE,
       model: "TEST-MODEL",
@@ -128,24 +129,4 @@ export const renderNITaskForm = async (
   });
   await awaitEditableForm();
   return { ...result, statuses };
-};
-
-/**
- * Polls the captured statuses until one's message or description matches. Uses
- * expect.poll with an extended timeout because the failing operation round-trips
- * against the live Core before raising the status.
- */
-export const awaitStatusDescription = async (
-  statuses: Status.NotificationSpec[],
-  pattern: RegExp,
-): Promise<void> => {
-  await expect
-    .poll(
-      () =>
-        statuses.some(
-          (s) => pattern.test(s.description ?? "") || pattern.test(s.message),
-        ),
-      { timeout: 10_000, message: `no status matching ${pattern}` },
-    )
-    .toBe(true);
 };

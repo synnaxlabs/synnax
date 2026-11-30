@@ -39,16 +39,19 @@ const (
 type OrderField int32
 
 const (
-	OrderField_ORDER_FIELD_NAME OrderField = 0
+	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
+	OrderField_ORDER_FIELD_NAME        OrderField = 1
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
-		0: "ORDER_FIELD_NAME",
+		0: "ORDER_FIELD_UNSPECIFIED",
+		1: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
-		"ORDER_FIELD_NAME": 0,
+		"ORDER_FIELD_UNSPECIFIED": 0,
+		"ORDER_FIELD_NAME":        1,
 	}
 )
 
@@ -356,7 +359,7 @@ func (x *Order) GetField() OrderField {
 	if x != nil {
 		return x.Field
 	}
-	return OrderField_ORDER_FIELD_NAME
+	return OrderField_ORDER_FIELD_UNSPECIFIED
 }
 
 func (x *Order) GetDescending() bool {
@@ -563,10 +566,11 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x06_afterB\b\n" +
 	"\x06_limit\"G\n" +
 	"\x10RetrieveResponse\x123\n" +
-	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels*\"\n" +
+	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels*?\n" +
 	"\n" +
-	"OrderField\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x00B\xad\x01\n" +
+	"OrderField\x12\x1b\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01B\xad\x01\n" +
 	"\x12com.api.channel.pbB\fChannelProtoP\x01Z/github.com/synnaxlabs/synnax/pkg/api/channel/pb\xa2\x02\x03ACP\xaa\x02\x0eApi.Channel.Pb\xca\x02\x0eApi\\Channel\\Pb\xe2\x02\x1aApi\\Channel\\Pb\\GPBMetadata\xea\x02\x10Api::Channel::Pbb\x06proto3"
 
 var (

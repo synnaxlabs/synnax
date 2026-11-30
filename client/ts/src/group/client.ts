@@ -48,13 +48,14 @@ import { resource } from "@/resource";
 export const ACTION_CHANNEL_NAME = "sy_group_action_set";
 export const DELETE_CHANNEL_NAME = "sy_group_delete";
 
-const createReqZ = z.object({
+const newZ = z.object({
   key: keyZ.optional(),
   name: z.string(),
   scope: resource.typeZ.optional(),
   parent: resource.idZ.optional(),
 });
-const createResZ = z.object({ group: groupZ });
+const createReqZ = z.object({ groups: newZ.array() });
+const createResZ = z.object({ groups: groupZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -67,7 +68,7 @@ const retrieveMultiParamsZ = z.union([
 ]);
 const retrieveAncestorsReqZ = z.object({ keys: keyZ.array() });
 
-export interface CreateParams extends z.input<typeof createReqZ> {}
+export interface CreateParams extends z.input<typeof newZ> {}
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 
 export interface ClientConfig {
@@ -131,8 +132,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
    * group to the cache.
    */
   createRequest(params: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
-    const payload = zod.parse(createReqZ, params, { label: "group create request" });
-    const { key, name, scope, parent } = payload;
+    const created = zod.parse(newZ, params, { label: "group create request" });
+    const payload = { groups: [created] };
+    const { key, name, scope, parent } = created;
     if (key == null || scope == null) return { endpoint: "/group/create", payload };
     return {
       endpoint: "/group/create",
@@ -209,7 +211,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
    */
   async create(params: CreateParams): Promise<Group> {
     const { endpoint, payload, apply } = this.createRequest(params);
-    const { group } = await query.optimistic({
+    const {
+      groups: [group],
+    } = await query.optimistic({
       rollbacks: apply == null ? [] : [apply()],
       commit: async () =>
         await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ),

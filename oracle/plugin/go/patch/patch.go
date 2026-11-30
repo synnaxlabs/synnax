@@ -603,8 +603,11 @@ type fileData struct {
 
 // structData is the template view of a struct, or of a union variant.
 type structData struct {
-	GoName   string
-	Receiver string
+	GoName string
+	// TypeParams is the receiver type parameter list of a generic struct, such as
+	// "[Details]", or empty.
+	TypeParams string
+	Receiver   string
 	// Fields are the fields that Patch edits, or nil when the struct gets no Patch.
 	Fields  []fieldData
 	Patched bool
@@ -682,6 +685,7 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			if err != nil {
 				return nil, errors.Wrap(err, n.typ.QualifiedName)
 			}
+			sd.TypeParams = typeParams(n.typ)
 			data.Structs = append(data.Structs, sd)
 		}
 	}
@@ -1076,6 +1080,20 @@ func named(name string) func(resolution.Field) bool {
 	return func(f resolution.Field) bool { return f.Name == name }
 }
 
+// typeParams returns the receiver type parameter list of a generic struct, such as
+// "[Details]", or "" for a type that is not generic.
+func typeParams(typ resolution.Type) string {
+	params := resolution.NonDefaultedTypeParams(resolution.TypeParams(typ.Form))
+	if len(params) == 0 {
+		return ""
+	}
+	names := make([]string, len(params))
+	for i, tp := range params {
+		names[i] = tp.Name
+	}
+	return "[" + strings.Join(names, ", ") + "]"
+}
+
 // receiver returns the initials of goName, with a "v" suffix when they would shadow a
 // name that a generated method uses.
 func receiver(goName string) string {
@@ -1177,11 +1195,11 @@ func ({{$r}} *{{.GoName}}) HashContent(h *content.Hash) {
 {{- end}}
 {{define "struct"}}
 {{- $r := .Receiver}}
-{{- $t := .GoName}}
+{{- $t := printf "%s%s" .GoName .TypeParams}}
 {{- if .Patched}}
 
 // Patch applies the path action at c, which is not done, to the value.
-func ({{$r}} *{{.GoName}}) Patch(c patch.Cursor) error {
+func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 {{- range .Fields}}
 	case "{{.JSONName}}":
@@ -1233,12 +1251,12 @@ func ({{$r}} *{{.GoName}}) Patch(c patch.Cursor) error {
 {{- if .Key}}
 
 // PatchKey returns the key that paths name the value by in a list.
-func ({{$r}} *{{.GoName}}) PatchKey() string { return {{.Key}} }
+func ({{$r}} *{{$t}}) PatchKey() string { return {{.Key}} }
 {{- end}}
 {{- if .Hashed}}
 
 // HashContent writes the content of the value to h, without its keys.
-func ({{$r}} *{{.GoName}}) HashContent(h *content.Hash) {
+func ({{$r}} *{{$t}}) HashContent(h *content.Hash) {
 {{- range .Hash}}
 	{{.}}
 {{- end}}

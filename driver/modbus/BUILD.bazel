@@ -59,6 +59,7 @@ cc_test(
         "//driver/modbus",
         "//driver/modbus/testutil",
         "//driver/pipeline/testutil",
+        "//x/cpp/defer",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
