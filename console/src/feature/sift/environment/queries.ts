@@ -101,9 +101,13 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   },
   update: async ({ value, client, set, stored }) => {
     const { key, status: _, ...data } = value();
-    if (stored == null || primitive.isZero(key)) {
-      const created = uuid.create();
-      set(formPath.key, created);
+    // The key is set before the create, so a retry after a failed create sends it.
+    if (stored == null) {
+      let created = key;
+      if (primitive.isZero(created)) {
+        created = uuid.create();
+        set(formPath.key, created);
+      }
       await client.sift.environments.create({ ...data, key: created });
       return;
     }

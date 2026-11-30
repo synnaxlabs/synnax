@@ -13,7 +13,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createAPIKey, createEnvironment, createRack } from "@/feature/sift/testutil";
+import { createAPIKey, createEnvironment } from "@/feature/sift/testutil";
+import { createRunningRack } from "@/platform/device/testutil";
 import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
@@ -21,10 +22,12 @@ import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
 
-describe("Sift.Environment.useConnectModal", async () => {
-  const rack = await createRack(client);
+// The modal saves only on a rack with a running Driver, and a heartbeat lasts one test.
+const createRack = async () => await createRunningRack(client, "sift");
 
+describe("Sift.Environment.useConnectModal", () => {
   it("should populate the form from an existing environment", async () => {
+    const rack = await createRack();
     const env = await createEnvironment(client, rack.key);
     await renderModalOpener(
       Sift.Environment.useConnectModal,
@@ -38,6 +41,7 @@ describe("Sift.Environment.useConnectModal", async () => {
   });
 
   it("should require a host and an API key", async () => {
+    const rack = await createRack();
     await renderModalOpener(Sift.Environment.useConnectModal, [{ rack: rack.key }], {
       client,
     });
@@ -48,6 +52,7 @@ describe("Sift.Environment.useConnectModal", async () => {
   });
 
   it("should create an environment", async () => {
+    const rack = await createRack();
     const apiKey = await createAPIKey(client);
     const name = uniqueName("sift_env");
     await renderModalOpener(Sift.Environment.useConnectModal, [{ rack: rack.key }], {
@@ -76,6 +81,7 @@ describe("Sift.Environment.useConnectModal", async () => {
   });
 
   it("should save an edit and keep the fields it did not change", async () => {
+    const rack = await createRack();
     const env = await createEnvironment(client, rack.key);
     await renderModalOpener(
       Sift.Environment.useConnectModal,
@@ -99,6 +105,7 @@ describe("Sift.Environment.useConnectModal", async () => {
   });
 
   it("should switch an edit to plaintext and keep the other fields", async () => {
+    const rack = await createRack();
     const env = await createEnvironment(client, rack.key);
     await renderModalOpener(
       Sift.Environment.useConnectModal,
@@ -121,6 +128,7 @@ describe("Sift.Environment.useConnectModal", async () => {
   });
 
   it("should save a change to the TLS server trust", async () => {
+    const rack = await createRack();
     const env = await createEnvironment(client, rack.key);
     await renderModalOpener(
       Sift.Environment.useConnectModal,
@@ -136,6 +144,31 @@ describe("Sift.Environment.useConnectModal", async () => {
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
         name: env.name,
         transport: { type: "tls", serverTrust: { type: "validation_disabled" } },
+      }),
+    );
+  });
+
+  it("should move an environment to another rack", async () => {
+    const rack = await createRack();
+    const other = await createRack();
+    const env = await createEnvironment(client, rack.key);
+    await renderModalOpener(
+      Sift.Environment.useConnectModal,
+      [{ deviceKey: env.key }],
+      {
+        client,
+      },
+    );
+    await screen.findByDisplayValue(env.name);
+    fireEvent.click(await findDialogTriggerByText(rack.name));
+    fireEvent.click(await findOption("driver", other.name));
+    pressSaveTrigger();
+    await waitFor(async () =>
+      expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
+        rack: other.key,
+        name: env.name,
+        address: env.address,
+        apiKey: env.apiKey,
       }),
     );
   });
