@@ -247,9 +247,10 @@ Field groups per make:
   refuses a `file` certificate of another rack, or a rack that does not run them.
 
 A connected resource has no scanned identity: the connect form writes its identity
-group, `rack` included. The OPC UA certificate pin is a narrow write that only moves
-`server_trust` from `first_use` to `pinned`. `configured` does not exist. A discovered
-resource is unconfigured while `identifier` is empty.
+group, `rack` included. The OPC UA certificate pin is a `pin` action on `dispatch` that
+moves `server_trust` from `first_use` to `pinned`, and only a `pin` pins a certificate.
+`configured` does not exist. A discovered resource is unconfigured while `identifier` is
+empty.
 
 Task configs reference a resource by its typed key: `ni.Device.Key` on NI channels
 (`schemas/synnax/ni.oracle:489,941,1389`), `labjack.Device.Key` on `labjack.oracle:216`,
@@ -298,22 +299,22 @@ scanner writes only the identity group. The scanner and the user send patch acti
 the same `dispatch` route, and each action changes one field, so concurrent edits to
 different fields both survive. The route does not check field groups: each writer keeps
 to its group. A connected resource has no scanned identity, so its user writes both
-groups, `server_trust` included.
+groups. Only three writes change `server_trust`: a `pin`, a write that secures an
+unsecured connection at first use, and a write that removes security. To trust a renewed
+certificate, the user removes security and secures the connection again at first use.
 
 The OPC UA scan task resolves the parked `unresolved` bindings of a server when it
 connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, its
 channel key, which `@validate unique channel` keeps unique. Validation refuses an entry
 whose `key` is not its `channel`, so a `patch.Set` on `channel` alone fails. For each
-resolved binding, the scan task sends one dispatch: `patch.Insert` into `reads` or
-`writes`, and `patch.Remove` on its `unresolved` entry. `patch.Insert` skips a key that
-is already there, so `Apply` on a server refuses a dispatch whose `patch.Insert` finds
-its key. The check runs in the writer's transaction, so a concurrent user edit cannot
-slip in. When `Apply` refuses, the entry stays in `unresolved` and the server status
-warns; the others still resolve. These fields are in the configuration group, so the
-scan task and the user both write them. Clients write a keyed list one entry at a time,
-with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`; `patch.diff`
-diffs a keyed list by key, never as one whole-list `patch.Set`. Other than the
-certificate pin, the Driver writes a resource only through `dispatch`.
+resolved binding, the scan task sends a `resolve` action with `key`, `from`, and `node`.
+`Apply` moves the parked binding with `key` into `reads` or `writes` at `node`. It does
+nothing when no parked binding has `key`, or when the parked node is no longer `from`,
+so a user edit made after the scan read the binding survives. These fields are in the
+configuration group, so the scan task and the user both write them. Clients write a
+keyed list one entry at a time, with `patch.Insert`, `patch.Remove`, and `patch.Set` on
+`<list>/<key>`; `patch.diff` diffs a keyed list by key, never as one whole-list
+`patch.Set`. The Driver writes a resource only through `dispatch`.
 
 When hardware appears on another rack, the scanner sends `patch.Set` on `rack`. `Apply`
 treats it as a move: it moves the modules of a chassis to the new rack and rewrites the
@@ -361,11 +362,12 @@ Each resource gets routes under its integration: `/ni/device/create`,
 `/ni/device/retrieve`, `/ni/device/dispatch`, `/ni/device/delete`, and the same for
 `/ni/chassis`, `/ethercat/master`, `/opcua/server`, and the rest. `dispatch` serves the
 Driver and the Console. It takes `patch.Set`, `patch.Remove`, `patch.Insert`, and
-`patch.Move` actions, as the other dispatch resources do. No resource has an `update`
-route: `dispatch` is the one write path, and a batch accepts it. `create` refuses a key
-that exists. Access control stays per resource. Retrieve filters are the struct's
-`@filter` fields plus `search_term` and `include_status`. The generic `/device/*` routes
-are deleted. `/opcua/server/pin` is the narrow write for the certificate pin (§4.1).
+`patch.Move` actions, as the other dispatch resources do, and an OPC UA server also
+takes `pin` and `resolve`. No resource has an `update` route: `dispatch` is the one
+write path, and a batch accepts it. `create` refuses a key that exists. Access control
+stays per resource. Retrieve filters are the struct's `@filter` fields plus
+`search_term` and `include_status`. The generic `/device/*` routes are deleted. The pin
+and the resolve are actions, not routes.
 
 Clients expose one namespace per resource: `client.ni.devices`, `client.ni.chassis`,
 `client.labjack.devices`, `client.ethercat.masters`, `client.ethercat.slaves`,
@@ -535,15 +537,16 @@ green at every step. The migration brings 0.59 data forward near the end.
   OPC UA, Modbus, HTTP: the Oracle structs, generated types in four languages, the
   writers, and routes. Each lands dark. NI, OPC UA, and HTTP landed with an `Update`
   union and `/update` routes; each moves to `dispatch` in its clients too. OPC UA gains
-  `unresolved` and a `key` on each `Read` and `Write`, patched per key. These shapes
-  have not shipped, so no migration rewrites them.
+  `unresolved`, a `key` on each `Read` and `Write`, and the `pin` and `resolve` actions.
+  These shapes have not shipped, so no migration rewrites them.
 - **Phases 8a to 8c: Schemas and services.** MQTT, Kafka, Sift, with types and roles.
 - **Phase 8d: Create and rename.** For every make, LabJack included, `Create` refuses a
   key that exists, a batch accepts the `dispatch` route, and each client gets `rename`.
 - **Phases 9 to 14: Driver, one integration each.** Scanner and tasks on the typed
   client. Phase 9 also adds `common::Sync<D>`. OPC UA adds certificate login, and its
-  scan task resolves parked `ns=` bindings on connect through `dispatch`. It also
-  resolves the parked `ns=` node IDs of the server's tasks through `/task/dispatch`.
+  scan task pins with `pin` and resolves parked `ns=` bindings on connect with
+  `resolve`. It also resolves the parked `ns=` node IDs of the server's tasks through
+  `/task/dispatch`.
 - **Phases 14a to 14c: Core tasks.** MQTT, Kafka, Sift; 14a makes the scan task generic.
 - **Phases 15 to 20: Console, one integration each.** Forms, tree items, menus, links,
   and palette commands on the typed client. Each phase removes its make from `make.tsx`;
