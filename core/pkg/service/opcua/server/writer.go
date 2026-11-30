@@ -49,7 +49,8 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // prepare validates s and normalizes the node ID of each binding. Beyond the schema
 // rules, it refuses a bracketed endpoint host that is not an IPv6 address, a malformed
-// field path, two reads on one node, field, and index, and two writes to one node.
+// field path, two reads on one node, field, and index, two writes to one node, and an
+// unresolved binding whose node ID does not name its namespace by index.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -62,6 +63,7 @@ func prepare(s *Server) error {
 	)
 	prepareReads(v, s.Reads)
 	prepareWrites(v, s.Writes)
+	prepareUnresolved(v, s)
 	return v.Error()
 }
 
@@ -77,11 +79,12 @@ func validIPv6Host(endpoint string) bool {
 	return ok && ip != nil && strings.Contains(host, ":")
 }
 
+type readKey struct {
+	node, field string
+	index       channel.Key
+}
+
 func prepareReads(v *validate.Validator, reads []Read) {
-	type readKey struct {
-		node, field string
-		index       channel.Key
-	}
 	keys := make(set.Set[readKey], len(reads))
 	for i := range reads {
 		r := &reads[i]
@@ -112,6 +115,66 @@ func prepareWrites(v *validate.Validator, writes []Write) {
 		w.Node = node
 		v.Ternaryf(path, nodes.Contains(node), "duplicates the write to %s", node)
 		nodes.Add(node)
+	}
+}
+
+// prepareUnresolved refuses the unresolved bindings that would fail as reads or writes
+// after the scan task resolves them. It compares node IDs in canonical form but stores
+// them as sent.
+func prepareUnresolved(v *validate.Validator, s *Server) {
+	reads := make(set.Set[readKey], len(s.Unresolved))
+	writes := make(set.Set[string], len(s.Unresolved))
+	readChannels := make(set.Set[channel.Key], len(s.Reads))
+	for _, r := range s.Reads {
+		readChannels.Add(r.Channel)
+	}
+	writeChannels := make(set.Set[channel.Key], len(s.Writes))
+	for _, w := range s.Writes {
+		writeChannels.Add(w.Channel)
+	}
+	for i, u := range s.Unresolved {
+		path := fmt.Sprintf("unresolved.%d", i)
+		switch b := u.Variant.(type) {
+		case ReadUnresolved:
+			v.Ternary(
+				path+".field",
+				!validFieldPath(b.Field),
+				"is not a valid field path",
+			)
+			node, err := normalizeUnresolvedNode(b.Node)
+			if err != nil {
+				v.Exec(func() error { return validate.PathedError(err, path+".node") })
+				continue
+			}
+			k := readKey{node: node, field: b.Field, index: b.Index}
+			v.Ternaryf(path, reads.Contains(k), "duplicates the read of %s", b.Node)
+			v.Ternary(
+				path+".channel",
+				readChannels.Contains(b.Channel),
+				"must be unique",
+			)
+			reads.Add(k)
+			readChannels.Add(b.Channel)
+		case WriteUnresolved:
+			node, err := normalizeUnresolvedNode(b.Node)
+			if err != nil {
+				v.Exec(func() error { return validate.PathedError(err, path+".node") })
+				continue
+			}
+			v.Ternaryf(
+				path,
+				writes.Contains(node),
+				"duplicates the write to %s",
+				b.Node,
+			)
+			v.Ternary(
+				path+".channel",
+				writeChannels.Contains(b.Channel),
+				"must be unique",
+			)
+			writes.Add(node)
+			writeChannels.Add(b.Channel)
+		}
 	}
 }
 
@@ -232,13 +295,13 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // Apply applies the actions to the server stored under key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
 // action edits only its path of the server that the transaction reads, so edits to
-// other paths that committed before it survive. The scanner writes only the identity
-// paths (rack, name, and connection), and the task forms write reads and writes. When
-// the Core stores a node ID in another form than an action set it, Apply adds a set of
-// the stored reads or writes after the actions and returns the sets it added. An empty
-// action list does nothing. Apply returns an error wrapping validate.ErrValidation when
-// an action is a create or the result is invalid, and an error wrapping
-// query.ErrNotFound when no server is stored under key.
+// other paths that committed before it survive. A set of a whole list replaces edits
+// to that list that committed before it. When the Core stores a read or write node ID
+// in another form than an action set it, Apply adds a set of the stored reads or
+// writes after the actions and returns the sets it added. Unresolved node IDs are
+// stored as sent. An empty action list does nothing. Apply returns an error wrapping
+// validate.ErrValidation when an action is a create or the result is invalid, and an
+// error wrapping query.ErrNotFound when no server is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	if len(acts) == 0 {
 		return nil, nil

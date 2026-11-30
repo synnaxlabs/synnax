@@ -69,6 +69,8 @@ func (s *Server) Patch(c patch.Cursor) error {
 		return patch.Value(&s.Reads, c.Next())
 	case "writes":
 		return patch.Value(&s.Writes, c.Next())
+	case "unresolved":
+		return patch.Value(&s.Unresolved, c.Next())
 	default:
 		return c.UnknownField()
 	}

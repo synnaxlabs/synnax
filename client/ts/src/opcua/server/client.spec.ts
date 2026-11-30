@@ -316,6 +316,22 @@ describe("OPC UA server", async () => {
       expect(retrieved.rack).toBe(s.rack);
     });
 
+    it("should park a binding whose namespace is an index", async () => {
+      const s = await create();
+      const ch = await client.channels.create({
+        name: `opcua_valve_${id.create()}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const unresolved = [{ kind: "write", node: "ns=2;s=Valve", channel: ch.key }];
+      await client.opcua.servers.dispatch(
+        s.key,
+        opcua.server.set({ path: ["unresolved"], value: unresolved }),
+      );
+      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
+      expect(retrieved.unresolved).toEqual(unresolved);
+    });
+
     it("should throw a NotFoundError for a missing server", async () => {
       await expect(
         client.opcua.servers.dispatch(
