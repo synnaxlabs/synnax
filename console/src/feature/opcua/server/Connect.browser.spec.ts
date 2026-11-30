@@ -17,12 +17,12 @@ import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import type { Device } from "@/platform/device";
 import { createRunningRack } from "@/platform/device/testutil";
-import { findOption } from "@/platform/picker/testutil";
 import {
   findButton,
   pressSaveTrigger,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { findOption } from "@/platform/picker/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -71,7 +71,7 @@ const openStored = async (
     return { rack: key, deviceKey: server.key };
   });
   await screen.findByDisplayValue(name);
-  return { scan, result };
+  return { scan, result, name };
 };
 
 const STORED = {
@@ -91,6 +91,38 @@ const testThroughGrant = async (scan: task.Task): Promise<void> => {
   const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
   pressSaveTrigger();
   expect((await answered).args).toEqual({ grant: expect.any(String) });
+};
+
+const createServerCertificate = async () =>
+  await client.certificates.set({
+    name: uniqueName("opcua_server_certificate"),
+    source: "stored",
+    pem: CERTIFICATE.pem,
+  });
+
+const pinned = (certificate: string): OPCUA.Server.FormValues["connection"] => ({
+  ...STORED,
+  security: {
+    mode: "sign",
+    policy: "Basic256Sha256",
+    serverTrust: { type: "pinned", certificate },
+  },
+});
+
+const retrieveByName = async (name: string) =>
+  await client.certificates.retrieve({ where: { name: { eq: name } } });
+
+/** Fails the next test with the offer of SERVER_CERTIFICATE, then waits for it. */
+const offerCertificate = async (scan: task.Task): Promise<void> => {
+  const offered = await answerNextCommand(client, scan, {
+    ...TEST_CONNECTION,
+    variant: "error",
+    message: "Server certificate not trusted",
+    data: { serverCertificate: SERVER_CERTIFICATE },
+  });
+  pressSaveTrigger();
+  await offered.answered;
+  await screen.findByText(SERVER_CERTIFICATE.subject);
 };
 
 describe("OPCUA.Server.useConnectModal", () => {
@@ -364,29 +396,10 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(pinned).toMatchObject({ source: "stored", pem: SERVER_CERTIFICATE.pem });
   });
 
-  it("should keep the pinned certificate of a stored server until a test passes", async () => {
-    const old = await client.certificates.set({
-      name: uniqueName("opcua_server_certificate"),
-      source: "stored",
-      pem: CERTIFICATE.pem,
-    });
-    const { scan, result } = await openStored(async () => ({
-      ...STORED,
-      security: {
-        mode: "sign",
-        policy: "Basic256Sha256",
-        serverTrust: { type: "pinned", certificate: old.key },
-      },
-    }));
-    const offered = await answerNextCommand(client, scan, {
-      ...TEST_CONNECTION,
-      variant: "error",
-      message: "Server certificate not trusted",
-      data: { serverCertificate: SERVER_CERTIFICATE },
-    });
-    pressSaveTrigger();
-    await offered.answered;
-    await screen.findByText(SERVER_CERTIFICATE.subject);
+  it("should delete a trusted certificate when its save fails", async () => {
+    const old = await createServerCertificate();
+    const { scan, result, name } = await openStored(async () => pinned(old.key));
+    await offerCertificate(scan);
     const failed = await answerNextCommand(client, scan, {
       ...TEST_CONNECTION,
       variant: "error",
@@ -395,10 +408,8 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(findButton("Trust and connect"));
     await failed.answered;
     await screen.findByText("Failed to connect to server");
-    expect(await client.certificates.retrieve(old.key)).toMatchObject({
-      name: old.name,
-      pem: CERTIFICATE.pem,
-    });
+    await findDialogTriggerByText(old.name);
+    expect(await retrieveByName(`${name} server certificate`)).toEqual([]);
     const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
     // A second shortcut within 300 ms of the first reads as a double press.
     fireEvent.click(findButton("Connect"));
@@ -407,7 +418,43 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const { connection } = await client.opcua.servers.retrieve({ key });
     expect(connection.security).toMatchObject({
+      serverTrust: { type: "pinned", certificate: old.key },
+    });
+  });
+
+  it("should delete the old pin once a trusted save passes", async () => {
+    const old = await createServerCertificate();
+    const { scan, result } = await openStored(async () => pinned(old.key));
+    await offerCertificate(scan);
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    fireEvent.click(findButton("Trust and connect"));
+    await accepted.answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.security).toMatchObject({
       serverTrust: { type: "pinned", certificate: expect.not.stringMatching(old.key) },
+    });
+    await waitFor(async () => expect(await retrieveByName(old.name)).toEqual([]));
+  });
+
+  it("should keep an old pin that another server uses", async () => {
+    const old = await createServerCertificate();
+    const { scan, result } = await openStored(async (rack) => {
+      await client.opcua.servers.create({
+        rack,
+        name: uniqueName("opcua_server"),
+        connection: pinned(old.key),
+      });
+      return pinned(old.key);
+    });
+    await offerCertificate(scan);
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    fireEvent.click(findButton("Trust and connect"));
+    await accepted.answered;
+    expect(await result()).toBeDefined();
+    expect(await client.certificates.retrieve(old.key)).toMatchObject({
+      name: old.name,
     });
   });
 

@@ -138,6 +138,8 @@ interface TrustParams {
 /**
  * Saves the certificate that the server offered as a new stored certificate, so the
  * certificate that a stored server pins stays as it is until a save passes its test.
+ * The form deletes the new certificate when that save fails, and deletes the old pin
+ * once the save passes and nothing else uses it.
  */
 const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certificate>(
   {
@@ -147,6 +149,22 @@ const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certi
       await client.certificates.set({ name, source: "stored", pem }),
   },
 );
+
+/** @returns the certificate that the stored server pins, or null for none. */
+const retrievePin = async (
+  client: Synnax,
+  key: opcua.server.Key,
+): Promise<certificate.Key | null> => {
+  const { security } = (await client.opcua.servers.retrieve({ key })).connection;
+  if (security.mode === "none" || security.serverTrust.type !== "pinned") return null;
+  return security.serverTrust.certificate;
+};
+
+/** Deletes the certificate when nothing uses it. */
+const deleteUnused = async (client: Synnax, key: certificate.Key): Promise<void> => {
+  const { uses } = await client.certificates.retrieve({ key, includeUses: true });
+  if (uses == null || uses.length === 0) await client.certificates.delete(key);
+};
 
 /** A failed test that the certificate fields explain. */
 interface Failure {
@@ -202,6 +220,7 @@ const Connect = ({
   const {
     form,
     save,
+    saveAsync,
     status: stat,
     variant,
   } = useForm({
@@ -216,9 +235,16 @@ const Connect = ({
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
   const { update: trust } = useTrust({
-    afterSuccess: ({ data }) => {
+    afterSuccess: async ({ client, data }) => {
+      const prev = form.get(TRUST).value;
+      const stored = deviceKey == null ? null : await retrievePin(client, deviceKey);
       form.set(TRUST, { type: "pinned", certificate: data.key });
-      save();
+      if (!(await saveAsync())) {
+        form.set(TRUST, prev);
+        await client.certificates.delete(data.key);
+        return;
+      }
+      if (stored != null) await deleteUnused(client, stored);
     },
   });
   const handleTrust = ({ pem }: CertificateInfo) => {
