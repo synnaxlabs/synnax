@@ -170,21 +170,6 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
         }
       }
     }
-    if (statesToCreate.length > 0) {
-      modified = true;
-      const states = await client.channels.create(
-        statesToCreate.map((c) => ({
-          name: digitalOutputStateName(c, dev),
-          index: dout.stateIndex,
-          dataType: "uint8",
-        })),
-      );
-      states.forEach((s, i) => {
-        const key = getDigitalChannelDeviceKey(statesToCreate[i]);
-        if (!(key in dout.channels)) dout.channels[key] = { state: s.key, command: 0 };
-        else dout.channels[key].state = s.key;
-      });
-    }
     if (commandsToCreate.length > 0) {
       modified = true;
       const commandIndexes = await client.channels.create(
@@ -205,6 +190,21 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
         const key = getDigitalChannelDeviceKey(commandsToCreate[i]);
         if (!(key in dout.channels)) dout.channels[key] = { state: 0, command: s.key };
         else dout.channels[key].command = s.key;
+      });
+    }
+    if (statesToCreate.length > 0) {
+      modified = true;
+      const states = await client.channels.create(
+        statesToCreate.map((c) => ({
+          name: digitalOutputStateName(c, dev),
+          index: dout.stateIndex,
+          dataType: "uint8",
+        })),
+      );
+      states.forEach((s, i) => {
+        const key = getDigitalChannelDeviceKey(statesToCreate[i]);
+        if (!(key in dout.channels)) dout.channels[key] = { state: s.key, command: 0 };
+        else dout.channels[key].state = s.key;
       });
     }
   } finally {
