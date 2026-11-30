@@ -57,18 +57,13 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	ErrOnUnauthorized *bool
-	// EnableAutoCommit determines whether the writer will automatically commit after
-	// each write. If EnableAutoCommit is true, then the writer will commit after each
-	// write, and will flush that commit to index on FS after the specified
-	// AutoIndexPersistInterval.
+	// EnableAutoCommit makes a write commit each index group right after it writes the
+	// group.
 	//
-	// [OPTIONAL] - Defaults to true.
+	// [OPTIONAL] - Defaults to false for OpenWriter and true for NewStreamWriter.
 	EnableAutoCommit *bool
-	// Sync sets whether the writer should acknowledge all write requests with a
-	// corresponding writer response. Defaults to false, in which the writer will
-	// acknowledge Commit() and SetAuthority() commands, but not Write commands. Using
-	// sync mode is useful for acknowledging writes, but can clobber performance as the
-	// next write cannot be started before the previous write is completed.
+	// Sync makes a stream writer send a response to every write, not only to a write
+	// that fails. Only NewStreamWriter takes it.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Sync *bool
@@ -98,14 +93,16 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
-	// AutoIndexPersistInterval is the interval at which commits to the index will be
-	// persisted. To persist every commit to guarantee minimal loss of data, set
-	// AutoIndexPersistInterval to AlwaysIndexPersistOnAutoCommit.
+	// AutoIndexPersistInterval is how often the auto commits of a stream writer persist
+	// the index. AlwaysIndexPersistOnAutoCommit persists on every commit. Only
+	// NewStreamWriter takes it: the commits of a Writer never persist the index, and
+	// its Sync and Close do.
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
-	// Mode sets the persistence and streaming mode of the writer. The default mode is
-	// WriterModePersistStream. See the WriterMode documentation for more.
+	// Mode sets whether the writer persists its samples, and whether a stream writer
+	// relays them to the streamers of the DB. A Writer never relays: with
+	// WriterModeStreamOnly it neither persists nor relays, and only holds control.
 	//
 	// [OPTIONAL] - Defaults to WriterModePersistStream.
 	Mode WriterMode

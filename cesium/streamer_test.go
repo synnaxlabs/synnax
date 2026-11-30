@@ -98,17 +98,45 @@ func (w *streamWriter) Write(
 
 // Commit commits the stream writer and returns the end of the commit.
 func (w *streamWriter) Commit(ctx context.Context) (telem.TimeStamp, error) {
+	res, err := w.exec(ctx, cesium.WriterRequest{Command: cesium.WriterCommandCommit})
+	return res.End, err
+}
+
+// WriteSync writes fr through a stream writer opened with Sync, and returns whether the
+// write had control.
+func (w *streamWriter) WriteSync(ctx context.Context, fr cesium.Frame) (bool, error) {
+	res, err := w.exec(ctx, cesium.WriterRequest{
+		Command: cesium.WriterCommandWrite,
+		Frame:   fr,
+	})
+	return res.Authorized, err
+}
+
+// CommitAuthorized commits the stream writer, and returns the end of the commit and
+// whether the commit and the writes before it had control.
+func (w *streamWriter) CommitAuthorized(
+	ctx context.Context,
+) (telem.TimeStamp, bool, error) {
+	res, err := w.exec(ctx, cesium.WriterRequest{Command: cesium.WriterCommandCommit})
+	return res.End, res.Authorized, err
+}
+
+// exec sends req and returns the first response to its command or with an error.
+func (w *streamWriter) exec(
+	ctx context.Context,
+	req cesium.WriterRequest,
+) (cesium.WriterResponse, error) {
 	select {
-	case w.requests.Inlet() <- cesium.WriterRequest{Command: cesium.WriterCommandCommit}:
+	case w.requests.Inlet() <- req:
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		return cesium.WriterResponse{}, ctx.Err()
 	}
 	for res := range w.responses.Outlet() {
-		if res.Err != nil || res.Command == cesium.WriterCommandCommit {
-			return res.End, res.Err
+		if res.Err != nil || res.Command == req.Command {
+			return res, res.Err
 		}
 	}
-	return 0, io.ErrClosedPipe
+	return cesium.WriterResponse{}, io.ErrClosedPipe
 }
 
 // Close stops the stream writer and returns the first error of its responses.

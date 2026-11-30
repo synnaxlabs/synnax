@@ -1919,3 +1919,51 @@ var _ = Describe("Writer Persist", func() {
 		Expect(db.Close()).To(Succeed())
 	})
 })
+
+var _ = Describe("DB Persist", func() {
+	It(
+		"Should write the commits of a writer that it does not hold, so that a DB opened "+
+			"on the files sees them",
+		func(ctx SpecContext) {
+			mem := MustSucceed(fs.NewMem().Sub("persist"))
+			ch := channel.Channel{
+				Key:      GenerateChannelKey(),
+				Name:     "Scott",
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			open := func() *unary.DB {
+				GinkgoHelper()
+				return MustSucceed(unary.Open(ctx, unary.Config{
+					FS:              mem,
+					MetaCodec:       json.Codec,
+					Channel:         ch,
+					Instrumentation: PanicLogger(),
+				}))
+			}
+			stored := func() int64 {
+				GinkgoHelper()
+				db := open()
+				defer func() { Expect(db.Close()).To(Succeed()) }()
+				return MustSucceed(
+					ReadUnary(ctx, db, telem.TimeRangeMax),
+				).Get(ch.Key).
+					Len()
+			}
+			db := open()
+			w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
+				Start:                    10 * telem.SecondTS,
+				Subject:                  control.Subject{Key: "persist"},
+				EnableAutoCommit:         new(true),
+				AutoIndexPersistInterval: telem.Hour,
+			}))
+			MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
+			MustSucceed(w.Commit(ctx))
+			Expect(stored()).To(BeZero())
+			Expect(db.Persist()).To(Succeed())
+			Expect(stored()).To(Equal(int64(3)))
+			MustSucceed(w.Close())
+			Expect(db.Close()).To(Succeed())
+		},
+	)
+})

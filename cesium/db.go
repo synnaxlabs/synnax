@@ -70,7 +70,8 @@ type channelDBs struct {
 
 // Write writes the frame to database at the specified start time. It returns
 // control.ErrUnauthorized if another writer controls a channel in the frame, and then
-// it may have committed only some of the channels.
+// it may have committed only some of the channels. It does not relay the frame to the
+// streamers of the DB.
 func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
 	if db.closed.Load() {
 		return ErrDBClosed
