@@ -1938,6 +1938,45 @@ var _ = Describe("@ref", func() {
 				},
 			)
 
+			It(
+				"Should give each variant its own reference when the variants give "+
+					"one reference two directions",
+				func() {
+					content := MustContentOf(MustGenerate(config(`
+				Port union on type {
+					input {
+						channel channel.Key = 0 {
+							@ref on_delete weak
+							@ref kind      use
+							@ref direction read
+						}
+					}
+					output {
+						channel channel.Key = 0 {
+							@ref on_delete weak
+							@ref kind      use
+							@ref direction write
+						}
+					}
+				}
+			`, `
+				ports Port[]
+			`), "modbus", loader, p), "retrieve.gen.go")
+					input := strings.Index(content, `Name:     "ports.input.channel",`)
+					output := strings.Index(content, `Name:     "ports.output.channel",`)
+					Expect(input).To(BeNumerically(">=", 0))
+					Expect(output).To(BeNumerically(">", input))
+					Expect(content).ToNot(ContainSubstring(`Name:     "ports.channel",`))
+					inputRef, outputRef := content[input:output], content[output:]
+					Expect(inputRef).To(ContainSubstring("Tag:      1, // direction read"))
+					Expect(inputRef).To(ContainSubstring("case InputPort:"))
+					Expect(inputRef).ToNot(ContainSubstring("case OutputPort:"))
+					Expect(outputRef).To(ContainSubstring("Tag:      2, // direction write"))
+					Expect(outputRef).To(ContainSubstring("case OutputPort:"))
+					Expect(outputRef).ToNot(ContainSubstring("case InputPort:"))
+				},
+			)
+
 			DescribeTable(
 				"Should reject",
 				func(types, fields, message string) {
@@ -1973,7 +2012,7 @@ var _ = Describe("@ref", func() {
 						"direction on one path",
 				),
 				Entry(
-					"variants that give one reference two directions",
+					"variants that give one reference two directions and two policies",
 					`Port union on type {
 					input {
 						channel channel.Key = 0 {
@@ -1984,7 +2023,7 @@ var _ = Describe("@ref", func() {
 					}
 					output {
 						channel channel.Key = 0 {
-							@ref on_delete weak
+							@ref on_delete restrict
 							@ref kind      use
 							@ref direction write
 						}
