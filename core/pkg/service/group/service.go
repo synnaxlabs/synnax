@@ -136,8 +136,8 @@ func (s *Service) BuiltinDeleteMigration() gorp.Migration {
 // CreateOrRetrieve returns the top-level group of scope named name, creating it when no
 // such group exists. The rule of the scope puts name in its stored form first, and
 // CreateOrRetrieve returns the error of the rule when no group can hold it. A create
-// that another holder of the name refuses returns an error that matches
-// query.ErrUniqueViolation.
+// that another holder of the name refuses returns an error in which errors.As finds the
+// gorp.UniqueError of the clash.
 func (s *Service) CreateOrRetrieve(
 	ctx context.Context,
 	name string,

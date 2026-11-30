@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -141,7 +140,7 @@ const folderName = "Metrics"
 // there is none. A top-level channel that holds the name yields first (yieldName).
 func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
 	g, err := cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
-	if !errors.Is(err, query.ErrUniqueViolation) {
+	if _, clash := errors.AsType[gorp.UniqueError](err); !clash {
 		return g, err
 	}
 	if err = yieldName(ctx, cfg); err != nil {
@@ -165,7 +164,7 @@ func yieldName(ctx context.Context, cfg ServiceConfig) error {
 		for n := 2; ; n++ {
 			name := fmt.Sprintf("%s_%d", folderName, n)
 			err := w.Rename(ctx, ch.Key(), name, false)
-			if errors.Is(err, query.ErrUniqueViolation) {
+			if _, clash := errors.AsType[gorp.UniqueError](err); clash {
 				continue
 			}
 			if err != nil {
