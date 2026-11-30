@@ -119,7 +119,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 			`
 			resp := MustGenerate(source, "thing", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").ToContain(
-				"#include <regex>",
+				"#pragma GCC diagnostic ignored \"-Wmaybe-uninitialized\"\n"+
+					"#endif\n#include <regex>\n#if defined(__GNUC__)",
 				`Device result{`,
 				`static const std::regex name_pattern(R"re(^[a-z]+$)re");`,
 				`if (!parser.field_has_err("name") && `+

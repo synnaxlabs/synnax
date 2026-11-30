@@ -18,7 +18,19 @@ var jsonTemplate = template.Must(
 {{- if .HasIncludes}}
 
 {{range .SystemIncludes -}}
+{{if eq . "regex" -}}
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+{{else -}}
 #include <{{.}}>
+{{end -}}
 {{end -}}
 {{if .SystemIncludes}}
 {{end -}}
