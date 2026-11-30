@@ -146,48 +146,48 @@ type Slave = versions.Slave
 // Where is a filter that selects EtherCAT slaves.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Serial selects by serial.
-	Serial *filter.Ordered[uint32] `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *filter.Ordered[uint32] `json:"serial,omitzero"`
 	// VendorID selects by vendor_id.
-	VendorID *filter.Ordered[uint32] `json:"vendor_id,omitzero" msgpack:"vendor_id,omitempty"`
+	VendorID *filter.Ordered[uint32] `json:"vendor_id,omitzero"`
 	// ProductCode selects by product_code.
-	ProductCode *filter.Ordered[uint32] `json:"product_code,omitzero" msgpack:"product_code,omitempty"`
+	ProductCode *filter.Ordered[uint32] `json:"product_code,omitzero"`
 	// Master selects by master.
-	Master *filter.Set[master.Key] `json:"master,omitzero" msgpack:"master,omitempty"`
+	Master *filter.Set[master.Key] `json:"master,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 }
 
 // Identity holds the slave fields that the scanner owns.
 type Identity struct {
 	// Rack is the key of the rack the slave is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `json:"serial" msgpack:"serial"`
+	Serial uint32 `json:"serial"`
 	// VendorID is the EtherCAT vendor ID of the slave.
-	VendorID uint32 `json:"vendor_id" msgpack:"vendor_id"`
+	VendorID uint32 `json:"vendor_id"`
 	// ProductCode is the product code of the slave.
-	ProductCode uint32 `json:"product_code" msgpack:"product_code"`
+	ProductCode uint32 `json:"product_code"`
 	// Revision is the revision number of the slave.
-	Revision uint32 `json:"revision" msgpack:"revision"`
+	Revision uint32 `json:"revision"`
 	// Master is the master on whose bus the slave sits.
-	Master master.Key `json:"master" msgpack:"master"`
+	Master master.Key `json:"master"`
 	// PDOs are the PDO entries that the scan found on the slave.
-	PDOs PDOs `json:"pdos" msgpack:"pdos"`
+	PDOs PDOs `json:"pdos"`
 	// OpModes are the synchronization modes that the slave lists in its SII.
-	OpModes []OpMode `json:"op_modes" msgpack:"op_modes"`
+	OpModes []OpMode `json:"op_modes"`
 	// SwitchedAt is when the Driver last switched the slave to Synnax only. Absent when
 	// it never has.
-	SwitchedAt *telem.TimeStamp `json:"switched_at,omitzero" msgpack:"switched_at,omitempty"`
+	SwitchedAt *telem.TimeStamp `json:"switched_at,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -203,26 +203,26 @@ func (i Identity) Validate() error {
 // Configuration holds the slave fields that the user owns.
 type Configuration struct {
 	// Name is a human-readable name for the slave.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Identifier is the prefix of the slave's channel names. The slave is unconfigured
 	// while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	Identifier string `json:"identifier"`
 	// Disabled is whether the Driver leaves the slave out of the tasks it runs.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// OpMode is the synchronization mode the Driver sets up. Absent lets the Driver
 	// pick it.
-	OpMode *OpModeChoice `json:"op_mode,omitzero" msgpack:"op_mode,omitempty"`
+	OpMode *OpModeChoice `json:"op_mode,omitzero"`
 	// StartupParameters are the CoE objects the Driver writes to the slave in PRE-OP.
-	StartupParameters []StartupParameter `json:"startup_parameters" msgpack:"startup_parameters"`
+	StartupParameters []StartupParameter `json:"startup_parameters"`
 	// ReadIndex is the index channel of the channels that the slave reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
+	ReadIndex *channel.Key `json:"read_index,omitzero"`
 	// WriteStateIndex is the index channel of the state channels of the slave's
 	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
+	WriteStateIndex *channel.Key `json:"write_state_index,omitzero"`
 	// ReadBindings are the channels of the input entries.
-	ReadBindings []ReadBinding `json:"read_bindings" msgpack:"read_bindings"`
+	ReadBindings []ReadBinding `json:"read_bindings"`
 	// WriteBindings are the channels of the output entries.
-	WriteBindings []WriteBinding `json:"write_bindings" msgpack:"write_bindings"`
+	WriteBindings []WriteBinding `json:"write_bindings"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
