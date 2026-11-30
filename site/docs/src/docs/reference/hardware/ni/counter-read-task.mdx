@@ -79,7 +79,7 @@ import synnax as sy
 from synnax import ni
 from x import spatial
 
-dev = client.devices.retrieve(key="<device key>")
+dev = client.ni.devices.retrieve(key="<device key>")
 time = client.channels.create(
     name="dev1_ctr_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -89,7 +89,6 @@ flow = client.channels.create(
 
 task = ni.CounterReadTask(
     name="Flow meter",
-    device=dev.key,
     sample_rate=100,
     stream_rate=10,
     channels=[
@@ -97,6 +96,7 @@ task = ni.CounterReadTask(
             port=0,
             range=spatial.ClosedBounds(lower=1, upper=1000),
             channel=flow.key,
+            device=dev.key,
         )
     ],
 )
@@ -116,7 +116,7 @@ TypeScript does not create channels. Create them first, as in the Python example
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<device key>" });
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
 const task = await client.tasks.create({
   name: "Flow meter",
   rack: dev.rack,
@@ -482,15 +482,15 @@ Select a **Channel type** that the counter takes, or use another counter.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"No device provided for channel ..."}>
+<Problem.Item message={"The device argument of this task is removed..."}>
 <Problem.Cause>
 
-A Python channel has no `device`, and the task has no `device` either.
+A Python task has a `device`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set one of them.
+Set `device` on each channel.
 
 </Problem.Fix>
 </Problem.Item>
