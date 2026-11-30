@@ -2,6 +2,8 @@ TypeScript development rules: @../docs/agents/toolchains/typescript.md
 
 CSS rules: @../docs/agents/toolchains/css.md
 
+UI and UX rules: @../docs/agents/ux.md
+
 # Console application
 
 Cross-platform desktop app: Tauri 2.8+ (Rust) + React 19 + TypeScript, Redux Toolkit for
