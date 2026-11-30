@@ -1195,6 +1195,44 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should check a portable @validate pattern", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Device struct {
+					identifier string {
+						@validate pattern "^[a-z]+$" "lowercase only"
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var validatePattern0 = regexp.MustCompile(\"^[a-z]+$\")",
+				"v.Ternary(\"identifier\", "+
+					"!validatePattern0.MatchString(string(d.Identifier)), "+
+					"\"lowercase only\")",
+			)
+		})
+
+		It("Should check the @validate pattern of a field's type", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Host = string { @validate pattern "^[a-z]+$" }
+
+				Device struct {
+					host Host
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var validatePattern0 = regexp.MustCompile(\"^[a-z]+$\")",
+				"v.Ternary(\"host\", "+
+					"!validatePattern0.MatchString(string(d.Host)), "+
+					"\"must match ^[a-z]+$\")",
+			)
+		})
+
 		It("Should check the pattern of an optional string only when present", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -1251,6 +1289,54 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				"!validatePattern0.MatchString(string(l.Label))",
 				"v.Exec(r.Base.Validate)",
 			)
+		})
+
+		It("Should leave a restated nested default to the embedded struct", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Bounds struct {
+					lower float64 {
+						@go validate lt upper
+					}
+					upper float64
+				}
+
+				Range struct {
+					bounds Bounds = { lower = 0, upper = 1 }
+				}
+
+				Shape union on kind {
+					tuned extends Range {
+						bounds = { lower = 2, upper = 3 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(strings.Count(content, "Bounds.Validate()")).To(Equal(1))
+			ExpectContent(resp, "types.gen.go").ToContain(`v.Exec(t.Range.Validate)`)
+		})
+
+		It("Should leave a restated field's portable pattern to its parent", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Base struct {
+					name string {
+						@validate pattern "^[a-z]+$"
+					}
+				}
+
+				Restated struct extends Base {
+					name string = "a"
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(strings.Count(content, "regexp.MustCompile(")).To(Equal(1))
+			Expect(strings.Count(content, `v.Ternary("name"`)).To(Equal(1))
+			ExpectContent(resp, "types.gen.go").ToContain("v.Exec(r.Base.Validate)")
 		})
 
 		It("Should check a restated field's own lt rule", func() {

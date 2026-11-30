@@ -166,27 +166,18 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
-		It("Should replace an existing device", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := createDevice(ctx)
 			grantWrites(ctx, d.Rack)
 			d.Name = "Replaced"
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apidevice.CreateRequest{Devices: []device.Device{d}},
-			)).Error().ToNot(HaveOccurred())
-			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal("Replaced"))
-		})
-
-		It("Should not replace a device without update access", func(
-			ctx SpecContext,
-		) {
-			d := createDevice(ctx)
-			d.Name = "Replaced"
-			Expect(create(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.CreateRequest{Devices: []device.Device{d}},
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal("PXI-6255"))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieveDevice(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 	})
 
@@ -514,6 +505,36 @@ var _ = Describe("Service", func() {
 		) {
 			d := createDevice(ctx)
 			Expect(update(testutil.AuthedCtx(ctx, u), rename(d.Key))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal(d.Name))
+		})
+	})
+
+	Describe("Dispatch", func() {
+		rename := func(key device.Key) apidevice.DispatchRequest {
+			return apidevice.DispatchRequest{
+				Key: key,
+				Actions: []device.Action{device.NewSetAction(device.SetPayload{
+					Path:  []string{"name"},
+					Value: "Renamed",
+				})},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			d := createDevice(ctx)
+			grantWrites(ctx, d.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(d.Key)))
+			got := retrieveDevice(ctx, d.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Serial).To(Equal(d.Serial))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			d := createDevice(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(d.Key))).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal(d.Name))
 		})

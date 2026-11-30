@@ -20,6 +20,8 @@ interface Shape {
   count?: number;
 }
 
+import { within } from "@/platform/icd/pointer";
+
 /** The message that the Core gives the documents of a shape. */
 export interface Route<M> {
   /** Absent when no message gets the documents, or when split or matches is set. */
@@ -83,7 +85,7 @@ export const route = <M extends { match?: icd.JSONMatch }>(
 ): Route<M> => {
   const { fields } = shape;
   const holds = (at: string): boolean =>
-    fields.some(({ pointer }) => pointer === at || pointer.startsWith(`${at}/`));
+    fields.some(({ pointer }) => within(pointer, at));
   const met = messages.filter(
     ({ match }) => match?.type === "present" && holds(match.pointer),
   );

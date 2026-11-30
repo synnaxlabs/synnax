@@ -83,10 +83,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Users []user.User `json:"users" msgpack:"users"`
+		Users []user.User `json:"users"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Users []user.User `json:"users" msgpack:"users"`
+		Users []user.User `json:"users"`
 	}
 )
 
@@ -99,7 +102,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.NewWriter(tx)
+	w := s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	created := make([]user.User, len(req.Users))
 	for i, u := range req.Users {
 		var err error
@@ -164,7 +167,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []user.Key `json:"keys" msgpack:"keys"`
+	Keys []user.Key `json:"keys"`
 }
 
 // Delete deletes the users with the provided keys, with their passwords, API keys, and

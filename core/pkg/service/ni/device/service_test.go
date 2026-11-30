@@ -224,32 +224,14 @@ var _ = Describe("Service", func() {
 			).To(Equal(device.StatusDetails{Rack: rackKey, Device: d.Key}))
 		})
 
-		It(
-			"Should move an existing status to a replaced device",
-			func(ctx SpecContext) {
-				d := create(ctx)
-				s := retrieveStatus(ctx, d.Key)
-				s.Variant = status.VariantSuccess
-				Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				d.Rack = other.Key
-				d.Name = "Replaced"
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-				got := retrieveStatus(ctx, d.Key)
-				Expect(got.Name).To(Equal("Replaced"))
-				Expect(got.Details.Rack).To(Equal(other.Key))
-				Expect(got.Variant).To(Equal(status.VariantSuccess))
-			},
-		)
-
-		It("Should keep a status that already exists", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := create(ctx)
-			s := retrieveStatus(ctx, d.Key)
-			s.Variant = status.VariantSuccess
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-			Expect(retrieveStatus(ctx, d.Key).Variant).To(Equal(status.VariantSuccess))
+			d.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		It("Should refuse a device on a rack that does not exist", func(
@@ -418,7 +400,7 @@ var _ = Describe("Service", func() {
 					return d, nil
 				},
 			)).To(Succeed())
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: device.Identity{
 					Rack:         rackKey,
 					Serial:       "02B",
@@ -431,8 +413,7 @@ var _ = Describe("Service", func() {
 			Expect(got.Serial).To(Equal("02B"))
 			Expect(got.ResourceName).To(Equal("Mod2"))
 			Expect(got.Model).To(Equal("PXI-6259"))
-			Expect(got.Hardware).
-				To(Equal(&device.Hardware{AIMinRate: 10}))
+			Expect(got.Hardware).To(HaveField("AIMinRate", BeEquivalentTo(10)))
 			Expect(got.Name).To(Equal(d.Name))
 			Expect(got.Identifier).To(Equal("dev1"))
 		})
@@ -441,7 +422,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			d := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.ConfigurationUpdate{
 					Configuration: device.Configuration{
 						Name:       "Renamed",
@@ -472,7 +453,7 @@ var _ = Describe("Service", func() {
 					return d, nil
 				},
 			)).To(Succeed())
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.ConfigurationUpdate{
 					Configuration: device.Configuration{
 						Name:       "Renamed",
@@ -486,7 +467,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should return not found for a missing device", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), device.Update{
 				Variant: device.ConfigurationUpdate{
 					Configuration: device.Configuration{Name: "Renamed"},
 				},
@@ -497,7 +478,7 @@ var _ = Describe("Service", func() {
 			"Should reject an invalid update",
 			func(ctx SpecContext, update device.Update, message string) {
 				d := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, update)).
+				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, update)).
 					To(MatchError(ContainSubstring(message)))
 			},
 			Entry("no group", device.Update{}, "no field group"),
@@ -518,7 +499,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should reject an invalid identifier",
 			func(ctx SpecContext, identifier string) {
 				d := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 					Variant: device.ConfigurationUpdate{
 						Configuration: device.Configuration{
 							Name:       "Renamed",
@@ -554,7 +535,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should accept a valid identifier",
 			func(ctx SpecContext, identifier string) {
 				d := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 					Variant: device.ConfigurationUpdate{
 						Configuration: device.Configuration{
 							Name:       "Renamed",
@@ -583,7 +564,7 @@ var _ = Describe("Service", func() {
 				d := create(ctx)
 				identity := newIdentity()
 				unset(&identity)
-				Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 					Variant: device.IdentityUpdate{Identity: identity},
 				})).To(MatchError(ContainSubstring(field + ": required")))
 			},
@@ -597,7 +578,7 @@ var _ = Describe("Service", func() {
 			d := create(ctx)
 			identity := newIdentity()
 			identity.Serial = ""
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(Succeed())
 			got := retrieve(ctx, d.Key)
@@ -613,7 +594,7 @@ var _ = Describe("Service", func() {
 			identity.Hardware = &device.Hardware{
 				AIMaxSingleChannelRate: new(telem.Rate(0)),
 			}
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(MatchError(validate.ErrValidation))
 		})
@@ -624,18 +605,35 @@ var _ = Describe("Service", func() {
 			d := create(ctx)
 			identity := newIdentity()
 			identity.Hardware = &device.Hardware{AIMinRate: 10}
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(Succeed())
 			identity.Hardware = nil
 			identity.Model = "PXI-6259A"
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, device.Update{
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(Succeed())
 			got := retrieve(ctx, d.Key)
 			Expect(got.Model).To(Equal("PXI-6259A"))
-			Expect(got.Hardware).
-				To(Equal(&device.Hardware{AIMinRate: 10}))
+			Expect(got.Hardware).To(HaveField("AIMinRate", BeEquivalentTo(10)))
+		})
+
+		It("Should set the chassis of an identity update, then clear it", func(
+			ctx SpecContext,
+		) {
+			d := create(ctx)
+			c := createChassis(ctx)
+			identity := newIdentity()
+			identity.Chassis = &c
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.IdentityUpdate{Identity: identity},
+			})).To(Succeed())
+			Expect(retrieve(ctx, d.Key).Chassis).To(Equal(&c))
+			identity.Chassis = nil
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.IdentityUpdate{Identity: identity},
+			})).To(Succeed())
+			Expect(retrieve(ctx, d.Key).Chassis).To(BeNil())
 		})
 	})
 
@@ -708,7 +706,7 @@ var _ = Describe("Service", func() {
 			}))
 			apply := func(update device.Update) error {
 				return mDB.WithTx(ctx, func(tx gorp.Tx) error {
-					return mSvc.NewWriter(tx).Apply(ctx, old.Key, update)
+					return mSvc.NewWriter(tx).ApplyUpdate(ctx, old.Key, update)
 				})
 			}
 			configure := device.Update{Variant: device.ConfigurationUpdate{
