@@ -1,0 +1,89 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { opcua, status } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Form } from "@synnaxlabs/lyra/form";
+import { deep } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { OPCUA } from "@/feature/opcua";
+import { Device } from "@/platform/device";
+import { renderWithDeviceForm } from "@/platform/device/testutil";
+import { findDialogTrigger } from "@/testutil";
+
+const path = deep.path<{ rack: number }>();
+
+const client = createTestClient();
+
+const RackProbe = (): ReactElement => {
+  const value = Form.useFieldValue(path.rack, { optional: true });
+  return <div>{`rack:${value ?? "none"}`}</div>;
+};
+RackProbe.displayName = "RackProbe";
+
+const renderSelect = async (onConfigure: (key: string) => void) =>
+  await renderWithDeviceForm(
+    <>
+      <Device.Select
+        make={OPCUA.Device.MAKE}
+        icon={OPCUA.Device.NETWORK.icon}
+        onConfigure={onConfigure}
+        source={OPCUA.Server.TYPED_SOURCE}
+      />
+      <RackProbe />
+    </>,
+    { deviceKey: "", client },
+  );
+
+describe("OPCUA.Server.TYPED_SOURCE", async () => {
+  const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
+  const create = async () =>
+    await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opcua_server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+
+  it("should set the rack and skip the configure form", async () => {
+    const server = await create();
+    const onConfigure = vi.fn();
+    await renderSelect(onConfigure);
+    fireEvent.click(await findDialogTrigger());
+    fireEvent.click(await screen.findByText(server.name));
+    await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
+    expect((await findDialogTrigger()).textContent).toContain(server.name);
+    expect(onConfigure).not.toHaveBeenCalled();
+  });
+
+  it("should badge the selected server from its connected flag", async () => {
+    const server = await create();
+    await renderSelect(vi.fn());
+    fireEvent.click(await findDialogTrigger());
+    fireEvent.click(await screen.findByText(server.name));
+    await waitFor(async () =>
+      expect((await findDialogTrigger()).textContent).toContain("Disconnected"),
+    );
+    await client.statuses.set(
+      status.create<typeof opcua.server.statusDetailsZ>({
+        owner: opcua.server.resourceID(server.key),
+        variant: "success",
+        message: "Server connected",
+        details: { rack: rack.key, server: server.key, connected: true },
+      }),
+    );
+    await waitFor(async () =>
+      expect((await findDialogTrigger()).textContent).toContain("Connected"),
+    );
+    expect((await findDialogTrigger()).textContent).not.toContain("Disconnected");
+  });
+});
