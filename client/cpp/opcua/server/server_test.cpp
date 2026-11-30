@@ -221,7 +221,10 @@ TEST(RetrieveRequest, RoundTripsProto) {
 TEST(Order, RejectsUnknownField) {
     const auto err = Order{.field = "rack"}.to_proto().second;
     ASSERT_EQ(err.type(), "unrecognized OrderField value: rack");
-    ASSERT_TRUE(Order::from_proto(::api::opcua_server::pb::Order{}).second);
+    ASSERT_EQ(
+        Order::from_proto(::api::opcua_server::pb::Order{}).second.type(),
+        "unrecognized OrderField protobuf value"
+    );
 }
 
 /// @brief it should round trip a retrieve response with a pinned trust, unresolved
