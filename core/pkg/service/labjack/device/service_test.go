@@ -788,7 +788,9 @@ var _ = Describe("Service", func() {
 				}},
 			}
 			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
-			Expect(d.Ports.Variant.(device.T7Ports).AnalogInput).To(Equal(
+			ports, ok := d.Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
 				map[device.T7AnalogInputPort]channel.Key{
 					device.T7AnalogInputPortAin0: kept,
 				},

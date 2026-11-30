@@ -330,9 +330,10 @@ var _ = Describe("Cutover", func() {
 				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
 			},
 		})
-		ports := retrieve(ctx, openLabJack(ctx), "470010001").Ports.Variant
-		Expect(ports).To(BeAssignableToTypeOf(device.T7Ports{}))
-		Expect(ports.(device.T7Ports).Mux80Attached).To(BeTrue())
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.Mux80Attached).To(BeTrue())
 	})
 
 	DescribeTable(
@@ -491,8 +492,10 @@ var _ = Describe("Cutover", func() {
 				}},
 			},
 		})
-		ports := retrieve(ctx, openLabJack(ctx), "470010001").Ports.Variant
-		Expect(ports.(device.T7Ports).AnalogInput).To(Equal(
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.AnalogInput).To(Equal(
 			map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
 		))
 	})
