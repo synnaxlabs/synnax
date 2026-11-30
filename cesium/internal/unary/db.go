@@ -119,6 +119,17 @@ func (db *DB) Size() telem.Size { return db.domain.Size() }
 // every commit made before the call. It needs no writer and no control.
 func (db *DB) Persist() error { return db.wrapError(db.domain.Persist()) }
 
+// Retain keeps db open for a user that is not one of its writers or iterators, such as
+// a writer of data that db indexes. Close and MarkClosed return an error wrapping
+// resource.ErrOpen until the caller calls release. Retain returns an error wrapping
+// ErrDBClosed if db is closed.
+func (db *DB) Retain() (release func(), err error) {
+	if release, err = db.domain.Retain(); err != nil {
+		return nil, db.wrapError(err)
+	}
+	return release, nil
+}
+
 // Close closes the unary database, releasing all resources associated with it. Close
 // will return an error if there are any unclosed writers, iterators, or delete
 // operations being executed on the database. Close is idempotent, and will return nil
