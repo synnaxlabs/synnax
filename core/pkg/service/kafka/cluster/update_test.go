@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package broker_test
+package cluster_test
 
 import (
 	"encoding/json/v2"
@@ -15,65 +15,55 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
-	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Update", func() {
-	identity := broker.Update{Variant: broker.IdentityUpdate{
-		Identity: broker.Identity{
+	identity := cluster.Update{Variant: cluster.IdentityUpdate{
+		Identity: cluster.Identity{
 			Rack: 1,
-			Name: "Plant Broker",
-			Host: "mqtt.example.com",
-			Port: new(uint16(8883)),
-			Transport: broker.Transport{Variant: broker.TLSTransport{
-				CaCertificate: new(
-					uuid.MustParse("44444444-4444-4444-8444-444444444444"),
-				),
-			}},
-			Auth: broker.Auth{Variant: broker.UsernameAuth{
-				Username: "admin",
-				Password: new(uuid.MustParse("33333333-3333-4333-8333-333333333333")),
-			}},
-			ClientID:  new("plant-core"),
-			KeepAlive: 60 * telem.Second,
-			Sparkplug: broker.Sparkplug{
-				Mode: broker.SparkplugMode{
-					Variant: broker.PrimarySparkplugMode{HostID: "scada"},
-				},
-				Groups: []string{"Plant"},
+			Name: "Plant Cluster",
+			Brokers: []net.Address{
+				{Host: "kafka.example.com", Port: new(uint16(9093))},
 			},
+			Transport: cluster.Transport{Variant: cluster.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{
+						Certificate: uuid.MustParse(
+							"44444444-4444-4444-8444-444444444444",
+						),
+					},
+				},
+			}}},
+			Auth: cluster.Auth{Variant: cluster.ScramSha256Auth{
+				Credentials: cluster.Credentials{
+					Username: "admin",
+					Password: uuid.MustParse("33333333-3333-4333-8333-333333333333"),
+				},
+			}},
 		},
 	}}
-	configuration := broker.Update{Variant: broker.ConfigurationUpdate{
-		Configuration: broker.Configuration{
-			Reads: []broker.Read{{Variant: broker.SparkplugRead{
-				Group:    "Plant",
-				EdgeNode: "Line1",
-				Tag:      "Pressure",
-				Index:    1,
-				Channel:  2,
-			}}},
-			Writes: []broker.Write{{Variant: broker.PlainWrite{
-				Topic:   "plant/valve",
-				Field:   uuid.MustParse("55555555-5555-4555-8555-555555555555"),
-				Channel: 3,
-			}}},
-			EdgeCommands: []broker.EdgeCommand{{
-				Group:    "Plant",
-				EdgeNode: "Synnax",
-				Tag:      "Setpoint",
-				Channel:  4,
+	configuration := cluster.Update{Variant: cluster.ConfigurationUpdate{
+		Configuration: cluster.Configuration{
+			Reads: []cluster.Read{{
+				Topic:     "plant",
+				RecordKey: new("pump"),
+				Message:   uuid.MustParse("55555555-5555-4555-8555-555555555555"),
+				Pointer:   "/temp",
+				Index:     1,
+				Channel:   2,
 			}},
 		},
 	}}
 
 	DescribeTable("Should keep the group through msgpack",
-		func(update broker.Update) {
-			var got broker.Update
+		func(update cluster.Update) {
+			var got cluster.Update
 			Expect(msgpack.Unmarshal(
 				MustSucceed(msgpack.Marshal(update)),
 				&got,
@@ -85,8 +75,8 @@ var _ = Describe("Update", func() {
 	)
 
 	DescribeTable("Should keep the group through JSON",
-		func(update broker.Update) {
-			var got broker.Update
+		func(update cluster.Update) {
+			var got cluster.Update
 			Expect(json.Unmarshal(
 				MustSucceed(json.Marshal(update)),
 				&got,
@@ -100,7 +90,7 @@ var _ = Describe("Update", func() {
 	)
 
 	It("Should reject an unknown group in JSON", func() {
-		var got broker.Update
+		var got cluster.Update
 		Expect(json.Unmarshal([]byte(`{"group":"other"}`), &got)).
 			To(MatchError(ContainSubstring("unknown group")))
 	})
@@ -121,16 +111,16 @@ var _ = Describe("Update", func() {
 	})
 
 	It("Should encode an empty update as nil", func() {
-		var got broker.Update
+		var got cluster.Update
 		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpack.Marshal(broker.Update{})),
+			MustSucceed(msgpack.Marshal(cluster.Update{})),
 			&got,
 		)).To(Succeed())
 		Expect(got.Variant).To(BeNil())
 	})
 
 	It("Should reject msgpack that is not an update", func() {
-		var got broker.Update
+		var got cluster.Update
 		Expect(msgpack.Unmarshal(
 			MustSucceed(msgpack.Marshal("not an update")),
 			&got,
@@ -139,25 +129,25 @@ var _ = Describe("Update", func() {
 
 	It("Should apply the identity defaults that msgpack leaves out", func() {
 		raw := MustSucceed(msgpack.Marshal(map[string]any{
-			"group": "identity",
-			"rack":  1,
-			"name":  "Plant Broker",
-			"host":  "mqtt.example.com",
+			"group":   "identity",
+			"rack":    1,
+			"name":    "Plant Cluster",
+			"brokers": []map[string]any{{"host": "kafka.example.com"}},
 		}))
-		var got broker.Update
+		var got cluster.Update
 		Expect(msgpack.Unmarshal(raw, &got)).To(Succeed())
-		var expected broker.Identity
+		var expected cluster.Identity
 		expected.SetDefaults()
 		expected.Rack = 1
-		expected.Name = "Plant Broker"
-		expected.Host = "mqtt.example.com"
-		Expect(got.Variant).To(Equal(broker.IdentityUpdate{Identity: expected}))
+		expected.Name = "Plant Cluster"
+		expected.Brokers = []net.Address{{Host: "kafka.example.com"}}
+		Expect(got.Variant).To(Equal(cluster.IdentityUpdate{Identity: expected}))
 		Expect(expected.Validate()).To(Succeed())
 	})
 
 	It("Should reject an unknown group", func() {
 		raw := MustSucceed(msgpack.Marshal(map[string]any{"group": "other"}))
-		var got broker.Update
+		var got cluster.Update
 		Expect(msgpack.Unmarshal(raw, &got)).To(MatchError(validate.ErrValidation))
 	})
 })

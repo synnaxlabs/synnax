@@ -75,6 +75,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::vector<std::size_t> &positions,
     const std::string &device,
     Acquire acquire,
+    const bool datagram,
     ReadClaims &claims
 ) {
     std::set<synnax::icd::Key> icds;
@@ -92,7 +93,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         positions,
         resources.icds,
         resources.channels,
-        false
+        datagram
     );
     if (receiver_err) return {common::ConfigureResult{}, receiver_err};
     auto [claim, claim_err] = claims.claim(device, task);

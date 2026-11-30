@@ -1,4 +1,4 @@
-C++ development rules: @../docs/claude/toolchains/cpp.md
+C++ development rules: @../docs/agents/toolchains/cpp.md
 
 # Driver system
 
@@ -68,7 +68,7 @@ expandability via make-based dispatch (`console/src/feature/device/make.tsx`, e.
 ## Tests
 
 Many driver tests (rack, http, task suites) connect to a live Core. See "Live-Core
-tests" in `docs/claude/testing.md`. The user runs bazel test invocations.
+tests" in `docs/agents/testing.md`. The user runs bazel test invocations.
 
 ## Gotchas
 

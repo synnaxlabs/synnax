@@ -148,7 +148,7 @@ describe("line", () => {
     it("should pass the x range the region shows to its sources", () => {
       const m = mount([X1], [Y1]);
       const values = [vi.spyOn(m.xSource, "value"), vi.spyOn(m.ySource, "value")];
-      const x = scale.Scale.scale<number>(100, 300).scale(0, 1);
+      const x = scale.Transform.scale<number>(100, 300).scale(0, 1);
       const props: line.LineProps = { ...PROPS, dataToDecimalScale: new scale.XY(x) };
       m.line.render(props);
       m.line.findByXValue(props, 1);
@@ -158,7 +158,7 @@ describe("line", () => {
 
     describe("span", () => {
       // The x values 0 to 2 fill the region from left to right.
-      const x = scale.Scale.scale<number>(0, 2).scale(0, 1);
+      const x = scale.Transform.scale<number>(0, 2).scale(0, 1);
       const spanned = (span: bounds.Bounds): line.LineProps => ({
         ...PROPS,
         dataToDecimalScale: new scale.XY(x),
@@ -254,7 +254,7 @@ describe("line", () => {
       const showing = (lower: number, upper: number): line.LineProps => ({
         ...PROPS,
         dataToDecimalScale: new scale.XY(
-          scale.Scale.scale<number>(lower, upper).scale(0, 1),
+          scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
 
@@ -553,7 +553,7 @@ describe("line", () => {
       const showing = (lower: number, upper: number): line.LineProps => ({
         ...PROPS,
         dataToDecimalScale: new scale.XY(
-          scale.Scale.scale<number>(lower, upper).scale(0, 1),
+          scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
       // Series upload as static draws or sub data, and the stroke and bridge buffers as
@@ -709,7 +709,7 @@ describe("line", () => {
       const showing = (lower: number, upper: number): line.LineProps => ({
         ...PROPS,
         dataToDecimalScale: new scale.XY(
-          scale.Scale.scale<number>(lower, upper).scale(0, 1),
+          scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
       const mountSorted = (sorted: boolean) => {
@@ -787,7 +787,7 @@ describe("line", () => {
         const props: line.LineProps = {
           ...PROPS,
           dataToDecimalScale: new scale.XY(
-            scale.Scale.scale<number>(-1, 1).scale(0, 1),
+            scale.Transform.scale<number>(-1, 1).scale(0, 1),
           ),
           span: { lower: -Infinity, upper: 0 },
         };
@@ -932,7 +932,7 @@ describe("line", () => {
       const BURSTY_PROPS: line.LineProps = {
         ...PROPS,
         dataToDecimalScale: new scale.XY(
-          scale.Scale.scale<number>(0, 1000).scale(0, 1),
+          scale.Transform.scale<number>(0, 1000).scale(0, 1),
         ),
       };
 
@@ -1000,7 +1000,7 @@ describe("line", () => {
         const props: line.LineProps = {
           ...PROPS,
           dataToDecimalScale: new scale.XY(
-            scale.Scale.scale<number>(0, 100).scale(0, 1),
+            scale.Transform.scale<number>(0, 100).scale(0, 1),
           ),
         };
         m.line.render(props);

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -44,6 +45,7 @@ var _ = Describe("Signals", Ordered, func() {
 		channelSvc *channel.Service
 		framerSvc  *framer.Service
 		rackSvc    *rack.Service
+		svc        *broker.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -88,7 +90,7 @@ var _ = Describe("Signals", Ordered, func() {
 			node.DB,
 			secret.ServiceConfig{EncryptionKey: secretsKey},
 		)
-		MustOpen(broker.OpenService(ctx, broker.ServiceConfig{
+		svc = MustOpen(broker.OpenService(ctx, broker.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
 			Secret: secrets,
@@ -171,5 +173,53 @@ var _ = Describe("Signals", Ordered, func() {
 			removed = append(removed, uuid.UUID(sample))
 		}
 		Expect(removed).To(ContainElement(s.Key))
+	})
+
+	It("Should broadcast the create action and each dispatch", func(ctx SpecContext) {
+		acts := openStreamer(ctx, "sy_mqtt_broker_action_set")
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return rackSvc.NewWriter(tx).Apply(
+				ctx,
+				rackSvc.EmbeddedKey,
+				rack.NewSetAction(rack.SetPayload{
+					Path:  []string{"integrations"},
+					Value: []string{broker.Integration},
+				}),
+			)
+		})).To(Succeed())
+		var b broker.Broker
+		b.SetDefaults()
+		b.Rack = rackSvc.EmbeddedKey
+		b.Name = "Plant Broker"
+		b.Host = "mqtt.example.com"
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &b)
+		})).To(Succeed())
+		next := func() actions.Scoped[broker.Key, broker.Action] {
+			GinkgoHelper()
+			var res framer.StreamerResponse
+			Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+			var scoped actions.Scoped[broker.Key, broker.Action]
+			for sample := range res.Frame.SeriesAt(0).Samples() {
+				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			return scoped
+		}
+		created := next()
+		Expect(created.Key).To(Equal(b.Key))
+		Expect(created.Actions).To(HaveLen(1))
+		Expect(created.Actions[0].Create.Broker.Name).To(Equal("Plant Broker"))
+		rename := broker.NewSetAction(broker.SetPayload{
+			Path:  []string{"name"},
+			Value: "Mixer Broker",
+		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, b.Key, rename)
+		})).To(Succeed())
+		dispatched := next()
+		Expect(dispatched.Key).To(Equal(b.Key))
+		Expect(dispatched.DispatchKey).To(Equal("dk"))
+		Expect(dispatched.Actions).To(HaveLen(1))
+		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
 	})
 })

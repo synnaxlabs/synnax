@@ -24,6 +24,7 @@ const (
 	PathChannelDispatch         = "/channel/dispatch"
 	PathGroupDispatch           = "/group/dispatch"
 	PathRangeDispatch           = "/range/dispatch"
+	PathRangeKVCreate           = "/range/kv/create"
 	PathRangeKVDispatch         = "/range/kv/dispatch"
 	PathProjectDispatch         = "/project/dispatch"
 	PathSchematicDispatch       = "/schematic/dispatch"
@@ -50,6 +51,10 @@ const (
 	PathCertificateDispatch     = "/certificate/dispatch"
 	PathICDCreate               = "/icd/create"
 	PathICDDispatch             = "/icd/dispatch"
+	PathLabJackDeviceDispatch   = "/labjack/device/dispatch"
+	PathNIDeviceDispatch        = "/ni/device/dispatch"
+	PathNIChassisDispatch       = "/ni/chassis/dispatch"
+	PathOPCUAServerDispatch     = "/opcua/server/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -68,6 +73,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
+		PathRangeKVCreate:           batch.Route(l.KV.Create),
 		PathRangeKVDispatch:         batch.Route(l.KV.Dispatch),
 		PathProjectDispatch:         batch.Route(l.Project.Dispatch),
 		PathSchematicDispatch:       batch.Route(l.Schematic.Dispatch),
@@ -94,5 +100,9 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathCertificateDispatch:     batch.Route(l.Certificate.Dispatch),
 		PathICDCreate:               batch.Route(l.ICD.Create),
 		PathICDDispatch:             batch.Route(l.ICD.Dispatch),
+		PathLabJackDeviceDispatch:   batch.Route(l.LabJackDevice.Dispatch),
+		PathNIDeviceDispatch:        batch.Route(l.NIDevice.Dispatch),
+		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
+		PathOPCUAServerDispatch:     batch.Route(l.OPCUAServer.Dispatch),
 	}
 }

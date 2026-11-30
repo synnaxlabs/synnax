@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package broker
+package cluster
 
 import (
 	"context"
@@ -81,35 +81,29 @@ func (u *Update) DecodeMsgpack(dec *msgpack.Decoder) error {
 	return nil
 }
 
-// Apply replaces the field group that update carries on the broker stored under key and
-// keeps the other group as stored. It returns an error wrapping query.ErrNotFound when
-// no broker is stored under key and a validation error when update is invalid.
+// Apply replaces the field group that update carries on the cluster stored under key
+// and keeps the other group as stored. It returns an error wrapping query.ErrNotFound
+// when no cluster is stored under key and a validation error when update is invalid.
 func (w Writer) Apply(ctx context.Context, key Key, update Update) error {
 	switch v := update.Variant.(type) {
 	case IdentityUpdate:
-		return w.update(ctx, key, func(b Broker) (Broker, error) {
-			b.Rack = v.Rack
-			b.Name = v.Name
-			b.Host = v.Host
-			b.Port = v.Port
-			b.Transport = v.Transport
-			b.Auth = v.Auth
-			b.ClientID = v.ClientID
-			b.KeepAlive = v.KeepAlive
-			b.Sparkplug = v.Sparkplug
-			return b, nil
+		return w.update(ctx, key, func(c Cluster) (Cluster, error) {
+			c.Rack = v.Rack
+			c.Name = v.Name
+			c.Brokers = v.Brokers
+			c.Transport = v.Transport
+			c.Auth = v.Auth
+			return c, nil
 		})
 	case ConfigurationUpdate:
-		return w.update(ctx, key, func(b Broker) (Broker, error) {
-			b.Reads = v.Reads
-			b.Writes = v.Writes
-			b.EdgeCommands = v.EdgeCommands
-			return b, nil
+		return w.update(ctx, key, func(c Cluster) (Cluster, error) {
+			c.Reads = v.Reads
+			return c, nil
 		})
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"broker update has no field group",
+			"cluster update has no field group",
 		)
 	}
 }

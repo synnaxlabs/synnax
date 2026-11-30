@@ -202,8 +202,11 @@ var _ = Describe("Signals", Ordered, func() {
 	})
 
 	It("Should publish a group update as set actions", func(ctx SpecContext) {
-		s := create(ctx)
+		// The create publishes asynchronously, so the streamer opens first and reads
+		// it before the update.
 		acts := openStreamer(ctx, "sy_ethercat_slave_action_set")
+		s := create(ctx)
+		Expect(receive(acts).Actions[0].Type).To(Equal("create"))
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, slave.Update{
 				Variant: slave.ConfigurationUpdate{

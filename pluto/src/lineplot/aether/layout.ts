@@ -34,7 +34,7 @@ export interface Segment {
   /** The values that the segment holds. */
   bounds: bounds.Bounds;
   /** Maps a value to its decimal position across the viewport. */
-  scale: scale.Scale;
+  scale: scale.Transform;
   /**
    * The decimal positions across the viewport that the segment fills. The first and
    * last segments extend without end.
@@ -86,13 +86,13 @@ export class Layout {
   readonly bounds: bounds.Bounds;
   // homes maps a value of each segment to a decimal position across the home view, and
   // positions holds the home position bounds of each segment.
-  private readonly homes: readonly scale.Scale[];
-  private readonly reverseHomes: readonly scale.Scale[];
+  private readonly homes: readonly scale.Transform[];
+  private readonly reverseHomes: readonly scale.Transform[];
   private readonly positions: readonly bounds.Bounds[];
   private readonly lowers: readonly number[];
   private readonly positionLowers: readonly number[];
-  private readonly viewport: scale.Scale;
-  private readonly reverseViewport: scale.Scale;
+  private readonly viewport: scale.Transform;
+  private readonly reverseViewport: scale.Transform;
   private readonly spans: ReadonlyMap<string, bounds.Bounds>;
   /** The gaps between the windows of the axis, in value order. */
   readonly gaps: readonly Gap[];
@@ -119,11 +119,13 @@ export class Layout {
       before += bounds.span(b);
       return { lower, upper: before / total };
     });
-    this.homes = segments.map((b, i) => scale.Scale.scale(b).scale(this.positions[i]));
+    this.homes = segments.map((b, i) =>
+      scale.Transform.scale(b).scale(this.positions[i]),
+    );
     this.reverseHomes = this.homes.map((s) => s.reverse());
     const translate = -box.root(viewport).x;
     const magnify = 1 / box.width(viewport);
-    this.viewport = scale.Scale.translate(translate).magnify(magnify);
+    this.viewport = scale.Transform.translate(translate).magnify(magnify);
     this.reverseViewport = this.viewport.reverse();
     this.segments = segments.map((b, i) => {
       const s = this.homes[i].translate(translate).magnify(magnify);
