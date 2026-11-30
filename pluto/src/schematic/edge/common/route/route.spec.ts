@@ -321,6 +321,18 @@ describe("Route.route", () => {
     expect(moved.get("a")).toHaveLength(2);
   });
 
+  it("should owe a kept line a pass when a line beside it moves off", () => {
+    const cache = Route.createCache();
+    const requests = [request("a", 0), request("b", 14)];
+    Route.route({ requests, obstacles: [], cache });
+    const wall = {
+      key: "w",
+      box: box.construct({ x: 200, y: -60 }, { width: 40, height: 70 }),
+    };
+    Route.route({ requests, obstacles: [wall], cache });
+    expect(Route.owes(cache)).toBe(true);
+  });
+
   it("should keep a line that might improve when its search passes the budget", () => {
     const cache = Route.createCache();
     const wall = (x: number) => ({
