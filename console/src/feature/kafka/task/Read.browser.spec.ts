@@ -1321,47 +1321,34 @@ describe("Kafka read form", () => {
 
       it.each([
         [
+          "no key",
+          "",
+          [] as string[],
+          "",
+          `The newest record of ${TOPIC} does not fit.`,
+        ],
+        [
           "a key",
           "oven-1",
+          ["oven-2"],
+          "",
           `Key oven-1 is not in the newest records of ${TOPIC} that a sample reads.`,
         ],
         [
-          "no key",
+          "no key beside a keyed record",
           "",
+          ["oven-1"],
+          "oven-1",
           `Other records read each of the newest records of ${TOPIC} that a sample reads.`,
         ],
       ])(
-        "should say that the answer left out records once a sample for a record of %s reaches its count",
-        async (_, recordKey, description) => {
-          // The Core stops a sample at 1,000 records without marking it truncated.
-          const records = Array.from({ length: 1000 }, (_, i) =>
-            sampledRecord(
-              recordKey === "" ? "oven-1" : "oven-2",
-              1000 - i,
-              "text",
-              "1,2",
-            ),
-          );
-          const siblings = recordKey === "" ? [await createSibling("oven-1")] : [];
-          await openRecord(TEXT, sampledOf({ records }), recordKey, siblings);
-          await screen.findByText("Failed to read the last payload");
-          screen.getByText(description);
-        },
-      );
-
-      it.each([
-        ["no key", "", `The newest record of ${TOPIC} does not fit.`],
-        [
-          "a key",
-          "oven-1",
-          `Key oven-1 is not in the newest records of ${TOPIC} that a sample reads.`,
-        ],
-      ])(
         "should say that the answer left out records for a record of %s",
-        async (_, recordKey, description) => {
-          const records =
-            recordKey === "" ? [] : [sampledRecord("oven-2", 1, "text", "1,2")];
-          await openRecord(TEXT, sampledOf({ records }, true), recordKey);
+        async (_, recordKey, keys, sibling, description) => {
+          const records = keys.map((key, i) =>
+            sampledRecord(key, i + 1, "text", "1,2"),
+          );
+          const siblings = sibling === "" ? [] : [await createSibling(sibling)];
+          await openRecord(TEXT, sampledOf({ records }, true), recordKey, siblings);
           await screen.findByText("Failed to read the last payload");
           screen.getByText(description);
         },

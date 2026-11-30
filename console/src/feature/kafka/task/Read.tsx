@@ -336,10 +336,6 @@ interface RecordDetailsProps {
   bindDisabled: boolean;
 }
 
-/**
- * The record key of a record. A record that reads one message also shows its timestamp,
- * which each message of a record that reads several shows on its own.
- */
 /** @returns the note for a sample of topic name that holds no record of the record. */
 const emptyMessage = (
   name: string,
@@ -351,6 +347,10 @@ const emptyMessage = (
   return `Read no records from ${name} that no other record reads.`;
 };
 
+/**
+ * The record key of a record. A record that reads one message also shows its timestamp,
+ * which each message of a record that reads several shows on its own.
+ */
 const RecordDetails: FC<RecordDetailsProps> = ({
   topic,
   path,

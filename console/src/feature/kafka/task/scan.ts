@@ -110,8 +110,7 @@ export const lastRecord = async (
   }
   if (missing) throw new Error(`Topic ${topic} does not exist.`);
   if (error !== "") throw new Error(error);
-  // The Core stops a newest sample at its count without marking it truncated.
-  if (!truncated && records.length < MAX_SAMPLE_COUNT) return null;
+  if (!truncated) return null;
   if (records.length === 0)
     throw new Error(`The newest record of ${topic} does not fit.`);
   throw new Error(

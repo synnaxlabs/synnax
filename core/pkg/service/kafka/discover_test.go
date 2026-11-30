@@ -601,7 +601,7 @@ var _ = Describe("Discover", func() {
 						produceJSON(ctx, cl, topic, "", map[string]int{"v": i})
 					}
 					t, truncated := sampleNewest(ctx, topic, 10)
-					Expect(truncated).To(BeFalse())
+					Expect(truncated).To(BeTrue())
 					Expect(offsetsOf(t)).
 						To(Equal([]int64{49, 48, 47, 46, 45, 44, 43, 42, 41, 40}))
 				},
@@ -672,13 +672,50 @@ var _ = Describe("Discover", func() {
 						}).FirstErr()).To(Succeed())
 					}
 					t, truncated := sampleNewest(ctx, topic, 2)
-					Expect(truncated).To(BeFalse())
+					Expect(truncated).To(BeTrue())
 					placed := make([][2]int64, len(t.Records))
 					for i, r := range t.Records {
 						placed[i] = [2]int64{int64(r.Partition), r.Offset}
 					}
 					Expect(placed).To(Equal([][2]int64{{2, 1}, {1, 1}}))
 					Expect(t.Shapes[0].Count).To(Equal(2))
+				},
+			)
+
+			// produceTo writes count records to each partition of topic.
+			produceTo := func(ctx context.Context, topic string, counts ...int) {
+				GinkgoHelper()
+				partitions := int32(len(counts))
+				Expect(cluster.CreateTopic(topic, partitions, nil)).To(Succeed())
+				cl := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
+				for p, count := range counts {
+					for i := range count {
+						Expect(cl.ProduceSync(ctx, &kgo.Record{
+							Topic:     topic,
+							Partition: int32(p),
+							Value:     fmt.Appendf(nil, `{"v":%d}`, i),
+						}).FirstErr()).To(Succeed())
+					}
+				}
+			}
+
+			It("Should mark a sample that reads part of a long partition as truncated",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					produceTo(ctx, topic, 2, 10, 10)
+					t, truncated := sampleNewest(ctx, topic, 9)
+					Expect(truncated).To(BeTrue())
+					Expect(t.Records).To(HaveLen(8))
+				},
+			)
+
+			It("Should not mark a sample that reads each partition to its start",
+				func(ctx SpecContext) {
+					topic := uniqueTopic()
+					produceTo(ctx, topic, 3, 3)
+					t, truncated := sampleNewest(ctx, topic, 10)
+					Expect(truncated).To(BeFalse())
+					Expect(t.Records).To(HaveLen(6))
 				},
 			)
 
