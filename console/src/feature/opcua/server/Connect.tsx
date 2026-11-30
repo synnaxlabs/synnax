@@ -107,60 +107,51 @@ const commandTimeout = ({ clientTimeout }: opcua.server.Connection): TimeSpan =>
 
 // The secret and certificate fields hold an empty key for none. An empty password is
 // no password, and an empty saved client certificate is one the user has not picked.
-const checkEmptyKeys = ({ get, set, setStatus }: FormParams): boolean => {
+const checkEmptyKeys = (params: FormParams): boolean => {
+  const { get, set, setStatus, validate } = params;
   const auth = get(path.connection.auth).value;
   if (auth.type === "username" && auth.password === "")
     set(path.connection.auth, { type: "username", username: auth.username });
   const security = get(path.connection.security).value;
   if (security.mode === "none" || security.clientCertificate !== "") return true;
+  validate();
   setStatus(CLIENT_CERTIFICATE, {
     variant: "error",
     message: "Certificate is required",
   });
+  Form.focusFirstError(params);
   return false;
 };
 
 interface TrustParams {
-  /** The server, absent for a server not yet saved. */
-  server?: opcua.server.Key;
-  /** The certificate that the server trusts now, absent for none. */
-  current?: certificate.Key;
-  /** The name of a new certificate. */
+  /** The name of the new certificate. */
   name: string;
   /** The certificate that the server offered, as PEM. */
   pem: string;
 }
 
 /**
- * Saves the certificate that the server offered. It replaces the current certificate in
- * place, with its name, when that certificate is stored, has no private key, and no
- * other record uses it. Otherwise it creates a new certificate.
+ * Saves the certificate that the server offered as a new stored certificate, so the
+ * certificate that a stored server pins stays as it is until a save passes its test.
  */
 const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certificate>(
   {
     name: "server certificate",
     verbs: verbs.SAVE,
-    update: async ({ client, data: { server, current, name, pem } }) => {
-      if (current != null && server != null) {
-        const c = await client.certificates.retrieve({
-          key: current,
-          includeUses: true,
-        });
-        const onlyThisServer = (c.uses ?? []).every(
-          (id) => id.type === "opcua_server" && id.key === server,
-        );
-        if (c.source === "stored" && c.privateKey == null && onlyThisServer)
-          return await client.certificates.set({
-            key: c.key,
-            name: c.name,
-            source: "stored",
-            pem,
-          });
-      }
-      return await client.certificates.set({ name, source: "stored", pem });
-    },
+    update: async ({ client, data: { name, pem } }) =>
+      await client.certificates.set({ name, source: "stored", pem }),
   },
 );
+
+/** A failed test that the certificate fields explain. */
+interface Failure {
+  /** The connection that the test failed for. */
+  connection: opcua.server.Connection;
+  /** The certificate that the server presented. */
+  offer?: CertificateInfo;
+  /** Why the server rejected the client certificate. */
+  rejection?: string;
+}
 
 /** The connect form of a typed OPC UA server. */
 const Connect = ({
@@ -170,12 +161,10 @@ const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps) => {
   const { capture } = Analytics.use();
-  const [offer, setOffer] = useState<CertificateInfo | null>(null);
-  const [rejection, setRejection] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
 
   const testConnection = async ({ client, get }: FormParams): Promise<boolean> => {
-    setOffer(null);
-    setRejection(null);
+    setFailure(null);
     const connection = get(path.connection).value;
     const rack = get(path.rack).value;
     const res = await sendScanCommand(client, rack, {
@@ -196,9 +185,9 @@ const Connect = ({
     }
     const reply = testConnectionResponseZ.safeParse(res.details?.data);
     if (reply.success && reply.data.serverCertificate != null)
-      setOffer(reply.data.serverCertificate);
+      setFailure({ connection, offer: reply.data.serverCertificate });
     else if (reply.success && reply.data.clientCertificateRejected === true)
-      setRejection(res.description);
+      setFailure({ connection, rejection: res.description });
     else throw status.toError(res);
     // The certificate fields show the details, so the footer keeps only the message.
     throw status.toError({ ...res, description: "" });
@@ -229,16 +218,13 @@ const Connect = ({
   });
   const handleTrust = ({ pem }: CertificateInfo) => {
     // The offer goes away, so a second click cannot save a second certificate.
-    setOffer(null);
-    const current = form.get(TRUST, { optional: true })?.value;
-    const pinned = current?.type === "pinned" && current.certificate !== "";
-    trust({
-      server: form.get(path.key).value,
-      current: pinned ? current.certificate : undefined,
-      name: `${form.get(path.name).value} server certificate`,
-      pem,
-    });
+    setFailure(null);
+    trust({ name: `${form.get(path.name).value} server certificate`, pem });
   };
+  const connection = Form.useFieldValue(path.connection, { ctx: form });
+  // A failure shows only while the connection is the one that the test failed for.
+  const shown =
+    failure != null && deep.equal(failure.connection, connection) ? failure : null;
   const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "OPC UA",
@@ -270,10 +256,9 @@ const Connect = ({
             </Form.Section>
             <Form.Section title="Security">
               <Security
-                offer={offer}
+                offer={shown?.offer ?? null}
                 onTrust={handleTrust}
-                rejection={rejection}
-                onClientCertificateChange={() => setRejection(null)}
+                rejection={shown?.rejection ?? null}
               />
             </Form.Section>
             <Form.Section title="Advanced">

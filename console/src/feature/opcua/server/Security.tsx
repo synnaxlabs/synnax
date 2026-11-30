@@ -115,8 +115,6 @@ export interface SecurityProps {
   onTrust: (offer: CertificateInfo) => void;
   /** Why the server rejected the client certificate on the last test. */
   rejection: string | null;
-  /** Called when the user picks another client certificate source. */
-  onClientCertificateChange: () => void;
 }
 
 /** The message security fields of the connect form of a typed OPC UA server. */
@@ -124,7 +122,6 @@ export const Security = ({
   offer,
   onTrust,
   rejection,
-  onClientCertificateChange,
 }: SecurityProps): ReactElement => {
   const security = Form.useFieldValue(SECURITY);
   const name = Form.useFieldValue(path.name);
@@ -137,10 +134,8 @@ export const Security = ({
       </Form.Field>
     );
   const source: Source = security.clientCertificate == null ? "driver" : "certificate";
-  const handleSourceChange = (next: Source) => {
-    onClientCertificateChange();
+  const handleSourceChange = (next: Source) =>
     set(CLIENT_CERTIFICATE, next === "driver" ? undefined : "");
-  };
   const trust = security.serverTrust;
   return (
     <>
