@@ -56,7 +56,6 @@ const createChannel = (
     ...NI.Task.createAIChannel(type),
     key: id.create(),
     port,
-    device: "",
     ...overrides,
   }) as NI.Task.AIChannel;
 
@@ -490,7 +489,7 @@ describe("AnalogRead", () => {
   it("should mark the device field when a channel has no device", async () => {
     const { container } = await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [createChannel("ai_voltage", 0, { device: "" })],
+      channels: [createChannel("ai_voltage", 0, { device: undefined })],
     });
     await clickDeploy(container);
     expect(await screen.findByText("Device is required")).toBeTruthy();

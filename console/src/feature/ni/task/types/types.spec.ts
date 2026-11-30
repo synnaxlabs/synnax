@@ -13,6 +13,8 @@ import { z } from "zod";
 
 import { NI } from "@/feature/ni";
 
+const DEVICE = "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90";
+
 interface ScaleExpectation {
   scale: NI.Task.Scale;
   result: boolean;
@@ -95,7 +97,7 @@ describe("analog read task", () => {
         ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
         streamRate: 1000,
         sampleRate: 2000,
-        channels: [{ ...NI.Task.createAIChannel(), key: "0", device: "34" }],
+        channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE }],
       }),
     ).toEqual(true);
   });
@@ -107,7 +109,7 @@ describe("analog read task", () => {
           ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
           streamRate: 20000,
           sampleRate: 1000000,
-          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: "34" }],
+          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE }],
         }),
       ).toEqual(true);
     });
@@ -118,7 +120,7 @@ describe("analog read task", () => {
           ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
           streamRate: 20000,
           sampleRate: 1000001,
-          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: "34" }],
+          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE }],
         }),
       ).toEqual(false);
     });
@@ -129,7 +131,7 @@ describe("analog read task", () => {
           ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
           streamRate: 1000,
           sampleRate: 1000,
-          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: "34", port }],
+          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE, port }],
         }),
       ).toEqual(false);
     });
@@ -140,7 +142,7 @@ describe("analog read task", () => {
           ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
           streamRate: 1000,
           sampleRate: -1,
-          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: "34" }],
+          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE }],
         }),
       ).toEqual(false);
     });
@@ -151,7 +153,7 @@ describe("analog read task", () => {
       expect(
         z.validate(NI.Task.analogWriteConfigZ, {
           ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({}),
-          device: "Dev1",
+          device: DEVICE,
           channels: [{ ...NI.Task.createAOChannel(), key: "0" }],
         }),
       ).toEqual(true);
@@ -163,7 +165,7 @@ describe("analog read task", () => {
       expect(
         z.validate(NI.Task.digitalReadConfigZ, {
           ...NI.Task.DIGITAL_READ_SCHEMAS.config.parse({}),
-          device: "Dev1",
+          device: DEVICE,
           channels: [{ ...NI.Task.createDIChannel(), key: "0" }],
         }),
       ).toEqual(true);
@@ -175,7 +177,7 @@ describe("analog read task", () => {
       expect(
         z.validate(NI.Task.digitalWriteConfigZ, {
           ...NI.Task.DIGITAL_WRITE_SCHEMAS.config.parse({}),
-          device: "Dev1",
+          device: DEVICE,
           channels: [{ ...NI.Task.createDOChannel(), key: "0" }],
         }),
       ).toEqual(true);
@@ -189,7 +191,7 @@ describe("analog read task", () => {
           ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
           streamRate: 25,
           sampleRate: 1000,
-          channels: [{ ...NI.Task.createCIChannel(), key: "0", device: "Dev1" }],
+          channels: [{ ...NI.Task.createCIChannel(), key: "0", device: DEVICE }],
         }),
       ).toEqual(true);
     });
@@ -200,7 +202,7 @@ describe("analog read task", () => {
           ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
           streamRate: 1000,
           sampleRate: 500,
-          channels: [{ ...NI.Task.createCIChannel(), key: "0", device: "Dev1" }],
+          channels: [{ ...NI.Task.createCIChannel(), key: "0", device: DEVICE }],
         }),
       ).toEqual(false);
     });
@@ -212,7 +214,7 @@ describe("analog read task", () => {
           streamRate: 25,
           sampleRate: 1000,
           channels: [
-            { ...NI.Task.createCIChannel("ci_edge_count"), key: "0", device: "Dev1" },
+            { ...NI.Task.createCIChannel("ci_edge_count"), key: "0", device: DEVICE },
           ],
         }),
       ).toEqual(true);
@@ -228,13 +230,13 @@ describe("analog read task", () => {
             {
               ...NI.Task.createCIChannel("ci_frequency"),
               key: "0",
-              device: "Dev1",
+              device: DEVICE,
               port: 0,
             },
             {
               ...NI.Task.createCIChannel("ci_edge_count"),
               key: "1",
-              device: "Dev1",
+              device: DEVICE,
               port: 1,
             },
           ],
@@ -249,7 +251,7 @@ describe("analog read task", () => {
           streamRate: 25,
           sampleRate: 1000,
           channels: [
-            { ...NI.Task.createCIChannel("ci_period"), key: "0", device: "Dev1" },
+            { ...NI.Task.createCIChannel("ci_period"), key: "0", device: DEVICE },
           ],
         }),
       ).toEqual(true);
@@ -265,19 +267,19 @@ describe("analog read task", () => {
             {
               ...NI.Task.createCIChannel("ci_frequency"),
               key: "0",
-              device: "Dev1",
+              device: DEVICE,
               port: 0,
             },
             {
               ...NI.Task.createCIChannel("ci_edge_count"),
               key: "1",
-              device: "Dev1",
+              device: DEVICE,
               port: 1,
             },
             {
               ...NI.Task.createCIChannel("ci_period"),
               key: "2",
-              device: "Dev1",
+              device: DEVICE,
               port: 2,
             },
           ],
@@ -292,7 +294,7 @@ describe("analog read task", () => {
           streamRate: 25,
           sampleRate: 1000,
           channels: [
-            { ...NI.Task.createCIChannel("ci_pulse_width"), key: "0", device: "Dev1" },
+            { ...NI.Task.createCIChannel("ci_pulse_width"), key: "0", device: DEVICE },
           ],
         }),
       ).toEqual(true);
@@ -305,7 +307,7 @@ describe("analog read task", () => {
           streamRate: 25,
           sampleRate: 1000,
           channels: [
-            { ...NI.Task.createCIChannel("ci_semi_period"), key: "0", device: "Dev1" },
+            { ...NI.Task.createCIChannel("ci_semi_period"), key: "0", device: DEVICE },
           ],
         }),
       ).toEqual(true);
@@ -318,7 +320,7 @@ describe("analog read task", () => {
           streamRate: 25,
           sampleRate: 1000,
           channels: [
-            { ...NI.Task.createCIChannel("ci_two_edge_sep"), key: "0", device: "Dev1" },
+            { ...NI.Task.createCIChannel("ci_two_edge_sep"), key: "0", device: DEVICE },
           ],
         }),
       ).toEqual(true);
@@ -334,37 +336,37 @@ describe("analog read task", () => {
             {
               ...NI.Task.createCIChannel("ci_frequency"),
               key: "0",
-              device: "Dev1",
+              device: DEVICE,
               port: 0,
             },
             {
               ...NI.Task.createCIChannel("ci_edge_count"),
               key: "1",
-              device: "Dev1",
+              device: DEVICE,
               port: 1,
             },
             {
               ...NI.Task.createCIChannel("ci_period"),
               key: "2",
-              device: "Dev1",
+              device: DEVICE,
               port: 2,
             },
             {
               ...NI.Task.createCIChannel("ci_pulse_width"),
               key: "3",
-              device: "Dev1",
+              device: DEVICE,
               port: 3,
             },
             {
               ...NI.Task.createCIChannel("ci_semi_period"),
               key: "4",
-              device: "Dev1",
+              device: DEVICE,
               port: 4,
             },
             {
               ...NI.Task.createCIChannel("ci_two_edge_sep"),
               key: "5",
-              device: "Dev1",
+              device: DEVICE,
               port: 5,
             },
           ],
@@ -386,7 +388,7 @@ describe("analog read task", () => {
     //         {
     //           ...NI.Task.createCIChannel(),
     //           key: "0",
-    //           device: "Dev1",
+    //           device: DEVICE,
     //           enabled: false,
     //         },
     //       ],
@@ -498,14 +500,14 @@ describe("deploy configs", () => {
     NI.Task.deployAnalogReadConfigZ
       .safeParse({
         ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({
-          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: "34" }],
+          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE }],
         }),
         channels: [
-          { ...NI.Task.createAIChannel(), key: "0", device: "34" },
+          { ...NI.Task.createAIChannel(), key: "0", device: DEVICE },
           {
             ...NI.Task.createAIChannel(),
             key: "1",
-            device: "34",
+            device: DEVICE,
             range: { lower, upper },
             disabled,
           },
@@ -534,7 +536,7 @@ describe("deploy configs", () => {
       "analog write",
       NI.Task.deployAnalogWriteConfigZ,
       {
-        ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({ device: "34", channels: [] }),
+        ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({ device: DEVICE, channels: [] }),
         channels: [
           { ...NI.Task.createAOChannel(), key: "0", range: { lower: 1, upper: 0 } },
         ],
@@ -549,7 +551,7 @@ describe("deploy configs", () => {
           {
             ...NI.Task.createCIChannel(),
             key: "0",
-            device: "34",
+            device: DEVICE,
             range: { lower: 1, upper: 0 },
           },
         ],

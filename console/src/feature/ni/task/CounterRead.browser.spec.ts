@@ -50,7 +50,6 @@ const createChannel = (
     ...NI.Task.createCIChannel(type),
     key: id.create(),
     port,
-    device: "",
     ...overrides,
   }) as NI.Task.CIChannel;
 
