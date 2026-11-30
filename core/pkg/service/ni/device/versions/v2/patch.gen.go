@@ -98,7 +98,7 @@ func (hv *Hardware) Patch(c patch.Cursor) error {
 	case "digital_ports":
 		return patch.Value(&hv.DigitalPorts, c.Next())
 	case "terminals":
-		return patch.Value(&hv.Terminals, c.Next())
+		return patch.Values(&hv.Terminals, c.Next())
 	case "ai_min_rate":
 		return patch.Value(&hv.AIMinRate, c.Next())
 	case "ai_max_single_channel_rate":
