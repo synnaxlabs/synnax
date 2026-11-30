@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -25,7 +26,7 @@ var _ = Describe("Server", func() {
 		It("Should keep the configured host and resolve a port bound on 0", func() {
 			s := MustOpen(server.Serve(server.Config{
 				Security:  server.SecurityConfig{Insecure: new(true)},
-				Listeners: []server.Listener{{Address: "localhost:0"}},
+				Listeners: []server.Listener{{Address: localhost}},
 				Branches: []server.Branch{
 					&server.SecureHTTPBranch{
 						MaxIdleWorkerDuration: 100 * time.Millisecond,
@@ -34,15 +35,50 @@ var _ = Describe("Server", func() {
 			}))
 			Expect(s.Addresses()).To(HaveLen(1))
 			addr := s.Addresses()[0]
-			Expect(addr.Host()).To(Equal("localhost"))
-			Expect(addr.Port()).ToNot(BeZero())
-			Expect(MustSucceed(net.Dial("tcp", addr.String())).Close()).To(Succeed())
+			Expect(addr.Host).To(Equal("localhost"))
+			Expect(*addr.Port).ToNot(BeZero())
+			Expect(MustSucceed(net.Dial("tcp", xnet.HostPort(addr, 0))).Close()).
+				To(Succeed())
+		})
+		It(
+			"Should bind every interface and bracket the host for an IPv6 address",
+			func() {
+				s := MustOpen(server.Serve(server.Config{
+					Security: server.SecurityConfig{Insecure: new(true)},
+					Listeners: []server.Listener{{
+						Address: xnet.Address{Host: "::1", Port: new(uint16(0))},
+					}},
+				}))
+				addr := s.Addresses()[0]
+				Expect(addr.Host).To(Equal("::1"))
+				Expect(xnet.HostPort(addr, 0)).To(Equal("[::1]:" + port(addr)))
+				Expect(MustSucceed(net.Dial("tcp", onLoopback(addr))).Close()).
+					To(Succeed())
+			},
+		)
+	})
+	Describe("Validate", func() {
+		It("Should reject a listener with no port", func() {
+			Expect(server.Serve(server.Config{
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{
+					{Address: xnet.Address{Host: "localhost"}},
+				},
+			})).Error().To(MatchError(ContainSubstring("address.port: a listener requires a port")))
+		})
+		It("Should reject a listener with no host", func() {
+			Expect(server.Serve(server.Config{
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{{
+					Address: xnet.Address{Port: new(uint16(0))},
+				}},
+			})).Error().To(MatchError(ContainSubstring("address.host")))
 		})
 	})
 	It("Should stop a branch that Stop does not unblock", func() {
 		s := MustSucceed(server.Serve(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Branches:  []server.Branch{&stuckBranch{}},
 		}))
 		closed := make(chan error, 1)
@@ -56,7 +92,7 @@ var _ = Describe("Server", func() {
 		branches := []*closingBranch{newClosingBranch("a"), newClosingBranch("b")}
 		s := MustSucceed(server.Serve(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Branches:  []server.Branch{branches[0], branches[1]},
 		}))
 		for _, b := range branches {

@@ -23,6 +23,7 @@ import (
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,7 +39,7 @@ var _ = Describe("HTTP", func() {
 			return req, nil
 		})
 		srv := MustOpen(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{
 				&server.SecureHTTPBranch{
@@ -47,7 +48,7 @@ var _ = Describe("HTTP", func() {
 				},
 			},
 		}))
-		url := "http://" + srv.Addresses()[0].String() + "/basic"
+		url := "http://" + xnet.HostPort(srv.Addresses()[0], 0) + "/basic"
 		body := MustSucceed(json.Marshal(1))
 		req := MustSucceed(http.NewRequestWithContext(
 			ctx, http.MethodPost, url, bytes.NewReader(body),

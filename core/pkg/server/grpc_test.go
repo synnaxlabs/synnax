@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -43,7 +44,7 @@ func (t healthTransport) BindTo(reg grpc.ServiceRegistrar) {
 var _ = Describe("gRPC", func() {
 	It("Should start a gRPC server", func() {
 		b := MustSucceed(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches:  []server.Branch{&server.GRPCBranch{}},
 		}))
@@ -54,7 +55,7 @@ var _ = Describe("gRPC", func() {
 		ctx SpecContext,
 	) {
 		b := MustSucceed(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
 				Transports: []fgrpc.BindableTransport{
@@ -65,7 +66,7 @@ var _ = Describe("gRPC", func() {
 		}))
 		DeferCleanup(b.Close)
 		conn := MustSucceed(grpc.NewClient(
-			b.Addresses()[0].String(),
+			xnet.HostPort(b.Addresses()[0], 0),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 		))
 		DeferCleanup(conn.Close)
@@ -91,7 +92,7 @@ var _ = Describe("gRPC", func() {
 
 	It("Should close a connection that stops answering pings", func() {
 		b := MustSucceed(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
 				KeepaliveTime:    time.Second,
@@ -99,7 +100,7 @@ var _ = Describe("gRPC", func() {
 			}},
 		}))
 		DeferCleanup(b.Close)
-		conn := MustSucceed(net.Dial("tcp", b.Addresses()[0].String()))
+		conn := MustSucceed(net.Dial("tcp", xnet.HostPort(b.Addresses()[0], 0)))
 		DeferCleanup(conn.Close)
 		// An HTTP/2 client preface and an empty SETTINGS frame, then silence: the
 		// client reads the Core's pings but never acknowledges them.
@@ -120,7 +121,7 @@ var _ = Describe("gRPC", func() {
 	) {
 		healthSrv := health.NewServer()
 		b := MustSucceed(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
 				Transports: []fgrpc.BindableTransport{
@@ -130,7 +131,7 @@ var _ = Describe("gRPC", func() {
 		}))
 		DeferCleanup(b.Close)
 		conn := MustSucceed(grpc.NewClient(
-			b.Addresses()[0].String(),
+			xnet.HostPort(b.Addresses()[0], 0),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithKeepaliveParams(keepalive.ClientParameters{
 				Time:    10 * time.Second,
