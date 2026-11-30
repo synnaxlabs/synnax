@@ -412,8 +412,16 @@ const Targets = ({
       entries: list.value().map(heldEntry),
     });
     if (additions == null || additions.length === 0) return;
-    const inferred = additions.filter(isDraft).filter(({ format }) => format == null);
-    const made: Format[] = [];
+    const drafts = additions.filter(isDraft);
+    const writes = new Map<Draft, { icd: icd.Key; message: icd.WriteMessage }>();
+    // A picked format sends before any edit, so a failed send leaves nothing behind.
+    for (const d of drafts)
+      if (d.format != null)
+        writes.set(d, {
+          icd: d.format.icd,
+          message: await ICD.Write.send({ client, formats, ...d.format }),
+        });
+    const inferred = drafts.filter(({ format }) => format == null);
     if (inferred.length > 0) {
       const { icd: key, messages } = await ICD.Write.addMessages({
         client,
@@ -422,19 +430,17 @@ const Targets = ({
         name: device.name,
         messages: inferred.map(({ topic, fields }) => ({ name: topic, fields })),
       });
-      made.push(...messages.map((message) => ({ icd: key, message })));
+      inferred.forEach((d, i) =>
+        writes.set(d, { icd: key, message: ICD.Write.create(messages[i]) }),
+      );
       onCreate((prev) => [...prev, ...messages.map(({ key }) => key)]);
     }
-    const created: (PlainWriteTarget | SparkplugWriteTarget)[] = [];
-    for (const a of additions) {
-      if (!isDraft(a)) {
-        created.push(a);
-        continue;
-      }
-      const format = a.format ?? made[inferred.indexOf(a)];
-      const message = await ICD.Write.send({ client, formats, ...format });
-      created.push(createPlainTarget(a.topic, format.icd, message));
-    }
+    const created = additions.map((a): PlainWriteTarget | SparkplugWriteTarget => {
+      if (!isDraft(a)) return a;
+      const write = writes.get(a);
+      if (write == null) throw new Error(`No write was made for ${a.topic}`);
+      return createPlainTarget(a.topic, write.icd, write.message);
+    });
     list.push(created);
     onSelect([created[0].key]);
     onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf(created)]));
