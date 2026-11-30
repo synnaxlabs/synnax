@@ -10,7 +10,7 @@
 import pytest
 from pydantic import ValidationError
 
-from x.net import Address
+from x.net import Address, host_port
 
 
 class TestAddress:
@@ -48,3 +48,21 @@ class TestAddress:
         """Should reject no host, an empty or long host, and a port out of range."""
         with pytest.raises(ValidationError):
             Address.model_validate(address)
+
+
+class TestHostPort:
+    """Tests for formatting a host and a port."""
+
+    @pytest.mark.parametrize(
+        ("host", "port", "expected"),
+        [
+            ("localhost", 9090, "localhost:9090"),
+            ("10.0.0.2", 502, "10.0.0.2:502"),
+            ("::1", 9090, "[::1]:9090"),
+            ("fe80::1%eth0", 4840, "[fe80::1%eth0]:4840"),
+            ("[::1]", 9090, "[::1]:9090"),
+        ],
+    )
+    def test_formats(self, host: str, port: int, expected: str) -> None:
+        """Should join the host and port, with an IPv6 host in brackets."""
+        assert host_port(host, port) == expected
