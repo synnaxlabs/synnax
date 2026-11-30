@@ -183,7 +183,10 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 			Task:               t,
 			Interval:           cfg.Rate.Period().Duration(),
 		})
-		return st, !cfg.Disabled, err
+		if err != nil {
+			return nil, false, err
+		}
+		return st, !cfg.Disabled, nil
 	}
 	st, err := driver.NewScanTask(driver.DeviceScanTaskConfig{
 		Instrumentation: f.cfg.Child("scan"),

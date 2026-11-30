@@ -10,6 +10,7 @@
 package kafka_test
 
 import (
+	xtls "crypto/tls"
 	"net"
 	"strconv"
 	"time"
@@ -18,6 +19,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
@@ -25,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/twmb/franz-go/pkg/kfake"
@@ -136,30 +140,143 @@ var _ = Describe("Typed cluster scan", func() {
 		Expect(stat.Description).ToNot(BeEmpty())
 	})
 
-	It("Should authenticate with the password that a secret holds", func(
-		ctx SpecContext,
-	) {
-		fake := MustSucceed(kfake.NewCluster(
-			kfake.NumBrokers(1),
-			kfake.EnableSASL(),
-			kfake.Superuser("SCRAM-SHA-256", "admin", "hunter2"),
-		))
-		DeferCleanup(fake.Close)
+	// createPassword stores value as a secret and returns its key.
+	createPassword := func(ctx SpecContext, value string) secret.Key {
+		GinkgoHelper()
 		password := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Cluster password"},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secretSvc.NewWriter(tx).Set(ctx, &password, []byte("hunter2"))
+			return secretSvc.NewWriter(tx).Set(ctx, &password, []byte(value))
 		})).To(Succeed())
-		c := newCluster(brokers(fake))
-		c.Auth = kcluster.Auth{Variant: kcluster.ScramSha256Auth{
-			Credentials: kcluster.Credentials{
-				Username: "admin",
-				Password: password.Base().Key,
-			},
+		return password.Base().Key
+	}
+	creds := func(password secret.Key) kcluster.Credentials {
+		return kcluster.Credentials{Username: "admin", Password: password}
+	}
+
+	DescribeTable("Should authenticate with the password that a secret holds",
+		func(ctx SpecContext, mechanism string, auth func(secret.Key) kcluster.Auth) {
+			fake := MustSucceed(kfake.NewCluster(
+				kfake.NumBrokers(1),
+				kfake.EnableSASL(),
+				kfake.Superuser(mechanism, "admin", "hunter2"),
+			))
+			DeferCleanup(fake.Close)
+			c := newCluster(brokers(fake))
+			c.Auth = auth(createPassword(ctx, "hunter2"))
+			c = create(ctx, c)
+			start(ctx)
+			eventualStatus(ctx, c, status.VariantSuccess, true)
+		},
+		Entry("PLAIN", "PLAIN", func(p secret.Key) kcluster.Auth {
+			return kcluster.Auth{Variant: kcluster.PlainAuth{Credentials: creds(p)}}
+		}),
+		Entry("SCRAM-SHA-256", "SCRAM-SHA-256", func(p secret.Key) kcluster.Auth {
+			return kcluster.Auth{Variant: kcluster.ScramSha256Auth{
+				Credentials: creds(p),
+			}}
+		}),
+		Entry("SCRAM-SHA-512", "SCRAM-SHA-512", func(p secret.Key) kcluster.Auth {
+			return kcluster.Auth{Variant: kcluster.ScramSha512Auth{
+				Credentials: creds(p),
+			}}
+		}),
+	)
+
+	It("Should mark a cluster whose password cannot be read as disconnected", func(
+		ctx SpecContext,
+	) {
+		password := secret.Secret{Variant: secret.FileSecret{
+			Base:     secret.Base{Name: "Cluster password file"},
+			FileName: "missing-password.txt",
+			Rack:     rackKey,
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return secretSvc.NewWriter(tx).Set(ctx, &password, nil)
+		})).To(Succeed())
+		c := newCluster(brokers(cluster))
+		c.Auth = kcluster.Auth{Variant: kcluster.PlainAuth{
+			Credentials: creds(password.Base().Key),
 		}}
 		c = create(ctx, c)
 		start(ctx)
+		stat := eventualStatus(ctx, c, status.VariantWarning, false)
+		Expect(stat.Description).ToNot(BeEmpty())
+	})
+
+	Describe("TLS", func() {
+		// createCertificate stores a new certificate and returns its key and its pair.
+		createCertificate := func(ctx SpecContext) (certificate.Key, xtls.Certificate) {
+			GinkgoHelper()
+			pemText, keyText := certtestutil.NewPair()
+			c := certificate.Certificate{Variant: certificate.StoredCertificate{
+				Base: certificate.Base{Name: "Cluster CA"},
+				Pem:  pemText,
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return certSvc.NewWriter(tx).Set(ctx, &c, []byte(keyText))
+			})).To(Succeed())
+			pair := MustSucceed(xtls.X509KeyPair([]byte(pemText), []byte(keyText)))
+			return c.Base().Key, pair
+		}
+		tlsCluster := func(
+			ctx SpecContext,
+			trust tls.ServerTrustVariant,
+		) kcluster.Cluster {
+			GinkgoHelper()
+			_, pair := createCertificate(ctx)
+			fake := MustSucceed(kfake.NewCluster(
+				kfake.NumBrokers(1),
+				kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{pair}}),
+			))
+			DeferCleanup(fake.Close)
+			c := newCluster(brokers(fake))
+			c.Transport = kcluster.Transport{Variant: kcluster.TLSTransport{
+				TLS: tls.TLS{ServerTrust: tls.ServerTrust{Variant: trust}},
+			}}
+			return create(ctx, c)
+		}
+
+		It("Should connect over TLS", func(ctx SpecContext) {
+			c := tlsCluster(ctx, tls.ValidationDisabledServerTrust{})
+			start(ctx)
+			eventualStatus(ctx, c, status.VariantSuccess, true)
+		})
+
+		It("Should refuse a broker that another authority signs", func(
+			ctx SpecContext,
+		) {
+			ca, _ := createCertificate(ctx)
+			c := tlsCluster(ctx, tls.CertificateAuthorityServerTrust{Certificate: ca})
+			start(ctx)
+			stat := eventualStatus(ctx, c, status.VariantWarning, false)
+			Expect(stat.Description).ToNot(BeEmpty())
+		})
+	})
+
+	It("Should check a cluster again when it changes", func(ctx SpecContext) {
+		scanTask.Config = toJSON(map[string]any{"rate": 0.001})
+		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
+			To(Succeed())
+		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+		addr := ln.Addr().String()
+		Expect(ln.Close()).To(Succeed())
+		host, port := MustSucceed2(net.SplitHostPort(addr))
+		p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
+		c := create(ctx, newCluster([]xnet.Address{{Host: host, Port: &p}}))
+		start(ctx)
+		eventualStatus(ctx, c, status.VariantWarning, false)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return kafkaSvc.Clusters.NewWriter(tx).Apply(
+				ctx,
+				c.Key,
+				kcluster.NewSetAction(kcluster.SetPayload{
+					Path:  []string{"brokers"},
+					Value: brokers(cluster),
+				}),
+			)
+		})).To(Succeed())
 		eventualStatus(ctx, c, status.VariantSuccess, true)
 	})
 
