@@ -18,6 +18,7 @@ from synnax.channel.payload import (
 )
 from synnax.channel.retrieve import Retriever, retrieve_required
 from synnax.channel.types_gen import (
+    CommandStatePair,
     Cursor,
     Operation,
     Order,
@@ -30,6 +31,7 @@ from synnax.channel.writer import Writer
 __all__ = [
     "Channel",
     "Client",
+    "CommandStatePair",
     "Cursor",
     "Key",
     "NormalizedKeyResult",

@@ -261,7 +261,7 @@ func newIndexes() indexes {
 			Detach: func(e *Device, t channel.Key) {
 				switch v5 := e.Ports.Variant.(type) {
 				case T4Ports:
-					maps.DeleteFunc(v5.AnalogOutput, func(_ AnalogOutputPort, v6 CommandStatePair) bool {
+					maps.DeleteFunc(v5.AnalogOutput, func(_ AnalogOutputPort, v6 channel.CommandStatePair) bool {
 						if v6.Command == t {
 							return true
 						}
@@ -271,7 +271,7 @@ func newIndexes() indexes {
 				}
 				switch v7 := e.Ports.Variant.(type) {
 				case T7Ports:
-					maps.DeleteFunc(v7.AnalogOutput, func(_ AnalogOutputPort, v8 CommandStatePair) bool {
+					maps.DeleteFunc(v7.AnalogOutput, func(_ AnalogOutputPort, v8 channel.CommandStatePair) bool {
 						if v8.Command == t {
 							return true
 						}
@@ -281,7 +281,7 @@ func newIndexes() indexes {
 				}
 				switch v9 := e.Ports.Variant.(type) {
 				case T8Ports:
-					maps.DeleteFunc(v9.AnalogOutput, func(_ AnalogOutputPort, v10 CommandStatePair) bool {
+					maps.DeleteFunc(v9.AnalogOutput, func(_ AnalogOutputPort, v10 channel.CommandStatePair) bool {
 						if v10.Command == t {
 							return true
 						}
@@ -583,7 +583,7 @@ func newIndexes() indexes {
 			Detach: func(e *Device, t channel.Key) {
 				switch v5 := e.Ports.Variant.(type) {
 				case T4Ports:
-					maps.DeleteFunc(v5.DigitalOutput, func(_ T4DigitalPort, v6 CommandStatePair) bool {
+					maps.DeleteFunc(v5.DigitalOutput, func(_ T4DigitalPort, v6 channel.CommandStatePair) bool {
 						if v6.Command == t {
 							return true
 						}
@@ -593,7 +593,7 @@ func newIndexes() indexes {
 				}
 				switch v7 := e.Ports.Variant.(type) {
 				case T7Ports:
-					maps.DeleteFunc(v7.DigitalOutput, func(_ T7DigitalPort, v8 CommandStatePair) bool {
+					maps.DeleteFunc(v7.DigitalOutput, func(_ T7DigitalPort, v8 channel.CommandStatePair) bool {
 						if v8.Command == t {
 							return true
 						}
@@ -603,7 +603,7 @@ func newIndexes() indexes {
 				}
 				switch v9 := e.Ports.Variant.(type) {
 				case T8Ports:
-					maps.DeleteFunc(v9.DigitalOutput, func(_ T8DigitalPort, v10 CommandStatePair) bool {
+					maps.DeleteFunc(v9.DigitalOutput, func(_ T8DigitalPort, v10 channel.CommandStatePair) bool {
 						if v10.Command == t {
 							return true
 						}

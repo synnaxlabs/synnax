@@ -12,7 +12,7 @@ package v2
 import (
 	"context"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 )
 
@@ -98,17 +98,22 @@ func MigrateDigitalOutputChannels(
 	return channels, nil
 }
 
-// MigrateCommandStatePair migrates a v1 command and state pair, leaving unset channels
-// absent.
-func MigrateCommandStatePair(
-	ctx context.Context,
-	old v1.CommandStatePair,
-) (CommandStatePair, error) {
-	pair, err := autoMigrateCommandStatePair(ctx, old)
-	if err != nil {
-		return CommandStatePair{}, err
+// migrateDigitalOutputChannelsLines migrates the lines of a v1 digital output port. It
+// leaves an unset state channel absent and drops a line with no command channel, since
+// no write reaches such a line.
+func migrateDigitalOutputChannelsLines(
+	_ context.Context,
+	old map[uint8]v1.CommandStatePair,
+) map[uint8]channel.CommandStatePair {
+	lines := make(map[uint8]channel.CommandStatePair, len(old))
+	for line, pair := range old {
+		if pair.Command == 0 {
+			continue
+		}
+		lines[line] = channel.CommandStatePair{
+			Command: pair.Command,
+			State:   presentKey(pair.State),
+		}
 	}
-	pair.Command = presentKey(old.Command)
-	pair.State = presentKey(old.State)
-	return pair, nil
+	return lines
 }

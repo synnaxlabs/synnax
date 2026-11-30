@@ -69,7 +69,9 @@ TEST(Device, RoundTrips) {
     d.model = MODEL_T_4;
     T4Ports ports;
     ports.analog_input = {{"AIN11", 3}};
-    ports.digital_output = {{"DIO4", CommandStatePair{.command = 4, .state = 5}}};
+    ports.digital_output = {
+        {"DIO4", channel::CommandStatePair{.command = 4, .state = 5}}
+    };
     d.ports = ports;
     x::json::Parser parser(d.to_json());
     const auto parsed = Device::parse(parser);

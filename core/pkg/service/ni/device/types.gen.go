@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
 	"regexp"
+	"strconv"
 )
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
@@ -28,9 +29,6 @@ type Device = versions.Device
 
 // Key uniquely identifies an NI device.
 type Key = versions.Key
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = versions.CommandStatePair
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts = versions.AnalogInputPorts
@@ -227,6 +225,11 @@ func (c Configuration) Validate() error {
 	v := validate.New("Configuration")
 	v.NotEmptyString("name", c.Name)
 	v.Ternary("identifier", !validatePattern0.MatchString(string(c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	for key, value := range c.DigitalOutput {
+		v.Exec(func() error {
+			return validate.PathedError(value.Validate(), "digital_output", strconv.FormatUint(uint64(key), 10))
+		})
+	}
 	return v.Error()
 }
 
