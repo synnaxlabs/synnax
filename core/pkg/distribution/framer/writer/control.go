@@ -31,15 +31,8 @@ type (
 	// ControlUpdate is a batch of control transfers.
 	ControlUpdate = control.Update[channel.Key]
 	transfer      = controller.Transfer
-	gate          = controller.Gate[*region]
+	gate          = controller.Gate
 )
-
-// region is the resource of a control region. The framer gates writes on it, and Cesium
-// holds the samples.
-type region struct{ key channel.Key }
-
-// ChannelKey implements controller.Resource.
-func (r *region) ChannelKey() channel.Key { return r.key }
 
 // controls holds the controller of each channel that a session writes, and notifies
 // handlers of every control transfer.
@@ -51,7 +44,7 @@ type controls struct {
 
 // controlled is the controller of one channel, with the number of gates on it.
 type controlled struct {
-	c *controller.Controller[*region]
+	c *controller.Controller
 	// index is the index of the channel, or zero.
 	index channel.Key
 	gates int
@@ -77,7 +70,7 @@ func (cs *controls) acquire(ch cesium.Channel) (*controlled, error) {
 	if ch.Virtual {
 		concurrency = control.ConcurrencyShared
 	}
-	c, err := controller.New[*region](controller.Config{Concurrency: concurrency})
+	c, err := controller.New(controller.Config{Key: key, Concurrency: concurrency})
 	if err != nil {
 		return nil, err
 	}
@@ -249,14 +242,11 @@ func (g *gates) open(
 		return transfers, err
 	}
 	key := channel.Key(ch.Key)
-	gt, t, err := ctl.c.OpenGate(controller.GateConfig[*region]{
+	gt, t, err := ctl.c.OpenGate(controller.GateConfig{
 		TimeRange:             cfg.Start.Range(telem.TimeStampMax),
 		Subject:               cfg.ControlSubject,
 		Authority:             cfg.Authorities[i],
 		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
-		OpenResource: func() (*region, error) {
-			return &region{key: key}, nil
-		},
 	})
 	if err != nil {
 		g.controls.release(key)
@@ -278,15 +268,10 @@ func (g *gates) group(index channel.Key) *group {
 
 // lacks reports whether the session lacks control of key. It takes only the read lock
 // of the channel's region, which no caller holds while it calls Cesium, so Cesium can
-// call it under a claim lock. The claim lock serializes the write, so lacks takes no
-// use lock.
+// call it under a claim lock.
 func (g *gates) lacks(key cesium.ChannelKey) bool {
 	gt, ok := g.byKey[channel.Key(key)]
 	return ok && !gt.Authorized()
-}
-
-func (g *gates) authorize(gt *gate) error {
-	return gt.Authorize(func(*region) error { return nil })
 }
 
 // setAuthority sets the authority of the session over its channels. Naming a data
@@ -400,7 +385,7 @@ func (g *gates) endDomain(
 		k := channel.Key(key)
 		if !refusedGroups.Contains(g.indexOf(k)) {
 			skip.Add(key)
-		} else if gt, ok := g.byKey[k]; ok && g.authorize(gt) != nil {
+		} else if gt, ok := g.byKey[k]; ok && !gt.Authorized() {
 			skip.Add(key)
 		}
 	}
@@ -426,7 +411,7 @@ func (g *gates) authorizeKey(key channel.Key) error {
 	if !ok {
 		return nil
 	}
-	if err := g.authorize(gt); err != nil {
+	if err := gt.Authorize(); err != nil {
 		return cesium.ChannelError{Key: uint32(key), Err: err}
 	}
 	return nil
@@ -449,7 +434,7 @@ func (g *gates) indexOf(key channel.Key) channel.Key {
 func (g *gates) release() []transfer {
 	transfers := make([]transfer, 0, len(g.byKey))
 	for key, gt := range g.byKey {
-		_, t := gt.Release()
+		t := gt.Release()
 		transfers = append(transfers, t)
 		g.controls.release(key)
 	}
