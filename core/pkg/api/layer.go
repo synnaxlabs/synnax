@@ -375,8 +375,8 @@ type Transport struct {
 	StatusSet      freighter.UnaryServer[status.SetRequest, status.SetResponse]
 	StatusRetrieve freighter.UnaryServer[status.RetrieveRequest, status.RetrieveResponse]
 	StatusDelete   freighter.UnaryServer[status.DeleteRequest, struct{}]
-	// StatusRename renames a status.
-	StatusRename         freighter.UnaryServer[status.RenameRequest, struct{}]
+	// StatusDispatch applies path actions to a status.
+	StatusDispatch       freighter.UnaryServer[status.DispatchRequest, status.DispatchResponse]
 	StatusSetByKeyOrName freighter.UnaryServer[status.SetByKeyOrNameRequest, status.SetByKeyOrNameResponse]
 	// ARC
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
@@ -763,7 +763,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.StatusSet,
 		t.StatusRetrieve,
 		t.StatusDelete,
-		t.StatusRename,
+		t.StatusDispatch,
 		t.StatusSetByKeyOrName,
 
 		// VIEW
@@ -1122,7 +1122,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.StatusSet.BindHandler(bind.Write(l.binder, l.Status.Set))
 	t.StatusRetrieve.BindHandler(bind.Read(l.binder, l.Status.Retrieve))
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
-	t.StatusRename.BindHandler(bind.Write(l.binder, l.Status.Rename))
+	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
 	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
 
 	// VIEW

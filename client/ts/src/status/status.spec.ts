@@ -599,18 +599,46 @@ describe("Status", () => {
         .poll(async () => (await client.statuses.retrieve({ key })).name)
         .toBe(name);
     });
-    it("should reject an empty name", async () => {
-      const key = `status-rename-empty-${id.create()}`;
+  });
+
+  describe("dispatch", () => {
+    it("should set the labels of a status", async () => {
+      const key = `status-dispatch-labels-${id.create()}`;
       await client.statuses.set({
-        name: "status-rename-empty",
+        name: "status-dispatch-labels",
         key,
         variant: "info",
         message: "",
         time: TimeStamp.now(),
       });
-      await expect(client.statuses.rename(key, "")).rejects.toThrow();
-      expect((await createTestClient().statuses.retrieve({ key })).name).toBe(
-        "status-rename-empty",
+      const l = await client.labels.create({
+        name: "dispatch",
+        color: { type: "fixed", value: "#FF0000" },
+      });
+      await client.statuses.dispatch(
+        key,
+        status.set({ path: ["labels"], value: [l.key] }),
+      );
+      const retrieved = await createTestClient().statuses.retrieve({ key });
+      expect(retrieved.labels).toEqual([l.key]);
+    });
+    it("should reject a path the Core does not patch", async () => {
+      const key = `status-dispatch-message-${id.create()}`;
+      await client.statuses.set({
+        name: "status-dispatch-message",
+        key,
+        variant: "info",
+        message: "keep me",
+        time: TimeStamp.now(),
+      });
+      await expect(
+        client.statuses.dispatch(
+          key,
+          status.set({ path: ["message"], value: "changed" }),
+        ),
+      ).rejects.toThrow();
+      expect((await createTestClient().statuses.retrieve({ key })).message).toBe(
+        "keep me",
       );
     });
   });

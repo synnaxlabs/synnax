@@ -16,14 +16,37 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, JsonValue
 
 from synnax.status.types_gen import Status
+from x import patch
 
 
-class SetPayload(BaseModel):
-    """Replaces the status with the given state. Emitted by the Core on every write to
-    the status; clients never dispatch it.
+class CreatePayload(BaseModel):
+    """Replaces the status with the given state. Emitted by the Core on every set of the
+    status; clients never dispatch it.
     """
 
     status: Status[JsonValue]
+
+
+# Replaces the value at a path. It creates the absent objects on the path, and
+# does nothing when the path goes through a missing list entry.
+SetPayload = patch.Set
+
+
+# Removes an entry from a list or a field from an object.
+RemovePayload = patch.Remove
+
+
+# Adds an entry to a list. It does nothing when an entry with the same key exists.
+InsertPayload = patch.Insert
+
+
+# Moves an entry in a list. It does nothing when the entry is missing.
+MovePayload = patch.Move
+
+
+class CreateAction(BaseModel):
+    type: Literal["create"] = "create"
+    create: CreatePayload
 
 
 class SetAction(BaseModel):
@@ -31,12 +54,43 @@ class SetAction(BaseModel):
     set: SetPayload
 
 
+class RemoveAction(BaseModel):
+    type: Literal["remove"] = "remove"
+    remove: RemovePayload
+
+
+class InsertAction(BaseModel):
+    type: Literal["insert"] = "insert"
+    insert: InsertPayload
+
+
+class MoveAction(BaseModel):
+    type: Literal["move"] = "move"
+    move: MovePayload
+
+
 # Action is a discriminated union for all Status mutations.
 Action = Annotated[
-    SetAction,
+    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
     Field(discriminator="type"),
 ]
 
 
+def create(payload: CreatePayload) -> CreateAction:
+    return CreateAction(create=payload)
+
+
 def set(payload: SetPayload) -> SetAction:
     return SetAction(set=payload)
+
+
+def remove(payload: RemovePayload) -> RemoveAction:
+    return RemoveAction(remove=payload)
+
+
+def insert(payload: InsertPayload) -> InsertAction:
+    return InsertAction(insert=payload)
+
+
+def move(payload: MovePayload) -> MoveAction:
+    return MoveAction(move=payload)

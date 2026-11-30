@@ -14,6 +14,7 @@ from pydantic import BaseModel, JsonValue
 from freighter import Empty, UnaryClient
 from synnax import label
 from synnax.resource import ID, CrudeID
+from synnax.status import actions_gen
 from synnax.status.types_gen import (
     Cursor,
     Key,
@@ -39,9 +40,10 @@ class _SetResponse(BaseModel):
     statuses: list[Status[JsonValue]]
 
 
-class _RenameRequest(BaseModel):
+class _DispatchRequest(BaseModel):
     key: Key
-    name: str
+    dispatch_key: str = ""
+    actions: list[actions_gen.Action]
 
 
 class _DeleteRequest(BaseModel):
@@ -240,6 +242,20 @@ class Client:
         res = self.client.send(_RETRIEVE_ENDPOINT, req, RetrieveResponse).statuses
         return sole("status", req, res) if single else res
 
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a status, in order, in one transaction.
+
+        :param key: The key of the status.
+        :param actions: The actions to apply, such as ``status.set`` on the name or
+            labels of the status.
+        :raises NotFoundError: If no status has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = _DispatchRequest(key=key, actions=normalize(actions))
+        self.client.send("/status/dispatch", req, Empty)
+
     def rename(self, key: Key, name: str) -> None:
         """Renames a status.
 
@@ -247,7 +263,9 @@ class Client:
         :param name: The new name for the status.
         :raises NotFoundError: If no status has the given key.
         """
-        self.client.send("/status/rename", _RenameRequest(key=key, name=name), Empty)
+        self.dispatch(
+            key, actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        )
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Delete statuses by their keys.

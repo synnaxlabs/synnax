@@ -374,7 +374,7 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/kafka/cluster/delete",
 			),
-			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
+			Entry("unary status dispatch", http.MethodPost, "/api/v1/status/dispatch"),
 			Entry(
 				"unary range KV create",
 				http.MethodPost,
@@ -423,6 +423,7 @@ var _ = Describe("HTTP", func() {
 			Entry("view rename", "/view/rename"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
+			Entry("status rename", "/status/rename"),
 		)
 
 		It("Should not register a route for an unknown path", func() {
