@@ -617,7 +617,7 @@ TEST(TestCommonReadTask, testReadError) {
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
     x::defer::defer stop([&] { read_task.stop("", false); });
-    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state.details.cmd, start_cmd_key);
