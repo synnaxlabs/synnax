@@ -197,8 +197,12 @@ const takenBy = (
     const takenOf = (shape: Shape): ShapeTaken => {
       // A target holds a whole topic, so one in the task takes all its values.
       if (whole) return { pointers: new Set(shape.leaves.map((l) => l.pointer)) };
+      const sampled = shape.leaves.map((l) => ({
+        ...l,
+        sample: shape.samples.get(l.pointer) ?? "",
+      }));
       const route = ICD.route(
-        { fields: shape.leaves, containers: shape.containers },
+        { fields: sampled, containers: shape.containers, count: shape.count },
         entry.messages,
         ({ fields }) => fields.map(({ pointer }) => pointer),
       );

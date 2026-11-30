@@ -42,6 +42,10 @@ var _ = Describe("Full disk check", func() {
 			l := MustSucceed(log.Start(log.Config{
 				FS:         fs,
 				Executor:   goExec,
+				OnDurable:  noDurable,
+				OnRefused:  func([]log.Record, error) {},
+				Prepare:    func(uint64) {},
+				OnSwitched: func(uint64) {},
 				DB:         db,
 				Generation: generation,
 				Sequence:   1,
@@ -94,14 +98,17 @@ var _ = Describe("Full disk check", func() {
 			}
 			wait()
 			err := l.Close()
-			Eventually(ran).Should(Receive(BeNil()))
+			var runErr error
+			Eventually(ran).Should(Receive(&runErr))
 			if failed == nil {
 				Expect(err).ToNot(HaveOccurred())
+				Expect(runErr).ToNot(HaveOccurred())
 				Expect(full).To(BeNumerically(">", 100), "the log fills")
 				frames := walk(fileBytes(fs))
 				Expect(frames[len(frames)-1].Clean).To(BeTrue())
 			} else {
 				Expect(err).To(MatchError(failed))
+				Expect(runErr).To(MatchError(failed))
 			}
 			Expect(MustSucceed(fs.Stat(logName)).Size()).To(Equal(int64(logSize)))
 			Expect(entryCount(fs)).To(BeNumerically(">=", acked))
