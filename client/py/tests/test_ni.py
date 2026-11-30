@@ -348,17 +348,24 @@ class TestNITask:
         }
         sy.ni.AnalogReadConfig.model_validate(data)
 
-    def test_analog_read_channel_requires_device(self) -> None:
-        """Should refuse an analog input channel with no NI device."""
-        with pytest.raises(ValidationError):
-            sy.ni.AIVoltageChannel.model_validate(
-                {
-                    "type": "ai_voltage",
-                    "key": "k09AWoiyLxN",
-                    "channel": 1048582,
-                    "port": 0,
-                }
-            )
+    def test_analog_read_channel_without_device(self) -> None:
+        """Should leave the device of an analog input channel that names none absent."""
+        ch = sy.ni.AIVoltageChannel.model_validate(
+            {
+                "type": "ai_voltage",
+                "key": "k09AWoiyLxN",
+                "channel": 1048582,
+                "port": 0,
+            }
+        )
+        assert ch.device is None
+
+    def test_write_config_without_device(self) -> None:
+        """Should load a stored write config whose device was cleared."""
+        cfg = sy.ni.DigitalWriteConfig.model_validate(
+            {"state_rate": 10, "channels": []}
+        )
+        assert cfg.device is None
 
     @pytest.mark.parametrize("task_type", [sy.ni.AnalogReadTask, sy.ni.CounterReadTask])
     def test_read_task_refuses_task_device(

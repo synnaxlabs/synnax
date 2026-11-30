@@ -224,7 +224,7 @@ export interface PortsViewProps<C extends Task.Channel> extends Task.Views
   kind: PortKind<C>;
   /** The devices the task uses. They show in the order of their first channels. */
   devices: Device.View[];
-  deviceOf: (channel: C) => device.Key;
+  deviceOf: (channel: C) => device.Key | undefined;
   /** Creates a channel on the device, on the port or the lowest free one. */
   create: (channels: C[], device: device.Key, port?: number) => C;
   /**
