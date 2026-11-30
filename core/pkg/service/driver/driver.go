@@ -78,7 +78,8 @@ type commandSink struct {
 }
 
 // Open registers the rack of the Driver and configures the stored tasks of the rack.
-// The Driver takes commands only while Run runs.
+// It returns the error of ctx when ctx ends before Open returns. The Driver takes
+// commands only while Run runs.
 func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
@@ -100,6 +101,9 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	}
 	d.configureExistingTasks(ctx)
 	ok(nil, d.watchDeleted())
+	if err = ctx.Err(); !ok(err, nil) {
+		return nil, err
+	}
 	return d, nil
 }
 
@@ -256,9 +260,6 @@ func (d *Driver) reportRunning(ctx context.Context) error {
 	})
 }
 
-// errCommandStreamClosed is the error of a command stream that stops before ctx ends.
-var errCommandStreamClosed = errors.New("command stream closed unexpectedly")
-
 // streamCommands runs each command on the command channel of the tasks until ctx ends.
 // It closes streaming once the stream takes commands.
 func (d *Driver) streamCommands(ctx context.Context, streaming chan<- struct{}) error {
@@ -293,7 +294,7 @@ func (d *Driver) streamCommands(ctx context.Context, streaming chan<- struct{}) 
 		return nil
 	}
 	if err == nil {
-		err = errCommandStreamClosed
+		err = errors.New("command stream closed unexpectedly")
 	}
 	return err
 }
