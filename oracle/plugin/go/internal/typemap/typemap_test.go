@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -602,6 +603,26 @@ var _ = Describe("ResolveLeafPrimitive", func() {
 		Expect(table.Add(structType)).To(Succeed())
 		Expect(typemap.ResolveLeafPrimitive(structType, table, goTypeName)).Error().
 			To(MatchError(ContainSubstring("unsupported type form for leaf")))
+	})
+
+	It("should return no names when goTypeNameFn fails", func() {
+		table := resolution.NewTable()
+		enumType := resolution.Type{
+			Name:          "Status",
+			QualifiedName: "test.Status",
+			Form:          resolution.EnumForm{IsIntEnum: true},
+		}
+		Expect(table.Add(enumType)).To(Succeed())
+		prim, cast, err := typemap.ResolveLeafPrimitive(
+			enumType,
+			table,
+			func(resolution.Type) (string, error) {
+				return "", errors.New("bad output path")
+			},
+		)
+		Expect(err).To(MatchError("bad output path"))
+		Expect(prim).To(BeEmpty())
+		Expect(cast).To(BeEmpty())
 	})
 
 	It("should error when distinct base is unresolvable", func() {

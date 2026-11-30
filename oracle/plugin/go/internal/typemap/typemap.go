@@ -248,7 +248,10 @@ func ResolveLeafPrimitive(
 		return primName, "", err
 	}
 	goTypeCast, err = goTypeNameFn(typ)
-	return primName, goTypeCast, err
+	if err != nil {
+		return "", "", err
+	}
+	return primName, goTypeCast, nil
 }
 
 // leafPrimitive returns the primitive under typ and whether a value of typ needs a cast
@@ -266,7 +269,10 @@ func leafPrimitive(typ resolution.Type, table *resolution.Table) (string, bool, 
 			)
 		}
 		basePrim, _, err := leafPrimitive(base, table)
-		return basePrim, true, err
+		if err != nil {
+			return "", false, err
+		}
+		return basePrim, true, nil
 	case resolution.EnumForm:
 		if form.IsIntEnum {
 			return "int64", true, nil
