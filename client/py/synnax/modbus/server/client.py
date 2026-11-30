@@ -95,7 +95,7 @@ class Client:
         )
 
     @overload
-    def retrieve(self, key: Key, *, include_status: bool = ...) -> Server: ...
+    def retrieve(self, key: Key, /, *, include_status: bool = ...) -> Server: ...
 
     @overload
     def retrieve(
@@ -167,8 +167,7 @@ class Client:
 
     def retrieve(
         self,
-        key: filter.SetInput[Key] | None = None,
-        *,
+        *args: filter.SetInput[Key],
         where: Where | None = None,
         keys: list[Key] | None = None,
         search_term: str = "",
@@ -181,7 +180,8 @@ class Client:
         """Retrieves servers. With no arguments, retrieves every server.
 
         Each filter field takes a value, a list of values, or an operator, and a
-        server must match every field. A plain ``key`` or ``name`` returns one server.
+        server must match every field. A plain ``key``, by position or by keyword, or a
+        plain ``name`` returns one server.
 
         :param key: Keeps servers with this key.
         :param name: Keeps servers with this name.
@@ -197,10 +197,11 @@ class Client:
             otherwise a list of servers.
         :raises NotFoundError: If one server is wanted and none matches.
         :raises MultipleFoundError: If one server is wanted and more than one matches.
-        :raises ValidationError: If one server is wanted beside a limit or a cursor.
+        :raises ValidationError: If a filter field is None, or if one server is wanted
+            beside a limit or a cursor.
         """
-        if key is not None:
-            fields["key"] = key
+        if args:
+            (fields["key"],) = args
         single = returns_one(fields, one, limit=limit, after=after)
         flat = Where(key=None if keys is None else filter.Set[Key](in_=keys))
         req = RetrieveRequest(

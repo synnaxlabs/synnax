@@ -14,6 +14,7 @@ import pytest
 import synnax as sy
 from synnax import modbus
 from x import net, patch
+from x.testutil import untyped
 
 
 def new_server(rack: sy.Rack, name: str = "PLC") -> modbus.server.Server:
@@ -70,6 +71,11 @@ class TestServerClient:
     def test_retrieve_missing(self, client: sy.Synnax) -> None:
         with pytest.raises(sy.NotFoundError):
             client.modbus.servers.retrieve(uuid4())
+
+    def test_retrieve_none_key(self, client: sy.Synnax) -> None:
+        """Should reject a key of None, since it would select every server."""
+        with pytest.raises(sy.ValidationError, match="key is None"):
+            untyped(client.modbus.servers.retrieve)(key=None)
 
     def test_dispatch_keeps_separate_edits(
         self, client: sy.Synnax, rack: sy.Rack
