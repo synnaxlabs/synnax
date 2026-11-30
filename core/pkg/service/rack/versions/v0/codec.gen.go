@@ -14,7 +14,7 @@ package v0
 import (
 	"encoding/json/jsontext"
 
-	xjson "github.com/synnaxlabs/x/encoding/json"
+	encjson "github.com/synnaxlabs/x/encoding/json"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/vmihailenco/msgpack/v5"
@@ -109,7 +109,7 @@ func (kv *Key) DecodeMsgpack(dec *msgpack.Decoder) error {
 
 // UnmarshalJSONFrom coerces JSON numbers or strings into Key.
 func (kv *Key) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	n, err := xjson.UnmarshalStringUint32From(dec)
+	n, err := encjson.UnmarshalStringUint32From(dec)
 	if err != nil {
 		return err
 	}
