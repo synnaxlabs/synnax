@@ -103,7 +103,7 @@ order_field_from_pb(::api::icd::pb::OrderField pb) {
         case ::api::icd::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 

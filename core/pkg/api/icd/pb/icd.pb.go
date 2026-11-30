@@ -37,16 +37,19 @@ const (
 type OrderField int32
 
 const (
-	OrderField_ORDER_FIELD_NAME OrderField = 0
+	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
+	OrderField_ORDER_FIELD_NAME        OrderField = 1
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
-		0: "ORDER_FIELD_NAME",
+		0: "ORDER_FIELD_UNSPECIFIED",
+		1: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
-		"ORDER_FIELD_NAME": 0,
+		"ORDER_FIELD_UNSPECIFIED": 0,
+		"ORDER_FIELD_NAME":        1,
 	}
 )
 
@@ -177,7 +180,7 @@ func (x *Order) GetField() OrderField {
 	if x != nil {
 		return x.Field
 	}
-	return OrderField_ORDER_FIELD_NAME
+	return OrderField_ORDER_FIELD_UNSPECIFIED
 }
 
 func (x *Order) GetDescending() bool {
@@ -342,10 +345,11 @@ const file_core_pkg_api_icd_pb_icd_proto_rawDesc = "" +
 	"\x06_afterB\b\n" +
 	"\x06_limit\";\n" +
 	"\x10RetrieveResponse\x12'\n" +
-	"\x04icds\x18\x01 \x03(\v2\x13.service.icd.pb.ICDR\x04icds*\"\n" +
+	"\x04icds\x18\x01 \x03(\v2\x13.service.icd.pb.ICDR\x04icds*?\n" +
 	"\n" +
-	"OrderField\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x00B\x91\x01\n" +
+	"OrderField\x12\x1b\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01B\x91\x01\n" +
 	"\x0ecom.api.icd.pbB\bIcdProtoP\x01Z+github.com/synnaxlabs/synnax/pkg/api/icd/pb\xa2\x02\x03AIP\xaa\x02\n" +
 	"Api.Icd.Pb\xca\x02\n" +
 	"Api\\Icd\\Pb\xe2\x02\x16Api\\Icd\\Pb\\GPBMetadata\xea\x02\fApi::Icd::Pbb\x06proto3"

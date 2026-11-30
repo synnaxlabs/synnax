@@ -37,16 +37,19 @@ const (
 type OrderField int32
 
 const (
-	OrderField_ORDER_FIELD_NAME OrderField = 0
+	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
+	OrderField_ORDER_FIELD_NAME        OrderField = 1
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
-		0: "ORDER_FIELD_NAME",
+		0: "ORDER_FIELD_UNSPECIFIED",
+		1: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
-		"ORDER_FIELD_NAME": 0,
+		"ORDER_FIELD_UNSPECIFIED": 0,
+		"ORDER_FIELD_NAME":        1,
 	}
 )
 
@@ -177,7 +180,7 @@ func (x *Order) GetField() OrderField {
 	if x != nil {
 		return x.Field
 	}
-	return OrderField_ORDER_FIELD_NAME
+	return OrderField_ORDER_FIELD_UNSPECIFIED
 }
 
 func (x *Order) GetDescending() bool {
@@ -351,10 +354,11 @@ const file_core_pkg_api_ethercat_master_pb_ethercat_master_proto_rawDesc = "" +
 	"\x06_afterB\b\n" +
 	"\x06_limit\"P\n" +
 	"\x10RetrieveResponse\x12<\n" +
-	"\amasters\x18\x01 \x03(\v2\".service.ethercat_master.pb.MasterR\amasters*\"\n" +
+	"\amasters\x18\x01 \x03(\v2\".service.ethercat_master.pb.MasterR\amasters*?\n" +
 	"\n" +
-	"OrderField\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x00B\xe0\x01\n" +
+	"OrderField\x12\x1b\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01B\xe0\x01\n" +
 	"\x1acom.api.ethercat_master.pbB\x13EthercatMasterProtoP\x01Z7github.com/synnaxlabs/synnax/pkg/api/ethercat/master/pb\xa2\x02\x03AEP\xaa\x02\x15Api.EthercatMaster.Pb\xca\x02\x15Api\\EthercatMaster\\Pb\xe2\x02!Api\\EthercatMaster\\Pb\\GPBMetadata\xea\x02\x17Api::EthercatMaster::Pbb\x06proto3"
 
 var (
