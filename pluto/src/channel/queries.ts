@@ -7,25 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  actions,
-  channel,
-  DataType,
-  type group,
-  query,
-  type Synnax as Client,
-  UniqueViolationError,
-  ValidationError,
-} from "@synnaxlabs/client";
-import {
-  control,
-  deep,
-  errors,
-  primitive,
-  scheduler,
-  TimeSpan,
-  verbs,
-} from "@synnaxlabs/x";
+import { actions, channel, DataType, query } from "@synnaxlabs/client";
+import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
 import { z } from "zod";
 
@@ -190,36 +173,6 @@ const getCachedFormValues = ({
   return query.isLive(cached) ? channelToFormValues(cached) : undefined;
 };
 
-/**
- * @returns a sentence that says what holds the name that a new channel was refused, and
- * where it sits. The Core refuses a name that a channel holds, or that a folder beside
- * the new channel holds.
- */
-const describeTakenName = async (
-  client: Client,
-  { name, group: folder }: Pick<channel.Payload, "name" | "group">,
-): Promise<string> => {
-  const where = async (g?: group.Key): Promise<string> =>
-    g == null
-      ? "at the top"
-      : `in folder "${(await client.groups.retrieve({ key: g })).name}"`;
-  const named = await client.channels.retrieve({ where: { name: { eq: name } } });
-  const holder = named.find((ch) => ch.group === folder) ?? named.at(0);
-  const kind = holder == null ? "folder" : "channel";
-  const at = await where(holder == null ? folder : holder.group);
-  return `A ${kind} named "${name}" already exists ${at}. Pick another name.`;
-};
-
-/**
- * Refuses a name that another channel or folder holds. Its message ends with the Core's
- * refusal, so the status gives that text once and not again as the cause.
- */
-class TakenNameError extends ValidationError {
-  toStatus(): { description: string } {
-    return { description: this.message };
-  }
-}
-
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: Pick<channel.Payload, "key">): boolean => primitive.isZero(key);
 
@@ -232,23 +185,8 @@ const updateForm = async ({
   const values = value();
   if (values.requires != null) delete values.requires;
   if (isNew(values)) {
-    try {
-      const ch = await client.channels.create(values);
-      set(formPath.key, ch.key);
-    } catch (exc) {
-      if (!UniqueViolationError.matches(exc)) throw errors.fromUnknown(exc);
-      const refusal = errors.fromUnknown(exc).message;
-      // A failed lookup of the holder leaves a sentence that names no place.
-      const sentence = await describeTakenName(client, values).catch(
-        (lookupErr: unknown) => {
-          console.error(`failed to find what holds the name ${values.name}`, lookupErr);
-          return `The name "${values.name}" is taken. Pick another name.`;
-        },
-      );
-      throw new TakenNameError(`${sentence} The Core refused it: ${refusal}.`, {
-        cause: exc,
-      });
-    }
+    const ch = await client.channels.create(values);
+    set(formPath.key, ch.key);
     return;
   }
   const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
