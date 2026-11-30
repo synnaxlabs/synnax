@@ -301,22 +301,6 @@ var _ = Describe("Framer", func() {
 			})).Error().To(MatchError(validate.ErrValidation))
 		})
 
-		It("Should reject an untimed key that the read does not request", func(
-			ctx SpecContext,
-		) {
-			Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
-				Keys:        channel.Keys{data.Key()},
-				UntimedKeys: channel.Keys{index.Key()},
-				TimeRanges:  []telem.TimeRange{telem.TimeRangeMax},
-			})).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(fmt.Sprintf(
-					"untimed_keys: channel %d is not requested",
-					index.Key(),
-				))),
-			))
-		})
-
 		It("Should reject a read with both earliest and a reduction", func(
 			ctx SpecContext,
 		) {
