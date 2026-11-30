@@ -9,6 +9,7 @@
 
 import { icd, type Synnax } from "@synnaxlabs/client";
 import { type payload, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { Session } from "@/session";
@@ -158,3 +159,24 @@ export const titleOf = (note: HTMLElement): string =>
 /** @returns whether the field picker fades value, the name of one of its values. */
 export const isDimmed = (value: HTMLElement): boolean =>
   value.closest(".console--dimmed") != null;
+
+/** @returns an entry that reads each field of a new message of payload in a new ICD. */
+export const createEntry = async (
+  client: Synnax,
+  payload: icd.Payload,
+  rest: Partial<icd.ReadEntry> = {},
+): Promise<icd.ReadEntry> => {
+  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const format = await client.icds.create({
+    name: uniqueName("icd"),
+    messages: [message],
+  });
+  const bindings = payload.fields.map(({ key }) =>
+    icd.readBindingZ.parse({ field: key }),
+  );
+  return icd.readEntryZ.parse({
+    ...rest,
+    icd: format.key,
+    messages: [{ message: message.key, bindings }],
+  });
+};
