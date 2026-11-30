@@ -60,7 +60,7 @@ func holderRef[E gorp.Entry[string]](
 	})
 }
 
-var _ = Describe("Heal", Ordered, func() {
+var _ = Describe("Heal", func() {
 	var (
 		db       *gorp.DB
 		svc      *channel.Service
@@ -69,7 +69,7 @@ var _ = Describe("Heal", Ordered, func() {
 		displays *gorp.Table[string, healHolder]
 		bindings *gorp.Table[string, bindingHolder]
 	)
-	BeforeAll(func(ctx SpecContext) {
+	BeforeEach(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		// The holders have no generated codec, so the store encodes with msgpack.
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
@@ -179,74 +179,82 @@ var _ = Describe("Heal", Ordered, func() {
 		Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 	})
 
-	It("Should move the links that Retargets accepts onto a new channel", func(
-		ctx SpecContext,
-	) {
-		g := createFolder(ctx)
-		dead := create(ctx, UniqueChannelName(), g)
-		display := hold(ctx, dead.Key())
-		binding := bindingHolder{Key: UniqueChannelName(), Channel: dead.Key()}
-		Expect(bindings.NewCreate().Entry(&binding).Exec(ctx, db)).To(Succeed())
-		del(ctx, dead.Key())
-		live := create(ctx, dead.Name, g)
-		Expect(held(ctx, display)).To(Equal(live.Key()))
-		Expect(bindings.NewRetrieve().
-			Where(gorp.MatchKeys[string, bindingHolder](binding.Key)).
-			Entry(&binding).
-			Exec(ctx, db)).To(Succeed())
-		Expect(binding.Channel).To(Equal(dead.Key()))
-		Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
-	})
+	Describe("Once Heal runs", func() {
+		BeforeEach(func(ctx SpecContext) { Expect(svc.Heal(ctx)).To(Succeed()) })
 
-	It("Should leave the tombstone of another folder's path", func(ctx SpecContext) {
-		g := createFolder(ctx)
-		other := createFolder(ctx)
-		dead := create(ctx, UniqueChannelName(), g)
-		display := hold(ctx, dead.Key())
-		del(ctx, dead.Key())
-		create(ctx, dead.Name, other)
-		Expect(held(ctx, display)).To(Equal(dead.Key()))
-		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
-	})
+		It("Should move the links that Retargets accepts onto a new channel", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := create(ctx, UniqueChannelName(), g)
+			display := hold(ctx, dead.Key())
+			binding := bindingHolder{Key: UniqueChannelName(), Channel: dead.Key()}
+			Expect(bindings.NewCreate().Entry(&binding).Exec(ctx, db)).To(Succeed())
+			del(ctx, dead.Key())
+			live := create(ctx, dead.Name, g)
+			Expect(held(ctx, display)).To(Equal(live.Key()))
+			Expect(bindings.NewRetrieve().
+				Where(gorp.MatchKeys[string, bindingHolder](binding.Key)).
+				Entry(&binding).
+				Exec(ctx, db)).To(Succeed())
+			Expect(binding.Channel).To(Equal(dead.Key()))
+			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
+		})
 
-	It("Should leave a tombstone that a plain rename puts a channel on", func(
-		ctx SpecContext,
-	) {
-		g := createFolder(ctx)
-		dead := create(ctx, UniqueChannelName(), g)
-		display := hold(ctx, dead.Key())
-		del(ctx, dead.Key())
-		live := create(ctx, UniqueChannelName(), g)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
-		})).To(Succeed())
-		Expect(held(ctx, display)).To(Equal(dead.Key()))
-		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
-	})
+		It("Should leave the tombstone of another folder's path", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			other := createFolder(ctx)
+			dead := create(ctx, UniqueChannelName(), g)
+			display := hold(ctx, dead.Key())
+			del(ctx, dead.Key())
+			create(ctx, dead.Name, other)
+			Expect(held(ctx, display)).To(Equal(dead.Key()))
+			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+		})
 
-	It("Should not heal a create that retrieves a channel at a tombstone path", func(
-		ctx SpecContext,
-	) {
-		g := createFolder(ctx)
-		dead := create(ctx, UniqueChannelName(), g)
-		display := hold(ctx, dead.Key())
-		del(ctx, dead.Key())
-		live := create(ctx, UniqueChannelName(), g)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
-		})).To(Succeed())
-		again := channel.Channel{
-			Name:     dead.Name,
-			Group:    &g.Key,
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &again, channel.RetrieveIfNameExists())
-		})).To(Succeed())
-		Expect(again.Key()).To(Equal(live.Key()))
-		Expect(held(ctx, display)).To(Equal(dead.Key()))
-		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+		It("Should leave a tombstone that a plain rename puts a channel on", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := create(ctx, UniqueChannelName(), g)
+			display := hold(ctx, dead.Key())
+			del(ctx, dead.Key())
+			live := create(ctx, UniqueChannelName(), g)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
+			})).To(Succeed())
+			Expect(held(ctx, display)).To(Equal(dead.Key()))
+			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+		})
+
+		It(
+			"Should not heal a create that retrieves a channel at a tombstone path",
+			func(ctx SpecContext) {
+				g := createFolder(ctx)
+				dead := create(ctx, UniqueChannelName(), g)
+				display := hold(ctx, dead.Key())
+				del(ctx, dead.Key())
+				live := create(ctx, UniqueChannelName(), g)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
+				})).To(Succeed())
+				again := channel.Channel{
+					Name:     dead.Name,
+					Group:    &g.Key,
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).
+						Create(ctx, &again, channel.RetrieveIfNameExists())
+				})).To(Succeed())
+				Expect(again.Key()).To(Equal(live.Key()))
+				Expect(held(ctx, display)).To(Equal(dead.Key()))
+				Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+			},
+		)
 	})
 })
 
