@@ -369,8 +369,9 @@ var _ = Describe("Metrics", func() {
 				)
 			})).To(Succeed())
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  []channel.Key{indexCh.Key(), dataCh.Key()},
+				Start:          telem.Now(),
+				Keys:           []channel.Key{indexCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			now := telem.Now()
 			fr := frame.NewUnary(indexCh.Key(), telem.NewSeriesV(now, now+telem.MillisecondTS, now+2*telem.MillisecondTS)).

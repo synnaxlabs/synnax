@@ -20,6 +20,11 @@ from synnax import channel as channel_, rack as rack_, secret, status as status_
 from synnax.resource import ID
 from x import filter, http, net, telem, validate
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -59,6 +64,18 @@ class ReadRequest(BaseModel):
     method: http.Method = "GET"
     path: str = ""
     query: list[http.QueryParam] = Field(default_factory=list)
+
+
+class Order(BaseModel):
+    """Is a sort of servers.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class HTTPSScheme(BaseModel):
@@ -182,9 +199,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the server at the position.
+        name: Is the name of the server at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class StringResponse(BaseResponse):
@@ -262,6 +281,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
+        order: Sorts the servers. An absent order sorts them by key.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -271,6 +291,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False

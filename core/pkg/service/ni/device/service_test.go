@@ -254,12 +254,12 @@ var _ = Describe("Service", func() {
 				ctx,
 				d.Key,
 				func(d device.Device) (device.Device, error) {
-					d.Identifier = "dev1"
+					d.Identifier = new("dev1")
 					return d, nil
 				},
 			)).To(Succeed())
 			got := retrieve(ctx, d.Key)
-			Expect(got.Identifier).To(Equal("dev1"))
+			Expect(got.Identifier).To(Equal(new("dev1")))
 			Expect(got.Serial).To(Equal(d.Serial))
 		})
 
@@ -396,7 +396,7 @@ var _ = Describe("Service", func() {
 				ctx,
 				d.Key,
 				func(d device.Device) (device.Device, error) {
-					d.Identifier = "dev1"
+					d.Identifier = new("dev1")
 					return d, nil
 				},
 			)).To(Succeed())
@@ -407,7 +407,7 @@ var _ = Describe("Service", func() {
 					ResourceName: "Mod2",
 					Alias:        "cDAQ1Mod2",
 					Model:        "PXI-6259",
-					Hardware:     &device.Hardware{AIMinRate: 10},
+					Hardware:     &device.Hardware{AIMinRate: new(telem.Rate(10))},
 				}},
 			})).To(Succeed())
 			got := retrieve(ctx, d.Key)
@@ -415,9 +415,9 @@ var _ = Describe("Service", func() {
 			Expect(got.ResourceName).To(Equal("Mod2"))
 			Expect(got.Alias).To(Equal("cDAQ1Mod2"))
 			Expect(got.Model).To(Equal("PXI-6259"))
-			Expect(got.Hardware).To(HaveField("AIMinRate", BeEquivalentTo(10)))
+			Expect(got.Hardware).To(HaveField("AIMinRate", Equal(new(telem.Rate(10)))))
 			Expect(got.Name).To(Equal(d.Name))
-			Expect(got.Identifier).To(Equal("dev1"))
+			Expect(got.Identifier).To(Equal(new("dev1")))
 		})
 
 		It("Should write configuration fields and keep identity", func(
@@ -428,15 +428,35 @@ var _ = Describe("Service", func() {
 				Variant: device.ConfigurationUpdate{
 					Configuration: device.Configuration{
 						Name:       "Renamed",
-						Identifier: "dev1",
+						Identifier: new("dev1"),
 					},
 				},
 			})).To(Succeed())
 			got := retrieve(ctx, d.Key)
 			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Identifier).To(Equal("dev1"))
+			Expect(got.Identifier).To(Equal(new("dev1")))
 			Expect(got.Serial).To(Equal(d.Serial))
 			Expect(retrieveStatus(ctx, d.Key).Name).To(Equal("Renamed"))
+		})
+
+		It("Should clear the identifier that a configuration update leaves out", func(
+			ctx SpecContext,
+		) {
+			d := create(ctx)
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.ConfigurationUpdate{
+					Configuration: device.Configuration{
+						Name:       "Renamed",
+						Identifier: new("dev1"),
+					},
+				},
+			})).To(Succeed())
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.ConfigurationUpdate{
+					Configuration: device.Configuration{Name: "Renamed"},
+				},
+			})).To(Succeed())
+			Expect(retrieve(ctx, d.Key).Identifier).To(BeNil())
 		})
 
 		It("Should clear the ports that a configuration update leaves out", func(
@@ -459,7 +479,7 @@ var _ = Describe("Service", func() {
 				Variant: device.ConfigurationUpdate{
 					Configuration: device.Configuration{
 						Name:       "Renamed",
-						Identifier: "dev1",
+						Identifier: new("dev1"),
 					},
 				},
 			})).To(Succeed())
@@ -505,7 +525,7 @@ var _ = Describe("Service", func() {
 					Variant: device.ConfigurationUpdate{
 						Configuration: device.Configuration{
 							Name:       "Renamed",
-							Identifier: identifier,
+							Identifier: &identifier,
 						},
 					},
 				})).To(MatchError(ContainSubstring(identifierMessage)))
@@ -513,11 +533,12 @@ var _ = Describe("Service", func() {
 					ctx,
 					d.Key,
 					func(d device.Device) (device.Device, error) {
-						d.Identifier = identifier
+						d.Identifier = &identifier
 						return d, nil
 					},
 				)).To(MatchError(ContainSubstring(identifierMessage)))
 			},
+			Entry("an empty identifier", ""),
 			Entry("one character", "a"),
 			Entry("thirteen characters", "abcdefghijklm"),
 			Entry("a leading digit", "1dev"),
@@ -529,13 +550,13 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			d := newDevice()
-			d.Identifier = "1dev"
+			d.Identifier = new("1dev")
 			Expect(svc.NewWriter(tx).Create(ctx, &d)).
 				To(MatchError(ContainSubstring(identifierMessage)))
 		})
 
 		DescribeTable("Should accept a valid identifier",
-			func(ctx SpecContext, identifier string) {
+			func(ctx SpecContext, identifier *string) {
 				d := create(ctx)
 				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 					Variant: device.ConfigurationUpdate{
@@ -547,9 +568,9 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 				Expect(retrieve(ctx, d.Key).Identifier).To(Equal(identifier))
 			},
-			Entry("an empty identifier, which leaves the device unconfigured", ""),
-			Entry("two characters", "d1"),
-			Entry("twelve characters", "Dev_12345678"),
+			Entry("an absent identifier, which leaves the device unconfigured", nil),
+			Entry("two characters", new("d1")),
+			Entry("twelve characters", new("Dev_12345678")),
 		)
 
 		newIdentity := func() device.Identity {
@@ -606,7 +627,7 @@ var _ = Describe("Service", func() {
 		) {
 			d := create(ctx)
 			identity := newIdentity()
-			identity.Hardware = &device.Hardware{AIMinRate: 10}
+			identity.Hardware = &device.Hardware{AIMinRate: new(telem.Rate(10))}
 			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(Succeed())
@@ -617,7 +638,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			got := retrieve(ctx, d.Key)
 			Expect(got.Model).To(Equal("PXI-6259A"))
-			Expect(got.Hardware).To(HaveField("AIMinRate", BeEquivalentTo(10)))
+			Expect(got.Hardware).To(HaveField("AIMinRate", Equal(new(telem.Rate(10)))))
 		})
 
 		It("Should set the chassis of an identity update, then clear it", func(

@@ -43,11 +43,12 @@ struct BaseField;
 struct ReadBinding;
 struct WriteBaseBinding;
 struct Checksum;
-struct RetrieveRequest;
+struct Order;
 struct TextBaseField;
 struct JSONBaseField;
 struct BinaryBaseField;
 struct ReadMessage;
+struct RetrieveRequest;
 struct ReadEntry;
 struct WriteMessage;
 struct WriteTarget;
@@ -61,6 +62,8 @@ constexpr const char *CHECKSUM_ALGORITHM_CRC_32 = "crc32";
 
 constexpr const char *BYTE_ORDER_LITTLE_ENDIAN = "little_endian";
 constexpr const char *BYTE_ORDER_BIG_ENDIAN = "big_endian";
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 constexpr const char *IMPORT_FORMAT_DBC = "dbc";
 constexpr const char *IMPORT_FORMAT_CSV = "csv";
@@ -389,6 +392,8 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the icd at the position.
     Key key;
+    /// @brief name is the name of the icd at the position, when the order sorts by it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -645,45 +650,20 @@ to_proto(const Identifier &value);
 std::pair<Identifier, x::errors::Error>
 identifier_from_proto(const ::service::icd::pb::Identifier &pb);
 
-/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
-struct RetrieveOptions {
-    /// @brief search_term keeps the icds that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the icds strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most icds to return.
-    std::optional<std::uint32_t> limit;
-};
+/// @brief Order is a sort of icds.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort by key.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
 
-/// @brief RetrieveRequest is a request to retrieve icds.
-struct RetrieveRequest {
-    /// @brief where selects the icds to retrieve. An absent where selects all of them.
-    std::optional<Where> where;
-    /// @brief search_term keeps the icds that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the icds strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most icds to return.
-    std::optional<std::uint32_t> limit;
-
-    /// @brief returns a request for the records that where selects.
-    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
-        return {
-            .where = std::move(where),
-            .search_term = options.search_term,
-            .after = options.after,
-            .limit = options.limit,
-        };
-    }
-
-    static RetrieveRequest parse(x::json::Parser parser);
+    static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::api::icd::pb::RetrieveRequest;
-    [[nodiscard]] std::pair<::api::icd::pb::RetrieveRequest, x::errors::Error>
-    to_proto() const;
-    static std::pair<RetrieveRequest, x::errors::Error>
-    from_proto(const ::api::icd::pb::RetrieveRequest &pb);
+    using proto_type = ::api::icd::pb::Order;
+    [[nodiscard]] std::pair<::api::icd::pb::Order, x::errors::Error> to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::icd::pb::Order &pb);
 };
 
 /// @brief TextBaseField carries the parts every text field shares.
@@ -907,6 +887,52 @@ Framing parse_framing(x::json::Parser parser);
 to_proto(const Framing &value);
 std::pair<Framing, x::errors::Error>
 framing_from_proto(const ::service::icd::pb::Framing &pb);
+
+/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
+struct RetrieveOptions {
+    /// @brief search_term keeps the icds that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the icds. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the icds strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most icds to return.
+    std::optional<std::uint32_t> limit;
+};
+
+/// @brief RetrieveRequest is a request to retrieve icds.
+struct RetrieveRequest {
+    /// @brief where selects the icds to retrieve. An absent where selects all of them.
+    std::optional<Where> where;
+    /// @brief search_term keeps the icds that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the icds. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the icds strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most icds to return.
+    std::optional<std::uint32_t> limit;
+
+    /// @brief returns a request for the records that where selects.
+    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
+        return {
+            .where = std::move(where),
+            .search_term = options.search_term,
+            .order = options.order,
+            .after = options.after,
+            .limit = options.limit,
+        };
+    }
+
+    static RetrieveRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::RetrieveRequest;
+    [[nodiscard]] std::pair<::api::icd::pb::RetrieveRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::icd::pb::RetrieveRequest &pb);
+};
 
 /// @brief DelimitedTextField is a field read from one item of a delimited text line.
 struct DelimitedTextField : public TextBaseField {

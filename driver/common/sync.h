@@ -72,6 +72,8 @@ struct Store {
 /// finds on a rack. It creates new hardware with both field groups, writes only the
 /// identity group after that, takes hardware over from a rack that has gone silent,
 /// and marks hardware that a scan no longer finds as disconnected. It never deletes.
+/// When the status details of D have a `connected` field, Sync sets it: true for
+/// hardware that the latest scan found, false otherwise.
 /// Sync is safe for concurrent use. Calls to sync run one at a time, and signals do not
 /// wait for the store calls of a scan.
 template<typename D>
@@ -119,8 +121,15 @@ class Sync {
         return now - it->second.second >= this->takeover_threshold;
     }
 
+    static void set_connected(D &resource, const bool connected) {
+        if constexpr (requires { resource.status->details.connected; })
+            resource.status->details.connected = connected;
+    }
+
     /// @brief gives present the status that the scanner reported for found, or a
-    /// success when the scanner reported none.
+    /// success when the scanner reported none. It marks present connected even when
+    /// the scanner reported an error or not connected, as a scan that finds hardware
+    /// is the one source of `connected`.
     static void set_present(D &present, const D &found) {
         if (found.status.has_value())
             present.status = found.status;
@@ -132,6 +141,7 @@ class Sync {
         }
         present.status->name = present.name;
         present.status->time = x::telem::TimeStamp::now();
+        set_connected(present, true);
     }
 
     /// @brief marks resource as disconnected, and keeps the time it was last seen. A
@@ -142,6 +152,7 @@ class Sync {
         resource.status->variant = synnax::status::VARIANT_WARNING;
         resource.status->message = "Device disconnected";
         resource.status->description = "";
+        set_connected(resource, false);
     }
 
     /// @brief stores the result of a scan. When a signal changed the resource while

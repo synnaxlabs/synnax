@@ -1429,6 +1429,12 @@ var _ = Describe("Task", Ordered, func() {
 			It("Should keep the details of a running instance in the error", func(
 				ctx SpecContext,
 			) {
+				// A running status that names the test rack ends its outage, so the
+				// monitor copies a new outage onto running tasks. The frozen clock
+				// holds it off until the checks end, and the wait keeps it out of later
+				// specs.
+				frozenNow.Store(int64(telem.Now()))
+				DeferCleanup(func() { frozenNow.Store(0) })
 				details := task.StatusDetails{
 					Running:    true,
 					ConfigHash: watched.ConfigHash,
@@ -1446,6 +1452,11 @@ var _ = Describe("Task", Ordered, func() {
 					"The task still runs its last deployed config. " + unfitDescription,
 				))
 				Expect(st.Details).To(Equal(details))
+				frozenNow.Store(0)
+				Eventually(func(g Gomega) {
+					g.Expect(taskStatus(ctx).Message).
+						To(Equal("Task stopped responding"))
+				}).Should(Succeed())
 			})
 
 			It("Should restore the placeholder once the config of a task that was "+

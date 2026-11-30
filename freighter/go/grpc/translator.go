@@ -52,3 +52,12 @@ func (EmptyTranslator) Forward(context.Context, struct{}) (*emptypb.Empty, error
 func (EmptyTranslator) Backward(context.Context, *emptypb.Empty) (struct{}, error) {
 	return struct{}{}, nil
 }
+
+// DropTranslator forwards a response that the gRPC client does not read as an empty
+// message.
+type DropTranslator[T freighter.Payload] struct{}
+
+// Forward implements ForwardTranslator.
+func (DropTranslator[T]) Forward(context.Context, T) (*emptypb.Empty, error) {
+	return &emptypb.Empty{}, nil
+}

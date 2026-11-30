@@ -733,8 +733,9 @@ func stallWrites(ctx SpecContext) {
 		// Ginkgo cancels ctx when the spec ends, which is before the cleanup stops the
 		// writers.
 		w := MustSucceed(svc.Framer.OpenWriter(sCtx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		parked.Go(func() {
 			defer GinkgoRecover()
@@ -816,8 +817,9 @@ var _ = Describe("Delete", func() {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		commands := streamCommands(ctx)
 		driver := make(chan struct{})
