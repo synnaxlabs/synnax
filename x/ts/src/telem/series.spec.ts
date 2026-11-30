@@ -2568,6 +2568,22 @@ describe("Series", () => {
   });
 
   describe("reAlign", () => {
+    it("should keep only the samples of a sub series", () => {
+      const original = new Series({ data: new Float64Array([1, 2, 3, 4]) });
+      const realigned = original.sub(2).reAlign(10n);
+      expect(Array.from(realigned)).toEqual([3, 4]);
+      expect(realigned.length).toBe(2);
+      expect(realigned.alignmentBounds).toEqual({ lower: 10n, upper: 12n });
+    });
+
+    it("should keep only the written samples of a partially written series", () => {
+      const alloc = Series.alloc({ capacity: 4, dataType: DataType.FLOAT64 });
+      alloc.write(new Series({ data: new Float64Array([1, 2]) }));
+      const realigned = alloc.reAlign(10n);
+      expect(Array.from(realigned)).toEqual([1, 2]);
+      expect(realigned.length).toBe(2);
+    });
+
     it("should create a new series with the specified alignment", () => {
       const original = new Series({
         data: new Float32Array([1, 2, 3]),

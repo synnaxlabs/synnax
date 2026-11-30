@@ -256,6 +256,8 @@ struct Where {
     ::x::filter::Field<::x::filter::String> serial;
     /// @brief resource_name selects by resource_name.
     ::x::filter::Field<::x::filter::String> resource_name;
+    /// @brief alias selects by alias.
+    ::x::filter::Field<::x::filter::String> alias;
     /// @brief model selects by model.
     ::x::filter::Field<::x::filter::String> model;
     /// @brief rack selects by rack.
@@ -576,6 +578,9 @@ struct Device {
     /// @brief resource_name is the NI-MAX resource name of the device, a GUID that
     /// survives renames.
     std::string resource_name;
+    /// @brief alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner
+    /// sets it on every scan, so it follows a rename.
+    std::string alias = "";
     /// @brief model is the product name of the device.
     std::string model;
     /// @brief chassis is the chassis that holds the device. Absent for a standalone
@@ -619,6 +624,8 @@ struct Identity {
     /// @brief resource_name is the NI-MAX resource name of the device, a GUID that
     /// survives renames.
     std::string resource_name;
+    /// @brief alias is the NI-MAX alias of the device, such as cDAQ1Mod1.
+    std::string alias = "";
     /// @brief model is the product name of the device.
     std::string model;
     /// @brief chassis is the chassis that holds the device. Absent for a standalone

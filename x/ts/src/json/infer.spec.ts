@@ -57,20 +57,35 @@ describe("shapeZ", () => {
 });
 
 describe("shapeKey", () => {
-  const shape = (...pointers: string[]) => ({
+  const shape = (pointers: string[], containers: string[] = []) => ({
     fields: pointers.map((pointer) => json.inferredFieldZ.parse({ ...field, pointer })),
+    containers,
   });
 
   it("should give shapes with one set of fields one key, in any order", () => {
-    expect(json.shapeKey(shape("/ts", "/rpm"))).toEqual(
-      json.shapeKey(shape("/rpm", "/ts")),
+    expect(json.shapeKey(shape(["/ts", "/rpm"], ["/a", "/b"]))).toEqual(
+      json.shapeKey(shape(["/rpm", "/ts"], ["/b", "/a"])),
     );
   });
 
   it("should give shapes with other fields other keys", () => {
-    expect(json.shapeKey(shape("/ts", "/rpm"))).not.toEqual(
-      json.shapeKey(shape("/ts", "/fault")),
+    expect(json.shapeKey(shape(["/ts", "/rpm"]))).not.toEqual(
+      json.shapeKey(shape(["/ts", "/fault"])),
     );
-    expect(json.shapeKey(shape("/a/b"))).not.toEqual(json.shapeKey(shape("/a", "/b")));
+    expect(json.shapeKey(shape(["/a/b"]))).not.toEqual(
+      json.shapeKey(shape(["/a", "/b"])),
+    );
+  });
+
+  it("should give shapes with other containers other keys", () => {
+    expect(json.shapeKey(shape(["/ts"], ["/faults"]))).not.toEqual(
+      json.shapeKey(shape(["/ts"], ["/alarms"])),
+    );
+  });
+
+  it("should give a field and a container at one pointer other keys", () => {
+    expect(json.shapeKey(shape(["/ts", "/status"]))).not.toEqual(
+      json.shapeKey(shape(["/ts"], ["/status"])),
+    );
   });
 });

@@ -115,9 +115,12 @@ Type enum {
     kafka_cluster    = "kafka_cluster" {
         @doc value "identifies a Kafka cluster."
     }
+    sift_environment = "sift_environment" {
+        @doc value "identifies a Sift environment."
+    }
 
-    @doc value "is the type of the resource."
-    @pb
+    @doc value         "is the type of the resource."
+    @pb legacy_numbers
 }
 
 ID struct {

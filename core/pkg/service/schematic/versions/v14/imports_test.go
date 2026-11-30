@@ -149,9 +149,9 @@ var _ = Describe("ImportCustomNodes", func() {
 					_ context.Context,
 					name string,
 					entries []enumerationv0.Entry,
-				) (enumerationv0.Key, error) {
+				) (enumerationv0.Enumeration, error) {
 					calls = append(calls, interned{name: name, entries: entries})
-					return uuid.New(), nil
+					return enumerationv0.Enumeration{Key: uuid.New()}, nil
 				},
 				func(_ context.Context, sym *symbol.Symbol) error {
 					sym.Key = uuid.New()

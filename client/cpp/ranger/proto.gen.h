@@ -53,7 +53,7 @@ stage_from_pb(::service::ranger::pb::Stage pb) {
         case ::service::ranger::pb::STAGE_COMPLETED:
             return {STAGE_COMPLETED, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Stage protobuf value")};
+            return {{}, x::errors::Error("unrecognized Stage protobuf value")};
     }
 }
 
@@ -80,7 +80,7 @@ order_field_from_pb(::api::ranger::pb::OrderField pb) {
         case ::api::ranger::pb::ORDER_FIELD_TIME_RANGE_END:
             return {ORDER_FIELD_TIME_RANGE_END, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 

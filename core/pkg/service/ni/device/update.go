@@ -48,6 +48,7 @@ func (u Update) actions() ([]Action, error) {
 			set("rack", v.Rack),
 			set("serial", v.Serial),
 			set("resource_name", v.ResourceName),
+			set("alias", v.Alias),
 			set("model", v.Model),
 			set("chassis", chassis),
 		}

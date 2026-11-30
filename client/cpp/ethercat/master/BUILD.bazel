@@ -13,7 +13,9 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_library(
     name = "master",
     hdrs = [
+        "actions.gen.h",
         "json.gen.h",
+        "proto.gen.h",
         "types.gen.h",
     ],
     visibility = ["//visibility:public"],
@@ -21,9 +23,14 @@ cc_library(
         "//client/cpp/rack:key",
         "//client/cpp/resource",
         "//client/cpp/status",
+        "//core/pkg/api/ethercat/master:master_grpc",
+        "//core/pkg/service/ethercat/master:master_grpc",
+        "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
         "//x/cpp/mem",
+        "//x/cpp/patch",
+        "//x/cpp/pb",
         "//x/cpp/uuid",
     ],
 )

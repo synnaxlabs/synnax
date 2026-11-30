@@ -1141,8 +1141,8 @@ func annotateChecks(
 	if rules.MaxBytes != nil {
 		checks = append(checks, fmt.Sprintf("max_bytes(%d)", *rules.MaxBytes))
 	}
-	if rules.Unique != nil {
-		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(*rules.Unique)))
+	for _, key := range rules.Unique {
+		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(key)))
 	}
 	if len(checks) == 0 {
 		return pyType

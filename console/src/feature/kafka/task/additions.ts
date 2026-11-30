@@ -143,7 +143,7 @@ const messageReads = (record: ReadRecord, held: icd.Message[]): MessageRead[] =>
 
 /** @returns the message of messages that the Core gives the documents of shape. */
 const routeOf = (shape: json.Shape, messages: MessageRead[]) =>
-  ICD.route(shape.fields, messages, ({ fields }) => fields.keys());
+  ICD.route(shape, messages, ({ fields }) => fields.keys());
 
 /** @returns the messages that the records of a Kafka key read. */
 const messagesOfKey = ({ messages }: Reads, key: string): MessageRead[] =>
@@ -186,9 +186,8 @@ export const carriedFields = (
 };
 
 /**
- * @returns why a pick cannot take the values of a shape: the fields of the shape do not
- * tell which message of a key gets its documents, or the documents meet the present
- * rules of more than one message of a key.
+ * @returns why a pick cannot take the values of a shape: its documents go to more than
+ * one message of a key, or they meet two rules of a key, which the Core refuses.
  */
 export const blockOf = (
   shape: json.Shape,
