@@ -113,4 +113,37 @@ describe("Transform", () => {
       expect(t.offset).toEqual({ x: 10, y: 10 });
     });
   });
+  describe("fromScale", () => {
+    it("should apply a linear scale", () => {
+      const t = scale.Transform.fromScale({ type: "linear", slope: 2, offset: 3 });
+      expect(t.pos(5)).toBe(13);
+      expect(t.reverse().pos(13)).toBe(5);
+    });
+    it("should apply a map scale", () => {
+      const t = scale.Transform.fromScale({
+        type: "map",
+        preScaled: { lower: 4, upper: 20 },
+        scaled: { lower: 0, upper: 100 },
+      });
+      expect(t.pos(4)).toBe(0);
+      expect(t.pos(12)).toBe(50);
+      expect(t.pos(20)).toBe(100);
+      expect(t.reverse().pos(50)).toBe(12);
+    });
+    it("should apply the identity for a parsed default map scale", () => {
+      const s = scale.scaleZ.parse({ type: "map" });
+      if (s.type !== "map") throw new Error("expected a map scale");
+      expect(scale.Transform.fromScale(s).pos(0.25)).toBe(0.25);
+    });
+  });
+  describe("scaleZ", () => {
+    it("should reject a map scale whose bounds are not increasing", () => {
+      const result = scale.scaleZ.safeParse({
+        type: "map",
+        preScaled: { lower: 1, upper: 1 },
+        scaled: { lower: 0, upper: 1 },
+      });
+      expect(result.success).toBe(false);
+    });
+  });
 });
