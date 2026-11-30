@@ -25,6 +25,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -746,6 +747,7 @@ TEST(ScannerTest, testWarnsUntilLibraryLoads) {
     cancel.stop();
     ASSERT_TRUE(handled);
     ASSERT_NE(scan_task, nullptr);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         ctx->snapshot().size(),
         4,

@@ -9,3 +9,4 @@
 
 export * from "@/feature/serial/ContextMenuItems";
 export * from "@/feature/serial/device";
+export * from "@/feature/serial/task";

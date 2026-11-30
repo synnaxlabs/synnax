@@ -221,11 +221,12 @@ Field groups per make:
   configuration `name`, `identifier`, `read_index`, `write_state_index`, `ports`.
   `ports` is a union on `model` with its port maps; the T7's `AIN48`-`AIN127` need its
   `mux80_attached`. `model` never changes.
-- **EtherCAT master**: identity `interface`, `slaves Slave.Key[]` in bus order.
+- **EtherCAT master**: identity `interface`, `network_name`, `slaves Slave.Key[]` in bus
+  order.
 - **EtherCAT slave**: identity `serial`, `vendor_id`, `product_code`, `revision`,
-  `master Master.Key`, `pdos`; configuration `identifier`, `disabled`,
-  `startup_parameters`, `read_index`, `write_state_index`, input and output channel
-  maps.
+  `master Master.Key`, `pdos`, `op_modes`, `switched_at`; configuration `identifier`,
+  `disabled`, `op_mode`, `startup_parameters`, `read_index`, `write_state_index`, input
+  and output channel maps.
 - **OPC UA server**: identity `rack`, `name`, and `connection` (`auth`, `security`, and
   nested `server_trust` unions); configuration `reads`, `writes`, and `unresolved`, the
   parked `ns=` bindings (§4.8). Node IDs name their namespace by URI.
@@ -458,6 +459,18 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - `max_response_size` is dropped; the Driver default caps each response.
    - Task read fields and write endpoints become bindings, falling back to the map; a
      read with index 0 takes its channel's index, or is dropped with a warning.
+
+   An EtherCAT slave row also converts, with a warning per drop:
+   - Nanosecond integers become spans. A zero `switched_at` or cycle, an empty mode or
+     PDO name, and a zero state or index channel become absent.
+   - A SYNC0 or SYNC1 cycle that is negative or does not fit in `uint32` nanoseconds is
+     dropped with its op mode choice.
+   - `disabled` is `!enabled`, and a missing `enabled` is `true`. Bad identifiers clear.
+   - Startup parameters take their `data_type` variant; out-of-range ones are dropped.
+   - PDO entries without a PDO index in the range of their direction are dropped.
+   - Bindings, map form included, convert as the Console reads them; ones to a missing
+     or repeated entry are dropped. `scaled` and `calibrated` become `samples`.
+   - `network_name` moves to the master.
 
 3. Re-key statuses, ontology resources and edges, and policy object IDs.
 4. Each integration's task config migration rewrites its device references through the

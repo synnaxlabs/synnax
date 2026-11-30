@@ -25,8 +25,10 @@
 /// @brief testutil extends Google Test with eventual assertions, which check a
 /// condition until it holds or a timeout elapses. Use them to test asynchronous code.
 ///
-/// Each assertion comes as ASSERT_EVENTUALLY_* and EXPECT_EVENTUALLY_*. A timed-out
-/// EXPECT_EVENTUALLY_* lets the test go on.
+/// Each assertion comes as ASSERT_EVENTUALLY_* and EXPECT_EVENTUALLY_*. As with
+/// ASSERT_* and EXPECT_*, a timed-out ASSERT_EVENTUALLY_* ends the test, and a
+/// timed-out EXPECT_EVENTUALLY_* lets the test go on. ASSERT_EVENTUALLY_* is valid only
+/// in a function that returns void.
 ///
 /// The basic form waits DEFAULT_TIMEOUT and checks every DEFAULT_INTERVAL. The
 /// _WITH_TIMEOUT form takes a custom timeout and interval:
@@ -245,7 +247,7 @@ inline ::testing::AssertionResult eventually_bool(
         expected,                                                                      \
         timeout,                                                                       \
         interval,                                                                      \
-        GTEST_NONFATAL_FAILURE_                                                        \
+        GTEST_FATAL_FAILURE_                                                           \
     )
 /// @brief expects that actual eventually equals expected.
 #define EXPECT_EVENTUALLY_EQ_WITH_TIMEOUT(actual, expected, timeout, interval)         \
@@ -265,7 +267,7 @@ inline ::testing::AssertionResult eventually_bool(
         expected,                                                                      \
         timeout,                                                                       \
         interval,                                                                      \
-        GTEST_NONFATAL_FAILURE_                                                        \
+        GTEST_FATAL_FAILURE_                                                           \
     )
 /// @brief expects that actual eventually becomes less than or equal to expected.
 #define EXPECT_EVENTUALLY_LE_WITH_TIMEOUT(actual, expected, timeout, interval)         \
@@ -285,7 +287,7 @@ inline ::testing::AssertionResult eventually_bool(
         expected,                                                                      \
         timeout,                                                                       \
         interval,                                                                      \
-        GTEST_NONFATAL_FAILURE_                                                        \
+        GTEST_FATAL_FAILURE_                                                           \
     )
 /// @brief expects that actual eventually becomes greater than or equal to expected.
 #define EXPECT_EVENTUALLY_GE_WITH_TIMEOUT(actual, expected, timeout, interval)         \
@@ -299,19 +301,19 @@ inline ::testing::AssertionResult eventually_bool(
     )
 /// @brief asserts that the error expr eventually becomes nil.
 #define ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(expr, timeout, interval)                    \
-    X_TESTUTIL_EVENTUALLY_NIL_(expr, timeout, interval, GTEST_NONFATAL_FAILURE_)
+    X_TESTUTIL_EVENTUALLY_NIL_(expr, timeout, interval, GTEST_FATAL_FAILURE_)
 /// @brief expects that the error expr eventually becomes nil.
 #define EXPECT_EVENTUALLY_NIL_WITH_TIMEOUT(expr, timeout, interval)                    \
     X_TESTUTIL_EVENTUALLY_NIL_(expr, timeout, interval, GTEST_NONFATAL_FAILURE_)
 /// @brief asserts that expr eventually becomes true.
 #define ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(expr, timeout, interval)                   \
-    X_TESTUTIL_EVENTUALLY_BOOL_(expr, true, timeout, interval, GTEST_NONFATAL_FAILURE_)
+    X_TESTUTIL_EVENTUALLY_BOOL_(expr, true, timeout, interval, GTEST_FATAL_FAILURE_)
 /// @brief expects that expr eventually becomes true.
 #define EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(expr, timeout, interval)                   \
     X_TESTUTIL_EVENTUALLY_BOOL_(expr, true, timeout, interval, GTEST_NONFATAL_FAILURE_)
 /// @brief asserts that expr eventually becomes false.
 #define ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(expr, timeout, interval)                  \
-    X_TESTUTIL_EVENTUALLY_BOOL_(expr, false, timeout, interval, GTEST_NONFATAL_FAILURE_)
+    X_TESTUTIL_EVENTUALLY_BOOL_(expr, false, timeout, interval, GTEST_FATAL_FAILURE_)
 /// @brief expects that expr eventually becomes false.
 #define EXPECT_EVENTUALLY_FALSE_WITH_TIMEOUT(expr, timeout, interval)                  \
     X_TESTUTIL_EVENTUALLY_BOOL_(expr, false, timeout, interval, GTEST_NONFATAL_FAILURE_)
