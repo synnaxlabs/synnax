@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/mqtt/broker/actions.gen";
+export * from "@/mqtt/broker/client";
 export * from "@/mqtt/broker/types.gen";
 export * from "@/mqtt/broker/where.gen";

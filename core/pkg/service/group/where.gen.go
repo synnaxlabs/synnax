@@ -121,6 +121,9 @@ func MatchWhere(w Where) (Filter, error) {
 	if l := w.Nested; l != nil {
 		fs = append(fs, MatchNested(*l))
 	}
+	if l := w.AncestorsOf; l != nil {
+		fs = append(fs, MatchAncestorsOf(l...))
+	}
 	return And(fs...), nil
 }
 

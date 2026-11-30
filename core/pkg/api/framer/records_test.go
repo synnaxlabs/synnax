@@ -308,9 +308,9 @@ var _ = Describe("Change channels", func() {
 				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).SetMany(
+						return svc.KV.NewWriter(tx).Create(
 							ctx,
-							pairs(readable, denied),
+							pairs(readable, denied)...,
 						)
 					})).To(Succeed())
 				}
@@ -323,9 +323,9 @@ var _ = Describe("Change channels", func() {
 				GinkgoHelper()
 				readable, denied := newRange(ctx), newRange(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.KV.NewWriter(tx).SetMany(
+					return svc.KV.NewWriter(tx).Create(
 						ctx,
-						pairs(readable, denied),
+						pairs(readable, denied)...,
 					)
 				})).To(Succeed())
 				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {

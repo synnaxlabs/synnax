@@ -59,6 +59,7 @@ export type Where = {
   scope?: filter.Set<typeof resource.typeZ>;
   parents?: resource.ID[];
   nested?: boolean;
+  ancestorsOf?: Key[];
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -83,6 +84,11 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   parents: zod.nullToUndefined(resource.idZ.array()),
   /** nested matches the groups that sit in a parent, or the top groups when false. */
   nested: z.boolean().optional(),
+  /**
+   * ancestorsOf matches every group above any of the given groups, leaving out the
+   * given groups.
+   */
+  ancestorsOf: zod.nullToUndefined(keyZ.array()),
 });
 
 /**

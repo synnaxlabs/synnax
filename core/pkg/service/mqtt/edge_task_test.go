@@ -128,8 +128,9 @@ var _ = Describe("Edge task", func() {
 			keys = append(keys, idx.Key())
 		}
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  keys,
-			Start: nextStamp(1),
+			Keys:           keys,
+			Start:          nextStamp(1),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		var written []telem.TimeStamp
@@ -763,18 +764,20 @@ var _ = Describe("Edge task", func() {
 				createVirtual(ctx, telem.Float64T), cmdData[0],
 			)))
 			lower := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:        keys,
-				Start:       telem.Now(),
-				Authorities: []control.Authority{199},
+				Keys:           keys,
+				Start:          telem.Now(),
+				Authorities:    []control.Authority{199},
+				ControlSubject: testSubject,
 			}))
 			DeferCleanup(func() { Expect(lower.Close()).To(Succeed()) })
 			host.sendCommand(commandMetric("setpoint", 0, 1.5))
 			Eventually(func() int64 { return stored(ctx, cmdData[0]).Len() }).
 				Should(BeEquivalentTo(1))
 			equal := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:        keys,
-				Start:       telem.Now(),
-				Authorities: []control.Authority{200},
+				Keys:           keys,
+				Start:          telem.Now(),
+				Authorities:    []control.Authority{200},
+				ControlSubject: testSubject,
 			}))
 			DeferCleanup(func() { Expect(equal.Close()).To(Succeed()) })
 			host.sendCommand(commandMetric("setpoint", 0, 2.5))
@@ -791,9 +794,10 @@ var _ = Describe("Edge task", func() {
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:        channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
-					Start:       telem.Now(),
-					Authorities: []control.Authority{control.AuthorityAbsolute},
+					Keys:           channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{control.AuthorityAbsolute},
+					ControlSubject: testSubject,
 				}))
 				host.sendCommand(commandMetric("setpoint", 0, 2.5))
 				expectStatus(ctx, t, status.VariantWarning, "unauthorized")

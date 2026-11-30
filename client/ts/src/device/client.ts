@@ -55,7 +55,7 @@ const createReqZ = <
   Model extends z.ZodType<string> = z.ZodString,
 >(
   schemas?: DeviceSchemas<Properties, Make, Model>,
-) => z.object({ devices: zod.toArray(deviceZ(schemas)) });
+) => z.object({ devices: zod.toArray(deviceZ(schemas)), dispatchKey: z.string() });
 
 const createResZ = <
   Properties extends z.ZodType<record.Unknown> = z.ZodType<record.Unknown>,
@@ -343,17 +343,24 @@ export class Client extends query.Retriever<
     const { store: statuses } = this.cfg.statuses;
     // A status streamed during the request is newer than the reply.
     const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/device/create",
-            { devices: normalized },
-            createReqZ(schemas),
-            createResZ(schemas),
-          ),
-      });
+      // The create holds the dispatch queues before its first await, so a dispatch
+      // sent right after it waits for it.
+      const rollbacks = apply();
+      const res = await this.dispatcher.create(
+        normalized.map(({ key }) => key),
+        async (dispatchKey) =>
+          await query.optimistic({
+            rollbacks,
+            onOptimistic: opts.onOptimistic,
+            commit: async () =>
+              await this.cfg.unary.send(
+                "/device/create",
+                { devices: normalized, dispatchKey },
+                createReqZ(schemas),
+                createResZ(schemas),
+              ),
+          }),
+      );
       res.devices.forEach(({ status: st }) => {
         if (st != null) statuses.ingest(st, { since });
       });

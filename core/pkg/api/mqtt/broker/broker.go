@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Brokers are the brokers to store. A nil key mints a new one.
 		Brokers []broker.Broker `json:"brokers" msgpack:"brokers"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
 	}
 	// CreateResponse carries the created brokers with their keys.
 	CreateResponse struct {
@@ -88,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Broker.NewWriter(tx)
+	w := s.cfg.Broker.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Brokers {
 		req.Brokers[i].Status = nil
 		if err := w.Create(ctx, &req.Brokers[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Brokers: req.Brokers}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to one broker. DispatchKey is a
