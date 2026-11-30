@@ -11,6 +11,7 @@ package certificate
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -251,19 +252,29 @@ func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string)
 
 // Apply applies the actions to the certificate with the given key, renames its key
 // secret after a new name, rewrites its expiry status, and attaches the actions to the
-// transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
-// returns an error wrapping validate.ErrValidation when an action is a create or the
-// result fails to validate, and an error wrapping query.ErrNotFound when no certificate
-// has the key.
+// transaction of w, so its commit broadcasts them with the dispatch key of w. The
+// broadcast of a PEM replace is a PEM change that holds the new details and no PEM.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// a PEM change, or the result fails to validate, and an error wrapping
+// query.ErrNotFound when no certificate has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Certificate
+	broadcast := slices.Clone(acts)
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Certificate](key)).
 		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
 			var err error
-			prev = c
-			if next, err = Reduce(c, acts...); err != nil {
-				return Certificate{}, err
+			prev, next = c, c
+			for i, a := range acts {
+				if next, err = Reduce(next, a); err != nil {
+					return Certificate{}, err
+				}
+				if a.Type == ActionTypeReplacePem {
+					details, _ := next.Details()
+					broadcast[i] = NewPemChangedAction(
+						PemChangedPayload{Details: details},
+					)
+				}
 			}
 			if err = next.Validate(); err != nil {
 				return Certificate{}, err
@@ -278,7 +289,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return err
 		}
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	w.dispatcher.Attach(w.tx, key, broadcast...)
 	return w.writeStatus(ctx, prev, next)
 }
 

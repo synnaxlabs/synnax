@@ -114,6 +114,28 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(scoped.Actions[0].Create.Secret.Base().Name).To(Equal("Action"))
 	})
 
+	It("Should broadcast a value replace as a change without the value",
+		func(ctx SpecContext) {
+			s := stored("Replace")
+			create(ctx, &s)
+			samples := receive(ctx, "sy_secret_action_set", func() {
+				write(ctx, func(w secret.Writer) error {
+					return w.Apply(ctx, s.Base().Key, secret.NewReplaceValueAction(
+						secret.ReplaceValuePayload{Value: "correct horse"},
+					))
+				})
+			})
+			Expect(samples).To(HaveLen(1))
+			Expect(string(samples[0])).NotTo(ContainSubstring("correct horse"))
+			var scoped actions.Scoped[secret.Key, secret.Action]
+			Expect(json.Unmarshal(samples[0], &scoped)).To(Succeed())
+			Expect(scoped.Actions).To(HaveLen(1))
+			Expect(scoped.Actions[0].Type).To(Equal(secret.ActionTypeValueChanged))
+			Expect(scoped.Actions[0].ReplaceValue).To(BeNil())
+			Expect(scoped.Actions[0].ValueChanged.Updated).
+				To(BeNumerically(">", s.Base().Updated))
+		})
+
 	It("Should publish the key of each deleted secret", func(ctx SpecContext) {
 		s := stored("Delete")
 		create(ctx, &s)

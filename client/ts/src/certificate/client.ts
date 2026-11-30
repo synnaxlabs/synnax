@@ -17,6 +17,7 @@ import {
   type Action,
   dispatchReqZ,
   dispatchResZ,
+  replacePem,
   scopedActionZ,
   set,
 } from "@/certificate/actions.gen";
@@ -192,6 +193,18 @@ export class Client extends query.Retriever<
    */
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
+  }
+
+  /**
+   * Replaces the PEM of a stored certificate. No client receives the PEM: the Core
+   * broadcasts the details of the new leaf.
+   * @throws {ValidationError} if the PEM is invalid, the certificate is a file
+   * certificate, or the new leaf does not match the saved private key.
+   * @throws {NotFoundError} if no certificate has the key.
+   * @throws {AccessDeniedError} if the caller may not update the certificate.
+   */
+  async replacePem(key: Key, pem: string): Promise<void> {
+    await this.dispatch(key, replacePem({ pem }));
   }
 
   /**

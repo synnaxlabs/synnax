@@ -853,6 +853,33 @@ describe("Secret", () => {
     });
   });
 
+  describe("replaceValue", () => {
+    it("should move updated forward and keep the name", async () => {
+      const client = createTestClient();
+      const s = await client.secrets.set({
+        name: "Token",
+        source: "stored",
+        value: "a",
+      });
+      await client.secrets.replaceValue(s.key, "b");
+      const got = await createTestClient().secrets.retrieve({ key: s.key });
+      expect(got.name).toBe("Token");
+      expect(got.updated.after(s.updated)).toBe(true);
+    });
+
+    it("should refuse an empty value", async () => {
+      const client = createTestClient();
+      const s = await client.secrets.set({
+        name: "Token",
+        source: "stored",
+        value: "a",
+      });
+      await expect(client.secrets.replaceValue(s.key, "")).rejects.toThrow(
+        ValidationError,
+      );
+    });
+  });
+
   describe("rename", () => {
     it("should rename a secret", async () => {
       const client = createTestClient();

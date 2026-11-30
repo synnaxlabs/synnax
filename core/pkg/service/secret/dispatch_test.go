@@ -104,6 +104,64 @@ var _ = Describe("Dispatch", func() {
 		),
 	)
 
+	Describe("Value replace", func() {
+		replace := func(value string) secret.Action {
+			return secret.NewReplaceValueAction(
+				secret.ReplaceValuePayload{Value: value},
+			)
+		}
+
+		It("Should encrypt the new value and set updated", func(ctx SpecContext) {
+			Expect(apply(ctx, replace("hunter3"))).To(Succeed())
+			Expect(e.svc.Reveal(ctx, e.db, s.Base().Key)).To(Equal(
+				map[secret.Key][]byte{s.Base().Key: []byte("hunter3")},
+			))
+			got := e.retrieve(ctx, s.Base().Key)
+			Expect(got.Base().Updated).To(BeNumerically(">", s.Base().Updated))
+			Expect(got.Base().Name).To(Equal("Before"))
+		})
+
+		It("Should broadcast a value change in place of the replace",
+			func(ctx SpecContext) {
+				rec := record()
+				Expect(apply(ctx, set("name", "After"), replace("hunter3"))).
+					To(Succeed())
+				frames := rec.Snapshot()
+				Expect(frames).To(HaveLen(1))
+				updated := e.retrieve(ctx, s.Base().Key).Base().Updated
+				Expect(frames[0].Actions).To(Equal([]secret.Action{
+					set("name", "After"),
+					secret.NewValueChangedAction(
+						secret.ValueChangedPayload{Updated: updated},
+					),
+				}))
+			},
+		)
+
+		DescribeTable("Should refuse a replace",
+			func(ctx SpecContext, act secret.Action, matcher string) {
+				Expect(apply(ctx, act)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(matcher)),
+				))
+				Expect(e.retrieve(ctx, s.Base().Key)).To(Equal(s))
+			},
+			Entry("with an empty value", replace(""), "value: required"),
+			Entry(
+				"that a client sends as a value change",
+				secret.NewValueChangedAction(secret.ValueChangedPayload{}),
+				"a value change",
+			),
+		)
+
+		It("Should refuse a replace of a file secret", func(ctx SpecContext) {
+			s = e.createFile(ctx, "File", "token", otherRack)
+			Expect(apply(ctx, replace("hunter3"))).To(MatchError(ContainSubstring(
+				"source: must be stored to replace the value",
+			)))
+		})
+	})
+
 	It("Should refuse an empty name", func(ctx SpecContext) {
 		Expect(
 			apply(ctx, set("name", "")),

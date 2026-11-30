@@ -28,6 +28,12 @@ const applyPath = (state: Draft<Certificate>, action: patch.Action): HandlerResu
 
 const handlers: Handlers = {
   create: (state, { certificate }) => actions.replace(state, certificate),
+  // The Core echoes pem_changed in place of this, which holds no PEM.
+  replacePem: () => actions.NO_OP_RESULT,
+  pemChanged: (state, { details }) => {
+    if (state.source === "stored") state.details = details;
+    return { inverse: [], targets: [String(state.key)] };
+  },
   ...actions.createPathHandlers(applyPath),
 };
 
