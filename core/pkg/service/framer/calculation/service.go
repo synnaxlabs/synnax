@@ -156,12 +156,12 @@ type job struct {
 	done chan error
 }
 
-var (
-	// errStopped is the error of a request after Run returns.
-	errStopped = errors.New("calculation service stopped")
-	// errCanceled is the error of a request that ends before Run takes it.
-	errCanceled = errors.New("calculation request canceled before it started")
-)
+// ErrStopped is the error of a calculation request after Run returns or the Service
+// closes.
+var ErrStopped = errors.New("calculation service stopped")
+
+// errCanceled is the error of a request that ends before Run takes it.
+var errCanceled = errors.New("calculation request canceled before it started")
 
 // OpenService opens the service with the provided configuration. The service must be
 // closed when it is no longer needed.
@@ -280,6 +280,9 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 			changed = append(changed, cg.Value)
 		}
 	}
+	if len(changed) == 0 {
+		return
+	}
 	err := s.do(ctx.Done(), func(ctx context.Context) error {
 		for _, ch := range changed {
 			s.update(ctx, ch)
@@ -287,7 +290,7 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 		return nil
 	})
 	// A change after Run stops changes no running calculation.
-	if err != nil && !errors.Is(err, errStopped) {
+	if err != nil && !errors.Is(err, ErrStopped) {
 		s.cfg.L.Error("failed to handle channel changes", zap.Error(err))
 	}
 }
@@ -546,14 +549,14 @@ func (s *Service) Run(ctx context.Context) (err error) {
 }
 
 // do runs f on the goroutine of Run and returns its error. Before Run starts, do queues
-// f for Run and returns nil. do returns errStopped after Run returns or the Service
+// f for Run and returns nil. do returns ErrStopped after Run returns or the Service
 // closes, and errCanceled when cancel closes before Run takes f.
 func (s *Service) do(cancel <-chan struct{}, f func(ctx context.Context) error) error {
 	s.mu.Lock()
 	select {
 	case <-s.stopped:
 		s.mu.Unlock()
-		return errStopped
+		return ErrStopped
 	default:
 	}
 	if !s.mu.started {
@@ -567,7 +570,7 @@ func (s *Service) do(cancel <-chan struct{}, f func(ctx context.Context) error) 
 	case s.jobs <- j:
 		return <-j.done
 	case <-s.stopped:
-		return errStopped
+		return ErrStopped
 	case <-cancel:
 		return errCanceled
 	}
@@ -598,9 +601,13 @@ func (s *Service) updateRequests(
 	}); err != nil {
 		return err
 	}
-	return s.do(ctx.Done(), func(ctx context.Context) error {
+	err := s.do(ctx.Done(), func(ctx context.Context) error {
 		return s.applyRequests(ctx, channels, removed)
 	})
+	if errors.Is(err, errCanceled) {
+		return context.Cause(ctx)
+	}
+	return err
 }
 
 // applyRequests adds a request for each of the added channels, and removes a request
@@ -669,7 +676,7 @@ func (r *RequestManager) Close() error {
 		return r.svc.applyRequests(ctx, nil, keys)
 	})
 	// Run stopped each calculation when it returned.
-	if errors.Is(err, errStopped) {
+	if errors.Is(err, ErrStopped) {
 		return nil
 	}
 	return err

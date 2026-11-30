@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -227,9 +228,109 @@ var _ = Describe("Calculation", Ordered, func() {
 			stop()
 			rm := svc.OpenRequestManager()
 			Expect(rm.Set(ctx, channel.KeysFromChannels(calcs))).
-				To(MatchError(ContainSubstring("calculation service stopped")))
+				To(MatchError(calculation.ErrStopped))
 			Expect(rm.Close()).To(Succeed())
 		})
+		It("Should stop running calculations when Run returns", func(ctx SpecContext) {
+			DeferClose(svc)
+			previous := c
+			c = svc
+			DeferCleanup(func() { c = previous })
+			stop := StartRun(svc.Run)
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			Expect(
+				w.Write(frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](1, 2))),
+			).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(
+				res.Frame.Get(calcs[0].Key()).Series[0],
+			).To(MatchSeriesDataV[int64](2, 4))
+			stop()
+			Expect(
+				w.Write(frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](3, 4))),
+			).To(BeTrue())
+			Consistently(sOutlet.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
+		})
+		It(
+			"Should return the cause when a request ends before Run takes it",
+			func(ctx SpecContext) {
+				DeferClose(svc)
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &base)
+				})).To(Succeed())
+				calcs := MustSucceed(creator.CreateMany(
+					ctx,
+					[]calctestutil.Calculation{{
+						Name:       UniqueChannelName(),
+						DataType:   telem.Int64T,
+						Expression: fmt.Sprintf("return %s * 2", base.Name),
+					}},
+				))
+				keys := channel.KeysFromChannels(calcs)
+				compiling := make(chan struct{})
+				release := make(chan struct{})
+				blockOnce := sync.OnceFunc(func() { close(compiling); <-release })
+				blocked := MustSucceed(calculation.OpenService(
+					ctx,
+					calculation.ServiceConfig{
+						DB:           dist.DB,
+						Framer:       dist.Framer,
+						Writer:       writerSvc,
+						Channel:      channelSvc,
+						ChannelGraph: channelGraph,
+						Compile: func(
+							compileCtx context.Context,
+							db *gorp.DB,
+							cfgs ...compiler.Config,
+						) (compiler.Module, error) {
+							blockOnce()
+							return compiler.Compile(compileCtx, db, cfgs...)
+						},
+					},
+				))
+				DeferClose(blocked)
+				StartRun(blocked.Run)
+				unblock := sync.OnceFunc(func() { close(release) })
+				DeferCleanup(unblock)
+				held := blocked.OpenRequestManager()
+				DeferCleanup(func() { Expect(held.Close()).To(Succeed()) })
+				heldErrs := make(chan error, 1)
+				go func() { heldErrs <- held.Set(ctx, keys) }()
+				Eventually(compiling).Should(BeClosed())
+				ended := errors.New("request ended")
+				reqCtx, cancelReq := context.WithCancelCause(ctx)
+				canceled := blocked.OpenRequestManager()
+				canceledErrs := make(chan error, 1)
+				go func() { canceledErrs <- canceled.Set(reqCtx, keys) }()
+				cancelReq(ended)
+				Eventually(canceledErrs).Should(Receive(MatchError(ended)))
+				unblock()
+				Eventually(heldErrs).Should(Receive(BeNil()))
+				Expect(canceled.Close()).To(Succeed())
+			},
+		)
 		It("Should return an error when called twice", func(ctx SpecContext) {
 			DeferClose(svc)
 			StartRun(svc.Run)
@@ -2083,8 +2184,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				return err
 			})).To(Succeed())
 			Eventually(changed).Should(Receive())
-			// A request takes the lock of the service, so it returns well before the
-			// retry when the wait holds no lock.
+			// A request runs on the goroutine of Run, so it returns well before the
+			// retry when Run does not block on the retry wait.
 			rm := retrying.OpenRequestManager()
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(rm.Close()).To(Succeed())
