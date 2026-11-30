@@ -59,7 +59,7 @@ export const pollZ = z.object({
    */
   query: binary.bytesZ.check(zod.minBytes(1)),
   /** rate is how often the task sends the query, in Hertz. */
-  rate: z.number().gt(0).default(1),
+  rate: z.number().gt(0).max(1000000000).default(1),
 });
 export interface Poll extends z.infer<typeof pollZ> {}
 

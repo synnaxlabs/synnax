@@ -148,7 +148,10 @@ export const READ_ENTRY_SCHEMAS: {
   sparkplug: sparkplugReadEntryZ,
 };
 
-/** PlainWriteTarget publishes the JSON documents of one ICD message to one topic. */
+/**
+ * PlainWriteTarget publishes the JSON, text, or binary payloads of one ICD message to
+ * one topic.
+ */
 export const plainWriteTargetZ = baseWriteTargetZ.extend({
   type: z.literal("plain"),
   /** topic is the topic to publish to. */
@@ -161,7 +164,7 @@ export const plainWriteTargetZ = baseWriteTargetZ.extend({
   icd: icd.keyZ,
   /**
    * message is the message the target publishes. A command on any bound channel
-   * publishes one document.
+   * publishes one payload.
    */
   message: icd.writeMessageZ,
 });
