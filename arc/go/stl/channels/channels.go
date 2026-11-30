@@ -576,9 +576,7 @@ func bindStr(
 			if !ok {
 				return
 			}
-			if err := ps.writeValue(chID, telem.NewSeriesV(str)); err != nil {
-				panic(err)
-			}
+			ps.writeValue(chID, telem.NewSeriesV(str))
 		}).Export("write_str")
 	return builder
 }

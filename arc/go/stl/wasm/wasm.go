@@ -13,6 +13,7 @@ import (
 	"math"
 
 	"github.com/synnaxlabs/arc/runtime/node"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -23,9 +24,11 @@ import (
 )
 
 type Module struct {
-	Module        api.Module
-	Memory        api.Memory
-	Strings       *stlstrings.ProgramState
+	Module  api.Module
+	Memory  api.Memory
+	Strings *stlstrings.ProgramState
+	// Channels is the channel state that the host functions write to.
+	Channels      *stlchannels.ProgramState
 	NodeKeySetter NodeKeySetter
 	arena         *arena
 }
@@ -84,6 +87,7 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		varInputs:     varInputs,
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),
 		strings:       w.Strings,
+		channels:      w.Channels,
 		batch:         w.newBatchCall(cfg, irFn, base),
 	}
 	return n, nil
