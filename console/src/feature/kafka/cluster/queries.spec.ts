@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError } from "@synnaxlabs/client";
+import { kafka, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -103,5 +103,21 @@ describe("Kafka cluster queries", async () => {
     });
     const got = await client.kafka.clusters.retrieve({ key });
     expect(got.name).toBe(name);
+  });
+
+  it("should reset an open form when another client renames the cluster", async () => {
+    const cluster = await createTypedCluster(client, rack.key);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () => Kafka.Cluster.useForm({ query: { key: cluster.key } }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.form.value().name).toBe(cluster.name));
+    const renamed = uniqueName("renamed");
+    await createTestClient().kafka.clusters.dispatch(
+      cluster.key,
+      kafka.cluster.set({ path: ["name"], value: renamed }),
+    );
+    await waitFor(() => expect(result.current.form.value().name).toBe(renamed));
   });
 });
