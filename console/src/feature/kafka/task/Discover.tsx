@@ -19,6 +19,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
 import {
+  array,
   compare,
   id,
   json,
@@ -1049,7 +1050,7 @@ const Content = ({
               prev,
               topic,
               true,
-              ICD.Write.mostCommon(data.shapes, (shape) => shape.count),
+              array.maxBy(data.shapes, (shape) => shape.count) ?? null,
             )
           : prev,
       );
@@ -1222,8 +1223,7 @@ const Content = ({
     // A failed read still picks the topic, so the user can add a target offline.
     if (data == null && (entry == null || sampleable(entry)))
       data = await loadSample(topic);
-    const shape =
-      data == null ? null : ICD.Write.mostCommon(data.shapes, (shape) => shape.count);
+    const shape = array.maxBy(data?.shapes ?? [], (shape) => shape.count) ?? null;
     setWholePicks((prev) => withWhole(prev, topic, true, shape));
   };
 
@@ -1343,7 +1343,7 @@ const Content = ({
         : activeTopic == null
           ? "Not listed by the cluster"
           : describeTopic(activeTopic, listing.listedAt);
-    const shape = ICD.Write.mostCommon(data.shapes, (shape) => shape.count);
+    const shape = array.maxBy(data.shapes, (shape) => shape.count);
     pane =
       whole && shape != null ? (
         <WholeValues
