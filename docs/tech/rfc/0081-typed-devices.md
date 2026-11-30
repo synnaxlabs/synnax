@@ -302,8 +302,9 @@ different fields both survive. The route does not check field groups: each write
 to its group. A connected resource has no scanned identity, so its user writes both
 groups. `server_trust` changes only through named actions: `pin` (to `pinned`),
 `disable_validation` (to `validation_disabled`), and `reset_trust` (to `first_use`).
-Turning security on starts it at `first_use`, and turning security off removes it.
-`Apply` refuses every `patch.Set` or `patch.Remove` that would change it. To trust a
+A `patch.Set` that turns security on must carry `first_use`, one that turns security
+off removes it, and one that keeps security on must carry the stored value. `Apply`
+refuses every other `patch.Set` or `patch.Remove` that would change it. To trust a
 renewed certificate, the user sends `reset_trust`.
 
 The OPC UA scan task resolves the parked `unresolved` bindings of a server when it
@@ -550,8 +551,8 @@ green at every step. The migration brings 0.59 data forward near the end.
   rewrites them.
 - **Phases 8a to 8c: Schemas and services.** MQTT, Kafka, Sift, with types and roles.
 - **Phase 8d: Create and rename.** For every make, LabJack included, `Create` refuses a
-  key that exists, and each client gets `rename`. For every make with a `dispatch`
-  route, a batch accepts it. EtherCAT and HTTP get it in their phase below.
+  key that exists. For every make with a `dispatch` route, a batch accepts it and each
+  client gets `rename`. EtherCAT and HTTP get both in their phase below.
 - **Phases 8e to 8j: Dispatch-only edits, one resource each.** NI chassis, NI device,
   OPC UA server, EtherCAT master, EtherCAT slave, and HTTP server. EtherCAT and HTTP
   have no `dispatch` route yet, so their phases first add one: actions, `Writer.Apply`,
