@@ -38,12 +38,14 @@ func DeviceToPB(r device.Device) (*Device, error) {
 	pb := &Device{
 		Rack:         uint32(r.Rack),
 		Name:         r.Name,
-		Serial:       r.Serial,
 		ResourceName: r.ResourceName,
 		Alias:        r.Alias,
 		Model:        r.Model,
 		Key:          r.Key.String(),
 		AnalogInput:  analogInputVal,
+	}
+	if r.Serial != nil {
+		pb.Serial = r.Serial
 	}
 	if r.Chassis != nil {
 		v := r.Chassis.String()
@@ -132,10 +134,12 @@ func DeviceFromPB(pb *Device) (device.Device, error) {
 	}
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
-	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
 	r.Alias = pb.Alias
 	r.Model = pb.Model
+	if pb.Serial != nil {
+		r.Serial = pb.Serial
+	}
 	if pb.Chassis != nil {
 		v, err := uuid.Parse(*pb.Chassis)
 		if err != nil {
@@ -1020,10 +1024,12 @@ func StatusDetailsListFromPB(pbs []*StatusDetails) ([]device.StatusDetails, erro
 func IdentityToPB(r device.Identity) (*Identity, error) {
 	pb := &Identity{
 		Rack:         uint32(r.Rack),
-		Serial:       r.Serial,
 		ResourceName: r.ResourceName,
 		Alias:        r.Alias,
 		Model:        r.Model,
+	}
+	if r.Serial != nil {
+		pb.Serial = r.Serial
 	}
 	if r.Chassis != nil {
 		v := r.Chassis.String()
@@ -1050,10 +1056,12 @@ func IdentityFromPB(pb *Identity) (device.Identity, error) {
 	}
 	defaults.Prefill(&r)
 	r.Rack = rack.Key(pb.Rack)
-	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
 	r.Alias = pb.Alias
 	r.Model = pb.Model
+	if pb.Serial != nil {
+		r.Serial = pb.Serial
+	}
 	if pb.Chassis != nil {
 		v, err := uuid.Parse(*pb.Chassis)
 		if err != nil {
