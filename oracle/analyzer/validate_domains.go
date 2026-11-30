@@ -840,7 +840,7 @@ func portablePatternProblems(
 // nonPortableEscapes are the escaped characters that one of RE2, JavaScript, the Rust
 // regex crate, and C++ ECMAScript refuses or reads differently. C++ reads a hex or
 // octal escape as a byte, not a character.
-const nonPortableEscapes = "AzZQEpPCdDwWsSbBax0123456789"
+const nonPortableEscapes = "AzZQEpPCdDwWsSbBax0123456789<>"
 
 // repeatPrefix matches a counted repeat at the start of a string. Go and JavaScript
 // read any other brace as a literal, which C++ refuses.
