@@ -12,6 +12,7 @@ package task_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -853,6 +854,47 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(t.Key).ToNot(Equal(uuid.Nil()))
 			Expect(t.Key).ToNot(Equal(m.Key))
 		})
+
+		It(
+			"Should create the same config from a retrieved task",
+			func(ctx SpecContext) {
+				orig := &task.Task{
+					Type: testType,
+					Rack: testRack.Key,
+					Name: "Original",
+					Config: msgpack.EncodedJSON{
+						"routing_key": routingKey1,
+						"alerts": []any{
+							map[string]any{"key": "a", "status": "st-a"},
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, orig)
+				})).To(Succeed())
+				retrieveConfig := func(key task.Key) msgpack.EncodedJSON {
+					GinkgoHelper()
+					var t task.Task
+					Expect(svc.NewRetrieve().
+						Where(task.MatchKeys(key)).
+						Entry(&t).
+						Exec(ctx, db)).To(Succeed())
+					delete(t.Config, "key")
+					return t.Config
+				}
+				stored := retrieveConfig(orig.Key)
+				copied := &task.Task{
+					Type:   testType,
+					Rack:   testRack.Key,
+					Name:   "Copied",
+					Config: maps.Clone(stored),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, copied)
+				})).To(Succeed())
+				Expect(retrieveConfig(copied.Key)).To(Equal(stored))
+			},
+		)
 
 		It("Should reject a copy with an empty name", func(ctx SpecContext) {
 			openTx()
