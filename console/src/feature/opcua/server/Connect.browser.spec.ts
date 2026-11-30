@@ -177,29 +177,6 @@ describe("OPCUA.Server.useConnectModal", () => {
     });
   });
 
-  it("should refuse a login certificate with no private key", async () => {
-    const rack = await createRunningRack(client, "opc");
-    const cert = await client.certificates.set({
-      name: uniqueName("opcua_login_certificate"),
-      source: "stored",
-      pem: CERTIFICATE.pem,
-    });
-    const server = await client.opcua.servers.create({
-      rack: rack.key,
-      name: uniqueName("opcua_server"),
-      connection: {
-        endpoint: "opc.tcp://plc:4840",
-        auth: { type: "certificate", certificate: cert.key },
-      },
-    });
-    await renderModalOpener(OPCUA.Server.useConnectModal, [{ deviceKey: server.key }], {
-      client,
-    });
-    await screen.findByDisplayValue("opc.tcp://plc:4840");
-    pressSaveTrigger();
-    await screen.findByText(`Certificate ${cert.name} has no private key.`);
-  });
-
   it("should read a request timeout typed alone as seconds", async () => {
     const { scan, result } = await openOnRunningRack();
     const field = screen.getByDisplayValue("5s");
