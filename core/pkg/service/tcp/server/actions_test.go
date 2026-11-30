@@ -63,6 +63,25 @@ var _ = Describe("Actions", func() {
 		Expect(res.Rack).To(BeEquivalentTo(2))
 	})
 
+	DescribeTable("Should reject an edit the server cannot take",
+		func(act server.Action) {
+			Expect(server.Reduce(base, act)).Error().
+				To(MatchError(validate.ErrValidation))
+		},
+		Entry("a remove of the required name", server.NewRemoveAction(
+			server.RemovePayload{Key: "name"},
+		)),
+		Entry("a remove of the required port", server.NewRemoveAction(
+			server.RemovePayload{Path: []string{"address"}, Key: "port"},
+		)),
+		Entry("an insert, since the server has no list", server.NewInsertAction(
+			server.InsertPayload{Path: []string{"address"}, Value: "x"},
+		)),
+		Entry("a move, since the server has no list", server.NewMoveAction(
+			server.MovePayload{Path: []string{"address"}, Key: "host"},
+		)),
+	)
+
 	DescribeTable("Should reject a path that names no editable field",
 		func(path []string) {
 			Expect(server.Reduce(base, set(path, "x"))).Error().To(SatisfyAll(
