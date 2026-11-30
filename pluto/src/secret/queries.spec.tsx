@@ -258,29 +258,21 @@ describe("queries", () => {
       expect(await client.secrets.retrieve(created.key)).toEqual(created);
     });
 
-    it("should replace the value of an existing secret", async () => {
-      const original = await createSecret("replace");
-      let replaced: secret.Secret | undefined;
-      const { result } = renderHook(
-        () =>
-          Secret.useCreate({
-            afterSuccess: ({ data }) => {
-              replaced = data;
-            },
-          }),
-        { wrapper },
-      );
+    it("should refuse a key that exists", async () => {
+      const original = await createSecret("existing");
+      const { result } = renderHook(() => Secret.useCreate(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
           key: original.key,
-          name: original.name,
+          name: "renamed",
           source: "stored",
           value: "correct horse",
         });
       });
-      assert(replaced != null);
-      expect(replaced.key).toEqual(original.key);
-      expect(replaced.updated.after(original.updated)).toBe(true);
+      expect(result.current.variant).toEqual("error");
+      expect(await client.secrets.retrieve(original.key)).toMatchObject({
+        name: original.name,
+      });
     });
   });
 

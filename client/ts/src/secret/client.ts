@@ -200,12 +200,17 @@ export class Client extends query.Retriever<
   async create(secrets: New[]): Promise<Secret[]>;
   async create(secrets: New | New[]): Promise<Secret | Secret[]> {
     const isMany = Array.isArray(secrets);
-    const keyed = array
-      .toArray(secrets)
-      .map((s) => ({ ...s, key: s.key ?? uuid.create() }));
-    // A new secret has no uses, so a list admits it with no fetch.
+    // A secret with no key is new and has no uses, so a list admits it with no fetch. A
+    // given key may belong to a deleted secret that a device still uses.
+    const created: Key[] = [];
+    const keyed = array.toArray(secrets).map((s) => {
+      if (s.key != null) return s;
+      const key = uuid.create();
+      created.push(key);
+      return { ...s, key };
+    });
     const res = await query.optimistic({
-      rollbacks: [this.uses.created(keyed.map((s) => s.key))],
+      rollbacks: [this.uses.created(created)],
       commit: async () =>
         await this.cfg.unary.send(
           "/secret/create",
