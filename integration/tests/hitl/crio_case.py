@@ -54,8 +54,8 @@ class CRIOCase(HardwareCase):
     Setup starts the Driver with a new state file, so the Driver enrolls a new rack on
     the Core under test. The Driver stamps samples with the cRIO's clock, so the cRIO
     must sync it to this machine over NTP. The cRIO dials the address the conductor
-    connects to, so that address must reach the Core from the office network.
-    Teardown stops the Driver, copies its log into the results, and deletes the rack.
+    connects to, so that address must reach the Core from the office network. Teardown
+    stops the Driver, copies its log into the results, and deletes the rack.
     """
 
     rack: sy.Rack
