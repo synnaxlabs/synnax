@@ -138,9 +138,12 @@ func (w Writer) retrieveReplaced(
 		Entry(&prev).
 		Exec(ctx, w.tx)
 	if errors.Skip(err, query.ErrNotFound) != nil {
-		return prev, err
+		return Certificate{}, err
 	}
-	return prev, checkSource(prev, c)
+	if err = checkSource(prev, c); err != nil {
+		return Certificate{}, err
+	}
+	return prev, nil
 }
 
 // checkKeyAdded returns a validation error when privateKey adds a key to a stored
