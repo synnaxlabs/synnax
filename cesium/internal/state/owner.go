@@ -294,7 +294,8 @@ func (r *durableRequest) run(s *State) {
 // Durable queues the records of the durable entry of sequence, which the log owner
 // hands over in log order after the entry's frame is synced. The owner applies them to
 // the durable view with the rules of Replay. A refusal is a defect of the database: it
-// fails the state.
+// fails the state. The database hands over the Drop of a key only after no writer
+// claims or pins the key.
 func (s *State) Durable(sequence uint64, records []log.Record) error {
 	return s.enqueue(&durableRequest{sequence: sequence, records: records})
 }
