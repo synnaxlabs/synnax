@@ -77,8 +77,9 @@ var _ = Describe("Relay", func() {
 				Eventually(readerRes.Outlet()).Should(Receive(&ack))
 				Expect(ack.Frame.Empty()).To(BeTrue())
 				w := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				// The writer takes ownership of the frame it is handed and mutates it
 				// asynchronously, so the expected values live in a frame the writer
@@ -339,8 +340,9 @@ var _ = Describe("Relay", func() {
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					keys,
@@ -386,8 +388,9 @@ var _ = Describe("Relay", func() {
 			}
 			live := openStreamer()
 			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			openStreamer()
 			// The frames fill the stalled streamer's buffer three times over.
@@ -447,8 +450,9 @@ var _ = Describe("Relay", func() {
 				quiet := openStreamer(channel.Keys{quietKey}, 1)
 				busy := openStreamer(busyKeys, 1)
 				w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				writeQuiet := func(v int64) {
 					GinkgoHelper()
@@ -1062,8 +1066,9 @@ var _ = Describe("Relay", func() {
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					keys,
@@ -1192,8 +1197,9 @@ var _ = Describe("Relay", func() {
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
@@ -1321,8 +1327,9 @@ var _ = Describe("Relay", func() {
 				}
 
 				w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
@@ -1365,8 +1372,9 @@ var _ = Describe("Relay", func() {
 				req.Inlet() <- relay.Request{Keys: keys}
 
 				w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 
@@ -1420,8 +1428,9 @@ var _ = Describe("Relay", func() {
 					Expect(ack.Frame.Empty()).To(BeTrue())
 
 					w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-						Keys:  keys,
-						Start: 10 * telem.SecondTS,
+						Keys:           keys,
+						Start:          10 * telem.SecondTS,
+						ControlSubject: testSubject,
 					}))
 					defer func() { Expect(w.Close()).To(Succeed()) }()
 					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
@@ -1517,8 +1526,9 @@ var _ = Describe("Relay", func() {
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustOpen(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[int64](1, 2, 3),
@@ -1566,8 +1576,9 @@ var _ = Describe("Relay", func() {
 				Expect(ack.Frame.Empty()).To(BeTrue())
 
 				w := MustOpen(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[int64](1, 2, 3),

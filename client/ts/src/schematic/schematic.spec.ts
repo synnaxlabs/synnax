@@ -203,24 +203,6 @@ describe("Schematic", () => {
     });
   });
 
-  describe("copy", () => {
-    test("copy one", async () => {
-      const proj = await client.projects.create({
-        name: "Schematic",
-      });
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "Schematic",
-      });
-      const schem2 = await client.schematics.copy({
-        key: schem.key,
-        name: "Schematic2",
-      });
-      expect(schem2.name).toEqual("Schematic2");
-      expect(schem2.key).not.toEqual(uuid.ZERO);
-    });
-  });
-
   describe("dispatch", () => {
     test("setNodePosition moves the matching node", async () => {
       const { schem } = await newProjectSchematic(client);

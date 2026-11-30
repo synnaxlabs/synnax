@@ -55,8 +55,9 @@ var _ = Describe("Service", func() {
 	write := func(ctx SpecContext, idxCh, dataCh channel.Channel) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Start: telem.SecondTS,
-			Keys:  []channel.Key{idxCh.Key(), dataCh.Key()},
+			Start:          telem.SecondTS,
+			Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(
 			[]channel.Key{idxCh.Key(), dataCh.Key()},
@@ -141,8 +142,9 @@ var _ = Describe("Service", func() {
 		It("Should open a writer and persist a frame", func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx)
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  []channel.Key{idxCh.Key(), dataCh.Key()},
+				Start:          telem.SecondTS,
+				Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(
 				[]channel.Key{idxCh.Key(), dataCh.Key()},
@@ -160,6 +162,7 @@ var _ = Describe("Service", func() {
 					Keys: []channel.Key{
 						distchannel.NewKey(node.Identity.HostKey, 9999),
 					},
+					ControlSubject: testSubject,
 				})).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
@@ -169,7 +172,10 @@ var _ = Describe("Service", func() {
 				Expect(
 					framerSvc.OpenWriter(
 						ctx,
-						framer.WriterConfig{Start: telem.SecondTS},
+						framer.WriterConfig{
+							Start:          telem.SecondTS,
+							ControlSubject: testSubject,
+						},
 					),
 				).
 					Error().
@@ -182,8 +188,9 @@ var _ = Describe("Service", func() {
 		It("Should open a stream writer for resolved channels", func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx)
 			s := MustSucceed(framerSvc.NewStreamWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  []channel.Key{idxCh.Key(), dataCh.Key()},
+				Start:          telem.SecondTS,
+				Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			sCtx, cancel := signal.Isolated()
 			defer cancel()
@@ -210,6 +217,7 @@ var _ = Describe("Service", func() {
 					Keys: []channel.Key{
 						distchannel.NewKey(node.Identity.HostKey, 9999),
 					},
+					ControlSubject: testSubject,
 				})).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
@@ -267,8 +275,9 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
 				Keys:        keys,

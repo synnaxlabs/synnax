@@ -130,6 +130,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
+      dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
       docs: ${{ steps.filter.outputs.docs }}
       drift: ${{ steps.filter.outputs.drift }}
       driver: ${{ steps.filter.outputs.driver }}
@@ -525,6 +526,30 @@ jobs:
       # billed, so pull requests keep the free one.
       runner:
         ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
+
+  # Fails on dead Python code that vulture finds with high confidence, unless
+  # .github/dead-code-py.json lists it, and on a listed finding that is gone.
+  dead-code-py:
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'dead-code-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: latest-known
+          cache-dependency-glob: uv.lock
+
+      - name: Check for new dead Python code
+        run: uv run --project scripts scripts/check_dead_code_py.py
 
   # Fails a pull request that adds a runtime or development dependency with a high or
   # critical advisory. A merge group has no diff to review, so the job skips it. The
@@ -1578,6 +1603,7 @@ jobs:
       - copyright
       - core
       - core-image
+      - dead-code-py
       - dependency-review
       - desktop-shell
       - desktop-shell-audit
@@ -1629,7 +1655,7 @@ jobs:
       - x-py
       - x-py-lowest
       - x-ts
-    runs-on: ubuntu-build-bot
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Fail on a failed or cancelled job

@@ -105,7 +105,7 @@ type Transport struct {
 		password.RetrieveResponse,
 	]
 	// AuthPasswordDispatch applies actions to a password.
-	AuthPasswordDispatch freighter.UnaryServer[password.DispatchRequest, struct{}]
+	AuthPasswordDispatch freighter.UnaryServer[password.DispatchRequest, password.DispatchResponse]
 	// AuthPasswordSet sets the caller's password or another user's.
 	AuthPasswordSet freighter.UnaryServer[password.SetRequest, password.SetResponse]
 	// USER
@@ -145,7 +145,7 @@ type Transport struct {
 	RangeRetrieve freighter.UnaryServer[ranger.RetrieveRequest, ranger.RetrieveResponse]
 	RangeDelete   freighter.UnaryServer[ranger.DeleteRequest, struct{}]
 	// RangeDispatch applies path actions to a range.
-	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, struct{}]
+	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, ranger.DispatchResponse]
 	// KV
 	KVGet      freighter.UnaryServer[kv.GetRequest, kv.GetResponse]
 	KVSet      freighter.UnaryServer[kv.SetRequest, struct{}]
@@ -158,11 +158,10 @@ type Transport struct {
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]
 	// GROUP
-	GroupCreate            freighter.UnaryServer[group.CreateRequest, group.CreateResponse]
-	GroupDelete            freighter.UnaryServer[group.DeleteRequest, struct{}]
-	GroupDispatch          freighter.UnaryServer[group.DispatchRequest, group.DispatchResponse]
-	GroupRetrieve          freighter.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]
-	GroupRetrieveAncestors freighter.UnaryServer[group.RetrieveAncestorsRequest, group.RetrieveAncestorsResponse]
+	GroupCreate   freighter.UnaryServer[group.CreateRequest, group.CreateResponse]
+	GroupDelete   freighter.UnaryServer[group.DeleteRequest, struct{}]
+	GroupDispatch freighter.UnaryServer[group.DispatchRequest, group.DispatchResponse]
+	GroupRetrieve freighter.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]
 	// PROJECT
 	ProjectCreate   freighter.UnaryServer[project.CreateRequest, project.CreateResponse]
 	ProjectRetrieve freighter.UnaryServer[project.RetrieveRequest, project.RetrieveResponse]
@@ -175,7 +174,6 @@ type Transport struct {
 	SchematicRetrieve freighter.UnaryServer[schematic.RetrieveRequest, schematic.RetrieveResponse]
 	SchematicDelete   freighter.UnaryServer[schematic.DeleteRequest, struct{}]
 	SchematicDispatch freighter.UnaryServer[schematic.DispatchRequest, schematic.DispatchResponse]
-	SchematicCopy     freighter.UnaryServer[schematic.CopyRequest, schematic.CopyResponse]
 	// SCHEMATIC SYMBOL
 	SchematicSymbolCreate      freighter.UnaryServer[symbol.CreateRequest, symbol.CreateResponse]
 	SchematicSymbolRetrieve    freighter.UnaryServer[symbol.RetrieveRequest, symbol.RetrieveResponse]
@@ -257,12 +255,11 @@ type Transport struct {
 	RackRetrieve freighter.UnaryServer[rack.RetrieveRequest, rack.RetrieveResponse]
 	RackDelete   freighter.UnaryServer[rack.DeleteRequest, struct{}]
 	// RackDispatch applies actions to a rack.
-	RackDispatch freighter.UnaryServer[rack.DispatchRequest, struct{}]
+	RackDispatch freighter.UnaryServer[rack.DispatchRequest, rack.DispatchResponse]
 	// TASK
 	TaskCreate   freighter.UnaryServer[task.CreateRequest, task.CreateResponse]
 	TaskRetrieve freighter.UnaryServer[task.RetrieveRequest, task.RetrieveResponse]
 	TaskDelete   freighter.UnaryServer[task.DeleteRequest, struct{}]
-	TaskCopy     freighter.UnaryServer[task.CopyRequest, task.CopyResponse]
 	// TaskDispatch applies path actions to a task.
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
 	// DEVICE
@@ -270,20 +267,20 @@ type Transport struct {
 	DeviceRetrieve freighter.UnaryServer[device.RetrieveRequest, device.RetrieveResponse]
 	DeviceDelete   freighter.UnaryServer[device.DeleteRequest, struct{}]
 	// DeviceDispatch applies actions to a device.
-	DeviceDispatch freighter.UnaryServer[device.DispatchRequest, struct{}]
+	DeviceDispatch freighter.UnaryServer[device.DispatchRequest, device.DispatchResponse]
 
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
 	NIDeviceUpdate   freighter.UnaryServer[nidevice.UpdateRequest, nidevice.UpdateResponse]
-	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, struct{}]
+	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
 	NIChassisRetrieve freighter.UnaryServer[nichassis.RetrieveRequest, nichassis.RetrieveResponse]
 	NIChassisUpdate   freighter.UnaryServer[nichassis.UpdateRequest, nichassis.UpdateResponse]
-	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, struct{}]
+	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, nichassis.DispatchResponse]
 	NIChassisDelete   freighter.UnaryServer[nichassis.DeleteRequest, struct{}]
 
 	// OPC UA SERVER
@@ -308,21 +305,21 @@ type Transport struct {
 	// LABJACK DEVICE
 	LabJackDeviceCreate   freighter.UnaryServer[labjackdevice.CreateRequest, labjackdevice.CreateResponse]
 	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
-	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, struct{}]
+	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, labjackdevice.DispatchResponse]
 	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
 
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
 	EtherCATMasterRetrieve freighter.UnaryServer[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse]
 	EtherCATMasterUpdate   freighter.UnaryServer[ethercatmaster.UpdateRequest, struct{}]
-	EtherCATMasterDispatch freighter.UnaryServer[ethercatmaster.DispatchRequest, struct{}]
+	EtherCATMasterDispatch freighter.UnaryServer[ethercatmaster.DispatchRequest, ethercatmaster.DispatchResponse]
 	EtherCATMasterDelete   freighter.UnaryServer[ethercatmaster.DeleteRequest, struct{}]
 
 	// ETHERCAT SLAVE
 	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
 	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
-	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, struct{}]
+	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
 
 	// MQTT BROKER
@@ -382,11 +379,11 @@ type Transport struct {
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
 	ArcDelete            freighter.UnaryServer[arc.DeleteRequest, struct{}]
 	ArcRetrieve          freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
-	ArcDispatch          freighter.UnaryServer[arc.DispatchRequest, struct{}]
+	ArcDispatch          freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
 	ArcUpdateTask        freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
 	ArcRetrieveDirectory freighter.UnaryServer[arcdirectory.RetrieveRequest, arcdirectory.RetrieveResponse]
 	ArcCreateDirectory   freighter.UnaryServer[arc.CreateDirectoryRequest, arc.CreateDirectoryResponse]
-	ArcDispatchDirectory freighter.UnaryServer[arc.DispatchDirectoryRequest, struct{}]
+	ArcDispatchDirectory freighter.UnaryServer[arc.DispatchDirectoryRequest, arc.DispatchDirectoryResponse]
 	ArcDeleteDirectory   freighter.UnaryServer[arc.DeleteDirectoryRequest, struct{}]
 	ArcLSP               freighter.StreamServer[arc.LSPMessage, arc.LSPMessage]
 	// VIEW
@@ -398,7 +395,7 @@ type Transport struct {
 	SecretRetrieve freighter.UnaryServer[secret.RetrieveRequest, secret.RetrieveResponse]
 	SecretDelete   freighter.UnaryServer[secret.DeleteRequest, struct{}]
 	// SecretDispatch applies path actions to a secret.
-	SecretDispatch    freighter.UnaryServer[secret.DispatchRequest, struct{}]
+	SecretDispatch    freighter.UnaryServer[secret.DispatchRequest, secret.DispatchResponse]
 	SecretGrantCreate freighter.UnaryServer[secret.GrantCreateRequest, secret.GrantCreateResponse]
 	SecretResolve     freighter.UnaryServer[secret.ResolveRequest, secret.ResolveResponse]
 	// CERTIFICATE
@@ -406,7 +403,7 @@ type Transport struct {
 	CertificateRetrieve freighter.UnaryServer[certificate.RetrieveRequest, certificate.RetrieveResponse]
 	CertificateDelete   freighter.UnaryServer[certificate.DeleteRequest, struct{}]
 	// CertificateDispatch applies path actions to a certificate.
-	CertificateDispatch freighter.UnaryServer[certificate.DispatchRequest, struct{}]
+	CertificateDispatch freighter.UnaryServer[certificate.DispatchRequest, certificate.DispatchResponse]
 	// CertificateRefresh saves the details that a rack read from a certificate file.
 	CertificateRefresh freighter.UnaryServer[certificate.RefreshRequest, struct{}]
 	// ViewDispatch applies path actions to a view.
@@ -573,7 +570,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.GroupDelete,
 		t.GroupDispatch,
 		t.GroupRetrieve,
-		t.GroupRetrieveAncestors,
 
 		// RANGE
 		t.RangeCreate,
@@ -602,7 +598,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.SchematicRetrieve,
 		t.SchematicDelete,
 		t.SchematicDispatch,
-		t.SchematicCopy,
 
 		// SCHEMATIC SYMBOL
 		t.SchematicSymbolCreate,
@@ -679,7 +674,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskCreate,
 		t.TaskRetrieve,
 		t.TaskDelete,
-		t.TaskCopy,
 		t.TaskDispatch,
 
 		// DEVICE
@@ -909,7 +903,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
 	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
-	t.GroupRetrieveAncestors.BindHandler(bind.Read(l.binder, l.Group.RetrieveAncestors))
 
 	// BATCH
 	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
@@ -943,7 +936,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.SchematicRetrieve.BindHandler(bind.Read(l.binder, l.Schematic.Retrieve))
 	t.SchematicDelete.BindHandler(bind.Write(l.binder, l.Schematic.Delete))
 	t.SchematicDispatch.BindHandler(bind.Write(l.binder, l.Schematic.Dispatch))
-	t.SchematicCopy.BindHandler(bind.Write(l.binder, l.Schematic.Copy))
 
 	// SCHEMATIC SYMBOL
 	t.SchematicSymbolCreate.BindHandler(bind.Write(l.binder, l.Symbol.Create))
@@ -1028,7 +1020,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.TaskDelete.BindHandler(
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
-	t.TaskCopy.BindHandler(bind.Write(l.binder, l.Task.Copy))
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
 
 	// DEVICE

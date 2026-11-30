@@ -166,7 +166,7 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{ch.Key()}
 			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "low"},
+				ControlSubject:   control.Subject{Key: "low", Name: "low"},
 				Keys:             keys,
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{1},
@@ -178,7 +178,7 @@ var _ = Describe("Writer", func() {
 				telem.NewSeriesSecondsTSV(10),
 			))).To(BeTrue())
 			holder := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject: control.Subject{Key: "high"},
+				ControlSubject: control.Subject{Key: "high", Name: "high"},
 				Keys:           keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{control.AuthorityAbsolute},

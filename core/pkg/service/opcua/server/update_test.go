@@ -35,9 +35,15 @@ var _ = Describe("Update", func() {
 	configuration := server.Update{Variant: server.ConfigurationUpdate{
 		Configuration: server.Configuration{
 			Reads: []server.Read{
-				{Node: "nsu=urn:plc;s=Temp", Field: "a", Index: 1, Channel: 2},
+				{
+					Key:     "2",
+					Node:    "nsu=urn:plc;s=Temp",
+					Field:   "a",
+					Index:   1,
+					Channel: 2,
+				},
 			},
-			Writes: []server.Write{{Node: "nsu=urn:plc;s=Valve", Channel: 4}},
+			Writes: []server.Write{{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4}},
 		},
 	}}
 

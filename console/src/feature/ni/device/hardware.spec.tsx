@@ -32,7 +32,7 @@ const Suggestions = ({ deviceKey }: { deviceKey: string }) => {
   return <span>{dev.suggestIdentifiers("Thermo Couples").join(",")}</span>;
 };
 
-const renderItems = async (identifier: string): Promise<void> => {
+const renderItems = async (identifier?: string): Promise<void> => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
   const dev = await client.ni.devices.create({
     rack: rack.key,
@@ -55,7 +55,7 @@ const renderItems = async (identifier: string): Promise<void> => {
 
 describe("TYPED_ADAPTER", () => {
   it("should offer to configure a device without an identifier", async () => {
-    await renderItems("");
+    await renderItems();
     await screen.findByText("Configure");
     expect(screen.queryByText("Change identifier")).toBeNull();
   });

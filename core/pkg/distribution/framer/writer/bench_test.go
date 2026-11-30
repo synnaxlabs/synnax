@@ -72,7 +72,11 @@ func BenchmarkWrite(b *testing.B) {
 					dist, keys := openVirtual(b, path.leaseholder, channels)
 					w := xtestutil.MustSucceed(dist.Framer.OpenWriter(
 						b.Context(),
-						writer.Config{Keys: keys, Start: 10 * telem.SecondTS},
+						writer.Config{
+							Keys:           keys,
+							Start:          10 * telem.SecondTS,
+							ControlSubject: testSubject,
+						},
 					))
 					series := make([]telem.Series, channels)
 					for i := range series {
@@ -111,7 +115,11 @@ func BenchmarkOpen(b *testing.B) {
 				fmt.Sprintf("%s/channels=%d", path.name, channels),
 				func(b *testing.B) {
 					dist, keys := openVirtual(b, path.leaseholder, channels)
-					cfg := writer.Config{Keys: keys, Start: 10 * telem.SecondTS}
+					cfg := writer.Config{
+						Keys:           keys,
+						Start:          10 * telem.SecondTS,
+						ControlSubject: testSubject,
+					}
 					b.ReportAllocs()
 					b.ResetTimer()
 					for range b.N {

@@ -66,7 +66,6 @@ const retrieveMultiParamsZ = z.union([
     retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
   ),
 ]);
-const retrieveAncestorsReqZ = z.object({ keys: keyZ.array() });
 
 export interface CreateParams extends z.input<typeof newZ> {}
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
@@ -247,23 +246,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
     opts: query.WriteOptions = {},
   ): Promise<void> {
     await this.cfg.batch.send(this.setParentRequest(keys, parent), opts);
-  }
-
-  /**
-   * Retrieves every group above the groups that is not one of them, each once. The
-   * chain stops at a project or rack, which the topmost group names as its parent.
-   */
-  async retrieveAncestors(keys: Key | Key[]): Promise<Group[]> {
-    return await this.store.track(async (since) => {
-      const { groups } = await this.cfg.unary.send(
-        "/group/retrieve-ancestors",
-        { keys: array.toArray(keys) },
-        retrieveAncestorsReqZ,
-        retrieveResponseZ,
-      );
-      this.store.ingest(groups, { since });
-      return groups;
-    });
   }
 
   /**

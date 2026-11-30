@@ -140,6 +140,30 @@ type Write = versions.Write
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
+// Unresolved is a binding whose node ID names its namespace by index, as
+// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+// it connects to the server.
+type Unresolved = versions.Unresolved
+
+// UnresolvedVariant is implemented by every Unresolved variant.
+type UnresolvedVariant = versions.UnresolvedVariant
+
+// UnresolvedType is the "kind" value that selects a variant of Unresolved.
+type UnresolvedType = versions.UnresolvedType
+
+const (
+	// ReadUnresolvedType is a read binding.
+	ReadUnresolvedType UnresolvedType = versions.ReadUnresolvedType
+	// WriteUnresolvedType is a write binding.
+	WriteUnresolvedType UnresolvedType = versions.WriteUnresolvedType
+)
+
+// ReadUnresolved is a read binding.
+type ReadUnresolved = versions.ReadUnresolved
+
+// WriteUnresolved is a write binding.
+type WriteUnresolved = versions.WriteUnresolved
+
 // Status is the connection status of a server.
 type Status = versions.Status
 
@@ -204,8 +228,9 @@ type UpdateType string
 const (
 	// IdentityUpdateType writes the rack, name, and connection of the server.
 	IdentityUpdateType UpdateType = "identity"
-	// ConfigurationUpdateType replaces the bindings of the server. A client sends the
-	// whole group, because a field it leaves out is cleared.
+	// ConfigurationUpdateType replaces the reads and writes of the server and keeps the
+	// unresolved bindings as stored. A client sends the whole group, because a field it
+	// leaves out is cleared.
 	ConfigurationUpdateType UpdateType = "configuration"
 )
 
@@ -234,8 +259,9 @@ func (i IdentityUpdate) Validate() error {
 	return v.Error()
 }
 
-// ConfigurationUpdate replaces the bindings of the server. A client sends the whole
-// group, because a field it leaves out is cleared.
+// ConfigurationUpdate replaces the reads and writes of the server and keeps the
+// unresolved bindings as stored. A client sends the whole group, because a field it
+// leaves out is cleared.
 type ConfigurationUpdate struct {
 	Configuration
 }
