@@ -629,7 +629,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		NIDeviceDispatch: unary[nidevice.DispatchRequest, struct{}](
 			router,
-			"/api/v1/ni/device/dispatch",
+			"/api/v1"+api.PathNIDeviceDispatch,
 		),
 		NIDeviceDelete: unary[nidevice.DeleteRequest, struct{}](
 			router,
@@ -651,7 +651,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		NIChassisDispatch: unary[nichassis.DispatchRequest, struct{}](
 			router,
-			"/api/v1/ni/chassis/dispatch",
+			"/api/v1"+api.PathNIChassisDispatch,
 		),
 		NIChassisDelete: unary[nichassis.DeleteRequest, struct{}](
 			router,
@@ -673,7 +673,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
 			router,
-			"/api/v1/opcua/server/dispatch",
+			"/api/v1"+api.PathOPCUAServerDispatch,
 		),
 		OPCUAServerDelete: unary[server.DeleteRequest, struct{}](
 			router,
@@ -708,7 +708,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		LabJackDeviceDispatch: unary[labjackdevice.DispatchRequest, struct{}](
 			router,
-			"/api/v1/labjack/device/dispatch",
+			"/api/v1"+api.PathLabJackDeviceDispatch,
 		),
 		LabJackDeviceDelete: unary[labjackdevice.DeleteRequest, struct{}](
 			router,
