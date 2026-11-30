@@ -195,16 +195,17 @@ Configure each module that a task uses.
   </Fragment>
   <Fragment slot="python">
 
-Find modules and list their PDOs:
+Find modules and list their PDOs. A master holds the keys of its modules in bus order,
+and the position of a module is its index in that list:
 
 ```python
-for module in client.devices.retrieve(makes=["ethercat"]):
-    props = module.properties
-    print(module.name, props["network"], props["position"])
-    for pdo in props["pdos"]["inputs"]:
-        print("  in ", pdo["name"], hex(pdo["index"]), pdo["sub_index"], pdo["data_type"])
-    for pdo in props["pdos"]["outputs"]:
-        print("  out", pdo["name"], hex(pdo["index"]), pdo["sub_index"], pdo["data_type"])
+for master in client.ethercat.masters.retrieve():
+    for module in client.ethercat.slaves.retrieve(master=master.key):
+        print(module.name, master.network_name, master.slaves.index(module.key))
+        for e in module.pdos.inputs:
+            print("  in ", e.name, hex(e.index), e.sub_index, e.data_type)
+        for e in module.pdos.outputs:
+            print("  out", e.name, hex(e.index), e.sub_index, e.data_type)
 ```
 
 Configure modules in the Console.
@@ -212,18 +213,20 @@ Configure modules in the Console.
   </Fragment>
   <Fragment slot="typescript">
 
-Find modules and list their PDOs:
+Find modules and list their PDOs. A master holds the keys of its modules in bus order,
+and the position of a module is its index in that list:
 
 ```typescript
-const modules = await client.devices.retrieve({ where: { make: { eq: "ethercat" } } });
-for (const module of modules) {
-  const { network, position, pdos } = module.properties;
-  console.log(module.name, network, position, JSON.stringify(pdos));
+for (const master of await client.ethercat.masters.retrieve({})) {
+  const modules = await client.ethercat.slaves.retrieve({ master: master.key });
+  for (const module of modules) {
+    const position = master.slaves.indexOf(module.key);
+    console.log(module.name, master.networkName, position, JSON.stringify(module.pdos));
+  }
 }
 ```
 
-Configure modules in the Console. TypeScript returns device properties with the snake
-case keys that the Core stores.
+Configure modules in the Console.
 
   </Fragment>
 </Client.Tabs>
@@ -287,34 +290,37 @@ client.devices.dispatch(
   </Fragment>
   <Fragment slot="typescript">
 
-Set `op_mode` to the mode at `index` in `op_modes`. Cycles are in nanoseconds, and 0
-uses the cycle of the mode. An action takes the snake_case keys that the Core stores:
+Set `op_mode` to the mode at `index` in `opModes`. Cycles are in nanoseconds. Leave out
+a cycle to use the cycle of the mode. An action takes the snake_case keys that the Core
+stores:
 
 ```typescript
-import { device } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 
-const module = await client.devices.retrieve({ key: "<module key>" });
-const index = 1; // the DC sync mode in module.properties.op_modes
-await client.devices.dispatch(
+const module = await client.ethercat.slaves.retrieve({
+  name: "<module name>",
+  one: true,
+});
+const index = 1; // the DC sync mode in module.opModes
+await client.ethercat.slaves.dispatch(
   module.key,
-  device.set({
-    path: ["properties", "op_mode"],
+  ethercat.slave.set({
+    path: ["op_mode"],
     value: {
       index,
-      assign_activate: module.properties.op_modes[index].assign_activate,
-      sync0_cycle: 0,
+      assign_activate: module.opModes[index].assignActivate,
       sync1_cycle: 1_000_000_000, // 1 s
     },
   }),
 );
 ```
 
-To use the default again, remove `op_mode` from the properties:
+To use the default again, set `op_mode` to `null`:
 
 ```typescript
-await client.devices.dispatch(
+await client.ethercat.slaves.dispatch(
   module.key,
-  device.remove({ path: ["properties"], key: "op_mode" }),
+  ethercat.slave.set({ path: ["op_mode"], value: null }),
 );
 ```
 
@@ -396,11 +402,11 @@ client.devices.dispatch(
   <Fragment slot="typescript">
 
 ```typescript
-import { device } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 
-await client.devices.dispatch(
+await client.ethercat.slaves.dispatch(
   "<module key>",
-  device.set({ path: ["properties", "enabled"], value: false }),
+  ethercat.slave.set({ path: ["disabled"], value: true }),
 );
 ```
 
@@ -460,12 +466,12 @@ client.devices.dispatch(
   <Fragment slot="typescript">
 
 ```typescript
-import { device } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 
-await client.devices.dispatch(
+await client.ethercat.slaves.dispatch(
   "<module key>",
-  device.set({
-    path: ["properties", "startup_parameters"],
+  ethercat.slave.set({
+    path: ["startup_parameters"],
     value: [
       {
         index: 0x8000,
