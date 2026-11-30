@@ -11,12 +11,14 @@ package task
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
@@ -44,6 +46,9 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// notDeployedMessage is the message of the status of a task with no live instance.
+const notDeployedMessage = "Task not deployed"
+
 // resolveStatus returns the status to persist for t. Without a provided status, a new
 // task has no live instance, so it gets a quiet "not deployed" placeholder. The owner
 // selects the status, so a provided key is ignored.
@@ -53,7 +58,7 @@ func resolveStatus(t *Task, provided *Status) *Status {
 			Owner:   new(t.ResourceID()),
 			Time:    telem.Now(),
 			Name:    t.Name,
-			Message: "Task not deployed",
+			Message: notDeployedMessage,
 			Variant: status.VariantDisabled,
 		}
 	}
@@ -233,6 +238,9 @@ func (w Writer) editConfig(
 	if t.ConfigHash, err = store.Hash(ctx, w.tx, t.Key); err != nil {
 		return nil, err
 	}
+	if err = w.reportFit(ctx, *t, store); err != nil {
+		return nil, err
+	}
 	var computed []Action
 	if changed {
 		stored, err := rec.Data()
@@ -260,7 +268,8 @@ func configError(err error) error {
 }
 
 // syncConfig stores the hash of the config stored for the task with the given key, and
-// attaches a set of the stored config, then a set of the hash.
+// attaches a set of the stored config, then a set of the hash. It then reports on the
+// status of the task whether the config still fits.
 func (w Writer) syncConfig(ctx context.Context, key Key) error {
 	var t Task
 	if err := w.table.NewRetrieve().
@@ -289,30 +298,167 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 		NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
 		NewSetAction(SetPayload{Path: []string{"config_hash"}, Value: t.ConfigHash}),
 	)
-	return nil
+	return w.reportFit(ctx, t, store)
+}
+
+// targetSet runs when a record that the config of the task with the given key
+// references is written. It removes from the config each part that references a part
+// that the record no longer holds, stores the hash of the config, and attaches a set of
+// each that changed. It then reports on the status of the task whether the config still
+// fits.
+func (w Writer) targetSet(ctx context.Context, key Key) error {
+	t, store, err := w.withStore(ctx, key)
+	if err != nil {
+		return err
+	}
+	detached, err := store.Detach(ctx, w.tx, key)
+	if err != nil {
+		return err
+	}
+	rehashed, err := w.storeHash(ctx, store, &t)
+	if err != nil {
+		return err
+	}
+	var acts []Action
+	if detached {
+		stored, err := store.Read(ctx, w.tx, key)
+		if err != nil {
+			return err
+		}
+		acts = append(
+			acts,
+			NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
+		)
+	}
+	if rehashed {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"config_hash"},
+			Value: t.ConfigHash,
+		}))
+	}
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
+	return w.reportFit(ctx, t, store)
+}
+
+// unfitMessage is the message of the status that reportFit sets on a task whose config
+// no longer fits a record that it references.
+const unfitMessage = "Task cannot start"
+
+// reportFit sets an error status on t when its config no longer fits a record that it
+// references, and replaces that status once the config fits again. Either status keeps
+// the details of the deployed instance.
+func (w Writer) reportFit(ctx context.Context, t Task, store config.Store) error {
+	unfit := store.Check(ctx, w.tx, t.Key)
+	if unfit != nil && !errors.Is(unfit, validate.ErrValidation) {
+		return unfit
+	}
+	joined, err := w.statuses.Join[StatusDetails](
+		ctx,
+		w.tx,
+		[]resource.ID{t.ResourceID()},
+	)
+	if err != nil {
+		return err
+	}
+	var prev Status
+	if joined[0] != nil {
+		prev = *joined[0]
+	}
+	deployed := prev.Details.ConfigHash != ""
+	next := Status{
+		Key:     prev.Key,
+		Owner:   new(t.ResourceID()),
+		Time:    telem.Now(),
+		Name:    t.Name,
+		Details: prev.Details,
+	}
+	switch {
+	case unfit != nil:
+		next.Variant = status.VariantError
+		next.Message = unfitMessage
+		next.Description = unfitDescription(unfit, prev.Details.Running)
+		if prev.Variant == next.Variant && prev.Message == next.Message &&
+			prev.Description == next.Description {
+			return nil
+		}
+	case prev.Message != unfitMessage:
+		return nil
+	case !deployed:
+		next.Variant = status.VariantDisabled
+		next.Message = notDeployedMessage
+	case prev.Details.Running:
+		next.Variant = status.VariantSuccess
+		next.Message = "Task running"
+		if prev.Details.ConfigHash != t.ConfigHash {
+			next.Description = "The config fits again. The task still runs its last " +
+				"deployed config. Deploy the task to run the new one."
+		}
+	default:
+		next.Variant = status.VariantInfo
+		next.Message = "Task can start"
+		next.Description = "The config fits again."
+		if prev.Details.ConfigHash != t.ConfigHash {
+			next.Description += " Deploy the task to run it."
+		}
+	}
+	return w.status.Set(ctx, &next)
+}
+
+// unfitDescription returns the description of the error status of a task whose config
+// does not fit, for the reason unfit. running says whether the task still runs.
+func unfitDescription(unfit error, running bool) string {
+	d := fmt.Sprintf(
+		"The config no longer fits: %s. Change the config, then deploy the task.",
+		errors.MessageWithout(unfit, validate.ErrValidation),
+	)
+	if running {
+		return "The task still runs its last deployed config. " + d
+	}
+	return d
 }
 
 // syncHash stores the hash of the config of the task with the given key, and attaches a
 // set of the hash, when a record that the config references changed it.
 func (w Writer) syncHash(ctx context.Context, key Key) error {
+	t, store, err := w.withStore(ctx, key)
+	if err != nil {
+		return err
+	}
+	return w.attachHash(ctx, store, &t)
+}
+
+// withStore returns the task with the given key and the config store of its type.
+func (w Writer) withStore(ctx context.Context, key Key) (Task, config.Store, error) {
 	var t Task
 	if err := w.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Task](key)).
 		Entry(&t).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return Task{}, nil, err
 	}
 	store, ok := w.configs.Store(t.Type)
 	if !ok {
-		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+		return Task{}, nil, errors.Wrapf(
+			validate.ErrValidation,
+			"unknown task type %q",
+			t.Type,
+		)
 	}
-	changed, err := w.storeHash(ctx, store, &t)
+	return t, store, nil
+}
+
+// attachHash stores the hash of the config of t, and attaches a set of the hash when it
+// changed.
+func (w Writer) attachHash(ctx context.Context, store config.Store, t *Task) error {
+	changed, err := w.storeHash(ctx, store, t)
 	if err != nil || !changed {
 		return err
 	}
 	w.dispatcher.Attach(
 		w.tx,
-		key,
+		t.Key,
 		NewSetAction(SetPayload{Path: []string{"config_hash"}, Value: t.ConfigHash}),
 	)
 	return nil
@@ -351,8 +497,10 @@ func (w Writer) DeleteRacks(ctx context.Context, keys ...rack.Key) error {
 }
 
 // Copy stores a copy of the task with the given key under a new key and name, with its
-// config. After the transaction commits, Copy broadcasts a create action that carries
-// the copy. It returns query.ErrNotFound if no task with the key exists.
+// config. The copy gets the "Task cannot start" error status when its config no longer
+// fits a record that it references. After the transaction commits, Copy broadcasts a
+// create action that carries the copy. It returns query.ErrNotFound if no task with the
+// key exists.
 func (w Writer) Copy(ctx context.Context, key Key, name string) (Task, error) {
 	newKey := uuid.New()
 	var res Task
@@ -373,6 +521,9 @@ func (w Writer) Copy(ctx context.Context, key Key, name string) (Task, error) {
 	if store, ok := w.configs.Store(res.Type); ok {
 		if err := store.Copy(ctx, w.tx, key, newKey); err == nil {
 			if res.Config, err = store.Read(ctx, w.tx, newKey); err != nil {
+				return Task{}, err
+			}
+			if err = w.reportFit(ctx, res, store); err != nil {
 				return Task{}, err
 			}
 		} else if !errors.Is(err, query.ErrNotFound) {

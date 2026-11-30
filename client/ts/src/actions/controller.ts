@@ -290,6 +290,12 @@ interface Queue<State, Action> {
   next: Batch<State, Action> | null;
 }
 
+/** A dispatch queue that a create holds, so that dispatches to its key wait. */
+interface Held<Key, State, Action> {
+  key: Key;
+  queue: Queue<State, Action>;
+}
+
 const revert = (batch: Batch<unknown, unknown>): void =>
   batch.members.toReversed().forEach(({ edit }) => edit.rollback());
 
@@ -949,7 +955,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const { preprocess } = opts;
     const commitStack = this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
-      actions: this.encode(
+      actions: this.encodeOn(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
@@ -967,8 +973,17 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return new NotCachedError(`Document ${key} is not cached`);
   }
 
+  /**
+   * Encodes actions from the camelCase form of the cached doc into the form that the
+   * Core stores, as dispatch does.
+   * @throws {NotCachedError} if the doc isn't cached.
+   */
+  encode(key: Key, actions: Action[]): Action[] {
+    return this.encodeOn(this.cached(key), actions);
+  }
+
   /** Encodes each action against the doc that the actions before it produce. */
-  private encode(state: State, actions: Action[]): Action[] {
+  private encodeOn(state: State, actions: Action[]): Action[] {
     const { encode, reduce } = this.params;
     if (encode == null) return actions;
     let doc = state;
@@ -993,6 +1008,37 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
+   * Holds an empty dispatch queue for each key that has none, so that dispatches to the
+   * key wait until {@link drainAll} sends them.
+   */
+  private hold(keys: Key[]): Held<Key, State, Action>[] {
+    return [...new Set(keys)]
+      .filter((key) => !this.queues.has(key))
+      .map((key) => {
+        const queue: Queue<State, Action> = { next: null };
+        this.queues.set(key, queue);
+        return { key, queue };
+      });
+  }
+
+  private drainAll(held: Held<Key, State, Action>[]): void {
+    held.forEach(({ key, queue }) => void this.drain(key, queue));
+  }
+
+  /**
+   * Holds the create of each cached doc among the keys as pending.
+   * @returns the keys of the cached docs.
+   */
+  private trackCreate(keys: Key[], dispatchKey: string): Key[] {
+    return keys.filter((key) => {
+      const current = this.docs.get(key);
+      if (current == null) return false;
+      this.track(key, current, this.createPending(dispatchKey), current);
+      return true;
+    });
+  }
+
+  /**
    * Sends a create for the given keys. The cached docs among them hold their create as
    * pending, so its echo does not revert edits made before the echo arrives. Dispatches
    * to the keys during the send wait for it, then go out in order.
@@ -1001,20 +1047,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   async create<T>(keys: Key[], send: (dispatchKey: string) => Promise<T>): Promise<T> {
     const dispatchKey = id.create();
-    const held = [...new Set(keys)]
-      .filter((key) => !this.queues.has(key))
-      .map((key) => {
-        const queue: Queue<State, Action> = { next: null };
-        this.queues.set(key, queue);
-        return { key, queue };
-      });
-    const tracked: Key[] = [];
-    for (const key of keys) {
-      const current = this.docs.get(key);
-      if (current == null) continue;
-      this.track(key, current, this.createPending(dispatchKey), current);
-      tracked.push(key);
-    }
+    const held = this.hold(keys);
+    const tracked = this.trackCreate(keys, dispatchKey);
     let res: T;
     try {
       res = await send(dispatchKey);
@@ -1023,12 +1057,49 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       // A create can fail on a doc that exists, such as an import of a bad file. The
       // Core decides whether each held dispatch applies, and the drain rolls back what
       // it refuses.
-      held.forEach(({ key, queue }) => void this.drain(key, queue));
+      this.drainAll(held);
       throw errors.fromUnknown(e);
     }
     tracked.forEach((key) => this.accept(key, dispatchKey, []));
-    held.forEach(({ key, queue }) => void this.drain(key, queue));
+    this.drainAll(held);
     return res;
+  }
+
+  /**
+   * Builds a batch request that creates the docs with the keys, as {@link create} sends
+   * a create: the cached docs among them hold the create as pending, and dispatches to
+   * the keys wait for the batch.
+   * @param payload - Returns the payload of the endpoint for the dispatch key.
+   */
+  createRequest<P>(
+    endpoint: string,
+    keys: Key[],
+    payload: (dispatchKey: string) => P,
+  ): Required<batch.Request<P>> {
+    const dispatchKey = id.create();
+    let applied = false;
+    let held: Held<Key, State, Action>[] = [];
+    let tracked: Key[] = [];
+    return {
+      endpoint,
+      payload: payload(dispatchKey),
+      apply: () => {
+        // The batch applies again when it commits. Only the first apply holds.
+        if (applied) return destructor.NOOP;
+        applied = true;
+        held = this.hold(keys);
+        tracked = this.trackCreate(keys, dispatchKey);
+        return () => {
+          applied = false;
+          tracked.forEach((key) => this.discard(key, dispatchKey));
+          this.drainAll(held);
+        };
+      },
+      applyResponse: () => {
+        tracked.forEach((key) => this.accept(key, dispatchKey, []));
+        this.drainAll(held);
+      },
+    };
   }
 
   /**
@@ -1093,7 +1164,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           abort();
           throw this.notCached(key);
         }
-        const arr = this.encode(current, array.toArray(actions));
+        const arr = this.encodeOn(current, array.toArray(actions));
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
