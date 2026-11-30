@@ -497,8 +497,6 @@ export default class Synnax extends framer.Client {
       unary,
       cache,
       relabel: {
-        [ranger.TYPE_RESOURCE_ID.type]: (key, update) =>
-          this.ranges.relabel(key, update),
         [status.TYPE_RESOURCE_ID.type]: (key, update) =>
           this.statuses.relabel(key, update),
       },
