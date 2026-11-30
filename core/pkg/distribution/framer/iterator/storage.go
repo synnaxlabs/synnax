@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -39,13 +40,13 @@ func (s *Service) newStorage(
 	ctx context.Context,
 	cfg Config,
 ) (confluence.Segment[Request, Response], error) {
-	clocks, err := s.clocksOf(ctx, cfg)
+	clocks, unreduced, err := s.clocksOf(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	var st *stamper
 	if len(clocks) > 0 {
-		if st, err = newStamper(s.cfg.TS, cfg, clocks); err != nil {
+		if st, err = newStamper(s.cfg.TS, cfg, clocks, unreduced); err != nil {
 			return nil, err
 		}
 	}
@@ -57,7 +58,7 @@ func (s *Service) newStorage(
 	})
 	if err != nil {
 		if st != nil {
-			err = errors.Combine(err, st.reader.Close())
+			err = errors.Combine(err, st.close())
 		}
 		return nil, err
 	}
@@ -97,7 +98,7 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 func (s *storage) close() error {
 	err := s.iter.Close()
 	if s.stamper != nil {
-		err = errors.Combine(err, s.stamper.reader.Close())
+		err = errors.Combine(err, s.stamper.close())
 	}
 	return err
 }
@@ -138,6 +139,9 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 		return false, s.iter.Error()
 	case CommandSetBounds:
 		s.iter.SetBounds(req.Bounds)
+		if s.stamper != nil {
+			s.stamper.setBounds(req.Bounds)
+		}
 		return true, nil
 	default:
 		return false, errors.Wrapf(
@@ -149,20 +153,36 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 }
 
 // clocksOf returns the index of each key of cfg outside cfg.UntimedKeys that an index
-// other than itself times.
-func (s *Service) clocksOf(ctx context.Context, cfg Config) (channel.Keys, error) {
-	var clocks channel.Keys
+// other than itself times. It also maps each such key whose samples the read's limit
+// leaves unreduced to its index.
+func (s *Service) clocksOf(
+	ctx context.Context,
+	cfg Config,
+) (channel.Keys, map[channel.Key]channel.Key, error) {
+	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
+	var (
+		clocks    channel.Keys
+		unreduced map[channel.Key]channel.Key
+	)
 	for _, key := range cfg.Keys {
 		if cfg.UntimedKeys.Contains(key) {
 			continue
 		}
 		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(key))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if index := channel.Key(ch.Index); index != 0 && index != key {
-			clocks = append(clocks, index)
+		index := channel.Key(ch.Index)
+		if index == 0 || index == key {
+			continue
+		}
+		clocks = append(clocks, index)
+		if limited && !telem.Reducible(ch.DataType) {
+			if unreduced == nil {
+				unreduced = make(map[channel.Key]channel.Key)
+			}
+			unreduced[key] = index
 		}
 	}
-	return lo.Uniq(clocks), nil
+	return lo.Uniq(clocks), unreduced, nil
 }

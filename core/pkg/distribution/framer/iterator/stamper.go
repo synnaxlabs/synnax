@@ -10,6 +10,7 @@
 package iterator
 
 import (
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -23,29 +24,66 @@ import (
 // through its own samples, so the read leaves the clocks out of its storage keys
 // instead of reading them beside their data.
 type stamper struct {
-	// reader reads the stamps of the clocks of the timed keys.
-	reader    *cesium.Iterator
+	// reader reads the clocks with the read's bounds and reduction, so its stamps fall
+	// on the alignments of the samples that the read reduces.
+	reader *cesium.Iterator
+	// raw reads the clocks of the keys in unreduced with no reduction. It is nil when
+	// the read times no such key.
+	raw *cesium.Iterator
+	// unreduced holds the timed keys whose samples the read's limit leaves unreduced.
+	unreduced set.Set[channel.Key]
 	untimed   set.Set[channel.Key]
 	clocks    set.Set[channel.Key]
-	reduction telem.Reduction
 }
 
-func newStamper(ts *cesium.DB, cfg Config, clocks channel.Keys) (*stamper, error) {
-	// The stamps of a series come unreduced from anywhere in time, since a read can
-	// move its bounds.
-	it, err := ts.OpenIterator(cesium.IteratorConfig{
-		Bounds:   telem.TimeRangeMax,
-		Channels: clocks.Uint32(),
+// newStamper opens a stamper over clocks. unreduced maps each timed key whose samples
+// the read's limit leaves unreduced to its clock.
+func newStamper(
+	ts *cesium.DB,
+	cfg Config,
+	clocks channel.Keys,
+	unreduced map[channel.Key]channel.Key,
+) (*stamper, error) {
+	reader, err := ts.OpenIterator(cesium.IteratorConfig{
+		Bounds:    cfg.Bounds,
+		Channels:  clocks.Uint32(),
+		Reduction: cfg.Reduction,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &stamper{
-		reader:    it,
+	st := &stamper{
+		reader:    reader,
+		unreduced: set.New(lo.Keys(unreduced)...),
 		untimed:   set.New(cfg.UntimedKeys...),
 		clocks:    set.New(clocks...),
-		reduction: cfg.Reduction,
-	}, nil
+	}
+	if len(unreduced) == 0 {
+		return st, nil
+	}
+	if st.raw, err = ts.OpenIterator(cesium.IteratorConfig{
+		Bounds:   cfg.Bounds,
+		Channels: channel.Keys(lo.Uniq(lo.Values(unreduced))).Uint32(),
+	}); err != nil {
+		return nil, errors.Combine(err, reader.Close())
+	}
+	return st, nil
+}
+
+// setBounds moves the stamper's readers to bounds, as the read moves.
+func (st *stamper) setBounds(bounds telem.TimeRange) {
+	st.reader.SetBounds(bounds)
+	if st.raw != nil {
+		st.raw.SetBounds(bounds)
+	}
+}
+
+func (st *stamper) close() error {
+	err := st.reader.Close()
+	if st.raw != nil {
+		err = errors.Combine(err, st.raw.Close())
+	}
+	return err
 }
 
 // time returns fr with the time of each of its timed series that fr does not already
@@ -74,11 +112,14 @@ func (st *stamper) stampsOf(
 	key, clock channel.Key,
 	s telem.Series,
 ) (telem.Series, error) {
-	if st.reader.SeekGE(s.TimeRange.Start) && st.reader.Next(s.TimeRange.Span()) {
+	reader := st.reader
+	if st.unreduced.Contains(key) {
+		reader = st.raw
+	}
+	if reader.SeekGE(s.TimeRange.Start) && reader.Next(s.TimeRange.Span()) {
 		bounds := s.AlignmentBounds()
-		held := frame.NewFromStorage(st.reader.Value()).Get(clock)
+		held := frame.NewFromStorage(reader.Value()).Get(clock)
 		for _, stamps := range held.Series {
-			stamps = st.reduce(stamps, s.Multiple())
 			if !covers(stamps, s) {
 				continue
 			}
@@ -90,7 +131,7 @@ func (st *stamper) stampsOf(
 			return stamps, nil
 		}
 	}
-	if err := st.reader.Error(); err != nil {
+	if err := reader.Error(); err != nil {
 		return telem.Series{}, err
 	}
 	return telem.Series{}, errors.Newf(
@@ -99,23 +140,6 @@ func (st *stamper) stampsOf(
 		s.TimeRange,
 		clock,
 	)
-}
-
-// reduce returns stamps reduced as the read reduces a data series whose samples step
-// by multiple alignments.
-func (st *stamper) reduce(stamps telem.Series, multiple uint32) telem.Series {
-	if multiple <= 1 {
-		return stamps
-	}
-	if limit, ok := st.reduction.Variant.(telem.LimitReduction); ok {
-		agg := limit.Aggregation
-		groupSize := multiple * uint32(agg.PointsPerGroup())
-		reduced, _, _ := stamps.ReduceCut(agg, groupSize)
-		return reduced
-	}
-	stamps = stamps.Downsample(multiple)
-	stamps.AlignmentMultiple = multiple
-	return stamps
 }
 
 // holdsTime reports whether fr holds a series of clock at every alignment of s.
