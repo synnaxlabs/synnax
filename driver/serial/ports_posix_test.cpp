@@ -89,6 +89,7 @@ TEST_F(PtyTest, SharesPortAcrossStoredChannels) {
     faster.props.baud_rate = 115200;
     const auto [none, err] = ports.acquire(faster);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(err.data(), "another task has device oven_key open with other settings");
 }
 
 /// @brief it should start a device on a missing port, and claim the port only when it
