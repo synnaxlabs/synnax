@@ -293,4 +293,31 @@ var _ = Describe("Cutover", func() {
 		Expect(e.secrets.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	})
+
+	It("Should delete the certificates of a secured device it quarantines", func(
+		ctx SpecContext,
+	) {
+		pem, _ := certtestutil.NewPair()
+		dev := e.create(ctx, opcMake, map[string]any{
+			"endpoint":           "http://localhost:4840",
+			"security_mode":      "Sign",
+			"security_policy":    "Basic256Sha256",
+			"server_certificate": pem,
+			"client_certificate": "/pki/own/certs/client.der",
+			"client_private_key": "/pki/own/private/private.pem",
+		})
+		svc := open(ctx)
+		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/" + dev.Key)))
+		DeferClose(closer)
+		Expect(string(b)).To(ContainSubstring(dev.Key))
+		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		Expect(e.certs.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		var statuses []status.Status[any]
+		Expect(e.statuses.NewRetrieve[any]().
+			Entries(&statuses).
+			Exec(ctx, e.db)).To(Succeed())
+		Expect(statuses).ToNot(ContainElement(
+			HaveField("Message", "Private key file renamed"),
+		))
+	})
 })
