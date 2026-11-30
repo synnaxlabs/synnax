@@ -7,12 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import http.client
 import json
 import os
 import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
 
 import truststore
@@ -66,7 +68,7 @@ def _request(
     body: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
 ) -> Any:
-    """Sends a request and retries on a 429, a 5xx, or a connection error."""
+    """Sends a request and retries on a 429, a 5xx, or a connection or read error."""
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, headers=headers or {})
     if data is not None:
@@ -81,7 +83,9 @@ def _request(
             retry_after = e.headers.get("Retry-After", "")
             if e.code == 429 and retry_after.isdigit():
                 delay = min(float(retry_after), _MAX_RETRY_AFTER)
-        except urllib.error.URLError:
+        # URLError, timeouts, and resets are OSErrors. A cut-off body is an
+        # HTTPException.
+        except (OSError, http.client.HTTPException):
             pass
         hold(delay, reason="PagerDuty asks clients to back off before a retry")
     return _send(req)
@@ -105,7 +109,8 @@ class _PagerDuty:
     def trigger(self, summary: str, source: str) -> str:
         """Triggers a critical event and returns its dedup key."""
         payload = {"summary": summary, "source": source, "severity": "critical"}
-        return self._event("trigger", payload=payload)
+        # A fixed key makes a retry of an accepted trigger reuse the same incident.
+        return self._event("trigger", dedup_key=uuid.uuid4().hex, payload=payload)
 
     def resolve(self, dedup_key: str) -> None:
         self._event("resolve", dedup_key=dedup_key)
