@@ -202,8 +202,9 @@ func (e *benchStreamerEnv) openPipeline(
 ) *benchPipeline {
 	b.Helper()
 	w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
-		Start: telem.SecondTS,
-		Keys:  writerKeys,
+		Start:          telem.SecondTS,
+		Keys:           writerKeys,
+		ControlSubject: testSubject,
 	})
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)
@@ -259,8 +260,9 @@ func BenchmarkStreamerCalc_Throughput(b *testing.B) {
 	keys := []channel.Key{ch.Key()}
 
 	w, err := env.node.Framer.OpenWriter(env.ctx, framer.WriterConfig{
-		Start: telem.SecondTS,
-		Keys:  keys,
+		Start:          telem.SecondTS,
+		Keys:           keys,
+		ControlSubject: testSubject,
 	})
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)
@@ -315,8 +317,9 @@ func BenchmarkStreamerCalc_WithDownsample(b *testing.B) {
 			keys := []channel.Key{ch.Key()}
 
 			w, err := env.node.Framer.OpenWriter(env.ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			})
 			if err != nil {
 				b.Fatalf("failed to open writer: %v", err)
@@ -414,8 +417,9 @@ func BenchmarkStreamerCalc_FrameSize(b *testing.B) {
 			keys := []channel.Key{ch.Key()}
 
 			w, err := env.node.Framer.OpenWriter(env.ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			})
 			if err != nil {
 				b.Fatalf("failed to open writer: %v", err)

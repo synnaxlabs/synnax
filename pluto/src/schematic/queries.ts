@@ -173,17 +173,6 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   },
 });
 
-export interface CopyParams extends schematic.CopyParams {}
-
-export const { useUpdate: useCopy } = Flux.createUpdate<
-  CopyParams,
-  schematic.Schematic
->({
-  name: RESOURCE_NAME,
-  verbs: verbs.COPY,
-  update: async ({ client, data }) => await client.schematics.copy(data),
-});
-
 export interface UseCreateParams extends schematic.New {
   project: project.Key;
 }

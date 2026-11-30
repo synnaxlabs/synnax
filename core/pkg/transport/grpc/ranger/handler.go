@@ -50,7 +50,7 @@ type (
 	dispatchServer = grpc.UnaryServer[
 		ranger.DispatchRequest,
 		*DispatchRequest,
-		struct{},
+		ranger.DispatchResponse,
 		*emptypb.Empty,
 	]
 )
@@ -254,7 +254,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.RangeDelete = rangeDelete
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
+		ResponseTranslator: grpc.DropTranslator[ranger.DispatchResponse]{},
 		ServiceDesc:        &RangeDispatchService_ServiceDesc,
 		Errors:             errs,
 	}

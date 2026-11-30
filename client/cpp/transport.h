@@ -53,8 +53,8 @@ struct Transport {
     std::unique_ptr<ranger::CreateClient> range_create;
     std::unique_ptr<ranger::DispatchClient> range_dispatch;
     std::shared_ptr<ranger::kv::DeleteClient> range_kv_delete;
-    std::shared_ptr<ranger::kv::GetClient> range_kv_get;
-    std::shared_ptr<ranger::kv::SetClient> range_kv_set;
+    std::shared_ptr<ranger::kv::RetrieveClient> range_kv_retrieve;
+    std::shared_ptr<ranger::kv::CreateClient> range_kv_create;
     std::unique_ptr<rack::CreateClient> rack_create_client;
     std::unique_ptr<rack::RetrieveClient> rack_retrieve;
     std::unique_ptr<rack::DeleteClient> rack_delete;

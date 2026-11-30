@@ -65,6 +65,8 @@ type (
 
 type CreateRequest struct {
 	Views []View `json:"views"`
+	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type CreateResponse struct {
@@ -78,10 +80,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Views); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Views); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Views: req.Views}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single view. DispatchKey is

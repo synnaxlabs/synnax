@@ -180,8 +180,9 @@ var _ = Describe("Streamer Behavior", func() {
 							},
 						)).To(Succeed())
 						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{basic1},
-							Start:    10 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{basic1},
+							Start:          10 * telem.SecondTS,
+							ControlSubject: testSubject,
 						}))
 						_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
 							Channels: []cesium.ChannelKey{basic1},
@@ -222,8 +223,9 @@ var _ = Describe("Streamer Behavior", func() {
 								Virtual:  true,
 							})).To(Succeed())
 							cfg := cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{key},
-								Start:    10 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{key},
+								Start:          10 * telem.SecondTS,
+								ControlSubject: testSubject,
 							}
 							writers[key] = MustOpen(openStreamWriter(ctx, db, cfg))
 						}
@@ -291,9 +293,10 @@ var _ = Describe("Streamer Behavior", func() {
 						},
 					)).To(Succeed())
 					w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{basic2},
-						Start:    10 * telem.SecondTS,
-						Mode:     cesium.WriterModePersistOnly,
+						Channels:       []cesium.ChannelKey{basic2},
+						Start:          10 * telem.SecondTS,
+						Mode:           cesium.WriterModePersistOnly,
+						ControlSubject: testSubject,
 					}))
 					_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
 						Channels: []cesium.ChannelKey{basic2},
@@ -327,8 +330,9 @@ var _ = Describe("Streamer Behavior", func() {
 							},
 						)).To(Succeed())
 						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{basic2},
-							Start:    10 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{basic2},
+							Start:          10 * telem.SecondTS,
+							ControlSubject: testSubject,
 						}))
 						_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
 							Channels: []cesium.ChannelKey{basic2},
@@ -372,8 +376,9 @@ var _ = Describe("Streamer Behavior", func() {
 							},
 						)).To(Succeed())
 						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{idx, data},
-							Start:    10 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{idx, data},
+							Start:          10 * telem.SecondTS,
+							ControlSubject: testSubject,
 						}))
 						_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
 							Channels: []cesium.ChannelKey{idx, data},
@@ -421,8 +426,9 @@ var _ = Describe("Streamer Behavior", func() {
 						)).To(Succeed())
 						idxW := MustSucceed(
 							openStreamWriter(ctx, db, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{idx},
-								Start:    10 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{idx},
+								Start:          10 * telem.SecondTS,
+								ControlSubject: testSubject,
 							}),
 						)
 						MustSucceed(idxW.Write(ctx, telem.MultiFrame(
@@ -432,8 +438,9 @@ var _ = Describe("Streamer Behavior", func() {
 						MustSucceed(idxW.Commit(ctx))
 						Expect(idxW.Close()).To(Succeed())
 						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{data},
-							Start:    10 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{data},
+							Start:          10 * telem.SecondTS,
+							ControlSubject: testSubject,
 						}))
 						_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
 							Channels: []cesium.ChannelKey{data},
@@ -541,8 +548,9 @@ var _ = Describe("Streamer Behavior", func() {
 							},
 						)).To(Succeed())
 						w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{key},
-							Start:    10 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{key},
+							Start:          10 * telem.SecondTS,
+							ControlSubject: testSubject,
 						}))
 						r, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{})
 
@@ -602,8 +610,9 @@ var _ = Describe("Streamer Behavior", func() {
 							},
 						)).To(Succeed())
 						w := MustOpen(openStreamWriter(ctx, subDB, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{key},
-							Start:    10 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{key},
+							Start:          10 * telem.SecondTS,
+							ControlSubject: testSubject,
 						}))
 						_, o, closer := openStreamer(ctx, subDB, cesium.StreamerConfig{
 							Channels: []cesium.ChannelKey{key},
@@ -669,8 +678,9 @@ var _ = Describe("Virtual Channel Streaming", func() {
 					db.CreateChannel(ctx, virtualChannel(key, "streamed")),
 				).To(Succeed())
 				w := MustSucceed(openStreamWriter(ctx, db, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{key},
-					Start:    10 * telem.SecondTS,
+					Channels:       []cesium.ChannelKey{key},
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				_, o, closer := openStreamer(ctx, db, cesium.StreamerConfig{
 					Channels: []cesium.ChannelKey{key},
