@@ -2201,6 +2201,22 @@ TEST_F(SOEMMasterTest, DeactivateClearsDCActivation) {
     EXPECT_EQ(this->mock->register_writes, expected);
 }
 
+/// @brief it should turn DC sync off when it stops the bus on a slave whose PDI owns
+/// the sync unit, which sets only 0x0980.
+TEST_F(SOEMMasterTest, DeactivateClearsASyncUnitThePDIOwns) {
+    this->initialize_with_dc_slave(
+        {{.name = "DC", .assign_activate = 0x0301, .sync0_factor = 1}}
+    );
+    ASSERT_NIL(this->activate());
+    this->mock->register_writes.clear();
+    this->master->deactivate();
+    const std::vector<RegisterWrite> expected = {
+        {.slave = 1, .address = 0x0980, .value = 0, .size = 1, .mapped = true},
+        {.slave = 1, .address = 0x0981, .value = 0, .size = 1, .mapped = true},
+    };
+    EXPECT_EQ(this->mock->register_writes, expected);
+}
+
 /// @brief it should turn DC sync off on every slave when it stops the bus, also after a
 /// slave fails a write.
 TEST_F(SOEMMasterTest, DeactivateClearsDCActivationPastAFailedSlave) {

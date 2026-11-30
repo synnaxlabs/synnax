@@ -1195,7 +1195,7 @@ x::errors::Error Master::dc_register_error(
     const std::string_view access,
     const uint16_t address,
     const int wkc
-) {
+) const {
     return x::errors::Error(
         errors::ACTIVATION_ERROR,
         std::format(
