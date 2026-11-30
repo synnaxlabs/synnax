@@ -118,11 +118,8 @@ var _ = Describe("Repair", func() {
 
 	It("Should lower a stored read rate above the maximum", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
-		fast := v5.ReadConfig{
-			KeyedConfig: task.KeyedConfig{Key: uuid.New()},
-			Rate:        50000,
-		}
-		slow := v5.ReadConfig{KeyedConfig: task.KeyedConfig{Key: uuid.New()}, Rate: 20}
+		fast := v5.ReadConfig{Key: uuid.New(), Rate: 50000}
+		slow := v5.ReadConfig{Key: uuid.New(), Rate: 20}
 		Expect(gorp.WrapWriter[uuid.UUID, v5.ReadConfig](db).Set(ctx, fast, slow)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
