@@ -147,7 +147,7 @@ type DigitalPort = versions.DigitalPort
 // NI device.
 type Hardware = versions.Hardware
 
-var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Where is a filter that selects NI devices.
 type Where struct {
@@ -210,9 +210,9 @@ func (i Identity) Validate() error {
 type Configuration struct {
 	// Name is a human-readable name for the device.
 	Name string `json:"name" msgpack:"name"`
-	// Identifier is the prefix of the device's channel names. The device is
-	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	// Identifier is the prefix of the device's channel names. Absent while the device
+	// is unconfigured.
+	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
 	// AnalogInput are the channels of the analog input ports.
 	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.
@@ -230,7 +230,9 @@ type Configuration struct {
 func (c Configuration) Validate() error {
 	v := validate.New("Configuration")
 	v.NotEmptyString("name", c.Name)
-	v.Ternary("identifier", !validatePattern0.MatchString(string(c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	if c.Identifier != nil {
+		v.Ternary("identifier", !validatePattern0.MatchString(string(*c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	}
 	return v.Error()
 }
 

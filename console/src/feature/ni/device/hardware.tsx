@@ -43,7 +43,7 @@ const useConfigurable = (key: ni.device.Key): Device.Configurable => {
     name,
     identifier,
     location: alias,
-    configured: identifier !== "",
+    configured: identifier != null,
     suggestIdentifiers: (name) => suggestIdentifiers({ location: alias, name }),
   };
 };
@@ -82,7 +82,7 @@ const useTypedFound = (): Device.Found[] | undefined =>
     model: d.model,
     rack: d.rack,
     location: d.alias,
-    configured: d.identifier !== "",
+    configured: d.identifier != null,
     connected: d.status?.details.connected === true,
     status: d.status,
   }));

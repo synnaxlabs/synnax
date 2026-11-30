@@ -1369,7 +1369,7 @@ func (sdnc *StringDisplayNodeConfig) Patch(c patch.Cursor) error {
 		sdnc.TextColor = &next
 		return nil
 	case "tooltip":
-		return patch.Value(&sdnc.Tooltip, c.Next())
+		return patch.Values(&sdnc.Tooltip, c.Next())
 	case "inline_size":
 		return patch.Defaulted(&sdnc.InlineSize, c.Next(), func(def *StringDisplayNodeConfig) {
 			sdnc.InlineSize = def.InlineSize
@@ -1498,7 +1498,7 @@ func (vnc *ValueNodeConfig) Patch(c patch.Cursor) error {
 		vnc.FillColor = &next
 		return nil
 	case "tooltip":
-		return patch.Value(&vnc.Tooltip, c.Next())
+		return patch.Values(&vnc.Tooltip, c.Next())
 	case "redline":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&vnc.Redline, c, func(def *ValueNodeConfig) {

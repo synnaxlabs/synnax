@@ -172,6 +172,21 @@ class TestDeviceClient:
         assert len(rest) == 1
         assert rest[0].key != first[0].key
 
+    def test_retrieve_order(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should page through devices by name without regard to case."""
+        names = [f"{uuid4().hex}{n}" for n in ["b", "A", "c"]]
+        client.labjack.devices.create([new_device(rack, n) for n in names])
+        order = labjack.device.Order(field="name")
+        pages: list[list[labjack.device.Device]] = []
+        after: labjack.device.Cursor | None = None
+        while page := client.labjack.devices.retrieve(
+            name=names, order=order, after=after, limit=2
+        ):
+            pages.append(page)
+            after = labjack.device.Cursor(key=page[-1].key, name=page[-1].name)
+        assert [len(p) for p in pages] == [2, 1]
+        assert [d.name for p in pages for d in p] == sorted(names, key=str.lower)
+
     def test_retrieve_none_key(self, client: sy.Synnax) -> None:
         """Should raise a ValidationError for a None key."""
         missing: Any = None

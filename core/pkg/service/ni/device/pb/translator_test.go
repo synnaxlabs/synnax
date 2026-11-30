@@ -38,7 +38,7 @@ func newHardware() *device.Hardware {
 			Types: []device.AIChannelType{
 				device.AIChannelTypeAIVoltage,
 			},
-			Negative: new(uint32(9)),
+			Negative: new(uint16(9)),
 		}},
 		AnalogOutputs: []device.AnalogOutputPort{{
 			Port:            0,
@@ -53,7 +53,7 @@ func newHardware() *device.Hardware {
 		},
 		DigitalPorts:           []device.DigitalPort{{Port: 0, Lines: 8, Input: true}},
 		Terminals:              []string{"PFI0"},
-		AIMinRate:              1,
+		AIMinRate:              new(telem.Rate(1)),
 		AIMaxSingleChannelRate: new(250 * telem.Kilohertz),
 		AIMaxMultiChannelRate:  new(250 * telem.Kilohertz),
 		AOMaxRate:              new(telem.Kilohertz),
@@ -77,7 +77,7 @@ var _ = Describe("Translator", func() {
 			Model:        "NI 9205",
 			Chassis:      &chassisKey,
 			Hardware:     newHardware(),
-			Identifier:   "mod1",
+			Identifier:   new("mod1"),
 			AnalogInput: device.AnalogInputPorts{
 				Index:       new(channel.Key(1)),
 				Temperature: new(channel.Key(2)),
@@ -159,7 +159,7 @@ var _ = Describe("Translator", func() {
 		Entry("of the configuration group", device.Update{
 			Variant: device.ConfigurationUpdate{Configuration: device.Configuration{
 				Name:       "Module",
-				Identifier: "mod1",
+				Identifier: new("mod1"),
 				AnalogInput: device.AnalogInputPorts{
 					Channels: map[uint16]channel.Key{3: 4},
 				},
