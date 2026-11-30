@@ -114,6 +114,30 @@ class TestSiftEnvironmentClient:
         got = client.sift.environments.retrieve(rack=rack.key)
         assert {e.key for e in got} == {first.key, second.key}
 
+    def test_retrieve_pages(
+        self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
+    ) -> None:
+        """Should page through environments in key order with a limit and a cursor."""
+        created = {_create(client, rack, api_key, n).key for n in ("A", "B", "C")}
+        first = client.sift.environments.retrieve(rack=rack.key, limit=2)
+        assert len(first) == 2
+        after = environment.Cursor(key=first[-1].key)
+        second = client.sift.environments.retrieve(rack=rack.key, after=after)
+        assert {e.key for e in first} | {e.key for e in second} == created
+        assert [e.key for e in first + second] == sorted(created)
+
+    def test_retrieve_one_with_page(
+        self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
+    ) -> None:
+        """Should reject a limit or a cursor on a retrieve of one named environment."""
+        created = _create(client, rack, api_key)
+        with pytest.raises(sy.ValidationError):
+            client.sift.environments.retrieve(name=created.name, limit=1)
+        with pytest.raises(sy.ValidationError):
+            client.sift.environments.retrieve(
+                name=created.name, after=environment.Cursor(key=created.key)
+            )
+
     def test_dispatch(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
@@ -146,6 +170,14 @@ class TestSiftEnvironmentClient:
                 environment.set(environment.SetPayload(path=["name"], value="")),
             )
         assert client.sift.environments.retrieve(created.key).name == created.name
+
+    def test_dispatch_not_found(self, client: sy.Synnax) -> None:
+        """Should raise a not found error for a key that no environment has."""
+        with pytest.raises(sy.NotFoundError):
+            client.sift.environments.dispatch(
+                uuid4(),
+                environment.set(environment.SetPayload(path=["name"], value="X")),
+            )
 
     def test_delete(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
