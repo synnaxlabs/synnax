@@ -1285,13 +1285,13 @@ Node union on variant {
 
 		DescribeTable(
 			"Should reject a restated field that loosens a parent rule",
-			func(rule, own string) {
+			func(typ, rule, own string) {
 				_, diag := Analyze(`
 					Base struct {
-						value int32 { `+rule+` }
+						value `+typ+` { `+rule+` }
 					}
 					Child struct extends Base {
-						value int32 { `+own+` }
+						value `+typ+` { `+own+` }
 					}
 				`, "test", loader)
 				Expect(diag.Ok()).To(BeFalse())
@@ -1299,9 +1299,33 @@ Node union on variant {
 					"test.Child.value restates the",
 				))
 			},
-			Entry("min", "@validate min 5", "@validate min 1"),
-			Entry("max", "@validate max 5", "@validate max 9"),
-			Entry("multiple_of", "@validate multiple_of 4", "@validate multiple_of 6"),
+			Entry("min", "int32", "@validate min 5", "@validate min 1"),
+			Entry("gt", "int32", "@validate gt 5", "@validate gt 1"),
+			Entry("max", "int32", "@validate max 5", "@validate max 9"),
+			Entry(
+				"multiple_of",
+				"int32",
+				"@validate multiple_of 4",
+				"@validate multiple_of 6",
+			),
+			Entry(
+				"min_length",
+				"string",
+				"@validate min_length 4",
+				"@validate min_length 2",
+			),
+			Entry(
+				"max_bytes",
+				"string",
+				"@validate max_bytes 4",
+				"@validate max_bytes 8",
+			),
+			Entry(
+				"pattern",
+				"string",
+				`@validate pattern "^a$"`,
+				`@validate pattern "^b$"`,
+			),
 		)
 
 		It("Should reject a union variant that loosens a base rule", func() {
