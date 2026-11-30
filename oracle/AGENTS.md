@@ -297,7 +297,8 @@ channel, belongs in the Core service, on the write path only.
 
 - The Core is the one layer every client passes through, so Python and TypeScript
   inherit the rule without writing any validation of their own.
-- Never validate on read. Stored records predate the rule and must stay readable.
+- Tightening a rule needs a new version file whose migration repairs or quarantines the
+  rows that break it. Every client parses stored records with the current rules.
 - The Driver keeps its own check as a second line, because channels drift between config
   time and deploy.
 - The Console duplicates a rule only for better messages, never as the guarantee.
