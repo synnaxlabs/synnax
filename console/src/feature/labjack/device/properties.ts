@@ -291,3 +291,10 @@ const useTypedProperties = (key: device.Key): Properties | undefined => {
 export const useProperties = FLAGS.typedLabJackDevices
   ? useTypedProperties
   : useGenericProperties;
+
+/**
+ * The options that a task creates its port channels with. On the typed table, a port
+ * that loses its pin or its command keeps its channels, so a later configure of the
+ * port takes them back by name.
+ */
+export const CREATE_CHANNEL_OPTIONS = { retrieveIfNameExists: true } as const;

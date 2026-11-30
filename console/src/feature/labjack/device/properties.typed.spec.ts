@@ -24,16 +24,16 @@ const client = createTestClient();
 
 describe("LabJack.Device properties with typed devices", async () => {
   const rack = await client.racks.create({ name: uniqueName("labjack_rack") });
-  let serial = rack.key * 10 + 5;
-  const create = async () =>
+  let serial = rack.key * 1000 + 500;
+  const create = async (model: "t4" | "t7" = "t7") =>
     await client.labjack.devices.create({
       rack: rack.key,
       name: "Bench",
       serial: (serial += 1),
       connection: "LJM_ctUSB",
-      model: "t7",
+      model,
       identifier: "bench",
-      ports: { model: "t7" },
+      ports: { model },
     });
   const createChannel = async (isIndex: boolean, index?: number): Promise<number> =>
     (
@@ -120,6 +120,59 @@ describe("LabJack.Device properties with typed devices", async () => {
     const stored = await client.labjack.devices.retrieve({ key: dev.key });
     expect(stored.writeStateIndex).toBe(stateIndex);
     expect(stored.ports.digitalOutput).toEqual({});
+  });
+
+  it("should attach a Mux80 when a T7 maps one of its ports", async () => {
+    const dev = await create();
+    const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
+    const index = await createChannel(true);
+    const ain48 = await createChannel(false, index);
+    await LabJack.Device.writeProperties(client, dev.key, properties, {
+      ...properties,
+      readIndex: index,
+      AI: { channels: { AIN48: ain48 } },
+    });
+    const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(ports).toMatchObject({ mux80Attached: true, analogInput: { AIN48: ain48 } });
+  });
+
+  it("should give a T4 analog input the pin of its digital port", async () => {
+    const dev = await create("t4");
+    const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
+    const index = await createChannel(true);
+    const [dio, ain] = await Promise.all([0, 1].map(() => createChannel(false, index)));
+    const digital = {
+      ...properties,
+      readIndex: index,
+      DI: { channels: { DIO4: dio } },
+    };
+    await LabJack.Device.writeProperties(client, dev.key, properties, digital);
+    await LabJack.Device.writeProperties(client, dev.key, digital, {
+      ...digital,
+      AI: { channels: { AIN4: ain } },
+    });
+    const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(ports.digitalInput).toEqual({});
+    expect(ports.analogInput).toEqual({ AIN4: ain });
+  });
+
+  it("should remove the pairs that a write clears", async () => {
+    const dev = await create();
+    const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
+    const index = await createChannel(true);
+    const cmd = await createChannel(false, index);
+    const mapped = {
+      ...properties,
+      writeStateIndex: index,
+      AO: { channels: { DAC0: { command: cmd, state: 0 } } },
+    };
+    await LabJack.Device.writeProperties(client, dev.key, properties, mapped);
+    await LabJack.Device.writeProperties(client, dev.key, mapped, {
+      ...mapped,
+      AO: { channels: {} },
+    });
+    const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(ports.analogOutput).toEqual({});
   });
 
   it("should read the properties of a typed device in a hook", async () => {
