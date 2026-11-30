@@ -4408,15 +4408,18 @@ var _ = Describe("Python rule parity", func() {
 
 			Pos = int32 { @validate min 1 }
 			Slug = string { @validate max_length 4 }
+			Ref = uuid { @validate required }
 
 			Item struct {
 				positions Pos[]
 				slugs     map<string, Slug>
+				refs      Ref[]
 			}
 		`, "item", loader, p)
 		ExpectContent(resp, "types_gen.py").ToContain(
 			`positions: list[Annotated[Pos, Field(ge=1, le=2147483647)]]`,
 			`slugs: dict[str, Annotated[Slug, Field(max_length=4)]]`,
+			`refs: list[Annotated[Ref, AfterValidator(validate.non_nil_uuid)]]`,
 		)
 	})
 })

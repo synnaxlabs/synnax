@@ -1895,7 +1895,10 @@ func boundedArgToPython(
 	data *templateData,
 ) string {
 	rules := validation.TypeRules(validation.TypeChain(typeRef, table))
-	pyType, constraints := checkedType(typeRef, rules, nil, true, false, table, data)
+	nonNilUUID := rules.Required && resolution.PrimitiveBase(typeRef, table) == "uuid"
+	pyType, constraints := checkedType(
+		typeRef, rules, nil, true, nonNilUUID, table, data,
+	)
 	if len(constraints) == 0 {
 		return pyType
 	}
