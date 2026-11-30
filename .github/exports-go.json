@@ -158,6 +158,18 @@
       "caller": "sy-5127-labjack-device-pb"
     },
     {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/certificate",
+      "name": "PEM",
+      "caller": "https://github.com/synnaxlabs/synnax/pull/8727"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/certificate",
+      "name": "Service.Reveal",
+      "caller": "https://github.com/synnaxlabs/synnax/pull/8727"
+    },
+    {
       "module": "x/go",
       "package": "github.com/synnaxlabs/x/confluence",
       "name": "Attach",
