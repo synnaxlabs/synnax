@@ -195,10 +195,7 @@ jobs:
     if:
       ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name ==
       'merge_group') }}
-    # The pull request gate can wait an hour for an analysis, so only the merge group
-    # takes a build bot.
-    runs-on:
-      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: read

@@ -355,11 +355,8 @@ tasks = client.tasks.retrieve(names=["Tank sensors", "Tank valves"])
 for t in client.tasks.list():
     print(t.name, t.type)
 
-# Copy a task with a new name.
-copy = client.tasks.copy(key=task.key, name="Tank sensors copy")
-
 # Delete a task.
-client.tasks.delete(copy.key)
+client.tasks.delete(task.key)
 ```
 
 `list()` with no argument returns the tasks on the racks embedded in the Core. To list
@@ -379,11 +376,8 @@ const tasks = await client.tasks.retrieve({
 const all = await client.tasks.retrieve({ where: { internal: { eq: false } } });
 for (const t of all) console.log(t.name, t.type);
 
-// Copy a task with a new name.
-const copy = await client.tasks.copy(task.key, "Tank sensors copy");
-
 // Delete a task.
-await client.tasks.delete(copy.key);
+await client.tasks.delete(task.key);
 ```
 
 The `where` filter with `internal: { eq: false }` returns the tasks on every Driver. To

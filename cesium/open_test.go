@@ -273,9 +273,10 @@ var _ = Describe("Open after a crash", func() {
 					},
 				))).To(Succeed())
 				w := DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Start:    10 * telem.SecondTS,
-					Mode:     cesium.WriterModePersistStream,
+					Channels:       keys,
+					Start:          10 * telem.SecondTS,
+					Mode:           cesium.WriterModePersistStream,
+					ControlSubject: testSubject,
 				})))
 				MustSucceed(w.Write(ctx, telem.MultiFrame(
 					keys,

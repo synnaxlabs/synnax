@@ -501,8 +501,9 @@ var _ = Describe("Layer", func() {
 			Entry(&ch).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.SecondTS,
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.SecondTS,
+			ControlSubject: testSubject,
 		})).Error().To(MatchError(fmt.Sprintf(
 			"channel %d holds changes that only the Core writes: validation error",
 			ch.Key(),

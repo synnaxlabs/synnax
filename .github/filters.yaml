@@ -294,6 +294,11 @@ client_py: &client_py
   - *x_py
   - client/py/**
 
+dead_code_py:
+  - "**/*.py"
+  - .github/dead-code-py.json
+  - pyproject.toml
+
 exports_go:
   - *core
   - *freighter_integration

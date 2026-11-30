@@ -37,7 +37,7 @@ var _ = Describe("Update", func() {
 	configuration := device.Update{Variant: device.ConfigurationUpdate{
 		Configuration: device.Configuration{
 			Name:       "Module",
-			Identifier: "dev1",
+			Identifier: new("dev1"),
 			AnalogInput: device.AnalogInputPorts{
 				Index:    new(channel.Key(1)),
 				Channels: map[uint16]channel.Key{0: 2},

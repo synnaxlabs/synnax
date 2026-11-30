@@ -46,8 +46,9 @@ var _ = Describe("Retrieve by page", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return schematicSvc.NewWriter(tx).Create(ctx, &first)
 		})).To(Succeed())
+		second = schematic.Schematic{Project: &paged.Key, Name: "second"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return schematicSvc.NewWriter(tx).Copy(ctx, first.Key, "second", &second)
+			return schematicSvc.NewWriter(tx).Create(ctx, &second)
 		})).To(Succeed())
 	})
 	retrieve := func(ctx SpecContext, req apischematic.RetrieveRequest) []string {

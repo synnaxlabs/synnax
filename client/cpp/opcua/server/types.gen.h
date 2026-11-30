@@ -60,6 +60,8 @@ using Key = x::uuid::UUID;
 
 /// @brief Read binds a node, or a member of its structure value, to a channel.
 struct Read {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -77,6 +79,8 @@ struct Read {
 
 /// @brief Write binds a node to the channel that commands it.
 struct Write {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -239,6 +243,30 @@ struct Configuration {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief ReadUnresolved is a read binding.
+struct ReadUnresolved : public Read {
+    std::string kind = "read";
+
+    static ReadUnresolved parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief WriteUnresolved is a write binding.
+struct WriteUnresolved : public Write {
+    std::string kind = "write";
+
+    static WriteUnresolved parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Unresolved is a binding whose node ID names its namespace by index, as
+/// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+/// it connects to the server.
+using Unresolved = std::variant<ReadUnresolved, WriteUnresolved>;
+
+Unresolved parse_unresolved(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Unresolved &value);
+
 /// @brief SecuredChannel holds the settings of a signed or encrypted connection.
 struct SecuredChannel {
     /// @brief policy is the security policy.
@@ -378,6 +406,8 @@ struct Server {
     std::vector<Read> reads = {};
     /// @brief writes bind the nodes that write tasks command to channels.
     std::vector<Write> writes = {};
+    /// @brief unresolved hold the bindings that wait for the scan task to resolve them.
+    std::vector<Unresolved> unresolved = {};
     /// @brief status is the current connection status of the server.
     std::optional<Status> status;
 
@@ -416,8 +446,9 @@ struct IdentityUpdate : public Identity {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief ConfigurationUpdate replaces the bindings of the server. A client sends the
-/// whole group, because a field it leaves out is cleared.
+/// @brief ConfigurationUpdate replaces the reads and writes of the server and keeps the
+/// unresolved bindings as stored. A client sends the whole group, because a field it
+/// leaves out is cleared.
 struct ConfigurationUpdate : public Configuration {
     std::string group = "configuration";
 

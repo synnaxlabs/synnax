@@ -348,8 +348,7 @@ class TestClient:
         )
         created = client.schematics.create(diagram)
         retrieved = client.schematics.retrieve(key=created.key)
-        copied = client.schematics.copy(created.key, name="Diagram Copy")
-        for s in (created, retrieved, copied):
+        for s in (created, retrieved):
             assert s.nodes == diagram.nodes
             assert s.edges == diagram.edges
 
@@ -454,15 +453,6 @@ class TestClient:
         s = client.schematics.create(name="Before Rename", project=project.key)
         client.schematics.rename(s.key, "After Rename")
         assert client.schematics.retrieve(key=s.key).name == "After Rename"
-
-    def test_copy(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should copy a schematic under a new key and name."""
-        s = client.schematics.create(name="Original", project=project.key)
-        c = client.schematics.copy(s.key, name="Copy")
-        assert c.key != s.key
-        assert c.name == "Copy"
-        assert c.project == project.key
-        assert client.schematics.retrieve(key=c.key).name == "Copy"
 
     def test_delete(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should delete a schematic."""

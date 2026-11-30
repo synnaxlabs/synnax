@@ -40,9 +40,10 @@ var _ = Describe("Iterator", func() {
 				ShouldNotLeakGoroutines()
 				s = DeferClose(openScenario(ctx))
 				writer := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  s.keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				writeBatch := func(ts ...telem.TimeStamp) {
 					GinkgoHelper()
@@ -250,9 +251,10 @@ var _ = Describe("Read failure", func() {
 		}}))
 		keys := channel.KeysFromChannels(channels)
 		w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		series := make([]telem.Series, len(keys))
 		for i := range keys {

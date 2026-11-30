@@ -48,7 +48,7 @@ const renderListener = async (
 
 describe("NI.Device.useListenForChanges", async () => {
   const rack = await driver.racks.create({ name: uniqueName("ni_rack") });
-  const create = async (model: string, identifier: string, writer = driver) =>
+  const create = async (model: string, identifier?: string, writer = driver) =>
     await writer.ni.devices.create({
       rack: rack.key,
       name: uniqueName("ni_dev"),
@@ -60,7 +60,7 @@ describe("NI.Device.useListenForChanges", async () => {
   it("should notify once when an unconfigured device connects", async () => {
     const { statuses } = await renderListener();
     const model = uniqueName("model");
-    const dev = await create(model, "");
+    const dev = await create(model);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${model} connected`)).toBeDefined(),
     );
@@ -70,7 +70,7 @@ describe("NI.Device.useListenForChanges", async () => {
       group: "configuration",
     });
     const other = uniqueName("model");
-    await create(other, "");
+    await create(other);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
     );
@@ -81,12 +81,12 @@ describe("NI.Device.useListenForChanges", async () => {
 
   it("should not notify for a device that a fetch reads into the cache", async () => {
     const model = uniqueName("model");
-    const dev = await create(model, "");
+    const dev = await create(model);
     const fresh = createTestClient();
     const { statuses } = await renderListener(fresh);
     await fresh.ni.devices.retrieve({ key: dev.key });
     const other = uniqueName("model");
-    await create(other, "");
+    await create(other);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
     );
@@ -95,7 +95,7 @@ describe("NI.Device.useListenForChanges", async () => {
 
   it("should not notify for a stream edit of a device that a fetch read", async () => {
     const model = uniqueName("model");
-    const dev = await create(model, "");
+    const dev = await create(model);
     const fresh = createTestClient();
     const { statuses } = await renderListener(fresh);
     await fresh.ni.devices.retrieve({ key: dev.key });
@@ -105,7 +105,7 @@ describe("NI.Device.useListenForChanges", async () => {
       group: "configuration",
     });
     const other = uniqueName("model");
-    await create(other, "");
+    await create(other);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
     );
@@ -115,9 +115,9 @@ describe("NI.Device.useListenForChanges", async () => {
   it("should not notify for a device that this client writes", async () => {
     const { statuses } = await renderListener();
     const model = uniqueName("model");
-    await create(model, "", client);
+    await create(model, undefined, client);
     const other = uniqueName("model");
-    await create(other, "");
+    await create(other);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
     );
@@ -129,7 +129,7 @@ describe("NI.Device.useListenForChanges", async () => {
     const configured = uniqueName("model");
     await create(configured, "dev1");
     const model = uniqueName("model");
-    await create(model, "");
+    await create(model);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${model} connected`)).toBeDefined(),
     );
@@ -147,7 +147,7 @@ describe("NI.Device.useListenForChanges", async () => {
     });
 
     it("should not count a device without an identifier as in use", async () => {
-      const dev = await create(uniqueName("model"), "");
+      const dev = await create(uniqueName("model"));
       expect(await NI.Device.NOTIFICATION_RULE.inUse?.({ client, key: dev.key })).toBe(
         false,
       );

@@ -41,6 +41,14 @@ describe("ni.device reduceAll", () => {
     expect(next.chassis).toBeUndefined();
   });
 
+  it("should remove the identifier for a null set", () => {
+    const { next } = ni.device.reduceAll(createDevice(), [
+      ni.device.set({ path: ["identifier"], value: "dev1" }),
+      ni.device.set({ path: ["identifier"], value: null }),
+    ]);
+    expect(next).not.toHaveProperty("identifier");
+  });
+
   it("should decode a nested snake_case path into the camelCase field", () => {
     const { next } = ni.device.reduceAll(createDevice(), [
       ni.device.set({ path: ["analog_input", "channels", "3"], value: 42 }),

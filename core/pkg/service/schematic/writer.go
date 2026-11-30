@@ -128,30 +128,6 @@ func (w Writer) CreateMany(ctx context.Context, schematics *[]Schematic) error {
 	return nil
 }
 
-// Copy creates a copy of the schematic with the given key and name, and binds it into
-// result. The copy sits in no group and belongs to the project of the original. Copy
-// does not check the bindings of the nodes, which the original already holds.
-func (w Writer) Copy(
-	ctx context.Context,
-	key Key,
-	name string,
-	result *Schematic,
-) error {
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Schematic](key)).
-		Entry(result).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	result.Key = uuid.New()
-	result.Name = name
-	result.Group = nil
-	if err := w.prepare(ctx, result); err != nil {
-		return err
-	}
-	return w.insert(ctx, result)
-}
-
 // Delete deletes the schematics with the given keys.
 func (w Writer) Delete(
 	ctx context.Context,

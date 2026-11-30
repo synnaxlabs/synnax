@@ -111,9 +111,9 @@ message Device {
   // hardware is what the Driver read from DAQmx about the device. Absent until the
   // Driver reads it.
   optional Hardware hardware = 9;
-  // identifier is the prefix of the device's channel names. The device is unconfigured
-  // while it is empty.
-  string identifier = 10;
+  // identifier is the prefix of the device's channel names. Absent while the device is
+  // unconfigured.
+  optional string identifier = 10;
   // analog_input are the channels of the analog input ports.
   AnalogInputPorts analog_input = 11;
   // analog_output maps an analog output port number to its channels.
@@ -237,8 +237,7 @@ message StatusDetails {
   uint32 rack = 1;
   // device is the key of the device.
   string device = 2;
-  // connected is true while the Driver confirms that it can reach the device. A device
-  // whose state is unknown is not connected.
+  // connected is true when the latest Driver scan found the device.
   bool connected = 3;
 }
 
@@ -266,9 +265,9 @@ message Identity {
 message Configuration {
   // name is a human-readable name for the device.
   string name = 1;
-  // identifier is the prefix of the device's channel names. The device is unconfigured
-  // while it is empty.
-  string identifier = 2;
+  // identifier is the prefix of the device's channel names. Absent while the device is
+  // unconfigured.
+  optional string identifier = 2;
   // analog_input are the channels of the analog input ports.
   AnalogInputPorts analog_input = 3;
   // analog_output maps an analog output port number to its channels.
@@ -342,9 +341,9 @@ message Hardware {
   repeated DigitalPort digital_ports = 5;
   // terminals are the terminals of the device, such as PFI0, without the device name.
   repeated string terminals = 6;
-  // ai_min_rate is the lowest analog input sample rate. 0 means that the device has no
+  // ai_min_rate is the lowest analog input sample rate. Absent when the device has no
   // minimum.
-  double ai_min_rate = 7;
+  optional double ai_min_rate = 7;
   // ai_max_single_channel_rate is the highest analog input sample rate of one channel.
   // Absent when the device does not support the attribute.
   optional double ai_max_single_channel_rate = 8;

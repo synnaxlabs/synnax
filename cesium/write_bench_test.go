@@ -145,9 +145,10 @@ func openBenchWriter(
 ) *cesium.Writer {
 	b.Helper()
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-		Channels:    keys,
-		Start:       telem.SecondTS,
-		Authorities: []control.Authority{a},
+		Channels:       keys,
+		Start:          telem.SecondTS,
+		Authorities:    []control.Authority{a},
+		ControlSubject: testSubject,
 	})
 	if err != nil {
 		b.Fatal(err)

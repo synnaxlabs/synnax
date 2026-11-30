@@ -51,6 +51,7 @@ Master struct {
     name         string   {
         @doc value         "is a human-readable name for the master."
         @filter
+        @index sorted
         @patch
         @search
         @validate required
