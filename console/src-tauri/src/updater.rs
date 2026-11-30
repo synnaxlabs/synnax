@@ -41,8 +41,7 @@ impl FromStr for Version {
     type Err = io::Error;
 
     fn from_str(s: &str) -> io::Result<Self> {
-        let invalid =
-            || io::Error::new(io::ErrorKind::InvalidData, format!("invalid version {s}"));
+        let invalid = || io::Error::new(io::ErrorKind::InvalidData, format!("invalid version {s}"));
         let version = s.split_once('+').map_or(s, |(version, _)| version);
         let (numbers, pre) = match version.split_once('-') {
             Some((_, pre)) if pre.split('.').any(str::is_empty) => return Err(invalid()),
@@ -50,12 +49,20 @@ impl FromStr for Version {
             None => (version, ""),
         };
         let mut numbers = numbers.split('.').map(|n| n.parse().map_err(|_| invalid()));
-        let (Some(major), Some(minor), Some(patch), None) =
-            (numbers.next(), numbers.next(), numbers.next(), numbers.next())
-        else {
+        let (Some(major), Some(minor), Some(patch), None) = (
+            numbers.next(),
+            numbers.next(),
+            numbers.next(),
+            numbers.next(),
+        ) else {
             return Err(invalid());
         };
-        Ok(Self { major: major?, minor: minor?, patch: patch?, pre: pre.to_string() })
+        Ok(Self {
+            major: major?,
+            minor: minor?,
+            patch: patch?,
+            pre: pre.to_string(),
+        })
     }
 }
 
@@ -178,7 +185,15 @@ mod tests {
 
     #[test]
     fn rejects_an_invalid_version() {
-        for version in ["", "1.2", "1.2.3.4", "1.2.x", "v1.2.3", "1.2.3-", "1.2.3-rc..1"] {
+        for version in [
+            "",
+            "1.2",
+            "1.2.3.4",
+            "1.2.x",
+            "v1.2.3",
+            "1.2.3-",
+            "1.2.3-rc..1",
+        ] {
             assert!(version.parse::<Version>().is_err(), "{version}");
         }
     }
@@ -208,8 +223,18 @@ mod tests {
     #[test]
     fn takes_a_release_after_a_candidate_of_the_same_patch() {
         for secure in [true, false] {
-            assert!(takes(&v("0.61.0-rc.1"), &v("0.61.0-rc.2"), &v("0.61.0"), secure));
-            assert!(takes(&v("0.61.0-rc.2"), &v("0.61.0"), &v("0.61.0-rc.2"), secure));
+            assert!(takes(
+                &v("0.61.0-rc.1"),
+                &v("0.61.0-rc.2"),
+                &v("0.61.0"),
+                secure
+            ));
+            assert!(takes(
+                &v("0.61.0-rc.2"),
+                &v("0.61.0"),
+                &v("0.61.0-rc.2"),
+                secure
+            ));
         }
     }
 
@@ -231,7 +256,12 @@ mod tests {
     fn rejects_an_older_patch_at_the_minor_of_the_console() {
         for secure in [true, false] {
             assert!(!takes(&v("0.61.3"), &v("0.61.2"), &v("0.61.3"), secure));
-            assert!(!takes(&v("0.61.0"), &v("0.61.0-rc.1"), &v("0.61.0"), secure));
+            assert!(!takes(
+                &v("0.61.0"),
+                &v("0.61.0-rc.1"),
+                &v("0.61.0"),
+                secure
+            ));
         }
     }
 
