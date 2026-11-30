@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
@@ -317,6 +318,13 @@ type Transport struct {
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
 	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
+
+	// MQTT BROKER
+	MQTTBrokerRetrieve freighter.UnaryServer[
+		mqttbroker.RetrieveRequest,
+		mqttbroker.RetrieveResponse,
+	]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -421,6 +429,7 @@ type Layer struct {
 	LabJackDevice  *labjackdevice.Service
 	EtherCATMaster *ethercatmaster.Service
 	EtherCATSlave  *ethercatslave.Service
+	MQTTBroker     *mqttbroker.Service
 	Policy         *policy.Service
 	Role           *role.Service
 	Arc            *arc.Service
@@ -671,6 +680,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabJackDeviceRetrieve,
 		t.LabJackDeviceDispatch,
 		t.LabJackDeviceDelete,
+		// MQTT BROKER
+		t.MQTTBrokerRetrieve,
 
 		// ETHERCAT MASTER
 		t.EtherCATMasterCreate,
@@ -1003,6 +1014,8 @@ func (l *Layer) BindTo(t Transport) {
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
+	// MQTT BROKER
+	t.MQTTBrokerRetrieve.BindHandler(bind.Read(l.binder, l.MQTTBroker.Retrieve))
 
 	// ETHERCAT MASTER
 	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
@@ -1300,6 +1313,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.NIChassis, err = nichassis.NewService(nichassis.ServiceConfig{
 		Chassis: cfg.Service.NI.Chassis,
 		Status:  cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.MQTTBroker, err = mqttbroker.NewService(mqttbroker.ServiceConfig{
+		Broker: cfg.Service.MQTT.Brokers,
+		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}

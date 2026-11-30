@@ -66,7 +66,7 @@ create_lifecycle_runtime(std::unique_ptr<testutil::MockLoop> loop) {
     auto *loop_ptr = loop.get();
 
     state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    auto state = std::make_shared<state::State>(state_cfg);
+    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
 
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
@@ -346,7 +346,7 @@ TEST(RuntimeLifecycleTest, LoopStartFailureCallsErrorHandler) {
     auto *loop_ptr = mock.get();
 
     state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    auto state = std::make_shared<state::State>(state_cfg);
+    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
 
@@ -488,7 +488,7 @@ struct DeadlineRuntimeFixture {
                         .build();
 
         state::Config state_cfg{.ir = prog, .channels = {}};
-        auto state = std::make_shared<state::State>(state_cfg);
+        const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
 
         std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
         node_impls["deadline"] = std::move(deadline_node);
@@ -552,8 +552,8 @@ TEST(RuntimeClockTest, ResumesAboveReservedStamps) {
                     .node("reserve")
                     .strata({{"reserve"}})
                     .build();
-    auto state = std::make_shared<state::State>(
-        state::Config{.ir = prog, .channels = {}}
+    const auto state = ASSERT_NIL_P(
+        state::State::open(state::Config{.ir = prog, .channels = {}})
     );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     node_impls["reserve"] = std::move(reserve_node);
