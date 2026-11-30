@@ -124,10 +124,14 @@ func sections(b []byte, h Header) ([sectionCount + 1]section, error) {
 	for kind := 1; kind <= sectionCount; kind++ {
 		e := b[h.table+uint64(kind-1)*tableEntry:]
 		if k := binary.LittleEndian.Uint16(e); k != uint16(kind) {
-			return out, corrupt("section %d of the table has kind %d", kind, k)
+			return [sectionCount + 1]section{}, corrupt(
+				"section %d of the table has kind %d",
+				kind,
+				k,
+			)
 		}
 		if v := binary.LittleEndian.Uint16(e[2:]); v != recordVersion {
-			return out, errors.Wrapf(
+			return [sectionCount + 1]section{}, errors.Wrapf(
 				ErrUnknown,
 				"head section %d version %d",
 				kind,
@@ -140,7 +144,7 @@ func sections(b []byte, h Header) ([sectionCount + 1]section, error) {
 			count: binary.LittleEndian.Uint64(e[16:]),
 		}
 		if size != recordSizes[kind] {
-			return out, corrupt(
+			return [sectionCount + 1]section{}, corrupt(
 				"section %d has records of %d bytes, not %d",
 				kind,
 				size,
@@ -148,7 +152,7 @@ func sections(b []byte, h Header) ([sectionCount + 1]section, error) {
 			)
 		}
 		if s.off != (end+7)&^7 || s.count > (h.table-s.off)/uint64(size) {
-			return out, corrupt(
+			return [sectionCount + 1]section{}, corrupt(
 				"section %d at %d with %d records is out of place",
 				kind,
 				s.off,
@@ -159,8 +163,10 @@ func sections(b []byte, h Header) ([sectionCount + 1]section, error) {
 		out[kind] = s
 	}
 	if (end+7)&^7 != h.table {
-		return out, corrupt("section table at %d does not follow the last section",
-			h.table)
+		return [sectionCount + 1]section{}, corrupt(
+			"section table at %d does not follow the last section",
+			h.table,
+		)
 	}
 	return out, nil
 }
