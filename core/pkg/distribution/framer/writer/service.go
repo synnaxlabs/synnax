@@ -289,11 +289,10 @@ func (s *Service) OnControlUpdate(
 	return s.controls.updates.OnChange(handler)
 }
 
-// NameHolder returns err with a refusal of a time range that a writer holds rewritten
-// to name that writer, as the refusal of a writer open does.
-func (s *Service) NameHolder(err error) error {
-	named, _ := s.controls.nameHolder(err)
-	return named
+// NameHolder returns err with a refusal of the time range tr that a writer holds
+// rewritten to name that writer, as the refusal of a writer open does.
+func (s *Service) NameHolder(err error, tr telem.TimeRange) error {
+	return s.controls.nameHolder(err, tr)
 }
 
 // SetFreeIndexResolver injects the resolver used to look up free channel indexes when

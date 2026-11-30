@@ -37,13 +37,12 @@ type (
 	ChannelError = channel.Error
 )
 
-// ClaimError is the refusal of a writer, a commit, or a delete that reaches the time
-// range another writer claims. It names the time range, never the writer.
-type ClaimError = claim.Error
-
 var (
 	ErrDBClosed        = resource.NewClosedError("cesium.db")
 	ErrChannelNotFound = channel.ErrNotFound
+	// ErrHeld is wrapped by the refusal of a writer open or a delete that reaches the
+	// time range of another writer. It names the time range, never the writer.
+	ErrHeld = claim.ErrHeld
 )
 
 // Metrics contains statistics about the Cesium database.

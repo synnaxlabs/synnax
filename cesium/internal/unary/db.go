@@ -94,7 +94,7 @@ func (db *DB) OpenHold(
 	tr telem.TimeRange,
 ) (hasData bool, release func(), err error) {
 	if release, err = db.openNonWriteOp(tr); err != nil {
-		if errors.Is(err, claim.ErrClaimed) {
+		if errors.Is(err, claim.ErrHeld) {
 			return true, func() {}, nil
 		}
 		return false, nil, err

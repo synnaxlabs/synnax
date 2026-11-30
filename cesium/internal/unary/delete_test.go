@@ -1953,7 +1953,7 @@ var _ = Describe("Delete", func() {
 						}))
 						Expect(dataDB.OpenDelete(
 							(10 * telem.SecondTS).Range(12 * telem.SecondTS),
-						)).Error().To(MatchError(claim.ErrClaimed))
+						)).Error().To(MatchError(claim.ErrHeld))
 						Expect(w.Close()).To(Succeed())
 					})
 				It("Should return an error for an invalid range", func() {

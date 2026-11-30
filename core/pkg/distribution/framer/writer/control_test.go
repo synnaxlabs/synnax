@@ -164,7 +164,7 @@ var _ = Describe("Control moved from Cesium", func() {
 						Expect(w.Commit(ctx)).Error().To(And(
 							MatchError(validate.ErrValidation),
 							MatchError(
-								ContainSubstring("cannot write to time range"),
+								ContainSubstring(" is held by another writer"),
 							),
 						))
 						Expect(w.Close()).To(MatchError(validate.ErrValidation))
@@ -228,9 +228,7 @@ var _ = Describe("Control moved from Cesium", func() {
 						MustSucceed(w.Write(ctx, frame(1, 30)))
 						Expect(w.Commit(ctx)).Error().To(And(
 							MatchError(validate.ErrValidation),
-							MatchError(ContainSubstring(
-								"because writer [Operator]<operator> holds it",
-							)),
+							MatchError(ContainSubstring(" is held by another writer")),
 						))
 						Expect(w.Close()).To(MatchError(validate.ErrValidation))
 						Expect(operator.Close()).To(Succeed())

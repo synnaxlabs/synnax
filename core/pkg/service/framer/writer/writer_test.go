@@ -109,7 +109,7 @@ var _ = Describe("Writer", func() {
 		Expect(fill.Write(frame.NewMulti(keys, series))).To(BeTrue())
 		Expect(fill.Commit()).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("cannot write to time range")),
+			MatchError(ContainSubstring(" is held by another writer")),
 		))
 		Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 		Expect(live.Close()).To(Succeed())
@@ -389,7 +389,7 @@ var _ = Describe("Writer", func() {
 			Expect(fill.Write(frameAt(keys, 1, 30))).To(BeTrue())
 			Expect(fill.EndDomain(channel.Keys{idx.Key()})).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring(" is held by another writer")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())

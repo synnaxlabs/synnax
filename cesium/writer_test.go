@@ -3075,10 +3075,10 @@ var _ = Describe("Writer Behavior", func() {
 							ctx,
 							[]cesium.ChannelKey{data},
 							(0 * telem.SecondTS).Range(3*telem.SecondTS),
-						)).To(MatchError(cesium.ClaimError{
-							TimeRange: (1 * telem.SecondTS).Range(3 * telem.SecondTS),
-							Open:      true,
-						}))
+						)).To(matchHeld(
+							data,
+							(1 * telem.SecondTS).Range(3*telem.SecondTS),
+						))
 						Expect(writePair(
 							ctx, w, idx, data, telem.NewSeriesSecondsTSV(4), 3,
 						)).To(Succeed())
@@ -3347,10 +3347,7 @@ var _ = Describe("Writer Behavior", func() {
 								[]cesium.ChannelKey{idx2, data2},
 								12*telem.SecondTS,
 							),
-						)).Error().To(MatchError(cesium.ClaimError{
-							TimeRange: (12 * telem.SecondTS).SpanRange(1),
-							Open:      true,
-						}))
+						)).Error().To(matchHeld(idx2, (12 * telem.SecondTS).SpanRange(1)))
 						Expect(live.Close()).To(Succeed())
 						Expect(read(ctx, data).Series).To(HaveLen(2))
 						Expect(read(ctx, data2).Series).To(HaveLen(1))
@@ -3406,7 +3403,7 @@ var _ = Describe("Writer Behavior", func() {
 					mustWrite(ctx, w, frame(1, 30))
 					Expect(w.EndDomain(ctx, idx)).To(And(
 						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring("cannot write to time range")),
+						MatchError(ContainSubstring(" is held by another writer")),
 					))
 					Expect(w.Close()).To(MatchError(validate.ErrValidation))
 					Expect(live.Close()).To(Succeed())

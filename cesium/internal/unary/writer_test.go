@@ -393,9 +393,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								boundedConfig(15*telem.SecondTS),
 							)).Error().To(And(
-								MatchError(claim.ErrClaimed),
+								MatchError(claim.ErrHeld),
 								MatchError(ContainSubstring(
-									"cannot access time range",
+									": held by another writer",
 								)),
 							))
 							w.SetDomainStart(20 * telem.SecondTS)
@@ -422,7 +422,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(backfill.Commit(ctx)).Error().To(And(
 								MatchError(validate.ErrValidation),
 								MatchError(
-									ContainSubstring("cannot write to time range"),
+									ContainSubstring(" is held by another writer"),
 								),
 							))
 							Expect(backfill.Close()).To(Succeed())
@@ -470,7 +470,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								db,
 								(20 * telem.SecondTS).Range(21*telem.SecondTS),
-							)).To(MatchError(claim.ErrClaimed))
+							)).To(MatchError(claim.ErrHeld))
 							Expect(w.Close()).To(Succeed())
 						},
 					)
@@ -498,7 +498,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								db,
 								(10 * telem.SecondTS).Range(11*telem.SecondTS),
-							)).To(MatchError(claim.ErrClaimed))
+							)).To(MatchError(claim.ErrHeld))
 							Expect(high.Close()).To(Succeed())
 							Expect(low.Close()).To(Succeed())
 						},
@@ -594,9 +594,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							live := openLive(ctx, 10*telem.SecondTS)
 							cfg := boundedConfig(15 * telem.SecondTS)
 							Expect(db.OpenWriter(ctx, cfg)).Error().To(And(
-								MatchError(claim.ErrClaimed),
+								MatchError(claim.ErrHeld),
 								MatchError(ContainSubstring(
-									"cannot access time range",
+									": held by another writer",
 								)),
 							))
 							MustSucceed2(
@@ -611,9 +611,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						func(ctx SpecContext) {
 							live := openLive(ctx, 10*telem.SecondTS)
 							Expect(db.OpenWriter(ctx, boundedConfig(0))).Error().To(And(
-								MatchError(claim.ErrClaimed),
+								MatchError(claim.ErrHeld),
 								MatchError(ContainSubstring(
-									"cannot access time range",
+									": held by another writer",
 								)),
 							))
 							Expect(live.Close()).To(Succeed())
@@ -630,7 +630,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(w.Commit(ctx)).Error().To(And(
 								MatchError(validate.ErrValidation),
 								MatchError(
-									ContainSubstring("cannot write to time range"),
+									ContainSubstring(" is held by another writer"),
 								),
 							))
 							Expect(w.Close()).To(Succeed())
@@ -719,7 +719,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(w.Commit(ctx)).Error().To(And(
 								MatchError(validate.ErrValidation),
 								MatchError(
-									ContainSubstring("cannot write to time range"),
+									ContainSubstring(" is held by another writer"),
 								),
 							))
 							Expect(w.Close()).To(Succeed())
@@ -752,7 +752,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								db,
 								(2 * telem.SecondTS).Range(3*telem.SecondTS),
-							)).To(MatchError(claim.ErrClaimed))
+							)).To(MatchError(claim.ErrHeld))
 							Expect(w.Close()).To(Succeed())
 							Expect(deleteRange(
 								ctx,
@@ -818,7 +818,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							).Error().To(And(
 								MatchError(validate.ErrValidation),
 								MatchError(
-									ContainSubstring("cannot write to time range"),
+									ContainSubstring(" is held by another writer"),
 								),
 							))
 							Expect(w2.Close()).To(Succeed())
@@ -840,7 +840,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								db,
 								(5 * telem.SecondTS).Range(7*telem.SecondTS),
-							)).To(MatchError(claim.ErrClaimed))
+							)).To(MatchError(claim.ErrHeld))
 							Expect(deleteRange(
 								ctx,
 								db,

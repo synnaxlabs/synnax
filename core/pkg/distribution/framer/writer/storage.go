@@ -54,8 +54,7 @@ func (s *Service) newStorage(ctx context.Context, cfg Config) (StreamWriter, err
 	if err != nil {
 		// The transfers of the open were never notified, so neither is the release.
 		g.release()
-		named, _ := s.controls.nameHolder(err)
-		return nil, named
+		return nil, s.controls.nameHolder(err, cfg.Start.Range(telem.TimeStampMax))
 	}
 	s.controls.notify(transfers)
 	return s.newSession(w, cfg, virtual, autoIndex, g), nil

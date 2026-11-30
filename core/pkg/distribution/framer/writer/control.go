@@ -457,33 +457,22 @@ func (g *gates) release() []transfer {
 	return transfers
 }
 
-// nameHolder names, in a claim refusal of Cesium, the writer that controls the claimed
-// time range, and returns true. A refused open then wraps control.ErrUnauthorized. It
-// returns err and false when err holds no claim refusal.
-func (cs *controls) nameHolder(err error) (error, bool) {
-	var (
-		claimErr cesium.ClaimError
-		chErr    cesium.ChannelError
-	)
-	if !errors.As(err, &claimErr) || !errors.As(err, &chErr) {
-		return err, false
+// nameHolder rewrites a refusal of Cesium that wraps cesium.ErrHeld, from a call on the
+// time range tr, to name the writer that controls tr. The rewritten refusal wraps
+// control.ErrUnauthorized. It returns any other error unchanged.
+func (cs *controls) nameHolder(err error, tr telem.TimeRange) error {
+	var chErr cesium.ChannelError
+	if !errors.Is(err, cesium.ErrHeld) || !errors.As(err, &chErr) {
+		return err
 	}
 	holder := "a writer"
-	if subject, ok := cs.holderAt(channel.Key(chErr.Key), claimErr.TimeRange); ok {
+	if subject, ok := cs.holderAt(channel.Key(chErr.Key), tr); ok {
 		holder = "writer " + subject.String()
 	}
-	if claimErr.Open {
-		return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
-			control.ErrUnauthorized,
-			"cannot access time range %v because %s holds it",
-			claimErr.TimeRange,
-			holder,
-		)}, true
-	}
 	return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
-		validate.ErrValidation,
-		"cannot write to time range %v because %s holds it",
-		claimErr.TimeRange,
+		control.ErrUnauthorized,
+		"cannot access time range %v because %s holds it",
+		tr,
 		holder,
-	)}, true
+	)}
 }

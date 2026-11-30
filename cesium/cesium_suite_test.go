@@ -11,11 +11,13 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/io/fs"
@@ -50,6 +52,19 @@ func virtualChannel(key cesium.ChannelKey) cesium.Channel {
 		DataType: telem.Int64T,
 		Virtual:  true,
 	}
+}
+
+// matchHeld matches the refusal of an open or a delete on the channel with key, for the
+// part tr of its time range that another writer holds.
+func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(cesium.ErrHeld),
+		MatchError(ContainSubstring(fmt.Sprintf(
+			"channel <%d>: time range %v: held by another writer",
+			key,
+			tr,
+		))),
+	)
 }
 
 func TestCesium(t *testing.T) {

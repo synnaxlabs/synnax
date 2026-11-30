@@ -1300,7 +1300,10 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data},
 								(8 * telem.SecondTS).Range(11*telem.SecondTS),
-							)).To(MatchError(ContainSubstring("cannot access time range")))
+							)).To(matchHeld(
+								data,
+								(9 * telem.SecondTS).Range(11*telem.SecondTS),
+							))
 
 							By("Closing the writer and asserting we can now delete")
 							Expect(w.Close()).To(Succeed())
@@ -1526,7 +1529,10 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data, data2},
 								(11 * telem.SecondTS).Range(16*telem.SecondTS),
-							)).To(MatchError(ContainSubstring("cannot access time range")))
+							)).To(matchHeld(
+								data2,
+								(15 * telem.SecondTS).Range(16*telem.SecondTS),
+							))
 							Expect(w.Close()).To(Succeed())
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 							Expect(f.Get(data).Series[0]).To(MatchSeriesData(
