@@ -24,14 +24,17 @@ def front_matter(path: Path) -> Any:
     return yaml.safe_load(header)
 
 
-def test_skills_found() -> None:
-    assert SKILLS
+class TestFrontMatter:
+    """Tests that each skill's front matter parses. An agent sees a skill only through
+    its front matter, so a skill whose front matter does not parse never loads."""
 
+    def test_should_find_the_skills(self) -> None:
+        """Should find at least one skill to check."""
+        assert SKILLS
 
-# An agent sees a skill only through its front matter. When the front matter does not
-# parse, the skill shows with no description and never loads on its own.
-@pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
-def test_front_matter_parses(path: Path) -> None:
-    header = front_matter(path)
-    assert header["name"] == path.parent.name
-    assert isinstance(header["description"], str)
+    @pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
+    def test_should_parse_with_a_name_and_description(self, path: Path) -> None:
+        """Should parse, name the skill's folder, and hold a description."""
+        header = front_matter(path)
+        assert header["name"] == path.parent.name
+        assert isinstance(header["description"], str)

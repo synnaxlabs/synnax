@@ -6,7 +6,7 @@ description: >-
   back and review your changes, to check whether an approach holds up, or to audit a
   plan before implementing it. Runs nine fixed lenses: complexity cost, naming,
   anti-patterns, hackiness, structural avoidance, performance, new patterns, test
-  pinning, and robustness, plus area lenses for the code touched (React). Not a
+  pinning, and robustness, plus area lenses for the code touched (React, UI). Not a
   correctness review; `code-review` owns that.
 ---
 
