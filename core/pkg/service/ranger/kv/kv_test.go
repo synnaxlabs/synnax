@@ -318,6 +318,28 @@ var _ = Describe("Dispatch", func() {
 			To(MatchError(query.ErrNotFound))
 	})
 
+	It("Should broadcast a create for each created pair", func(ctx SpecContext) {
+		rec := &Recorder[string, kv.Action]{}
+		DeferCleanup(kvSvc.Actions().OnChange(rec.Record))
+		created := []kv.Pair{
+			{Range: r.Key, Key: "a", Value: "1"},
+			{Range: r.Key, Key: "b", Value: "2"},
+		}
+		Expect(write(ctx, func(w kv.Writer) error {
+			return w.Create(ctx, created...)
+		})).To(Succeed())
+		frames := rec.Snapshot()
+		Expect(frames).To(HaveLen(2))
+		for i, p := range created {
+			Expect(frames[i]).To(Equal(frame{
+				Key:         p.GorpKey(),
+				DispatchKey: "dk",
+				Seq:         frames[i].Seq,
+				Actions:     []kv.Action{kv.NewCreateAction(kv.CreatePayload{Pair: p})},
+			}))
+		}
+	})
+
 	It("Should broadcast a set and an applied batch", func(ctx SpecContext) {
 		rec := &Recorder[string, kv.Action]{}
 		DeferCleanup(kvSvc.Actions().OnChange(rec.Record))
