@@ -30,20 +30,27 @@ type ReferenceConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	//
 	// [REQUIRED]
 	Targets func(e *E) []Key
-	// Entries returns the keys of the entries of the enumeration with key target that e
-	// names.
+	// Entries returns each entry of the enumeration with key target that e names.
 	//
 	// [REQUIRED]
-	Entries func(e *E, target Key) []string
+	Entries func(e *E, target Key) []EntryRef
 	// Locate returns the path to the first place in e that names target. See
 	// gorp.KeyReferenceConfig.Locate.
 	Locate func(e *E, target Key) []string
 }
 
+// EntryRef is a place in an entry that names an entry of an enumeration.
+type EntryRef struct {
+	// Path is the path to the place from the root of the entry.
+	Path []string
+	// Key is the key of the named entry.
+	Key string
+}
+
 // NewReference returns a reference from an entry to the enumerations that it names. An
 // enumeration cannot be deleted while an entry names it. A write of the entry fails
-// with a validation error when it names an entry that its enumeration lacks. The check
-// reads the enumeration in the write's transaction.
+// with a validation error at the path of each place that names an entry its enumeration
+// lacks. The check reads the enumeration in the write's transaction.
 func NewReference[K gorp.Key, E gorp.Entry[K]](
 	enumerations *Service,
 	cfg ReferenceConfig[K, E],
@@ -67,17 +74,18 @@ func NewReference[K gorp.Key, E gorp.Entry[K]](
 			for _, entry := range en.Entries {
 				keys.Add(entry.Key)
 			}
-			for _, k := range cfg.Entries(e, target) {
-				if !keys.Contains(k) {
-					return errors.Wrapf(
+			var errs []error
+			for _, ref := range cfg.Entries(e, target) {
+				if !keys.Contains(ref.Key) {
+					errs = append(errs, validate.PathedError(errors.Wrapf(
 						validate.ErrValidation,
 						"enumeration %q has no entry %q",
 						en.Name,
-						k,
-					)
+						ref.Key,
+					), ref.Path...))
 				}
 			}
-			return nil
+			return errors.Join(errs...)
 		},
 	})
 }

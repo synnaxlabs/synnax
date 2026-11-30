@@ -10,6 +10,7 @@
 package enumeration_test
 
 import (
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -63,7 +64,14 @@ func (l *light) DecodeOrc(r *orc.Reader) (err error) {
 var lightConfig = enumeration.ReferenceConfig[string, light]{
 	Name:    "enum",
 	Targets: func(l *light) []enumeration.Key { return []enumeration.Key{l.Enum} },
-	Entries: func(l *light, _ enumeration.Key) []string { return l.Entries },
+	Entries: func(l *light, _ enumeration.Key) []enumeration.EntryRef {
+		refs := make([]enumeration.EntryRef, len(l.Entries))
+		for i, e := range l.Entries {
+			path := []string{"entries", strconv.Itoa(i)}
+			refs[i] = enumeration.EntryRef{Path: path, Key: e}
+		}
+		return refs
+	},
 }
 
 var _ = Describe("NewReference", func() {
@@ -115,7 +123,7 @@ var _ = Describe("NewReference", func() {
 		})).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(
-				`enum: enumeration "Valve" has no entry "stuck": validation error`,
+				`entries.1: enumeration "Valve" has no entry "stuck": validation error`,
 			),
 		))
 	})

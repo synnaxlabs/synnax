@@ -76,7 +76,12 @@ var _ = Describe("Reference Locate", func() {
 			Name: "rack",
 		}))
 		Expect(labels.NewCreate().
-			Entries(&[]refLabel{{Key: "l1"}, {Key: "l2"}, {Key: "locked"}}).
+			Entries(&[]refLabel{
+				{Key: "l1"},
+				{Key: "l2"},
+				{Key: "locked"},
+				{Key: "pinned"},
+			}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(racks.NewCreate().Entry(&refRack{Key: 7}).Exec(ctx, db)).To(Succeed())
 		locateLabels = func(p *refPanel, target string) []string {
@@ -103,6 +108,12 @@ var _ = Describe("Reference Locate", func() {
 						return locateLabels(p, target)
 					},
 					Check: func(_ context.Context, _ gorp.Tx, _ *refPanel, l string) error {
+						if l == "pinned" {
+							return validate.PathedError(
+								errors.Wrap(validate.ErrValidation, "label is pinned"),
+								"slots", "0", "pin",
+							)
+						}
 						if l == "locked" {
 							return errors.Wrapf(
 								validate.ErrValidation,
@@ -153,6 +164,10 @@ var _ = Describe("Reference Locate", func() {
 			{Labels: []string{"l1"}},
 			{Labels: []string{"locked"}},
 		}, "slots.1.labels.0: label locked is locked: validation error"),
+		Entry("a key that Check refuses at its own path", nil, []refSlot{
+			{Labels: []string{"l1"}},
+			{Labels: []string{"pinned"}},
+		}, "slots.0.pin: label is pinned: validation error"),
 		Entry("a unique key that another entry holds", []refPanel{
 			{Key: "q", Slots: []refSlot{{Labels: []string{"l2"}}}},
 		}, []refSlot{

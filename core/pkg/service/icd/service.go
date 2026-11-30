@@ -99,6 +99,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		References: []gorp.Reference[Key, ICD]{
 			newEnumerationReference(cfg.Enumeration),
 		},
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, ICD) error{
+			"enumeration": s.dropRemovedWords(cfg.Enumeration),
+		},
 		Migrations:      versions.Migrations,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {

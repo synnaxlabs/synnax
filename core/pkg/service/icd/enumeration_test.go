@@ -77,7 +77,7 @@ var _ = Describe("Enumeration", func() {
 		ic := linked(valve.Key, "closed", "stuck")
 		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(`messages.0.payload.fields.0.states.enumeration: enumeration `+
+			MatchError(`messages.0.payload.fields.0.states.words.1.entry: enumeration `+
 				`"Valve" has no entry "stuck": validation error`),
 		))
 	})
@@ -111,9 +111,14 @@ var _ = Describe("Enumeration", func() {
 	It("Should check the words of every field that links one enumeration", func(
 		ctx SpecContext,
 	) {
-		ic := plant(float(states(valve.Key, "open")), float(states(valve.Key, "stuck")))
-		Expect(svc.NewWriter(tx).Create(ctx, &ic)).
-			To(MatchError(ContainSubstring(`has no entry "stuck"`)))
+		ic := plant(
+			float(states(valve.Key, "open")),
+			float(states(valve.Key, "stuck")),
+		)
+		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(MatchError(
+			`messages.0.payload.fields.1.states.words.0.entry: enumeration ` +
+				`"Valve" has no entry "stuck": validation error`,
+		))
 	})
 
 	It("Should check each enumeration against only its own fields' words", func(
@@ -157,5 +162,23 @@ var _ = Describe("Enumeration", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot delete enumeration")),
 		))
+	})
+
+	It("Should remove the words of an entry that its enumeration removes", func(
+		ctx SpecContext,
+	) {
+		ic := plant(
+			float(states(valve.Key, "closed", "open")),
+			float(states(valve.Key, "open")),
+		)
+		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
+		Expect(enums.NewWriter(tx).Apply(ctx, valve.Key, enumeration.NewSetAction(
+			enumeration.SetPayload{Path: []string{"entries"}, Value: valve.Entries[:1]},
+		))).To(Succeed())
+		stored := retrieveICD(ctx, svc, tx, ic.Key)
+		fields := stored.Messages[0].Payload.Variant.(icd.JSONPayload).Fields
+		Expect(fields[0].Variant.(icd.FloatJSONField).States.Words).
+			To(Equal([]icd.Word{{Text: "Wclosed", Entry: "closed"}}))
+		Expect(fields[1].Variant.(icd.FloatJSONField).States.Words).To(BeEmpty())
 	})
 })

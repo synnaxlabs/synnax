@@ -10,18 +10,23 @@
 package icd
 
 import (
+	"context"
+	"slices"
 	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/x/set"
 )
 
 // linkedField is a JSON field that links an enumeration.
 type linkedField struct {
-	// path is the path in its ICD to the key of the enumeration that the field links.
-	path   []string
-	states States
+	// path is the path to the field's states in its ICD, by index.
+	path []string
+	// keyPath is the path to the field's states in its ICD, by key, as actions take it.
+	keyPath []string
+	states  States
 }
 
 // linkedFields returns each JSON field of ic that links an enumeration, in message and
@@ -36,8 +41,12 @@ func linkedFields(ic ICD) []linkedField {
 		for j, f := range jp.Fields {
 			if st := statesOf(f); st != nil {
 				path := []string{"messages", strconv.Itoa(i), "payload", "fields"}
-				path = append(path, strconv.Itoa(j), "states", "enumeration")
-				out = append(out, linkedField{path: path, states: *st})
+				keyPath := []string{"messages", m.Key.String(), "payload", "fields"}
+				out = append(out, linkedField{
+					path:    append(path, strconv.Itoa(j), "states"),
+					keyPath: append(keyPath, f.Base().Key.String(), "states"),
+					states:  *st,
+				})
 			}
 		}
 	}
@@ -73,25 +82,72 @@ func newEnumerationReference(
 			}
 			return lo.Uniq(keys)
 		},
-		Entries: func(ic *ICD, target enumeration.Key) []string {
-			var entries []string
+		Entries: func(ic *ICD, target enumeration.Key) []enumeration.EntryRef {
+			var refs []enumeration.EntryRef
 			for _, f := range linkedFields(*ic) {
 				if f.states.Enumeration != target {
 					continue
 				}
-				for _, w := range f.states.Words {
-					entries = append(entries, w.Entry)
+				for k, w := range f.states.Words {
+					at := []string{"words", strconv.Itoa(k), "entry"}
+					refs = append(refs, enumeration.EntryRef{
+						Path: slices.Concat(f.path, at),
+						Key:  w.Entry,
+					})
 				}
 			}
-			return entries
+			return refs
 		},
 		Locate: func(ic *ICD, target enumeration.Key) []string {
 			for _, f := range linkedFields(*ic) {
 				if f.states.Enumeration == target {
-					return f.path
+					return slices.Concat(f.path, []string{"enumeration"})
 				}
 			}
 			return nil
 		},
 	})
+}
+
+// dropRemovedWords returns a hook that removes each word of ic whose entry its
+// enumeration no longer has. It runs when an enumeration that ic links is set, so
+// removing an entry removes the words that name it in the same transaction.
+func (s *Service) dropRemovedWords(
+	enumerations *enumeration.Service,
+) func(context.Context, gorp.Tx, ICD) error {
+	return func(ctx context.Context, tx gorp.Tx, ic ICD) error {
+		entries := make(map[enumeration.Key]set.Set[string])
+		var acts []Action
+		for _, f := range linkedFields(ic) {
+			keys, ok := entries[f.states.Enumeration]
+			if !ok {
+				var en enumeration.Enumeration
+				if err := enumerations.NewRetrieve().
+					Where(enumeration.MatchKeys(f.states.Enumeration)).
+					Entry(&en).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				keys = make(set.Set[string], len(en.Entries))
+				for _, e := range en.Entries {
+					keys.Add(e.Key)
+				}
+				entries[f.states.Enumeration] = keys
+			}
+			kept := lo.Filter(f.states.Words, func(w Word, _ int) bool {
+				return keys.Contains(w.Entry)
+			})
+			if len(kept) == len(f.states.Words) {
+				continue
+			}
+			acts = append(acts, NewSetAction(SetPayload{
+				Path:  slices.Concat(f.keyPath, []string{"words"}),
+				Value: kept,
+			}))
+		}
+		if len(acts) == 0 {
+			return nil
+		}
+		return s.NewWriter(tx).Apply(ctx, ic.Key, acts...)
+	}
 }
