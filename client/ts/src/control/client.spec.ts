@@ -14,7 +14,7 @@ import type { channel } from "@/channel";
 import type { control } from "@/control";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
-import { createTestClient } from "@/testutil";
+import { createTestClient, TEST_CREDENTIALS } from "@/testutil";
 
 const client = createTestClient();
 
@@ -49,13 +49,13 @@ describe("control client", () => {
       }
     });
 
-    it("should name a writer opened without a subject after the user", async () => {
+    it("should name an unnamed writer after the user and username", async () => {
       const ch = await createVirtual();
       const w = await client.openWriter({ start: TimeStamp.now(), channels: [ch.key] });
       try {
         const state = await client.control.retrieve(ch.key);
         const u = await client.users.current.retrieve();
-        expect(state.subject.name).toEqual(u.name);
+        expect(state.subject.name).toEqual(`${u.name} (${TEST_CREDENTIALS.username})`);
       } finally {
         await w.close();
       }

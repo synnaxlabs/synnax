@@ -67,7 +67,8 @@ const baseWriterConfigZ = z.object({
   start: TimeStamp.z.optional(),
   /**
    * controlSubject sets the control subject of the writer. Without a name, the Core
-   * names it after the user or API key that the client logged in with.
+   * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
+   * name or username.
    */
   controlSubject: control.subjectZ.optional(),
   /** authorities set the control authority to set for each channel on the writer.

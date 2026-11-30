@@ -17,6 +17,7 @@ import pytest
 
 import freighter
 import synnax as sy
+from synnax.auth import PasswordProof
 from synnax.control import ScheduledCommand
 from synnax.control.controller import Controller, _RemainsTrueFor
 from tests.channel import RetrieveCounter
@@ -1011,7 +1012,7 @@ class TestRetrieve:
             assert state.subject.name == "philadelphia"
 
     def test_retrieve_default_subject_name(self, client: sy.Synnax) -> None:
-        """Should name a writer opened without a name after the user."""
+        """Should name a writer opened without a name after the user and username."""
         ch = client.channels.create(
             name="control_retrieve_default_name",
             data_type=sy.DataType.FLOAT64,
@@ -1022,7 +1023,11 @@ class TestRetrieve:
             state = client.control.retrieve(key=ch.key)
             assert state is not None
             assert client.auth.user is not None
-            assert state.subject.name == client.auth.user.name
+            assert isinstance(client.auth.proof, PasswordProof)
+            assert (
+                state.subject.name
+                == f"{client.auth.user.name} ({client.auth.proof.username})"
+            )
 
     def test_retrieve_uncontrolled_channel(self, client: sy.Synnax) -> None:
         """Should return None for a channel no subject controls."""
