@@ -56,7 +56,7 @@ var _ = Describe("Handler", func() {
 		) (device.CreateResponse, error) {
 			received = req
 			req.Devices[0].Key = key
-			return device.CreateResponse(req), nil
+			return device.CreateResponse{Devices: req.Devices}, nil
 		})
 		dev := svcdevice.Device{
 			Rack:         rack.NewKey(1, 2),
@@ -214,7 +214,7 @@ var _ = Describe("Handler", func() {
 				req device.CreateRequest,
 			) (device.CreateResponse, error) {
 				req.Devices[0].Status = &svcdevice.Status{Variant: "bogus"}
-				return device.CreateResponse(req), nil
+				return device.CreateResponse{Devices: req.Devices}, nil
 			})
 			pbDev := MustSucceed(devicepb.DeviceToPB(svcdevice.Device{Key: uuid.New()}))
 			Expect(grpcdevice.NewNIDeviceCreateServiceClient(conn).Exec(

@@ -64,7 +64,7 @@ var _ = Describe("Handler", func() {
 		) (master.CreateResponse, error) {
 			received = req
 			req.Masters[0].Key = key
-			return master.CreateResponse(req), nil
+			return master.CreateResponse{Masters: req.Masters}, nil
 		})
 		pbMaster := MustSucceed(masterpb.MasterToPB(svcmaster.Master{
 			Rack:      rack.NewKey(1, 2),

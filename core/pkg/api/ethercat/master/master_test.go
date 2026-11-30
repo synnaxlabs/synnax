@@ -143,6 +143,27 @@ var _ = Describe("Service", func() {
 			deleteMaster(ctx, res.Masters[0].Key)
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_ethercat_master_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apimaster.CreateRequest{
+					Masters:     []master.Master{newMaster()},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteMaster(ctx, res.Masters[0].Key)
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			m := newMaster(func(m *master.Master) {

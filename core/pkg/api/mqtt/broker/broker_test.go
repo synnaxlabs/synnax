@@ -284,6 +284,30 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_mqtt_broker_action_set",
+			)
+			s := newBroker()
+			MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apibroker.CreateRequest{
+					Brokers:     []broker.Broker{s},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.MQTT.Brokers.NewWriter(tx).Delete(ctx, s.Key)
+			})).To(Succeed())
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newBroker()
