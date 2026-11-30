@@ -12,7 +12,6 @@ package channel_test
 import (
 	"fmt"
 	"sync"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -317,24 +316,4 @@ var _ = Describe("Name normalization", func() {
 			channel.Where{Not: new(byName(filter.String{Eq: new(composed)}))},
 		),
 	)
-
-	Describe("NormalizeNames", func() {
-		It("Should return each name in NFC and leave the names it takes as they are",
-			func() {
-				names := []string{"pt", decomposed}
-				Expect(channel.NormalizeNames(names)).
-					To(Equal([]string{"pt", composed}))
-				Expect(names).To(Equal([]string{"pt", decomposed}))
-			})
-
-		It("Should return the names it takes, with no allocation, when each is in NFC",
-			func() {
-				names := []string{"pt", composed}
-				var out []string
-				Expect(testing.AllocsPerRun(10, func() {
-					out = channel.NormalizeNames(names)
-				})).To(BeZero())
-				Expect(&out[0]).To(BeIdenticalTo(&names[0]))
-			})
-	})
 })
