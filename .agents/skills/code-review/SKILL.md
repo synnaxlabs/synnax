@@ -112,7 +112,7 @@ Assemble the criteria in force for the touched areas and treat every 🚨 / "nev
 
 - Root `AGENTS.md` (naming, namespace-context, comments, architectural principles, git
   rules) and the component `AGENTS.md`s for every touched directory.
-- `docs/claude/toolchains/<language>.md` for every touched language.
+- `docs/agents/toolchains/<language>.md` for every touched language.
 - The `console-testing` skill for any `console/src/**/*.spec.ts[x]` in the diff;
   `oracle/AGENTS.md` for schemas or generated code.
 - The Resolved decisions sections of related RFCs (`docs/tech/rfc/`). A diff that

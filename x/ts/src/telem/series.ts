@@ -1280,7 +1280,7 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   reAlign(alignment: bigint): Series {
     return new Series({
-      data: this.buffer,
+      data: this.data,
       dataType: this.dataType,
       timeRange: TimeRange.ZERO,
       sampleOffset: this.sampleOffset,

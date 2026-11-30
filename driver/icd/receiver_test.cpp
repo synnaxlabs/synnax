@@ -259,7 +259,11 @@ Config tagged(
     tag.key = x::uuid::create();
     Config cfg{
         synnax::icd::BinaryPayload{
-            .identifier = synnax::icd::FieldIdentifier{.field = tag.key, .value = id},
+            .identifier =
+                synnax::icd::FieldIdentifier{
+                    .field = tag.key,
+                    .value = synnax::icd::UnsignedRawValue{.value = id},
+                },
             .fields = {tag},
         },
         synnax::icd::FixedFraming{.length = 2},

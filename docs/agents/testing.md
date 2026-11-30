@@ -1,7 +1,7 @@
 # Testing guide
 
 Per-language frameworks, rules, and examples live in the toolchain docs
-(`docs/claude/toolchains/*.md`): Vitest (TS), Ginkgo/Gomega (Go), pytest (Python),
+(`docs/agents/toolchains/*.md`): Vitest (TS), Ginkgo/Gomega (Go), pytest (Python),
 Google Test + testutil (C++). All BDD-style; tests co-located with source (TS/Go/C++) or
 in `tests/` (Python).
 
@@ -140,4 +140,4 @@ For triage workflow (including pulling CI bundles via `gh run download`), use th
 `synnax-integration-debug` skill (`.agents/skills/synnax-integration-debug/SKILL.md`).
 
 For writing integration tests — especially Arc reactive-runtime gotchas — see
-`docs/claude/integration-test.md`.
+`docs/agents/integration-test.md`.

@@ -91,7 +91,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await configure(client, key, { name });
+    await client.ni.devices.rename(key, name);
     return data;
   },
 });

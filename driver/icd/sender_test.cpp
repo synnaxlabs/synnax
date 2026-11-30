@@ -44,6 +44,9 @@ public:
     std::size_t attempts = 0;
     /// @brief err is the error of each write, which then keeps no bytes.
     x::errors::Error err;
+    /// @brief limit is the most bytes that one write takes. A larger write fails with
+    /// VALIDATION, as a datagram socket refuses a datagram that is too large.
+    std::size_t limit = SIZE_MAX;
 
     std::pair<transport::Chunk, x::errors::Error>
     read(x::telem::TimeSpan /*timeout*/) override {
@@ -56,6 +59,8 @@ public:
     ) override {
         this->attempts++;
         if (this->err) return this->err;
+        if (data.size() > this->limit)
+            return x::errors::Error(x::errors::VALIDATION, "datagram too large");
         this->writes.emplace_back(data.begin(), data.end());
         return x::errors::NIL;
     }
@@ -476,6 +481,50 @@ TEST(Sender, AdvancesTargetThatFails) {
     t.err = CLOSED;
     clock.time += std::chrono::milliseconds(100);
     ASSERT_OCCURRED_AS_P(s.send(t), transport::UNREACHABLE_ERROR);
+}
+
+/// @brief it should send the commands of the other targets in a write after the
+/// transport refuses the message of one target for its size.
+TEST(Sender, WritesOtherTargetsAfterSizeRefusal) {
+    Config a;
+    a.bind_text(0, 2);
+    Config b;
+    b.bind_text(0, 3);
+    auto channels = a.channels;
+    channels.insert(b.channels.begin(), b.channels.end());
+    auto s = ASSERT_NIL_P(
+        Sender::create({a.target, b.target}, {a.ic, b.ic}, channels, false)
+    );
+    Wire t;
+    t.limit = 5;
+    x::telem::Frame fr(2);
+    fr.emplace(2, x::telem::Series(123456.0));
+    fr.emplace(3, x::telem::Series(1.0));
+    ASSERT_OCCURRED_AS_P(s.write(open(t), fr), x::errors::VALIDATION);
+    ASSERT_EQ(t.writes, (Writes{"1\n"}));
+}
+
+/// @brief it should send the other due targets after the transport refuses the message
+/// of one target for its size.
+TEST(Sender, SendsOtherTargetsAfterSizeRefusal) {
+    Steady clock;
+    Config a;
+    a.bind_text(0, 2, 123456);
+    a.target.period = 100 * x::telem::MILLISECOND;
+    const auto b = periodic();
+    auto s = ASSERT_NIL_P(
+        Sender::create(
+            {a.target, b.target},
+            {a.ic, b.ic},
+            b.channels,
+            false,
+            clock.clock()
+        )
+    );
+    Wire t;
+    t.limit = 5;
+    ASSERT_OCCURRED_AS_P(s.send(t), x::errors::VALIDATION);
+    ASSERT_EQ(t.writes, (Writes{"0,5\n"}));
 }
 
 /// @brief it should refuse a target whose ICD does not exist.

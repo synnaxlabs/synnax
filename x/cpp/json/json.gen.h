@@ -57,6 +57,10 @@ inline Shape Shape::parse(x::json::Parser parser) {
             "fields",
             std::vector<InferredField>{}
         ),
+        .containers = parser.field<std::vector<std::string>>(
+            "containers",
+            std::vector<std::string>{}
+        ),
         .index = parser.field<std::optional<std::string>>("index"),
         .present = parser.field<std::optional<std::string>>("present"),
         .count = parser.field<std::uint32_t>("count"),
@@ -67,6 +71,7 @@ inline x::json::json Shape::to_json() const {
     x::json::json j = x::json::json::object();
     j["sources"] = this->sources;
     j["fields"] = x::json::to_array(this->fields);
+    j["containers"] = this->containers;
     if (this->index.has_value()) j["index"] = *this->index;
     if (this->present.has_value()) j["present"] = *this->present;
     j["count"] = this->count;
