@@ -39,22 +39,25 @@ const (
 type Aggregation int32
 
 const (
-	Aggregation_AGGREGATION_MIN_MAX  Aggregation = 0
-	Aggregation_AGGREGATION_AVERAGE  Aggregation = 1
-	Aggregation_AGGREGATION_DECIMATE Aggregation = 2
+	Aggregation_AGGREGATION_UNSPECIFIED Aggregation = 0
+	Aggregation_AGGREGATION_MIN_MAX     Aggregation = 1
+	Aggregation_AGGREGATION_AVERAGE     Aggregation = 2
+	Aggregation_AGGREGATION_DECIMATE    Aggregation = 3
 )
 
 // Enum value maps for Aggregation.
 var (
 	Aggregation_name = map[int32]string{
-		0: "AGGREGATION_MIN_MAX",
-		1: "AGGREGATION_AVERAGE",
-		2: "AGGREGATION_DECIMATE",
+		0: "AGGREGATION_UNSPECIFIED",
+		1: "AGGREGATION_MIN_MAX",
+		2: "AGGREGATION_AVERAGE",
+		3: "AGGREGATION_DECIMATE",
 	}
 	Aggregation_value = map[string]int32{
-		"AGGREGATION_MIN_MAX":  0,
-		"AGGREGATION_AVERAGE":  1,
-		"AGGREGATION_DECIMATE": 2,
+		"AGGREGATION_UNSPECIFIED": 0,
+		"AGGREGATION_MIN_MAX":     1,
+		"AGGREGATION_AVERAGE":     2,
+		"AGGREGATION_DECIMATE":    3,
 	}
 )
 
@@ -231,7 +234,7 @@ func (x *ReductionLimitPayload) GetAggregation() Aggregation {
 	if x != nil {
 		return x.Aggregation
 	}
-	return Aggregation_AGGREGATION_MIN_MAX
+	return Aggregation_AGGREGATION_UNSPECIFIED
 }
 
 func (x *ReductionLimitPayload) GetPointLimit() uint32 {
@@ -342,11 +345,12 @@ const file_x_go_telem_pb_telem_proto_rawDesc = "" +
 	"\tReduction\x12<\n" +
 	"\x06stride\x18\x01 \x01(\v2\".x.telem.pb.ReductionStridePayloadH\x00R\x06stride\x129\n" +
 	"\x05limit\x18\x02 \x01(\v2!.x.telem.pb.ReductionLimitPayloadH\x00R\x05limitB\t\n" +
-	"\avariant*Y\n" +
-	"\vAggregation\x12\x17\n" +
-	"\x13AGGREGATION_MIN_MAX\x10\x00\x12\x17\n" +
-	"\x13AGGREGATION_AVERAGE\x10\x01\x12\x18\n" +
-	"\x14AGGREGATION_DECIMATE\x10\x02B\x88\x01\n" +
+	"\avariant*v\n" +
+	"\vAggregation\x12\x1b\n" +
+	"\x17AGGREGATION_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13AGGREGATION_MIN_MAX\x10\x01\x12\x17\n" +
+	"\x13AGGREGATION_AVERAGE\x10\x02\x12\x18\n" +
+	"\x14AGGREGATION_DECIMATE\x10\x03B\x88\x01\n" +
 	"\x0ecom.x.telem.pbB\n" +
 	"TelemProtoP\x01Z github.com/synnaxlabs/x/telem/pb\xa2\x02\x03XTP\xaa\x02\n" +
 	"X.Telem.Pb\xca\x02\n" +

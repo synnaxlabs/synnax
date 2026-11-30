@@ -1456,17 +1456,74 @@ var _ = Describe("@ref", func() {
 				)
 		})
 
-		It("Should refuse to detach a required key in a map of structs", func() {
-			req := MustGenerateRequest(config(`
+		It(
+			"Should drop the map entries that hold a required key in each variant",
+			func() {
+				generate(`
+				Pair struct {
+					command channel.Key @ref on_delete restrict @ref kind use
+				}
+				Ports union on model {
+					small {
+						outputs map<uint8, Pair> = {}
+					}
+					large {
+						outputs map<uint16, Pair> = {}
+					}
+				}
+			`, `
+				ports Ports
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {",
+						"maps.DeleteFunc(v4.Outputs, func(_ uint8, v5 Pair) bool {",
+						"maps.DeleteFunc(v6.Outputs, func(_ uint16, v7 Pair) bool {",
+					)
+			},
+		)
+
+		It(
+			"Should drop the array elements that hold a required key in each variant",
+			func() {
+				generate(`
+				Pair struct {
+					command channel.Key @ref on_delete restrict @ref kind use
+				}
+				Ports union on model {
+					small {
+						outputs Pair[]
+					}
+					large {
+						outputs Pair[]
+					}
+				}
+			`, `
+				ports Ports
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {",
+						"v4.Outputs = slices.DeleteFunc(v4.Outputs, func(v5 Pair) bool {",
+						"v6.Outputs = slices.DeleteFunc(v6.Outputs, func(v7 Pair) bool {",
+					)
+			},
+		)
+
+		It("Should drop the map entry that holds a required key", func() {
+			generate(`
 				Pair struct {
 					command channel.Key @ref on_delete detach @ref kind use
 				}
 			`, `
 				lines map<uint8, Pair> = {}
-			`), "modbus", loader)
-			Expect(p.Generate(req)).Error().To(MatchError(
-				ContainSubstring("needs to be optional, an array, or zero by default"),
-			))
+			`).
+				ToContain(
+					`"maps"`,
+					"OnDelete: gorp.Detach,",
+					"maps.DeleteFunc(e.Lines, func(_ uint8, v2 Pair) bool {",
+					"if v2.Command == t {",
+					"return true",
+					"return false",
+				)
 		})
 
 		It("Should retarget a key in every variant of a union", func() {

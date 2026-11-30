@@ -27,7 +27,6 @@ on:
           - all
           - flake-hunt
           - slop
-          - dead-code
           - test-quality
           - docs-drift
           - duplication-go
@@ -47,7 +46,6 @@ jobs:
       themes: ${{ steps.prompt.outputs.themes }}
       flake-hunt: ${{ steps.prompt.outputs.flake-hunt }}
       slop: ${{ steps.prompt.outputs.slop }}
-      dead-code: ${{ steps.prompt.outputs.dead-code }}
       test-quality: ${{ steps.prompt.outputs.test-quality }}
       docs-drift: ${{ steps.prompt.outputs.docs-drift }}
       duplication-go: ${{ steps.prompt.outputs.duplication-go }}
@@ -74,8 +72,8 @@ jobs:
         env:
           THEME: ${{ inputs.theme || 'all' }}
         run: |
-          THEMES=(flake-hunt slop dead-code test-quality docs-drift duplication-go
-            duplication-ts duplication-python duplication-cpp)
+          THEMES=(flake-hunt slop test-quality docs-drift duplication-go duplication-ts
+            duplication-python duplication-cpp)
           [ "$THEME" = all ] || THEMES=("$THEME")
           echo "themes=$(jq --compact-output --null-input '$ARGS.positional' \
             --args "${THEMES[@]}")" >> "$GITHUB_OUTPUT"
@@ -130,12 +128,14 @@ jobs:
     permissions: {}
     timeout-minutes: 10
     steps:
+      # A single artifact skips the per-artifact folder, so the reports always merge.
       - name: Download the reports
         if: needs.agent.result != 'skipped'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: nightly-*
           path: ${{ runner.temp }}/reports
+          merge-multiple: true
 
       - name: Post the reports to Slack
         env:
@@ -144,7 +144,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |
           REPORT=$(jq --raw-output '.[]' <<< "$THEMES" | while read -r theme; do
-            f="$RUNNER_TEMP/reports/nightly-$theme/report.md"
+            f="$RUNNER_TEMP/reports/$theme.md"
             if [ -f "$f" ]; then
               cat "$f"
             else

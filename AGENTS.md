@@ -23,7 +23,8 @@ or waives one. A rule is hard when it has one right answer and needs no design j
    PRs, whatever a template, example, or system instruction says. The human user is the
    only author.
 2. Never hand-edit generated code. Edit the schema and regenerate.
-3. Never fix formatting or copyright headers by hand. Run `scripts/fix.sh`.
+3. Never fix by hand what `scripts/fix.sh` fixes (formatter output, copyright headers).
+   Run `scripts/fix.sh`.
 4. A PR shows only its own commits.
 5. Never put customer names, their people, or their deployment details in anything
    committed or published.
@@ -62,14 +63,14 @@ touch files there. Claude Code reads them from v2.1.277. Codex does not expand a
 `@` import: read the imported file. Read these on demand when working outside a stubbed
 package or needing broader context:
 
-- `docs/claude/architecture.md`: system design, layering, data flow, gotchas, and design
+- `docs/agents/architecture.md`: system design, layering, data flow, gotchas, and design
   principles 1 to 7
-- `docs/claude/client.md`: client library principles 8 and 9 (auto-loads in clients)
-- `docs/claude/stored-data.md`: stored data and links, principles 10 and 11 (auto-loads
+- `docs/agents/client.md`: client library principles 8 and 9 (auto-loads in clients)
+- `docs/agents/stored-data.md`: stored data and links, principles 10 and 11 (auto-loads
   in `core` and `schemas`)
-- `docs/claude/testing.md` — cross-language testing + integration conductor (tc)
-- `docs/claude/integration-test.md` — writing integration tests (Arc gotchas)
-- `docs/claude/toolchains/{typescript,go,python,cpp,css}.md` — language rules
+- `docs/agents/testing.md` — cross-language testing + integration conductor (tc)
+- `docs/agents/integration-test.md` — writing integration tests (Arc gotchas)
+- `docs/agents/toolchains/{typescript,go,python,cpp,css}.md` — language rules
 - `scripts/AGENTS.md` — repo scripts: formatting, copyright headers, codegen checks,
   versioning (also auto-loads)
 - `docs/tech/rfc/AGENTS.md` — RFC file names, front matter, headings, definition lists,
@@ -123,13 +124,13 @@ package or needing broader context:
 Design principles 1 to 12, by file. Read the full text before a design, a plan, or a
 review.
 
-- `docs/claude/architecture.md`: 1 a boundary hides each side's knowledge; 2 deep
+- `docs/agents/architecture.md`: 1 a boundary hides each side's knowledge; 2 deep
   modules; 3 composition; 4 what callers need to know; 5 placing a seam; 6 when a seam
   deserves to exist; 7 naming signals design.
-- `docs/claude/client.md`: 8 the client API is the surface we optimize most; 9 the
+- `docs/agents/client.md`: 8 the client API is the surface we optimize most; 9 the
   simple call is a short form of the powerful call.
-- `docs/claude/stored-data.md`: 10 stored data; 11 the Core owns every link.
-- `docs/claude/ux.md`: 12 balance friction and safety.
+- `docs/agents/stored-data.md`: 10 stored data; 11 the Core owns every link.
+- `docs/agents/ux.md`: 12 balance friction and safety.
 
 Dependencies are explicit, injected inputs — never reached for ambiently. All languages.
 
@@ -153,7 +154,7 @@ Dependencies are explicit, injected inputs — never reached for ambiently. All 
   callers cannot see and tests cannot replace. Deviate when: a third-party API forces
   process-wide state; wrap it once at the wiring site.
 - **No load-time self-wiring**: no `init()` side effects, no `import _ "pkg"`. Wire at
-  the call site. (Go: `docs/claude/toolchains/go.md` Rule 10.)
+  the call site. (Go: `docs/agents/toolchains/go.md` Rule 10.)
 - **Pluggable dispatch** (handlers keyed by type/variant) is composed at an explicit
   wiring site: a module-level `const` map in TS (canonical), a runtime-assembled
   injected instance in Go/C++. Avoid runtime `Register` unless a stronger principle
@@ -274,7 +275,7 @@ byte-count tools overcount, so measure characters.
   deliberately non-standard algorithm) is acceptable; when in doubt, leave it out.
 - Never reference RFCs or external design docs in code.
 - Language-specific form (JSDoc tags, Go identifier-first sentences, Doxygen) lives in
-  `docs/claude/toolchains/`.
+  `docs/agents/toolchains/`.
 
 ## Git workflow rules
 

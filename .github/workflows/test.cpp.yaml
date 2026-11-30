@@ -305,15 +305,20 @@ jobs:
           disk-cache: false
           repository-cache: false
 
-      # A clang-tidy action peaks near 2 GB. The Bazel server can grow to its default
-      # heap of 4 GB, a quarter of the 16 GB on the build bots, which have no swap. Four
-      # jobs leave 4 GB free.
+      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The build
+      # bots have no swap and other processes can hold memory, so the job count comes
+      # from the memory free at the start, up to four.
       - name: Lint
         env:
           TARGETS: ${{ inputs.targets }}
         run: |
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS"
-          bazel build --jobs=4 --config=clang-tidy --keep_going "${args[@]}"
+          avail=$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)
+          jobs=$(((avail - 1024) / 2700))
+          jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
+          echo "MemAvailable ${avail} MB, running ${jobs} clang-tidy jobs"
+          if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
+          bazel build --jobs="$jobs" --config=clang-tidy --keep_going "${args[@]}"
 
       - name: Clean build caches
         if: always()

@@ -41,45 +41,55 @@ path = "AGENTS.md"
 description = "Code style and architectural principles for every language"
 
 [[context]]
-path = "docs/claude/architecture.md"
+path = "docs/agents/architecture.md"
 description = "System design, layering, and data flow"
 
 [[context]]
-path = "docs/claude/testing.md"
+path = "docs/agents/testing.md"
 description = "Testing rules across languages"
 
 [[context]]
-path = "docs/claude/toolchains/go.md"
+path = "docs/agents/toolchains/go.md"
 description = "Go rules"
 paths = ["**/*.go"]
 
 [[context]]
-path = "docs/claude/toolchains/typescript.md"
+path = "docs/agents/toolchains/typescript.md"
 description = "TypeScript rules"
 paths = ["**/*.ts", "**/*.tsx"]
 
 [[context]]
-path = "docs/claude/toolchains/python.md"
+path = "docs/agents/toolchains/python.md"
 description = "Python rules"
 paths = ["**/*.py"]
 
 [[context]]
-path = "docs/claude/toolchains/cpp.md"
+path = "docs/agents/toolchains/cpp.md"
 description = "C++ rules"
 paths = ["**/*.cpp", "**/*.h"]
 
 [[context]]
-path = "docs/claude/toolchains/css.md"
+path = "docs/agents/toolchains/css.md"
 description = "CSS rules"
 paths = ["**/*.css", "**/*.scss"]
 
 [[context]]
-path = "docs/claude/ux.md"
+path = "docs/agents/ux.md"
 description = "How the Console, Lyra, Pluto, and the docs site look and behave"
 paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
-path = "docs/claude/integration-test.md"
+path = "docs/agents/client.md"
+description = "Client library principles"
+paths = ["client/**"]
+
+[[context]]
+path = "docs/agents/stored-data.md"
+description = "Stored data and link principles"
+paths = ["core/**", "schemas/**"]
+
+[[context]]
+path = "docs/agents/integration-test.md"
 description = "Integration test rules"
 paths = ["integration/**"]
 

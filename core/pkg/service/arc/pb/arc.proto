@@ -24,22 +24,25 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/arc/pb";
 // Type specifies whether an Arc runs on a rack as an automation or holds code for other
 // Arcs to import as a module.
 enum Type {
-  TYPE_AUTOMATION = 0;
-  TYPE_MODULE = 1;
+  TYPE_UNSPECIFIED = 0;
+  TYPE_AUTOMATION = 1;
+  TYPE_MODULE = 2;
 }
 
 // ChangeKind is how a piece of an automation's content differs from what its task last
 // ran.
 enum ChangeKind {
-  CHANGE_KIND_CHANGED = 0;
-  CHANGE_KIND_ADDED = 1;
-  CHANGE_KIND_REMOVED = 2;
+  CHANGE_KIND_UNSPECIFIED = 0;
+  CHANGE_KIND_CHANGED = 1;
+  CHANGE_KIND_ADDED = 2;
+  CHANGE_KIND_REMOVED = 3;
 }
 
 // Mode specifies whether an Arc module uses text-based or graph-based representation.
 enum Mode {
-  MODE_TEXT = 0;
-  MODE_GRAPH = 1;
+  MODE_UNSPECIFIED = 0;
+  MODE_TEXT = 1;
+  MODE_GRAPH = 2;
 }
 
 // Base carries the fields that every Arc shares.

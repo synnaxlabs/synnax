@@ -1133,6 +1133,41 @@ var _ = Describe("Task", Ordered, func() {
 
 	Describe("Start Error Paths", func() {
 		It(
+			"Should report a flow over a bytes channel as a failed start",
+			func(ctx SpecContext) {
+				in := createVirtualCh(ctx, "bytes_flow_in", telem.BytesT)
+				out := createVirtualCh(ctx, "bytes_flow_out", telem.BytesT)
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-bytes-flow",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				prog := arc.Text{Raw: in.Name + " -> " + out.Name}
+				t := MustSucceed(
+					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				)
+				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+					To(Succeed())
+				var stat task.Status
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](
+						svcTask.ResourceID(),
+					)).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				Expect(stat.Variant).To(Equal(status.VariantError))
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(SatisfyAll(
+					ContainSubstring("on_"+in.Name+"_0"),
+					ContainSubstring("invalid"),
+				))
+				Expect(stat.Details.Cmd).To(Equal("cmd-start"))
+				Expect(stat.Details.Running).To(BeFalse())
+			},
+		)
+
+		It(
 			"Should report a failed start with the cause in the description",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{

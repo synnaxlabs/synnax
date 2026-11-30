@@ -46,6 +46,7 @@ var _ = Describe("Server", func() {
 
 	read := func(pointer string) v0.Read {
 		return v0.Read{
+			Key:     "read" + pointer,
 			Request: v0.ReadRequest{Method: http.MethodGet},
 			Pointer: pointer,
 			Index:   1,
@@ -86,6 +87,7 @@ var _ = Describe("Server", func() {
 			s.HealthCheck.Headers = []http.Header{{Name: "Accept", Value: "json"}}
 			s.HealthCheck.QueryParams = []http.QueryParam{{Parameter: "q", Value: "1"}}
 			s.Reads = []v0.Read{{
+				Key: "temp",
 				Request: v0.ReadRequest{
 					Method: http.MethodGet,
 					Path:   "/weather",
@@ -96,6 +98,7 @@ var _ = Describe("Server", func() {
 				Channel: 2,
 			}}
 			s.Writes = []v0.Write{{
+				Key: "valve",
 				Request: v0.Request{
 					Method: http.MethodPut,
 					Path:   "/valve",
@@ -166,10 +169,16 @@ var _ = Describe("Server", func() {
 		}, "path"),
 		Entry("a write path with whitespace", func(s *v0.Server) {
 			s.Writes = []v0.Write{{
+				Key:     "valve",
 				Request: v0.Request{Method: http.MethodPost, Path: "/a b"},
 				Channel: 3,
 			}}
 		}, "path"),
+		Entry("a read with no key", func(s *v0.Server) {
+			r := read("")
+			r.Key = ""
+			s.Reads = []v0.Read{r}
+		}, "key"),
 		Entry("no scheme", func(s *v0.Server) { s.Scheme = v0.Scheme{} }, "type"),
 		Entry("a timeout under 10 ms", func(s *v0.Server) {
 			s.Timeout = 9 * telem.Millisecond
@@ -243,8 +252,16 @@ var _ = Describe("Server", func() {
 		}, "reads"),
 		Entry("two writes that one channel sends", func(s *v0.Server) {
 			s.Writes = []v0.Write{
-				{Request: v0.Request{Method: http.MethodPost, Path: "/a"}, Channel: 3},
-				{Request: v0.Request{Method: http.MethodPost, Path: "/b"}, Channel: 3},
+				{
+					Key:     "a",
+					Request: v0.Request{Method: http.MethodPost, Path: "/a"},
+					Channel: 3,
+				},
+				{
+					Key:     "b",
+					Request: v0.Request{Method: http.MethodPost, Path: "/b"},
+					Channel: 3,
+				},
 			}
 		}, "writes"),
 	)

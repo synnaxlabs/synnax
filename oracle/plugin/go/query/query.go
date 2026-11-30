@@ -341,6 +341,11 @@ func (r retrieveInfo) needsSlices() bool {
 	}) || lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesSlices })
 }
 
+// needsMaps reports whether the generated code calls the maps package.
+func (r retrieveInfo) needsMaps() bool {
+	return lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesMaps })
+}
+
 // needsStrconv reports whether the generated code calls the strconv package.
 func (r retrieveInfo) needsStrconv() bool {
 	return lo.SomeBy(r.Refs, func(ref refInfo) bool { return ref.IsSlice }) ||
@@ -452,6 +457,10 @@ func generateRetrieveFile(
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
 		imps.AddExternal("slices")
+	}
+	if lo.SomeBy(infos, retrieveInfo.needsMaps) ||
+		lo.SomeBy(refRoots, referencesInfo.needsMaps) {
+		imps.AddExternal("maps")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsStrconv) ||
 		lo.SomeBy(refRoots, referencesInfo.needsStrconv) {

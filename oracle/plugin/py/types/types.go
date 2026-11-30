@@ -1141,8 +1141,8 @@ func annotateChecks(
 	if rules.MaxBytes != nil {
 		checks = append(checks, fmt.Sprintf("max_bytes(%d)", *rules.MaxBytes))
 	}
-	if rules.Unique != nil {
-		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(*rules.Unique)))
+	for _, key := range rules.Unique {
+		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(key)))
 	}
 	if len(checks) == 0 {
 		return pyType
@@ -1297,6 +1297,9 @@ func collectValidation(
 	// Pydantic bounds bytes after the base64 decode, so the bound counts bytes.
 	if isString || primitive == "bytes" {
 		constraints = appendLengthConstraints(constraints, rules, requiredString)
+	}
+	if isString && rules.Pattern != nil {
+		constraints = append(constraints, fmt.Sprintf("pattern=%q", *rules.Pattern))
 	}
 	if resolution.IsNumberPrimitive(primitive) {
 		constraints = appendNumberConstraints(constraints, rules, primitive, required)

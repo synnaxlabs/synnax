@@ -1,5 +1,5 @@
-C++ development rules for this package: @../../docs/claude/toolchains/cpp.md
+C++ development rules for this package: @../../docs/agents/toolchains/cpp.md
 
-Client library principles: @../../docs/claude/client.md
+Client library principles: @../../docs/agents/client.md
 
-Tests connect to a live Core. See "Live-Core tests" in `docs/claude/testing.md`.
+Tests connect to a live Core. See "Live-Core tests" in `docs/agents/testing.md`.

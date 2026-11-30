@@ -1,1 +1,1 @@
-Stored data and link principles: @../docs/claude/stored-data.md
+Stored data and link principles: @../docs/agents/stored-data.md

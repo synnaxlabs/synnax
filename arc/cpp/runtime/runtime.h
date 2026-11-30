@@ -328,7 +328,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .ir = static_cast<const ir::IR &>(cfg.program),
         .channels = digests
     };
-    auto state = std::make_shared<state::State>(
+    auto [state, open_err] = state::State::open(
         state_cfg,
         channel_st,
         str_st,
@@ -336,6 +336,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         var_st,
         error_handler
     );
+    if (open_err) return {nullptr, open_err};
 
     auto time_module = std::make_shared<stl::time::Module>(str_st, cfg.report);
     std::vector<std::shared_ptr<stl::Module>> stl_modules = {
