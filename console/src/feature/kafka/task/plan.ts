@@ -22,10 +22,10 @@ import {
   type MessagesOf,
   type Picks,
   readsOf,
+  type Target,
   uniqueName,
 } from "@/feature/kafka/task/additions";
 import type { ReadRecord } from "@/feature/kafka/task/types";
-import type { ICD } from "@/platform/icd";
 
 /** The fields picked from the shapes of a sample of one topic. */
 export interface TopicPick {
@@ -34,27 +34,32 @@ export interface TopicPick {
   picks: Picks;
   /** The text of each Default input. Absent, none has text. */
   defaults?: FieldDefaults;
-  /** The ICD that the new records of the topic read. Absent for no fit or a tie. */
-  reading?: ICD.Reuse.Reading;
+  /**
+   * The target of each free shape, by position. Absent, every free shape gets a new
+   * message in the ICD that the most records read.
+   */
+  targets?: (Target | undefined)[];
+  /**
+   * The targets of the kind of each shape, by shape key: one for each ICD whose records
+   * read no message of the shape. Absent, each of those ICDs gets a new message.
+   */
+  kinds?: Map<string, Target[]>;
 }
 
 const NO_DEFAULTS: FieldDefaults = new Map();
 
-/** The additions of a topic, and the ICD that its new records read. */
-export interface TopicAdditions {
-  /** Absent, they read the ICD that the most records read, or a new one. */
-  icd?: icd.Key;
-  added: Addition[];
-}
+const NO_KINDS = new Map<string, Target[]>();
 
 /** What one add puts in the ICDs and the records of a task. */
 export interface Plan {
   extensions: Extension[];
   kinds: KindMessage[];
   /** The additions of each topic, by topic name. */
-  additions: Map<string, TopicAdditions>;
+  additions: Map<string, Addition[]>;
   /** The Default inputs of the fields that the add creates, by topic name. */
   inputs: Map<string, Inputs>;
+  /** The keys of the shapes whose records read a held message, by topic name. */
+  reused: Map<string, Set<string>>;
 }
 
 /** A Default input whose text spells no default of its field. */
@@ -136,13 +141,15 @@ export const planAdd = ({
     kinds: [],
     additions: new Map(),
     inputs: new Map(),
+    reused: new Map(),
   };
   const inputsOf = (topic: string): Inputs =>
     map.getOrInsert(plan.inputs, topic, () => new Map());
   const held = topics.map(({ topic }) => readsOf(recordsOf(topic), messagesOf));
   const nameIn = (topic: string) => (recordKey: string) => nameOf(topic, recordKey);
-  for (const { topic, shapes, picks, defaults = NO_DEFAULTS } of topics) {
-    const { extensions, kinds } = createExtensions(
+  for (const pick of topics) {
+    const { topic, shapes, picks, defaults = NO_DEFAULTS, kinds: targets } = pick;
+    const { extensions, kinds, reused } = createExtensions(
       shapes,
       picks,
       defaults,
@@ -150,7 +157,9 @@ export const planAdd = ({
       recordsOf(topic),
       draftOf,
       nameIn(topic),
+      targets ?? NO_KINDS,
     );
+    plan.reused.set(topic, reused);
     for (const { icd: icdKey, message, fields } of extensions)
       drafts.set(
         icdKey,
@@ -163,39 +172,38 @@ export const planAdd = ({
   }
   const appends: Appends = new Map();
   for (const [i, pick] of topics.entries()) {
-    const { topic, shapes, picks, defaults = NO_DEFAULTS, reading } = pick;
-    const target = reading?.icd ?? home;
+    const { topic, shapes, picks, defaults = NO_DEFAULTS, targets = [] } = pick;
     const added = createAdditions(
       shapes,
       picks,
       defaults,
       inputsOf(topic),
       held[i],
-      takenIn(target),
+      (icdKey) => takenIn(icdKey ?? home),
       nameIn(topic),
-      reading,
+      targets,
       appends,
     );
     if (added.length === 0) continue;
-    plan.additions.set(topic, { icd: reading?.icd, added });
-    map
-      .getOrInsert(making, target, () => [])
-      .push(
-        ...added.filter(({ reused }) => reused !== true).map(({ message }) => message),
-      );
+    plan.additions.set(topic, added);
+    for (const { icd: icdKey, message, shape, reused } of added)
+      if (reused !== true)
+        map.getOrInsert(making, icdKey ?? home, () => []).push(message);
+      else if (shape != null)
+        map.getOrInsert(plan.reused, topic, () => new Set()).add(shape);
   }
   if (record != null) {
-    const held = plan.additions.get(record);
-    const name = uniqueName(nameOf(record, ""), takenIn(held?.icd ?? home));
+    const added = plan.additions.get(record) ?? [];
+    // The empty record joins the ICD of the first addition of its topic.
+    const icdKey = added.at(0)?.icd;
+    const name = uniqueName(nameOf(record, ""), takenIn(icdKey ?? home));
     const empty: Addition = {
+      ...(icdKey == null ? {} : { icd: icdKey }),
       message: createMessage(name),
       recordKeys: [""],
       fields: [],
     };
-    plan.additions.set(record, {
-      icd: held?.icd,
-      added: [...(held?.added ?? []), empty],
-    });
+    plan.additions.set(record, [...added, empty]);
   }
   return plan;
 };

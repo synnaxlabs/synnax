@@ -64,9 +64,14 @@ type (
 	// CreateRequest holds the policies to create.
 	CreateRequest struct {
 		Policies []rbacpolicy.Policy `json:"policies"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse holds the created policies.
-	CreateResponse = CreateRequest
+	CreateResponse struct {
+		Policies []rbacpolicy.Policy `json:"policies"`
+	}
 )
 
 // Create creates the policies in the request. It returns a validation error when a
@@ -76,11 +81,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.Policy.NewWriter(tx, allowInternal)
+	w := s.internal.Policy.NewWriter(tx, allowInternal).
+		WithDispatchKey(req.DispatchKey)
 	if err := w.CreateMany(ctx, &req.Policies); err != nil {
-		return CreateRequest{}, err
+		return CreateResponse{}, err
 	}
-	return req, nil
+	return CreateResponse{Policies: req.Policies}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single policy. DispatchKey

@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -52,8 +53,8 @@ TEST(ControlPipeline, testHappyPath) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
-    control.stop();
 }
 
 /// @brief it should report missed commands to the sink and keep running.
@@ -76,6 +77,7 @@ TEST(ControlPipeline, ReportsMissedCommands) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_GE(
         streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -83,7 +85,6 @@ TEST(ControlPipeline, ReportsMissedCommands) {
     streamer_factory->config.on_missed();
     ASSERT_EQ(sink->misses, 1);
     ASSERT_NIL(sink->stop_err);
-    control.stop();
 }
 
 /// @brief it should stop and report error when streamer open fails with unknown error.
@@ -100,6 +101,7 @@ TEST(ControlPipeline, testUnknownErrOnOpen) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 0);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -151,12 +153,12 @@ void assert_open_retries(const x::errors::Error &open_err) {
     );
 
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(
         streamer_factory->streamer_opens.load(std::memory_order_acquire),
         3
     );
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
-    control.stop();
 }
 }
 
@@ -185,11 +187,11 @@ TEST(ControlPipeline, OpenedFollowsStreamerOpen) {
         x::breaker::Config{}
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     EXPECT_EQ(sink->opens.load(), 0);
     release.set_value();
     ASSERT_EVENTUALLY_EQ(sink->opens.load(), 1);
-    control.stop();
 }
 
 /// @brief it should not tell the sink the streamer is open when it fails to open.
@@ -206,6 +208,7 @@ TEST(ControlPipeline, OpenedSkippedOnOpenFailure) {
         x::breaker::Config{}
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 1);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -250,6 +253,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 4);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -287,6 +291,7 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
     control.stop();
     ASSERT_NIL(sink->stop_err);
@@ -311,6 +316,7 @@ TEST(ControlPipeline, StopsOnLicenseErrorPastLimit) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
     control.stop();
     ASSERT_EQ(factory->opens.load(), 2);

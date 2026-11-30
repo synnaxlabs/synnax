@@ -1431,7 +1431,7 @@ TEST(DeviceTest, InterruptEndsWaitForBusyConnection) {
     ASSERT_NIL(busy->read_registers(HoldingRegister, 0, 1, &reg));
 
     slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(800));
-    std::thread slow([&] {
+    std::jthread slow([&] {
         uint16_t r = 0;
         ASSERT_NIL(busy->read_registers(HoldingRegister, 0, 1, &r));
     });
