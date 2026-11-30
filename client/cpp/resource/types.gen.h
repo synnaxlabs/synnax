@@ -56,4 +56,5 @@ constexpr const char *TYPE_KAFKA_CLUSTER = "kafka_cluster";
 constexpr const char *TYPE_SIFT_ENVIRONMENT = "sift_environment";
 constexpr const char *TYPE_TCP_SERVER = "tcp_server";
 constexpr const char *TYPE_UDP_SOCKET = "udp_socket";
+constexpr const char *TYPE_SERIAL_PORT = "serial_port";
 }

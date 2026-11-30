@@ -211,7 +211,8 @@ TEST(ResourceID, testProtoRoundTripTypedDevices) {
           TYPE_OPCUA_SERVER,
           TYPE_SIFT_ENVIRONMENT,
           TYPE_TCP_SERVER,
-          TYPE_UDP_SOCKET}) {
+          TYPE_UDP_SOCKET,
+          TYPE_SERIAL_PORT}) {
         const ID original{.type = type, .key = "key"};
         const auto pb = ASSERT_NIL_P(original.to_proto());
         const auto parsed = ASSERT_NIL_P(ID::from_proto(pb));

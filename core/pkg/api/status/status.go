@@ -114,7 +114,8 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
-		resource.TypeUDPSocket:
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 	return err
 }

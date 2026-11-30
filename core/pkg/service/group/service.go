@@ -338,7 +338,8 @@ func (w Writer) parentScope(
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
-		resource.TypeUDPSocket:
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 	return "", validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,

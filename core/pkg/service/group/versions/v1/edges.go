@@ -284,7 +284,8 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
-		resource.TypeUDPSocket:
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 }
 
