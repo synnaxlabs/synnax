@@ -76,7 +76,7 @@ const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
 const contextMenuItems = Component.renderProp(ContextMenuItem);
 
 const resolve = (device: Device.Device, ch: WriteChannel) => ({
-  cmdChannel: Device.commandChannel(device.properties, ch),
+  cmdChannel: Device.commandChannel(Device.fromProperties(device.properties), ch),
 });
 
 const TaskForm: FC = createForm<WriteChannel>({
@@ -109,11 +109,6 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       }
     }
     if (commandsToCreate.length > 0) {
-      if (
-        target.bindings.write.channels == null ||
-        Array.isArray(target.bindings.write.channels)
-      )
-        target.bindings.write.channels = {};
       const commandIndexes = await client.channels.create(
         commandsToCreate.map(({ name, nodeName }) => ({
           name: primitive.isNonZero(name)

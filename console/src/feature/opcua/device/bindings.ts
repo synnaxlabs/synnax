@@ -14,8 +14,27 @@ import { type Properties, SCHEMAS } from "@/feature/opcua/device/types";
 import { FLAGS } from "@/flags";
 import { Device as PlatformDevice } from "@/platform/device";
 
-/** The channels that a server binds to its nodes, in the shape of device properties. */
-export type Bindings = Pick<Properties, "read" | "write">;
+/** A channel bound to a node, or to a member of the node's structure value. */
+export interface ReadBinding {
+  node: string;
+  /** The path of the member, or empty for the whole node. */
+  field: string;
+  channel: channel.Key;
+}
+
+/** A command channel bound to a node. */
+export interface WriteBinding {
+  node: string;
+  channel: channel.Key;
+}
+
+/** The channels that a server binds to its nodes. */
+export interface Bindings {
+  /** The index channels of the reads. */
+  indexes: channel.Key[];
+  reads: ReadBinding[];
+  writes: WriteBinding[];
+}
 
 /** An OPC UA server that a task configures, with the channels bound to its nodes. */
 export interface Target {
@@ -25,17 +44,47 @@ export interface Target {
   bindings: Bindings;
 }
 
+/** @returns the bindings that the properties of a generic device hold. */
+export const fromProperties = ({ read, write }: Properties): Bindings => ({
+  indexes: read.indexes,
+  reads: [
+    ...Object.entries(read.channels).map(([node, channel]) => ({
+      node,
+      field: "",
+      channel,
+    })),
+    ...read.fields.map(({ nodeId, field, channel }) => ({
+      node: nodeId,
+      field,
+      channel,
+    })),
+  ],
+  writes: Object.entries(write.channels).map(([node, channel]) => ({ node, channel })),
+});
+
+const toProperties = ({
+  indexes,
+  reads,
+  writes,
+}: Bindings): Pick<Properties, "read" | "write"> => ({
+  read: {
+    indexes,
+    channels: Object.fromEntries(
+      reads.filter(({ field }) => field === "").map((b) => [b.node, b.channel]),
+    ),
+    fields: reads
+      .filter(({ field }) => field !== "")
+      .map(({ node, field, channel }) => ({ nodeId: node, field, channel })),
+  },
+  write: { channels: Object.fromEntries(writes.map((b) => [b.node, b.channel])) },
+});
+
 const retrieveGeneric = async (client: Synnax, key: string): Promise<Target> => {
   const { name, rack, properties } = await client.devices.retrieve({
     key,
     schemas: SCHEMAS,
   });
-  return {
-    key,
-    name,
-    rack,
-    bindings: { read: properties.read, write: properties.write },
-  };
+  return { key, name, rack, bindings: fromProperties(properties) };
 };
 
 const writeGeneric = async (
@@ -47,38 +96,24 @@ const writeGeneric = async (
   const { properties } = await client.devices.retrieve({ key, schemas: SCHEMAS });
   await PlatformDevice.setProperties(
     client,
-    { key, properties: { ...properties, ...after } },
-    { ...properties, ...before },
+    { key, properties: { ...properties, ...toProperties(after) } },
+    { ...properties, ...toProperties(before) },
     SCHEMAS,
   );
 };
-
-type Bound = Pick<opcua.server.Read, "node" | "field" | "channel">;
 
 const toBindings = ({ reads, writes, unresolved }: opcua.server.Server): Bindings => {
   const allReads = [
     ...reads,
     ...unresolved.flatMap((b) => (b.kind === "read" ? [b] : [])),
   ];
-  const allWrites = [
-    ...writes,
-    ...unresolved.flatMap((b) => (b.kind === "write" ? [b] : [])),
-  ];
   return {
-    read: {
-      indexes: [...new Set(allReads.map(({ index }) => index))],
-      channels: Object.fromEntries(
-        allReads.filter(({ field }) => field === "").map((b) => [b.node, b.channel]),
-      ),
-      fields: allReads
-        .filter(({ field }) => field !== "")
-        .map(({ node, field, channel }) => ({ nodeId: node, field, channel })),
-    },
-    write: {
-      channels: Object.fromEntries(
-        allWrites.map(({ node, channel }) => [node, channel]),
-      ),
-    },
+    indexes: [...new Set(allReads.map(({ index }) => index))],
+    reads: allReads.map(({ node, field, channel }) => ({ node, field, channel })),
+    writes: [
+      ...writes,
+      ...unresolved.flatMap((b) => (b.kind === "write" ? [b] : [])),
+    ].map(({ node, channel }) => ({ node, channel })),
   };
 };
 
@@ -87,44 +122,23 @@ const retrieveTyped = async (client: Synnax, key: string): Promise<Target> => {
   return { key, name: server.name, rack: server.rack, bindings: toBindings(server) };
 };
 
-/** The read of each channel. */
-const readsOf = ({ read }: Bindings): Map<channel.Key, Bound> =>
-  new Map([
-    ...Object.entries(read.channels).map(([node, channel]): [channel.Key, Bound] => [
-      channel,
-      { node, field: "", channel },
-    ]),
-    ...read.fields.map(({ nodeId, field, channel }): [channel.Key, Bound] => [
-      channel,
-      { node: nodeId, field, channel },
-    ]),
-  ]);
-
-/** The write of each channel. */
-const writesOf = ({ write }: Bindings): Map<channel.Key, Bound> =>
-  new Map(
-    Object.entries(write.channels).map(([node, channel]) => [
-      channel,
-      { node, field: "", channel },
-    ]),
-  );
-
-interface Changes {
+interface Changes<B extends WriteBinding> {
   /** The bindings of the channels that after binds and before does not. */
-  bound: Bound[];
+  bound: B[];
   /** The channels that before binds and after does not. */
   unbound: channel.Key[];
 }
 
 // The Core and the scan task rewrite the node ID of a binding, so a binding compares by
 // its channel.
-const changes = (
-  before: Map<channel.Key, Bound>,
-  after: Map<channel.Key, Bound>,
-): Changes => ({
-  bound: [...after.values()].filter(({ channel }) => !before.has(channel)),
-  unbound: [...before.keys()].filter((ch) => !after.has(ch)),
-});
+const changes = <B extends WriteBinding>(before: B[], after: B[]): Changes<B> => {
+  const held = new Set(before.map(({ channel }) => channel));
+  const kept = new Set(after.map(({ channel }) => channel));
+  return {
+    bound: after.filter(({ channel }) => !held.has(channel)),
+    unbound: [...held].filter((ch) => !kept.has(ch)),
+  };
+};
 
 /** Names its namespace by index, so only the scan task can resolve it. */
 const isUnresolved = ({ node }: { node: string }): boolean =>
@@ -149,8 +163,8 @@ const writeTyped = async (
   before: Bindings,
   after: Bindings,
 ): Promise<void> => {
-  const reads = changes(readsOf(before), readsOf(after));
-  const writes = changes(writesOf(before), writesOf(after));
+  const reads = changes(before.reads, after.reads);
+  const writes = changes(before.writes, after.writes);
   const boundReads = reads.bound.map(({ channel }) => channel);
   const indexes = new Map(
     (boundReads.length === 0 ? [] : await client.channels.retrieve(boundReads)).map(
@@ -176,6 +190,40 @@ const writeTyped = async (
   if (actions.length > 0) await client.opcua.servers.dispatch(key, actions);
 };
 
+const CORE_NAMESPACE = "http://opcfoundation.org/UA/";
+
+const normalizeIdentifier = (body: string): string => {
+  if (body.length < 3 || body[1] !== "=") return body;
+  const type = body[0].toLowerCase();
+  const identifier = body.slice(2);
+  if (type === "i" && /^\d+$/.test(identifier)) return `i=${Number(identifier)}`;
+  if (type === "g") return `g=${identifier.toLowerCase()}`;
+  return `${type}=${identifier}`;
+};
+
+// The form that the Core stores a node ID in: no namespace for namespace 0, nsu=<uri>
+// for a namespace URI, and ns=<index> only while the binding is unresolved.
+const normalizeNode = (id: string): string => {
+  const cut = id.indexOf(";");
+  const prefix = cut === -1 ? "" : id.slice(0, cut).toLowerCase();
+  const body = normalizeIdentifier(id.slice(cut + 1));
+  if (prefix.startsWith("nsu=")) {
+    const uri = decodeURIComponent(id.slice(4, cut));
+    if (uri === CORE_NAMESPACE) return body;
+    return `nsu=${uri.replaceAll("%", "%25").replaceAll(";", "%3B")};${body}`;
+  }
+  if (prefix.startsWith("ns=") && /^\d+$/.test(prefix.slice(3))) {
+    const index = Number(prefix.slice(3));
+    return index === 0 ? body : `ns=${index};${body}`;
+  }
+  return normalizeIdentifier(id);
+};
+
+// A generic device stores its node IDs as record keys, which the Core camel-cases.
+const nodeForms = FLAGS.typedOPCUAServers
+  ? (id: string): string[] => [normalizeNode(id)]
+  : (id: string): string[] => [id, caseconv.snakeToCamel(id)];
+
 /** A task channel that reads a node, or a member of the node's structure value. */
 export interface ReadSource {
   nodeId: string;
@@ -184,41 +232,32 @@ export interface ReadSource {
   channel: channel.Key;
 }
 
-const findField = ({ read }: Bindings, { nodeId, field }: ReadSource) =>
-  read.fields.find((f) => f.nodeId === nodeId && f.field === field);
+const isReadOf = ({ nodeId, field }: ReadSource) => {
+  const forms = nodeForms(nodeId);
+  return (b: ReadBinding): boolean => b.field === field && forms.includes(b.node);
+};
 
 /**
  * @returns the channel that the bindings bind to the source, or zero for none. The
  * channel of the source wins while the bindings hold it, as the Core and the scan task
  * can rewrite the node ID of a binding.
  */
-export const readChannel = (bindings: Bindings, source: ReadSource): channel.Key => {
-  const { read } = bindings;
-  if (source.channel !== 0 && readsOf(bindings).has(source.channel))
+export const readChannel = ({ reads }: Bindings, source: ReadSource): channel.Key => {
+  if (source.channel !== 0 && reads.some(({ channel }) => channel === source.channel))
     return source.channel;
-  if (source.field !== "") return findField(bindings, source)?.channel ?? 0;
-  return (
-    read.channels[source.nodeId] ??
-    read.channels[caseconv.snakeToCamel(source.nodeId)] ??
-    0
-  );
+  return reads.find(isReadOf(source))?.channel ?? 0;
 };
 
-/** Binds the channel to the source in place, in place of the channel of the source. */
+/**
+ * Binds the channel to the source in place, in place of the channel of the source and
+ * of the channel bound to its node.
+ */
 export const bindRead = (bindings: Bindings, source: ReadSource, key: channel.Key) => {
-  const { read } = bindings;
-  const { nodeId, field, channel } = source;
-  Object.entries(read.channels).forEach(([node, ch]) => {
-    if (ch === channel) delete read.channels[node];
-  });
-  read.fields = read.fields.filter((f) => f.channel !== channel);
-  if (field === "") {
-    read.channels[nodeId] = key;
-    return;
-  }
-  const existing = findField(bindings, source);
-  if (existing != null) existing.channel = key;
-  else read.fields.push({ nodeId, field, channel: key });
+  const matches = isReadOf(source);
+  bindings.reads = bindings.reads.filter(
+    (b) => b.channel !== source.channel && !matches(b),
+  );
+  bindings.reads.push({ node: source.nodeId, field: source.field, channel: key });
 };
 
 /** A task channel that commands a node. */
@@ -228,30 +267,40 @@ export interface WriteSource {
   cmdChannel: channel.Key;
 }
 
+const isWriteOf = ({ nodeId }: WriteSource) => {
+  const forms = nodeForms(nodeId);
+  return (b: WriteBinding): boolean => forms.includes(b.node);
+};
+
 /**
  * @returns the command channel that the bindings bind to the source, or zero for none.
  * The channel of the source wins while the bindings hold it, as the Core and the scan
  * task can rewrite the node ID of a binding.
  */
 export const commandChannel = (
-  bindings: Bindings,
-  { nodeId, cmdChannel }: WriteSource,
+  { writes }: Bindings,
+  source: WriteSource,
 ): channel.Key => {
-  const { channels } = bindings.write;
-  if (cmdChannel !== 0 && writesOf(bindings).has(cmdChannel)) return cmdChannel;
-  return channels[nodeId] ?? channels[caseconv.snakeToCamel(nodeId)] ?? 0;
+  const { cmdChannel } = source;
+  if (cmdChannel !== 0 && writes.some(({ channel }) => channel === cmdChannel))
+    return cmdChannel;
+  return writes.find(isWriteOf(source))?.channel ?? 0;
 };
 
-/** Binds the channel to the source in place, in place of the channel of the source. */
+/**
+ * Binds the channel to the source in place, in place of the channel of the source and
+ * of the channel bound to its node.
+ */
 export const bindCommand = (
-  { write }: Bindings,
-  { nodeId, cmdChannel }: WriteSource,
+  bindings: Bindings,
+  source: WriteSource,
   key: channel.Key,
 ) => {
-  Object.entries(write.channels).forEach(([node, ch]) => {
-    if (ch === cmdChannel) delete write.channels[node];
-  });
-  write.channels[nodeId] = key;
+  const matches = isWriteOf(source);
+  bindings.writes = bindings.writes.filter(
+    (b) => b.channel !== source.cmdChannel && !matches(b),
+  );
+  bindings.writes.push({ node: source.nodeId, channel: key });
 };
 
 /**

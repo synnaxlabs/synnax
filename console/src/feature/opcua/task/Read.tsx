@@ -110,7 +110,7 @@ const getChannelKeyAndID: ChannelKeyAndIDGetter<ReadChannel> = ({ channel, key }
 });
 
 const resolve = (device: Device.Device, ch: ReadChannel) => ({
-  channel: Device.readChannel(device.properties, ch),
+  channel: Device.readChannel(Device.fromProperties(device.properties), ch),
 });
 
 const TaskForm: FC = createForm<ReadChannel>({
@@ -147,8 +147,7 @@ const determineIndexChannel = async ({
           throw new Error(
             `${indexChannelInTaskConfig.nodeName} already exists as ${name}, which is not an index channel. Disable "use as index" on ${indexChannelInTaskConfig.nodeName} and reconfigure.`,
           );
-        if (!target.bindings.read.indexes.includes(key))
-          target.bindings.read.indexes.push(key);
+        if (!target.bindings.indexes.includes(key)) target.bindings.indexes.push(key);
         Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
         return key;
       } catch (e) {
@@ -159,7 +158,7 @@ const determineIndexChannel = async ({
       dataType: "timestamp",
       isIndex: true,
     });
-    target.bindings.read.indexes.push(key);
+    target.bindings.indexes.push(key);
     Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
     return key;
   }
@@ -170,8 +169,8 @@ const determineIndexChannel = async ({
     if (existingChannelKey)
       try {
         const { index } = await client.channels.retrieve(existingChannelKey);
-        if (!target.bindings.read.indexes.includes(index))
-          target.bindings.read.indexes.push(index);
+        if (!target.bindings.indexes.includes(index))
+          target.bindings.indexes.push(index);
         return index;
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
@@ -184,7 +183,7 @@ const determineIndexChannel = async ({
     dataType: "timestamp",
     isIndex: true,
   });
-  target.bindings.read.indexes.push(idxCh.key);
+  target.bindings.indexes.push(idxCh.key);
   return idxCh.key;
 };
 
