@@ -152,9 +152,9 @@ var _ = Describe("Dispatch", func() {
 		transport.CertificateDispatch.BindHandler(func(
 			_ context.Context,
 			req certificate.DispatchRequest,
-		) (struct{}, error) {
+		) (certificate.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return certificate.DispatchResponse{}, nil
 		})
 		client := grpccertificate.NewCertificateDispatchServiceClient(conn)
 		key := uuid.New()
@@ -177,8 +177,8 @@ var _ = Describe("Dispatch", func() {
 		transport.CertificateDispatch.BindHandler(func(
 			context.Context,
 			certificate.DispatchRequest,
-		) (struct{}, error) {
-			return struct{}{}, nil
+		) (certificate.DispatchResponse, error) {
+			return certificate.DispatchResponse{}, nil
 		})
 		client := grpccertificate.NewCertificateDispatchServiceClient(conn)
 		Expect(client.Exec(ctx, &grpccertificate.DispatchRequest{

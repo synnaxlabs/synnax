@@ -31,10 +31,11 @@ using RetrieveClient = freighter::UnaryClient<
     ::api::certificate::pb::RetrieveRequest,
     ::api::certificate::pb::RetrieveResponse>;
 
-/// @brief Freighter set transport.
+/// @brief Freighter create transport.
 using CreateClient = freighter::
     UnaryClient<grpc::certificate::CreateRequest, grpc::certificate::CreateResponse>;
 
+/// @brief Freighter dispatch transport.
 using DispatchClient = freighter::
     UnaryClient<grpc::certificate::DispatchRequest, google::protobuf::Empty>;
 
@@ -85,6 +86,8 @@ public:
 
     /// @brief renames the certificate with the given key, and the secret of its
     /// private key.
+    /// @param key the key of the certificate to rename.
+    /// @param name the new name of the certificate.
     [[nodiscard]] x::errors::Error
     rename(const Key &key, const std::string &name) const;
 
