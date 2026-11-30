@@ -17,6 +17,9 @@ BROWSER = "browser"
 NI = "ni"
 """The NI devices of the machine. Only the first Core's Driver reaches them."""
 
+MODBUS_RELAY = "modbus relay"
+"""The Modbus relay of the HITL station. Only one test at a time switches its relays."""
+
 CRIO = "crio"
 """The cRIO of the HITL station. Only one Driver at a time runs on it."""
 
