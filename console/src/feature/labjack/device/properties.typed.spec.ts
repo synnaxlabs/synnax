@@ -175,6 +175,29 @@ describe("LabJack.Device properties with typed devices", async () => {
     expect(ports.analogOutput).toEqual({});
   });
 
+  it("should take back a channel whose name exists with the same index", async () => {
+    const index = await createChannel(true);
+    const name = uniqueName("labjack_port");
+    const [first] = await LabJack.Device.createChannels(client, [
+      { name, dataType: "float32", index },
+    ]);
+    const [again] = await LabJack.Device.createChannels(client, [
+      { name, dataType: "float32", index },
+    ]);
+    expect(again.key).toBe(first.key);
+  });
+
+  it("should refuse a name that exists with another index", async () => {
+    const name = uniqueName("labjack_port");
+    const [a, b] = await Promise.all([0, 1].map(() => createChannel(true)));
+    await LabJack.Device.createChannels(client, [
+      { name, dataType: "float32", index: a },
+    ]);
+    await expect(
+      LabJack.Device.createChannels(client, [{ name, dataType: "float32", index: b }]),
+    ).rejects.toThrow(`Channel ${name} already exists`);
+  });
+
   it("should read the properties of a typed device in a hook", async () => {
     const dev = await create();
     const wrapper = await createAsyncSynnaxWrapper({ client });
