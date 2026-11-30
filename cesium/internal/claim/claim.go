@@ -263,7 +263,8 @@ func (s *Set[R]) holdAt(tr telem.TimeRange) *hold {
 // ResourceAt returns the resource of a region that tr reaches, preferring a bounded
 // region, and false when there is none. Unless a bounded region reaches tr, it first
 // waits for each hold and each region that is opening on tr, so a caller must not hold
-// a lock that the holder or the opener needs.
+// a lock that the holder or the opener needs. The caller holds no claim on the
+// resource, so it may read only state that is safe to read without one.
 func (s *Set[R]) ResourceAt(tr telem.TimeRange) (R, bool) {
 	for {
 		res, ok, wait := s.resourceAt(tr)
