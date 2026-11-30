@@ -678,7 +678,7 @@ var _ = Describe("Discover", func() {
 						placed[i] = [2]int64{int64(r.Partition), r.Offset}
 					}
 					Expect(placed).To(Equal([][2]int64{{2, 1}, {1, 1}}))
-					Expect(t.Shapes[0].Count).To(Equal(2))
+					Expect(t.Shapes[0].Count).To(Equal(uint32(2)))
 				},
 			)
 
@@ -723,7 +723,7 @@ var _ = Describe("Discover", func() {
 					t, truncated := sampleNewest(ctx, topic, 20)
 					Expect(truncated).To(BeTrue())
 					Expect(t.Shapes).To(HaveLen(1))
-					Expect(t.Shapes[0].Count).To(Equal(18))
+					Expect(t.Shapes[0].Count).To(Equal(uint32(18)))
 					Expect(offsetsOf(t)).To(Equal([]int64{19}))
 				},
 			)
