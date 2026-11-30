@@ -298,7 +298,7 @@ var _ = Describe("Module", func() {
 					{Name: "parent", Type: types.String(), Value: ""},
 					{Name: "color", Type: types.String(), Value: ""},
 				}, Outputs: create.Outputs}}
-				state := node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}})
+				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}}))
 				cfg.State = state.Node("")
 				Expect(mod.Create(cfg)).Error().
 					To(MatchError(ContainSubstring("ranges.create inputs")))
@@ -315,7 +315,7 @@ var _ = Describe("Module", func() {
 						Outputs: end.Outputs,
 					},
 				}
-				state := node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}})
+				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}}))
 				cfg.State = state.Node("")
 				Expect(mod.Create(cfg)).Error().
 					To(MatchError(ContainSubstring("ranges.end inputs")))
