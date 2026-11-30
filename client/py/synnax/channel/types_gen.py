@@ -271,6 +271,9 @@ class New(BaseModel):
             virtual channels can have a policy of shared concurrency.
         status: Is the current operational status of the channel.
         group: Is the group the channel sits in, if any.
+        path: Is the names of the channel's folders from the top, then its name, joined
+            by '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -286,6 +289,7 @@ class New(BaseModel):
     concurrency: control.Concurrency = control.Concurrency.exclusive
     status: Status | None = Field(default=None, exclude=True)
     group: group_.Key | None = None
+    path: str | None = None
 
     @_override
     def __hash__(self) -> int:
