@@ -136,7 +136,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			password.RetrieveRequest,
 			password.RetrieveResponse,
 		](router, "/api/v1/auth/password/retrieve"),
-		AuthPasswordDispatch: unary[password.DispatchRequest, struct{}](
+		AuthPasswordDispatch: unary[password.DispatchRequest, password.DispatchResponse](
 			router,
 			"/api/v1/auth/password/dispatch",
 		),

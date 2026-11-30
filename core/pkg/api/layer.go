@@ -104,7 +104,7 @@ type Transport struct {
 		password.RetrieveResponse,
 	]
 	// AuthPasswordDispatch applies actions to a password.
-	AuthPasswordDispatch freighter.UnaryServer[password.DispatchRequest, struct{}]
+	AuthPasswordDispatch freighter.UnaryServer[password.DispatchRequest, password.DispatchResponse]
 	// AuthPasswordSet sets the caller's password or another user's.
 	AuthPasswordSet freighter.UnaryServer[password.SetRequest, password.SetResponse]
 	// USER

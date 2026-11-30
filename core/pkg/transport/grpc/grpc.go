@@ -120,7 +120,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apipassword.RetrieveRequest,
 		apipassword.RetrieveResponse,
 	]{}
-	t.AuthPasswordDispatch = noop.UnaryServer[apipassword.DispatchRequest, struct{}]{}
+	t.AuthPasswordDispatch = noop.UnaryServer[
+		apipassword.DispatchRequest,
+		apipassword.DispatchResponse,
+	]{}
 	t.AuthPasswordSet = noop.UnaryServer[
 		apipassword.SetRequest,
 		apipassword.SetResponse,
