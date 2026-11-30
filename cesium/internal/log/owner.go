@@ -199,8 +199,7 @@ type Log struct {
 	lastEnd int64
 	markDue bool
 	// commitsFull is true once a Commit did not fit in this log file. The log then
-	// refuses every later Commit until the next file, so the durable Commits stay a
-	// prefix of the queue.
+	// refuses every later Commit in this file. The rule holds within one file only.
 	commitsFull bool
 	buf         []byte
 	wbuf        []byte
@@ -287,7 +286,9 @@ func (a Ack) Wait() (uint64, error) {
 // Append queues a copy of the bytes of e and its records, and returns at once. Entries
 // reach the log in the order of their Append calls. An entry that holds no Commit may
 // use the last DeleteReserve bytes of the file. After a failed write or sync, every
-// entry fails with that error until a restart.
+// entry fails with that error until a restart. After a refused entry that holds a
+// Commit, the caller must take back the segments of that Commit before it appends
+// another Commit of them.
 func (l *Log) Append(e *Entry) Ack {
 	a := Ack{done: make(chan result, 1)}
 	l.mu.Lock()
