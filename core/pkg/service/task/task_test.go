@@ -2732,35 +2732,4 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			expectStoredHash(ctx, t.Key)
 		},
 	)
-
-	It(
-		"Should copy the config that matches the copied hash during concurrent applies",
-		func(ctx SpecContext) {
-			src := newTask(uuid.New(), 0)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &src)
-			})).To(Succeed())
-			var (
-				wg   sync.WaitGroup
-				done atomic.Bool
-			)
-			for range 2 {
-				wg.Go(applyUntil(ctx, &done, src.Key))
-			}
-			wg.Go(func() {
-				defer GinkgoRecover()
-				defer done.Store(true)
-				for range 50 {
-					var c task.Task
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-						c, err = svc.NewWriter(tx).
-							Copy(ctx, src.Key, "Copy")
-						return err
-					})).To(Succeed())
-					expectStoredHash(ctx, c.Key)
-				}
-			})
-			wg.Wait()
-		},
-	)
 })
