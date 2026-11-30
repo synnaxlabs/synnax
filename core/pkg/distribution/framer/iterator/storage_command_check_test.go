@@ -316,7 +316,8 @@ var _ = Describe("Storage stream check", func() {
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		}}))[0]
-		keys := channel.Keys{idx.Key()}
+		keys := make(channel.Keys, 1, 1+n)
+		keys[0] = idx.Key()
 		for i := range n {
 			data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
 				Name:       fmt.Sprintf("check_data_%d", i),
