@@ -958,6 +958,18 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should require a field typed by a defaulted type parameter", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Range struct<T extends numeric = float64> {
+						lower T @validate required
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(`.lower = parser.required_field<double>("lower"),`)
+			})
 			It("Should refuse an empty required list", func() {
 				source := `
 					@cpp output "client/cpp/task"

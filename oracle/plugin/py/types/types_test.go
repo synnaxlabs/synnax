@@ -819,6 +819,26 @@ var _ = Describe("Python Types Plugin", func() {
 			))
 		})
 
+		It("Should bound a field typed by a defaulted type parameter", func() {
+			source := `
+				@py output "out"
+
+				Range struct<T extends numeric = float64> {
+					lower T {
+						@validate min 0
+					}
+				}
+			`
+			table, diag := Analyze(source, "range", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(typesPlugin.Generate(
+				&plugin.Request{Resolutions: table},
+			))
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`lower: float = Field(ge=0, allow_inf_nan=False)`,
+			))
+		})
+
 		It(
 			"Should merge a field's rules with the rules of its type chain",
 			func() {
