@@ -339,8 +339,15 @@ func (ps *ProgramState) ReadValue(key uint32) (telem.Series, bool) {
 }
 
 // writeValue writes a single value to a channel (for WASM runtime bindings).
-func (ps *ProgramState) writeValue(key uint32, value telem.Series) {
+// writeValue buffers a value that a function body writes to key, converted to the data
+// type of the channel. It fails, and buffers nothing, when value does not convert.
+func (ps *ProgramState) writeValue(key uint32, value telem.Series) error {
+	value, err := ps.convert(key, value)
+	if err != nil {
+		return err
+	}
 	ps.appendWriteSeries(ps.bodyWrites(key), key, value)
+	return nil
 }
 
 // bodyWrites returns the buffer that body writes to key go into. Writes to an indexed
@@ -405,9 +412,9 @@ func (ps *ProgramState) readSeries(
 // writeChannel buffers data and time for key, with data converted to the data type of
 // the channel. It fails, and buffers nothing, when data does not convert.
 func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error {
-	data, err := telem.Convert(data, ps.dataTypes[key])
+	data, err := ps.convert(key, data)
 	if err != nil {
-		return errors.Wrapf(err, "write to %s", ps.channelText(key))
+		return err
 	}
 	idx := ps.indexes[key]
 	if idx != 0 {
@@ -418,6 +425,15 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error 
 		ps.appendWriteSeries(ps.writes, idx, time)
 	}
 	return nil
+}
+
+// convert returns data in the data type of the channel of key.
+func (ps *ProgramState) convert(key uint32, data telem.Series) (telem.Series, error) {
+	converted, err := telem.Convert(data, ps.dataTypes[key])
+	if err != nil {
+		return telem.Series{}, errors.Wrapf(err, "write to %s", ps.channelText(key))
+	}
+	return converted, nil
 }
 
 // channelText returns the channel of key as errors name it.
