@@ -23,14 +23,12 @@ import (
 
 var _ = Describe("Properties", func() {
 	valid := serial.Properties{
-		Port: "/dev/ttyUSB0",
-		Line: port.Line{
-			BaudRate:    115200,
-			DataBits:    7,
-			Parity:      port.ParityEven,
-			StopBits:    port.StopBitsTwo,
-			FlowControl: port.FlowControlHardware,
-		},
+		Port:        "/dev/ttyUSB0",
+		BaudRate:    115200,
+		DataBits:    7,
+		Parity:      port.ParityEven,
+		StopBits:    port.StopBitsTwo,
+		FlowControl: port.FlowControlHardware,
 	}
 	defaults := port.Line{
 		BaudRate:    9600,

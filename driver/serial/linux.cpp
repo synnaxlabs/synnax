@@ -55,7 +55,8 @@ x::errors::Error apply(const synnax::serial::Properties &props, Settings &settin
     settings.c_cflag &= ~(PARENB | PARODD | CMSPAR);
     const auto &parity = props.parity;
     if (parity != synnax::serial::port::PARITY_NONE_) settings.c_cflag |= PARENB;
-    if (parity == synnax::serial::port::PARITY_ODD_ || parity == synnax::serial::port::PARITY_MARK_)
+    if (parity == synnax::serial::port::PARITY_ODD_ ||
+        parity == synnax::serial::port::PARITY_MARK_)
         settings.c_cflag |= PARODD;
     if (parity == synnax::serial::port::PARITY_MARK_ ||
         parity == synnax::serial::port::PARITY_SPACE_)
