@@ -172,37 +172,18 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
-		It("Should replace an existing device", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := createDevice(ctx)
 			grantWrites(ctx, d.Rack)
 			d = edit(d, func(b *device.Device) { b.Name = "Replaced" })
-			MustSucceed(create(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.CreateRequest{Devices: []device.Device{d}},
-			))
-			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal("Replaced"))
-		})
-
-		It("Should not replace a device without update access", func(
-			ctx SpecContext,
-		) {
-			d := createDevice(ctx)
-			grant(ctx, u, []access.Action{access.ActionCreate}, deviceType, statusType)
-			grant(
-				ctx,
-				u,
-				[]access.Action{access.ActionUpdate},
-				statusType,
-				d.Rack.ResourceID(),
-			)
-			replaced := edit(d, func(b *device.Device) { b.Name = "Replaced" })
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
-				apidevice.CreateRequest{Devices: []device.Device{replaced}},
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(
-				retrieveDevice(ctx, d.Key).Name,
-			).To(Equal(d.Name))
+				apidevice.CreateRequest{Devices: []device.Device{d}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieveDevice(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 	})
 

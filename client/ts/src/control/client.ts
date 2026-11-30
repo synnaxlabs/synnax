@@ -92,8 +92,8 @@ const transferListener = (): query.ListenerSpec<channel.Key, KeyedState> => ({
         updates
           .flatMap((u) => u.transfers)
           .forEach(({ from, to }) => {
-            if (to == null) table.delete(from.resource);
-            else table.set({ key: to.resource, ...to });
+            if (to == null) table.mirrorDelete([from.resource]);
+            else table.mirrorSet(to.resource, { key: to.resource, ...to });
           }),
       ),
   }),

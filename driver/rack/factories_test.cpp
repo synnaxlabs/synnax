@@ -18,7 +18,7 @@
 #include "driver/labjack/names.h"
 #include "driver/ni/names.h"
 #include "driver/rack/rack.h"
-#include "driver/serial/read_task.h"
+#include "driver/serial/serial.h"
 #include "driver/version/version.h"
 
 namespace driver::rack {
@@ -302,7 +302,7 @@ TEST(RackFactoriesTest, ListedSerialConfiguresItsTasks) {
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
         status.description,
-        "device: this field is required\nentries: at least one entry is required"
+        "device: this field is required\nentries: at least one entry must be enabled"
     );
 }
 }

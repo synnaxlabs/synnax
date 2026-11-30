@@ -70,7 +70,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the devices to create or replace.
+	// CreateRequest carries the devices to create.
 	CreateRequest struct {
 		// Devices are the devices to store. A nil key mints a new one.
 		Devices []device.Device `json:"devices"`
