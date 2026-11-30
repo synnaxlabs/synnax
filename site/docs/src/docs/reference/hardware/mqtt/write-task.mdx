@@ -56,18 +56,32 @@ UUID default.
 <Client.Tabs exclude={["typescript"]}>
   <Fragment slot="console">
 
-In the Console, a write task commands
-[Sparkplug B tags](/reference/hardware/mqtt/sparkplug#command-tags). To publish an ICD
-message to a plain topic, create the task in Python. The Console lists the plain targets
-of a task with their topic settings.
+In the Console, a write task publishes ICD messages to plain topics and commands
+[Sparkplug B tags](/reference/hardware/mqtt/sparkplug#command-tags).
 
 1. In the devices toolbar, right-click the broker and select **Create write task**. You
    can also run the "Create MQTT write task" command.
-2. Click **Add targets**. Select an edge node, then select the tags to command.
-3. Click **Add** _N_ **targets**.
-4. Click <Icon.Play /> (**Start**).
+2. Click **Add targets**. Under **Topics**, select the topics to write. Under
+   **Sparkplug B**, select an edge node, then select the tags to command.
+3. Click **Add** _N_ **targets**. Each topic and each tag becomes a target.
+4. Select a plain target to set its **Topic**, **Quality of service**, and **Retain**.
+   Under **Message**, click **Add field** to add a field to its message.
+5. Select a field to set its **Name**, **Pointer**, and **Type**. Under **Source**,
+   select **Channel** to send the commands of a channel, **Value** to send a fixed
+   value, or **Default** to send the default of the field, when it has one.
+6. Click <Icon.Play /> (**Start**).
 
-The Console creates a command channel for each target.
+A command topic often does not show under **Topics**. To add one, click **Add a topic by
+name**, enter the topic, and click **Add**. The Console adds the target at once.
+
+To send a message that an ICD already holds, set **Message format** in the dialog. With
+no message format, each topic gets a new message named after the topic, with a field for
+each value of the message that the topic sends most. A topic added by name gets a new
+message with no fields. The Console adds new messages to the ICD that most targets send,
+or to a new ICD named after the broker.
+
+The Console creates a command channel for each Sparkplug B target and for each field on
+a channel. A message needs at least one field on a channel.
 
   </Fragment>
   <Fragment slot="python">
