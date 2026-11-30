@@ -478,6 +478,111 @@ var _ = Describe("Typed cluster scan", func() {
 				Expect(stat.Description).
 					To(ContainSubstring("grant does not hold client certificate"))
 			})
+
+			// clientOn returns a cluster on a TLS broker whose client certificate is
+			// key.
+			clientOn := func(ctx SpecContext, key certificate.Key) kcluster.Cluster {
+				GinkgoHelper()
+				c, _ := clientCluster(ctx)
+				c.Transport = kcluster.Transport{Variant: kcluster.TLSTransport{
+					TLS: tls.TLS{
+						ServerTrust: tls.ServerTrust{
+							Variant: tls.ValidationDisabledServerTrust{},
+						},
+						ClientCertificate: &key,
+					},
+				}}
+				return c
+			}
+			// createFileCertificate stores a certificate file of the task rack with a
+			// key file.
+			createFileCertificate := func(ctx SpecContext) certificate.Key {
+				GinkgoHelper()
+				cert := certificate.Certificate{Variant: certificate.FileCertificate{
+					Name:            "Cluster client file",
+					CertificatePath: "/certs/client.pem",
+					PrivateKeyFile:  new("client-key.pem"),
+					Rack:            rackKey,
+				}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return certSvc.NewWriter(tx).Set(ctx, &cert, nil)
+				})).To(Succeed())
+				return cert.Base().Key
+			}
+			// grantFile lets the scan task test c once with the file certificate key.
+			grantFile := func(
+				ctx SpecContext,
+				c kcluster.Cluster,
+				key certificate.Key,
+			) map[string]any {
+				GinkgoHelper()
+				var g grant.Key
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					g, err = secretSvc.Grant(ctx, tx, grant.Grant{
+						Subject:      rackKey.ResourceID(),
+						Certificates: []certificate.Key{key},
+						Command: task.Command{
+							Task: scanTask.Key,
+							Type: "test_connection",
+							Key:  uuid.New().String(),
+							Args: toJSON(map[string]any{"cluster": c}),
+						},
+					})
+					return err
+				})).To(Succeed())
+				return map[string]any{"grant": g}
+			}
+
+			It("Should accept a file certificate that the grant holds", func(
+				ctx SpecContext,
+			) {
+				key := createFileCertificate(ctx)
+				c := clientOn(ctx, key)
+				stat := command(
+					ctx,
+					start(ctx),
+					"test_connection",
+					grantFile(ctx, c, key),
+					nil,
+				)
+				// The Core cannot read a key file of another rack.
+				expectSettingsFailure(stat, "")
+				Expect(stat.Description).ToNot(ContainSubstring("grant does not hold"))
+			})
+
+			It("Should refuse a file certificate with no grant", func(ctx SpecContext) {
+				c := clientOn(ctx, createFileCertificate(ctx))
+				args := map[string]any{"cluster": c}
+				stat := command(ctx, start(ctx), "test_connection", args, nil)
+				Expect(stat.Description).
+					To(ContainSubstring("grant does not hold client certificate"))
+			})
+
+			It("Should accept a stored certificate with no private key", func(
+				ctx SpecContext,
+			) {
+				pemText, _ := certtestutil.NewPair()
+				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
+					Base: certificate.Base{Name: "Cluster client without key"},
+					Pem:  pemText,
+				}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return certSvc.NewWriter(tx).Set(ctx, &cert, nil)
+				})).To(Succeed())
+				c := clientOn(ctx, cert.Base().Key)
+				args := map[string]any{"cluster": c}
+				stat := command(ctx, start(ctx), "test_connection", args, nil)
+				Expect(stat.Description).ToNot(ContainSubstring("grant does not hold"))
+			})
+
+			It("Should refuse a client certificate that does not exist", func(
+				ctx SpecContext,
+			) {
+				c := clientOn(ctx, uuid.New())
+				args := map[string]any{"cluster": c}
+				stat := command(ctx, start(ctx), "test_connection", args, nil)
+				expectSettingsFailure(stat, "not found")
+			})
 		})
 
 		It("Should refuse a grant that does not exist", func(ctx SpecContext) {

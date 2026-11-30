@@ -151,6 +151,9 @@ func checkClientCertificate(
 		Where(certificate.MatchKeys(key)).
 		Entry(&cert).
 		Exec(ctx, snap); err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return settingsFailure(err)
+		}
 		return err
 	}
 	switch v := cert.Variant.(type) {
