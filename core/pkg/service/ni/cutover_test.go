@@ -324,7 +324,7 @@ var _ = Describe("Cutover", func() {
 			Key:  "01BB4F2A",
 			Name: "Module",
 			Make: "NI",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"resource_name": "Dev1",
 				"hardware":      map[string]any{"ai_min_rate": 0},
 			},
