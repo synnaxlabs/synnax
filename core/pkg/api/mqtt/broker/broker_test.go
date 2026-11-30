@@ -117,11 +117,11 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		It("Should order by name in both directions", func(ctx SpecContext) {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
 			b := createBroker(ctx, func(b *broker.Broker) { b.Name = "b" })
 			a := createBroker(ctx, func(b *broker.Broker) { b.Name = "a" })
 			grantRetrieve(ctx)
-			byName := func(descending bool) []broker.Key {
+			byName := func(descending bool, after *apibroker.Cursor) []broker.Key {
 				GinkgoHelper()
 				res := MustSucceed(retrieve(
 					testutil.AuthedCtx(ctx, u),
@@ -131,6 +131,7 @@ var _ = Describe("Service", func() {
 								In: []broker.Key{a.Key, b.Key},
 							},
 						},
+						After: after,
 						Order: &apibroker.Order{
 							Field:      apibroker.OrderFieldName,
 							Descending: descending,
@@ -142,9 +143,38 @@ var _ = Describe("Service", func() {
 					func(e broker.Broker, _ int) broker.Key { return e.Key },
 				)
 			}
-			Expect(byName(false)).To(Equal([]broker.Key{a.Key, b.Key}))
-			Expect(byName(true)).To(Equal([]broker.Key{b.Key, a.Key}))
+			Expect(byName(false, nil)).To(Equal([]broker.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]broker.Key{b.Key, a.Key}))
+			pastA := &apibroker.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]broker.Key{b.Key}))
+			pastB := &apibroker.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]broker.Key{a.Key}))
 		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apibroker.RetrieveRequest, message string) {
+				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apibroker.RetrieveRequest{
+					Order: &apibroker.Order{Field: apibroker.OrderFieldName},
+					After: &apibroker.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apibroker.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apibroker.Order{Field: apibroker.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
 
 		It("Should reject a named broker when retrieve is not granted", func(
 			ctx SpecContext,
