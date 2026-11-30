@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	tlsv0 "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
@@ -311,7 +312,7 @@ var _ = Describe("msgpack", func() {
 	DescribeTable("Should round trip an auth",
 		func(a v0.Auth) {
 			var decoded v0.Auth
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(a)), &decoded)).
+			Expect(msgpack.Unmarshal(MustSucceed(msgpacktest.Marshal(a)), &decoded)).
 				To(Succeed())
 			Expect(decoded).To(Equal(a))
 		},
@@ -335,7 +336,7 @@ var _ = Describe("msgpack", func() {
 	DescribeTable("Should round trip a response",
 		func(r v0.Response) {
 			var decoded v0.Response
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(r)), &decoded)).
+			Expect(msgpack.Unmarshal(MustSucceed(msgpacktest.Marshal(r)), &decoded)).
 				To(Succeed())
 			Expect(decoded).To(Equal(r))
 		},
@@ -355,14 +356,14 @@ var _ = Describe("msgpack", func() {
 	)
 
 	It("Should reject an unknown auth type", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{"type": "oauth"}))
+		raw := MustSucceed(msgpacktest.Marshal(map[string]any{"type": "oauth"}))
 		var decoded v0.Auth
 		Expect(msgpack.Unmarshal(raw, &decoded)).
 			To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should reject an unknown expected value type", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{
+		raw := MustSucceed(msgpacktest.Marshal(map[string]any{
 			"expected_value_type": "date",
 		}))
 		var decoded v0.Response
@@ -372,7 +373,7 @@ var _ = Describe("msgpack", func() {
 
 	DescribeTable("Should reject a variant whose fields have the wrong type",
 		func(target any, fields map[string]any) {
-			raw := MustSucceed(msgpack.Marshal(fields))
+			raw := MustSucceed(msgpacktest.Marshal(fields))
 			Expect(msgpack.Unmarshal(raw, target)).
 				To(MatchError(ContainSubstring("msgpack: ")))
 		},

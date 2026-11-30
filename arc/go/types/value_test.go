@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/arc/types/pb"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -53,8 +53,8 @@ var _ = Describe("Value", func() {
 		func(value float64, t types.Type) {
 			param := types.Param{Name: "a", Type: t, Value: types.EncodeFloat(value)}
 			var decoded types.Param
-			Expect(msgpack.Codec.Decode(
-				MustSucceed(msgpack.Codec.Encode(param)), &decoded,
+			Expect(msgpacktest.Codec.Decode(
+				MustSucceed(msgpacktest.Codec.Encode(param)), &decoded,
 			)).To(Succeed())
 			expectFloat(decoded, value, t)
 		},

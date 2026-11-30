@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -34,7 +35,7 @@ var _ = Describe("User", func() {
 				LastName:  "Smith",
 				RootUser:  true,
 			}
-			data := MustSucceed(xmsgpack.Marshal(original))
+			data := MustSucceed(msgpacktest.Marshal(original))
 			var decoded v0.User
 			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Key).To(Equal(original.Key))
@@ -53,7 +54,7 @@ var _ = Describe("User", func() {
 				Key:      key,
 				Username: "bob",
 			}
-			data := MustSucceed(xmsgpack.Marshal(legacy))
+			data := MustSucceed(msgpacktest.Marshal(legacy))
 			var decoded v0.User
 			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Key).To(Equal(key))
@@ -68,7 +69,7 @@ var _ = Describe("User", func() {
 				"first_name": "Charlie",
 				"last_name":  "Brown",
 			}
-			data := MustSucceed(xmsgpack.Marshal(mixed))
+			data := MustSucceed(msgpacktest.Marshal(mixed))
 			var decoded v0.User
 			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Key).To(Equal(key))
@@ -100,7 +101,7 @@ var _ = Describe("NormalizeKeys", func() {
 		"Should lift a User row stored under the pre-v0.54 key format",
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
-			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(xmsgpack.Codec)))
+			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktest.Codec)))
 			StartRun(db.Run)
 			e := v0.User{Key: uuid.New(), Username: "ada"}
 			legacy := gorptestutil.SetPreV54Row(

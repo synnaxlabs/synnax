@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	statusv2 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -110,7 +110,7 @@ var _ = Describe("Status", Ordered, func() {
 				}
 				Expect(gorp.NewCreate[status.Key, status.Status[details]]().
 					Entry(&s).
-					Exec(ctx, gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))).
+					Exec(ctx, gorp.Wrap(store, gorp.WithCodec(msgpacktest.Codec)))).
 					To(Succeed())
 				DeferCleanup(func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

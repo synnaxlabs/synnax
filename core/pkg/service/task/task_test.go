@@ -47,7 +47,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/content"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
@@ -396,9 +396,9 @@ var _ = Describe("Task", Ordered, func() {
 				Running: true,
 				Cmd:     "start",
 			}
-			data := MustSucceed(msgpack.Codec.Encode(original))
+			data := MustSucceed(msgpacktest.Codec.Encode(original))
 			var decoded task.StatusDetails
-			Expect(msgpack.Codec.Decode(data, &decoded)).To(Succeed())
+			Expect(msgpacktest.Codec.Decode(data, &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(original))
 		})
 	})

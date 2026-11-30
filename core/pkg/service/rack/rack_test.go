@@ -36,7 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
@@ -292,7 +292,7 @@ var _ = Describe("Rack", Ordered, func() {
 		)
 	})
 	Describe("Key msgpack decoding", func() {
-		codec := msgpack.Codec
+		codec := msgpacktest.Codec
 		DescribeTable("Should decode rack.Key from various types",
 			func(value any, expected rack.Key) {
 				data := MustSucceed(codec.Encode(value))
@@ -2027,11 +2027,11 @@ var _ = Describe("Rack", Ordered, func() {
 			Entry("ORC with string details", orc.Codec, "running"),
 			Entry("ORC with array details", orc.Codec, []any{"running"}),
 			Entry("ORC with object details", orc.Codec, map[string]any{"rack": 1.5}),
-			Entry("msgpack with string details", msgpack.Codec, "running"),
-			Entry("msgpack with array details", msgpack.Codec, []any{"running"}),
+			Entry("msgpack with string details", msgpacktest.Codec, "running"),
+			Entry("msgpack with array details", msgpacktest.Codec, []any{"running"}),
 			Entry(
 				"msgpack with object details",
-				msgpack.Codec,
+				msgpacktest.Codec,
 				map[string]any{"rack": 1.5},
 			),
 		)

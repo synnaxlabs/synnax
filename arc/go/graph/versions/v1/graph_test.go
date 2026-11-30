@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/arc/graph/versions/v1"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,7 +47,7 @@ var _ = Describe("Graph", func() {
 						{Key: "n2", Type: "printer"},
 					},
 				}
-				data := MustSucceed(xmsgpack.Marshal(legacy))
+				data := MustSucceed(msgpacktest.Marshal(legacy))
 				var decoded v1.Graph
 				Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 				Expect(decoded.Nodes).To(HaveLen(2))

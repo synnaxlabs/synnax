@@ -43,7 +43,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,7 +60,7 @@ var _ = Describe("Migrations", func() {
 	It(
 		"Should migrate a legacy uint64-keyed task and its status to a UUID key",
 		func(ctx SpecContext) {
-			db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+			db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
 			StartRun(db.Run)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{
 				DB: db,
@@ -173,7 +173,7 @@ var _ = Describe("Migrations", func() {
 			// the same KV so the fixtures land in their real on-disk form.
 			node := testutil.NewNode(ctx)
 			db := node.DB
-			stageDB := gorp.Wrap(db.DB, gorp.WithCodec(msgpack.Codec))
+			stageDB := gorp.Wrap(db.DB, gorp.WithCodec(msgpacktest.Codec))
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{
 				DB: db,
 			}))

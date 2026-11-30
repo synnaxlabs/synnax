@@ -12,7 +12,7 @@ package testutil
 
 import (
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
@@ -20,5 +20,5 @@ import (
 // encodes entries with MessagePack, so entry types do not need to implement
 // orc.SelfCodec. The caller must close the returned DB.
 func OpenGorpMsgpackDB() *gorp.DB {
-	return gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
+	return gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec))
 }

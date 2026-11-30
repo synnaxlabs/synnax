@@ -19,7 +19,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v2"
 	color "github.com/synnaxlabs/x/color/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -30,7 +30,7 @@ var _ = Describe("Migration", func() {
 	// MessagePack codec, exactly as the pre-SY-4504 server persisted it.
 	seedV0 := func(ctx SpecContext, db *gorp.DB, s v0.Symbol) v0.Symbol {
 		GinkgoHelper()
-		legacyDB := gorp.Wrap(db.DB, gorp.WithCodec(msgpack.Codec))
+		legacyDB := gorp.Wrap(db.DB, gorp.WithCodec(msgpacktest.Codec))
 		t := MustOpen(gorp.OpenTable(
 			ctx, gorp.TableConfig[uuid.UUID, v0.Symbol]{DB: legacyDB},
 		))

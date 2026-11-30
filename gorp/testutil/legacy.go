@@ -15,7 +15,7 @@ import (
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp/internal/key"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -32,12 +32,12 @@ func SetPreV54Row(
 ) []byte {
 	ginkgo.GinkgoHelper()
 	prefix := testutil.MustSucceed(key.LegacyPrefix(typeName))
-	encodedKey := testutil.MustSucceed(msgpack.Codec.Encode(entryKey))
+	encodedKey := testutil.MustSucceed(msgpacktest.Codec.Encode(entryKey))
 	fullKey := make([]byte, 0, len(prefix)+len(encodedKey))
 	fullKey = append(fullKey, prefix...)
 	fullKey = append(fullKey, encodedKey...)
 	gomega.Expect(
-		kvDB.Set(ctx, fullKey, testutil.MustSucceed(msgpack.Codec.Encode(value))),
+		kvDB.Set(ctx, fullKey, testutil.MustSucceed(msgpacktest.Codec.Encode(value))),
 	).To(gomega.Succeed())
 	return fullKey
 }

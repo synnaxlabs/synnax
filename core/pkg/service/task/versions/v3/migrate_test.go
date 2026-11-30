@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
@@ -425,7 +425,7 @@ var _ = Describe("NewMigration", func() {
 			// Released cores encoded rows with msgpack, which accepts NaN; the
 			// current orc codec rejects it, so the row seeds through a
 			// msgpack-codec wrap of the same KV to mimic legacy on-disk data.
-			legacyDB := gorp.Wrap(memDB, gorp.WithCodec(msgpack.Codec))
+			legacyDB := gorp.Wrap(memDB, gorp.WithCodec(msgpacktest.Codec))
 			t := v2.Task{
 				Key:    key,
 				Name:   "NaN Task",

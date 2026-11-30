@@ -18,7 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
@@ -236,9 +236,9 @@ var _ = Describe("Object", func() {
 	})
 	It("Should work with Codec", func() {
 		jsonStr := `{"name":"test","value":123}`
-		b := MustSucceed(xmsgpack.Codec.Encode(jsonStr))
+		b := MustSucceed(msgpacktest.Codec.Encode(jsonStr))
 		var result xjson.Object
-		Expect(xmsgpack.Codec.Decode(b, &result)).To(Succeed())
+		Expect(msgpacktest.Codec.Decode(b, &result)).To(Succeed())
 		Expect(result).To(Equal(xjson.Object{"name": "test", "value": 123.0}))
 	})
 })

@@ -22,7 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -84,7 +84,9 @@ var _ = Describe("DB", func() {
 			nameIdx *gorp.LookupIndex[int32, indexedEntry, string]
 		)
 		BeforeEach(func() {
-			runDB = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+			runDB = DeferClose(
+				gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)),
+			)
 			nameIdx = gorp.NewLookupIndex(
 				"name", func(e *indexedEntry) string { return e.Name },
 			)
@@ -146,7 +148,7 @@ var _ = Describe("DB", func() {
 			)))
 			runDB = DeferClose(gorp.Wrap(
 				memkv.New(),
-				gorp.WithCodec(msgpack.Codec),
+				gorp.WithCodec(msgpacktest.Codec),
 				gorp.WithInstrumentation(ins),
 			))
 			opened := make(chan error, 1)
@@ -199,7 +201,7 @@ var _ = Describe("DB", func() {
 		})
 
 		It("Should fail a Run after Close", func(ctx SpecContext) {
-			closed := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
+			closed := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec))
 			Expect(closed.Close()).To(Succeed())
 			Expect(
 				closed.Run(ctx),
@@ -216,7 +218,7 @@ var _ = Describe("DB", func() {
 			var kvs *blockingDB
 			BeforeEach(func(ctx SpecContext) {
 				kvs = &blockingDB{DB: memkv.New(), release: make(chan struct{})}
-				runDB = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
+				runDB = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpacktest.Codec)))
 				Expect(gorp.WrapWriter[int32, indexedEntry](runDB).
 					Set(ctx, indexedEntry{ID: 1, Name: "a"})).To(Succeed())
 			})
@@ -301,7 +303,7 @@ var _ = Describe("DB", func() {
 			)))
 			lockDB = DeferClose(gorp.Wrap(
 				memkv.New(),
-				gorp.WithCodec(msgpack.Codec),
+				gorp.WithCodec(msgpacktest.Codec),
 				gorp.WithInstrumentation(ins),
 			))
 			StartRun(lockDB.Run)
@@ -393,7 +395,7 @@ var _ = Describe("DB", func() {
 						FS:     fs,
 						Logger: logger,
 					})), logger),
-					gorp.WithCodec(msgpack.Codec),
+					gorp.WithCodec(msgpacktest.Codec),
 				))
 				release := sync.OnceFunc(func() { close(fs.release) })
 				DeferCleanup(release)
@@ -779,7 +781,9 @@ var _ = Describe("DB", func() {
 			}
 		)
 		BeforeEach(func() {
-			hookDB = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+			hookDB = DeferClose(
+				gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)),
+			)
 			ran = nil
 		})
 

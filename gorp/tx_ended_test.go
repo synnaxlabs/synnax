@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -31,7 +31,7 @@ var _ = Describe("An ended transaction", func() {
 		lookup *gorp.LookupIndex[int32, txItem, string]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
 		StartRun(db.Run)
 		labels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, txLabel]{
 			DB:   db,

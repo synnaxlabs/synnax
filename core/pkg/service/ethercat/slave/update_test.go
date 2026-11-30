@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -50,7 +51,7 @@ var _ = Describe("Update", func() {
 		func(update slave.Update) {
 			var got slave.Update
 			Expect(msgpack.Unmarshal(
-				MustSucceed(msgpack.Marshal(update)),
+				MustSucceed(msgpacktest.Marshal(update)),
 				&got,
 			)).To(Succeed())
 			Expect(got).To(Equal(update))
@@ -81,7 +82,7 @@ var _ = Describe("Update", func() {
 	It("Should match the JSON shape in msgpack", func() {
 		var wire map[string]any
 		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpack.Marshal(identity)),
+			MustSucceed(msgpacktest.Marshal(identity)),
 			&wire,
 		)).To(Succeed())
 		var fromJSON map[string]any
@@ -97,7 +98,7 @@ var _ = Describe("Update", func() {
 	It("Should encode an empty update as nil", func() {
 		var got slave.Update
 		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpack.Marshal(slave.Update{})),
+			MustSucceed(msgpacktest.Marshal(slave.Update{})),
 			&got,
 		)).To(Succeed())
 		Expect(got.Variant).To(BeNil())
@@ -106,13 +107,13 @@ var _ = Describe("Update", func() {
 	It("Should reject msgpack that is not an update", func() {
 		var got slave.Update
 		Expect(msgpack.Unmarshal(
-			MustSucceed(msgpack.Marshal("not an update")),
+			MustSucceed(msgpacktest.Marshal("not an update")),
 			&got,
 		)).To(MatchError(ContainSubstring("msgpack")))
 	})
 
 	It("Should reject an unknown group", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{"group": "other"}))
+		raw := MustSucceed(msgpacktest.Marshal(map[string]any{"group": "other"}))
 		var got slave.Update
 		Expect(msgpack.Unmarshal(raw, &got)).To(MatchError(validate.ErrValidation))
 	})

@@ -18,7 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/search"
@@ -136,7 +136,7 @@ var _ = Describe("SearchIndex", func() {
 		p  fixture[channelEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
 		StartRun(db.Run)
 		p = openFixture[channelEntry](ctx, db, resource.TypeChannel)
 		p.create(
@@ -197,7 +197,7 @@ var _ = Describe("TableProvider", func() {
 		channels fixture[channelEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktest.Codec)))
 		StartRun(db.Run)
 		channels = openFixture[channelEntry](ctx, db, resource.TypeChannel)
 		channels.create(
@@ -321,7 +321,7 @@ var _ = Describe("TableProvider", func() {
 							)
 						}
 					}},
-					gorp.WithCodec(msgpack.Codec),
+					gorp.WithCodec(msgpacktest.Codec),
 				))
 				StartRun(lagging.Run)
 				f := openFixture[channelEntry](ctx, lagging, resource.TypeChannel)

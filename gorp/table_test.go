@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	. "github.com/synnaxlabs/gorp/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -38,7 +38,7 @@ var _ = Describe("Table", func() {
 	)
 	BeforeEach(func() {
 		kvs = memkv.New()
-		db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpacktest.Codec)))
 	})
 
 	Describe("OpenTable", func() {
@@ -207,10 +207,10 @@ var _ = Describe("Table", func() {
 	Describe("Migration ordering", func() {
 		It("Should run chain migrations in order", func(ctx SpecContext) {
 			testKV := memkv.New()
-			testDB := gorp.Wrap(testKV, gorp.WithCodec(msgpack.Codec))
+			testDB := gorp.Wrap(testKV, gorp.WithCodec(msgpacktest.Codec))
 			defer func() { Expect(testDB.Close()).To(Succeed()) }()
 
-			codec := msgpack.Codec
+			codec := msgpacktest.Codec
 			typeName := types.Name[entry]()
 			oldPrefix := MustSucceed(codec.Encode(typeName))
 			encodedValue := MustSucceed(codec.Encode(entry{ID: 99, Data: "old"}))

@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/arc/types/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,7 +46,7 @@ var _ = Describe("Channels", func() {
 				Read:  map[uint32]string{1: "sensor"},
 				Write: map[uint32]string{2: "actuator"},
 			}
-			data := MustSucceed(msgpack.Marshal(original))
+			data := MustSucceed(msgpacktest.Marshal(original))
 			var decoded v0.Channels
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Read).To(Equal(map[uint32]string{1: "sensor"}))
@@ -59,7 +60,7 @@ var _ = Describe("Channels", func() {
 				Read:  map[uint32]string{3: "temp"},
 				Write: map[uint32]string{4: "valve"},
 			}
-			data := MustSucceed(msgpack.Marshal(legacy))
+			data := MustSucceed(msgpacktest.Marshal(legacy))
 			var decoded v0.Channels
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Read).To(Equal(map[uint32]string{3: "temp"}))
