@@ -232,9 +232,10 @@ Field groups per make:
   parked `ns=` bindings (§4.8). Each `unresolved` entry is a union: a `read` with its
   `index` and `field`, or a `write`. Node IDs name their namespace by URI.
 - **Modbus server**: `connection` and `request_policy` from the connect form; `reads`
-  (location and index, unique) and `writes` (location, unique) from the task forms. A
-  location is a table and an address; a holding or input register holds a whole, bit, or
-  string value. Durations are `TimeSpan`; `baud_rate` and `stop_bits` are enums.
+  (location, index, and channel) and `writes` (location and channel), each unique by
+  channel, from the task forms. A location is a table and an address; a holding or input
+  register holds a whole, bit, or string value. Durations are `TimeSpan`; `baud_rate`
+  and `stop_bits` are enums.
 - **HTTP server**: identity is the connect form's fields; configuration is `reads` and
   `writes`. `address` (a shared `net.Address`) and `base_path` replace `location`.
   `scheme` is a union of `https` (with `certificate_validation_disabled`) and `http`,
@@ -472,7 +473,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
      no data type takes its channel's. When two keys give one location, the key with a
      data type wins. A key that does not parse drops with a warning.
    - A value takes its task channel's swap overrides, and a string its `length`. A
-     string with no task channel drops with a warning.
+     string with no task channel drops with a warning. When task channels of one binding
+     disagree on overrides or `length`, the binding drops with a warning.
    - A binding to a missing channel drops with a warning, and so does a second binding
      to one channel.
 
