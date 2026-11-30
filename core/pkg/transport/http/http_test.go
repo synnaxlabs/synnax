@@ -859,6 +859,7 @@ var _ = Describe("HTTP", func() {
 				apipassword.RetrieveRequest{},
 				&res,
 			)).To(Equal(http.StatusOK))
+			var dispatched apipassword.DispatchResponse
 			Expect(res.Passwords).To(ConsistOf(HaveField("Username", creds.Username)))
 			Expect(call(
 				"/api/v1/auth/password/dispatch",
@@ -869,8 +870,9 @@ var _ = Describe("HTTP", func() {
 						password.SetUsernamePayload{Username: "renamed"},
 					)},
 				},
-				nil,
+				&dispatched,
 			)).To(Equal(http.StatusOK))
+			Expect(dispatched.Actions).To(Equal([]password.Action{}))
 			login(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: "renamed",
 				Password: creds.Password,
