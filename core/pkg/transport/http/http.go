@@ -299,8 +299,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// KV
-		KVGet:    unary[kv.GetRequest, kv.GetResponse](router, "/api/v1/range/kv/get"),
-		KVSet:    unary[kv.SetRequest, struct{}](router, "/api/v1/range/kv/set"),
+		KVGet: unary[kv.GetRequest, kv.GetResponse](router, "/api/v1/range/kv/get"),
+		KVSet: unary[kv.SetRequest, struct{}](router, "/api/v1/range/kv/set"),
+		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
+			router,
+			"/api/v1/range/kv/create",
+		),
+		KVRetrieve: unary[kv.RetrieveRequest, kv.RetrieveResponse](
+			router,
+			"/api/v1/range/kv/retrieve",
+		),
 		KVDelete: unary[kv.DeleteRequest, struct{}](router, "/api/v1/range/kv/delete"),
 		KVDispatch: unary[kv.DispatchRequest, struct{}](
 			router,

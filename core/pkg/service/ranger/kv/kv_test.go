@@ -175,6 +175,18 @@ var _ = Describe("KV", Ordered, func() {
 		))
 	})
 
+	It("Should refuse to create a pair whose key exists", func(ctx SpecContext) {
+		r := &ranger.Range{Name: "Range", TimeRange: telem.NewRangeSeconds(5, 10)}
+		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		w := kvSvc.NewWriter(tx)
+		Expect(w.Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "a"})).
+			To(Succeed())
+		Expect(w.Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "b"})).
+			To(MatchError(validate.ErrValidation))
+		Expect(kvSvc.NewReader(tx).List(ctx, r.Key)).
+			To(Equal([]kv.Pair{{Range: r.Key, Key: "key", Value: "a"}}))
+	})
+
 	It("Should reject a pair on a range that does not exist", func(ctx SpecContext) {
 		missing := uuid.New()
 		err := kvSvc.NewWriter(tx).SetMany(ctx, []kv.Pair{
