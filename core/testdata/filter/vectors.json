@@ -4052,6 +4052,15 @@
         "expected": ["c"]
       },
       {
+        "name": "name eq compares case",
+        "where": {
+          "name": {
+            "eq": "boiler cluster"
+          }
+        },
+        "expected": []
+      },
+      {
         "name": "name eq ignores case",
         "where": {
           "name": {

@@ -1297,7 +1297,7 @@ func collectValidation(
 	}
 	required := rules.Required && refusesZero
 	var constraints []string
-	primitive := key.ResolvePrimitive(typeRef, table)
+	primitive := resolution.PrimitiveBase(typeRef, table)
 	isString := resolution.IsStringPrimitive(primitive)
 	// A required string, aliased or not, is nonempty. A UUID has no length.
 	requiredString := required && resolution.PrimitiveBase(typeRef, table) == "string"

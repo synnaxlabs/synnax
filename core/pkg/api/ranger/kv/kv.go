@@ -63,46 +63,6 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	GetRequest struct {
-		Keys  []string   `json:"keys"`
-		Range ranger.Key `json:"range"`
-	}
-	GetResponse struct {
-		Pairs []kv.Pair `json:"pairs"`
-	}
-)
-
-var _ bind.Named = GetRequest{}
-
-// Named implements bind.Named. It names the range that holds the pairs.
-func (r GetRequest) Named() []resource.ID {
-	return []resource.ID{ranger.ResourceID(r.Range)}
-}
-
-// Get returns the pairs of the range with the given keys, or every pair of the range
-// when Keys is empty.
-func (s *Service) Get(
-	ctx context.Context,
-	snap bind.Snapshot,
-	req GetRequest,
-) (GetResponse, error) {
-	reader := s.kv.NewReader(snap)
-	var (
-		pairs []kv.Pair
-		err   error
-	)
-	if len(req.Keys) == 0 {
-		pairs, err = reader.List(ctx, req.Range)
-	} else {
-		pairs, err = reader.GetMany(ctx, req.Range, req.Keys)
-	}
-	if err != nil {
-		return GetResponse{}, err
-	}
-	return GetResponse{Pairs: pairs}, nil
-}
-
-type (
 	// RetrieveRequest selects the pairs of a range.
 	RetrieveRequest struct {
 		// Keys are the keys of the pairs. Empty selects every pair of the range.
@@ -170,19 +130,6 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Pairs: req.Pairs}, nil
-}
-
-type SetRequest struct {
-	Pairs []kv.Pair `json:"pairs"`
-}
-
-// Set creates or updates the key-value pairs. Each pair names its own range.
-func (s *Service) Set(
-	ctx context.Context,
-	tx gorp.Tx,
-	req SetRequest,
-) (struct{}, error) {
-	return struct{}{}, s.kv.NewWriter(tx).SetMany(ctx, req.Pairs)
 }
 
 // DispatchRequest carries a sequence of actions to apply to the pair with the Gorp key
