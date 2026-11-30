@@ -24,7 +24,7 @@ export const apiKeyZ = z.object({
   /** subject is the user or rack the key logs in as. */
   subject: resource.idZ,
   /** name is a label that tells the subject's keys apart. */
-  name: z.string(),
+  name: z.string().min(1, "Name is required"),
   /** created is when the key was created. */
   created: telem.timeStampZ,
   /** expires is when the key stops logging in. TimeStamp max means never. */

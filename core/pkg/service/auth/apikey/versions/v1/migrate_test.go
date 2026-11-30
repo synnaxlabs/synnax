@@ -23,11 +23,26 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
+// migrate stores old as a v0 key, opens the v1 table, and returns the migrated key.
+func migrate(ctx SpecContext, old v0.APIKey) v1.APIKey {
+	GinkgoHelper()
+	db := DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.APIKey]{DB: db}))
+	Expect(gorp.NewCreate[v0.Key, v0.APIKey]().Entry(&old).Exec(ctx, db)).
+		To(Succeed())
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.APIKey]{
+		DB: db, Migrations: []gorp.Migration{v1.Migration},
+	}))
+	var got v1.APIKey
+	Expect(gorp.NewRetrieve[v1.Key, v1.APIKey]().
+		Where(gorp.MatchKeys[v1.Key, v1.APIKey](old.Key)).
+		Entry(&got).Exec(ctx, db)).To(Succeed())
+	return got
+}
+
 var _ = Describe("Migration", func() {
 	It("Should give a stored key the maximum expiry", func(ctx SpecContext) {
-		db := DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.APIKey]{DB: db}))
 		old := v0.APIKey{
 			Key:     uuid.New(),
 			Subject: resource.ID{Type: resource.TypeRack, Key: "65537"},
@@ -35,16 +50,7 @@ var _ = Describe("Migration", func() {
 			Name:    "driver",
 			Created: telem.TimeStamp(5),
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.APIKey]().Entry(&old).Exec(ctx, db)).
-			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.APIKey]{
-			DB: db, Migrations: []gorp.Migration{v1.Migration},
-		}))
-		var got v1.APIKey
-		Expect(gorp.NewRetrieve[v1.Key, v1.APIKey]().
-			Where(gorp.MatchKeys[v1.Key, v1.APIKey](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
-		Expect(got).To(Equal(v1.APIKey{
+		Expect(migrate(ctx, old)).To(Equal(v1.APIKey{
 			Key:     old.Key,
 			Subject: old.Subject,
 			Hash:    old.Hash,
@@ -52,5 +58,14 @@ var _ = Describe("Migration", func() {
 			Created: old.Created,
 			Expires: telem.TimeStampMax,
 		}))
+	})
+
+	It("Should name a stored key that has no name", func(ctx SpecContext) {
+		old := v0.APIKey{
+			Key:     uuid.New(),
+			Subject: resource.ID{Type: resource.TypeRack, Key: "65537"},
+			Created: telem.TimeStamp(5),
+		}
+		Expect(migrate(ctx, old).Name).To(Equal("Unnamed key"))
 	})
 })

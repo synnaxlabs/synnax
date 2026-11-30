@@ -36,6 +36,7 @@ type APIKey struct {
 // schema constraints.
 func (a APIKey) Validate() error {
 	v := validate.New("APIKey")
+	v.NotEmptyString("name", a.Name)
 	v.Exec(func() error { return validate.PathedError(a.Subject.Validate(), "subject") })
 	return v.Error()
 }
