@@ -206,9 +206,9 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 
 // Create stores s and writes an unknown status when it has none. An existing status
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
-// validation error when s is invalid, or when its rack, password, or certificates do
-// not exist. After the transaction commits, Create broadcasts a create action that
-// carries the stored server.
+// validation error when s is invalid or its key exists, or when its rack, password, or
+// certificates do not exist. After the transaction commits, Create broadcasts a create
+// action that carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -216,7 +216,7 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 	if err := prepare(s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.checkPrivateKeys(ctx, *s); err != nil {

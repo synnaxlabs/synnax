@@ -87,7 +87,7 @@ describe("Serial.Task.Read", () => {
     expect(deployed.rack).toBe(dev.rack);
     const [binding] = deployed.config.entries[0].messages[0].bindings;
     expect((await client.channels.retrieve(binding.channel)).name).toBe(
-      `${dev.name}_temperature`,
+      `${dev.name}_1_temperature`,
     );
   });
 });

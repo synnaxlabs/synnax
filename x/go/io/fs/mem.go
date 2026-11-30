@@ -64,16 +64,11 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 				n.mu.Unlock()
 			}
 
-			writeOffset := 0
-			if flag&os.O_APPEND != 0 {
-				writeOffset = len(n.mu.data)
-			}
-
 			ret = &memFile{
-				n:     n,
-				read:  flag&os.O_WRONLY == 0,
-				write: flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
-				wpos:  writeOffset,
+				n:         n,
+				read:      flag&os.O_WRONLY == 0,
+				write:     flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
+				appending: flag&os.O_APPEND != 0,
 			}
 			return nil
 		}
@@ -85,9 +80,10 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 		node := &memNode{name: frag}
 		dir.children[frag] = node
 		ret = &memFile{
-			n:     node,
-			read:  flag&os.O_WRONLY == 0,
-			write: flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
+			n:         node,
+			read:      flag&os.O_WRONLY == 0,
+			write:     flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
+			appending: flag&os.O_APPEND != 0,
 		}
 		return nil
 	}); err != nil {
@@ -424,6 +420,7 @@ type memFile struct {
 	rpos        int
 	wpos        int
 	read, write bool
+	appending   bool
 }
 
 var _ File = (*memFile)(nil)
@@ -482,6 +479,9 @@ func (f *memFile) Write(p []byte) (int, error) {
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
 	f.n.touch()
+	if f.appending {
+		f.wpos = len(f.n.mu.data)
+	}
 	switch {
 	case f.wpos+len(p) <= len(f.n.mu.data):
 		n := copy(f.n.mu.data[f.wpos:f.wpos+len(p)], p)

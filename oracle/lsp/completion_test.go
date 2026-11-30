@@ -557,6 +557,31 @@ var _ = Describe("SemanticTokensFull", func() {
 		Entry("enum member", "Kind enum {\n    uuid = 1\n}\n", uint32(1), uint32(4)),
 	)
 
+	It("should measure tokens in UTF-16 units", func(ctx SpecContext) {
+		openDoc(
+			ctx,
+			"file:///utf16.oracle",
+			"Cfg struct {\n    a string @doc value \"é😀\" @key\n}\n",
+		)
+		data := tokensFor(ctx, "file:///utf16.oracle").Data
+		var line, char uint32
+		lengths := make(map[uint32]uint32)
+		for i := 0; i+4 < len(data); i += 5 {
+			if data[i] > 0 {
+				char = 0
+			}
+			line += data[i]
+			char += data[i+1]
+			if line == 1 {
+				lengths[char] = data[i+2]
+			}
+		}
+		// The string literal is five UTF-16 units: two quotes, é, and a surrogate
+		// pair. The decorator after it starts one unit later.
+		Expect(lengths).To(HaveKeyWithValue(uint32(24), uint32(5)))
+		Expect(lengths).To(HaveKeyWithValue(uint32(30), uint32(1)))
+	})
+
 	It("should color a duration literal as a number", func(ctx SpecContext) {
 		openDoc(
 			ctx,
