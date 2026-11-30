@@ -481,9 +481,10 @@ var _ = Describe("Sparkplug B read entries", func() {
 			keys := channel.Keys{idx.Key(), data[0].Key()}
 			at := baseMillis*telem.MillisecondTS + 2*telem.SecondTS
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: at,
-				Mode:  framer.WriterModePersistOnly,
+				Keys:           keys,
+				Start:          at,
+				Mode:           framer.WriterModePersistOnly,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesV(at), telem.NewSeriesV(9.0),
@@ -512,8 +513,9 @@ var _ = Describe("Sparkplug B read entries", func() {
 			node.birth()
 			expectStored(ctx, data[0], 1, 4)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{idx.Key(), data[0].Key()},
-				Start: baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				Keys:           channel.Keys{idx.Key(), data[0].Key()},
+				Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			defer func() { Expect(w.Close()).To(Succeed()) }()
 			node.data("", past(3))
@@ -537,9 +539,10 @@ var _ = Describe("Sparkplug B read entries", func() {
 				node.birth()
 				expectStored(ctx, data[0], 1, 4)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{idx.Key(), data[0].Key()},
-					Start: baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
-					Mode:  framer.WriterModePersistOnly,
+					Keys:           channel.Keys{idx.Key(), data[0].Key()},
+					Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+					Mode:           framer.WriterModePersistOnly,
+					ControlSubject: testSubject,
 				}))
 				node.data("", past(2))
 				Consistently(

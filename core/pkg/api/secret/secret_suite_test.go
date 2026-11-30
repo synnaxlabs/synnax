@@ -49,7 +49,7 @@ var (
 		apisecret.RetrieveResponse,
 	]
 	del         freighter.UnaryHandler[apisecret.DeleteRequest, struct{}]
-	dispatch    freighter.UnaryHandler[apisecret.DispatchRequest, struct{}]
+	dispatch    freighter.UnaryHandler[apisecret.DispatchRequest, apisecret.DispatchResponse]
 	createGrant freighter.UnaryHandler[
 		apisecret.GrantCreateRequest,
 		apisecret.GrantCreateResponse,

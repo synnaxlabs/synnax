@@ -1489,9 +1489,12 @@ var _ = Describe("Delete", func() {
 						w, _ := MustSucceed2(indexDB.OpenWriter(
 							ctx,
 							unary.WriterConfig{
-								Start:   10 * telem.SecondTS,
-								End:     18 * telem.SecondTS,
-								Subject: control.Subject{Key: "test_writer"},
+								Start: 10 * telem.SecondTS,
+								End:   18 * telem.SecondTS,
+								Subject: control.Subject{
+									Key:  "test_writer",
+									Name: "test_writer",
+								},
 							},
 						))
 						MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
@@ -1576,7 +1579,7 @@ var _ = Describe("Delete", func() {
 						w, _ := MustSucceed2(
 							indexDB2.OpenWriter(ctx, unary.WriterConfig{
 								Start:   10 * telem.SecondTS,
-								Subject: control.Subject{Key: "test"},
+								Subject: control.Subject{Key: "test", Name: "test"},
 							}),
 						)
 						MustSucceed(
@@ -1661,7 +1664,7 @@ var _ = Describe("Delete", func() {
 								ctx,
 								unary.WriterConfig{
 									Start:   10 * telem.SecondTS,
-									Subject: control.Subject{Key: "test"},
+									Subject: control.Subject{Key: "test", Name: "test"},
 								},
 							),
 						)
@@ -1678,8 +1681,11 @@ var _ = Describe("Delete", func() {
 							db2.OpenWriter(
 								ctx,
 								unary.WriterConfig{
-									Start:   10 * telem.SecondTS,
-									Subject: control.Subject{Key: "test2"},
+									Start: 10 * telem.SecondTS,
+									Subject: control.Subject{
+										Key:  "test2",
+										Name: "test2",
+									},
 								},
 							),
 						)
@@ -1752,7 +1758,7 @@ var _ = Describe("Delete", func() {
 								ctx,
 								unary.WriterConfig{
 									Start:   10 * telem.SecondTS,
-									Subject: control.Subject{Key: "test"},
+									Subject: control.Subject{Key: "test", Name: "test"},
 								},
 							),
 						)
@@ -1769,8 +1775,11 @@ var _ = Describe("Delete", func() {
 							db2.OpenWriter(
 								ctx,
 								unary.WriterConfig{
-									Start:   10 * telem.SecondTS,
-									Subject: control.Subject{Key: "test2"},
+									Start: 10 * telem.SecondTS,
+									Subject: control.Subject{
+										Key:  "test2",
+										Name: "test2",
+									},
 								},
 							),
 						)
@@ -1840,7 +1849,7 @@ var _ = Describe("Delete", func() {
 								ctx,
 								unary.WriterConfig{
 									Start:   10 * telem.SecondTS,
-									Subject: control.Subject{Key: "test"},
+									Subject: control.Subject{Key: "test", Name: "test"},
 								},
 							),
 						)
@@ -1857,8 +1866,11 @@ var _ = Describe("Delete", func() {
 							db2.OpenWriter(
 								ctx,
 								unary.WriterConfig{
-									Start:   10 * telem.SecondTS,
-									Subject: control.Subject{Key: "test2"},
+									Start: 10 * telem.SecondTS,
+									Subject: control.Subject{
+										Key:  "test2",
+										Name: "test2",
+									},
 								},
 							),
 						)
@@ -1915,8 +1927,11 @@ var _ = Describe("Delete", func() {
 				It("Should return an error when a writer controls the range",
 					func(ctx SpecContext) {
 						w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   10 * telem.SecondTS,
-							Subject: control.Subject{Key: "foo_writer"},
+							Start: 10 * telem.SecondTS,
+							Subject: control.Subject{
+								Key:  "foo_writer",
+								Name: "foo_writer",
+							},
 						}))
 						Expect(dataDB.OpenDelete(
 							(10 * telem.SecondTS).Range(12 * telem.SecondTS),
@@ -1979,8 +1994,11 @@ var _ = Describe("Delete", func() {
 					go func() {
 						defer GinkgoRecover()
 						w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   10 * telem.SecondTS,
-							Subject: control.Subject{Key: "foo_writer"},
+							Start: 10 * telem.SecondTS,
+							Subject: control.Subject{
+								Key:  "foo_writer",
+								Name: "foo_writer",
+							},
 						}))
 						opened <- w
 					}()
@@ -2046,8 +2064,11 @@ var _ = Describe("Delete", func() {
 					"Should return true when there is a writer starting before the given time range",
 					func(ctx SpecContext) {
 						w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   5 * telem.SecondTS,
-							Subject: control.Subject{Key: "foo_writer"},
+							Start: 5 * telem.SecondTS,
+							Subject: control.Subject{
+								Key:  "foo_writer",
+								Name: "foo_writer",
+							},
 						}))
 
 						hasData := MustSucceed(
@@ -2075,8 +2096,11 @@ var _ = Describe("Delete", func() {
 					"Should return true when there is a writer starting in the middle of the given time range",
 					func(ctx SpecContext) {
 						w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   15 * telem.SecondTS,
-							Subject: control.Subject{Key: "foo_writer"},
+							Start: 15 * telem.SecondTS,
+							Subject: control.Subject{
+								Key:  "foo_writer",
+								Name: "foo_writer",
+							},
 						}))
 
 						hasData := MustSucceed(
@@ -2104,8 +2128,11 @@ var _ = Describe("Delete", func() {
 					"Should return false when there is a writer starting after the given time range",
 					func(ctx SpecContext) {
 						w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   25 * telem.SecondTS,
-							Subject: control.Subject{Key: "foo_writer"},
+							Start: 25 * telem.SecondTS,
+							Subject: control.Subject{
+								Key:  "foo_writer",
+								Name: "foo_writer",
+							},
 						}))
 
 						hasData := MustSucceed(
@@ -2127,8 +2154,11 @@ var _ = Describe("Delete", func() {
 					go func() {
 						defer GinkgoRecover()
 						w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   10 * telem.SecondTS,
-							Subject: control.Subject{Key: "foo_writer"},
+							Start: 10 * telem.SecondTS,
+							Subject: control.Subject{
+								Key:  "foo_writer",
+								Name: "foo_writer",
+							},
 						}))
 						opened <- w
 					}()

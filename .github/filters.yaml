@@ -302,6 +302,18 @@ client_py: &client_py
   # The codec tests read the golden frames that all four codecs share.
   - core/testdata/framecodec/**
 
+dead_code_go:
+  - *core
+  - *freighter_integration
+  - *oracle
+  - .github/dead-code-go.json
+  - scripts/check_dead_code_go.py
+
+dead_code_py:
+  - "**/*.py"
+  - .github/dead-code-py.json
+  - pyproject.toml
+
 exports_go:
   - *core
   - *freighter_integration
@@ -312,6 +324,7 @@ exports_go:
 exports_py:
   - *client_py
   - *py
+  - .github/exports-py.json
   - integration/**
   - scripts/check_exports_py.py
 

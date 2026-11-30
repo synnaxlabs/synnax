@@ -401,6 +401,30 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_opcua_server_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{
+					Servers:     []server.Server{newServer()},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.OPCUA.Servers.NewWriter(tx).
+					Delete(ctx, res.Servers[0].Key)
+			})).To(Succeed())
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newServer()
@@ -464,7 +488,12 @@ var _ = Describe("Service", func() {
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
 			s := createServer(ctx, func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Node: "nsu=urn:plc;s=Temp", Index: keys[0], Channel: keys[1]},
+					{
+						Key:     keys[1].String(),
+						Node:    "nsu=urn:plc;s=Temp",
+						Index:   keys[0],
+						Channel: keys[1],
+					},
 				}
 			})
 			grantWrites(ctx, s.Rack)
@@ -482,7 +511,11 @@ var _ = Describe("Service", func() {
 				Update: server.Update{Variant: server.ConfigurationUpdate{
 					Configuration: server.Configuration{
 						Writes: []server.Write{
-							{Node: "nsu=urn:plc;s=Valve", Channel: ch},
+							{
+								Key:     ch.String(),
+								Node:    "nsu=urn:plc;s=Valve",
+								Channel: ch,
+							},
 						},
 					},
 				}},
@@ -499,7 +532,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Server).To(Equal(got))
 			Expect(
 				got.Writes,
-			).To(Equal([]server.Write{{Node: "nsu=urn:plc;s=Valve", Channel: ch}}))
+			).To(Equal([]server.Write{{Key: ch.String(), Node: "nsu=urn:plc;s=Valve", Channel: ch}}))
 			Expect(got.Name).To(Equal(s.Name))
 		})
 

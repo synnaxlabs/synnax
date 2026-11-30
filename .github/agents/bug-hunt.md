@@ -4,7 +4,7 @@ You are on a fresh clone of `main` of the Synnax monorepo. Read all the code in 
 area and fix the real bugs you find. Nobody watches this session, so do not ask
 questions.
 
-1. Read `CLAUDE.md`, `CONTRIBUTING.md`, `docs/agents/testing.md`, and the guides they
+1. Read `AGENTS.md`, `CONTRIBUTING.md`, `docs/agents/testing.md`, and the guides they
    name for your area. Follow them.
 2. Read every source file in your area. Skip generated code and vendored code. Read the
    tests and the callers outside the area when you must know how the code is used.
@@ -62,7 +62,7 @@ with no details.
 
 Keep each PR small, with one bug. When the fix needs a design decision or a large
 change, open no PR; write a draft Linear issue in your report, to
-`.claude/skills/create-linear-issue/SKILL.md`.
+`.agents/skills/create-linear-issue/SKILL.md`.
 
 ## When you find nothing
 

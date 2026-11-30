@@ -46,6 +46,7 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -470,8 +471,9 @@ func writeFrame(
 ) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{index.Key(), data.Key()},
-		Start: stamps[0],
+		Keys:           channel.Keys{index.Key(), data.Key()},
+		Start:          stamps[0],
+		ControlSubject: testSubject,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
 		[]channel.Key{index.Key(), data.Key()},
@@ -528,3 +530,5 @@ func cutConnections(broker *kfake.Cluster) (restore func()) {
 	})
 	return func() { cut.Store(false) }
 }
+
+var testSubject = xcontrol.Subject{Name: "test_writer"}

@@ -93,8 +93,11 @@ var _ = Describe("DB Metadata Operations", func() {
 					"Should return the correct size after writing data",
 					func(ctx SpecContext) {
 						w, _ := MustSucceed2(indexDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   10 * telem.SecondTS,
-							Subject: control.Subject{Key: "size_test"},
+							Start: 10 * telem.SecondTS,
+							Subject: control.Subject{
+								Key:  "size_test",
+								Name: "size_test",
+							},
 						}))
 						MustSucceed(
 							w.Write(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)),
@@ -111,8 +114,11 @@ var _ = Describe("DB Metadata Operations", func() {
 					"Should accumulate size across multiple writes",
 					func(ctx SpecContext) {
 						w, _ := MustSucceed2(indexDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   10 * telem.SecondTS,
-							Subject: control.Subject{Key: "size_test"},
+							Start: 10 * telem.SecondTS,
+							Subject: control.Subject{
+								Key:  "size_test",
+								Name: "size_test",
+							},
 						}))
 						MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
 						MustSucceed(w.Commit(ctx))
@@ -184,7 +190,7 @@ var _ = Describe("DB Metadata Operations", func() {
 					},
 				}))
 				writer, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
-					Subject: control.Subject{Key: "string"},
+					Subject: control.Subject{Key: "string", Name: "string"},
 				}))
 				Expect(db.Close()).To(MatchError(resource.ErrOpen))
 				_ = MustSucceed(writer.Close())
@@ -232,7 +238,7 @@ var _ = Describe("DB Metadata Operations", func() {
 			"Should leave the DB open if a writer is open",
 			func(ctx SpecContext) {
 				w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
-					Subject: control.Subject{Key: "string"},
+					Subject: control.Subject{Key: "string", Name: "string"},
 				}))
 				Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
 				MustSucceed(w.Close())

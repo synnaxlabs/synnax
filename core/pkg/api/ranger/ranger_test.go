@@ -580,9 +580,9 @@ var _ = Describe("Delete", func() {
 		"Should not need update on the range to delete its key-value pairs with it",
 		func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KV.NewWriter(tx).SetMany(ctx, []kv.Pair{
+				return svc.KV.NewWriter(tx).Create(ctx, []kv.Pair{
 					{Range: child.Key, Key: "k", Value: "v"},
-				})
+				}...)
 			})).To(Succeed())
 			grant(ctx, access.ActionDelete, u.ResourceID(), childID())
 			grant(ctx, access.ActionUpdate, u.ResourceID(), parentID())
