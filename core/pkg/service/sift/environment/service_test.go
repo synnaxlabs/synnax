@@ -408,7 +408,7 @@ var _ = Describe("Service", func() {
 				FileName: "sift",
 				Rack:     r,
 			}}
-			Expect(secrets.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 			return file.Base().Key
 		}
 
