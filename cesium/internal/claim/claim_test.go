@@ -90,6 +90,30 @@ var _ = Describe("Claim", func() {
 	})
 
 	Describe("Open", func() {
+		DescribeTable(
+			"Should refuse an invalid config and open nothing",
+			func(cfg claim.Config[*int], msg string) {
+				Expect(s.Open(cfg)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(msg),
+				))
+				Expect(opened).To(BeZero())
+				MustSucceed(s.Hold(telem.TimeRangeMax))
+			},
+			Entry(
+				"with no Open",
+				claim.Config[*int]{
+					TimeRange: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
+				},
+				"open: must be non-nil",
+			),
+			Entry(
+				"with a zero TimeRange",
+				claim.Config[*int]{Open: open},
+				"time_range: must be non-zero",
+			),
+		)
+
 		It("Should open a region with its own resource", func() {
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			Expect(*c.Resource()).To(Equal(1))
