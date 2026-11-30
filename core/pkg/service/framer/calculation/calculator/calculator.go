@@ -280,6 +280,7 @@ func openGuest(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       cs.strings,
+		Channels:      cs.channel,
 		NodeKeySetter: statefulMod,
 	}, budget, nil
 }

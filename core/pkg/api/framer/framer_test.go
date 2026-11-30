@@ -81,7 +81,7 @@ var _ = Describe("Framer", func() {
 				apiframer.WriterRequest,
 				apiframer.WriterResponse,
 			]{request: apiframer.WriterRequest{Config: apiframer.WriterConfig{
-				ControlSubject: control.Subject{Key: "gone"},
+				ControlSubject: control.Subject{Key: "gone", Name: "gone"},
 				Keys:           keys,
 				Start:          telem.SecondTS,
 				Authorities:    []uint32{uint32(control.AuthorityAbsolute)},
@@ -91,6 +91,7 @@ var _ = Describe("Framer", func() {
 				Keys:              keys,
 				Authorities:       []control.Authority{control.AuthorityAbsolute},
 				ErrOnUnauthorized: new(true),
+				ControlSubject:    testSubject,
 			}))
 			Expect(w.Close()).To(Succeed())
 		})
@@ -166,8 +167,9 @@ var _ = Describe("Framer", func() {
 		It("Should acknowledge an iterator command", func(ctx SpecContext) {
 			index := createIndex(ctx)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  channel.Keys{index.Key()},
+				Start:          telem.SecondTS,
+				Keys:           channel.Keys{index.Key()},
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewUnary(
 				index.Key(),
@@ -209,8 +211,9 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{index.Key(), data.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
@@ -513,8 +516,9 @@ var _ = Describe("Framer", func() {
 		) {
 			keys := channel.Keys{index.Key(), data.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8),
@@ -636,7 +640,10 @@ var _ = Describe("Framer", func() {
 				Exec(ctx, db)).To(Succeed())
 			client, server := newStreams(ctx)
 			Expect(client.Send(apiframer.WriterRequest{
-				Config: apiframer.WriterConfig{Keys: channel.Keys{ch.Key()}},
+				Config: apiframer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					ControlSubject: testSubject,
+				},
 			})).To(Succeed())
 			Expect(apiSvc.Write(rootCtx(ctx), server)).To(MatchError(fmt.Sprintf(
 				"channel %d holds changes that only the Core writes: validation error",
@@ -659,7 +666,10 @@ var _ = Describe("Framer", func() {
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
 			Expect(client.Send(apiframer.WriterRequest{
-				Config: apiframer.WriterConfig{Keys: channel.Keys{c.Key()}},
+				Config: apiframer.WriterConfig{
+					Keys:           channel.Keys{c.Key()},
+					ControlSubject: testSubject,
+				},
 			})).To(Succeed())
 			Expect(client.Receive()).
 				To(HaveField("Command", svcframer.WriterCommandOpen))
@@ -674,8 +684,9 @@ var _ = Describe("Framer", func() {
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
 			Expect(client.Send(apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
-					Keys:  channel.Keys{index.Key()},
-					Start: telem.SecondTS,
+					Keys:           channel.Keys{index.Key()},
+					Start:          telem.SecondTS,
+					ControlSubject: testSubject,
 				},
 			})).To(Succeed())
 			Expect(client.Receive()).
@@ -722,8 +733,9 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{index.Key(), data.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
@@ -775,8 +787,9 @@ var _ = Describe("Framer", func() {
 			name := index.Name + "_e\u0301"
 			keys := channel.Keys{index.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
@@ -883,8 +896,9 @@ var _ = Describe("Framer", func() {
 			Expect(client.Send(apiframer.StreamerRequest{Keys: keys})).To(Succeed())
 			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
 			writer = MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			DeferCleanup(writer.Close)
 		}
@@ -1012,8 +1026,9 @@ var _ = Describe("Framer", func() {
 					})).To(Succeed())
 					Expect(MustSucceed(streamer.Receive()).Ack).To(BeTrue())
 					w := MustOpen(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-						Start: telem.SecondTS,
-						Keys:  channel.Keys{second.Key()},
+						Start:          telem.SecondTS,
+						Keys:           channel.Keys{second.Key()},
+						ControlSubject: testSubject,
 					}))
 					Expect(w.Write(frame.NewUnary(
 						second.Key(), telem.NewSeriesV[float32](1),

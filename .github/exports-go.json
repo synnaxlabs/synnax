@@ -140,16 +140,9 @@
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/certificate",
-      "name": "PEM",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8727"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/certificate",
-      "receiver": "Service",
-      "name": "Reveal",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8727"
+      "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
+      "name": "ClientConfig",
+      "caller": "sy-5127-kafka-typed-scan"
     },
     {
       "module": "x/go",
@@ -703,6 +696,20 @@
       "receiver": "Writer",
       "name": "TakeBack",
       "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/validate",
+      "receiver": "Validator",
+      "name": "Increasing",
+      "caller": "sy-5127-scale-oracle"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/validate",
+      "receiver": "Validator",
+      "name": "MinItems",
+      "caller": "sy-5127-scale-oracle"
     }
   ]
 }

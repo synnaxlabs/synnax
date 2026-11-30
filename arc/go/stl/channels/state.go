@@ -47,6 +47,8 @@ type ProgramState struct {
 	lastStamps map[uint32]telem.TimeStamp
 	// writers counts the channels that wrote to each index this cycle. Flush reuses it.
 	writers map[uint32]int
+	// writeErr is the first body write error since the last TakeWriteError.
+	writeErr error
 }
 
 // NewProgramState creates a new ProgramState from channel digests.
@@ -338,16 +340,26 @@ func (ps *ProgramState) ReadValue(key uint32) (telem.Series, bool) {
 	return ms.Series[len(ms.Series)-1], ok
 }
 
-// writeValue writes a single value to a channel (for WASM runtime bindings).
 // writeValue buffers a value that a function body writes to key, converted to the data
-// type of the channel. It fails, and buffers nothing, when value does not convert.
-func (ps *ProgramState) writeValue(key uint32, value telem.Series) error {
+// type of the channel. It drops a value that does not convert, and TakeWriteError
+// returns the error of the first one.
+func (ps *ProgramState) writeValue(key uint32, value telem.Series) {
 	value, err := ps.convert(key, value)
 	if err != nil {
-		return err
+		if ps.writeErr == nil {
+			ps.writeErr = err
+		}
+		return
 	}
 	ps.appendWriteSeries(ps.bodyWrites(key), key, value)
-	return nil
+}
+
+// TakeWriteError returns and clears the error of the first function body write that
+// did not convert to its channel's data type. It returns nil if every write converted.
+func (ps *ProgramState) TakeWriteError() error {
+	err := ps.writeErr
+	ps.writeErr = nil
+	return err
 }
 
 // bodyWrites returns the buffer that body writes to key go into. Writes to an indexed

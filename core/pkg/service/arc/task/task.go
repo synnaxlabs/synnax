@@ -440,6 +440,7 @@ func (t *impl) instantiate(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       drt.state.strings,
+		Channels:      drt.state.channel,
 		NodeKeySetter: h.stateful,
 	}, nil
 }

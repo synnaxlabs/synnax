@@ -48,6 +48,7 @@ var _ = Describe("Channel", func() {
 				{Key: 2, DataType: telem.Int32T},
 				{Key: 3, DataType: telem.StringT},
 				{Key: 4, DataType: telem.BooleanT},
+				{Key: 5, DataType: telem.UUIDT},
 			})
 			ss = strings.NewProgramState()
 			MustSucceed(channels.NewHost(ctx, rt.Underlying(), cs, ss))
@@ -177,6 +178,44 @@ var _ = Describe("Channel", func() {
 					Expect(MustBeOk(ss.Get(rh))).To(Equal("hello world"))
 				},
 			)
+
+			It("Should drop a string that does not convert and keep its error", func(
+				ctx SpecContext,
+			) {
+				write := func(key uint32, text string) {
+					rt.CallVoid(
+						ctx,
+						"channels",
+						"write_str",
+						testutil.U32(key),
+						testutil.U32(ss.Create(text)),
+					)
+				}
+				write(5, "not-a-uuid")
+				write(3, "hello")
+				Expect(cs.TakeWriteError()).To(MatchError(
+					`write to channel 5: value "not-a-uuid" of a string series is not a uuid`,
+				))
+				Expect(cs.TakeWriteError()).To(Succeed())
+				fr, _, _ := cs.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(fr.Get(5).Series).To(BeEmpty())
+				Expect(fr.Get(3).Series).To(HaveLen(1))
+			})
+
+			It("Should keep the error of the first write that does not convert", func(
+				ctx SpecContext,
+			) {
+				for _, text := range []string{"first", "second"} {
+					rt.CallVoid(
+						ctx,
+						"channels",
+						"write_str",
+						testutil.U32(5),
+						testutil.U32(ss.Create(text)),
+					)
+				}
+				Expect(cs.TakeWriteError()).To(MatchError(ContainSubstring(`"first"`)))
+			})
 		})
 
 		Describe("bool type", func() {

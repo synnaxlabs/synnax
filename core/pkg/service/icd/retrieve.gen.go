@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/compare"
 )
 
 // tableName names the ICD table for references. Pass it as
@@ -33,6 +34,7 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
+	name   *gorp.SortedIndex[Key, ICD, string]
 	search *gorp.SearchIndex[Key, ICD]
 }
 
@@ -41,6 +43,10 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
+		name: gorp.NewSortedIndex[Key, ICD, string](
+			"name",
+			func(e *ICD) string { return compare.TextKey(string(e.Name)) },
+		),
 		search: gorp.NewSearchIndex[Key, ICD](
 			"search",
 			func(e *ICD) []string {
@@ -54,6 +60,7 @@ func newIndexes() indexes {
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, ICD] {
 	return []gorp.Index[Key, ICD]{
+		i.name,
 		i.search,
 	}
 }
@@ -63,6 +70,37 @@ func (i indexes) all() []gorp.Index[Key, ICD] {
 func MatchSearch(term string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, ICD] {
 		return r.indexes.search.Filter(term)
+	}
+}
+
+// Order is a sort that OrderBy applies. An OrderBy function builds one.
+type Order func(r Retrieve) gorp.OrderQuery[Key, ICD]
+
+// OrderBy walks the icds in the order o defines.
+func (r Retrieve) OrderBy(o Order) Retrieve {
+	r.gorp = r.gorp.OrderBy(o(r))
+	return r
+}
+
+// OrderByName returns an Order by name in lower case, then by key.
+func OrderByName(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, ICD] {
+		return r.indexes.name.Ordered(dir)
+	}
+}
+
+// OrderByNameAfter returns an Order like OrderByName that starts strictly past the
+// position of value and key.
+func OrderByNameAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, ICD] {
+		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
 	}
 }
 

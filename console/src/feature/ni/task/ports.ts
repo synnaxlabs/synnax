@@ -247,7 +247,7 @@ export const holdState = <C extends Task.Channel>(
 };
 
 const identifierOf = (device: Device.View): string =>
-  channel.escapeInvalidName(device.identifier);
+  channel.escapeInvalidName(device.identifier ?? "");
 
 const named = (name: string, fallback: () => string): string =>
   primitive.isNonZero(name) ? name : fallback();

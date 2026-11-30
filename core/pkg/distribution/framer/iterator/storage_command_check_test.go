@@ -150,9 +150,10 @@ var _ = Describe("Storage stream check", func() {
 	write := func(ctx context.Context, dist testutil.Node, keys channel.Keys) {
 		GinkgoHelper()
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		series := make([]telem.Series, len(keys))
 		series[0] = telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19)

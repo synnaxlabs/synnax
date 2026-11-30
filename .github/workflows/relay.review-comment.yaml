@@ -1,0 +1,67 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Sends Sedosaur each reply that a writer or an agent posts on the thread of one of its
+# findings, with or without a mention, so it can take a dismissal or judge a rebuttal.
+# Dismiss - Sedosaur holds secrets, so it runs from the default branch through a
+# dispatch.
+
+name: Relay - Review comment
+run-name: ${{ github.event.pull_request.number }}
+
+on:
+  pull_request_review_comment:
+    types:
+      - created
+
+permissions: {}
+
+jobs:
+  dismiss:
+    name: Relay reply
+    # A review comment event does not give a member with a private membership the
+    # association MEMBER, so the step reads the permission of a person from the API.
+    if: >-
+      github.event.comment.in_reply_to_id && !github.event.pull_request.head.repo.fork
+      && (github.event.comment.user.type == 'User'
+        || contains(fromJSON('["synnax-claude-code[bot]", "synnax-codex[bot]"]'),
+          github.event.comment.user.login))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REF: ${{ github.event.repository.default_branch }}
+      COMMENT: ${{ github.event.comment.id }}
+      THREAD: ${{ github.event.comment.in_reply_to_id }}
+      LOGIN: ${{ github.event.comment.user.login }}
+      KIND: ${{ github.event.comment.user.type }}
+    timeout-minutes: 10
+    steps:
+      # A reply points at the first comment of its thread. Only a reply on the thread of
+      # a finding, from a person with write access or an agent, gets an answer.
+      - name: Start Dismiss - Sedosaur
+        run: |
+          author=$(gh api "repos/$GH_REPO/pulls/comments/$THREAD" --jq .user.login)
+          if [ "$author" != "sedosaur[bot]" ]; then
+            exit 0
+          fi
+          if [ "$KIND" = "User" ]; then
+            access=$(gh api "repos/$GH_REPO/collaborators/$LOGIN/permission" \
+              --jq .permission)
+            case "$access" in
+              admin | write) ;;
+              *) exit 0 ;;
+            esac
+          fi
+          gh workflow run dismiss.sedosaur.yaml --ref "$REF" -f pr="$PR" \
+            -f comment="$COMMENT"
