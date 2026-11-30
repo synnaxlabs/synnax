@@ -378,6 +378,20 @@ var _ = Describe("ScanTask", func() {
 			},
 		)
 
+		It("Should keep a name that changes during a check", func(ctx SpecContext) {
+			scanner.delay = 200 * time.Millisecond
+			dev := createDevice(ctx, deviceMake)
+			st := open(time.Hour)
+			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
+			writeDevices(ctx, func(w device.Writer) error {
+				return w.Rename(ctx, dev.Key, "Renamed broker")
+			})
+			Eventually(func(g Gomega) {
+				g.Expect(deviceStatus(ctx, dev).Message).To(Equal("Broker connected"))
+			}).Should(Succeed())
+			Expect(deviceStatus(ctx, dev).Name).To(Equal("Renamed broker"))
+		})
+
 		It("Should give a status to a device that is deleted and created again",
 			func(ctx SpecContext) {
 				dev := createDevice(ctx, deviceMake)
