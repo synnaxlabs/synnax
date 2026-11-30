@@ -63,9 +63,9 @@ type logView struct {
 	// readers counts the data cursors of the view. The Close of the last releases every
 	// use.
 	readers int
-	// parts holds the parts of the range of each Channel of chs, and nextParts those of
-	// next. held holds the names of the files that cover holds for each frozen slot
-	// until close.
+	// parts holds the parts of the range of each Channel of chs, and nextParts holds
+	// those of next. held holds the names of the files that cover holds for each frozen
+	// slot until close.
 	parts, nextParts [][]checkpoint.Part
 	held             [][]string
 	// failed is true when the last load failed to read the parts of a range.
