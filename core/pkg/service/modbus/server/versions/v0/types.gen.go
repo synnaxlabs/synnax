@@ -138,13 +138,13 @@ func (s StopBits) IsValid() bool {
 // BaseConnection carries the fields that every Modbus connection shares.
 type BaseConnection struct {
 	// BytesSwapped is true when the bytes of each 16-bit register are swapped.
-	BytesSwapped bool `json:"bytes_swapped" msgpack:"bytes_swapped"`
+	BytesSwapped bool `json:"bytes_swapped"`
 	// WordsSwapped is true when the low word of a multi-register value comes last.
-	WordsSwapped bool `json:"words_swapped" msgpack:"words_swapped"`
+	WordsSwapped bool `json:"words_swapped"`
 	// Timeout is the connect and response timeout.
-	Timeout telem.TimeSpan `json:"timeout" msgpack:"timeout"`
+	Timeout telem.TimeSpan `json:"timeout"`
 	// Retries is the number of immediate retries after a temporary error.
-	Retries uint8 `json:"retries" msgpack:"retries"`
+	Retries uint8 `json:"retries"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -182,9 +182,9 @@ type ConnectionVariant interface {
 type TCPConnection struct {
 	BaseConnection
 	// Address is the address of the server. Absent port takes 502.
-	Address net.Address `json:"address" msgpack:"address"`
+	Address net.Address `json:"address"`
 	// UnitID is the unit that requests address.
-	UnitID uint8 `json:"unit_id" msgpack:"unit_id"`
+	UnitID uint8 `json:"unit_id"`
 }
 
 func (TCPConnection) isConnectionVariant() {}
@@ -208,16 +208,16 @@ func (t TCPConnection) Validate() error {
 type RtuConnection struct {
 	BaseConnection
 	// SerialPort is the serial port of the line, such as /dev/ttyUSB0 or COM3.
-	SerialPort string `json:"serial_port" msgpack:"serial_port"`
+	SerialPort string `json:"serial_port"`
 	// BaudRate is the baud rate of the line.
-	BaudRate BaudRate `json:"baud_rate" msgpack:"baud_rate"`
+	BaudRate BaudRate `json:"baud_rate"`
 	// Parity is the parity of the line.
-	Parity Parity `json:"parity" msgpack:"parity"`
+	Parity Parity `json:"parity"`
 	// StopBits is the number of stop bits of the line. Modbus asks for two with no
 	// parity, but many devices use one, so no rule ties it to parity.
-	StopBits StopBits `json:"stop_bits" msgpack:"stop_bits"`
+	StopBits StopBits `json:"stop_bits"`
 	// UnitID is the unit that requests address.
-	UnitID uint8 `json:"unit_id" msgpack:"unit_id"`
+	UnitID uint8 `json:"unit_id"`
 }
 
 func (RtuConnection) isConnectionVariant() {}
@@ -374,22 +374,22 @@ func (u *Connection) SetBase(base BaseConnection) {
 // RequestPolicy limits and paces the requests that the Driver sends to a server.
 type RequestPolicy struct {
 	// MaxReadRegisters is the most registers that one read requests.
-	MaxReadRegisters uint16 `json:"max_read_registers" msgpack:"max_read_registers"`
+	MaxReadRegisters uint16 `json:"max_read_registers"`
 	// MaxWriteRegisters is the most registers that one write sets.
-	MaxWriteRegisters uint16 `json:"max_write_registers" msgpack:"max_write_registers"`
+	MaxWriteRegisters uint16 `json:"max_write_registers"`
 	// MaxReadBits is the most coils or discrete inputs that one read requests.
-	MaxReadBits uint16 `json:"max_read_bits" msgpack:"max_read_bits"`
+	MaxReadBits uint16 `json:"max_read_bits"`
 	// MaxWriteBits is the most coils that one write sets.
-	MaxWriteBits uint16 `json:"max_write_bits" msgpack:"max_write_bits"`
+	MaxWriteBits uint16 `json:"max_write_bits"`
 	// MaxGap is the most unbound addresses between two values that one read spans. A
 	// read still requests at most max_read_registers or max_read_bits.
-	MaxGap uint16 `json:"max_gap" msgpack:"max_gap"`
+	MaxGap uint16 `json:"max_gap"`
 	// WriteFunction selects the function codes that write tasks use.
-	WriteFunction WriteFunction `json:"write_function" msgpack:"write_function"`
+	WriteFunction WriteFunction `json:"write_function"`
 	// MaskWriteSupported is true when bit writes use function code 22.
-	MaskWriteSupported bool `json:"mask_write_supported" msgpack:"mask_write_supported"`
+	MaskWriteSupported bool `json:"mask_write_supported"`
 	// Delay is the wait between two requests.
-	Delay telem.TimeSpan `json:"delay" msgpack:"delay"`
+	Delay telem.TimeSpan `json:"delay"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -443,11 +443,11 @@ func (r RequestPolicy) Validate() error {
 // Number is a number that fills one or more registers.
 type Number struct {
 	// DataType is the type of the value in the registers.
-	DataType telem.NumericDataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.NumericDataType `json:"data_type"`
 	// BytesSwapped overrides the bytes_swapped of the connection for the value.
-	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
+	BytesSwapped *bool `json:"bytes_swapped,omitzero"`
 	// WordsSwapped overrides the words_swapped of the connection for the value.
-	WordsSwapped *bool `json:"words_swapped,omitzero" msgpack:"words_swapped,omitempty"`
+	WordsSwapped *bool `json:"words_swapped,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -466,7 +466,7 @@ func (n Number) Validate() error {
 // RegisterBit is one bit of a register.
 type RegisterBit struct {
 	// Bit is the bit of the register, from 0 to 15.
-	Bit uint8 `json:"bit" msgpack:"bit"`
+	Bit uint8 `json:"bit"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -532,9 +532,9 @@ func (b BitValue) Validate() error {
 // StringValue is a fixed-length string that read tasks read.
 type StringValue struct {
 	// Length is the number of characters, two to each register.
-	Length uint16 `json:"length" msgpack:"length"`
+	Length uint16 `json:"length"`
 	// BytesSwapped overrides the bytes_swapped of the connection for the value.
-	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
+	BytesSwapped *bool `json:"bytes_swapped,omitzero"`
 }
 
 func (StringValue) isValueVariant() {}
@@ -668,7 +668,7 @@ func (u Value) Validate() error {
 // BaseLocation carries the address that every location has.
 type BaseLocation struct {
 	// Address is the address of the coil, discrete input, or first register.
-	Address uint16 `json:"address" msgpack:"address"`
+	Address uint16 `json:"address"`
 }
 
 // LocationType is the "table" value that selects a variant of Location.
@@ -709,7 +709,7 @@ func (DiscreteInputLocation) isLocationVariant() {}
 type HoldingRegisterLocation struct {
 	BaseLocation
 	// Value is how the registers hold the value.
-	Value Value `json:"value" msgpack:"value"`
+	Value Value `json:"value"`
 }
 
 func (HoldingRegisterLocation) isLocationVariant() {}
@@ -726,7 +726,7 @@ func (h HoldingRegisterLocation) Validate() error {
 type InputRegisterLocation struct {
 	BaseLocation
 	// Value is how the registers hold the value.
-	Value Value `json:"value" msgpack:"value"`
+	Value Value `json:"value"`
 }
 
 func (InputRegisterLocation) isLocationVariant() {}
@@ -1079,7 +1079,7 @@ func (CoilWriteLocation) isWriteLocationVariant() {}
 type HoldingRegisterWriteLocation struct {
 	BaseLocation
 	// Value is how the registers hold the value.
-	Value WriteValue `json:"value" msgpack:"value"`
+	Value WriteValue `json:"value"`
 }
 
 func (HoldingRegisterWriteLocation) isWriteLocationVariant() {}
@@ -1217,11 +1217,11 @@ func (u *WriteLocation) SetBase(base BaseLocation) {
 // Read binds a value that read tasks read to its channel.
 type Read struct {
 	// Location is the value that the channel holds.
-	Location Location `json:"location" msgpack:"location"`
+	Location Location `json:"location"`
 	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Channel is the channel that holds the samples of the value.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1237,9 +1237,9 @@ func (r Read) Validate() error {
 // Write binds a value that write tasks write to its command channel.
 type Write struct {
 	// Location is the value that the channel commands.
-	Location WriteLocation `json:"location" msgpack:"location"`
+	Location WriteLocation `json:"location"`
 	// Channel is the channel whose commands write tasks send to the value.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1254,29 +1254,29 @@ func (w Write) Validate() error {
 // Stats holds the request counters of a server.
 type Stats struct {
 	// Requests is the number of requests tried, retries included.
-	Requests uint64 `json:"requests" msgpack:"requests"`
+	Requests uint64 `json:"requests"`
 	// Retries is the number of requests tried again after a temporary error.
-	Retries uint64 `json:"retries" msgpack:"retries"`
+	Retries uint64 `json:"retries"`
 	// Timeouts is the number of requests that the unit did not answer in time.
-	Timeouts uint64 `json:"timeouts" msgpack:"timeouts"`
+	Timeouts uint64 `json:"timeouts"`
 	// Exceptions is the number of requests answered with an exception.
-	Exceptions uint64 `json:"exceptions" msgpack:"exceptions"`
+	Exceptions uint64 `json:"exceptions"`
 	// LastResponse is the time from sending the last answered request to its reply.
-	LastResponse telem.TimeSpan `json:"last_response" msgpack:"last_response"`
+	LastResponse telem.TimeSpan `json:"last_response"`
 	// MaxResponse is the longest time from sending a request to its reply.
-	MaxResponse telem.TimeSpan `json:"max_response" msgpack:"max_response"`
+	MaxResponse telem.TimeSpan `json:"max_response"`
 }
 
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the server belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Server is the key of the server.
-	Server Key `json:"server" msgpack:"server"`
+	Server Key `json:"server"`
 	// Connected is true when the server answered the last probe.
-	Connected bool `json:"connected" msgpack:"connected"`
+	Connected bool `json:"connected"`
 	// Stats holds the request counters. Absent until the first scan counts them.
-	Stats *Stats `json:"stats,omitzero" msgpack:"stats,omitempty"`
+	Stats *Stats `json:"stats,omitzero"`
 }
 
 // Status is the connection status of a server.
@@ -1285,21 +1285,21 @@ type Status = status.Status[StatusDetails]
 // Server is a Modbus server that a rack's Driver connects to.
 type Server struct {
 	// Key uniquely identifies the server.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack whose Driver connects to the server.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Connection holds the settings that the Driver connects with.
-	Connection Connection `json:"connection" msgpack:"connection"`
+	Connection Connection `json:"connection"`
 	// RequestPolicy limits and paces the requests that the Driver sends.
-	RequestPolicy RequestPolicy `json:"request_policy" msgpack:"request_policy"`
+	RequestPolicy RequestPolicy `json:"request_policy"`
 	// Reads bind the values that read tasks read to their channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
+	Reads []Read `json:"reads"`
 	// Writes bind the values that write tasks write to their command channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
+	Writes []Write `json:"writes"`
 	// Status is the current connection status of the server.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

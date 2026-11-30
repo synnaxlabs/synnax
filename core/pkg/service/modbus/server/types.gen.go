@@ -244,29 +244,29 @@ type Server = versions.Server
 // Where is a filter that selects Modbus servers.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 }
 
 // Identity holds the server fields that the connect form owns.
 type Identity struct {
 	// Rack is the key of the rack whose Driver connects to the server.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Connection holds the settings that the Driver connects with.
-	Connection Connection `json:"connection" msgpack:"connection"`
+	Connection Connection `json:"connection"`
 	// RequestPolicy limits and paces the requests that the Driver sends.
-	RequestPolicy RequestPolicy `json:"request_policy" msgpack:"request_policy"`
+	RequestPolicy RequestPolicy `json:"request_policy"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -288,9 +288,9 @@ func (i Identity) Validate() error {
 // Configuration holds the server fields that the task forms own.
 type Configuration struct {
 	// Reads bind the values that read tasks read to their channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
+	Reads []Read `json:"reads"`
 	// Writes bind the values that write tasks write to their command channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
+	Writes []Write `json:"writes"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
