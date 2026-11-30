@@ -194,6 +194,11 @@ var _ = Describe("Service", func() {
 				},
 				"order: a search sorts by relevance: validation error",
 			),
+			Entry(
+				"that sorts by an unknown field",
+				apiserver.RetrieveRequest{Order: &apiserver.Order{Field: "color"}},
+				`order.field: "color" is not a field to sort by: validation error`,
+			),
 		)
 
 		It("Should reject a named server when retrieve is not granted", func(
@@ -419,41 +424,6 @@ var _ = Describe("Service", func() {
 				slices.Reverse(desc)
 				Expect(page(ctx, order)).To(Equal(desc))
 			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apiserver.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
-				},
-				Entry(
-					"that resumes an order without the order's value",
-					apiserver.RetrieveRequest{
-						Order: &apiserver.Order{Field: apiserver.OrderFieldName},
-						After: &apiserver.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apiserver.RetrieveRequest{
-						SearchTerm: "PLC",
-						Order:      &apiserver.Order{Field: apiserver.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apiserver.RetrieveRequest{
-						Order: &apiserver.Order{Field: "color"},
-					},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
 		})
 	})
 
