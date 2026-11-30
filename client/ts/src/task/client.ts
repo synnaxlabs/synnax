@@ -1064,10 +1064,10 @@ const writeCommands = async (
   const w = await frameClient.openWriter(COMMAND_CHANNEL_NAME);
   try {
     await w.write(COMMAND_CHANNEL_NAME, commands);
-  } catch (err) {
+  } catch (e) {
     // The write error is the cause; a close error would only hide it.
     await w.close().catch(() => {});
-    throw err;
+    throw errors.fromUnknown(e);
   }
   await w.close();
 };
