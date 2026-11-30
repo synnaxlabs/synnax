@@ -376,58 +376,6 @@ Server::from_proto(const ::service::opcua_server::pb::Server &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::opcua_server::pb::Identity, x::errors::Error>
-Identity::to_proto() const {
-    ::service::opcua_server::pb::Identity pb;
-    pb.set_rack(this->rack);
-    pb.set_name(this->name);
-    {
-        auto [v, err] = this->connection.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_connection() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Identity, x::errors::Error>
-Identity::from_proto(const ::service::opcua_server::pb::Identity &pb) {
-    Identity cpp;
-    cpp.rack = pb.rack();
-    cpp.name = pb.name();
-    {
-        auto [v, err] = Connection::from_proto(pb.connection());
-        if (err) return {{}, err};
-        cpp.connection = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::opcua_server::pb::Configuration, x::errors::Error>
-Configuration::to_proto() const {
-    ::service::opcua_server::pb::Configuration pb;
-    for (const auto &item: this->reads) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_reads() = v;
-    }
-    for (const auto &item: this->writes) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_writes() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Configuration, x::errors::Error>
-Configuration::from_proto(const ::service::opcua_server::pb::Configuration &pb) {
-    Configuration cpp;
-    if (auto err = x::pb::from_proto_repeated<Read>(cpp.reads, pb.reads()))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<Write>(cpp.writes, pb.writes()))
-        return {{}, err};
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::opcua_server::pb::Where, x::errors::Error>
 Where::to_proto() const {
     ::service::opcua_server::pb::Where pb;
@@ -857,58 +805,6 @@ inline std::pair<WriteUnresolved, x::errors::Error> WriteUnresolved::from_proto(
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::opcua_server::pb::Identity, x::errors::Error>
-IdentityUpdate::to_proto() const {
-    ::service::opcua_server::pb::Identity pb;
-    pb.set_rack(this->rack);
-    pb.set_name(this->name);
-    {
-        auto [v, err] = this->connection.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_connection() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<IdentityUpdate, x::errors::Error>
-IdentityUpdate::from_proto(const ::service::opcua_server::pb::Identity &pb) {
-    IdentityUpdate cpp;
-    cpp.rack = pb.rack();
-    cpp.name = pb.name();
-    {
-        auto [v, err] = Connection::from_proto(pb.connection());
-        if (err) return {{}, err};
-        cpp.connection = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::opcua_server::pb::Configuration, x::errors::Error>
-ConfigurationUpdate::to_proto() const {
-    ::service::opcua_server::pb::Configuration pb;
-    for (const auto &item: this->reads) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_reads() = v;
-    }
-    for (const auto &item: this->writes) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_writes() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ConfigurationUpdate, x::errors::Error>
-ConfigurationUpdate::from_proto(const ::service::opcua_server::pb::Configuration &pb) {
-    ConfigurationUpdate cpp;
-    if (auto err = x::pb::from_proto_repeated<Read>(cpp.reads, pb.reads()))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<Write>(cpp.writes, pb.writes()))
-        return {{}, err};
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::opcua_server::pb::Auth, x::errors::Error>
 to_proto(const Auth &value) {
     ::service::opcua_server::pb::Auth pb;
@@ -1088,46 +984,6 @@ unresolved_from_proto(const ::service::opcua_server::pb::Unresolved &pb) {
             return {
                 {},
                 x::errors::Error(x::errors::VALIDATION, "Unresolved: no variant set")
-            };
-    }
-}
-
-inline std::pair<::service::opcua_server::pb::Update, x::errors::Error>
-to_proto(const Update &value) {
-    ::service::opcua_server::pb::Update pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, IdentityUpdate>)
-                *pb.mutable_identity() = inner;
-            else if constexpr (std::is_same_v<V, ConfigurationUpdate>)
-                *pb.mutable_configuration() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::opcua_server::pb::Update &pb) {
-    switch (pb.variant_case()) {
-        case ::service::opcua_server::pb::Update::kIdentity: {
-            auto [v, err] = IdentityUpdate::from_proto(pb.identity());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::opcua_server::pb::Update::kConfiguration: {
-            auto [v, err] = ConfigurationUpdate::from_proto(pb.configuration());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Update: no variant set")
             };
     }
 }

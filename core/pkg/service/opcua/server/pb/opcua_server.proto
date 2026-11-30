@@ -114,25 +114,6 @@ message Server {
   // status is the current connection status of the server.
   optional .service.status.pb.Status status = 8;
 }
-
-// Identity holds the server fields that the connect form and the scanner's certificate
-// pin own.
-message Identity {
-  // rack is the key of the rack whose Driver connects to the server.
-  uint32 rack = 1;
-  // name is a human-readable name for the server.
-  string name = 2;
-  // connection holds the settings that the Driver connects with.
-  Connection connection = 3;
-}
-
-// Configuration holds the server fields that the task forms own.
-message Configuration {
-  // reads bind the nodes that read tasks sample to channels.
-  repeated Read reads = 1;
-  // writes bind the nodes that write tasks command to channels.
-  repeated Write writes = 2;
-}
 message WhereList {
   repeated Where values = 1;
 }
@@ -271,13 +252,5 @@ message Unresolved {
   oneof variant {
     UnresolvedReadPayload read = 1;
     UnresolvedWritePayload write = 2;
-  }
-}
-
-// Update is a write to one field group of a server.
-message Update {
-  oneof variant {
-    Identity identity = 1;
-    Configuration configuration = 2;
   }
 }

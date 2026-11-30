@@ -81,33 +81,6 @@ var _ = Describe("Translator", func() {
 		Expect(pb.ServerFromPB(translated)).To(Equal(s))
 	})
 
-	DescribeTable("Should round trip an update", func(u server.Update) {
-		translated := MustSucceed(pb.UpdateToPB(u))
-		Expect(pb.UpdateFromPB(translated)).To(Equal(u))
-	},
-		Entry("of the identity group", server.Update{Variant: server.IdentityUpdate{
-			Identity: server.Identity{
-				Rack: rack.NewKey(1, 2),
-				Name: "PLC",
-				Connection: server.Connection{
-					Endpoint: "opc.tcp://plc:4840",
-					Auth: server.Auth{Variant: server.CertificateAuth{
-						Certificate: uuid.New(),
-					}},
-					Security:       server.Security{Variant: server.NoneSecurity{}},
-					ClientTimeout:  telem.Second,
-					SessionTimeout: telem.Minute,
-				},
-			},
-		}}),
-		Entry("of the configuration group", server.Update{
-			Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-				Reads:  []server.Read{{Node: "i=2258", Index: 1, Channel: 2}},
-				Writes: []server.Write{},
-			}},
-		}),
-	)
-
 	It("Should round trip a filter tree", func() {
 		key := uuid.New()
 		name := "PLC"

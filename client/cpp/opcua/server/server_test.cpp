@@ -184,7 +184,7 @@ TEST(Where, RoundTripsProto) {
     ASSERT_EQ(parsed.to_json(), where.to_json());
 }
 
-/// @brief it should reject a security, server trust, or update with no variant set.
+/// @brief it should reject a security or server trust with no variant set.
 TEST(Union, RejectsProtoWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         security_from_proto(::service::opcua_server::pb::Security{}),
@@ -192,10 +192,6 @@ TEST(Union, RejectsProtoWithoutVariant) {
     );
     ASSERT_OCCURRED_AS_P(
         server_trust_from_proto(::service::opcua_server::pb::ServerTrust{}),
-        x::errors::VALIDATION
-    );
-    ASSERT_OCCURRED_AS_P(
-        update_from_proto(::service::opcua_server::pb::Update{}),
         x::errors::VALIDATION
     );
 }
@@ -255,20 +251,5 @@ TEST(RetrieveResponse, RoundTripsProto) {
     const auto pb = ASSERT_NIL_P(res.to_proto());
     const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
     ASSERT_EQ(parsed.to_json(), res.to_json());
-}
-
-/// @brief it should round trip each update variant through protobuf.
-TEST(Update, RoundTripsProto) {
-    IdentityUpdate identity;
-    identity.rack = 1;
-    identity.name = "PLC";
-    identity.connection.endpoint = "opc.tcp://plc:4840";
-    ConfigurationUpdate configuration;
-    configuration.reads.push_back(Read{.node = "i=2258", .channel = 4});
-    for (const Update &update: std::vector<Update>{identity, configuration}) {
-        const auto pb = ASSERT_NIL_P(to_proto(update));
-        const auto parsed = ASSERT_NIL_P(update_from_proto(pb));
-        ASSERT_EQ(to_json(parsed), to_json(update));
-    }
 }
 }
