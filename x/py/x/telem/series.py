@@ -670,7 +670,7 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
             return np.empty((0,), dtype=target_dtype)
         if len(self.series) == 1:
             return self.series[0].__array__(dtype=dtype, copy=copy)
-        target_dtype = dtype if dtype is not None else self.data_type.np
+        target_dtype = dtype if dtype is not None else self._widened_type().np
         pre_alloc = np.empty((len(self),), dtype=target_dtype)
         start = 0
         for s in self.series:
@@ -728,6 +728,11 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
         :raises TypeError: When no data type holds every series."""
         if len(self.series) == 0:
             return None
+        return self._widened_type()
+
+    def _widened_type(self) -> DataType:
+        """:returns: the one data type that holds every series, of which there must be
+        at least one."""
         dt = self.series[0].data_type
         for s in self.series[1:]:
             dt = dt.widen(s.data_type)
