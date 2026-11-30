@@ -10,6 +10,7 @@
 package v0
 
 import (
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/vmihailenco/msgpack/v5"
@@ -66,15 +67,15 @@ func (val *Value) DecodeMsgpack(dec *msgpack.Decoder) error {
 	case WholeValueType:
 		var v WholeValue
 		v.SetDefaults()
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		val.Variant = v
 	case BitValueType:
 		var v BitValue
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		val.Variant = v
 	case StringValueType:
 		var v StringValue
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		val.Variant = v
 	default:
 		return errors.Wrapf(validate.ErrValidation, "unknown value type %q", typ)
@@ -124,19 +125,19 @@ func (loc *Location) DecodeMsgpack(dec *msgpack.Decoder) error {
 	switch typ {
 	case CoilLocationType:
 		var v CoilLocation
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		loc.Variant = v
 	case DiscreteInputLocationType:
 		var v DiscreteInputLocation
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		loc.Variant = v
 	case HoldingRegisterLocationType:
 		var v HoldingRegisterLocation
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		loc.Variant = v
 	case InputRegisterLocationType:
 		var v InputRegisterLocation
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		loc.Variant = v
 	default:
 		return errors.Wrapf(validate.ErrValidation, "unknown location table %q", typ)
@@ -178,11 +179,11 @@ func (val *WriteValue) DecodeMsgpack(dec *msgpack.Decoder) error {
 	case WholeWriteValueType:
 		var v WholeWriteValue
 		v.SetDefaults()
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		val.Variant = v
 	case BitWriteValueType:
 		var v BitWriteValue
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		val.Variant = v
 	default:
 		return errors.Wrapf(validate.ErrValidation, "unknown write value type %q", typ)
@@ -222,11 +223,11 @@ func (loc *WriteLocation) DecodeMsgpack(dec *msgpack.Decoder) error {
 	switch table {
 	case CoilWriteLocationType:
 		var v CoilWriteLocation
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		loc.Variant = v
 	case HoldingRegisterWriteLocationType:
 		var v HoldingRegisterWriteLocation
-		err = msgpack.Unmarshal(raw, &v)
+		err = xmsgpack.Unmarshal(raw, &v)
 		loc.Variant = v
 	default:
 		return errors.Wrapf(
@@ -246,12 +247,12 @@ func decodeTagged[T ~string](dec *msgpack.Decoder, key string) ([]byte, T, error
 		return nil, "", err
 	}
 	var fields map[string]msgpack.RawMessage
-	if err = msgpack.Unmarshal(raw, &fields); err != nil {
+	if err = xmsgpack.Unmarshal(raw, &fields); err != nil {
 		return nil, "", err
 	}
 	var tag T
 	if t, ok := fields[key]; ok {
-		err = msgpack.Unmarshal(t, &tag)
+		err = xmsgpack.Unmarshal(t, &tag)
 	}
 	return raw, tag, err
 }
