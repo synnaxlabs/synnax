@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -557,27 +558,29 @@ var _ = Describe("Cutover", func() {
 		Expect(string(b)).To(ContainSubstring("AIN48"))
 	})
 
-	It("Should refuse to delete a moved device that a task config uses", func(
-		ctx SpecContext,
-	) {
-		createLegacy(ctx, legacy.Device{Key: "470010001"})
-		svc := openLabJack(ctx)
-		tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     node.DB,
-			Status: stat,
-			Rack:   rackSvc,
-			Device: devices,
-			Stores: svc.Stores(),
-		}))
-		key := legacy.TypedKey("470010001")
-		MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-			"device": key.String(),
-		}))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Devices.NewWriter(tx).Delete(ctx, key)
-		})).To(MatchError(validate.ErrValidation))
-		Expect(svc.Devices.NewRetrieve().
-			Where(device.MatchKeys(key)).
-			Exists(ctx, node.DB)).To(BeTrue())
-	})
+	DescribeTable("Should refuse to delete a moved device that a task config uses",
+		func(ctx SpecContext, store func(*labjack.Service) config.Store) {
+			createLegacy(ctx, legacy.Device{Key: "470010001"})
+			svc := openLabJack(ctx)
+			tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+				DB:     node.DB,
+				Status: stat,
+				Rack:   rackSvc,
+				Device: devices,
+				Stores: svc.Stores(),
+			}))
+			key := legacy.TypedKey("470010001")
+			MustSucceed(tasks.Create(ctx, store(svc), msgpack.EncodedJSON{
+				"device": key.String(),
+			}))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Devices.NewWriter(tx).Delete(ctx, key)
+			})).To(MatchError(validate.ErrValidation))
+			Expect(svc.Devices.NewRetrieve().
+				Where(device.MatchKeys(key)).
+				Exists(ctx, node.DB)).To(BeTrue())
+		},
+		Entry("read", func(s *labjack.Service) config.Store { return s.Read }),
+		Entry("write", func(s *labjack.Service) config.Store { return s.Write }),
+	)
 })

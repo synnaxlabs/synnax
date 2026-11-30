@@ -96,21 +96,14 @@ var _ = Describe("Service", func() {
 			}
 			return nil
 		})).To(Succeed())
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     statusSvc,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
-		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   racks,
+			Rack:   rackSvc,
 			Stores: svc.Stores(),
 		}))
 		dev = device.Device{
-			Rack:       racks.EmbeddedKey,
+			Rack:       rackSvc.EmbeddedKey,
 			Name:       "T7",
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
@@ -420,6 +413,16 @@ var _ = Describe("Service", func() {
 				Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
 					Entries(&[]v2.ReadConfig{stored, orphan}).
 					Exec(ctx, fresh)).To(Succeed())
+				writeConfig := func(dev string) v2.WriteConfig {
+					var cfg v2.WriteConfig
+					cfg.Key, cfg.Device, cfg.StateRate = uuid.New(), dev, 10
+					return cfg
+				}
+				storedWrite := writeConfig(t7Legacy)
+				orphanWrite := writeConfig(goneLegacy)
+				Expect(gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
+					Entries(&[]v2.WriteConfig{storedWrite, orphanWrite}).
+					Exec(ctx, fresh)).To(Succeed())
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,
 					Status: freshStatus,
@@ -438,6 +441,17 @@ var _ = Describe("Service", func() {
 				)
 				By("Clearing the device of a config whose device has no typed row")
 				Expect(retrieve(orphan.Key).Device).To(BeNil())
+				By("Keying and clearing the devices of write configs the same way")
+				retrieveWrite := func(key uuid.UUID) labjack.WriteConfig {
+					var got labjack.WriteConfig
+					Expect(gorp.NewRetrieve[uuid.UUID, labjack.WriteConfig]().
+						Where(gorp.MatchKeys[uuid.UUID, labjack.WriteConfig](key)).
+						Entry(&got).Exec(ctx, fresh)).To(Succeed())
+					return got
+				}
+				Expect(retrieveWrite(storedWrite.Key).Device).
+					To(HaveValue(Equal(t7.Key)))
+				Expect(retrieveWrite(orphanWrite.Key).Device).To(BeNil())
 			})
 
 		DescribeTable(
