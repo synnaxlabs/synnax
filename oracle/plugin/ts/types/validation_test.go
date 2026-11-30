@@ -649,4 +649,24 @@ var _ = Describe("Validation Rules", func() {
 		Expect(content).ToNot(ContainSubstring(".regex("))
 		Expect(content).ToNot(ContainSubstring(".default("))
 	})
+
+	It(
+		"Should apply a rule on a defaulted type parameter field to its fallback",
+		func() {
+			source := `
+			@ts output "out"
+
+			Range struct<T extends numeric = float64> {
+				lower T {
+					@validate min 0
+				}
+			}
+		`
+			resp := MustGenerate(source, "range", loader, p)
+			ExpectContent(
+				resp,
+				"types.gen.ts",
+			).ToContain(`lower: t ?? z.number().min(0),`)
+		},
+	)
 })
