@@ -1881,13 +1881,91 @@ Node union on variant {
 
 	Describe("Length rules", func() {
 		DescribeTable(
+			"Should reject a length rule that a list cannot have",
+			func(field, want string) {
+				_, diag := Analyze(
+					"Entry struct {\n"+field+"\n}", "test", loader,
+				)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("a max_length", `value string[] { @validate max_length 64 }`,
+				"test.Entry.value has a max_length rule, which a list cannot have"),
+			Entry("a min_length below 1", `value float64[] { @validate min_length 0 }`,
+				"test.Entry.value has a min_length rule below 1"),
+			Entry("a min_length with a default",
+				`value float64[] = [] { @validate min_length 2 }`,
+				"test.Entry.value has a min_length rule and a default"),
+		)
+
+		It("Should accept a min_length rule on a list", func() {
+			table, diag := Analyze(`
+				Entry struct {
+					value bytes[] { @validate min_length 2 }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			entry := MustBeOk(table.Get("test.Entry"))
+			form, _ := entry.Form.(resolution.StructForm)
+			field := MustBeOk(form.Field("value"))
+			Expect(validation.NonEmpty(field)).To(BeTrue())
+		})
+
+		DescribeTable(
+			"Should reject an increasing rule that cannot apply",
+			func(source, want string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(want))
+			},
+			Entry("on a field that is not a list", `
+				Entry struct { value float64 { @validate increasing } }
+			`, "test.Entry.value has an increasing rule, but only a T[] field"),
+			Entry("on a list of strings", `
+				Entry struct { names string[] { @validate increasing } }
+			`, "its items are not numbers, so it must name a field of the item"),
+			Entry("with an unknown key", `
+				Point struct { x float64 }
+				Entry struct { points Point[] { @validate increasing y } }
+			`, "test.Point has no field y"),
+			Entry("with a key that is not a number", `
+				Point struct { name string }
+				Entry struct { points Point[] { @validate increasing name } }
+			`, "its key name is not a required number field"),
+			Entry("with an optional key", `
+				Point struct { x float64? }
+				Entry struct { points Point[] { @validate increasing x } }
+			`, "its key x is not a required number field"),
+			Entry("with a key that TypeScript hand-writes", `
+				Stamp int64 { @ts hand }
+				Point struct { at Stamp }
+				Entry struct { points Point[] { @validate increasing at } }
+			`, "its key at has a hand-written TypeScript type"),
+			Entry("on items that TypeScript hand-writes", `
+				Stamp int64 { @ts hand }
+				Entry struct { stamps Stamp[] { @validate increasing } }
+			`, "its items are a hand-written TypeScript type"),
+		)
+
+		It("Should accept an increasing rule on numbers and on a number key", func() {
+			_, diag := Analyze(`
+				Point struct { x float64 }
+				Entry struct {
+					coeffs float64[] { @validate increasing }
+					points Point[] { @validate increasing x }
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable(
 			"Should reject a length rule on a field that is not a string or bytes",
 			func(source string) {
 				_, diag := Analyze(source, "test", loader)
 				Expect(diag.Ok()).To(BeFalse())
 				Expect(diag.String()).To(ContainSubstring(
 					"test.Entry.value has a length rule, " +
-						"but its type is not a string or bytes",
+						"but its type is not a string, bytes, or a list",
 				))
 			},
 			Entry("a uuid with max_length", `
@@ -1903,16 +1981,6 @@ Node union on variant {
 			Entry("a number", `
 				Entry struct {
 					value int32 { @validate min_length 2 }
-				}
-			`),
-			Entry("an array of strings", `
-				Entry struct {
-					value string[] { @validate max_length 64 }
-				}
-			`),
-			Entry("an array of bytes", `
-				Entry struct {
-					value bytes[] { @validate min_length 1 }
 				}
 			`),
 			Entry("an alias of uuid", `

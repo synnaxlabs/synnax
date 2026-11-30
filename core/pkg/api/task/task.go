@@ -247,31 +247,3 @@ func (s *Service) Delete(
 	}
 	return struct{}{}, nil
 }
-
-type (
-	CopyRequest struct {
-		Name string   `json:"name"`
-		Key  task.Key `json:"key"`
-	}
-	CopyResponse struct {
-		Task task.Task `json:"task"`
-	}
-)
-
-// Sources implements bind.Copy.
-func (r CopyRequest) Sources() []resource.ID {
-	return []resource.ID{task.ResourceID(r.Key)}
-}
-
-// Copy copies a task.
-func (s *Service) Copy(
-	ctx context.Context,
-	tx gorp.Tx,
-	req CopyRequest,
-) (CopyResponse, error) {
-	t, err := s.task.NewWriter(tx).Copy(ctx, req.Key, req.Name)
-	if err != nil {
-		return CopyResponse{}, err
-	}
-	return CopyResponse{Task: t}, nil
-}

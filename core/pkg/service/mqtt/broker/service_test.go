@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -701,6 +702,90 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("name", "Mixer"))).
 				To(MatchError(query.ErrNotFound))
 		})
+	})
+
+	Describe("OrderBy", func() {
+		var (
+			breaker broker.Broker
+			keys    []broker.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			names := []string{"Valve", "amber", "Breaker"}
+			keys = make([]broker.Key, 0, len(names))
+			for _, name := range names {
+				b := newBroker()
+				b.Name = name
+				Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+				keys = append(keys, b.Key)
+				breaker = b
+			}
+			// An ordered retrieve reads only committed index state.
+			Expect(tx.Commit(ctx)).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, keys...)
+				})).To(Succeed())
+			})
+		})
+		names := func(ctx SpecContext, o broker.Order) []string {
+			GinkgoHelper()
+			var res []broker.Broker
+			Expect(svc.NewRetrieve().
+				Where(broker.MatchKeys(keys...)).
+				OrderBy(o).
+				Entries(&res).
+				Exec(ctx, db)).To(Succeed())
+			return lo.Map(res, func(b broker.Broker, _ int) string {
+				return b.Name
+			})
+		}
+
+		DescribeTable(
+			"Should walk the brokers by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				Expect(names(ctx, broker.OrderByName(dir))).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := broker.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+				Expect(names(ctx, o)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+		)
+
+		DescribeTable(
+			"Should match names in their exact case",
+			func(ctx SpecContext, match, expected []string) {
+				var res []broker.Broker
+				Expect(svc.NewRetrieve().
+					Where(broker.MatchNames(match...)).
+					Entries(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(lo.Map(res, func(b broker.Broker, _ int) string {
+					return b.Name
+				})).To(ConsistOf(expected))
+			},
+			Entry(
+				"the same case",
+				[]string{"Valve", "amber"},
+				[]string{"Valve", "amber"},
+			),
+			Entry("another case", []string{"VALVE", "Amber"}, []string{}),
+		)
 	})
 
 	Describe("Delete", func() {

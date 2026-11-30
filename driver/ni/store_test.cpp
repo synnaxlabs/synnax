@@ -69,6 +69,7 @@ TEST(DeviceStore, CreatesFoundDevice) {
     ASSERT_EQ(got.rack, rack.key);
     ASSERT_EQ(got.status.value().message, "Device present");
     ASSERT_EQ(got.status.value().details.device, got.key);
+    ASSERT_TRUE(got.status.value().details.connected);
 }
 
 /// @brief it should write the identity group and keep the configuration that a user
@@ -116,6 +117,7 @@ TEST(DeviceStore, MarksMissingDevice) {
         {.include_status = true}
     ));
     ASSERT_EQ(got.status.value().message, "Device disconnected");
+    ASSERT_FALSE(got.status.value().details.connected);
 }
 
 /// @brief it should find simulated hardware, which has no serial number, by its

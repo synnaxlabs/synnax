@@ -1605,6 +1605,34 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should check a list length and increasing items in Validate", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Point struct {
+					x float64
+				}
+
+				Cfg struct {
+					points Point[] {
+						@validate min_length 2
+						@validate increasing x
+					}
+					coeffs float64[] {
+						@validate min_length 1
+						@validate increasing
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.MinItems("points", c.Points, 2)`,
+				`v.Increasing("points", "x", len(c.Points), func(i int) bool { return c.Points[i-1].X < c.Points[i].X })`,
+				`v.NotEmptySlice("coeffs", c.Coeffs)`,
+				`v.Increasing("coeffs", "", len(c.Coeffs), func(i int) bool { return c.Coeffs[i-1] < c.Coeffs[i] })`,
+			)
+		})
+
 		It("Should check each unique rule of a list", func() {
 			source := `
 				@go output "core/pkg/service/x"

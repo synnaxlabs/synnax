@@ -230,6 +230,15 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
+    ...(FLAGS.typedMQTTBrokers
+      ? [
+          Tree.createSource(
+            client.mqtt.brokers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("mqtt_broker"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

@@ -6,10 +6,10 @@ linter checks, and turn the clearest ones into blocking lint rules.
 
 ## Read first
 
-1. `CLAUDE.md`, `CONTRIBUTING.md`, `scripts/CLAUDE.md`, `docs/agents/testing.md`, and
+1. `AGENTS.md`, `CONTRIBUTING.md`, `scripts/AGENTS.md`, `docs/agents/testing.md`, and
    `docs/agents/toolchains/{go,typescript,python,cpp}.md`. Follow them.
-2. The other prose rules: package `CLAUDE.md` files, `docs/agents/**`, and
-   `.claude/skills/**/SKILL.md`.
+2. The other prose rules: package `AGENTS.md` files, `docs/agents/**`, and
+   `.agents/skills/**/SKILL.md`.
 3. The lint setup:
    - Go: the root `.golangci.yaml`, the custom analyzers in `x/go/analyzers`, and the
      `.custom-gcl.yaml` of each module. `golangci-lint custom` builds `./custom-gcl`.

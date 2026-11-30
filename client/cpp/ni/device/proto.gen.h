@@ -411,7 +411,7 @@ Device::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_hardware() = v;
     }
-    pb.set_identifier(this->identifier);
+    if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
     {
         auto [v, err] = this->analog_input.to_proto();
         if (err) return {{}, err};
@@ -469,7 +469,7 @@ Device::from_proto(const ::service::ni_device::pb::Device &pb) {
         if (err) return {{}, err};
         cpp.hardware = v;
     }
-    cpp.identifier = pb.identifier();
+    if (pb.has_identifier()) cpp.identifier = pb.identifier();
     {
         auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
         if (err) return {{}, err};
@@ -821,7 +821,7 @@ inline std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
 Configuration::to_proto() const {
     ::service::ni_device::pb::Configuration pb;
     pb.set_name(this->name);
-    pb.set_identifier(this->identifier);
+    if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
     {
         auto [v, err] = this->analog_input.to_proto();
         if (err) return {{}, err};
@@ -854,7 +854,7 @@ inline std::pair<Configuration, x::errors::Error>
 Configuration::from_proto(const ::service::ni_device::pb::Configuration &pb) {
     Configuration cpp;
     cpp.name = pb.name();
-    cpp.identifier = pb.identifier();
+    if (pb.has_identifier()) cpp.identifier = pb.identifier();
     {
         auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
         if (err) return {{}, err};
@@ -1055,7 +1055,8 @@ Hardware::to_proto() const {
     }
     for (const auto &item: this->terminals)
         pb.add_terminals(item);
-    pb.set_ai_min_rate(this->ai_min_rate.to_proto());
+    if (this->ai_min_rate.has_value())
+        pb.set_ai_min_rate(this->ai_min_rate->to_proto());
     if (this->ai_max_single_channel_rate.has_value())
         pb.set_ai_max_single_channel_rate(this->ai_max_single_channel_rate->to_proto());
     if (this->ai_max_multi_channel_rate.has_value())
@@ -1115,7 +1116,8 @@ Hardware::from_proto(const ::service::ni_device::pb::Hardware &pb) {
         return {{}, err};
     for (const auto &item: pb.terminals())
         cpp.terminals.push_back(item);
-    cpp.ai_min_rate = ::x::telem::Rate::from_proto(pb.ai_min_rate());
+    if (pb.has_ai_min_rate())
+        cpp.ai_min_rate = ::x::telem::Rate::from_proto(pb.ai_min_rate());
     if (pb.has_ai_max_single_channel_rate())
         cpp.ai_max_single_channel_rate = ::x::telem::Rate::from_proto(
             pb.ai_max_single_channel_rate()
@@ -1302,7 +1304,7 @@ inline std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
 ConfigurationUpdate::to_proto() const {
     ::service::ni_device::pb::Configuration pb;
     pb.set_name(this->name);
-    pb.set_identifier(this->identifier);
+    if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
     {
         auto [v, err] = this->analog_input.to_proto();
         if (err) return {{}, err};
@@ -1335,7 +1337,7 @@ inline std::pair<ConfigurationUpdate, x::errors::Error>
 ConfigurationUpdate::from_proto(const ::service::ni_device::pb::Configuration &pb) {
     ConfigurationUpdate cpp;
     cpp.name = pb.name();
-    cpp.identifier = pb.identifier();
+    if (pb.has_identifier()) cpp.identifier = pb.identifier();
     {
         auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
         if (err) return {{}, err};

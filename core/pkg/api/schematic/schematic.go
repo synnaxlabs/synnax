@@ -151,34 +151,3 @@ func (s *Service) Delete(
 ) (struct{}, error) {
 	return struct{}{}, s.internal.NewWriter(tx).Delete(ctx, req.Keys...)
 }
-
-type (
-	CopyRequest struct {
-		Name string        `json:"name"`
-		Key  schematic.Key `json:"key"`
-	}
-	CopyResponse struct {
-		Schematic schematic.Schematic `json:"schematic"`
-	}
-)
-
-var _ bind.Copy = CopyRequest{}
-
-// Sources implements bind.Copy.
-func (r CopyRequest) Sources() []resource.ID {
-	return []resource.ID{schematic.ResourceID(r.Key)}
-}
-
-// Copy copies the schematic with the given key. The copy sits in no group.
-func (s *Service) Copy(
-	ctx context.Context,
-	tx gorp.Tx,
-	req CopyRequest,
-) (CopyResponse, error) {
-	var res CopyResponse
-	if err := s.internal.NewWriter(tx).
-		Copy(ctx, req.Key, req.Name, &res.Schematic); err != nil {
-		return CopyResponse{}, err
-	}
-	return res, nil
-}

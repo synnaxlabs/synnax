@@ -28,7 +28,6 @@ const other = createTestClient();
 const configuration = (name: string): ni.device.ConfigurationUpdate => ({
   group: "configuration",
   name,
-  identifier: "",
   analogInput: { channels: {} },
   analogOutput: {},
   counterInput: {},
@@ -51,7 +50,7 @@ describe("NI device", async () => {
     it("should mint a key and store the device", async () => {
       const d = await create();
       expect(d.key).not.toBe("");
-      expect(d.identifier).toBe("");
+      expect(d.identifier).toBeUndefined();
       const retrieved = await client.ni.devices.retrieve({ key: d.key });
       expect(retrieved).toEqual(d);
     });

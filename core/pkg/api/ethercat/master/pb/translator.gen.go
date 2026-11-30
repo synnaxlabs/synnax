@@ -17,12 +17,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercat_masterpb "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/pb"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // CursorToPB converts Cursor to Cursor.
 func CursorToPB(r master.Cursor) (*Cursor, error) {
 	pb := &Cursor{
 		Key: r.Key.String(),
+	}
+	if r.Name != nil {
+		pb.Name = r.Name
 	}
 	return pb, nil
 }
@@ -37,6 +41,9 @@ func CursorFromPB(pb *Cursor) (master.Cursor, error) {
 	r.Key, err = uuid.Parse(pb.Key)
 	if err != nil {
 		return master.Cursor{}, err
+	}
+	if pb.Name != nil {
+		r.Name = pb.Name
 	}
 	return r, nil
 }
@@ -67,6 +74,65 @@ func CursorsFromPB(pbs []*Cursor) ([]master.Cursor, error) {
 	return result, nil
 }
 
+// OrderToPB converts Order to Order.
+func OrderToPB(r master.Order) (*Order, error) {
+	fieldVal, err := OrderFieldToPB(r.Field)
+	if err != nil {
+		return nil, err
+	}
+	pb := &Order{
+		Descending: r.Descending,
+		Field:      fieldVal,
+	}
+	return pb, nil
+}
+
+// OrderFromPB converts Order to Order.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func OrderFromPB(pb *Order) (master.Order, error) {
+	var r master.Order
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Field, err = OrderFieldFromPB(pb.Field)
+	if err != nil {
+		return master.Order{}, err
+	}
+	r.Descending = pb.Descending
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// OrdersToPB converts a slice of Order to Order.
+func OrdersToPB(rs []master.Order) ([]*Order, error) {
+	result := make([]*Order, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = OrderToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// OrdersFromPB converts a slice of Order to Order.
+func OrdersFromPB(pbs []*Order) ([]master.Order, error) {
+	result := make([]master.Order, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = OrderFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // RetrieveRequestToPB converts RetrieveRequest to RetrieveRequest.
 func RetrieveRequestToPB(r master.RetrieveRequest) (*RetrieveRequest, error) {
 	pb := &RetrieveRequest{
@@ -76,6 +142,13 @@ func RetrieveRequestToPB(r master.RetrieveRequest) (*RetrieveRequest, error) {
 	if r.Where != nil {
 		var err error
 		pb.Where, err = ethercat_masterpb.WhereToPB(*r.Where)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Order != nil {
+		var err error
+		pb.Order, err = OrderToPB(*r.Order)
 		if err != nil {
 			return nil, err
 		}
@@ -111,6 +184,13 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (master.RetrieveRequest, error) 
 			return master.RetrieveRequest{}, err
 		}
 		r.Where = &val
+	}
+	if pb.Order != nil {
+		val, err := OrderFromPB(pb.Order)
+		if err != nil {
+			return master.RetrieveRequest{}, err
+		}
+		r.Order = &val
 	}
 	if pb.After != nil {
 		val, err := CursorFromPB(pb.After)
@@ -202,4 +282,24 @@ func RetrieveResponsesFromPB(pbs []*RetrieveResponse) ([]master.RetrieveResponse
 		}
 	}
 	return result, nil
+}
+
+// OrderFieldToPB converts master.OrderField to OrderField.
+func OrderFieldToPB(v master.OrderField) (OrderField, error) {
+	switch v {
+	case master.OrderFieldName:
+		return OrderField_ORDER_FIELD_NAME, nil
+	default:
+		return 0, errors.Newf("unrecognized master.OrderField value: %v", v)
+	}
+}
+
+// OrderFieldFromPB converts OrderField to master.OrderField.
+func OrderFieldFromPB(v OrderField) (master.OrderField, error) {
+	switch v {
+	case OrderField_ORDER_FIELD_NAME:
+		return master.OrderFieldName, nil
+	default:
+		return master.OrderField(""), errors.Newf("unrecognized OrderField value: %v", v)
+	}
 }

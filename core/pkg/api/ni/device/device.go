@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Devices are the devices to store. A nil key mints a new one.
 		Devices []device.Device `json:"devices"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created devices with their keys.
 	CreateResponse struct {
@@ -88,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Device.NewWriter(tx)
+	w := s.cfg.Device.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Devices {
 		req.Devices[i].Status = nil
 		if err := w.Create(ctx, &req.Devices[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Devices: req.Devices}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -177,16 +180,22 @@ func (s *Service) Update(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[device.Action]
+
 // Dispatch applies the action sequence to the device atomically. Subscribers to
 // sy_ni_device_action_set receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Device.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[device.Action](
+		s.cfg.Device.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest carries the keys of the devices to delete.

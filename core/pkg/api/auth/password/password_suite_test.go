@@ -59,7 +59,7 @@ var (
 		apipassword.SetResponse,
 	]
 	createPassword    freighter.UnaryHandler[apipassword.CreateRequest, struct{}]
-	dispatchPassword  freighter.UnaryHandler[apipassword.DispatchRequest, struct{}]
+	dispatchPassword  freighter.UnaryHandler[apipassword.DispatchRequest, apipassword.DispatchResponse]
 	retrievePasswords freighter.UnaryHandler[
 		apipassword.RetrieveRequest,
 		apipassword.RetrieveResponse,
