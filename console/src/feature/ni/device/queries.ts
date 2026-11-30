@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, ni } from "@synnaxlabs/client";
+import { type device, ni, type Synnax } from "@synnaxlabs/client";
 import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
@@ -113,10 +113,7 @@ export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
     const { key, name, identifier } = data;
-    await client.ni.devices.dispatch(key, [
-      ni.device.set({ path: ["name"], value: name }),
-      ni.device.set({ path: ["identifier"], value: identifier }),
-    ]);
+    await configure(client, key, { name, identifier });
     return data;
   },
 });
@@ -132,10 +129,7 @@ export const { useUpdate: useChangeIdentifier } =
     verbs: { present: "change", past: "changed", participle: "changing" },
     update: async ({ client, data }) => {
       const { key, identifier } = data;
-      await client.ni.devices.dispatch(
-        key,
-        ni.device.set({ path: ["identifier"], value: identifier }),
-      );
+      await configure(client, key, { identifier });
       return data;
     },
   });
