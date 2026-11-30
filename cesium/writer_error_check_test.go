@@ -55,32 +55,27 @@ var _ = Describe("Check: the errors of a writer", func() {
 			Channels: keys,
 			Start:    10 * telem.SecondTS,
 		}))
-		_, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		_, _, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
 			telem.NewSeriesV[int64](1),
-		}))
+		}), nil)
 		Expect(err).To(MatchError(validate.ErrValidation))
 		return w, err
 	}
 	calls := []TableEntry{
 		Entry("Write", func(ctx context.Context, w *cesium.Writer) error {
-			_, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			_, _, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(12),
 				telem.NewSeriesV[int64](3),
-			}))
+			}), nil)
 			return err
 		}),
 		Entry("Commit", func(ctx context.Context, w *cesium.Writer) error {
-			_, err := w.Commit(ctx)
+			_, _, err := w.Commit(ctx, nil)
 			return err
 		}),
 		Entry("Sync", func(_ context.Context, w *cesium.Writer) error {
 			return w.Sync()
-		}),
-		Entry("SetAuthority", func(_ context.Context, w *cesium.Writer) error {
-			return w.SetAuthority(cesium.WriterConfig{
-				Authorities: []control.Authority{control.AuthorityAbsolute - 1},
-			})
 		}),
 		Entry("EndDomain", func(ctx context.Context, w *cesium.Writer) error {
 			return w.EndDomain(ctx, indexKey)
