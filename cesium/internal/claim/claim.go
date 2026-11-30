@@ -164,13 +164,13 @@ func (s *Set[R]) finishOpening(r *region[R], cfg Config[R]) (c *Claim[R], err er
 		defer s.mu.Unlock()
 		if !opened {
 			s.remove(r)
-			r.finishOpening()
+			r.wake()
 			return
 		}
 		r.resource = res
 		c = r.add(cfg.TimeRange)
 		if !cfg.Exclusive {
-			r.finishOpening()
+			r.wake()
 		}
 	}()
 	res, err = cfg.Open()
@@ -186,10 +186,7 @@ func (s *Set[R]) insertOpening(cfg Config[R]) *region[R] {
 		bounded:   cfg.Bounded,
 		opening:   make(chan struct{}),
 	}
-	pos, _ := slices.BinarySearchFunc(s.regions, r, func(a, b *region[R]) int {
-		return int(a.timeRange.Start - b.timeRange.Start)
-	})
-	s.regions = slices.Insert(s.regions, pos, r)
+	s.regions = append(s.regions, r)
 	return r
 }
 
@@ -197,8 +194,8 @@ func (s *Set[R]) remove(r *region[R]) {
 	s.regions = slices.DeleteFunc(s.regions, func(o *region[R]) bool { return o == r })
 }
 
-// finishOpening wakes the opens that wait for r. The caller must hold r.set.mu.
-func (r *region[R]) finishOpening() {
+// wake wakes the opens that wait for r. The caller must hold r.set.mu.
+func (r *region[R]) wake() {
 	if r.opening != nil {
 		close(r.opening)
 		r.opening = nil
@@ -248,11 +245,7 @@ func (s *Set[R]) resourceAt(
 }
 
 // Resource returns the resource of the claim's region. Only Use may change it.
-func (c *Claim[R]) Resource() R {
-	c.region.set.mu.RLock()
-	defer c.region.set.mu.RUnlock()
-	return c.region.resource
-}
+func (c *Claim[R]) Resource() R { return c.region.resource }
 
 // Use calls f with the resource of the claim's region and returns its error. Calls to f
 // are serialized across the claims of the region. f must not call Use on a claim of the
@@ -260,7 +253,7 @@ func (c *Claim[R]) Resource() R {
 func (c *Claim[R]) Use(f func(R) error) error {
 	c.region.use.Lock()
 	defer c.region.use.Unlock()
-	return f(c.Resource())
+	return f(c.region.resource)
 }
 
 // MoveStart moves the start of the claim's region to start, which frees any time before
@@ -316,7 +309,7 @@ func (c *Claim[R]) Release() (R, bool) {
 	last := len(r.claims) == 0
 	if last {
 		r.set.remove(r)
-		r.finishOpening()
+		r.wake()
 	}
 	return r.resource, last
 }
