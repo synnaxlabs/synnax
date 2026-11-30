@@ -82,10 +82,6 @@ type Store interface {
 	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
 	// Delete removes the records stored under keys. Delete is idempotent.
 	Delete(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
-	// Copy duplicates the record stored under from into a new record stored under to,
-	// which must be the key of a task. It returns an error wrapping query.ErrNotFound
-	// when from does not exist.
-	Copy(ctx context.Context, tx gorp.Tx, from, to uuid.UUID) error
 	// Decode converts a config blob at the given version to the current stored shape
 	// with defaults applied. It reads no stored data. A version that predates the
 	// type's ladder runs the type's legacy rewrite first. It returns a validation error
@@ -691,20 +687,6 @@ func (s *Service[E]) targetSet(ctx context.Context, tx gorp.Tx, e E) error {
 		return nil
 	}
 	return s.onTargetSet(ctx, tx, e.GorpKey())
-}
-
-// Copy implements Store.
-func (s *Service[E]) Copy(
-	ctx context.Context,
-	tx gorp.Tx,
-	from, to uuid.UUID,
-) error {
-	e, err := s.retrieve(ctx, tx, from)
-	if err != nil {
-		return err
-	}
-	s.cfg.SetEntryKey(&e, to)
-	return s.create(ctx, tx, &e)
 }
 
 func (s *Service[E]) retrieve(

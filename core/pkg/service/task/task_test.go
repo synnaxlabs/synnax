@@ -792,26 +792,6 @@ var _ = Describe("Task", Ordered, func() {
 				).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
-		It(
-			"Should copy the config record when a task is copied",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type:   testType,
-					Rack:   testRack.Key,
-					Name:   "Copy Source Task",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				copied := MustSucceed(w.Copy(ctx, t.Key, "Copied"))
-				Expect(copied.Config).To(
-					HaveKeyWithValue("routing_key", routingKey1),
-				)
-				Expect(copied.Key).ToNot(Equal(t.Key))
-				store := MustBeOk(configs.Store(testType))
-				data := MustSucceed(store.Read(ctx, tx, copied.Key))
-				Expect(data).To(HaveKeyWithValue("routing_key", routingKey1))
-			},
-		)
 	})
 
 	Describe("CreateMany", func() {
@@ -840,21 +820,7 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
-	Describe("Copy", func() {
-		It("Should copy a task", func(ctx SpecContext) {
-			openTx()
-			m := &task.Task{
-				Type: testType,
-				Rack: testRack.Key,
-				Name: "Test Task",
-			}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(m.Name).To(Equal("Test Task"))
-			t := MustSucceed(w.Copy(ctx, m.Key, "Copied Task"))
-			Expect(t.Key).ToNot(Equal(uuid.Nil()))
-			Expect(t.Key).ToNot(Equal(m.Key))
-		})
-
+	Describe("Create from a retrieved config", func() {
 		It(
 			"Should create the same config from a retrieved task",
 			func(ctx SpecContext) {
@@ -902,51 +868,6 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				create(copied)
 				Expect(retrieveConfig(copied.Key)).To(Equal(stored))
-			},
-		)
-
-		It("Should reject a copy with an empty name", func(ctx SpecContext) {
-			openTx()
-			m := &task.Task{Type: testType, Rack: testRack.Key, Name: "Test Task"}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(w.Copy(ctx, m.Key, "")).Error().
-				To(MatchError(ContainSubstring("name: required")))
-		})
-
-		It(
-			"Should broadcast a create of the copy after the commit",
-			func(ctx SpecContext) {
-				m := &task.Task{
-					Type:   testType,
-					Rack:   testRack.Key,
-					Name:   "Original",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, m)
-				})).To(Succeed())
-				openTx()
-				frames := collect()
-				copied := MustSucceed(w.WithDispatchKey("dk-copy").
-					Copy(ctx, m.Key, "Copied"))
-				Expect(*frames).To(BeEmpty())
-				Expect(tx.Commit(ctx)).To(Succeed())
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Delete(ctx, m.Key, true)
-					})).To(Succeed())
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Delete(ctx, copied.Key, true)
-					})).To(Succeed())
-				})
-				Expect(*frames).To(HaveLen(1))
-				f := (*frames)[0]
-				Expect(f.Key).To(Equal(copied.Key))
-				Expect(f.DispatchKey).To(Equal("dk-copy"))
-				Expect(f.Actions).To(Equal([]task.Action{
-					task.NewCreateAction(task.CreatePayload{Task: copied}),
-				}))
-				Expect(copied.Config).To(HaveKeyWithValue("routing_key", routingKey1))
 			},
 		)
 	})
@@ -1506,30 +1427,6 @@ var _ = Describe("Task", Ordered, func() {
 					"names no status. Change the config, then deploy the task."))
 			})
 
-			It("Should report a copied config that no longer fits on the status of "+
-				"the copy", func(ctx SpecContext) {
-				setStatus(ctx, db, stat, "st-watch", brokenMessage)
-				var cp task.Task
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					var err error
-					cp, err = svc.NewWriter(tx).Copy(ctx, watched.Key, "Copy")
-					return err
-				})).To(Succeed())
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Delete(ctx, cp.Key, true)
-					})).To(Succeed())
-				})
-				var st task.Status
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchOwners[task.StatusDetails](cp.ResourceID())).
-					Entry(&st).
-					Exec(ctx, db)).To(Succeed())
-				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Message).To(Equal("Task cannot start"))
-				Expect(st.Description).To(Equal(unfitDescription))
-			})
-
 			It("Should store, return, and broadcast the error status of a created "+
 				"config that cannot start", func(ctx SpecContext) {
 				setStatus(ctx, db, stat, "st-watch", brokenMessage)
@@ -2068,31 +1965,6 @@ var _ = Describe("Task", Ordered, func() {
 					m.Status.Message,
 				).To(Equal("Task not deployed"))
 				Expect(m.Status.Owner).To(HaveValue(Equal(m.ResourceID())))
-			},
-		)
-
-		It(
-			"Should create a not-deployed status when copying a task",
-			func(ctx SpecContext) {
-				m := &task.Task{
-					Type: testType,
-					Rack: testRack.Key,
-					Name: "Original Task",
-				}
-				Expect(w.Create(ctx, m)).To(Succeed())
-
-				copied := MustSucceed(w.Copy(ctx, m.Key, "Copied Task"))
-
-				var copiedStatus task.Status
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchOwners[task.StatusDetails](copied.ResourceID())).
-					Entry(&copiedStatus).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(copiedStatus.Variant).To(Equal(status.VariantDisabled))
-				Expect(
-					copiedStatus.Message,
-				).To(Equal("Task not deployed"))
-				Expect(copiedStatus.Owner).To(HaveValue(Equal(copied.ResourceID())))
 			},
 		)
 	})
