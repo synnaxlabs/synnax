@@ -213,7 +213,7 @@ var _ = Describe("Sequence", func() {
 				Expect(drainStrings(out, 101)).To(Equal([]string{"one", "two"}))
 			},
 			Entry("named", "sequence first"),
-			Entry("anonymous", "sequence"),
+			Entry("anonymous", "inline sequence"),
 		)
 
 		It("Advances through consecutive nested sequences", func(ctx SpecContext) {

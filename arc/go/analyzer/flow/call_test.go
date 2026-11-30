@@ -141,46 +141,46 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 				low: true => main(20.0, valve_b)
 			}
 		`),
-		Entry("a call as a step of a sequence", `
+		Entry("an inline call as a step of a sequence", `
 			sequence outer {
-				main(50.0, valve_a)
+				inline main(50.0, valve_a)
 			}
 		`),
-		Entry("a call as an item of a stage", `
+		Entry("an inline call as an item of a stage", `
 			stage outer {
-				main(50.0, valve_a)
+				inline main(50.0, valve_a)
 			}
 		`),
-		Entry("the name of a sequence as a step of a sequence", `
+		Entry("the inline name of a sequence as a step of a sequence", `
 			sequence plain {
 				1.0 -> valve_a
 			}
 			sequence outer {
-				plain
+				inline plain
 			}
 		`),
-		Entry("the name of a stage as a step of a sequence", `
+		Entry("the inline name of a stage as a step of a sequence", `
 			stage plain {
 				1.0 -> valve_a
 			}
 			sequence outer {
-				plain
+				inline plain
 			}
 		`),
-		Entry("the name of a sequence as an item of a stage", `
+		Entry("the inline name of a sequence as an item of a stage", `
 			sequence plain {
 				1.0 -> valve_a
 			}
 			stage outer {
-				plain
+				inline plain
 			}
 		`),
-		Entry("the name of a stage as an item of a stage", `
+		Entry("the inline name of a stage as an item of a stage", `
 			stage plain {
 				1.0 -> valve_a
 			}
 			stage outer {
-				plain
+				inline plain
 			}
 		`),
 	)
@@ -301,22 +301,22 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 				low: true => main(20.0, valve_b)
 			}
 		`, "invalid transition target: plain has no parameters"),
-		Entry("the name of a sequence with parameters as a step", `
+		Entry("the inline name of a sequence with parameters as a step", `
 			sequence outer {
-				main
+				inline main
 			}
 		`, "invalid transition target: main has parameters"),
-		Entry("a missing argument in a call that is a step", `
+		Entry("a missing argument in an inline call that is a step", `
 			sequence outer {
-				main(50.0)
+				inline main(50.0)
 			}
 		`, "missing required argument: parameter 'valve' of sequence 'main'"),
-		Entry("parentheses on a sequence that is a step", `
+		Entry("parentheses on an inline sequence that is a step", `
 			sequence plain {
 				1.0 -> valve_a
 			}
 			sequence outer {
-				plain()
+				inline plain()
 			}
 		`, "invalid transition target: plain has no parameters"),
 	)
@@ -445,7 +445,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 	}
 
 	Describe("UsedBody", func() {
-		It("Should find a call, a name in a flow, and a name that is an item", func(
+		It("Should find a call, a name in a flow, and a name after inline", func(
 			bCtx SpecContext,
 		) {
 			ctx, ast := analyze(bCtx, `
@@ -456,7 +456,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 						start => main(1.0)
 						start => hold
 						start => press
-						hold
+						inline hold
 					}
 				}
 			`)
@@ -488,25 +488,36 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 	})
 
 	Describe("AnalyzeBodyName", func() {
-		It("Should accept the name of a stage with no parameters", func(
+		It("Should report the name of an external stage, with the fix", func(
 			bCtx SpecContext,
 		) {
-			ctx, ast := analyze(bCtx, "stage holder {\nhold\n}")
-			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeTrue())
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-		})
-
-		It("Should report the name of a sequence with parameters", func(
-			bCtx SpecContext,
-		) {
-			ctx, ast := analyze(bCtx, "stage holder {\nmain\n}")
-			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeTrue())
-			Expect(ctx.Diagnostics.Ok()).To(BeFalse())
+			ctx, _ := analyze(bCtx, "stage holder {\nhold\n}")
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.InlineRequired.Code))
 			Expect(
 				d.Message,
-			).To(Equal("invalid transition target: main has parameters"))
-			Expect(d.Notes[0].Message).To(Equal("use main()"))
+			).To(Equal("missing inline: 'hold' needs a trigger or inline"))
+			Expect(d.Fixes).To(HaveLen(1))
+			Expect(d.Fixes[0].Title).To(Equal("Add inline"))
+			Expect(d.Fixes[0].Edits).To(HaveLen(1))
+			Expect(d.Fixes[0].Edits[0].NewText).To(Equal("inline "))
+		})
+
+		It("Should report the name of a step of the sequence", func(bCtx SpecContext) {
+			ctx, _ := analyze(bCtx, `
+				sequence outer {
+					stage press {
+					}
+					press
+				}`)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
+			Expect(
+				d.Message,
+			).To(Equal("invalid transition target: 'press' needs a trigger"))
+			Expect(d.Fixes).To(BeEmpty())
 		})
 
 		It("Should leave an expression that names no stage or sequence", func(

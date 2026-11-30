@@ -686,6 +686,20 @@ func lowerUse[T antlr.ParserRuleContext](
 	return instantiate(ctx, body, args, key, step, kg, shell)
 }
 
+// lowerInline lowers a copy of the stage or sequence that use names after inline.
+func lowerInline[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	use antlr.ParserRuleContext,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Scope, bool) {
+	body := flow.UsedBody(ctx, use)
+	if body == nil {
+		return ir.Scope{}, false
+	}
+	return lowerUse(ctx.Child(use), body, kg, shell)
+}
+
 // hasSteps reports a sequence that the line at ctx starts and that has no steps.
 func hasSteps[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
@@ -2240,12 +2254,8 @@ func lowerTopLevelItem(
 		return append(members, bodyMembers...), nodes, edges, true
 	}
 	if use := parser.InlineUse(item); use != nil {
-		body := flow.UsedBody(aCtx, use)
-		if body == nil {
-			return nil, nil, nil, false
-		}
 		scope, ok := shell.topLevel(kg, func() (ir.Scope, bool) {
-			return lowerUse(aCtx.Child(use), body, kg, shell)
+			return lowerInline(aCtx, use, kg, shell)
 		})
 		// A body with no trigger at the top level runs from the start.
 		scope.Liveness = ir.LivenessAlways
@@ -3281,14 +3291,13 @@ func lowerSequence(
 	shell *shellBuilder,
 ) (ir.Scope, []ir.Node, []ir.Edge, bool) {
 	seqName := seqScope.QualifiedName()
-	liveness := ir.LivenessAlways
-	if ctx.AST.IDENTIFIER() != nil {
-		liveness = ir.LivenessGated
-	}
 	scope := ir.Scope{
 		Key:      seqName,
 		Mode:     ir.ScopeModeSequential,
-		Liveness: liveness,
+		Liveness: ir.LivenessAlways,
+	}
+	if ctx.AST.IDENTIFIER() != nil {
+		scope.Liveness = ir.LivenessGated
 	}
 	var (
 		allNodes []ir.Node
@@ -3357,20 +3366,9 @@ func lowerStep(
 		return ir.Members{{Scope: &scope}}, nodes, edges, true
 	}
 	if use := parser.InlineUse(si.item); use != nil {
-		body := flow.UsedBody(ctx, use)
-		if body == nil {
-			return nil, nil, nil, false
-		}
-		scope, ok := lowerUse(ctx.Child(use), body, kg, shell)
+		scope, ok := lowerInline(ctx, use, kg, shell)
 		scope.Key = si.key
 		return ir.Members{{Scope: &scope}}, nil, nil, ok
-	}
-	if single := si.item.SingleInvocation(); single != nil {
-		if use := useOf(single); flow.UsedBody(ctx, use) != nil {
-			scope, ok := lowerUse(ctx.Child(use), flow.UsedBody(ctx, use), kg, shell)
-			scope.Key = si.key
-			return ir.Members{{Scope: &scope}}, nil, nil, ok
-		}
 	}
 	return lowerLeafStep(ctx, si, nextKey, kg, shell)
 }
@@ -3524,22 +3522,12 @@ func lowerStageItem(
 		return members, aNodes, aEdges, true
 	}
 	if use := parser.InlineUse(item); use != nil {
-		body := flow.UsedBody(ctx, use)
-		if body == nil {
-			return nil, nil, nil, false
-		}
-		scope, ok := lowerUse(ctx.Child(use), body, kg, shell)
+		scope, ok := lowerInline(ctx, use, kg, shell)
 		// A body with no trigger runs while the stage that holds it runs.
 		scope.Liveness = ir.LivenessAlways
 		return ir.Members{{Scope: &scope}}, nil, nil, ok
 	}
 	if single := item.SingleInvocation(); single != nil {
-		if use := useOf(single); flow.UsedBody(ctx, use) != nil {
-			scope, ok := lowerUse(ctx.Child(use), flow.UsedBody(ctx, use), kg, shell)
-			// A body with no trigger runs while the stage that holds it runs.
-			scope.Liveness = ir.LivenessAlways
-			return ir.Members{{Scope: &scope}}, nil, nil, ok
-		}
 		nodes, ok := analyzeSingleInvocation(ctx.Child(single), kg, shell)
 		if !ok {
 			return nil, nil, nil, false
@@ -3555,14 +3543,6 @@ func lowerStageItem(
 		return ir.Members{{Scope: &scope}}, nodes, edges, ok
 	}
 	return nil, nil, nil, true
-}
-
-// useOf returns the name or the call of a bare item.
-func useOf(single parser.ISingleInvocationContext) antlr.ParserRuleContext {
-	if fn := single.Function(); fn != nil {
-		return fn
-	}
-	return single.Expression()
 }
 
 // analyzeSingleInvocation lowers a bare call or expression step, with its node last. A

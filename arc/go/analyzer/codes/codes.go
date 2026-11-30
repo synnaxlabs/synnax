@@ -686,6 +686,18 @@ sensor -> split() -> {
     }
 }`,
 	}
+	// InlineRequired is a stage or sequence that runs in place with no inline.
+	InlineRequired = diagnostics.Kind{
+		Code:     "E5017",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "missing inline",
+		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
+			"it. This is an anonymous stage or sequence, or the name of one with no " +
+			"trigger.",
+		Example: `sensor > 1 => stage {
+    1 -> valve_cmd
+}`,
+	}
 	// DeclarationAfterStep is a variable declared after a step of its scope.
 	DeclarationAfterStep = diagnostics.Kind{
 		Code:     "W5000",
@@ -773,5 +785,6 @@ var All = []diagnostics.Kind{
 	DataflowCycle,
 	ChannelLimit,
 	BodyDeclaration,
+	InlineRequired,
 	DeclarationAfterStep,
 }

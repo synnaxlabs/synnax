@@ -335,7 +335,7 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
     }
 }
 inline stage {
-    seg
+    inline seg
 }`,
 			symbol.Symbol{
 				Name: "output",
@@ -549,7 +549,7 @@ sequence main {
 			    stage end {}
 			}
 			inline stage {
-			    main
+			    inline main
 			}`)
 		// Under the new IR the wait node is the only IR node; stages and
 		// entries no longer materialize as nodes.

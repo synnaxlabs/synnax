@@ -329,6 +329,12 @@
     "problem": "Only a named top-level stage or sequence can have parameters. A parameter list cannot be empty.",
     "example": "sequence main {\n    stage hold(limit f64) {\n    }\n}"
   },
+  "E5017": {
+    "severity": "error",
+    "message": "missing inline",
+    "problem": "A stage or sequence that runs in place has no `inline` in front of it. This is an anonymous stage or sequence, or the name of one with no trigger.",
+    "example": "sensor > 1 => stage {\n    1 -> valve_cmd\n}"
+  },
   "W2000": {
     "severity": "warning",
     "message": "non-boolean condition",

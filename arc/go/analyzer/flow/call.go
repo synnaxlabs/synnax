@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
 )
 
 // analyzeBodyCall checks a call of a sequence or stage, if ctx is one.
@@ -87,17 +88,47 @@ func UsedBody[T antlr.ParserRuleContext](
 	return body
 }
 
-// AnalyzeBodyName checks a name that is an item of a stage or sequence, if it names a
-// stage or sequence.
+// AnalyzeBodyName reports an item that is the name of a stage or sequence.
 func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
-	body := UsedBody(ctx, ctx.AST)
-	if body == nil {
+	head, tail := parser.ExpressionNameParts(ctx.AST)
+	if head == "" {
 		return false
 	}
-	if body.IsParameterized() {
-		ctx.Diagnostics.Add(needsCall(ctx.AST, parser.GetExpressionText(ctx.AST)))
+	// ResolveQualified would warn about a deprecated name a second time.
+	body, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	if err != nil ||
+		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
+		return false
 	}
+	name := parser.GetExpressionText(ctx.AST)
+	if !body.IsTemplate() {
+		ctx.Diagnostics.Add(
+			codes.TransitionTarget.Atf(ctx.AST, "'%s' needs a trigger", name),
+		)
+		return true
+	}
+	ctx.Diagnostics.Add(MissingInline(ctx.AST, "'%s' needs a trigger or inline", name))
 	return true
+}
+
+// MissingInline returns the diagnostic for node, with the fix that adds inline.
+func MissingInline(
+	node antlr.ParserRuleContext,
+	format string,
+	args ...any,
+) diagnostics.Diagnostic {
+	start := node.GetStart()
+	at := protocol.Position{
+		Line:      uint32(start.GetLine() - 1),
+		Character: uint32(start.GetColumn()),
+	}
+	return codes.InlineRequired.Atf(node, format, args...).WithEdits(
+		"Add inline",
+		protocol.TextEdit{
+			Range:   protocol.Range{Start: at, End: at},
+			NewText: "inline ",
+		},
+	)
 }
 
 // AnalyzeInline checks the name or the call that inline holds. It must name a stage

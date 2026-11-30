@@ -320,12 +320,6 @@ func bodyUses(
 		} else if id := n.Identifier(); id != nil {
 			use = id
 		}
-	case parser.ISingleInvocationContext:
-		if fn := n.Function(); fn != nil {
-			use = fn
-		} else if expr := n.Expression(); expr != nil {
-			use = expr
-		}
 	}
 	if use != nil {
 		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {

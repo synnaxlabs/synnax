@@ -40,6 +40,12 @@ func freshenKey(node antlr.ParserRuleContext, name string) string {
 }
 
 func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
+	if UsedBody(ctx, ctx.AST) != nil {
+		ctx.Diagnostics.Add(MissingInline(
+			ctx.AST, "'%s' needs a trigger or inline", parser.FunctionName(ctx.AST),
+		))
+		return
+	}
 	if analyzeBodyCall(ctx) {
 		return
 	}

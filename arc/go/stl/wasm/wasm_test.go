@@ -1240,7 +1240,7 @@ sequence main {
 	r = count_ch + 2
 }
 inline stage {
-    main
+    inline main
 }`
 			h := newTextHarness(ctx, source, chans,
 				channels.Digest{Key: 100, DataType: telem.Int64T},

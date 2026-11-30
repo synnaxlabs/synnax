@@ -49,6 +49,8 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Arc, error) {
 	if err != nil {
 		return Arc{}, err
 	}
+	// A file written before inline was required has anonymous bodies with none.
+	a = v4.InlineArc(a)
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
