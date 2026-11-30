@@ -79,17 +79,28 @@ export interface Kind<E> {
   createTag?: () => E;
 }
 
-export interface Params {
+export interface Params<E> {
   device: Device.Device;
   /** What the task holds now. */
   entries: HeldEntry[];
+  /**
+   * @returns why an add of additions cannot go ahead, or undefined when it can. A topic
+   * added by name that the user has not named yet is "".
+   */
+  addDisabledReason?: (additions: E[]) => string | undefined;
 }
 
-export type DiscoverProps<E> = Modals.ContentProps<Params, E[]> & {
+export type DiscoverProps<E> = Modals.ContentProps<Params<E>, E[]> & {
   kind: Kind<E>;
 };
 
-export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>) => {
+export const Discover = <E,>({
+  device,
+  entries,
+  addDisabledReason,
+  close,
+  kind,
+}: DiscoverProps<E>) => {
   const { createTopic, createTag, noun, tagNoun = noun, hint, tagHint = hint } = kind;
   const [mode, setMode] = useState<Mode>(createTopic == null ? "sparkplug" : "topics");
   const [topicPicks, setTopicPicks] = useState<TopicPicks>(() => new Map());
@@ -98,6 +109,8 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
   const picks: Picks = { topics: topicPicks, tags: tagPicks, format };
 
   const add = (extra: () => E[]) => close([...kind.create(picks, entries), ...extra()]);
+  const disabledReasonOf = (extra: E[]) =>
+    addDisabledReason?.([...kind.create(picks, entries), ...extra]);
   const promptTopic = Modals.useRename();
   const handleError = Status.useErrorHandler();
   // A topic added by name is named first, so a cancel creates no message.
@@ -145,6 +158,9 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
           <TopicPicker
             device={device}
             entries={entries}
+            addByNameDisabledReason={(topic) =>
+              disabledReasonOf([createTopic(topic, picks)])
+            }
             whole={kind.whole}
             indexed={kind.indexed}
             unlistedHint={kind.unlistedHint}
@@ -174,6 +190,7 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
             entries={entries}
             value={tagPicks}
             onChange={setTagPicks}
+            addByNameDisabledReason={disabledReasonOf([createTag()])}
             onAddByName={() => add(() => [createTag()])}
           />
         </ICD.Picker.Frame>
@@ -184,6 +201,7 @@ export const Discover = <E,>({ device, entries, close, kind }: DiscoverProps<E>)
           [tagNoun, tagPicks.size],
         ]}
         idle={mode === "sparkplug" ? tagNoun : noun}
+        disabledReason={disabledReasonOf([])}
         onAdd={() => add(() => [])}
         onCancel={() => close()}
       >

@@ -53,7 +53,7 @@ Use size and churn only to choose where to read. They are never a finding.
 
 **Boundaries.**
 
-- Logic at the wrong layer, against `docs/claude/architecture.md` or a component
+- Logic at the wrong layer, against `docs/agents/architecture.md` or a component
   `AGENTS.md`.
 - A dependency that points up or across: `x/` imports the Core, a new cycle, a sibling
   feature import.
@@ -87,7 +87,7 @@ Use size and churn only to choose where to read. They are never a finding.
    description, commit messages, or RFC. The author's framing changes what a reviewer
    sees, and it hides the choices that the author did not notice.
 3. **Load the written rules.** Read the sources that `code-review` Rule 4 names for
-   every touched area, plus `docs/claude/architecture.md`. Never work from memory of a
+   every touched area, plus `docs/agents/architecture.md`. Never work from memory of a
    rule.
 4. **Count the status quo.** For each candidate, search the repo and state a count: "11
    of 12 services do X". Then judge if the pattern is load-bearing or incidental with
