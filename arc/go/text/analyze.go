@@ -114,6 +114,10 @@ type shellBuilder struct {
 	// exits holds the transitions of the stage being lowered when it is not a step,
 	// so `next` ends that stage. Nil in a step, where `next` completes the step.
 	exits *[]ir.Transition
+	// outer holds the transitions of the outermost stage or sequence being lowered.
+	outer *[]ir.Transition
+	// run holds the copies that the line at the top level starts.
+	run *run
 	// synthByAST maps each anonymous-body declaration to its synth scope, keyed by
 	// the declaration's parser node.
 	synthByAST map[antlr.ParserRuleContext]*symbol.Symbol
@@ -313,9 +317,86 @@ func (s *shellBuilder) ownExits(exits *[]ir.Transition) func() {
 	return func() { s.exits = outer }
 }
 
+// ownOuter gives transitions to outer, unless an enclosing stage or sequence owns it.
+func (s *shellBuilder) ownOuter(transitions *[]ir.Transition) func() {
+	if s.outer != nil {
+		return func() {}
+	}
+	s.outer = transitions
+	return func() { s.outer = nil }
+}
+
+// run holds each copy that one line at the top level starts or exits to.
+type run struct {
+	// copies maps a line and its arguments to the key of the copy that it exits to.
+	copies map[copyID]string
+	// exited holds each copy that a line exits to.
+	exited []ir.Scope
+	// lowering holds each line whose copy is being lowered.
+	lowering set.Set[antlr.ParserRuleContext]
+}
+
+// copyID identifies the copy that a line exits to.
+type copyID struct {
+	line antlr.ParserRuleContext
+	args string
+}
+
+// topLevel lowers the body that a top-level line starts, with each body it exits to.
+func (s *shellBuilder) topLevel(
+	kg *keyGenerator,
+	lower func() (ir.Scope, bool),
+) (ir.Scope, bool) {
+	if s.run != nil {
+		return lower()
+	}
+	s.run = &run{
+		copies:   map[copyID]string{},
+		lowering: set.Set[antlr.ParserRuleContext]{},
+	}
+	defer func() { s.run = nil }()
+	first, ok := lower()
+	if !ok || len(s.run.exited) == 0 {
+		return first, ok
+	}
+	// A declared name has no "$", so the key cannot match one.
+	return s.run.scope(kg.generate("$run", ""), first), true
+}
+
+// scope returns the sequential scope that holds first and each copy a line exits to.
+func (r *run) scope(key string, first ir.Scope) ir.Scope {
+	var (
+		bodies = append([]ir.Scope{first}, r.exited...)
+		keys   = make(set.Set[string], len(bodies))
+		scope  = ir.Scope{
+			Key:      key,
+			Mode:     ir.ScopeModeSequential,
+			Liveness: first.Liveness,
+		}
+	)
+	for _, body := range bodies {
+		keys.Add(body.Key)
+	}
+	for i := range bodies {
+		var own []ir.Transition
+		for _, t := range bodies[i].Transitions {
+			step, isStep := t.Target.Variant.(ir.StepTarget)
+			_, isExit := t.Target.Variant.(ir.ExitTarget)
+			if isExit || (isStep && keys.Contains(step.Key)) {
+				scope.Transitions = append(scope.Transitions, t)
+				continue
+			}
+			own = append(own, t)
+		}
+		bodies[i].Transitions = own
+		scope.Steps = append(scope.Steps, ir.Member{Scope: &bodies[i]})
+	}
+	return scope
+}
+
 // applyTransitionIntent records a transition or an activation against the shell
-// for a firing handle. Exactly one of isNext, memberKey, activateKey is honored,
-// in that priority; a zero intent is a no-op.
+// for a firing handle. Exactly one of isNext, memberKey, exitKey, activateKey is
+// honored, in that priority. A zero intent is a no-op.
 func (s *shellBuilder) applyTransitionIntent(
 	on ir.Handle,
 	kind ir.EdgeKind,
@@ -345,6 +426,12 @@ func (s *shellBuilder) applyTransitionIntent(
 				Target: ir.Target{Variant: ir.StepTarget{Key: intent.memberKey}},
 			},
 		)
+	case intent.exitKey != "":
+		*s.outer = append(*s.outer, ir.Transition{
+			On:     on,
+			Kind:   kind,
+			Target: ir.Target{Variant: ir.StepTarget{Key: intent.exitKey}},
+		})
 	case intent.activateKey != "":
 		s.registerActivation(intent.activateKey, on, kind)
 	}
@@ -383,6 +470,8 @@ type transitionIntent struct {
 	// stack than shell.top(), the transition fires on an enclosing sequence, and
 	// deactivating the step stops every scope inside it.
 	targetFrame *seqFrame
+	// exitKey, when non-empty, is the key of the copy that the line exits to.
+	exitKey string
 	// activateKey, when non-empty, names the scope the firing handle activates.
 	activateKey string
 }
@@ -442,7 +531,7 @@ func analyzeFlowNode(
 ) (flowNodeResult, bool) {
 	if id := ctx.AST.Identifier(); id != nil {
 		if body := flow.UsedBody(ctx, id); body != nil {
-			return startBody(ctx.Child(id), body, kg, shell)
+			return exitTo(ctx.Child(id), body, kg, shell)
 		}
 		return analyzeIdentifierByRole(
 			ctx.Child(id),
@@ -454,7 +543,7 @@ func analyzeFlowNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		if body := flow.UsedBody(ctx, fn); body != nil {
-			return startBody(ctx.Child(fn), body, kg, shell)
+			return exitTo(ctx.Child(fn), body, kg, shell)
 		}
 		r, ok := analyzeFunctionNode(ctx.Child(fn), kg, shell, !isFirst)
 		return flowNodeResult{node: r}, ok
@@ -485,15 +574,16 @@ func analyzeFlowNode(
 	return flowNodeResult{}, true
 }
 
-// startBody lowers the stage or sequence that the flow node at ctx starts, and gates
-// it on the flow.
+// startBody lowers the body that a flow node starts in place, gated on the flow.
 func startBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	body *symbol.Symbol,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (flowNodeResult, bool) {
-	scope, ok := lowerUse(ctx, body, kg, shell)
+	scope, ok := shell.topLevel(kg, func() (ir.Scope, bool) {
+		return lowerUse(ctx, body, kg, shell)
+	})
 	if !ok {
 		return flowNodeResult{}, false
 	}
@@ -504,6 +594,70 @@ func startBody[T antlr.ParserRuleContext](
 	}, true
 }
 
+// exitTo returns the intent of a line that leaves its holder for its copy of body.
+func exitTo[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	body *symbol.Symbol,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (flowNodeResult, bool) {
+	r := shell.run
+	if r == nil {
+		return startBody(ctx, body, kg, shell)
+	}
+	if !hasSteps(ctx, body) {
+		return flowNodeResult{}, false
+	}
+	args, ok := bindUse(ctx, body, kg, shell)
+	if !ok {
+		return flowNodeResult{}, false
+	}
+	id := copyID{line: ctx.AST, args: argsID(body, args)}
+	if key, lowered := r.copies[id]; lowered {
+		return flowNodeResult{transition: &transitionIntent{exitKey: key}}, true
+	}
+	// A line that reaches itself with other arguments would make copies with no end.
+	if r.lowering.Contains(ctx.AST) {
+		ctx.Diagnostics.Add(codes.CircularCall.Atf(
+			ctx.AST, "%s '%s' cannot start itself with a different argument",
+			flow.BodyNoun(body), body.Name,
+		))
+		return flowNodeResult{}, false
+	}
+	// A declared name has no "$", so the key cannot match one.
+	key := kg.generate("$"+body.QualifiedName(), "")
+	r.copies[id] = key
+	r.lowering.Add(ctx.AST)
+	// The copy is no part of the stage or sequence that holds the line.
+	stack, outer, exits := shell.stack, shell.outer, shell.exits
+	shell.stack, shell.outer, shell.exits = nil, nil, nil
+	scope, ok := instantiate(ctx, body, args, key, false, kg, shell)
+	shell.stack, shell.outer, shell.exits = stack, outer, exits
+	r.lowering.Remove(ctx.AST)
+	if !ok {
+		return flowNodeResult{}, false
+	}
+	r.exited = append(r.exited, scope)
+	return flowNodeResult{transition: &transitionIntent{exitKey: key}}, true
+}
+
+// argsID returns text that is equal only for arguments that bind the same things.
+func argsID(body *symbol.Symbol, args map[*symbol.Symbol]argument) string {
+	var id strings.Builder
+	for _, param := range body.Type.Inputs {
+		arg := args[body.FindChild(param.Name)]
+		switch {
+		case arg.variable != nil:
+			fmt.Fprintf(&id, "v%s,", arg.variable.Key)
+		case param.Type.Kind == types.KindChan:
+			fmt.Fprintf(&id, "c%d,", arg.channel)
+		default:
+			fmt.Fprintf(&id, "k%v,", arg.value)
+		}
+	}
+	return id.String()
+}
+
 // lowerUse lowers body at the place of ctx. An anonymous body lowers in place. A named
 // body lowers to a copy, with the arguments of a call at ctx bound.
 func lowerUse[T antlr.ParserRuleContext](
@@ -512,29 +666,53 @@ func lowerUse[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
+	step := declaredAsStep(ctx.AST)
 	if !body.IsTemplate() {
-		scope, nodes, edges, ok := lowerBody(ctx, body, kg, shell)
+		scope, nodes, edges, ok := lowerBody(ctx, body, step, kg, shell)
 		scope.Key = shell.scopeKey(body)
 		shell.bodyNodes = append(shell.bodyNodes, nodes...)
 		shell.edges = append(shell.edges, edges...)
 		return scope, ok
 	}
-	if seq, ok := body.AST.(parser.ISequenceDeclarationContext); ok &&
-		len(parser.BodyItems(seq.Body())) == 0 {
-		ctx.Diagnostics.Add(codes.EmptySequence.Atf(
-			ctx.AST, "sequence '%s' has no steps", body.Name,
-		))
+	if !hasSteps(ctx, body) {
 		return ir.Scope{}, false
 	}
-	var args map[*symbol.Symbol]argument
-	if call, ok := any(ctx.AST).(parser.IFunctionContext); ok {
-		if args, ok = bindArgs(ctx.Child(call), body, kg, shell); !ok {
-			return ir.Scope{}, false
-		}
+	args, ok := bindUse(ctx, body, kg, shell)
+	if !ok {
+		return ir.Scope{}, false
 	}
 	// A declared name has no "$", so the key cannot match one.
 	key := kg.generate("$"+body.QualifiedName(), "")
-	return instantiate(ctx, body, args, key, kg, shell)
+	return instantiate(ctx, body, args, key, step, kg, shell)
+}
+
+// hasSteps reports a sequence that the line at ctx starts and that has no steps.
+func hasSteps[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	body *symbol.Symbol,
+) bool {
+	seq, ok := body.AST.(parser.ISequenceDeclarationContext)
+	if !ok || len(parser.BodyItems(seq.Body())) > 0 {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.EmptySequence.Atf(
+		ctx.AST, "sequence '%s' has no steps", body.Name,
+	))
+	return false
+}
+
+// bindUse returns what the call at ctx binds to each parameter of body, or nothing.
+func bindUse[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	body *symbol.Symbol,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (map[*symbol.Symbol]argument, bool) {
+	call, ok := any(ctx.AST).(parser.IFunctionContext)
+	if !ok {
+		return nil, true
+	}
+	return bindArgs(ctx.Child(call), body, kg, shell)
 }
 
 // bindArgs returns the argument that the call binds to each parameter of body.
@@ -717,18 +895,19 @@ func follow(
 }
 
 // instantiate lowers a copy of the named stage or sequence body, keyed key, with args
-// bound.
+// bound. step reports whether the copy is a step of a sequence.
 func instantiate[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	body *symbol.Symbol,
 	args map[*symbol.Symbol]argument,
 	key string,
+	step bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
 	defer shell.enter(key, args)()
 	collectVarNodes(body, kg, shell)
-	scope, nodes, edges, ok := lowerBody(ctx, body, kg, shell)
+	scope, nodes, edges, ok := lowerBody(ctx, body, step, kg, shell)
 	if !ok {
 		return ir.Scope{}, false
 	}
@@ -758,7 +937,9 @@ func checkDeclaration[T identifierAST](
 	scratch := newShellBuilder(shell.synthByAST)
 	scratch.varNodes = detachDispatchers(shell.varNodes)
 	kg := newKeyGenerator(new(ir.Functions), "")
-	_, ok = instantiate(ctx, body, args, body.QualifiedName(), kg, scratch)
+	_, ok = scratch.topLevel(kg, func() (ir.Scope, bool) {
+		return instantiate(ctx, body, args, body.QualifiedName(), false, kg, scratch)
+	})
 	return ok
 }
 
@@ -794,14 +975,14 @@ func bodyDispatchers(scope *symbol.Symbol, shell *shellBuilder) []*dispatcher {
 	return disps
 }
 
-// lowerBody lowers the sequence or stage that body declares.
+// lowerBody lowers the sequence or stage that body declares, as a step if step.
 func lowerBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	body *symbol.Symbol,
+	step bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Scope, []ir.Node, []ir.Edge, bool) {
-	step := declaredAsStep(ctx.AST)
 	switch decl := body.AST.(type) {
 	case parser.IStageDeclarationContext:
 		return lowerStage(ctx.Child(decl), body, step, kg, shell)
@@ -2063,7 +2244,9 @@ func lowerTopLevelItem(
 		if body == nil {
 			return nil, nil, nil, false
 		}
-		scope, ok := lowerUse(aCtx.Child(use), body, kg, shell)
+		scope, ok := shell.topLevel(kg, func() (ir.Scope, bool) {
+			return lowerUse(aCtx.Child(use), body, kg, shell)
+		})
 		// A body with no trigger at the top level runs from the start.
 		scope.Liveness = ir.LivenessAlways
 		return ir.Members{{Scope: &scope}}, nil, nil, ok
@@ -2076,7 +2259,14 @@ func lowerTopLevelItem(
 	if decl.IDENTIFIER() != nil {
 		return nil, nil, nil, checkDeclaration(aCtx.Child(decl), shell)
 	}
-	scope, nodes, edges, ok := lowerDeclaration(aCtx.Child(decl), kg, shell)
+	var (
+		nodes []ir.Node
+		edges []ir.Edge
+	)
+	scope, ok := shell.topLevel(kg, func() (scope ir.Scope, ok bool) {
+		scope, nodes, edges, ok = lowerDeclaration(aCtx.Child(decl), kg, shell)
+		return scope, ok
+	})
 	if !ok {
 		return nil, nil, nil, false
 	}
@@ -3078,7 +3268,7 @@ func lowerDeclaration[T identifierAST](
 	if !ok {
 		return ir.Scope{}, nil, nil, false
 	}
-	return lowerBody(ctx, body, kg, shell)
+	return lowerBody(ctx, body, declaredAsStep(ctx.AST), kg, shell)
 }
 
 // lowerSequence lowers a sequence declaration to a sequential scope. A sequence that
@@ -3130,6 +3320,7 @@ func lowerSequence(
 	frame.escalatesCompletion = step
 	defer shell.popSeq()
 	defer shell.ownExits(nil)()
+	defer shell.ownOuter(&frame.transitions)()
 
 	for i, si := range steps {
 		frame.activeIdx = i
@@ -3274,6 +3465,7 @@ func lowerStage(
 		exits = &scope.Transitions
 	}
 	defer shell.ownExits(exits)()
+	defer shell.ownOuter(&scope.Transitions)()
 	ctx = ctx.WithScope(stageScope)
 	for _, item := range parser.BodyItems(ctx.AST.Body()) {
 		itemMembers, itemNodes, itemEdges, ok := lowerStageItem(ctx, item, kg, shell)

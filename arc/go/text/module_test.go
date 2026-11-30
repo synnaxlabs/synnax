@@ -307,8 +307,11 @@ trig > 0 => main
 					Expect(diag.Ok()).To(BeTrue(), diag.String())
 					main := findTopLevelScope(i, "main")
 					Expect(main.Transitions).To(BeEmpty())
-					b := findMember(main, "b").Scope
-					Expect(findMember(*b, "$m.s_0").Scope.Activations).To(HaveLen(1))
+					run := findTopLevelScope(i, "run")
+					Expect(run.Transitions).To(ConsistOf(HaveField(
+						"Target.Variant",
+						Equal(ir.StepTarget{Key: "$m.s_0"}),
+					)))
 				},
 			)
 
@@ -346,7 +349,7 @@ trig > 0 => m.s
 			BeforeEach(func() {
 				sources["m"] = `
 export sequence set(target chan u8) { stage a { trig -> target } }
-export sequence own { stage a { trig > 0 => set(out8) } }`
+export sequence own { stage a { trig > 0 => inline set(out8) } }`
 			})
 
 			It("Should lower a call from the importer in the importer", func(
@@ -579,7 +582,7 @@ export stage t { trig -> out8 }
 
 		It("Should key a copy by the module path", func(ctx SpecContext) {
 			sources["lib.m"] = `
-export sequence s { stage a { trig > 0 => t } }
+export sequence s { stage a { trig > 0 => inline t } }
 sequence t { stage b { trig -> out8 } }
 `
 			i, diag := analyzeIR(ctx, "import lib.m\n\ntrig > 0 => m.s")
@@ -706,7 +709,7 @@ export c := trig + 1
 import m
 
 sequence main {
-    stage b { trig > 0 => m.s }
+    stage b { trig > 0 => inline m.s }
 }
 
 trig > 0 => main

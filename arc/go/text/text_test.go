@@ -7633,14 +7633,14 @@ time.wait(duration=500ms) -> output`
 						NewRoot(nil, resolver...),
 					)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					run := findTopLevelScope(inter, "run")
+					Expect(run.Activations).To(HaveLen(1))
+					Expect(run.Activations[0].Kind).To(Equal(kind))
+					Expect(run.Transitions).To(HaveLen(1))
+					Expect(run.Transitions[0].Kind).To(Equal(kind))
 					main := findTopLevelScope(inter, "main")
-					Expect(main.Activations).To(HaveLen(1))
-					Expect(main.Activations[0].Kind).To(Equal(kind))
 					Expect(main.Transitions).To(HaveLen(1))
 					Expect(main.Transitions[0].Kind).To(Equal(kind))
-					abort := findTopLevelScope(inter, "abort")
-					Expect(abort.Activations).To(HaveLen(1))
-					Expect(abort.Activations[0].Kind).To(Equal(kind))
 				},
 				Entry("=>", "=>", ir.EdgeKindConditional),
 				Entry("->", "->", ir.EdgeKindContinuous),
@@ -7895,7 +7895,7 @@ time.wait(duration=500ms) -> output`
 					}
 					source := `
 				sequence main {
-				    trigger => other
+				    trigger => inline other
 				}
 				sequence other {
 				    1 -> ch
@@ -11544,18 +11544,19 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		}
 		entries := make([]TableEntry, 0, 5*len(uses))
 		for _, u := range uses {
+			inline := "inline " + u.use
 			entries = append(entries,
 				Entry(u.name+" in a flow of a stage",
-					"stage holder {\nstart => "+u.use+"\n}\nstart => holder",
+					"stage holder {\nstart => "+inline+"\n}\nstart => holder",
 					[]string{"$holder_0", u.key}, ir.LivenessGated, 1),
 				Entry(u.name+" as an item of a stage",
-					"stage holder {\n"+u.use+"\n}\nstart => holder",
+					"stage holder {\n"+inline+"\n}\nstart => holder",
 					[]string{"$holder_0", u.key}, ir.LivenessAlways, 0),
 				Entry(u.name+" as a step of a sequence",
-					"sequence holder {\n"+u.use+"\n}\nstart => holder",
+					"sequence holder {\n"+inline+"\n}\nstart => holder",
 					[]string{"$holder_0", "step_0"}, ir.LivenessGated, 0),
 				Entry(u.name+" in a flow that is a step of a sequence",
-					"sequence holder {\nstart => "+u.use+"\n}\nstart => holder",
+					"sequence holder {\nstart => "+inline+"\n}\nstart => holder",
 					[]string{"$holder_0", "step_0", u.key}, ir.LivenessGated, 1),
 				Entry(u.name+" in a flow at the top level",
 					"start => "+u.use,

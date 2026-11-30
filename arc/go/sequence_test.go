@@ -659,7 +659,7 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    sequence ramp {
 				        "ramp" -> log
-				        1 => abort
+				        1 => inline abort
 				    }
 				    stage hold {
 				        "hold" -> log
@@ -1664,12 +1664,28 @@ var _ = Describe("Sequence", func() {
 			    }
 			}
 			1 => main`
-			// The copy of abort runs inside flight, so a later cmd == 2 reaches hold.
+			// A later cmd == 2 reaches hold only while main is still running.
 			named = `
 			sequence main {
 			    stage flight {
 			        "flight" -> log
 			        cmd == 1 ARROW abort
+			        cmd == 2 => hold
+			    }
+			    stage hold {
+			        "hold" -> log
+			    }
+			}
+			sequence abort {
+			    "abort" -> log
+			}
+			1 => main`
+			// The copy of abort runs inside flight, so a later cmd == 2 reaches hold.
+			copied = `
+			sequence main {
+			    stage flight {
+			        "flight" -> log
+			        cmd == 1 ARROW inline abort
 			        cmd == 2 => hold
 			    }
 			    stage hold {
@@ -1736,15 +1752,31 @@ var _ = Describe("Sequence", func() {
 			),
 			Entry(
 				"named body, =>, true",
-				named, "=>", uint8(1), []string{"flight", "abort", "hold"},
+				named, "=>", uint8(1), []string{"flight", "abort"},
 			),
 			Entry(
 				"named body, ->, false",
-				named, "->", uint8(0), []string{"flight", "abort", "abort", "hold"},
+				named, "->", uint8(0), []string{"flight", "abort"},
 			),
 			Entry(
 				"named body, ->, true",
-				named, "->", uint8(1), []string{"flight", "abort", "abort", "hold"},
+				named, "->", uint8(1), []string{"flight", "abort"},
+			),
+			Entry(
+				"inline copy, =>, false",
+				copied, "=>", uint8(0), []string{"flight", "hold"},
+			),
+			Entry(
+				"inline copy, =>, true",
+				copied, "=>", uint8(1), []string{"flight", "abort", "hold"},
+			),
+			Entry(
+				"inline copy, ->, false",
+				copied, "->", uint8(0), []string{"flight", "abort", "abort", "hold"},
+			),
+			Entry(
+				"inline copy, ->, true",
+				copied, "->", uint8(1), []string{"flight", "abort", "abort", "hold"},
 			),
 			Entry("root, =>, false", root, "=>", uint8(0), []string(nil)),
 			Entry("root, =>, true", root, "=>", uint8(1), []string{"main"}),
@@ -1927,8 +1959,8 @@ var _ = Describe("Sequence", func() {
 			Entry("two lines in a stage of a sequence", `
 			sequence main {
 			    stage armed {
-			        a == 1 => abort
-			        b == 1 => flight
+			        a == 1 => inline abort
+			        b == 1 => inline flight
 			    }
 			}
 			sequence abort { stage s { "abort" -> log } }
@@ -1936,8 +1968,8 @@ var _ = Describe("Sequence", func() {
 			start == 1 => main`),
 			Entry("two lines in a top-level stage", `
 			stage armed {
-			    a == 1 => abort
-			    b == 1 => flight
+			    a == 1 => inline abort
+			    b == 1 => inline flight
 			}
 			sequence abort { stage s { "abort" -> log } }
 			sequence flight { stage f { "flight" -> log } }

@@ -289,7 +289,8 @@ func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
 			continue
 		}
 		d := codes.CircularCall.Atf(
-			site, "%s '%s' cannot call itself", nouns[cycle[0]], cycle[0],
+			site, "%s '%s' cannot hold an inline copy of itself",
+			nouns[cycle[0]], cycle[0],
 		)
 		if len(cycle) > 2 {
 			d = d.WithNote("call chain: " + strings.Join(cycle, " -> "))
@@ -298,8 +299,9 @@ func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
 	}
 }
 
-// bodyUses calls visit with each named stage or sequence that a line under node uses,
-// and the node of the use. A name resolves in the stage or sequence that holds it.
+// bodyUses calls visit with each named stage or sequence that a line under node holds
+// a copy of, and the node of the use. A name resolves in the stage or sequence that
+// holds it. A name after an arrow is no use, because the line leaves for its copy.
 func bodyUses(
 	ctx acontext.Context[parser.IProgramContext],
 	scope *symbol.Symbol,
@@ -312,18 +314,16 @@ func bodyUses(
 		scope = declaredScope(scope, n)
 	case parser.IStageDeclarationContext:
 		scope = declaredScope(scope, n)
-	case parser.IFunctionContext:
-		use = n
 	case parser.IInlineBodyContext:
-		if id := n.Identifier(); id != nil {
-			use = id
-		}
-	case parser.IFlowNodeContext:
-		if id := n.Identifier(); id != nil {
+		if fn := n.Function(); fn != nil {
+			use = fn
+		} else if id := n.Identifier(); id != nil {
 			use = id
 		}
 	case parser.ISingleInvocationContext:
-		if expr := n.Expression(); expr != nil {
+		if fn := n.Function(); fn != nil {
+			use = fn
+		} else if expr := n.Expression(); expr != nil {
 			use = expr
 		}
 	}
