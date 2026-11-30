@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 import synnax.ranger.types_gen as ranger
 from freighter import UnaryClient
+from synnax.exceptions import NotFoundError, ValidationError
 from synnax.ranger.kv.payload import Pair
 from x import patch
 from x.lists import normalize
@@ -114,7 +115,21 @@ class Client:
         return self.get(key)
 
     def __setitem__(self, key: str, value: Any) -> None:
-        self.set(key, value)
+        """Sets the value of the pair with the key, and creates the pair when the range
+        has none. When another client creates the pair first, sets its value.
+        """
+        try:
+            self.set(key, value)
+            return
+        except NotFoundError:
+            pass
+        try:
+            self.create(key, value)
+        except ValidationError as create_err:
+            try:
+                self.set(key, value)
+            except NotFoundError:
+                raise create_err from None
 
     def __delitem__(self, key: str) -> None:
         self.delete(key)

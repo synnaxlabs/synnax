@@ -62,8 +62,8 @@ my_range.meta_data.create({
 # Change the value of a pair that exists
 my_range.meta_data.set("part_number", "67890")
 
-# Another way to change a value
-my_range.meta_data["part_number"] = "67890"
+# Set a value, and create the pair if it does not exist
+my_range.meta_data["serial_number"] = "A-100"
 ```
 
   </Fragment>
