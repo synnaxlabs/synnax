@@ -241,8 +241,9 @@ TEST(Slave, RejectsProtoUnionWithoutVariant) {
 
 /// @brief it should reject a read binding with an unknown samples value.
 TEST(Slave, RejectsUnknownSamplesInProto) {
-    const auto err = samples_to_pb("unknown").second;
-    ASSERT_TRUE(err);
-    ASSERT_EQ(err.type(), "unrecognized Samples value: unknown");
+    ASSERT_OCCURRED_AS_P(
+        samples_to_pb("unknown"),
+        x::errors::Error("unrecognized Samples value: unknown")
+    );
 }
 }
