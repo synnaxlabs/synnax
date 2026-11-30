@@ -155,7 +155,7 @@ func (st *stamper) time(ctx context.Context, fr frame.Frame) (frame.Frame, error
 		}
 		stamps, err := st.stampsOf(ctx, key, r, s)
 		if err != nil {
-			return fr, err
+			return frame.Frame{}, err
 		}
 		out = out.Append(clock, stamps)
 	}
