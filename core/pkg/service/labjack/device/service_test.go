@@ -74,10 +74,6 @@ var _ = Describe("Service", func() {
 		serial++
 		return serial
 	}
-	edit := func(d device.Device, change func(*device.Device)) device.Device {
-		change(&d)
-		return d
-	}
 	newModel := func(model device.Model, ports device.PortsVariant) device.Device {
 		return device.Device{
 			Rack:       rackKey,
@@ -321,16 +317,14 @@ var _ = Describe("Service", func() {
 			}, "ports.digital_output: DIO22 addresses the attached Mux80"),
 		)
 
-		It("Should refuse to replace a device of another model", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := create(ctx)
-			replaced := d
-			replaced.Model = device.ModelT4
-			replaced.Ports = device.Ports{Variant: device.T4Ports{}}
-			Expect(svc.NewWriter(tx).Create(ctx, &replaced)).To(SatisfyAll(
+			d.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("model: cannot change from t7 to t4")),
+				MatchError(ContainSubstring("already exists")),
 			))
-			Expect(retrieve(ctx, d.Key).Model).To(Equal(device.ModelT7))
+			Expect(retrieve(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		It("Should keep a key the caller sets", func(ctx SpecContext) {
@@ -404,56 +398,6 @@ var _ = Describe("Service", func() {
 			Expect(
 				s.Details,
 			).To(Equal(device.StatusDetails{Rack: rackKey, Device: d.Key}))
-		})
-
-		It(
-			"Should move an existing status to a replaced device",
-			func(ctx SpecContext) {
-				d := create(ctx)
-				s := retrieveStatus(ctx, d.Key)
-				s.Variant = status.VariantSuccess
-				Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				d = edit(d, func(b *device.Device) {
-					b.Rack = other.Key
-					b.Name = "Replaced"
-				})
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-				got := retrieveStatus(ctx, d.Key)
-				Expect(got.Name).To(Equal("Replaced"))
-				Expect(got.Details.Rack).To(Equal(other.Key))
-				Expect(got.Variant).To(Equal(status.VariantSuccess))
-			},
-		)
-
-		It("Should move the status when it moves the device to another rack", func(
-			ctx SpecContext,
-		) {
-			d := create(ctx)
-			s := retrieveStatus(ctx, d.Key)
-			s.Variant = status.VariantSuccess
-			s.Message = "Connected"
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			moved := edit(d, func(b *device.Device) { b.Rack = other.Key })
-			Expect(svc.NewWriter(tx).Create(ctx, &moved)).To(Succeed())
-			got := retrieveStatus(ctx, d.Key)
-			Expect(got.Details.Rack).To(Equal(other.Key))
-			Expect(got.Variant).To(Equal(status.VariantSuccess))
-			Expect(got.Message).To(Equal("Connected"))
-		})
-
-		It("Should keep a status that already exists", func(ctx SpecContext) {
-			d := create(ctx)
-			s := retrieveStatus(ctx, d.Key)
-			s.Variant = status.VariantSuccess
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-			Expect(
-				retrieveStatus(ctx, d.Key).Variant,
-			).To(Equal(status.VariantSuccess))
 		})
 
 		It("Should refuse a device on a rack that does not exist", func(
@@ -652,8 +596,9 @@ var _ = Describe("Service", func() {
 		It("Should write the identity and keep the configuration", func(
 			ctx SpecContext,
 		) {
-			d := edit(create(ctx), func(b *device.Device) { b.Identifier = "dev1" })
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
+			d := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("identifier", "dev1"))).
+				To(Succeed())
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, identity(
@@ -841,7 +786,14 @@ var _ = Describe("Service", func() {
 		) {
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			d := edit(create(ctx), func(b *device.Device) { b.Rack = other.Key })
+			d := device.Device{
+				Rack:       other.Key,
+				Name:       "T7-0002",
+				Serial:     nextSerial(),
+				Connection: device.ConnectionUSB,
+				Model:      device.ModelT7,
+				Ports:      device.Ports{Variant: device.T7Ports{}},
+			}
 			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).
 				To(MatchError(ContainSubstring("labjack_device")))

@@ -199,27 +199,18 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(ContainSubstring("name: required")))
 		})
 
-		It("Should replace an existing chassis", func(ctx SpecContext) {
+		It("Should refuse a chassis whose key exists", func(ctx SpecContext) {
 			d := createChassis(ctx)
 			grantWrites(ctx, d.Rack)
 			d.Name = "Replaced"
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apichassis.CreateRequest{Chassis: []chassis.Chassis{d}},
-			)).Error().ToNot(HaveOccurred())
-			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal("Replaced"))
-		})
-
-		It("Should not replace a chassis without update access", func(
-			ctx SpecContext,
-		) {
-			d := createChassis(ctx)
-			d.Name = "Replaced"
-			Expect(create(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.CreateRequest{Chassis: []chassis.Chassis{d}},
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal("PXIe-1071"))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieveChassis(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 	})
 

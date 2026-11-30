@@ -29,6 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/control"
 	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
+	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -38,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
@@ -411,7 +414,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		// ICD
 		ICDCreate: unary[icd.CreateRequest, icd.CreateResponse](
 			router,
-			"/api/v1/icd/create",
+			"/api/v1"+api.PathICDCreate,
 		),
 		ICDRetrieve: unary[icd.RetrieveRequest, icd.RetrieveResponse](
 			router,
@@ -423,7 +426,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		ICDDispatch: unary[icd.DispatchRequest, struct{}](
 			router,
-			"/api/v1/icd/dispatch",
+			"/api/v1"+api.PathICDDispatch,
 		),
 		ICDImport: unary[icd.ImportRequest, icd.ImportResponse](
 			router,
@@ -710,6 +713,47 @@ func Bind(layer *api.Layer, router *http.Router) {
 		LabJackDeviceDelete: unary[labjackdevice.DeleteRequest, struct{}](
 			router,
 			"/api/v1/labjack/device/delete",
+		),
+		// MQTT BROKER
+		MQTTBrokerRetrieve: unary[
+			mqttbroker.RetrieveRequest,
+			mqttbroker.RetrieveResponse,
+		](router, "/api/v1/mqtt/broker/retrieve"),
+
+		// ETHERCAT MASTER
+		EtherCATMasterCreate: unary[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse](
+			router,
+			"/api/v1/ethercat/master/create",
+		),
+		EtherCATMasterRetrieve: unary[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse](
+			router,
+			"/api/v1/ethercat/master/retrieve",
+		),
+		EtherCATMasterUpdate: unary[ethercatmaster.UpdateRequest, struct{}](
+			router,
+			"/api/v1/ethercat/master/update",
+		),
+		EtherCATMasterDelete: unary[ethercatmaster.DeleteRequest, struct{}](
+			router,
+			"/api/v1/ethercat/master/delete",
+		),
+
+		// ETHERCAT SLAVE
+		EtherCATSlaveCreate: unary[ethercatslave.CreateRequest, ethercatslave.CreateResponse](
+			router,
+			"/api/v1/ethercat/slave/create",
+		),
+		EtherCATSlaveRetrieve: unary[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse](
+			router,
+			"/api/v1/ethercat/slave/retrieve",
+		),
+		EtherCATSlaveUpdate: unary[ethercatslave.UpdateRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/update",
+		),
+		EtherCATSlaveDelete: unary[ethercatslave.DeleteRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/delete",
 		),
 
 		// ACCESS
