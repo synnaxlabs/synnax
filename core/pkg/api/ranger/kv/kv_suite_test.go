@@ -43,8 +43,10 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db  *gorp.DB
 	svc *service.Layer
-	// set, dispatch, del, and get run their routes as the API layer binds them.
+	// The handlers run their routes as the API layer binds them.
 	set      freighter.UnaryHandler[apikv.SetRequest, struct{}]
+	create   freighter.UnaryHandler[apikv.CreateRequest, apikv.CreateResponse]
+	retrieve freighter.UnaryHandler[apikv.RetrieveRequest, apikv.RetrieveResponse]
 	dispatch freighter.UnaryHandler[apikv.DispatchRequest, struct{}]
 	del      freighter.UnaryHandler[apikv.DeleteRequest, struct{}]
 	get      freighter.UnaryHandler[apikv.GetRequest, apikv.GetResponse]
@@ -64,6 +66,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held: apiauth.HeldTables(),
 	}))
 	set = bind.Write(binder, apiSvc.Set)
+	create = bind.Write(binder, apiSvc.Create)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	get = bind.Read(binder, apiSvc.Get)
