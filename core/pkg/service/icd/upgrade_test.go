@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -31,8 +30,7 @@ var _ = Describe("Upgrade", func() {
 	})
 
 	It("Should read a stored v0 ICD with no framing", func(ctx SpecContext) {
-		upgradeDB := DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(upgradeDB.Run)
+		upgradeDB := openDB()
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: upgradeDB}))
 		field := v0.BinaryField{
 			Key:             uuid.New(),
@@ -58,16 +56,8 @@ var _ = Describe("Upgrade", func() {
 		}
 		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
 			To(Succeed())
-		upgradeSvc := MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   upgradeDB,
-			ImEx: imex.NewService(),
-		}))
-		var got icd.ICD
-		Expect(upgradeSvc.NewRetrieve().
-			Where(icd.MatchKeys(old.Key)).
-			Entry(&got).
-			Exec(ctx, upgradeDB)).To(Succeed())
-		Expect(got).To(Equal(icd.ICD{
+		upgradeSvc := openService(ctx, upgradeDB, imex.NewService())
+		Expect(retrieveICD(ctx, upgradeSvc, upgradeDB, old.Key)).To(Equal(icd.ICD{
 			Key:  old.Key,
 			Name: "engine",
 			Messages: []icd.Message{{
