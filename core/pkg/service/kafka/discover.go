@@ -427,7 +427,8 @@ type sampleResult struct {
 	Topics []sampledTopic `json:"topics"`
 	// Truncated is true when the answer leaves out records to fit in 1 MiB of JSON, or
 	// when the sample left out records past 16 MiB of record keys, values, and headers.
-	// The shapes come from every record that the sample holds.
+	// A newest sample also sets it when a partition holds records older than the ones
+	// it reads. The shapes come from every record that the sample holds.
 	Truncated bool `json:"truncated"`
 }
 
@@ -472,13 +473,8 @@ func sampleTopics(
 			errs[topic] = err
 		}
 	}
-	records, full, err := fetchSamples(
-		ctx,
-		props,
-		sampleRanges(partitions, count, args.Newest),
-		args.Newest,
-		errs,
-	)
+	ranges, older := sampleRanges(partitions, count, args.Newest)
+	records, full, err := fetchSamples(ctx, props, ranges, args.Newest, errs)
 	if err != nil {
 		return sampleResult{}, err
 	}
@@ -494,9 +490,9 @@ func sampleTopics(
 		}
 		rs := records[t.Topic]
 		slices.SortFunc(rs, order)
-		if args.Newest {
+		if args.Newest && int64(len(rs)) > count {
 			// Each partition reads at least one record, so a topic can hold more.
-			rs = rs[:min(int64(len(rs)), count)]
+			rs, older = rs[:count], true
 		}
 		sampled[i] = shapeTopic(t, rs)
 	}
@@ -507,7 +503,7 @@ func sampleTopics(
 	for i := range res.Topics {
 		res.Topics[i].Records = kept[i]
 	}
-	res.Truncated = truncated || full
+	res.Truncated = truncated || full || older
 	return res, nil
 }
 
@@ -729,14 +725,19 @@ func newSampledRecord(r *kgo.Record) sampledRecord {
 // sampleRanges splits count records of each topic among its partitions, and the records
 // of each partition among up to sampleWindows windows spread evenly from its start to
 // its end. When newest is true, each partition reads one window of at least one of its
-// newest records. Each element of topics holds the partitionRanges of one topic. A
-// partition gives one range to each window it reads.
-func sampleRanges(topics [][]fetchRange, count int64, newest bool) [][]fetchRange {
+// newest records, and older is true when a window starts after its partition's start.
+// Each element of topics holds the partitionRanges of one topic. A partition gives one
+// range to each window it reads.
+func sampleRanges(
+	topics [][]fetchRange,
+	count int64,
+	newest bool,
+) (ranges [][]fetchRange, older bool) {
 	windows, least := int64(sampleWindows), int64(0)
 	if newest {
 		windows, least = 1, 1
 	}
-	ranges := make([][]fetchRange, windows)
+	ranges = make([][]fetchRange, windows)
 	for _, partitions := range topics {
 		n := int64(len(partitions))
 		for i, p := range partitions {
@@ -745,13 +746,14 @@ func sampleRanges(topics [][]fetchRange, count int64, newest bool) [][]fetchRang
 				budget++
 			}
 			budget = max(budget, least)
+			older = older || (newest && p.to-p.from > budget)
 			for w, r := range partitionWindows(p.from, p.to, budget, windows) {
 				r.topic, r.partition = p.topic, p.partition
 				ranges[w] = append(ranges[w], r)
 			}
 		}
 	}
-	return ranges
+	return ranges, older
 }
 
 // partitionWindows splits budget records of the offsets from start to end into up to

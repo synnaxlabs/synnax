@@ -32,6 +32,7 @@ import { createBroker, openScanner } from "@/feature/mqtt/testutil";
 import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 import {
+  createICDReaderClient,
   focusedIn,
   isDimmed,
   pickMessageFormat,
@@ -674,6 +675,62 @@ describe("MQTT Write form", () => {
       );
       const modeGroup = await fieldGroup(mode.name);
       expect(modeGroup.getByText('Sends its default, "auto".')).toBeTruthy();
+    });
+
+    it("should send the write time from a timestamp field with no default when a message is picked", async () => {
+      const { target, message: first } = await createFormatTarget([
+        createField("value", "float"),
+      ]);
+      const setpoint = createField("setpoint", "float");
+      const time = createField("time", "timestamp", { timeFormat: "unix_ms" });
+      const { ic, message } = await createFormat([setpoint, time]);
+      const { draft } = await renderWrite([target]);
+      await pickMessageFormat(first.name, message.name, ic.name);
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          {
+            icd: ic.key,
+            message: {
+              message: message.key,
+              bindings: [{ type: "channel", field: setpoint.key, channel: 0 }],
+            },
+          },
+        ]),
+      );
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(ICD.jsonFields(saved.messages[0])[1]).toMatchObject({
+        key: time.key,
+        default: { type: "now" },
+      });
+    });
+
+    it("should put a timestamp field of a picked message on a channel when the user cannot update its ICD", async () => {
+      const { target, message: first } = await createFormatTarget([
+        createField("value", "float"),
+      ]);
+      const setpoint = createField("setpoint", "float");
+      const time = createField("time", "timestamp", { timeFormat: "unix_ms" });
+      const { ic, message } = await createFormat([setpoint, time]);
+      const { draft } = await renderWrite([target], {
+        as: await createICDReaderClient(client),
+      });
+      await pickMessageFormat(first.name, message.name, ic.name);
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          {
+            icd: ic.key,
+            message: {
+              message: message.key,
+              bindings: [
+                { type: "channel", field: setpoint.key, channel: 0 },
+                { type: "channel", field: time.key, channel: 0 },
+              ],
+            },
+          },
+        ]),
+      );
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(ICD.jsonFields(saved.messages[0])[1].default).toBeUndefined();
     });
 
     it("should put the fields of a picked text message on channels", async () => {
@@ -1938,6 +1995,32 @@ describe("MQTT Write form", () => {
       expect(target.message.bindings.map(({ field }) => field)).toEqual(
         fields.slice(0, -1).map(({ key }) => key),
       );
+    });
+
+    it("should send the write time from a timestamp field with no default of a format picked in Add targets", async () => {
+      const setpoint = createField("setpoint", "float");
+      const time = createField("time", "timestamp", { timeFormat: "unix_ms" });
+      const { ic, message } = await createFormat([setpoint, time]);
+      const { dialog, draft } = await openOnPickedTopic();
+      await pickMessageFormat("Select message format", message.name, ic.name);
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          {
+            topic: TOPIC.topic,
+            icd: ic.key,
+            message: {
+              message: message.key,
+              bindings: [{ type: "channel", field: setpoint.key, channel: 0 }],
+            },
+          },
+        ]),
+      );
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(ICD.jsonFields(saved.messages[0])[1]).toMatchObject({
+        key: time.key,
+        default: { type: "now" },
+      });
     });
 
     it("should send the picked message format over the one it would infer", async () => {

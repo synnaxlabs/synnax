@@ -30,6 +30,9 @@ var reserved = set.New(
 	"typename", "union", "unsigned", "using", "virtual",
 	"void", "volatile", "wchar_t", "while", "xor",
 	"xor_eq",
+	// C++20 additions.
+	"char8_t", "concept", "consteval", "constinit", "co_await",
+	"co_return", "co_yield", "requires",
 )
 
 // macros are Windows SDK macros that would expand a generated identifier with the same
