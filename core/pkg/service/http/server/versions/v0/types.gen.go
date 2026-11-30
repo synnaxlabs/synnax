@@ -723,7 +723,7 @@ func (r ReadRequest) Validate() error {
 // Read binds a value in the responses of a request to a channel.
 type Read struct {
 	// Key uniquely identifies the binding within the server.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Request is the request whose responses hold the value.
 	Request ReadRequest `json:"request" msgpack:"request"`
 	// Pointer is the JSON Pointer to the value in the response body.
@@ -773,7 +773,7 @@ func (r Read) Validate() error {
 // Write binds a request to the channel whose commands send it.
 type Write struct {
 	// Key uniquely identifies the binding within the server.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Request is the request that commands send.
 	Request Request `json:"request" msgpack:"request"`
 	// Channel is the channel whose commands send the request.
