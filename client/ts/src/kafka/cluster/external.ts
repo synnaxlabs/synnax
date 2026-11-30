@@ -8,4 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/kafka/cluster/types.gen";
-export type { WhereInput } from "@/kafka/cluster/where.gen";
+export * from "@/kafka/cluster/where.gen";
