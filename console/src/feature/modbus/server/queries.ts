@@ -95,8 +95,8 @@ export const INITIAL_VALUES: FormValues = {
 };
 
 /**
- * The connect form of a Modbus server. A save creates the server when the key is empty,
- * else sets each identity field that changed.
+ * The connect form of a Modbus server. A save creates the server when the Core has no
+ * server with the form's key, else sets each identity field that changed.
  */
 export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   name: RESOURCE_NAME,
