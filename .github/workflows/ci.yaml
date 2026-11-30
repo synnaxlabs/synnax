@@ -226,6 +226,19 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'actionlint')
     uses: ./.github/workflows/lint.actionlint.yaml
 
+  # Fails when a tracked file other than .gitignore names a Claude-specific path.
+  agent-paths:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check for Claude-specific paths
+        run: python3 scripts/check_agent_paths.py
+
   alamos-go:
     needs: changes
     if:
@@ -1559,6 +1572,7 @@ jobs:
     if: always()
     needs:
       - actionlint
+      - agent-paths
       - alamos-go
       - alamos-py
       - alamos-py-lowest

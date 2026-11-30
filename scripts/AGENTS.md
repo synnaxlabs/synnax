@@ -43,6 +43,9 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   `# pyright: ignore` comments, file-level directives such as `# ruff: noqa` and
   `# mypy: ignore-errors`, `typing.cast` calls under any name, and any use of
   `TYPE_CHECKING`. It skips generated files. The `suppressions-py` CI job runs it.
+- `python3 scripts/check_agent_paths.py` reports tracked files that name a
+  Claude-specific file or folder. Name `AGENTS.md`, `docs/agents/`, or `.agents/skills/`
+  instead. Only `.gitignore` is exempt. The `agent-paths` CI job runs it.
 - `python3 scripts/check_exports_ts.py` — reports TypeScript exports that only their own
   module or test code use. It runs Knip in production mode, then traces each finding. An
   export that only other modules' tests use is allowed only in a test utility directory
