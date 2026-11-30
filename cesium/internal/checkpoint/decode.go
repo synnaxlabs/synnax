@@ -309,11 +309,17 @@ func parseSegment(
 	}
 	switch {
 	case r[27]&^flagSealed != 0 || !allZero(r[28:32]):
-		return seg, corrupt("segment %d has unknown flags or a set reserved byte",
-			seg.ID)
+		return state.Segment{}, corrupt(
+			"segment %d has unknown flags or a set reserved byte",
+			seg.ID,
+		)
 	case first != *nextPtr || end < first || end > ps.count:
-		return seg, corrupt("segment %d has pointer records %d to %d", seg.ID, first,
-			end)
+		return state.Segment{}, corrupt(
+			"segment %d has pointer records %d to %d",
+			seg.ID,
+			first,
+			end,
+		)
 	}
 	parsePointers(b, ps, &seg, first, end)
 	*nextPtr = end
