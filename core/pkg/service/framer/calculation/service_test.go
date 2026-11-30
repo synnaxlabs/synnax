@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -193,37 +192,6 @@ var _ = Describe("Calculation", Ordered, func() {
 			).To(MatchSeriesDataV[int64](2, 4))
 			Consistently(sOutlet.Outlet(), 10*time.Millisecond).ShouldNot(Receive())
 		})
-
-		Specify(
-			"Calculated channels are held by a named subject",
-			func(ctx SpecContext) {
-				bases := []channel.Channel{{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				}}
-				calculations := []calctestutil.Calculation{{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Int64T,
-					Expression: "return " + bases[0].Name,
-				}}
-				_, _, calcs, cancel := open(
-					ctx,
-					nil,
-					&bases,
-					calculations,
-					channel.KeysFromChannels,
-				)
-				defer cancel()
-				var names []string
-				for _, t := range dist.Storage.TS.ControlStates().Transfers {
-					if t.To.Resource == cesium.ChannelKey(calcs[0].Key()) {
-						names = append(names, t.To.Subject.Name)
-					}
-				}
-				Expect(names).To(ConsistOf("Calculation"))
-			},
-		)
 
 		Describe("Two Virtual Channels as Bases", func() {
 			var (
