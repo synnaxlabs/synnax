@@ -82,11 +82,15 @@ var _ = Describe("NameErrors", func() {
 		))
 	})
 
-	It("Should name a channel that has no record as deleted", func(ctx SpecContext) {
+	It("Should keep a key that no channel ever had", func(ctx SpecContext) {
 		key := distchannel.NewKey(1, 64_000)
-		Expect(svc.NameErrors(ctx, channelErr(key), nil)).To(MatchError(
-			fmt.Sprintf("deleted channel <%d>: bad write: validation error", key),
-		))
+		err := channelErr(key)
+		named := svc.NameErrors(ctx, err, nil)
+		Expect(named).To(BeIdenticalTo(err))
+		Expect(named).To(MatchError(fmt.Sprintf(
+			"channel <%d>: bad write: validation error",
+			key,
+		)))
 	})
 
 	It("Should return the error of a channel that the caller cannot see", func(
@@ -115,7 +119,7 @@ var _ = Describe("NameErrors", func() {
 		named := svc.NameErrors(ctx, err, nil)
 		Expect(named).To(MatchError(fmt.Sprintf(
 			"channel %q: bad write: validation error\n"+
-				"deleted channel <%d>: bad write: validation error",
+				"channel <%d>: bad write: validation error",
 			idx.Name,
 			missing,
 		)))
@@ -124,7 +128,7 @@ var _ = Describe("NameErrors", func() {
 			To(Equal(uint32(idx.Key())))
 		Expect(errors.MessageWithout(named, validate.ErrValidation)).To(Equal(
 			fmt.Sprintf(
-				"channel %q: bad write\ndeleted channel <%d>: bad write",
+				"channel %q: bad write\nchannel <%d>: bad write",
 				idx.Name,
 				missing,
 			),

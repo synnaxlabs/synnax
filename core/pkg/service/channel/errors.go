@@ -23,10 +23,9 @@ import (
 )
 
 // NameErrors returns err with each cesium.ChannelError in it naming its channel by
-// record: `channel "<name>"`, or `deleted channel <key>` when no record has the key. A
-// channel for which visible returns false keeps its key, and a nil visible names every
-// channel. The returned error wraps err, so it matches what err matches under errors.Is
-// and errors.As.
+// record as `channel "<name>"`. A channel with no record, or for which visible returns
+// false, keeps its key. A nil visible names every channel with a record. The returned
+// error wraps err, so it matches what err matches under errors.Is and errors.As.
 func (s *Service) NameErrors(
 	ctx context.Context,
 	err error,
@@ -46,14 +45,9 @@ func (s *Service) NameErrors(
 		s.cfg.L.Warn("failed to name the channels of an error", zap.Error(rErr))
 		return err
 	}
-	labels := make(map[Key]string, len(keys))
-	for k := range keys {
-		if visible == nil || visible(k) {
-			labels[k] = fmt.Sprintf("deleted channel <%d>", k)
-		}
-	}
+	labels := make(map[Key]string, len(found))
 	for _, c := range found {
-		if _, ok := labels[c.Key()]; ok {
+		if visible == nil || visible(c.Key()) {
 			labels[c.Key()] = fmt.Sprintf("channel %q", c.Name)
 		}
 	}
