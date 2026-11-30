@@ -292,9 +292,36 @@ export const useProperties = FLAGS.typedLabJackDevices
   ? useTypedProperties
   : useGenericProperties;
 
+const createGeneric = async (
+  client: Synnax,
+  channels: channel.New[],
+): Promise<channel.Channel[]> => await client.channels.create(channels);
+
+// A port that loses its pin or its command on the typed table keeps its channels, so a
+// later configure of the port takes them back by name.
+const createTyped = async (
+  client: Synnax,
+  channels: channel.New[],
+): Promise<channel.Channel[]> => {
+  const created = await client.channels.create(channels, {
+    retrieveIfNameExists: true,
+  });
+  created.forEach((c, i) => {
+    const { name, index = 0, dataType, isIndex = false } = channels[i];
+    const fits =
+      c.index === index && c.isIndex === isIndex && c.dataType.equals(dataType);
+    if (!fits)
+      throw new Error(
+        `Channel ${name} already exists with another data type or index. Rename it.`,
+      );
+  });
+  return created;
+};
+
 /**
- * The options that a task creates its port channels with. On the typed table, a port
- * that loses its pin or its command keeps its channels, so a later configure of the
- * port takes them back by name.
+ * Creates the port channels of a task in order. On the typed table, when
+ * `typedLabJackDevices` is on, a channel whose name exists with the same data type and
+ * index is taken back.
+ * @throws {Error} if a name exists with another data type or index on the typed table.
  */
-export const CREATE_CHANNEL_OPTIONS = { retrieveIfNameExists: true } as const;
+export const createChannels = FLAGS.typedLabJackDevices ? createTyped : createGeneric;

@@ -321,13 +321,13 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     }
     if (toCreate.length > 0) {
       modified = true;
-      const channels = await client.channels.create(
+      const channels = await Device.createChannels(
+        client,
         toCreate.map((c) => ({
           name: channelName(c, identifier),
           dataType: c.type === "digital" ? "uint8" : "float32",
           index: dev.properties.readIndex,
         })),
-        Device.CREATE_CHANNEL_OPTIONS,
       );
       channels.forEach((c, i) => {
         const toCreateC = toCreate[i];
