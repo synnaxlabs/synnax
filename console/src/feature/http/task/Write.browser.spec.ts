@@ -263,6 +263,26 @@ describe("Write", () => {
     expect(screen.getByText("PUT /setpoint")).toBeTruthy();
   });
 
+  it("should select the next endpoint when a user who cannot update the ICD removes the selected one", async () => {
+    const field = createField("value", "float");
+    const { ic, message } = await createFormat([field]);
+    const { draft } = await renderWrite(
+      [
+        createEndpoint("e1", "/valve", ic, message, [field]),
+        createEndpoint("e2", "/pump", ic, message, [field]),
+      ],
+      undefined,
+      await createICDReaderClient(client),
+    );
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/valve/ }));
+    fireEvent.click(await screen.findByText("Remove"));
+    await waitFor(async () =>
+      expect(await retrieveEndpoints(draft.key)).toHaveLength(1),
+    );
+    await screen.findByDisplayValue("/pump");
+    expect(screen.queryByText("No endpoint selected")).toBeNull();
+  });
+
   it("should keep the name of a message that two endpoints send", async () => {
     await renderWrite();
     await addEndpoint();
