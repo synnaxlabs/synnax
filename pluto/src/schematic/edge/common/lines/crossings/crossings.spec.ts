@@ -10,41 +10,41 @@
 import type { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { cross, type Run } from "@/schematic/edge/common/lines/crossings";
+import { Crossings } from "@/schematic/edge/common/lines/crossings";
 
-const run = (key: string, width: number, ...points: xy.XY[]): Run => ({
+const run = (key: string, width: number, ...points: xy.XY[]): Crossings.Run => ({
   key,
   width,
   points,
 });
 
-const horizontal = (key: string, width = 10, y = 50): Run =>
+const horizontal = (key: string, width = 10, y = 50): Crossings.Run =>
   run(key, width, { x: 0, y }, { x: 100, y });
 
-const vertical = (key: string, width = 10, x = 50): Run =>
+const vertical = (key: string, width = 10, x = 50): Crossings.Run =>
   run(key, width, { x, y: 0 }, { x, y: 100 });
 
 const ACROSS = { x: 1, y: 0 };
 const DOWN = { x: 0, y: 1 };
 const SLANT = { x: expect.closeTo(Math.SQRT1_2), y: expect.closeTo(Math.SQRT1_2) };
 
-describe("cross", () => {
+describe("Crossings.cross", () => {
   it("should bridge the horizontal line over a vertical line as wide", () => {
-    expect(cross([vertical("v"), horizontal("h")])).toEqual({
+    expect(Crossings.cross([vertical("v"), horizontal("h")])).toEqual({
       bridges: new Map([["h", [{ at: { x: 50, y: 50 }, under: 10, direction: DOWN }]]]),
       gaps: new Map([["v", [{ at: { x: 50, y: 50 }, over: 10, direction: ACROSS }]]]),
     });
   });
 
   it("should bridge the wider line over the thinner", () => {
-    expect(cross([vertical("v", 14), horizontal("h", 8)]).bridges).toEqual(
+    expect(Crossings.cross([vertical("v", 14), horizontal("h", 8)]).bridges).toEqual(
       new Map([["v", [{ at: { x: 50, y: 50 }, under: 8, direction: ACROSS }]]]),
     );
   });
 
   it("should not bridge a line that ends on another", () => {
     const tee = run("tee", 10, { x: 50, y: 50 }, { x: 50, y: 100 });
-    expect(cross([horizontal("h"), tee]).bridges.size).toBe(0);
+    expect(Crossings.cross([horizontal("h"), tee]).bridges.size).toBe(0);
   });
 
   it("should not bridge a line over itself", () => {
@@ -57,12 +57,13 @@ describe("cross", () => {
       { x: 50, y: 100 },
       { x: 50, y: 0 },
     );
-    expect(cross([loop]).bridges.size).toBe(0);
+    expect(Crossings.cross([loop]).bridges.size).toBe(0);
   });
 
   it("should bridge each crossing of a line", () => {
     expect(
-      cross([vertical("a", 10, 25), vertical("b", 10, 75), horizontal("h")]).bridges,
+      Crossings.cross([vertical("a", 10, 25), vertical("b", 10, 75), horizontal("h")])
+        .bridges,
     ).toEqual(
       new Map([
         [
@@ -80,7 +81,7 @@ describe("cross", () => {
     const slant = run("s", 10, { x: 0, y: 0 }, { x: 100, y: 100 });
 
     it("should bridge a horizontal line over a slanted line as wide", () => {
-      expect(cross([slant, horizontal("h")])).toEqual({
+      expect(Crossings.cross([slant, horizontal("h")])).toEqual({
         bridges: new Map([
           ["h", [{ at: { x: 50, y: 50 }, under: 10, direction: SLANT }]],
         ]),
@@ -89,14 +90,14 @@ describe("cross", () => {
     });
 
     it("should bridge a slanted line over a vertical line as wide", () => {
-      expect(cross([vertical("v"), slant]).bridges).toEqual(
+      expect(Crossings.cross([vertical("v"), slant]).bridges).toEqual(
         new Map([["s", [{ at: { x: 50, y: 50 }, under: 10, direction: DOWN }]]]),
       );
     });
 
     it("should bridge one of two slanted lines that cross", () => {
       const back = run("t", 10, { x: 0, y: 100 }, { x: 100, y: 0 });
-      const { bridges, gaps } = cross([back, slant]);
+      const { bridges, gaps } = Crossings.cross([back, slant]);
       expect([...bridges.keys()]).toEqual(["s"]);
       expect([...gaps.keys()]).toEqual(["t"]);
       expect(bridges.get("s")![0].at.x).toBeCloseTo(50);
@@ -105,12 +106,12 @@ describe("cross", () => {
 
     it("should not bridge a slanted line that ends on another", () => {
       const end = run("e", 10, { x: 0, y: 0 }, { x: 50, y: 50 });
-      expect(cross([end, horizontal("h")]).bridges.size).toBe(0);
+      expect(Crossings.cross([end, horizontal("h")]).bridges.size).toBe(0);
     });
 
     it("should not bridge slanted lines that run side by side", () => {
       const beside = run("b", 10, { x: 10, y: 0 }, { x: 110, y: 100 });
-      expect(cross([slant, beside]).bridges.size).toBe(0);
+      expect(Crossings.cross([slant, beside]).bridges.size).toBe(0);
     });
   });
 });

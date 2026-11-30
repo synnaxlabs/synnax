@@ -9,6 +9,7 @@
 
 import { xy } from "@synnaxlabs/x";
 
+import { disjoint } from "@/schematic/edge/common/disjoint";
 import { simplify, SNAP } from "@/schematic/edge/common/route/route";
 
 /** Junction is a point where several lines start or end. */
@@ -65,20 +66,6 @@ const start = (pts: xy.XY[], hub: xy.XY): xy.XY[] => {
   return xy.equals(meet, hub, 0.01) ? [hub, b, ...tail] : [hub, meet, b, ...tail];
 };
 
-class Sets {
-  private readonly parent = new Map<string, string>();
-  find(k: string): string {
-    const p = this.parent.get(k) ?? k;
-    if (p === k) return k;
-    const root = this.find(p);
-    this.parent.set(k, root);
-    return root;
-  }
-  union(a: string, b: string): void {
-    this.parent.set(this.find(a), this.find(b));
-  }
-}
-
 /**
  * join moves each junction onto the runs of the lines that meet it, so that a short
  * sideways step next to a junction becomes a straight tee. Junctions joined by a
@@ -106,8 +93,8 @@ export const join = (
       e[first ? "first" : "last"] = j.key;
       ends.set(line, e);
     }
-  const columns = new Sets();
-  const rows = new Sets();
+  const columns = new disjoint.Sets();
+  const rows = new disjoint.Sets();
   const links = new Map<string, [string, string]>();
   for (const [line, { path, first, last }] of ends) {
     if (first == null || last == null || path.length !== 2) continue;

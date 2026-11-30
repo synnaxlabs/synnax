@@ -438,29 +438,6 @@ describe("Route.route", () => {
   });
 });
 
-describe("Route.toSegments", () => {
-  it("should give one segment for each straight run of points", () => {
-    expect(
-      Route.toSegments([
-        { x: 0, y: 0 },
-        { x: 50, y: 0 },
-        { x: 80, y: 0 },
-        { x: 80, y: 40 },
-        { x: 80, y: 40 },
-        { x: 30, y: 40 },
-      ]),
-    ).toEqual([
-      { direction: "x", length: 80 },
-      { direction: "y", length: 40 },
-      { direction: "x", length: -50 },
-    ]);
-  });
-
-  it("should give no segments for a single point", () => {
-    expect(Route.toSegments([{ x: 10, y: 10 }])).toEqual([]);
-  });
-});
-
 describe("Route.simplify", () => {
   it("should drop repeated points and points in the middle of a run", () => {
     expect(

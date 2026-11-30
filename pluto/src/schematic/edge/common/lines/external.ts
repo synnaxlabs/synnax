@@ -7,13 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { type Bridge } from "@/schematic/edge/common/lines/crossings";
-export {
-  alongOf,
-  belowOf,
-  type Label,
-  spanOf,
-} from "@/schematic/edge/common/lines/labels";
+import type { Crossings } from "@/schematic/edge/common/lines/crossings";
+import { Labels } from "@/schematic/edge/common/lines/labels";
+
 export {
   type Body,
   cornerRadius,
@@ -25,3 +21,7 @@ export {
   type Pipe,
   tubeWidth,
 } from "@/schematic/edge/common/lines/layout";
+
+export type Bridge = Crossings.Bridge;
+export type Label = Labels.Label;
+export const { alongOf, belowOf, spanOf } = Labels;

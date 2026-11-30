@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { bounds, box, xy } from "@synnaxlabs/x";
+import { bounds, type box, xy } from "@synnaxlabs/x";
+
+import { disjoint } from "@/schematic/edge/common/disjoint";
+import { rect } from "@/schematic/edge/common/rect";
 
 /** CHAR is the width of one label character per pixel of font size, letter spacing
  * included. */
@@ -162,21 +165,13 @@ const typeOf = ({ label }: WithLabel): Type => ({
   size: label.size,
 });
 
-/** Rect is a box as its four edges, so a test of one allocates nothing. */
-interface Rect {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
 /** CELL is the side of the square cells that index blocks. */
 const CELL = 64;
 
 /** Blocks holds the boxes that labels keep clear of, indexed by the cells they touch,
  * so a test reads only the boxes near a label. */
 interface Blocks {
-  rects: Rect[];
+  rects: rect.Rect[];
   cells: Map<number, number[]>;
   /** seen holds the last test that read each rect, so a test reads a rect once. */
   seen: Uint32Array;
@@ -187,7 +182,7 @@ const cellOf = (v: number): number => Math.floor(v / CELL);
 
 const cellKey = (cx: number, cy: number): number => cx * 1_048_576 + cy;
 
-const indexOf = (rects: Rect[]): Blocks => {
+const indexOf = (rects: rect.Rect[]): Blocks => {
   const cells = new Map<number, number[]>();
   rects.forEach((r, i) => {
     for (let cx = cellOf(r.left); cx <= cellOf(r.right); cx++)
@@ -207,7 +202,7 @@ const baselineOf = (
   { center, angle, below }: Spot,
   width: number,
   { span, size }: Type,
-): { at: xy.XY; area: Rect } => {
+): { at: xy.XY; area: rect.Rect } => {
   const r = (angle * Math.PI) / 180;
   const [dx, dy] = [Math.cos(r), Math.sin(r)];
   const [ux, uy] = [Math.sin(r), -Math.cos(r)];
@@ -380,26 +375,19 @@ const best = (
 /** groupsOf joins lines with the same label text that meet at a symbol, keyed by the
  * least key among them. */
 const groupsOf = (lines: Labeled[]): Map<string, WithLabel[]> => {
-  const parent = new Map<string, string>();
-  const find = (k: string): string => {
-    let root = k;
-    while (parent.get(root) !== root) root = parent.get(root)!;
-    parent.set(k, root);
-    return root;
-  };
+  const sets = new disjoint.Sets();
   const labeled = lines.filter((ln): ln is WithLabel => ln.label != null);
-  labeled.forEach((ln) => parent.set(ln.key, ln.key));
   const first = new Map<string, string>();
   for (const ln of labeled)
     for (const node of ln.ends) {
       const slot = `${node}\u0000${ln.label.text}`;
       const other = first.get(slot);
       if (other == null) first.set(slot, ln.key);
-      else parent.set(find(ln.key), find(other));
+      else sets.union(ln.key, other);
     }
   const byRoot = new Map<string, WithLabel[]>();
   for (const ln of labeled) {
-    const root = find(ln.key);
+    const root = sets.find(ln.key);
     byRoot.set(root, [...(byRoot.get(root) ?? []), ln]);
   }
   return new Map(
@@ -417,12 +405,7 @@ const groupsOf = (lines: Labeled[]): Map<string, WithLabel[]> => {
  * placed copy keeps the side a person chose, even where something covers it.
  */
 export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
-  const rects: Rect[] = obstacles.map((o) => ({
-    left: box.left(o),
-    top: box.top(o),
-    right: box.right(o),
-    bottom: box.bottom(o),
-  }));
+  const rects = obstacles.map((o) => rect.construct(o));
   for (const ln of lines) {
     const half = ln.width / 2;
     for (let i = 0; i + 1 < ln.points.length; i++) {

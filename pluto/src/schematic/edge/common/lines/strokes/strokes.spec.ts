@@ -9,14 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  corners,
-  fit,
-  free,
-  parts,
-  ribs,
-  spread,
-} from "@/schematic/edge/common/lines/strokes";
+import { Strokes } from "@/schematic/edge/common/lines/strokes";
 
 const ELL = [
   { x: 0, y: 0 },
@@ -24,9 +17,9 @@ const ELL = [
   { x: 100, y: 60 },
 ];
 
-describe("parts", () => {
+describe("Strokes.parts", () => {
   it("should end each straight run where its corner starts", () => {
-    const [a, b] = parts(ELL, 10);
+    const [a, b] = Strokes.parts(ELL, 10);
     expect(a).toMatchObject({
       from: { x: 0, y: 0 },
       to: { x: 90, y: 0 },
@@ -47,7 +40,7 @@ describe("parts", () => {
   });
 
   it("should shrink a corner to half of a short run", () => {
-    const [a] = parts(
+    const [a] = Strokes.parts(
       [
         { x: 0, y: 0 },
         { x: 8, y: 0 },
@@ -59,14 +52,14 @@ describe("parts", () => {
   });
 
   it("should give a run and its reverse the same angle", () => {
-    const [left] = parts(
+    const [left] = Strokes.parts(
       [
         { x: 100, y: 0 },
         { x: 0, y: 0 },
       ],
       10,
     );
-    const [up] = parts(
+    const [up] = Strokes.parts(
       [
         { x: 0, y: 100 },
         { x: 0, y: 0 },
@@ -79,7 +72,7 @@ describe("parts", () => {
 
   it("should skip a run of no length", () => {
     expect(
-      parts(
+      Strokes.parts(
         [
           { x: 0, y: 0 },
           { x: 0, y: 0 },
@@ -91,37 +84,37 @@ describe("parts", () => {
   });
 });
 
-describe("corners", () => {
+describe("Strokes.corners", () => {
   it("should draw each corner as a curve through its point", () => {
-    expect(corners(ELL, 10)).toBe("M90,0Q100,0 100,10");
+    expect(Strokes.corners(ELL, 10)).toBe("M90,0Q100,0 100,10");
   });
 
   it("should draw nothing for a straight line", () => {
-    expect(corners(ELL.slice(0, 2), 10)).toBe("");
+    expect(Strokes.corners(ELL.slice(0, 2), 10)).toBe("");
   });
 });
 
-describe("fit", () => {
+describe("Strokes.fit", () => {
   it("should keep a pattern that already fits", () => {
-    expect(fit(60, 10, 5)).toEqual({ dash: 10, gap: 5, offset: 5 });
+    expect(Strokes.fit(60, 10, 5)).toEqual({ dash: 10, gap: 5, offset: 5 });
   });
 
   it("should stretch a pattern to a whole number of periods", () => {
-    const f = fit(70, 10, 5)!;
+    const f = Strokes.fit(70, 10, 5)!;
     expect(5 * (f.dash + f.gap)).toBeCloseTo(70);
     expect(f.dash / f.gap).toBeCloseTo(2);
     expect(f.offset).toBeCloseTo(f.dash / 2);
   });
 
   it("should draw solid a part too short for one period", () => {
-    expect(fit(7, 10, 5)).toBeNull();
+    expect(Strokes.fit(7, 10, 5)).toBeNull();
   });
 });
 
-describe("free", () => {
+describe("Strokes.free", () => {
   it("should return the spans between the rests", () => {
     expect(
-      free(100, [
+      Strokes.free(100, [
         [-Infinity, 10],
         [40, 50],
         [45, 60],
@@ -134,27 +127,27 @@ describe("free", () => {
   });
 
   it("should return the whole part when nothing rests on it", () => {
-    expect(free(80, [])).toEqual([[0, 80]]);
+    expect(Strokes.free(80, [])).toEqual([[0, 80]]);
   });
 });
 
-describe("spread", () => {
+describe("Strokes.spread", () => {
   it("should center glyphs in equal steps near the step asked for", () => {
-    expect(spread([0, 120], 10, 40)).toEqual([20, 60, 100]);
+    expect(Strokes.spread([0, 120], 10, 40)).toEqual([20, 60, 100]);
   });
 
   it("should fit a span with fewer glyphs when they would crowd", () => {
-    expect(spread([0, 30], 20, 10)).toEqual([15]);
+    expect(Strokes.spread([0, 30], 20, 10)).toEqual([15]);
   });
 
   it("should place nothing in a span too short for a glyph", () => {
-    expect(spread([0, 12], 10, 40)).toEqual([]);
+    expect(Strokes.spread([0, 12], 10, 40)).toEqual([]);
   });
 });
 
-describe("ribs", () => {
+describe("Strokes.ribs", () => {
   it("should space ribs across each run, clear of the line's ends", () => {
-    const d = ribs(
+    const d = Strokes.ribs(
       [
         { x: 0, y: 0 },
         { x: 40, y: 0 },

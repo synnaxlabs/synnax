@@ -10,8 +10,8 @@
 import type { color, schematic } from "@synnaxlabs/client";
 import { box, xy } from "@synnaxlabs/x";
 
-import { type Bridge, cross, type Gap } from "@/schematic/edge/common/lines/crossings";
-import { type Label, place } from "@/schematic/edge/common/lines/labels";
+import { Crossings } from "@/schematic/edge/common/lines/crossings";
+import { Labels } from "@/schematic/edge/common/lines/labels";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
 import { build, segmentsToPoints } from "@/schematic/edge/common/segmented/connector";
@@ -88,9 +88,9 @@ export interface Line {
   key: string;
   points: xy.XY[];
   /** bridges are the points where this line passes over another. */
-  bridges: Bridge[];
+  bridges: Crossings.Bridge[];
   /** gaps are the points where another line passes over this one. */
-  gaps: Gap[];
+  gaps: Crossings.Gap[];
   variant: string;
   strokeWidth: number;
   /** width is the full width the line draws. */
@@ -98,7 +98,7 @@ export interface Line {
   color?: color.Ref;
   tubular: boolean;
   /** labels are the copies of the line's label that it draws. */
-  labels: Label[];
+  labels: Labels.Label[];
   /** labelGroup is the key of the lines that share the line's label, if it has one. */
   labelGroup?: string;
 }
@@ -109,7 +109,7 @@ export interface LayoutParams {
   /** cache keeps routes between passes, so a pass re-routes only what moved. */
   cache: Route.Cache;
   /** budget caps the search steps the router spends on lines that only might get
-   * better. See Route.RouteParams. */
+   * better. See Route.Params. */
   budget?: number;
 }
 
@@ -240,8 +240,8 @@ const legOf = (
  * router draws the leg from each handle to its nearest corner. A pipe with a dragged
  * path keeps it. The router draws every other pipe clear of every body, keepout, and
  * drawn path. Lines that meet at a center straighten into tees, and each crossing
- * bridges exactly one of its two lines. Labels go where `place` puts them. A pipe whose
- * symbol is missing, or that the router cannot draw, is left out.
+ * bridges exactly one of its two lines. Labels go where `Labels.place` puts them. A
+ * pipe whose symbol is missing, or that the router cannot draw, is left out.
  */
 export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] => {
   const obstacles: Route.Obstacle[] = [];
@@ -350,7 +350,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       labels: [],
     });
   }
-  const crossings = cross(lines);
+  const crossings = Crossings.cross(lines);
   for (const line of lines) {
     line.bridges = crossings.bridges.get(line.key) ?? [];
     line.gaps = crossings.gaps.get(line.key) ?? [];
@@ -361,7 +361,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     blocks.push(...b.keepouts);
   }
   const pipeOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe]));
-  const placed = place(
+  const placed = Labels.place(
     lines.map((ln) => {
       const { source, target, label } = pipeOf.get(ln.key)!;
       const text = label?.text.trim() ?? "";
