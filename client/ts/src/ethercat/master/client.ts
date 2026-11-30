@@ -165,9 +165,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the masters, or replaces the masters whose keys exist. The Core gives each
-   * new master an unknown status.
-   * @throws {ValidationError} if a master is invalid or its rack does not exist.
+   * Creates the masters. The Core gives each new master an unknown status.
+   * @throws {ValidationError} if a master is invalid, its rack does not exist, or a
+   * master with its key exists.
    */
   async create(master: New, opts?: query.WriteOptions): Promise<Master>;
   async create(masters: New[], opts?: query.WriteOptions): Promise<Master[]>;

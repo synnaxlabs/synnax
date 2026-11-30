@@ -733,6 +733,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/master/update",
 		),
+		EtherCATMasterDispatch: unary[ethercatmaster.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ethercat/master/dispatch",
+		),
 		EtherCATMasterDelete: unary[ethercatmaster.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ethercat/master/delete",

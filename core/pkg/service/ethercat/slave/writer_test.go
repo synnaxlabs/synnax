@@ -498,7 +498,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			s := create(ctx)
-			Expect(masters.NewWriter(tx).Apply(ctx, m.Key, master.Update{
+			Expect(masters.NewWriter(tx).ApplyUpdate(ctx, m.Key, master.Update{
 				Variant: master.IdentityUpdate{Identity: master.Identity{
 					Rack:      m.Rack,
 					Interface: m.Interface,
