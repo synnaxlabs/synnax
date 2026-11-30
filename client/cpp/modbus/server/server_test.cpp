@@ -32,9 +32,10 @@ TEST(Where, RoundTrips) {
     const auto parsed = Where::parse(parser);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(parsed.to_json(), where.to_json());
-    ASSERT_EQ(parsed.or_->size(), 2U);
-    ASSERT_EQ(parsed.or_->at(0).and_->size(), 2U);
-    ASSERT_TRUE(parsed.or_->at(1).not_.has_value());
+    const auto &ors = parsed.or_.value();
+    ASSERT_EQ(ors.size(), 2U);
+    ASSERT_EQ(ors.at(0).and_.value().size(), 2U);
+    ASSERT_TRUE(ors.at(1).not_.has_value());
 }
 
 /// @brief it should round trip a retrieve request through JSON.
