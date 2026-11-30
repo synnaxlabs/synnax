@@ -2029,6 +2029,19 @@ describe("actions.Controller", () => {
       expect(docs.get("k")?.rules).toBe(rules);
     });
 
+    it("keeps a doc through a reconcile that runs before the create commits", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      await docs.reconcile();
+      created.resolve("created");
+      await done;
+      await dispatched;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+    });
+
     it("removes the pending create and rethrows when the send fails", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
