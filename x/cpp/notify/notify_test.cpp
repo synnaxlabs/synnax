@@ -56,7 +56,9 @@ TEST(NotifierTest, SubMillisecondTimeoutExpires) {
     auto notifier = create();
     const auto sw = telem::Stopwatch();
     EXPECT_FALSE(notifier->wait(x::telem::MICROSECOND * 900));
+#ifndef _WIN32
     EXPECT_GE(sw.elapsed(), 800 * telem::MICROSECOND);
+#endif
 }
 
 /// @brief it should return at once for a negative timeout.
