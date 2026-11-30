@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -265,7 +265,7 @@ var _ = Describe("Cutover", func() {
 			Make:       opcMake,
 			Model:      "OPC UA",
 			Name:       "Pump PLC",
-			Properties: msgpack.EncodedJSON{"connection": 5},
+			Properties: json.Object{"connection": 5},
 		}
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 			return e.devices.NewWriter(tx).Create(ctx, &dev)

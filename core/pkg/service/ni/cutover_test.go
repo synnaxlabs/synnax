@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -153,7 +153,7 @@ var _ = Describe("Cutover", func() {
 			Name:  "Chassis",
 			Make:  "NI",
 			Model: "cDAQ-9178",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"is_chassis":    true,
 				"resource_name": "cDAQ1",
 			},
@@ -164,7 +164,7 @@ var _ = Describe("Cutover", func() {
 			Name:   "Module",
 			Make:   "NI",
 			Parent: &parent,
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"resource_name": "cDAQ1Mod1",
 				"identifier":    "mod1",
 				"analogInput": map[string]any{
@@ -240,7 +240,7 @@ var _ = Describe("Cutover", func() {
 			Key:        "01BB4F2A",
 			Name:       "Module",
 			Make:       "NI",
-			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+			Properties: json.Object{"resource_name": "Dev1"},
 		})
 		s := legacy.Status{
 			Owner:   new(d.ResourceID()),
@@ -270,7 +270,7 @@ var _ = Describe("Cutover", func() {
 			Key:        "01BB4F2A",
 			Name:       "Module",
 			Make:       "NI",
-			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+			Properties: json.Object{"resource_name": "Dev1"},
 		})
 		g := group.Group{Name: "Pumps", Parent: new(rackKey.ResourceID())}
 		inTx(ctx, func(tx gorp.Tx) error {
@@ -309,7 +309,7 @@ var _ = Describe("Cutover", func() {
 			Key:  "01BB4F2A",
 			Name: "Module",
 			Make: "NI",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"resource_name": "Dev1",
 				"hardware":      map[string]any{"ai_min_rate": 10},
 			},
@@ -339,7 +339,7 @@ var _ = Describe("Cutover", func() {
 			Key:  "01BB4F2A",
 			Name: "Module",
 			Make: "NI",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"resource_name": "Dev1",
 				"hardware": map[string]any{
 					"digital_ports": []any{map[string]any{"port": 0, "lines": 99}},
@@ -354,7 +354,7 @@ var _ = Describe("Cutover", func() {
 			Key:  "SimDev1",
 			Name: "Simulated",
 			Make: "NI",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"is_simulated":  true,
 				"resource_name": "SimDev1",
 			},
@@ -370,7 +370,7 @@ var _ = Describe("Cutover", func() {
 			Key:  "01BB4F2A",
 			Name: "Module",
 			Make: "NI",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"resource_name": "Dev1",
 				"analogInput": map[string]any{
 					"index":    keys[0],
@@ -387,7 +387,7 @@ var _ = Describe("Cutover", func() {
 			Key:  "01BB4F2A",
 			Name: "Module",
 			Make: "NI",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"resource_name": "Dev1",
 				"identifier":    "1-bad",
 			},
@@ -418,7 +418,7 @@ var _ = Describe("Cutover", func() {
 			Key:  "01BB4F2A",
 			Name: "Thermocouples",
 			Make: "NI",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"resource_name": "Dev1",
 				"identifier":    "tc",
 			},
@@ -447,7 +447,7 @@ var _ = Describe("Cutover", func() {
 
 	DescribeTable(
 		"Should quarantine a device that cannot move",
-		func(ctx SpecContext, props msgpack.EncodedJSON) {
+		func(ctx SpecContext, props json.Object) {
 			createLegacy(ctx, legacy.Device{
 				Key:        "01BB4F2A",
 				Name:       "Module",
@@ -456,20 +456,20 @@ var _ = Describe("Cutover", func() {
 			})
 			expectQuarantined(ctx, openNI(ctx), "01BB4F2A")
 		},
-		Entry("properties that do not decode", msgpack.EncodedJSON{
+		Entry("properties that do not decode", json.Object{
 			"resource_name": "Dev1",
 			"analogInput":   map[string]any{"channels": "none"},
 		}),
-		Entry("no resource name", msgpack.EncodedJSON{}),
-		Entry("a port that is not a number", msgpack.EncodedJSON{
+		Entry("no resource name", json.Object{}),
+		Entry("a port that is not a number", json.Object{
 			"resource_name": "Dev1",
 			"counterInput":  map[string]any{"channels": map[string]any{"ctr": 1}},
 		}),
-		Entry("a digital line that is not a number", msgpack.EncodedJSON{
+		Entry("a digital line that is not a number", json.Object{
 			"resource_name": "Dev1",
 			"digitalInput":  map[string]any{"channels": map[string]any{"0lx": 1}},
 		}),
-		Entry("a digital line with no port", msgpack.EncodedJSON{
+		Entry("a digital line with no port", json.Object{
 			"resource_name": "Dev1",
 			"digitalInput":  map[string]any{"channels": map[string]any{"3": 1}},
 		}),
@@ -480,7 +480,7 @@ var _ = Describe("Cutover", func() {
 			Key:        "01BB4F2A",
 			Name:       "Module",
 			Make:       "NI",
-			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+			Properties: json.Object{"resource_name": "Dev1"},
 		})
 		first := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
@@ -492,7 +492,7 @@ var _ = Describe("Cutover", func() {
 			Key:        "01BB4F2B",
 			Name:       "Later",
 			Make:       "NI",
-			Properties: msgpack.EncodedJSON{"resource_name": "Dev2"},
+			Properties: json.Object{"resource_name": "Dev2"},
 		})
 		openNI(ctx)
 		Expect(devices.NewRetrieve().
@@ -504,7 +504,7 @@ var _ = Describe("Cutover", func() {
 			Key:        "01BB4F2A",
 			Name:       "Module",
 			Make:       "ni",
-			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+			Properties: json.Object{"resource_name": "Dev1"},
 		})
 		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2A").ResourceName).
 			To(Equal("Dev1"))
@@ -516,7 +516,7 @@ var _ = Describe("Cutover", func() {
 			Name:  "Chassis",
 			Make:  "NI",
 			Model: "cDAQ-9178",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"is_chassis":    true,
 				"resource_name": "cDAQ1",
 			},
@@ -566,7 +566,7 @@ var _ = Describe("Cutover", func() {
 			Name:  "Bench chassis",
 			Make:  "NI",
 			Model: "cDAQ-9178",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"is_chassis":    true,
 				"resource_name": "cDAQ1",
 			},
@@ -627,7 +627,7 @@ var _ = Describe("Cutover", func() {
 			Name:  "Bench chassis",
 			Make:  "NI",
 			Model: "cDAQ-9178",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"is_chassis":    true,
 				"resource_name": "cDAQ1",
 			},
@@ -638,7 +638,7 @@ var _ = Describe("Cutover", func() {
 			Name:       "Module",
 			Make:       "NI",
 			Parent:     &parent,
-			Properties: msgpack.EncodedJSON{"resource_name": "cDAQ1Mod1"},
+			Properties: json.Object{"resource_name": "cDAQ1Mod1"},
 		})
 		svc := openNI(ctx)
 		chassisKey := legacy.TypedKey("01C0FFEE")
@@ -676,7 +676,7 @@ var _ = Describe("Cutover", func() {
 			Key:  "Dev1",
 			Name: "Simulated",
 			Make: "NI",
-			Properties: msgpack.EncodedJSON{
+			Properties: json.Object{
 				"is_simulated":  true,
 				"resource_name": "Dev1",
 			},
@@ -696,7 +696,7 @@ var _ = Describe("Cutover", func() {
 			Name:       "Chassis",
 			Make:       "NI",
 			Model:      "cDAQ-9178",
-			Properties: msgpack.EncodedJSON{"is_chassis": true},
+			Properties: json.Object{"is_chassis": true},
 		})
 		parent := "01C0FFEE"
 		createLegacy(ctx, legacy.Device{
@@ -704,7 +704,7 @@ var _ = Describe("Cutover", func() {
 			Name:       "Module",
 			Make:       "NI",
 			Parent:     &parent,
-			Properties: msgpack.EncodedJSON{"resource_name": "cDAQ1Mod1"},
+			Properties: json.Object{"resource_name": "cDAQ1Mod1"},
 		})
 		svc := openNI(ctx)
 		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + parent)))

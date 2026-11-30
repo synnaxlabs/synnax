@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -98,7 +98,7 @@ var _ = Describe("Placement", func() {
 			Type:   "labjack_write",
 			Rack:   r,
 			Name:   "LabJack Write",
-			Config: msgpack.EncodedJSON{"device": dev, "state_rate": 10},
+			Config: json.Object{"device": dev, "state_rate": 10},
 		}
 		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &t)
@@ -124,7 +124,7 @@ var _ = Describe("Placement", func() {
 			Type: "ni_analog_read",
 			Rack: r,
 			Name: "NI Analog Read",
-			Config: msgpack.EncodedJSON{
+			Config: json.Object{
 				"sample_rate": 10,
 				"channels":    channels(devs...),
 			},
