@@ -163,6 +163,23 @@ describe("Kafka cluster", async () => {
       expect(retrieved.brokers).toEqual(b.brokers);
     });
 
+    it("should reset a defaulted field that a remove drops", async () => {
+      const b = await create();
+      await client.kafka.clusters.dispatch(
+        b.key,
+        kafka.cluster.set({
+          path: ["transport"],
+          value: { type: "tls", server_trust: { type: "system_roots" } },
+        }),
+      );
+      await client.kafka.clusters.dispatch(
+        b.key,
+        kafka.cluster.remove({ path: [], key: "transport" }),
+      );
+      const retrieved = await client.kafka.clusters.retrieve({ key: b.key });
+      expect(retrieved.transport).toEqual({ type: "plaintext" });
+    });
+
     it("should deliver a dispatch to another client's cache", async () => {
       const b = await create();
       await other.kafka.clusters.retrieve({ key: b.key });
