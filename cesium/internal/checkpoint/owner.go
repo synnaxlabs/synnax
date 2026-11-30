@@ -45,8 +45,9 @@ type Config struct {
 	// [REQUIRED]
 	OnPrepared func(next uint64, err error)
 	// OnFailed gets the generation and error of each head that fails, on the step of
-	// the owner, and must return at once. It also gets a failed clean, where the head
-	// of generation stands and the next switch tries the removals again.
+	// the owner or as Run returns, and must return at once. It also gets a failed
+	// clean, where the head of generation stands and the next switch tries the removals
+	// again.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -132,19 +133,39 @@ func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 }
 
 // Run runs one step of the owner each time work is queued, until Close or until ctx is
-// done. It returns the error of ctx, or nil at Close.
+// done. It returns the error of ctx, or nil at Close. When ctx ends, Run reports each
+// queued log file to OnPrepared and each queued head to OnFailed, with the error of
+// ctx.
 func (o *Owner) Run(ctx context.Context) error {
 	defer close(o.exit)
 	for {
+		if err := ctx.Err(); err != nil {
+			o.drop(err)
+			return err
+		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			continue
 		case <-o.wake:
 		}
 		o.cfg.Executor(o.run)
 		if <-o.stepped {
 			return nil
 		}
+	}
+}
+
+// drop takes the queued work out of o and reports each item to its hook with err.
+func (o *Owner) drop(err error) {
+	o.mu.Lock()
+	prepare, heads := o.mu.prepare, o.mu.heads
+	o.mu.prepare, o.mu.heads = nil, nil
+	o.mu.Unlock()
+	for _, next := range prepare {
+		o.cfg.OnPrepared(next, err)
+	}
+	for _, h := range heads {
+		o.cfg.OnFailed(h.generation, err)
 	}
 }
 

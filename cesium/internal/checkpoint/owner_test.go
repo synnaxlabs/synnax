@@ -129,6 +129,30 @@ var _ = Describe("Owner", func() {
 		Eventually(ran).Should(Receive(MatchError(context.Canceled)))
 	})
 
+	It("Should report the queued work to its hooks when ctx ends before Run takes it",
+		func() {
+			fs := xfs.NewMem()
+			prepared, failed := &calls{}, &calls{}
+			c := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:         fs,
+				LogSize:    logSize,
+				OnPrepared: prepared.on,
+				OnFailed:   failed.on,
+				Executor:   goExec,
+			}))
+			c.Prepare(4)
+			c.Head(3, sample(2))
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			Expect(c.Run(ctx)).To(MatchError(context.Canceled))
+			Expect(prepared.generations).To(Equal([]uint64{4}))
+			Expect(prepared.errs).To(HaveExactElements(MatchError(context.Canceled)))
+			Expect(failed.generations).To(Equal([]uint64{3}))
+			Expect(failed.errs).To(HaveExactElements(MatchError(context.Canceled)))
+			Expect(fs.Exists(checkpoint.Name(3))).To(BeFalse())
+			Expect(fs.Exists(log.Name(4))).To(BeFalse())
+		})
+
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			var (
