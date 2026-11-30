@@ -553,6 +553,126 @@ var _ = Describe("Service", func() {
 			})
 	})
 
+	Describe("LookUpToAct", func() {
+		var (
+			folder  group.Group
+			ch      channel.Channel
+			subject user.User
+			path    string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			folder = group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+			ch = channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := groupSvc.NewWriter(tx).Create(ctx, &folder); err != nil {
+					return err
+				}
+				ch.Group = &folder.Key
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			subject = MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+			path = folder.Name + "." + ch.Name
+		})
+		// lookUp returns the keys of the channels at paths whose data the subject can
+		// delete.
+		lookUp := func(ctx SpecContext, paths ...string) (channel.Keys, error) {
+			var keys channel.Keys
+			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				keys, err = apichannel.LookUpToAct(
+					AuthedCtx(ctx, subject),
+					tx,
+					rbacSvc,
+					channelSvc,
+					access.ActionDelete,
+					resource.TypeFramer,
+					paths,
+				)
+				return err
+			})
+			return keys, err
+		}
+		// grant grants onChannel on the resource of type typ that has the key of the
+		// channel, and onFolder on the folder.
+		grant := func(
+			ctx SpecContext,
+			onChannel access.Action,
+			typ resource.Type,
+			onFolder []access.Action,
+		) {
+			GinkgoHelper()
+			grantOn(
+				ctx,
+				subject.ResourceID(),
+				[]access.Action{onChannel},
+				resource.ID{Type: typ, Key: ch.Key().String()},
+			)
+			if len(onFolder) > 0 {
+				grantOn(ctx, subject.ResourceID(), onFolder, folder.ResourceID())
+			}
+		}
+
+		It("Should return no keys for no paths", func(ctx SpecContext) {
+			Expect(lookUp(ctx)).To(BeEmpty())
+		})
+
+		DescribeTable("Should find a channel that the subject can retrieve or act on",
+			func(
+				ctx SpecContext,
+				onChannel access.Action,
+				typ resource.Type,
+				onFolder []access.Action,
+			) {
+				grant(ctx, onChannel, typ, onFolder)
+				Expect(lookUp(ctx, path)).To(Equal(channel.Keys{ch.Key()}))
+			},
+			Entry(
+				"retrieve on the channel and the folder",
+				access.ActionRetrieve,
+				resource.TypeChannel,
+				[]access.Action{access.ActionRetrieve},
+			),
+			Entry(
+				"the action on the object of the channel and on the folder",
+				access.ActionDelete,
+				resource.TypeFramer,
+				[]access.Action{access.ActionDelete},
+			),
+		)
+
+		DescribeTable("Should not find a channel that the subject cannot reach",
+			func(
+				ctx SpecContext,
+				onChannel access.Action,
+				typ resource.Type,
+				onFolder []access.Action,
+			) {
+				grant(ctx, onChannel, typ, onFolder)
+				Expect(lookUp(ctx, path)).Error().To(And(
+					MatchError(query.ErrNotFound),
+					MatchError(path+" does not exist"),
+				))
+			},
+			Entry(
+				"the action on the channel and not on its object",
+				access.ActionDelete,
+				resource.TypeChannel,
+				[]access.Action{access.ActionRetrieve},
+			),
+			Entry(
+				"no access to the folder",
+				access.ActionRetrieve,
+				resource.TypeChannel,
+				nil,
+			),
+		)
+	})
+
 	Describe("Dispatch group move", func() {
 		// denied matches an error that denies the subject the action on object.
 		denied := func(
