@@ -389,6 +389,26 @@ describe("range", () => {
       expect(await rng.kv.get("foo")).toEqual("bar");
     });
 
+    it("should apply dispatched actions to a pair", async () => {
+      const rng = await client.ranges.create({
+        name: "My New One Second Range",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await rng.kv.create("foo", "bar");
+      await rng.kv.dispatch("foo", [ranger.kv.set({ path: ["value"], value: "baz" })]);
+      expect(await rng.kv.get("foo")).toEqual("baz");
+    });
+
+    it("should throw a NotFoundError for a dispatch to a missing pair", async () => {
+      const rng = await client.ranges.create({
+        name: "My New One Second Range",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await expect(
+        rng.kv.dispatch("missing", ranger.kv.set({ path: ["value"], value: "baz" })),
+      ).rejects.toThrow(NotFoundError);
+    });
+
     it("should set the value of a pair", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",

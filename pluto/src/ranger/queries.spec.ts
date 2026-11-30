@@ -668,6 +668,28 @@ describe("queries", () => {
       expect(await rng.kv.get("operator")).toBe("Ada");
     });
 
+    it("should fail and keep the stored value for an existing key", async () => {
+      const rng = await client.ranges.create({
+        name: "kv_existing",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await rng.kv.create("operator", "Ada");
+      const { result } = renderHook(
+        () =>
+          Ranger.useCreateKVPairForm({
+            query: null,
+            initialValues: { key: "", value: "", range: rng.key },
+          }),
+        { wrapper },
+      );
+      act(() => {
+        result.current.form.set(pair.key, "operator");
+        result.current.form.set(pair.value, "Grace");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(await rng.kv.get("operator")).toBe("Ada");
+    });
+
     it("should fail with Key is required for a blank key", async () => {
       const rng = await client.ranges.create({
         name: "kv_blank",

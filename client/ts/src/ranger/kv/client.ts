@@ -93,7 +93,10 @@ export class Client {
     apply();
   }
 
-  /** Applies path actions to the pair with the key in one transaction. */
+  /**
+   * Applies path actions to the pair with the key in one transaction.
+   * @throws {NotFoundError} if the range has no pair with the key.
+   */
   async dispatch(key: string, acts: Action | Action[]): Promise<void> {
     await this.client.send(
       "/range/kv/dispatch",
