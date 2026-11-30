@@ -26,12 +26,27 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
+#include "x/cpp/patch/types.gen.h"
 #include "x/cpp/telem/telem.h"
 
 namespace driver::common {
 /// @brief how long a resource's status must stay unchanged before a scan on another
 /// rack takes the resource over.
 const auto TAKEOVER_THRESHOLD = x::telem::SECOND * 30;
+
+/// @brief returns a set of each field that differs between the JSON objects stored and
+/// merged. A field that merged lacks gets a null value.
+inline std::vector<x::patch::Set>
+diff_sets(const x::json::json &stored, const x::json::json &merged) {
+    std::vector<x::patch::Set> sets;
+    for (const auto &field: merged.items())
+        if (!stored.contains(field.key()) || stored.at(field.key()) != field.value())
+            sets.push_back({.path = {field.key()}, .value = field.value()});
+    for (const auto &field: stored.items())
+        if (!merged.contains(field.key())) sets.push_back({.path = {field.key()}});
+    return sets;
+}
 
 /// @brief stores the resources of one type and tells them apart. One implementation
 /// exists per resource type, such as the NI device or the NI chassis.

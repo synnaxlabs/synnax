@@ -49,6 +49,7 @@ cc_library(
         "//driver/common",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/patch",
         "//x/cpp/telem",
         "//x/cpp/uuid",
     ],

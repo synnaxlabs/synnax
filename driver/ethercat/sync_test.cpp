@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -267,5 +268,29 @@ TEST(Sync, PrefersSlaveRowOnScanRack) {
     SlaveStore store(env.client);
     const auto got = ASSERT_NIL_P(store.find(found_slave(m, env.serial)));
     ASSERT_EQ(got.value().key, here.key);
+}
+
+/// @brief it should store each of two slaves on one bus that share a serial number.
+TEST(Sync, KeepsSlavesWithRepeatedSerial) {
+    auto env = create_env();
+    common::Sync<MasterResource> masters(
+        std::make_unique<MasterStore>(env.client),
+        env.rack.key,
+        ""
+    );
+    common::Sync<SlaveResource> slaves(
+        std::make_unique<SlaveStore>(env.client),
+        env.rack.key,
+        ""
+    );
+    const auto m = sync_master(env, masters);
+    std::vector found{found_slave(m, env.serial), found_slave(m, env.serial)};
+    clear_repeated_serials(found);
+    assign_bus_keys(found, m, {});
+    ASSERT_NIL(slaves.sync(found));
+    const auto stored = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
+        synnax::ethercat::slave::Where{.master = m.key}
+    ));
+    ASSERT_EQ(stored.size(), 2U);
 }
 }

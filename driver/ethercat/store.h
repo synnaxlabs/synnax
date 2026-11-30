@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include "client/cpp/ethercat/slave/slave.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/patch/types.gen.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/sync.h"
@@ -54,19 +56,50 @@ inline SlaveResource merge_identity(SlaveResource stored, const SlaveResource &f
     return stored;
 }
 
-/// @brief returns the actions that set each field of the identity JSON, except the
-/// fields in skip.
-template<typename Action, typename Set>
-std::vector<Action> identity_actions(
-    const x::json::json &identity,
-    const std::vector<std::string> &skip,
-    Set set
-) {
-    std::vector<Action> acts;
-    for (const auto &[field, value]: identity.items())
-        if (std::ranges::find(skip, field) == skip.end())
-            acts.push_back(set({.path = {field}, .value = value}));
-    return acts;
+/// @brief returns the identity group of the master.
+inline synnax::ethercat::master::Identity identity(const MasterResource &m) {
+    return {
+        .rack = m.rack,
+        .interface = m.interface,
+        .network_name = m.network_name,
+        .slaves = m.slaves,
+    };
+}
+
+/// @brief returns the identity group of the slave.
+inline synnax::ethercat::slave::Identity identity(const SlaveResource &s) {
+    return {
+        .rack = s.rack,
+        .serial = s.serial,
+        .vendor_id = s.vendor_id,
+        .product_code = s.product_code,
+        .revision = s.revision,
+        .master = s.master,
+        .pdos = s.pdos,
+        .op_modes = s.op_modes,
+        .switched_at = s.switched_at,
+    };
+}
+
+/// @brief returns a set of each identity field that differs between stored and merged.
+/// A field that merged lacks gets a null value.
+template<typename D>
+std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
+    return common::diff_sets(identity(stored).to_json(), identity(merged).to_json());
+}
+
+/// @brief sets the serial number of each slave whose vendor ID, product code, and
+/// serial number repeat in found to 0, so that assign_bus_keys keys it by bus position.
+/// Hardware with a fixed serial number repeats it. found holds the slaves of one rack.
+inline void clear_repeated_serials(std::vector<SlaveResource> &found) {
+    const auto identity_key = [](const SlaveResource &s) {
+        return std::format("{}:{}:{}", s.vendor_id, s.product_code, s.serial);
+    };
+    std::unordered_map<std::string, std::size_t> counts;
+    for (const auto &s: found)
+        if (s.serial != 0) counts[identity_key(s)]++;
+    for (auto &s: found)
+        if (s.serial != 0 && counts[identity_key(s)] > 1) s.serial = 0;
 }
 
 /// @brief gives each found slave with no serial number the key of a stored slave with
@@ -177,20 +210,17 @@ public:
         return this->masters().create(created);
     }
 
-    x::errors::Error update_identity(const MasterResource &m) override {
-        const synnax::ethercat::master::Identity identity{
-            .rack = m.rack,
-            .interface = m.interface,
-            .network_name = m.network_name,
-        };
-        return this->masters().dispatch(
-            m.key,
-            identity_actions<synnax::ethercat::master::Action>(
-                identity.to_json(),
-                {"slaves"},
-                synnax::ethercat::master::set
-            )
+    x::errors::Error update_identity(
+        const MasterResource &stored,
+        const MasterResource &merged
+    ) override {
+        const auto sets = identity_sets(stored, merged);
+        if (sets.empty()) return x::errors::NIL;
+        const std::vector<synnax::ethercat::master::Action> actions(
+            sets.begin(),
+            sets.end()
         );
+        return this->masters().dispatch(merged.key, actions);
     }
 
     x::errors::Error set_statuses(const std::vector<MasterResource> &present) override {
@@ -270,26 +300,15 @@ public:
         return this->slaves().create(created);
     }
 
-    x::errors::Error update_identity(const SlaveResource &s) override {
-        const synnax::ethercat::slave::Identity identity{
-            .rack = s.rack,
-            .serial = s.serial,
-            .vendor_id = s.vendor_id,
-            .product_code = s.product_code,
-            .revision = s.revision,
-            .master = s.master,
-            .pdos = s.pdos,
-            .op_modes = s.op_modes,
-            .switched_at = s.switched_at,
-        };
-        return this->slaves().dispatch(
-            s.key,
-            identity_actions<synnax::ethercat::slave::Action>(
-                identity.to_json(),
-                {},
-                synnax::ethercat::slave::set
-            )
+    x::errors::Error
+    update_identity(const SlaveResource &stored, const SlaveResource &merged) override {
+        const auto sets = identity_sets(stored, merged);
+        if (sets.empty()) return x::errors::NIL;
+        const std::vector<synnax::ethercat::slave::Action> actions(
+            sets.begin(),
+            sets.end()
         );
+        return this->slaves().dispatch(merged.key, actions);
     }
 
     x::errors::Error set_statuses(const std::vector<SlaveResource> &present) override {

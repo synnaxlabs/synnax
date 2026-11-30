@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/testutil/testutil.h"
@@ -135,5 +139,55 @@ TEST(Store, AssignBusKeysPrefersBusPosition) {
     assign_bus_keys(found, stored, {first});
     ASSERT_EQ(found[1].key, first.key);
     ASSERT_NE(found[0].key, first.key);
+}
+
+/// @brief it should set only the master identity fields that changed, and never the
+/// bus order that the merge keeps.
+TEST(Store, MasterSetsOnlyChangedIdentityFields) {
+    const MasterResource stored{
+        .rack = 1,
+        .interface = "eth0",
+        .network_name = "Eth 1",
+        .slaves = {x::uuid::create()},
+    };
+    const MasterResource found{.rack = 1, .interface = "eth0", .network_name = "Eth 2"};
+    const auto sets = identity_sets(stored, merge_identity(stored, found));
+    ASSERT_EQ(sets.size(), 1);
+    ASSERT_EQ(sets[0].path, std::vector<std::string>{"network_name"});
+    ASSERT_EQ(sets[0].value, "Eth 2");
+}
+
+/// @brief it should set nothing when the slave identity is unchanged.
+TEST(Store, SlaveSetsNothingForUnchangedIdentity) {
+    const SlaveResource stored{.serial = 7, .vendor_id = 2, .product_code = 5};
+    ASSERT_TRUE(identity_sets(stored, stored).empty());
+}
+
+/// @brief it should set a null value for a slave identity field that merged lacks.
+TEST(Store, SlaveSetsNullForRemovedIdentityField) {
+    SlaveResource stored{.serial = 7};
+    stored.switched_at = x::telem::TimeStamp(10);
+    auto merged = stored;
+    merged.switched_at = std::nullopt;
+    const auto sets = identity_sets(stored, merged);
+    ASSERT_EQ(sets.size(), 1);
+    ASSERT_EQ(sets[0].path, std::vector<std::string>{"switched_at"});
+    ASSERT_TRUE(sets[0].value.is_null());
+}
+
+/// @brief it should clear the serial number of slaves that share a vendor ID, product
+/// code, and serial number, so that each one gets its own key.
+TEST(Store, ClearsRepeatedSerials) {
+    const SlaveResource repeated{.serial = 9, .vendor_id = 2, .product_code = 5};
+    auto other_product = repeated;
+    other_product.product_code = 6;
+    std::vector found{repeated, repeated, other_product};
+    clear_repeated_serials(found);
+    ASSERT_EQ(found[0].serial, 0U);
+    ASSERT_EQ(found[1].serial, 0U);
+    ASSERT_EQ(found[2].serial, 9U);
+    assign_bus_keys(found, MasterResource{}, {});
+    const SlaveStore store(nullptr);
+    ASSERT_NE(store.match_key(found[0]), store.match_key(found[1]));
 }
 }
