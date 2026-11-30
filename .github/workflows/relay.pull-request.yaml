@@ -46,7 +46,10 @@ jobs:
     permissions:
       actions: write
       contents: read
+      issues: read
+      pull-requests: read
     env:
+      AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
@@ -77,6 +80,9 @@ jobs:
           github.event.action == 'unlabeled' && github.event.label.name ==
           'agent/needs-human'
         run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
