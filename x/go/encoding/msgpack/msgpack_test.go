@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/encoding/msgpack/msgpacktest"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -135,7 +135,9 @@ var _ = Describe("Struct tags", func() {
 	})
 
 	It("Should encode by the json tags", func() {
-		b := MustSucceed(msgpacktest.Marshal(jsonTagged{Name: "valve", Skipped: "x"}))
+		b := MustSucceed(
+			msgpacktestutil.Marshal(jsonTagged{Name: "valve", Skipped: "x"}),
+		)
 		var got map[string]any
 		Expect(msgpack.Unmarshal(b, &got)).To(Succeed())
 		Expect(got).To(Equal(map[string]any{"name": "valve", "count": int8(0)}))

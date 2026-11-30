@@ -57,16 +57,16 @@ func (decoder) DecodeStream(r io.Reader, value any) error {
 // releases wrote key prefixes.
 func EncodeString(s string) []byte {
 	n := len(s)
-	var b []byte
+	b := make([]byte, 0, n+5)
 	switch {
 	case n < 32:
-		b = []byte{0xa0 | byte(n)}
+		b = append(b, 0xa0|byte(n))
 	case n <= math.MaxUint8:
-		b = []byte{0xd9, byte(n)}
+		b = append(b, 0xd9, byte(n))
 	case n <= math.MaxUint16:
-		b = binary.BigEndian.AppendUint16([]byte{0xda}, uint16(n))
+		b = binary.BigEndian.AppendUint16(append(b, 0xda), uint16(n))
 	default:
-		b = binary.BigEndian.AppendUint32([]byte{0xdb}, uint32(n))
+		b = binary.BigEndian.AppendUint32(append(b, 0xdb), uint32(n))
 	}
 	return append(b, s...)
 }
