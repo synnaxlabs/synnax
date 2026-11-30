@@ -328,6 +328,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
           dataType: c.type === "digital" ? "uint8" : "float32",
           index: dev.properties.readIndex,
         })),
+        dev.properties,
       );
       channels.forEach((c, i) => {
         const toCreateC = toCreate[i];
