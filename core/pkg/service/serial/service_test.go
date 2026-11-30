@@ -249,6 +249,58 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should refuse enabling an entry of another format than the other enabled "+
+			"entries", func(ctx SpecContext) {
+			valueKey := uuid.New()
+			line := icd.Message{
+				Key:  uuid.New(),
+				Name: "Line",
+				Payload: icd.Payload{Variant: icd.TextPayload{
+					Delimiter: ",",
+					Fields: []icd.TextField{{Variant: icd.DelimitedTextField{
+						TextBaseField: icd.TextBaseField{BaseField: icd.BaseField{
+							Key: valueKey, Name: "value", Scale: 1,
+						}},
+					}}},
+				}},
+			}
+			lines := icd.ICD{
+				Name:     "Lines",
+				Messages: []icd.Message{line},
+				Framing:  &icd.Framing{Variant: icd.CobsFraming{}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &lines)
+			})).To(Succeed())
+			value := createChannel(
+				ctx,
+				telem.Float64T,
+				createChannel(ctx, telem.TimestampT, channel.Channel{}),
+			)
+			config := func(disabled bool) msgpack.EncodedJSON {
+				return msgpack.EncodedJSON{"entries": []any{entry(nil), map[string]any{
+					"icd":      lines.Key,
+					"disabled": disabled,
+					"messages": []any{map[string]any{
+						"message": line.Key,
+						"bindings": []any{map[string]any{
+							"field": valueKey, "channel": value.Key(),
+						}},
+					}},
+				}}}
+			}
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", config(true))).
+				Error().ToNot(HaveOccurred())
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", config(false))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"entries.1.messages.0.message: messages Reading of ICD Pump "+
+						"and Line of ICD Lines have different formats",
+				),
+			))
+		})
+
 		DescribeTable("Should refuse an entry at the path of the problem",
 			func(ctx SpecContext, e func() map[string]any, expected string) {
 				Expect(svc.Read.Prepare(
