@@ -14,7 +14,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { compare, id, map, math, search, unique } from "@synnaxlabs/x";
+import { array, compare, id, map, math, search, unique } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -134,8 +134,8 @@ export type TopicPick = Map<string, ShapePick>;
 export type TopicPicks = Map<string, TopicPick>;
 
 /** @returns the pick of the shape that the most messages had, which sets a format. */
-export const formatOf = (pick: TopicPick): ShapePick | null =>
-  ICD.Write.mostCommon([...pick.values()], ({ shape }) => shape.count ?? 0);
+export const formatOf = (pick: TopicPick): ShapePick | undefined =>
+  array.maxBy([...pick.values()], ({ shape }) => shape.count ?? 0);
 
 /**
  * @returns the picks of a topic that each add a message, and the picks that extend each

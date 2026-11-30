@@ -8,4 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/ethercat/entry";
+export { etherCATMaster as master } from "@/ethercat/master";
+export { etherCATSlave as slave } from "@/ethercat/slave";
 export * from "@/ethercat/types.gen";

@@ -494,6 +494,23 @@ func (j *JSON) extract(doc []byte) error {
 	return j.extractor.Extract(j.quoted, j.values)
 }
 
+// absent reports whether raw, the value at the pointer of a field, is no value for a
+// channel of data type dt: missing, null except on a JSON channel, or an empty string
+// on a channel that cannot hold one. A string, bytes, or JSON channel holds one.
+func absent(raw jsontext.Value, dt telem.DataType) bool {
+	switch {
+	case raw == nil:
+		return true
+	case dt == telem.JSONT:
+		return false
+	case raw.Kind() == 'n':
+		return true
+	case dt == telem.StringT, dt == telem.BytesT:
+		return false
+	}
+	return string(raw) == `""`
+}
+
 // decode appends the sample of each field to samples, and each failed field to
 // failures.
 func (m *jsonMessage) decode(samples [][]byte, failures []Failure) []Failure {
@@ -503,7 +520,7 @@ func (m *jsonMessage) decode(samples [][]byte, failures []Failure) []Failure {
 			err     error
 			missing bool
 		)
-		if payload.Absent(m.values[i], f.dataType) {
+		if absent(m.values[i], f.dataType) {
 			switch {
 			case f.generate != nil:
 				samples[i] = f.generate(samples[i])

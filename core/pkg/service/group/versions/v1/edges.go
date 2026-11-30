@@ -280,7 +280,8 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 		resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
 		resource.TypeEnumeration,
-		resource.TypeMqttBroker:
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster:
 	}
 }
 
