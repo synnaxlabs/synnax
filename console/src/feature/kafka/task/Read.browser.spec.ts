@@ -5300,7 +5300,8 @@ describe("Kafka read form", () => {
     /**
      * Deploys two records: the first binds temperature to a channel, and the device
      * stores that channel for the temperature of the second, which binds none.
-     * @returns the stored index, the channel, and the bindings of the second record.
+     * @returns the container, the draft, the stored index, the channel, and the
+     * bindings of the second record.
      */
     const deployShared = async (disabled: boolean) => {
       const index = await createTimeChannel();
