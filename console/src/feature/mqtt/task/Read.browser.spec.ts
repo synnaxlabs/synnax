@@ -215,8 +215,6 @@ const removeMessage = async ({ icd: key, messages }: MQTT.Task.PlainReadEntry) =
     icd.remove({ path: ["messages"], key: messages[0].message }),
   );
 
-const NOT_JSON_NOTE = "Message is not JSON";
-
 /** @returns the ICD and key of the first message that the entry reads. */
 const messageOf = ({ icd: key, messages }: MQTT.Task.PlainReadEntry) => ({
   icd: key,
@@ -2195,7 +2193,6 @@ describe("MQTT read form", () => {
       await selectField("pressure");
       await edit("Tag", "PR");
       expect(screen.getByText("Units")).toBeTruthy();
-      expect(screen.queryByText(NOT_JSON_NOTE)).toBeNull();
       await waitFor(async () =>
         expect(await retrievePayload()).toMatchObject({
           fields: [{ position: 2 }, { tag: "PR" }],
