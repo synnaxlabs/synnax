@@ -196,8 +196,8 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Replaces the PEM of a stored certificate. No client receives the PEM: the Core
-   * broadcasts the details of the new leaf.
+   * Replaces the PEM of a stored certificate. The Core broadcasts the new PEM and the
+   * details of its leaf.
    * @throws {ValidationError} if the PEM is invalid, the certificate is a file
    * certificate, or the new leaf does not match the saved private key.
    * @throws {NotFoundError} if no certificate has the key.

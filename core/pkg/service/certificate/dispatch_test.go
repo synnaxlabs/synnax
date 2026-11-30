@@ -127,7 +127,31 @@ var _ = Describe("Dispatch", func() {
 			Entry("that a client sends as a PEM change", func() certificate.Action {
 				return certificate.NewPemChangedAction(certificate.PemChangedPayload{})
 			}, "a PEM change"),
+			Entry("with an empty PEM", func() certificate.Action {
+				return replace("")
+			}, "holds no certificate"),
+			Entry("with a PEM that holds a private key", func() certificate.Action {
+				return replace(string(encodeKey(newKey())))
+			}, "Send a private key as private_key_pem"),
 		)
+
+		It(
+			"Should replace the leaf of a certificate with no private key",
+			func(ctx SpecContext) {
+				trusted := newCertificate(newKey(), "a", time.Hour)
+				c = e.create(ctx, stored("Trusted", trusted), nil)
+				pem := newCertificate(newKey(), "b", time.Hour)
+				Expect(apply(ctx, replace(pem))).To(Succeed())
+				Expect(storedOf(e.retrieve(ctx, c.Base().Key)).Pem).To(Equal(pem))
+			},
+		)
+
+		It("Should refuse a replace on a file certificate", func(ctx SpecContext) {
+			c = e.create(ctx, file("Plant", coreRack), nil)
+			Expect(apply(ctx, replace(newCertificate(newKey(), "b", time.Hour)))).
+				To(MatchError(ContainSubstring("must be stored to replace the PEM")))
+			Expect(e.retrieve(ctx, c.Base().Key)).To(Equal(c))
+		})
 	})
 
 	DescribeTable("Should refuse an edit", func(

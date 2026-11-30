@@ -32,6 +32,19 @@ Zj5oeHcm37uA23Gal/ivbSzbF2ShRANCAAQoi1G7u+dFDR3/oMHvF2swFlLtpA9e
 SUHP7pVz5CuFmHrTXcGKjGaN0e54b+eQR3sHOokr9B46aGQon8U6WZ1E
 -----END PRIVATE KEY-----
 `;
+// A certificate with its own key, unlike PEM.
+const OTHER_PEM = `-----BEGIN CERTIFICATE-----
+MIIBpzCCAUygAwIBAgIUR/BnefwCZmu8RbvQc42Xg+KMpSIwCgYIKoZIzj0EAwIw
+ODEgMB4GA1UEAwwXU3lubmF4IFRlc3QgUmVwbGFjZW1lbnQxFDASBgNVBAoMC1N5
+bm5heCBMYWJzMCAXDTI2MTEzMDE2MzA1N1oYDzIxMjYxMTA2MTYzMDU3WjA4MSAw
+HgYDVQQDDBdTeW5uYXggVGVzdCBSZXBsYWNlbWVudDEUMBIGA1UECgwLU3lubmF4
+IExhYnMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATCOi/2r/bks43EkzJJmGD3
+T5iZamh1UJ6YnsQSHw/8NH3qJLODUlB0cChpJvioxOXUKRRqPb/UJ35Yj/Uzu27n
+ozIwMDAdBgNVHQ4EFgQU49K8Rq2e+KsuvJMRbuGqV5Anz2owDwYDVR0TAQH/BAUw
+AwEB/zAKBggqhkjOPQQDAgNJADBGAiEAo1RXtamP/r1O+AnyOboQELFnKRhTpREy
+drkggjCtXOUCIQCzv8TpOUanXsDCw1Ls4+vHLnMOaAy55FI4Wxv0ukA/Lw==
+-----END CERTIFICATE-----
+`;
 const SHA1 = "c67f3f9384d557875ab3dc59bea3d9e11239ea73";
 const SHA256 = "20637df2df608327ed9cd031811c822513256444225a7bf655559f0baee4a970";
 
@@ -446,6 +459,44 @@ describe("Certificate", () => {
         ),
       ).rejects.toThrow('no editable field at "pem"');
       expect(requestsTo(send, "/certificate/dispatch")).toEqual([]);
+    });
+  });
+
+  describe("replacePem", () => {
+    it("should update the PEM and details in the cache of each client", async () => {
+      const client = createTestClient();
+      const remote = createTestClient();
+      const c = await client.certificates.set({
+        name: "Replaced",
+        source: "stored",
+        pem: PEM,
+      });
+      expect(await client.certificates.retrieve(c.key)).toMatchObject({ pem: PEM });
+      await waitForStreamLive(client.connection);
+      await remote.certificates.replacePem(c.key, OTHER_PEM);
+      for (const cl of [client, remote])
+        await expect
+          .poll(async () => await cl.certificates.retrieve(c.key))
+          .toMatchObject({
+            pem: OTHER_PEM,
+            details: { subject: "CN=Synnax Test Replacement,O=Synnax Labs" },
+          });
+    });
+
+    it("should reject a PEM that does not match the private key", async () => {
+      const client = createTestClient();
+      const c = await client.certificates.set({
+        name: "Keyed",
+        source: "stored",
+        pem: PEM,
+        privateKeyPem: PRIVATE_KEY,
+      });
+      await expect(client.certificates.replacePem(c.key, OTHER_PEM)).rejects.toThrow(
+        ValidationError,
+      );
+      expect(await createTestClient().certificates.retrieve(c.key)).toMatchObject({
+        pem: PEM,
+      });
     });
   });
 
