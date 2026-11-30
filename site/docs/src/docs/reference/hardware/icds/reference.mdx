@@ -258,7 +258,10 @@ write sends, or a constant UUID. In Python, the class is `RandomUUIDDefault` or
 
 To set a default in the Console, open the **Options** of the field, select **Optional**,
 and set the **Default**. A timestamp default is **Now** or **Constant**, and a UUID
-default is **Random** or **Constant**.
+default is **Random** or **Constant**. **Optional** starts the default at the zero of
+the type, such as 0, the Unix epoch, or the nil UUID. In the details of a write task, a
+timestamp starts at **Now** and a UUID at **Random**. The details of a read task offer
+only a constant default, because a read ignores a now or random default.
 
 ### Enum values
 
