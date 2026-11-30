@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -110,8 +111,7 @@ var _ = Describe("Update", func() {
 			"name":  "Boiler PLC",
 			"connection": map[string]any{
 				"transport": "tcp",
-				"host":      "plc",
-				"port":      502,
+				"address":   map[string]any{"host": "plc"},
 			},
 		}))
 		var got server.Update
@@ -122,8 +122,7 @@ var _ = Describe("Update", func() {
 			Connection: server.Connection{Variant: server.TCPConnection{
 				Timeout: telem.Second,
 				Retries: 1,
-				Host:    "plc",
-				Port:    502,
+				Address: net.Address{Host: "plc"},
 				UnitID:  255,
 			}},
 			RequestPolicy: requestPolicy(),

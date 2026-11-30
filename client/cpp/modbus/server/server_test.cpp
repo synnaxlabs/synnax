@@ -126,8 +126,7 @@ TEST(Update, RoundTripsGroup) {
     identity.rack = 1;
     identity.name = "PLC";
     TCPConnection tcp;
-    tcp.host = "plc";
-    tcp.port = 502;
+    tcp.address = {.host = "plc", .port = 502};
     identity.connection = tcp;
     const auto j = to_json(Update(identity));
     ASSERT_EQ(j["group"], "identity");
@@ -136,7 +135,7 @@ TEST(Update, RoundTripsGroup) {
     ASSERT_NIL(parser.error());
     const auto &got = std::get<IdentityUpdate>(parsed);
     ASSERT_EQ(got.name, "PLC");
-    ASSERT_EQ(std::get<TCPConnection>(got.connection).port, 502);
+    ASSERT_EQ(std::get<TCPConnection>(got.connection).address.port, 502);
     ASSERT_EQ(got.request_policy.max_read_registers, 125);
 }
 

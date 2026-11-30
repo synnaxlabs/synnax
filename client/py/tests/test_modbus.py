@@ -1203,7 +1203,10 @@ class TestModbusServerResource:
                 "group": "identity",
                 "rack": 1,
                 "name": "PLC",
-                "connection": {"transport": "tcp", "host": "plc", "port": 502},
+                "connection": {
+                    "transport": "tcp",
+                    "address": {"host": "plc", "port": 502},
+                },
             }
         )
         assert isinstance(identity, sy.modbus.server.IdentityUpdate)
