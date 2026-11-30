@@ -107,14 +107,10 @@ const MARGIN = TimeSpan.seconds(2);
 const commandTimeout = ({ clientTimeout }: opcua.server.Connection): TimeSpan =>
   new TimeSpan(clientTimeout).mult(2).add(MARGIN);
 
-// The secret and certificate fields hold an empty key for none. An empty password is
-// no password, and an empty saved client or pinned certificate is one the user has not
-// picked.
+// The certificate fields hold an empty key for none: a saved client or pinned
+// certificate that the user has not picked.
 const checkEmptyKeys = (params: FormParams): boolean => {
-  const { get, set, setStatus, validate } = params;
-  const auth = get(path.connection.auth).value;
-  if (auth.type === "username" && auth.password === "")
-    set(path.connection.auth, { type: "username", username: auth.username });
+  const { get, setStatus, validate } = params;
   const security = get(path.connection.security).value;
   if (security.mode === "none") return true;
   const { clientCertificate, serverTrust } = security;
@@ -348,14 +344,21 @@ const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
             padHelpText={false}
             inputProps={USERNAME_INPUT_PROPS}
           />
-          <Secret.Field
-            path={deep.present(USERNAME.password)}
-            label="Password"
-            defaultName={`${name} password`}
-            rack={rack}
-            padHelpText={false}
-            allowNone
-          />
+          <Input.Item label="Password" padHelpText={false}>
+            <Secret.Select
+              value={value.password ?? ""}
+              onChange={(password) =>
+                onChange(
+                  password === ""
+                    ? { type: "username", username: value.username }
+                    : { ...value, password },
+                )
+              }
+              defaultName={`${name} password`}
+              rack={rack}
+              allowNone
+            />
+          </Input.Item>
         </div>
       )}
       {value.type === "certificate" && (
