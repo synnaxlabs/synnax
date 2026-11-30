@@ -43,6 +43,27 @@ TEST(StateTest, CreateStateAndGetNode) {
     auto state = ASSERT_NIL_P(s->node("test"));
 }
 
+/// @brief it should fail to open the state of a program whose node output has a type
+/// that holds no data type, such as the output of a flow over a bytes channel.
+TEST(StateTest, OpenRejectsAnOutputWithNoDataType) {
+    arc::types::Param output;
+    output.name = "output";
+    output.type = arc::types::Type{.kind = arc::types::Kind::Invalid};
+    arc::ir::Node ir_node;
+    ir_node.key = "on_in_0";
+    ir_node.type = "on";
+    ir_node.outputs.push_back(output);
+    arc::ir::IR ir;
+    ir.nodes.push_back(ir_node);
+    const auto [s, err] = State::open(Config{.ir = ir, .channels = {}});
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(
+        err.data(),
+        "node on_in_0 output output has type invalid, which has no data type"
+    );
+    EXPECT_EQ(s, nullptr);
+}
+
 /// @brief Test basic input alignment with two connected nodes
 TEST(StateTest, RefreshInputs_BasicAlignment) {
     arc::types::Param output_param;
