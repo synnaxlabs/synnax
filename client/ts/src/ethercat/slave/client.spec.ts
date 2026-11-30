@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -181,6 +181,82 @@ describe("EtherCAT slave", async () => {
       await create(2);
       const slaves = await client.ethercat.slaves.retrieve({ master: second.key });
       expect(slaves.map(({ key }) => key)).toEqual([s.key]);
+    });
+  });
+
+  describe("dispatch", () => {
+    it("should clear an optional field through a null set", async () => {
+      const index = await client.channels.create({
+        name: `ethercat_time_${id.create()}`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const s = await client.ethercat.slaves.create({
+        ...base,
+        serial: 1,
+        readIndex: index.key,
+      });
+      expect(s.readIndex).toBe(index.key);
+      await client.ethercat.slaves.dispatch(
+        s.key,
+        ethercat.slave.set({ path: ["read_index"], value: null }),
+      );
+      expect(
+        expectLive(client.ethercat.slaves.watch(s.key).getCached()).readIndex,
+      ).toBeUndefined();
+      expect(
+        (await client.ethercat.slaves.retrieve({ key: s.key })).readIndex,
+      ).toBeUndefined();
+    });
+
+    it("should keep edits to different fields from separate dispatches", async () => {
+      const s = await create();
+      await client.ethercat.slaves.dispatch(
+        s.key,
+        ethercat.slave.set({ path: ["name"], value: "Inlet" }),
+      );
+      await client.ethercat.slaves.dispatch(
+        s.key,
+        ethercat.slave.set({ path: ["disabled"], value: true }),
+      );
+      const retrieved = await client.ethercat.slaves.retrieve({ key: s.key });
+      expect(retrieved.name).toBe("Inlet");
+      expect(retrieved.disabled).toBe(true);
+      expect(retrieved.serial).toBe(s.serial);
+    });
+
+    it("should deliver a dispatch to another client's cache", async () => {
+      const created = await create();
+      await other.ethercat.slaves.retrieve({ key: created.key });
+      await waitForStreamLive(other.connection);
+      await client.ethercat.slaves.dispatch(
+        created.key,
+        ethercat.slave.set({ path: ["name"], value: "Remote" }),
+      );
+      await expect
+        .poll(
+          async () => (await other.ethercat.slaves.retrieve({ key: created.key })).name,
+        )
+        .toBe("Remote");
+    });
+
+    it("should throw a ValidationError for an invalid result", async () => {
+      const created = await create();
+      await expect(
+        client.ethercat.slaves.dispatch(
+          created.key,
+          ethercat.slave.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
+
+    it("should throw a NotFoundError for a missing slave", async () => {
+      await expect(
+        client.ethercat.slaves.dispatch(
+          uuid.create(),
+          ethercat.slave.set({ path: ["name"], value: "Missing" }),
+        ),
+      ).rejects.toThrow(NotFoundError);
     });
   });
 
