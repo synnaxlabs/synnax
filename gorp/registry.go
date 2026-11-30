@@ -94,8 +94,7 @@ type registry struct {
 	// spaces maps the name of a space of unique indexes to its *uniqueSpace.
 	spaces map[string]any
 	// watches caches the watchPlan of each table name. A change to tables or
-	// referencing
-	// clears it.
+	// referencing clears it.
 	watches map[string]watchPlan
 }
 
