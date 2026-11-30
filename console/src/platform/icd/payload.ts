@@ -10,6 +10,8 @@
 import type { icd } from "@synnaxlabs/client";
 import type { payload } from "@synnaxlabs/x";
 
+import { createMatch } from "@/platform/icd/Match";
+
 /** @returns an empty payload of the format, with no fields. */
 export const createPayload = (format: payload.Format): icd.Payload => {
   switch (format) {
@@ -20,6 +22,30 @@ export const createPayload = (format: payload.Format): icd.Payload => {
     case "json":
       return { format, fields: [] };
   }
+};
+
+/**
+ * @returns an empty payload for a new message that reads the same stream as siblings.
+ * It takes the format and delimiter of the first sibling and the match rule of the
+ * first JSON sibling that has one, else it is an empty payload of format.
+ */
+export const createSiblingPayload = (
+  siblings: icd.Payload[],
+  format: payload.Format,
+): icd.Payload => {
+  const [first] = siblings;
+  if (first?.format === "text")
+    return { format: "text", delimiter: first.delimiter, prefix: "", fields: [] };
+  if ((first?.format ?? format) !== "json")
+    return createPayload(first?.format ?? format);
+  const rule = siblings.find((p) => p.format === "json" && p.match != null);
+  const match = rule?.format === "json" ? rule.match : undefined;
+  const pointer = match?.type === "present" ? "" : (match?.pointer ?? "");
+  return {
+    format: "json",
+    match: createMatch(match?.type ?? "string", pointer),
+    fields: [],
+  };
 };
 
 /** The kind that a task tree shows for a message of each format. */

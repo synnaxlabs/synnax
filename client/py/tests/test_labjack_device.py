@@ -163,9 +163,11 @@ class TestDeviceClient:
         with pytest.raises(sy.ValidationError):
             client.labjack.devices.retrieve(key=missing)
 
-    def test_create_replaces(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should replace a device whose key exists."""
+    def test_create_existing_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should refuse a device whose key exists and keep the stored device."""
         created = client.labjack.devices.create(new_device(rack))
+        name = created.name
         created.name = "Replaced"
-        client.labjack.devices.create(created)
-        assert client.labjack.devices.retrieve(created.key).name == "Replaced"
+        with pytest.raises(sy.ValidationError, match="already exists"):
+            client.labjack.devices.create(created)
+        assert client.labjack.devices.retrieve(created.key).name == name

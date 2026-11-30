@@ -232,6 +232,7 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
             {{.icd = ic.key,
               .messages =
                   {{.message = m.key, .bindings = {{.field = v.key, .channel = 3}}}}}},
+            {0},
             {ic},
             {{3, ch}},
             false

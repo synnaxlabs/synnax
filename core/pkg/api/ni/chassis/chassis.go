@@ -70,7 +70,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the chassis to create or replace.
+	// CreateRequest carries the chassis to create.
 	CreateRequest struct {
 		// Chassis are the chassis to store. A nil key mints a new one.
 		Chassis []chassis.Chassis `json:"chassis"`
