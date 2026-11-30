@@ -82,12 +82,15 @@ or generator logic and schemas disagree.
 - **Change workflow**: mint a new version only when the change makes the stored bytes on
   disk different from what a shipped release wrote. Every other change, including one to
   a shipped version, edits the current vN file in place: an unshipped version, an
-  `@go marshal omit` field, a doc, or a validation rule. To mint,
-  `oracle migrate <resource>` scaffolds v(N+1).oracle (alias lines to definers,
-  omit-transient declarations redeclared, imports carried), then convert the changed
-  types to full declarations and run `oracle sync`. A version is shipped when the
-  shipped release holds its file: the newest stable Core tag (`core/vX.Y.Z`) on the X.Y
-  train of the newest stable tag that HEAD descends from.
+  `@go marshal omit` field, a doc, or a validation rule. Clients check rules in parse,
+  so tightening a rule also needs a Core migration that repairs or quarantines the
+  stored rows that break it. Tighten a rule only on `main`, never in a patch release:
+  clients and the Core then ship it in one minor, and a client on another minor than its
+  Core is unsupported. To mint, `oracle migrate <resource>` scaffolds v(N+1).oracle
+  (alias lines to definers, omit-transient declarations redeclared, imports carried),
+  then convert the changed types to full declarations and run `oracle sync`. A version
+  is shipped when the shipped release holds its file: the newest stable Core tag
+  (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that HEAD descends from.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be
@@ -312,7 +315,8 @@ channel, belongs in the Core service, on the write path only.
 
 - The Core is the one layer every client passes through, so Python and TypeScript
   inherit the rule without writing any validation of their own.
-- Never validate on read. Stored records predate the rule and must stay readable.
+- Never check a contextual rule on read. Its facts, such as a channel's data type, drift
+  after the write.
 - The Driver keeps its own check as a second line, because channels drift between config
   time and deploy.
 - The Console duplicates a rule only for better messages, never as the guarantee.
