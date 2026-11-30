@@ -96,6 +96,60 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+var _ = Describe("Struct tags", func() {
+	type jsonTagged struct {
+		Name    string `json:"name"`
+		Count   int    `json:"count,omitzero"`
+		Skipped string `json:"-"`
+	}
+	// preOrcRow is a row as a Core before Orc wrote it: the plain library encodes a
+	// map keyed by the field names.
+	preOrcRow := func(v map[string]any) []byte {
+		GinkgoHelper()
+		return MustSucceed(msgpack.Marshal(v))
+	}
+
+	It("Should decode a pre-Orc row by the json tags", func() {
+		row := preOrcRow(map[string]any{"name": "valve", "count": 3, "Skipped": "x"})
+		var got jsonTagged
+		Expect(xmsgpack.Codec.Decode(row, &got)).To(Succeed())
+		Expect(got).To(Equal(jsonTagged{Name: "valve", Count: 3}))
+	})
+
+	It("Should decode a stream by the json tags", func() {
+		row := preOrcRow(map[string]any{"name": "valve"})
+		var got jsonTagged
+		Expect(xmsgpack.Codec.DecodeStream(bytes.NewReader(row), &got)).
+			To(Succeed())
+		Expect(got.Name).To(Equal("valve"))
+	})
+
+	It("Should prefer a msgpack tag over a json tag", func() {
+		type bothTagged struct {
+			Name string `json:"name" msgpack:"Name"`
+		}
+		row := preOrcRow(map[string]any{"Name": "pump", "name": "valve"})
+		var got bothTagged
+		Expect(xmsgpack.Unmarshal(row, &got)).To(Succeed())
+		Expect(got.Name).To(Equal("pump"))
+	})
+
+	It("Should use the Go field name when a field has no tag", func() {
+		type untagged struct{ Name string }
+		row := preOrcRow(map[string]any{"Name": "pump"})
+		var got untagged
+		Expect(xmsgpack.Unmarshal(row, &got)).To(Succeed())
+		Expect(got.Name).To(Equal("pump"))
+	})
+
+	It("Should encode by the json tags", func() {
+		b := MustSucceed(xmsgpack.Marshal(jsonTagged{Name: "valve", Skipped: "x"}))
+		var got map[string]any
+		Expect(msgpack.Unmarshal(b, &got)).To(Succeed())
+		Expect(got).To(Equal(map[string]any{"name": "valve", "count": int8(0)}))
+	})
+})
+
 var _ = Describe("EncodedJSON", func() {
 	Describe("NewEncodedJSON", func() {
 		It("Should encode a struct by its JSON tags", func() {

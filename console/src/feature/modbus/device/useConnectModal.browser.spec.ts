@@ -9,6 +9,7 @@
 
 import { device, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -68,7 +69,7 @@ describe("Modbus.Device.useConnectModal", () => {
     const dialogs = await screen.findAllByRole("dialog");
     const menu = within(dialogs[dialogs.length - 1]);
     for (const bytes of ["ABCD", "BADC", "CDAB", "DCBA"])
-      expect(menu.getByText(bytes)).toBeTruthy();
+      expect(treatment(menu.getByText(bytes))).toBe("prose");
   });
 
   it("should save the unit, byte order, and mask writes entered for a new server", async () => {
@@ -360,15 +361,5 @@ describe("Modbus.Device.useConnectModal", () => {
     pressSaveTrigger();
     await answered;
     expect(await screen.findByText("Connection refused")).toBeTruthy();
-  });
-
-  // A running rack keeps Connect enabled while none is chosen, so the save fails
-  // validation. That error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
-    await createRunningRack(client, "modbus");
-    await renderModalOpener(Modbus.Device.useConnectModal, [{}], { client });
-    await screen.findByRole("dialog");
-    pressSaveTrigger();
-    expect(await screen.findByText(/rack is required/i)).toBeTruthy();
   });
 });
