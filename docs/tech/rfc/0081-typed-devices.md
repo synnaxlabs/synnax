@@ -429,7 +429,7 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    warning, never dropped and never fatal, as task v3 does
    (`core/pkg/service/task/versions/v3/migrate.go:128-155`). The legacy table holds no
    EtherCAT masters; each slave row carries the master key in `network` and its bus
-   order in `position` (`console/src/feature/ethercat/device/types.ts:50-51`). Slave
+   order in `position` (`console/src/feature/ethercat/device/types.ts:155-156`). Slave
    rows grouped by `rack` and `network` yield one `ethercat.Master` per group, `rack`
    and `interface` from the group, `slaves` ordered by `position`, and each slave's
    `master` set to the new key. A master has no legacy key, so its key is the UUIDv5 of
