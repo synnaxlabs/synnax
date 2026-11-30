@@ -2262,7 +2262,8 @@ var _ = Describe("Reference closure", func() {
 		db = DeferClose(
 			gorp.Wrap(
 				memkv.New(),
-				append(opts, gorp.WithCodec(msgpacktestutil.Codec))...),
+				append(opts, gorp.WithCodec(msgpacktestutil.Codec))...,
+			),
 		)
 		StartRun(db.Run)
 		projects = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refProject]{
