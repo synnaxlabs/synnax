@@ -44,18 +44,20 @@ TEST(Address, RefusesMissingHost) {
 /// @brief it should accept a hostname, an IPv4 address, and a scoped IPv6 address.
 TEST(Address, AcceptsHostForms) {
     for (const std::string host: {"kafka.example.com", "10.0.0.1", "fe80::1%eth0"}) {
+        SCOPED_TRACE(host);
         x::json::Parser parser(x::json::json{{"host", host}});
         Address::parse(parser);
-        ASSERT_NIL(parser.error()) << host;
+        ASSERT_NIL(parser.error());
     }
 }
 
 /// @brief it should refuse a host with a scheme, a port, or brackets.
 TEST(Address, RefusesMalformedHost) {
     for (const std::string host: {"http://plc", "plc:502", "[::1]", ""}) {
+        SCOPED_TRACE(host);
         x::json::Parser parser(x::json::json{{"host", host}});
         Address::parse(parser);
-        ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION) << host;
+        ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
     }
 }
 }
