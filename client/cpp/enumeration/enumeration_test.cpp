@@ -31,7 +31,14 @@ TEST(EnumerationClient, RetrievesByKey) {
     const auto valve = ASSERT_NIL_P(x::uuid::UUID::parse(VALVE_KEY));
     const auto e = ASSERT_NIL_P(client.enumerations.retrieve(valve));
     ASSERT_EQ(e.key, valve);
+    ASSERT_EQ(e.name, "Valve");
     ASSERT_EQ(e.entries.size(), 2);
+    ASSERT_EQ(e.entries[0].key, "closed");
+    ASSERT_EQ(e.entries[0].value, 0);
+    ASSERT_EQ(e.entries[0].name, "Closed");
+    ASSERT_EQ(e.entries[1].key, "open");
+    ASSERT_EQ(e.entries[1].value, 1);
+    ASSERT_EQ(e.entries[1].name, "Open");
 }
 
 /// @brief it should retrieve several enumerations by key.
