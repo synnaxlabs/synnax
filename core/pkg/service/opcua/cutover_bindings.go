@@ -1,0 +1,182 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package opcua
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+)
+
+// legacyField binds a member of the structure value of a node to a channel.
+type legacyField struct {
+	NodeID  string      `json:"node_id"`
+	Field   string      `json:"field"`
+	Channel channel.Key `json:"channel"`
+}
+
+// legacyRead holds the read bindings of a legacy OPC UA device. The Console wrote each
+// key of Channels, a node ID, in snake case.
+type legacyRead struct {
+	Channels map[string]channel.Key `json:"channels"`
+	Fields   []legacyField          `json:"fields"`
+}
+
+type legacyWrite struct {
+	Channels map[string]channel.Key `json:"channels"`
+}
+
+// binding is a read or write binding of a legacy device, before the move looks up its
+// channel.
+type binding struct {
+	node, field string
+	channel     channel.Key
+	write       bool
+}
+
+func legacyBindings(p legacyProperties) []binding {
+	var out []binding
+	for _, node := range slices.Sorted(maps.Keys(p.Read.Channels)) {
+		out = append(out, binding{node: camel(node), channel: p.Read.Channels[node]})
+	}
+	for _, f := range p.Read.Fields {
+		out = append(out, binding{node: f.NodeID, field: f.Field, channel: f.Channel})
+	}
+	for _, node := range slices.Sorted(maps.Keys(p.Write.Channels)) {
+		out = append(out, binding{
+			node:    camel(node),
+			channel: p.Write.Channels[node],
+			write:   true,
+		})
+	}
+	return out
+}
+
+// camel returns the node ID that the Console read back from the snake case key s.
+func camel(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '_' && i+1 < len(s) && s[i+1] >= 'a' && s[i+1] <= 'z' {
+			b.WriteByte(s[i+1] - 'a' + 'A')
+			i++
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	c := b.String()
+	if len(c) > 0 && isUpper(c[0]) && (len(c) == 1 || !isUpper(c[1])) {
+		return string(c[0]-'A'+'a') + c[1:]
+	}
+	return c
+}
+
+func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
+
+// bind adds the bindings of the legacy device d to the server stored under key. A read
+// takes the index of its channel. A binding whose node ID names its namespace by index
+// waits in the unresolved list. It drops, with a warning, a binding to a missing
+// channel, a read of a channel with no index, a second binding to one channel, and a
+// binding that the server refuses.
+func (m move) bind(
+	ctx context.Context,
+	d device.Device,
+	p legacyProperties,
+	key server.Key,
+) error {
+	bindings := legacyBindings(p)
+	keys := make([]channel.Key, len(bindings))
+	for i, b := range bindings {
+		keys[i] = b.channel
+	}
+	var chs []channel.Channel
+	if err := m.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&chs).
+		Exec(ctx, m.tx); err != nil {
+		return err
+	}
+	indexes := make(map[channel.Key]channel.Key, len(chs))
+	for _, ch := range chs {
+		indexes[ch.Key()] = ch.Index()
+	}
+	reads, writes := set.Set[channel.Key]{}, set.Set[channel.Key]{}
+	w := m.svc.Servers.NewWriter(m.tx)
+	for _, b := range bindings {
+		index, ok := indexes[b.channel]
+		bound := reads
+		if b.write {
+			bound = writes
+		}
+		var reason string
+		switch {
+		case !ok:
+			reason = "the channel does not exist"
+		case !b.write && index == 0:
+			reason = "the channel has no index"
+		case bound.Contains(b.channel):
+			reason = "another binding has the channel"
+		}
+		if reason == "" {
+			bound.Add(b.channel)
+			_, err := w.Apply(ctx, key, b.action(index))
+			if err == nil {
+				continue
+			}
+			if !errors.Is(err, validate.ErrValidation) {
+				return err
+			}
+			reason = err.Error()
+		}
+		m.ins.L.Warn(
+			"dropped a binding of an OPC UA device",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.String("node", b.node),
+			zap.Stringer("channel", b.channel),
+			zap.String("reason", reason),
+		)
+	}
+	return nil
+}
+
+// action returns the insert of b into the reads, writes, or unresolved list of a
+// server, with index as the index of a read.
+func (b binding) action(index channel.Key) server.Action {
+	value := map[string]any{
+		"key":     b.channel.String(),
+		"node":    b.node,
+		"channel": b.channel,
+	}
+	list := "writes"
+	if !b.write {
+		list = "reads"
+		value["field"] = b.field
+		value["index"] = index
+	}
+	if strings.HasPrefix(strings.ToLower(b.node), "ns=") &&
+		!strings.HasPrefix(strings.ToLower(b.node), "ns=0;") {
+		value["kind"] = strings.TrimSuffix(list, "s")
+		list = "unresolved"
+	}
+	return server.NewInsertAction(server.InsertPayload{
+		Path:  []string{list},
+		Value: value,
+	})
+}

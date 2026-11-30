@@ -10,11 +10,15 @@
 package opcua_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -36,6 +40,7 @@ var _ = Describe("Cutover", func() {
 			Secret:      e.secrets,
 			Certificate: e.certs,
 			Legacy:      e.devices,
+			Channel:     e.channels,
 		}))
 	}
 
@@ -319,5 +324,148 @@ var _ = Describe("Cutover", func() {
 		Expect(statuses).ToNot(ContainElement(
 			HaveField("Message", "Private key file renamed"),
 		))
+	})
+	Describe("Bindings", func() {
+		var index, temp, valve channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			index = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return e.channels.NewWriter(tx).Create(ctx, &index)
+			})).To(Succeed())
+			temp = channel.Channel{
+				Name:       channeltestutil.UniqueChannelName(),
+				DataType:   telem.Float64T,
+				LocalIndex: index.LocalKey,
+			}
+			valve = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint8T,
+				Virtual:  true,
+			}
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := e.channels.NewWriter(tx)
+				if err := w.Create(ctx, &temp); err != nil {
+					return err
+				}
+				return w.Create(ctx, &valve)
+			})).To(Succeed())
+		})
+
+		bind := func(ctx SpecContext, read, write map[string]any) server.Server {
+			GinkgoHelper()
+			dev := device.Device{
+				Key:      uuid.New().String(),
+				Rack:     e.racks.EmbeddedKey,
+				Location: "opc.tcp://localhost:4840",
+				Make:     opcMake,
+				Model:    "OPC UA",
+				Name:     "Pump PLC",
+				Properties: msgpack.EncodedJSON{
+					"connection": map[string]any{"endpoint": "opc.tcp://localhost:4840"},
+					"read":       read,
+					"write":      write,
+				},
+			}
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return e.devices.NewWriter(tx).Create(ctx, &dev)
+			})).To(Succeed())
+			var s server.Server
+			Expect(open(ctx).Servers.NewRetrieve().
+				Where(server.MatchKeys(device.TypedKey(dev.Key))).
+				Entry(&s).
+				Exec(ctx, e.db)).To(Succeed())
+			return s
+		}
+
+		It("Should bind reads with the index of their channel and writes", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=Pump_temp": temp.Key()},
+				"fields": []any{map[string]any{
+					"node_id": "nsu=urn:plc;s=Clock",
+					"field":   "Time",
+					"channel": index.Key(),
+				}},
+			}, map[string]any{
+				"channels": map[string]any{"i=2258": valve.Key()},
+			})
+			Expect(s.Reads).To(ConsistOf(
+				server.Read{
+					Key:     temp.Key().String(),
+					Node:    "nsu=urn:plc;s=PumpTemp",
+					Index:   index.Key(),
+					Channel: temp.Key(),
+				},
+				server.Read{
+					Key:     index.Key().String(),
+					Node:    "nsu=urn:plc;s=Clock",
+					Field:   "Time",
+					Index:   index.Key(),
+					Channel: index.Key(),
+				},
+			))
+			Expect(s.Writes).To(ConsistOf(server.Write{
+				Key:     valve.Key().String(),
+				Node:    "i=2258",
+				Channel: valve.Key(),
+			}))
+		})
+
+		It("Should park a binding that names its namespace by index", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"ns=2;s=Temp": temp.Key()},
+			}, map[string]any{
+				"channels": map[string]any{"ns=3;s=Valve": valve.Key()},
+			})
+			Expect(s.Reads).To(BeEmpty())
+			Expect(s.Writes).To(BeEmpty())
+			Expect(s.Unresolved).To(ConsistOf(
+				server.Unresolved{Variant: server.ReadUnresolved{Read: server.Read{
+					Key:     temp.Key().String(),
+					Node:    "ns=2;s=Temp",
+					Index:   index.Key(),
+					Channel: temp.Key(),
+				}}},
+				server.Unresolved{Variant: server.WriteUnresolved{Write: server.Write{
+					Key:     valve.Key().String(),
+					Node:    "ns=3;s=Valve",
+					Channel: valve.Key(),
+				}}},
+			))
+		})
+
+		It("Should drop bindings to missing, unindexed, and bound channels", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{
+					"i=1": 999999,
+					"i=2": valve.Key(),
+					"i=3": temp.Key(),
+					"i=4": temp.Key(),
+				},
+			}, nil)
+			Expect(s.Reads).To(ConsistOf(server.Read{
+				Key:     temp.Key().String(),
+				Node:    "i=3",
+				Index:   index.Key(),
+				Channel: temp.Key(),
+			}))
+		})
+
+		It("Should drop a binding that the server refuses", func(ctx SpecContext) {
+			s := bind(ctx, nil, map[string]any{
+				"channels": map[string]any{"x=1": valve.Key()},
+			})
+			Expect(s.Writes).To(BeEmpty())
+			Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		})
 	})
 })

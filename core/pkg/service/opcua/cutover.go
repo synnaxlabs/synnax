@@ -46,6 +46,8 @@ type legacyConnection struct {
 
 type legacyProperties struct {
 	Connection legacyConnection `json:"connection"`
+	Read       legacyRead       `json:"read"`
+	Write      legacyWrite      `json:"write"`
 }
 
 // The smallest timeouts that a server accepts.
@@ -56,8 +58,8 @@ const (
 )
 
 // legacyMigration moves each OPC UA device of the legacy device table into the server
-// table, under device.TypedKey of its key. Its password becomes a secret and its
-// certificates become certificates. Each moved device keeps its status. A device whose
+// table, under device.TypedKey of its key. Its password becomes a secret, its
+// certificates become certificates, and its channels become bindings. Each moved device keeps its status. A device whose
 // properties do not decode or whose server is invalid is quarantined. Every OPC UA
 // device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
@@ -129,9 +131,12 @@ func (m move) run(ctx context.Context, d device.Device) error {
 			zap.String("name", d.Name),
 		)
 	}
-	return device.CarryStatus[server.StatusDetails](
+	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),
-	)
+	); err != nil {
+		return err
+	}
+	return m.bind(ctx, d, p, next.Key)
 }
 
 // discard deletes the password and certificates that the move stored for next.
