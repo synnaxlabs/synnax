@@ -40,6 +40,8 @@ func (d *Device) Patch(c patch.Cursor) error {
 		return patch.Value(&d.Serial, c.Next())
 	case "resource_name":
 		return patch.Value(&d.ResourceName, c.Next())
+	case "alias":
+		return patch.Value(&d.Alias, c.Next())
 	case "model":
 		return patch.Value(&d.Model, c.Next())
 	case "chassis":

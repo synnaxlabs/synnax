@@ -7,9 +7,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs the agent for one theme of Agent - Nightly and saves its report as the
-# nightly-<theme> artifact. A matrix keeps the output of only one leg, so each leg saves
-# its own report for Agent - Nightly to post.
+# Runs the agent for one theme of Agent - Nightly and saves its report as <theme>.md in
+# the nightly-<theme> artifact. A matrix keeps the output of only one leg, so each leg
+# saves its own report for Agent - Nightly to post.
 
 name: Agent - Nightly theme
 
@@ -70,12 +70,12 @@ jobs:
           if [ "$RESULT" != success ] || [ -z "$REPORT" ]; then
             REPORT="The agent did not finish ($RESULT)."
           fi
-          printf '*%s*\n%s\n' "$THEME" "$REPORT" > "$RUNNER_TEMP/report.md"
+          printf '*%s*\n%s\n' "$THEME" "$REPORT" > "$RUNNER_TEMP/$THEME.md"
 
       - name: Upload the report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-${{ inputs.theme }}
-          path: ${{ runner.temp }}/report.md
+          path: ${{ runner.temp }}/${{ inputs.theme }}.md
           overwrite: true
           retention-days: 1

@@ -28,11 +28,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPILabel(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Label Suite", SuiteConfig())
 }
 
@@ -45,7 +47,7 @@ var (
 	// layer binds them.
 	create   freighter.UnaryHandler[apilabel.CreateRequest, apilabel.CreateResponse]
 	del      freighter.UnaryHandler[apilabel.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apilabel.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apilabel.DispatchRequest, apilabel.DispatchResponse]
 	add      freighter.UnaryHandler[apilabel.AddRequest, struct{}]
 	remove   freighter.UnaryHandler[apilabel.RemoveRequest, struct{}]
 	retrieve freighter.UnaryHandler[

@@ -93,13 +93,8 @@ cc_library(
     deps = [
         ":ports",
         "//client/cpp/serial",
-        "//driver/bus:device",
-        "//driver/bus:holders",
-        "//driver/bus:tasks",
-        "//driver/common",
+        "//driver/bus:factory",
         "//driver/task",
-        "//x/cpp/breaker",
-        "//x/cpp/json",
     ],
 )
 

@@ -93,9 +93,9 @@ var _ = Describe("Group", func() {
 			u := newUser(ctx)
 			key := uuid.New()
 			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{
-				Key:   key,
-				Name:  "denied",
-				Scope: resource.TypeChannel,
+				Groups: []group.Group{
+					{Key: key, Name: "denied", Scope: resource.TypeChannel},
+				},
 			})).Error().To(denied(u, access.ActionCreate, group.ResourceID(key)))
 			Expect(exists(ctx, key)).To(BeFalse())
 		})
@@ -104,8 +104,9 @@ var _ = Describe("Group", func() {
 			parent := newGroup(ctx, resource.TypeChannel, nil)
 			u := newUser(ctx, grant(createAction, groups))
 			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{
-				Name:   "child",
-				Parent: new(parent.ResourceID()),
+				Groups: []group.Group{
+					{Name: "child", Parent: new(parent.ResourceID())},
+				},
 			})).Error().To(denied(u, access.ActionUpdate, parent.ResourceID()))
 		})
 
@@ -121,14 +122,51 @@ var _ = Describe("Group", func() {
 				res := MustSucceed(create(
 					AuthedCtx(ctx, u),
 					apigroup.CreateRequest{
-						Name:   "child",
-						Parent: new(parent.ResourceID()),
+						Groups: []group.Group{
+							{Name: "child", Parent: new(parent.ResourceID())},
+						},
 					},
 				))
-				Expect(res.Group.Parent).To(Equal(new(parent.ResourceID())))
-				Expect(res.Group.Scope).To(Equal(resource.TypeChannel))
+				Expect(res.Groups).To(HaveLen(1))
+				Expect(res.Groups[0].Parent).To(Equal(new(parent.ResourceID())))
+				Expect(res.Groups[0].Scope).To(Equal(resource.TypeChannel))
 			},
 		)
+
+		It("Should reject a request that holds no groups", func(ctx SpecContext) {
+			u := newUser(ctx, grant(createAction, groups))
+			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{})).
+				Error().To(MatchError(validate.ErrRequired))
+		})
+
+		It("Should create every group in the request", func(ctx SpecContext) {
+			u := newUser(ctx, grant(createAction, groups))
+			res := MustSucceed(create(AuthedCtx(ctx, u), apigroup.CreateRequest{
+				Groups: []group.Group{
+					{Name: "first", Scope: resource.TypeChannel},
+					{Name: "second", Scope: resource.TypeChannel},
+				},
+			}))
+			Expect(res.Groups).To(HaveLen(2))
+			for _, g := range res.Groups {
+				Expect(retrieve(ctx, g.Key)).To(Equal(g))
+			}
+		})
+
+		It("Should create no group when one in the request fails", func(
+			ctx SpecContext,
+		) {
+			existing := newGroup(ctx, resource.TypeChannel, nil)
+			u := newUser(ctx, grant(createAction, groups))
+			key := uuid.New()
+			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{
+				Groups: []group.Group{
+					{Key: key, Name: "new", Scope: resource.TypeChannel},
+					{Key: existing.Key, Name: "taken", Scope: resource.TypeChannel},
+				},
+			})).Error().To(MatchError(validate.ErrValidation))
+			Expect(exists(ctx, key)).To(BeFalse())
+		})
 
 		It("Should refuse a group whose key exists", func(ctx SpecContext) {
 			parent := newGroup(ctx, resource.TypeChannel, nil)
@@ -141,9 +179,9 @@ var _ = Describe("Group", func() {
 			Expect(create(
 				AuthedCtx(ctx, u),
 				apigroup.CreateRequest{
-					Key:   g.Key,
-					Name:  "renamed",
-					Scope: resource.TypeChannel,
+					Groups: []group.Group{
+						{Key: g.Key, Name: "renamed", Scope: resource.TypeChannel},
+					},
 				},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -215,7 +253,7 @@ var _ = Describe("Group", func() {
 		BeforeEach(func(ctx SpecContext) {
 			g = newGroup(ctx, resource.TypeChannel, nil)
 		})
-		renameAs := func(ctx SpecContext, u user.User) (struct{}, error) {
+		renameAs := func(ctx SpecContext, u user.User) (apigroup.DispatchResponse, error) {
 			return dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
 				Key: g.Key,
 				Actions: []group.Action{group.NewSetAction(group.SetPayload{
@@ -246,7 +284,7 @@ var _ = Describe("Group", func() {
 			dest = newGroup(ctx, resource.TypeChannel, nil)
 			moved = newGroup(ctx, resource.TypeChannel, &source)
 		})
-		setParentAs := func(ctx SpecContext, u user.User) (struct{}, error) {
+		setParentAs := func(ctx SpecContext, u user.User) (apigroup.DispatchResponse, error) {
 			return dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
 				Key: moved.Key,
 				Actions: []group.Action{group.NewSetParentAction(
@@ -314,7 +352,7 @@ var _ = Describe("Group", func() {
 				dest.ResourceID(),
 			}
 		}
-		move := func(ctx SpecContext, u user.User) (struct{}, error) {
+		move := func(ctx SpecContext, u user.User) (apigroup.DispatchResponse, error) {
 			return dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
 				Key: nested.Key,
 				Actions: []group.Action{group.NewSetParentAction(

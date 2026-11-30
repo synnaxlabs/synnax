@@ -100,6 +100,9 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
       filter.split(input, ["and", "or", "not", "key", "name", "interface", "rack"]),
     );
 
+/** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
+export const LIST_FIELDS: readonly string[] = ["key", "rack", "name", "interface"];
+
 /** @returns the position of record in key order. */
 export const cursor = (record: Master): Cursor => ({ key: record.key });
 

@@ -56,7 +56,7 @@ checksum_algorithm_from_pb(::service::icd::pb::ChecksumAlgorithm pb) {
             return {CHECKSUM_ALGORITHM_CRC_32, x::errors::NIL};
         default:
             return {
-                "",
+                {},
                 x::errors::Error("unrecognized ChecksumAlgorithm protobuf value")
             };
     }
@@ -82,7 +82,7 @@ byte_order_from_pb(::service::icd::pb::ByteOrder pb) {
         case ::service::icd::pb::BYTE_ORDER_BIG_ENDIAN:
             return {BYTE_ORDER_BIG_ENDIAN, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized ByteOrder protobuf value")};
+            return {{}, x::errors::Error("unrecognized ByteOrder protobuf value")};
     }
 }
 
@@ -110,7 +110,7 @@ length_size_from_pb(::service::icd::pb::LengthSize pb) {
         case ::service::icd::pb::LENGTH_SIZE_FOUR:
             return {LENGTH_SIZE_FOUR, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized LengthSize protobuf value")};
+            return {{}, x::errors::Error("unrecognized LengthSize protobuf value")};
     }
 }
 

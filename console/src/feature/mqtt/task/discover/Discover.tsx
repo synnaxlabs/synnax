@@ -79,15 +79,18 @@ export interface Kind<E> {
   createTag?: () => E;
 }
 
-export interface Params {
+export interface Params<E> {
   device: Device.Device;
   /** What the task holds now. */
   entries: HeldEntry[];
-  /** Set, turns off the add while a pick needs a new message, and says why. */
-  addDisabledReason?: string;
+  /**
+   * @returns why an add of additions cannot go ahead, or undefined when it can. A topic
+   * added by name that the user has not named yet is "".
+   */
+  addDisabledReason?: (additions: E[]) => string | undefined;
 }
 
-export type DiscoverProps<E> = Modals.ContentProps<Params, E[]> & {
+export type DiscoverProps<E> = Modals.ContentProps<Params<E>, E[]> & {
   kind: Kind<E>;
 };
 
@@ -106,6 +109,8 @@ export const Discover = <E,>({
   const picks: Picks = { topics: topicPicks, tags: tagPicks, format };
 
   const add = (extra: () => E[]) => close([...kind.create(picks, entries), ...extra()]);
+  const disabledReasonOf = (extra: E[]) =>
+    addDisabledReason?.([...kind.create(picks, entries), ...extra]);
   const promptTopic = Modals.useRename();
   const handleError = Status.useErrorHandler();
   // A topic added by name is named first, so a cancel creates no message.
@@ -136,9 +141,6 @@ export const Discover = <E,>({
     parts.push(`${pluralize("value", entryCount, true)} from ${topics}`);
   if (tagPicks.size > 0) parts.push(pluralize("Sparkplug B tag", tagPicks.size, true));
   const summary = parts.length === 0 ? null : `${parts.join(" and ")} selected`;
-  // A topic with no picked format sends a new message.
-  const topicDisabledReason = format == null ? addDisabledReason : undefined;
-  const picksDisabledReason = topicPicks.size > 0 ? topicDisabledReason : undefined;
 
   return (
     <ICD.Picker.Root value={mode} className={CSS.B("mqtt-discover")}>
@@ -156,7 +158,9 @@ export const Discover = <E,>({
           <TopicPicker
             device={device}
             entries={entries}
-            addByNameDisabledReason={topicDisabledReason}
+            addByNameDisabledReason={(topic) =>
+              disabledReasonOf([createTopic(topic, picks)])
+            }
             whole={kind.whole}
             indexed={kind.indexed}
             unlistedHint={kind.unlistedHint}
@@ -186,7 +190,7 @@ export const Discover = <E,>({
             entries={entries}
             value={tagPicks}
             onChange={setTagPicks}
-            addByNameDisabledReason={picksDisabledReason}
+            addByNameDisabledReason={disabledReasonOf([createTag()])}
             onAddByName={() => add(() => [createTag()])}
           />
         </ICD.Picker.Frame>
@@ -197,7 +201,7 @@ export const Discover = <E,>({
           [tagNoun, tagPicks.size],
         ]}
         idle={mode === "sparkplug" ? tagNoun : noun}
-        disabledReason={picksDisabledReason}
+        disabledReason={disabledReasonOf([])}
         onAdd={() => add(() => [])}
         onCancel={() => close()}
       >
