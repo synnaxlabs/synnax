@@ -58,6 +58,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/control"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/device"
+	grpcenumeration "github.com/synnaxlabs/synnax/pkg/transport/grpc/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
@@ -100,6 +101,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
+		grpcenumeration.New(&t, errs),
 	}
 
 	// AUTH
@@ -307,10 +309,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.EnumerationCreate = noop.UnaryServer[
 		enumeration.CreateRequest,
 		enumeration.CreateResponse,
-	]{}
-	t.EnumerationRetrieve = noop.UnaryServer[
-		enumeration.RetrieveRequest,
-		enumeration.RetrieveResponse,
 	]{}
 	t.EnumerationDelete = noop.UnaryServer[enumeration.DeleteRequest, struct{}]{}
 	t.EnumerationDispatch = noop.UnaryServer[enumeration.DispatchRequest, struct{}]{}
