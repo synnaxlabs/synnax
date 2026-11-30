@@ -100,7 +100,6 @@ describe("Uses", () => {
     await client.ni.devices.update(dev.key, {
       group: "configuration",
       name: dev.name,
-      identifier: "",
       analogInput: { temperature: ch.key, channels: {} },
       analogOutput: {},
       counterInput: {},
