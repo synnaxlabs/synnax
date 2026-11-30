@@ -531,6 +531,30 @@ var _ = Describe("Validation Rules", func() {
 		)
 	})
 
+	It("Should check each unique rule of a list", func() {
+		source := `
+			@ts output "out"
+
+			Read struct {
+				key         string
+				channel_key uint32
+			}
+
+			Item struct {
+				reads Read[] {
+					@validate unique channel_key
+					@validate unique key
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`reads: readZ.array()` +
+				`.check(zod.uniqueBy<Read, "channelKey">("channelKey", () => "must be unique"))` +
+				`.check(zod.uniqueBy<Read, "key">("key", () => "must be unique"))`,
+		)
+	})
+
 	It("Should keep a length check chainable with a default", func() {
 		source := `
 			@ts output "out"

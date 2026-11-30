@@ -3887,6 +3887,49 @@ TEST(ArcFactory, BootConfigureErrorWritesStatus) {
     EXPECT_FALSE(statuses[0].details.running);
 }
 
+/// @brief it should write an error status for a flow over a bytes channel, whose node
+/// output the runtime cannot hold, instead of stopping the Driver.
+TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto in = synnax::channel::Channel{
+        .name = make_unique_channel_name("bytes_flow_in"),
+        .data_type = x::telem::BYTES_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(in));
+    auto out = synnax::channel::Channel{
+        .name = make_unique_channel_name("bytes_flow_out"),
+        .data_type = x::telem::BYTES_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(out));
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("bytes_flow")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{.raw = in.name + " -> " + out.name}
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto ctx = std::make_shared<driver::task::MockContext>(client);
+    synnax::task::Task task{.name = "arc_bytes_flow", .type = TASK_TYPE};
+    task.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    Factory factory;
+    x::breaker::Breaker cancel;
+    auto [tsk, handled] = factory.configure_task(ctx, task, task::NO_COMMAND, cancel);
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(tsk, nullptr);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(statuses[0].message, "Failed to configure task");
+    EXPECT_EQ(
+        statuses[0].description,
+        "node on_" + in.name +
+            "_0 output output has type invalid, which has no data type"
+    );
+    EXPECT_FALSE(statuses[0].details.running);
+}
+
 namespace scope_status {
 /// @brief replaces every from in s with to.
 std::string replace(std::string s, const std::string &from, const std::string &to) {

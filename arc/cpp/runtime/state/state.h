@@ -376,7 +376,9 @@ class State {
     std::vector<AuthorityChange> authority_changes;
 
     State(
-        const Config &cfg,
+        Config cfg,
+        std::vector<Value> values,
+        std::unordered_map<ir::Handle, size_t> value_index,
         std::shared_ptr<stl::channels::State> channel,
         std::shared_ptr<stl::strings::State> strings,
         std::shared_ptr<stl::series::State> series,
@@ -387,11 +389,13 @@ class State {
 public:
     /// @brief opens the state of the program in cfg with new module state slices.
     /// error_handler receives warnings, such as data drops.
-    /// @returns the state, or an error when the state cannot open.
+    /// @returns the state, or a VALIDATION error when a node output has a type that
+    /// holds no data type, such as the output of a flow over a bytes channel.
     static std::pair<std::shared_ptr<State>, x::errors::Error>
     open(const Config &cfg, errors::Handler error_handler = errors::noop_handler);
     /// @brief opens the state of the program in cfg over the given module state slices.
-    /// @returns the state, or an error when the state cannot open.
+    /// @returns the state, or a VALIDATION error when a node output has a type that
+    /// holds no data type.
     static std::pair<std::shared_ptr<State>, x::errors::Error> open(
         const Config &cfg,
         std::shared_ptr<stl::channels::State> channel,

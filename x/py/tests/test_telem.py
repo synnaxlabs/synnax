@@ -745,6 +745,11 @@ class TestRate:
         """Should return the number of samples"""
         assert sy.Rate(1.0).sample_count(5 * sy.TimeSpan.SECOND) == 5
 
+    def test_sample_count_exact(self) -> None:
+        """Should not lose a sample to float rounding."""
+        assert sy.Rate(100).sample_count(290 * sy.TimeSpan.MILLISECOND) == 29
+        assert sy.Rate(200).sample_count(145 * sy.TimeSpan.MILLISECOND) == 29
+
     def test_byte_size(self) -> None:
         """Should return the number of bytes in the given span"""
         assert (

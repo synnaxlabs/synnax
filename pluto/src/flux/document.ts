@@ -344,9 +344,18 @@ class DocumentStore<
     patch.diff(this.params.schema, this.get(), next).forEach((action) => {
       // A change of union member at the root has no field to write.
       if (action.type === "set" && action.set.path.length > 0)
-        this.set(action.set.path.join(deep.SEPARATOR), action.set.value);
+        this.setPath(action.set.path, action.set.value);
       else this.dispatch(action);
     });
+  }
+
+  /** Writes the value at a path whose segments into a list name entry keys. */
+  private setPath(path: string[], value: unknown): void {
+    const field = zod.getFieldSchema(this.params.schema, path, {
+      optional: true,
+      values: this.get(),
+    });
+    this.write(path, value, field == null || field.safeParse(value).success);
   }
 
   private locateList(values: V, formPath: string): string[] | null {

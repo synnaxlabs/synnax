@@ -1439,16 +1439,16 @@ func addFieldDomain(c *analysisCtx, field *resolution.Field, d resolution.Domain
 	existing := field.Domains[d.Name]
 	declared := set.New[string]()
 	for _, expr := range slices.Concat(existing.Expressions, d.Expressions) {
-		if declared.Contains(expr.Name) {
+		if declared.Contains(expr.Identity()) {
 			c.report(diagnostics.Errorf(
 				d.AST,
 				"field %s declares @%s %s twice",
 				field.Name,
 				d.Name,
-				expr.Name,
+				expr.Identity(),
 			))
 		}
-		declared.Add(expr.Name)
+		declared.Add(expr.Identity())
 	}
 	field.Domains[d.Name] = d.Merge(existing)
 }

@@ -928,7 +928,9 @@ describe("range/explorer/Explorer", () => {
     });
 
     it("should pan the window on a drag of the axis", async () => {
-      await renderExplorer();
+      // An axis labels no tick in its last 84 px, so a narrow one can label none,
+      // depending on the time of day. A wide one always labels a tick.
+      await renderExplorer(client, { width: "200rem" });
       fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
       const axis = await screen.findByRole("group", { name: "Time axis" });
       // The axis lays out its ticks once it measures its width, and a re-render

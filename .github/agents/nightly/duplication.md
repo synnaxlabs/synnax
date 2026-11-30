@@ -14,7 +14,7 @@ For each clone group:
    - intentional table data in a test, such as a table of cases;
    - copies that only look alike and change for different reasons;
    - generated, frozen (`versions/v*`), or vendored code that the config missed.
-3. Extract the shared code once and make every copy call it. Follow `CLAUDE.md`:
+3. Extract the shared code once and make every copy call it. Follow `AGENTS.md`:
    composition over inheritance, a deep module with a small interface, no pass-through
    functions, and a name that does not repeat its namespace. Prefer a test helper or a
    table-driven test for duplicated test code.
@@ -23,10 +23,7 @@ For each clone group:
 5. Count the lines before and after with `git diff --shortstat main`.
 
 One clone group per PR. Put the line count in the description, as in
-`Removes 240 lines (312 deleted, 72 added)`. This theme replaces the `Label` rule above:
-add no review tier label and let the classifier pick one, except `review/human` when the
-change alters the public API of a client library (`client/ts`, `client/py`,
-`client/cpp`).
+`Removes 240 lines (312 deleted, 72 added)`.
 
 Keep each PR under about 200 changed lines. Split a large group by package. When a group
 needs a design decision, such as where a shared type lives across layers, open no PR and

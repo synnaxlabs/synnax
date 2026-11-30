@@ -797,6 +797,19 @@ class TestMultiSeries:
         assert s.to_numpy().dtype == np.float64
         assert list(s.to_numpy()) == [2.0**53, 0.5]
 
+    def test_widest_series_in_the_middle(self) -> None:
+        """Should read every series in the widened type wherever the widest one sits"""
+        s = telem.MultiSeries(
+            [
+                telem.Series([1, 2], data_type=telem.DataType.INT8),
+                telem.Series([2.5], data_type=telem.DataType.FLOAT32),
+                telem.Series([3], data_type=telem.DataType.INT16),
+            ]
+        )
+        arr = s.to_numpy()
+        assert arr.dtype == np.float32
+        assert list(arr) == [1, 2, 2.5, 3]
+
     def test_text_against_numbers(self) -> None:
         """Should raise on text against numbers"""
         s = telem.MultiSeries(

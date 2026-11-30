@@ -11,6 +11,14 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { actions } from "@/actions";
+import { createOf, reduceAll } from "@/ethercat/master/actions";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  scopedActionZ,
+} from "@/ethercat/master/actions.gen";
 import {
   type Key,
   keyZ,
@@ -26,6 +34,7 @@ import {
 import {
   compareCursors,
   cursor,
+  LIST_FIELDS,
   matches,
   retrieveInputZ,
   serverComputed,
@@ -35,6 +44,7 @@ import type { status } from "@/status";
 import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_ethercat_master_set";
+export const ACTION_CHANNEL_NAME = "sy_ethercat_master_action_set";
 export const DELETE_CHANNEL_NAME = "sy_ethercat_master_delete";
 
 type Stored = Omit<Master, "status">;
@@ -101,6 +111,7 @@ export class Client extends query.Retriever<
 > {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Stored>;
+  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -114,11 +125,28 @@ export class Client extends query.Retriever<
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
         ).map(stripStatus),
-      listen: [
-        query.createSetListener(SET_CHANNEL_NAME, masterZ, { value: stripStatus }),
-        query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ),
-      ],
+      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    // Every write to a master reaches the client as actions.
+    const dispatcher = new actions.Controller<Key, Stored, Action>({
+      store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      onError: cache.onError,
+      onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      send: actions.sender(
+        cfg.unary,
+        "/ethercat/master/dispatch",
+        dispatchReqZ,
+        dispatchResZ,
+      ),
+      reduce: reduceAll,
+      createOf: (action) => {
+        const created = createOf(action);
+        return created == null ? undefined : stripStatus(created);
+      },
+    });
+    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Master>({
       name: "ethercat.master.composed",
       source: store,
@@ -162,12 +190,13 @@ export class Client extends query.Retriever<
     });
     this.cfg = cfg;
     this.store = store;
+    this.dispatcher = dispatcher;
   }
 
   /**
-   * Creates the masters, or replaces the masters whose keys exist. The Core gives each
-   * new master an unknown status.
-   * @throws {ValidationError} if a master is invalid or its rack does not exist.
+   * Creates the masters. The Core gives each new master an unknown status.
+   * @throws {ValidationError} if a master is invalid, its rack does not exist, or a
+   * master with its key exists.
    */
   async create(master: New, opts?: query.WriteOptions): Promise<Master>;
   async create(masters: New[], opts?: query.WriteOptions): Promise<Master[]>;
@@ -199,6 +228,18 @@ export class Client extends query.Retriever<
     });
     this.store.set(res.masters.map(stripStatus));
     return isSingle ? res.masters[0] : res.masters;
+  }
+
+  /**
+   * Applies the actions to the cached master until the Core echoes them, and sends them
+   * to the Core to apply in one transaction. Paths and values take the snake_case form
+   * that the Core stores.
+   * @throws {Error} if the cached master cannot hold an action, before any send.
+   * @throws {NotFoundError} if the master does not exist.
+   * @throws {ValidationError} if an action fails or the result is invalid.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.dispatcher.send(key, array.toArray(actions));
   }
 
   /** Deletes the masters with their statuses and the slaves on their buses. */
