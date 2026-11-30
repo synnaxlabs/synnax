@@ -32,8 +32,6 @@ type stamper struct {
 	// unreduced holds the timed keys whose samples the read's limit leaves unreduced.
 	unreduced set.Set[channel.Key]
 	untimed   set.Set[channel.Key]
-	// bounds is the bounds of the read, which the readers keep.
-	bounds telem.TimeRange
 	// held collects the series of one clock that a stampsOf reads.
 	held    []telem.Series
 	collect func(cesium.Frame) error
@@ -63,7 +61,6 @@ func newStamper(
 		clocks:    make([]clockReader, 0, len(clocks)),
 		unreduced: set.New(lo.Keys(unreduced)...),
 		untimed:   set.New(cfg.UntimedKeys...),
-		bounds:    cfg.Bounds,
 	}
 	st.collect = func(fr cesium.Frame) error {
 		st.held = slices.AppendSeq(st.held, fr.Series())
@@ -110,14 +107,24 @@ func openClock(
 	})
 }
 
-// setBounds moves the stamper's readers to bounds, as the read moves. It clears their
-// errors, as a seek of the read clears the read's own.
+// setBounds moves the stamper's readers to bounds, as the read moves.
 func (st *stamper) setBounds(bounds telem.TimeRange) {
-	st.bounds = bounds
 	for _, r := range st.clocks {
 		r.reduced.SetBounds(bounds)
 		if r.raw != nil {
 			r.raw.SetBounds(bounds)
+		}
+	}
+}
+
+// clearErrors clears the errors of the stamper's readers, as a seek of the read clears
+// its own. A seek clears an error and keeps the group size of a limited read, which a
+// SetBounds would count again.
+func (st *stamper) clearErrors() {
+	for _, r := range st.clocks {
+		r.reduced.SeekFirst()
+		if r.raw != nil {
+			r.raw.SeekFirst()
 		}
 	}
 }

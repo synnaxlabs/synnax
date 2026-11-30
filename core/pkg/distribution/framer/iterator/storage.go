@@ -111,7 +111,7 @@ func (s *storage) close() error {
 func (s *storage) clearErr() {
 	s.err = nil
 	if s.stamper != nil {
-		s.stamper.setBounds(s.stamper.bounds)
+		s.stamper.clearErrors()
 	}
 }
 
