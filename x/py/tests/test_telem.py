@@ -1399,8 +1399,12 @@ class TestDataTypeCode:
         assert sy.code_of(data_type) == code
         assert sy.data_type_of(code) == data_type
 
-    def test_unknown(self) -> None:
-        """Should map a type with no code to 0, and a code with no type to UNKNOWN"""
-        assert sy.code_of(sy.DataType.UNKNOWN) == sy.DataTypeCode.unknown
+    @pytest.mark.parametrize("data_type", sy.DataType.ALL)
+    def test_every_data_type_has_a_code(self, data_type: sy.DataType) -> None:
+        """Should give every data type a code that maps back to it"""
+        assert sy.data_type_of(sy.code_of(data_type)) == data_type
+
+    def test_code_with_no_data_type(self) -> None:
+        """Should map a code with no data type to None"""
         for code in (0, 17, 255):
-            assert sy.data_type_of(code) == sy.DataType.UNKNOWN
+            assert sy.data_type_of(code) is None
