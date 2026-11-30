@@ -49,8 +49,6 @@ describe("retrieveRequestZ", () => {
   });
 
   it("should reject a field the request does not have", () => {
-    expect(modbus.server.retrieveRequestZ.safeParse({ order: "name" }).success).toBe(
-      false,
-    );
+    expect(modbus.server.retrieveRequestZ.safeParse({ reads: [] }).success).toBe(false);
   });
 });
