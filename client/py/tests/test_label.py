@@ -207,69 +207,13 @@ class TestLabelClient:
 
 @pytest.mark.label
 class TestLabelResource:
-    """Tests for adding labels to and removing labels from a range or a status."""
-
-    def test_label(self, client: sy.Synnax, rng: sy.Range) -> None:
-        """Should add labels to a range."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        client.labels.label(rng.resource_id, [a.key, b.key])
-        assert set(_labels_of(client, rng)) == {a.key, b.key}
-
-    def test_label_adds(self, client: sy.Synnax, rng: sy.Range) -> None:
-        """Should keep the existing labels of a range when replace is false."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        client.labels.label(rng.resource_id, a.key)
-        client.labels.label(rng.resource_id, b.key)
-        assert set(_labels_of(client, rng)) == {a.key, b.key}
-
-    def test_label_replace(self, client: sy.Synnax, rng: sy.Range) -> None:
-        """Should remove every other label from the range when replace is true."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        client.labels.label(rng.resource_id, a.key)
-        client.labels.label(rng.resource_id, b.key, replace=True)
-        assert _labels_of(client, rng) == [b.key]
-
-    def test_remove(self, client: sy.Synnax, rng: sy.Range) -> None:
-        """Should remove labels from a range."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        client.labels.label(rng.resource_id, [a.key, b.key])
-        client.labels.remove(rng.resource_id, a.key)
-        assert _labels_of(client, rng) == [b.key]
-
-    def test_label_string_id(self, client: sy.Synnax, rng: sy.Range) -> None:
-        """Should accept the resource ID of the range as a string."""
-        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
-        client.labels.label(str(rng.resource_id), lbl.key)
-        assert _labels_of(client, rng) == [lbl.key]
-
-    def test_label_status(self, client: sy.Synnax) -> None:
-        """Should add labels to and remove labels from a status."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        st = client.statuses.set(
-            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled status")
-        )
-        client.labels.label(sy.status.resource_id(st.key), [a.key, b.key])
-        client.labels.remove(sy.status.resource_id(st.key), a.key)
-        assert client.statuses.retrieve(key=st.key).labels == [b.key]
-
-    def test_label_other_type(
-        self, client: sy.Synnax, virtual_channel: sy.Channel
-    ) -> None:
-        """Should reject a resource that is not a range or a status."""
-        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
-        with pytest.raises(sy.ValidationError, match="a channel cannot have labels"):
-            client.labels.label(virtual_channel.resource_id, lbl.key)
+    """Tests for the labels that a range or a status holds."""
 
     def test_delete_removes_from_range(self, client: sy.Synnax, rng: sy.Range) -> None:
         """Should remove a deleted label from every range that holds it."""
         a = client.labels.create(name=str(uuid4()), color="#FF0000")
         b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        client.labels.label(rng.resource_id, [a.key, b.key])
+        rng.add_label(a.key, b.key)
         client.labels.delete(a.key)
         assert _labels_of(client, rng) == [b.key]
 
