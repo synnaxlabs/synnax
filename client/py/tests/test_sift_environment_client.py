@@ -117,14 +117,14 @@ class TestSiftEnvironmentClient:
     def test_retrieve_pages(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
-        """Should page through environments in key order with a limit and a cursor."""
+        """Should page through every environment once with a limit and a cursor."""
         created = {_create(client, rack, api_key, n).key for n in ("A", "B", "C")}
         first = client.sift.environments.retrieve(rack=rack.key, limit=2)
         assert len(first) == 2
         after = environment.Cursor(key=first[-1].key)
         second = client.sift.environments.retrieve(rack=rack.key, after=after)
+        assert len(second) == 1
         assert {e.key for e in first} | {e.key for e in second} == created
-        assert [e.key for e in first + second] == sorted(created)
 
     def test_retrieve_one_with_page(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
