@@ -67,17 +67,7 @@ class _DeleteRequest(BaseModel):
     keys: list[Key]
 
 
-class _CopyRequest(BaseModel):
-    key: Key
-    name: str
-
-
-class _CopyResponse(BaseModel):
-    task: Payload
-
-
 _RETRIEVE_ENDPOINT = "/task/retrieve"
-_COPY_ENDPOINT = "/task/copy"
 
 _TASK_STATE_CHANNEL = "sy_status_set"
 _TASK_CMD_CHANNEL = "sy_task_cmd"
@@ -747,6 +737,10 @@ class Client:
         :param name: The name for the new task.
         :returns: The newly created task.
         """
-        req = _CopyRequest(key=key, name=name)
-        res = self._client.send(_COPY_ENDPOINT, req, _CopyResponse)
-        return self.sugar([res.task])[0]
+        original = self.retrieve(key)
+        return self.create(
+            name=name,
+            type=original.type,
+            config=original.config,
+            rack=original.rack,
+        )

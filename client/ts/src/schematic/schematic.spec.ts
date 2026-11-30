@@ -218,6 +218,8 @@ describe("Schematic", () => {
       });
       expect(schem2.name).toEqual("Schematic2");
       expect(schem2.key).not.toEqual(uuid.ZERO);
+      expect(schem2.key).not.toEqual(schem.key);
+      expect(schem2.project).toEqual(proj.key);
     });
   });
 

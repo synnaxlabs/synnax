@@ -50,8 +50,6 @@ export const DELETE_CHANNEL_NAME = "sy_schematic_delete";
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
-const copyReqZ = z.object({ key: keyZ, name: z.string() });
-
 const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 const retrieveMultiParamsZ = z.union([
@@ -65,7 +63,11 @@ const retrieveMultiParamsZ = z.union([
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 export type RetrieveSingleParams = { key: Key };
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-export type CopyParams = z.input<typeof copyReqZ>;
+/** CopyParams names the schematic to copy and the name of the copy. */
+export interface CopyParams {
+  key: Key;
+  name: string;
+}
 
 const createReqZ = z.object({
   dispatchKey: z.string(),
@@ -73,7 +75,6 @@ const createReqZ = z.object({
 });
 const createResZ = z.object({ schematics: schematicZ.array() });
 
-const copyResZ = z.object({ schematic: schematicZ });
 const emptyResZ = z.object({});
 
 export interface ClientConfig {
@@ -286,15 +287,14 @@ export class Client extends query.Retriever<
     });
   }
 
-  async copy(params: CopyParams): Promise<Schematic> {
-    const res = await this.cfg.unary.send(
-      "/schematic/copy",
-      params,
-      copyReqZ,
-      copyResZ,
-    );
-    this.store.set(res.schematic);
-    return res.schematic;
+  /**
+   * Creates a copy of the schematic under a new key and name. The copy sits in no group
+   * and belongs to the project of the original.
+   * @throws {NotFoundError} if no schematic has the key.
+   */
+  async copy({ key, name }: CopyParams): Promise<Schematic> {
+    const { nodes, edges, project } = await this.retrieve({ key });
+    return await this.create({ name, nodes, edges, project });
   }
 
   private async execRetrieve(params: RetrieveRequest): Promise<Schematic[]> {

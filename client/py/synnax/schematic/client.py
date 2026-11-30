@@ -39,15 +39,6 @@ class _DeleteRequest(BaseModel):
     keys: list[Key]
 
 
-class _CopyRequest(BaseModel):
-    key: Key
-    name: str
-
-
-class _CopyResponse(BaseModel):
-    schematic: Schematic
-
-
 class _SetPayload(BaseModel):
     path: list[str]
     value: Any
@@ -221,9 +212,15 @@ class Client:
         :returns: The copy.
         :raises NotFoundError: If no schematic exists for key.
         """
-        return self._client.send(
-            "/schematic/copy", _CopyRequest(key=key, name=name), _CopyResponse
-        ).schematic
+        original = self.retrieve(key=key)
+        return self.create(
+            Schematic(
+                name=name,
+                nodes=original.nodes,
+                edges=original.edges,
+                project=original.project,
+            )
+        )
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes one or more schematics by key.
