@@ -429,7 +429,7 @@ var _ = Describe("Service", func() {
 		) {
 			s := newServer()
 			bound := func(r server.Read, ch int) server.Read {
-				r.Key = r.Key + strconv.Itoa(ch)
+				r.Key += strconv.Itoa(ch)
 				r.Channel = key(ch)
 				return r
 			}
