@@ -76,7 +76,8 @@ type InlineRecord = versions.InlineRecord
 // InlineRead holds the records of a read config from before ICDs.
 type InlineRead = versions.InlineRead
 
-// WriteTarget produces the JSON documents of one ICD message as records of a topic.
+// WriteTarget produces the JSON, text, or binary payloads of one ICD message as records
+// of a topic.
 type WriteTarget = versions.WriteTarget
 
 // InlineWrite holds the channels of a write config from before ICDs.

@@ -91,6 +91,8 @@ TYPE_ENUMERATION: Literal["enumeration"] = "enumeration"
 
 TYPE_MQTT_BROKER: Literal["mqtt_broker"] = "mqtt_broker"
 
+TYPE_KAFKA_CLUSTER: Literal["kafka_cluster"] = "kafka_cluster"
+
 
 Type = Literal[
     "arc",
@@ -132,4 +134,5 @@ Type = Literal[
     "icd",
     "enumeration",
     "mqtt_broker",
+    "kafka_cluster",
 ]
