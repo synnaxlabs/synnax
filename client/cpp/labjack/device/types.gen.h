@@ -445,6 +445,12 @@ struct Order {
 
     static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::labjack_device::pb::Order;
+    [[nodiscard]] std::pair<::api::labjack_device::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::labjack_device::pb::Order &pb);
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
