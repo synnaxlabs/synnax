@@ -2099,9 +2099,8 @@ func wrapCase(fd *fieldData, field resolution.Field, data *templateData) {
 	}
 }
 
-// splitTypeParam splits a type-param field's schema "param ?? fallback" into "param ??
-// "
-// and the fallback. Any other schema is all fallback.
+// splitTypeParam returns the "param ?? " prefix and the fallback of a type-param
+// field's schema. Any other schema is all fallback.
 func splitTypeParam(schema string) (param, fallback string) {
 	if i := strings.Index(schema, " ?? "); i > 0 {
 		return schema[:i+4], schema[i+4:]
