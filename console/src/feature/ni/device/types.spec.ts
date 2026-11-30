@@ -91,12 +91,11 @@ describe("NI propertiesZ hardware", () => {
   it("should read an aiMinRate of 0 from a Driver before v0.63 as no minimum", () => {
     const props = NI.Device.propertiesZ.parse({
       hardware: {
-        productCategory: "m_series_daq",
-        productType: "PCI-6221",
+        terminals: ["PFI0"],
         aiMinRate: 0,
       },
     });
-    expect(props.hardware?.productType).toBe("PCI-6221");
+    expect(props.hardware?.terminals).toEqual(["PFI0"]);
     expect(props.hardware?.aiMinRate).toBeUndefined();
   });
 });

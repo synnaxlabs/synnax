@@ -38,7 +38,7 @@ func newHardware() *device.Hardware {
 			Types: []device.AIChannelType{
 				device.AIChannelTypeAIVoltage,
 			},
-			Negative: new(uint32(9)),
+			Negative: new(uint16(9)),
 		}},
 		AnalogOutputs: []device.AnalogOutputPort{{
 			Port:            0,

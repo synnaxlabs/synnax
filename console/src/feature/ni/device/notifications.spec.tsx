@@ -81,12 +81,12 @@ describe("NI.Device.useListenForChanges", async () => {
 
   it("should not notify for a device that a fetch reads into the cache", async () => {
     const model = uniqueName("model");
-    const dev = await create(model, "");
+    const dev = await create(model);
     const fresh = createTestClient();
     const { statuses } = await renderListener(fresh);
     await fresh.ni.devices.retrieve({ key: dev.key });
     const other = uniqueName("model");
-    await create(other, "");
+    await create(other);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
     );
@@ -95,7 +95,7 @@ describe("NI.Device.useListenForChanges", async () => {
 
   it("should not notify for a stream edit of a device that a fetch read", async () => {
     const model = uniqueName("model");
-    const dev = await create(model, "");
+    const dev = await create(model);
     const fresh = createTestClient();
     const { statuses } = await renderListener(fresh);
     await fresh.ni.devices.retrieve({ key: dev.key });
@@ -105,7 +105,7 @@ describe("NI.Device.useListenForChanges", async () => {
       group: "configuration",
     });
     const other = uniqueName("model");
-    await create(other, "");
+    await create(other);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
     );
@@ -117,7 +117,7 @@ describe("NI.Device.useListenForChanges", async () => {
     const model = uniqueName("model");
     await create(model, undefined, client);
     const other = uniqueName("model");
-    await create(other, "");
+    await create(other);
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${other} connected`)).toBeDefined(),
     );
