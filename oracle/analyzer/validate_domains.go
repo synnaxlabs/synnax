@@ -837,9 +837,14 @@ func portablePatternProblems(
 	)}
 }
 
-// nonPortableEscapes are the escaped letters that one of RE2, JavaScript, the Rust
-// regex crate, and C++ ECMAScript refuses or reads differently.
-const nonPortableEscapes = "AzZQEpPCdDwWsSbB"
+// nonPortableEscapes are the escaped characters that one of RE2, JavaScript, the Rust
+// regex crate, and C++ ECMAScript refuses or reads differently. C++ reads a hex or
+// octal escape as a byte, not a character.
+const nonPortableEscapes = "AzZQEpPCdDwWsSbBx0123456789"
+
+// repeatPrefix matches a counted repeat at the start of a string. Go and JavaScript
+// read any other brace as a literal, which C++ refuses.
+var repeatPrefix = regexp.MustCompile(`^\{[0-9]+(,[0-9]*)?\}`)
 
 // nonPortableSyntax returns the first syntax in pattern that one of the engines refuses
 // or reads differently, or "" if there is none. Escaped characters are skipped. It
@@ -873,6 +878,14 @@ func nonPortableSyntax(pattern string) string {
 			inClass = true
 		case rest[0] == '.':
 			return "."
+		case rest[0] == '{':
+			repeat := repeatPrefix.FindString(rest)
+			if repeat == "" {
+				return "{"
+			}
+			i += len(repeat) - 1
+		case rest[0] == '}':
+			return "}"
 		case strings.HasPrefix(rest, "(?") && !strings.HasPrefix(rest, "(?:"):
 			return rest[:min(3, len(rest))]
 		}

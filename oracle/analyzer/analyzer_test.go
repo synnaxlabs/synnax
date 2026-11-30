@@ -1408,6 +1408,9 @@ Node union on variant {
 			Entry("with an escaped parenthesis before a ?", `^\\(?[0-9]{3}\\)?$`),
 			Entry("with (? in a class", `^[(?]+$`),
 			Entry("with an escaped backslash before d", `^\\\\d$`),
+			Entry("with counted repeats", `^[a-z]{2}[0-9]{1,}[a-f]{1,4}$`),
+			Entry("with braces in a class", `^[{}a-z]+$`),
+			Entry("with an escaped brace", `^\\{[a-z]+\\}$`),
 		)
 
 		It("Should accept a unique rule on a scalar field of the items", func() {
@@ -1599,6 +1602,31 @@ Node union on variant {
 					name string { @validate pattern "^\\d+$" }
 				}
 			`, "test.Device.name has a pattern rule with \\d, which Go, JavaScript"),
+			Entry("with a portable pattern with a literal brace", `
+				Device struct {
+					name string { @validate pattern "^{[a-z]+}$" }
+				}
+			`, "test.Device.name has a pattern rule with {, which Go, JavaScript"),
+			Entry("with a portable pattern with a repeat with no lower bound", `
+				Device struct {
+					name string { @validate pattern "^a{,3}$" }
+				}
+			`, "test.Device.name has a pattern rule with {, which Go, JavaScript"),
+			Entry("with a portable pattern with a lone closing brace", `
+				Device struct {
+					name string { @validate pattern "^a{2}}$" }
+				}
+			`, "test.Device.name has a pattern rule with }, which Go, JavaScript"),
+			Entry("with a portable pattern with a hex escape", `
+				Device struct {
+					name string { @validate pattern "^[a-z\\xE0-\\xFF]+$" }
+				}
+			`, "test.Device.name has a pattern rule with \\x, which Go, JavaScript"),
+			Entry("with a portable pattern with an octal escape", `
+				Device struct {
+					name string { @validate pattern "^\\351$" }
+				}
+			`, "test.Device.name has a pattern rule with \\3, which Go, JavaScript"),
 			Entry("with a portable pattern on a number", `
 				Range struct {
 					min float64 { @validate pattern "^a$" }
