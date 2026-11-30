@@ -238,45 +238,101 @@ func (r *registry) dependents(
 	return out, nil
 }
 
-// watchers returns the Use references to the table named table whose owner tables
-// watch it.
-func (r *registry) watchers(table string) []registeredReference {
+// watchPaths returns, by the name of a target table, the Use references to that table
+// that lie on a chain of Use references from the table named table to a table that
+// watches it. It returns nil when no such chain exists.
+func (r *registry) watchPaths(table string) map[string][]registeredReference {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var out []registeredReference
-	for _, ref := range r.referencing[table] {
-		if ref.linkKind() != Use {
-			continue
+	type edge struct {
+		target string
+		ref    registeredReference
+	}
+	var edges []edge
+	reached := set.Set[string]{table: {}}
+	for frontier := []string{table}; len(frontier) > 0; {
+		var next []string
+		for _, target := range frontier {
+			for _, ref := range r.referencing[target] {
+				if ref.linkKind() != Use {
+					continue
+				}
+				edges = append(edges, edge{target: target, ref: ref})
+				if owner := ref.ownerTable(); !reached.Contains(owner) {
+					reached.Add(owner)
+					next = append(next, owner)
+				}
+			}
 		}
-		if t, ok := r.tables[ref.ownerTable()]; ok && t.watches(table) {
-			out = append(out, ref)
+		frontier = next
+	}
+	useful := set.Set[string]{}
+	for t := range reached {
+		if rt, ok := r.tables[t]; ok && rt.watches(table) {
+			useful.Add(t)
 		}
 	}
-	return out
+	if len(useful) == 0 {
+		return nil
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, e := range edges {
+			if useful.Contains(e.ref.ownerTable()) && !useful.Contains(e.target) {
+				useful.Add(e.target)
+				grew = true
+			}
+		}
+	}
+	paths := make(map[string][]registeredReference)
+	for _, e := range edges {
+		if useful.Contains(e.ref.ownerTable()) {
+			paths[e.target] = append(paths[e.target], e.ref)
+		}
+	}
+	return paths
 }
 
-// targetSet runs the target hook of each entry that holds target through one of refs,
-// which watchers returns for the table of target.
-func (r *registry) targetSet(
-	ctx context.Context,
-	tx Tx,
-	refs []registeredReference,
-	target Target,
-) error {
-	for _, ref := range refs {
-		owner, err := r.table(ref.ownerTable())
-		if err != nil {
-			return err
+// targetSet runs the target hook of each entry that holds target through a chain of
+// Use references, when the table of the entry watches the table of target. It runs the
+// hooks of the entries that hold target directly first, then those one link further,
+// and the hook of each entry once.
+func (r *registry) targetSet(ctx context.Context, tx Tx, target Target) error {
+	paths := r.watchPaths(target.Table)
+	if paths == nil {
+		return nil
+	}
+	seen := set.Set[Target]{target: {}}
+	for frontier := []Target{target}; len(frontier) > 0; {
+		var holders []Target
+		for _, t := range frontier {
+			for _, ref := range paths[t.Table] {
+				keys, err := ref.dependents(ctx, tx, t)
+				if err != nil {
+					return err
+				}
+				for _, k := range keys {
+					h := Target{Table: ref.ownerTable(), Key: k}
+					if !seen.Contains(h) {
+						seen.Add(h)
+						holders = append(holders, h)
+					}
+				}
+			}
 		}
-		keys, err := ref.dependents(ctx, tx, target)
-		if err != nil {
-			return err
-		}
-		for _, k := range keys {
-			if err = owner.targetSet(ctx, tx, k, target.Table); err != nil {
+		for _, h := range holders {
+			owner, err := r.table(h.Table)
+			if err != nil {
+				return err
+			}
+			if !owner.watches(target.Table) {
+				continue
+			}
+			if err = owner.targetSet(ctx, tx, h.Key, target.Table); err != nil {
 				return err
 			}
 		}
+		frontier = holders
 	}
 	return nil
 }
