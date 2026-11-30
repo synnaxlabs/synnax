@@ -18,5 +18,7 @@ namespace driver::modbus::device {
 constexpr std::uint16_t DEFAULT_TCP_PORT = 502;
 
 /// @brief returns the configuration that connects to a stored Modbus server.
+/// @throws std::out_of_range if an RTU connection has a parity with no libmodbus
+/// character.
 ConnectionConfig from_server(const ::synnax::modbus::server::Connection &conn);
 }

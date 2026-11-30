@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <stdexcept>
+
 #include "gtest/gtest.h"
 
 #include "driver/modbus/device/server.h"
@@ -66,5 +68,15 @@ TEST(FromServer, Parity) {
     ASSERT_EQ(from_server(rtu).serial.parity, 'E');
     rtu.parity = srv::PARITY_ODD_;
     ASSERT_EQ(from_server(rtu).serial.parity, 'O');
+    rtu.parity = srv::PARITY_NONE_;
+    ASSERT_EQ(from_server(rtu).serial.parity, 'N');
+}
+
+/// @brief it should throw on a parity that has no libmodbus character.
+TEST(FromServer, UnknownParity) {
+    srv::RtuConnection rtu;
+    rtu.serial_port = "COM3";
+    rtu.parity = "mark";
+    ASSERT_THROW(from_server(rtu), std::out_of_range);
 }
 }

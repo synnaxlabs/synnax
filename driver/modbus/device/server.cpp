@@ -8,12 +8,22 @@
 // included in the file licenses/APL.txt.
 
 #include <cstdint>
+#include <string>
+#include <unordered_map>
 #include <variant>
 
 #include "driver/modbus/device/server.h"
 
 namespace driver::modbus::device {
 namespace srv = ::synnax::modbus::server;
+
+namespace {
+const std::unordered_map<std::string, char> PARITIES = {
+    {srv::PARITY_NONE_, 'N'},
+    {srv::PARITY_EVEN_, 'E'},
+    {srv::PARITY_ODD_, 'O'},
+};
+}
 
 ConnectionConfig from_server(const srv::Connection &conn) {
     ConnectionConfig cfg;
@@ -27,10 +37,7 @@ ConnectionConfig from_server(const srv::Connection &conn) {
         cfg.serial.port = rtu.serial_port;
         cfg.serial.baud_rate = static_cast<std::uint32_t>(rtu.baud_rate);
         cfg.serial.stop_bits = static_cast<std::uint8_t>(rtu.stop_bits);
-        if (rtu.parity == srv::PARITY_NONE_)
-            cfg.serial.parity = 'N';
-        else if (rtu.parity == srv::PARITY_ODD_)
-            cfg.serial.parity = 'O';
+        cfg.serial.parity = PARITIES.at(rtu.parity);
         cfg.unit_id = rtu.unit_id;
     }
     const auto &base = srv::base(conn);
