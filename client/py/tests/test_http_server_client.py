@@ -55,7 +55,7 @@ class TestHTTPServerClient:
     def test_retrieve_order(self, client: sy.Synnax) -> None:
         """Should page through servers by name without regard to case."""
         rack = client.racks.create(name="http_server_rack")
-        for name in ["b", "A", "c"]:
+        for name in ["c", "B", "a"]:
             _create(client, rack, name)
         order = server.Order(field="name")
         pages: list[list[server.Server]] = []
@@ -66,7 +66,7 @@ class TestHTTPServerClient:
             pages.append(page)
             after = server.Cursor(key=page[-1].key, name=page[-1].name)
         assert [len(p) for p in pages] == [2, 1]
-        assert [s.name for p in pages for s in p] == ["A", "b", "c"]
+        assert [s.name for p in pages for s in p] == ["a", "B", "c"]
 
     def test_dispatch(self, client: sy.Synnax) -> None:
         """Should apply set actions in order and keep the other fields."""
