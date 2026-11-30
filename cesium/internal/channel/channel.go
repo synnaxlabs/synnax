@@ -42,11 +42,6 @@ const (
 // values. A channel can also be used for storing derived data, such as a moving average
 // or signal processing result.
 type Channel struct {
-	// Name is a non-unique, human-readable identifier to the channel within Cesium. It
-	// is never used to index or retrieve a channel.
-	//
-	// [REQUIRED]
-	Name string `json:"name"`
 	// DataType is the type of data stored in the channel.
 	//
 	// [REQUIRED]
