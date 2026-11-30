@@ -20,6 +20,18 @@ TEST(SubjectTest, Equality) {
     ASSERT_NE(a.key, c.key);
 }
 
+TEST(SubjectTest, ParseRejectsEmptyName) {
+    x::json::Parser parser(std::string(R"({"key": "k", "name": ""})"));
+    Subject::parse(parser);
+    ASSERT_FALSE(parser.ok());
+}
+
+TEST(SubjectTest, ParseRejectsMissingName) {
+    x::json::Parser parser(std::string(R"({"key": "k"})"));
+    Subject::parse(parser);
+    ASSERT_FALSE(parser.ok());
+}
+
 TEST(StateTest, Parse) {
     const std::string json =
         R"({"resource": 42, "subject": {"key": "writer-1", "name": "Writer"}, "authority": 200})";
