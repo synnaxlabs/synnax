@@ -424,15 +424,18 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
 1. Read every legacy row. Match `make` case-insensitively, which absorbs the `modbus`
    and `EtherCAT` drift. Decode `properties` into the make's struct; NI rows become a
    chassis or a device by `is_chassis`.
-2. Write each typed row under a fresh UUID. Persist the old-key-to-UUID map in KV. A row
-   with an unknown make or undecodable properties is quarantined under
-   `sy_device_quarantine/<key>` with a warning, never dropped and never fatal, as task
-   v3 does (`core/pkg/service/task/versions/v3/migrate.go:128-155`). The legacy table
-   holds no EtherCAT masters; each slave row carries the master key in `network` and its
-   bus order in `position` (`console/src/feature/ethercat/device/types.ts:50-51`). Slave
+2. Write each typed row under the UUIDv5 of its legacy key, in one fixed namespace, so
+   later migrations compute the same key with no stored map. A row with an unknown make
+   or undecodable properties is quarantined under `sy_device_quarantine/<key>` with a
+   warning, never dropped and never fatal, as task v3 does
+   (`core/pkg/service/task/versions/v3/migrate.go:128-155`). The legacy table holds no
+   EtherCAT masters; each slave row carries the master key in `network` and its bus
+   order in `position` (`console/src/feature/ethercat/device/types.ts:155-156`). Slave
    rows grouped by `rack` and `network` yield one `ethercat.Master` per group, `rack`
    and `interface` from the group, `slaves` ordered by `position`, and each slave's
-   `master` set to the new key. OPC UA and LabJack rows change as follows:
+   `master` set to the new key. A master has no legacy key, so its key is the UUIDv5 of
+   its `rack` and `network` in a second namespace. OPC UA and LabJack rows change as
+   follows:
    - Timeouts in ms become `TimeSpan`; 0 takes the default, a lower value the minimum.
    - A user name becomes `username` auth; a password alone becomes `anonymous`, warned.
    - Mode `None` plus a policy is `sign`; secured with no policy gets `Basic256Sha256`.
@@ -457,8 +460,8 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
      quarantined.
    - `timeout_ms` clamps to between 10 ms and 1 h; concurrency caps at 64.
    - `max_response_size` is dropped; the Driver default caps each response.
-   - Task read fields and write endpoints become bindings, falling back to the map; a
-     read with index 0 takes its channel's index, or is dropped with a warning.
+   - Task read fields and write endpoints become bindings; a read with index 0 takes its
+     channel's index, or is dropped with a warning.
 
    An EtherCAT slave row also converts, with a warning per drop:
    - Nanosecond integers become spans. A zero `switched_at` or cycle, an empty mode or
@@ -473,11 +476,13 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - `network_name` moves to the master.
 
 3. Re-key statuses, ontology resources and edges, and policy object IDs.
-4. Each integration's task config migration rewrites its device references through the
-   map. OPC UA keeps `ns=` task node IDs parked in the config. The OPC UA scan task
-   resolves them when it connects to the server. For each one it sends a `patch.Set` on
-   `config/channels/<key>/node_id` to `/task/dispatch`, outside task configure.
-5. Delete the legacy table and the map.
+4. Each integration's task config migration rewrites its device references to the UUIDv5
+   of the legacy key. OPC UA keeps `ns=` task node IDs parked in the config. The OPC UA
+   scan task resolves them when it connects to the server. For each one it sends a
+   `patch.Set` on `config/channels/<key>/node_id` to `/task/dispatch`, outside task
+   configure. An empty reference stays absent. A key with no typed row, because its
+   device was quarantined or deleted, is dropped as a missing reference, with a warning.
+5. Delete the legacy table.
 
 Steps 1 to 3 are one migration, step 4 is one per integration, and step 5 runs last.
 They are ordered by version, so a 0.59 Core runs all of them on its first start.
@@ -560,10 +565,9 @@ green at every step. The migration brings 0.59 data forward near the end.
   Phase 20 deletes the file. Phase 15 first makes `patch.diff` diff a keyed list by key,
   with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`.
 - **Phases 20a to 20c: Console.** MQTT, Kafka, and Sift. Phase 20 waits for them.
-- **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite. The map now exists
-  for the next phase.
+- **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite.
 - **Phase 22: Task config references.** Typed device keys on every config, with the
-  config migrations of §4.8 step 4 reading the map.
+  config migrations of §4.8 step 4 computing the same keys.
 - **Phase 23: Delete the legacy path.** §4.8 step 5, the legacy service, `/device/*`
   routes, `client.devices`, `sy.Device`, `synnax::device::Client`, `pluto/src/device`,
   and the Console's generic device layer.
