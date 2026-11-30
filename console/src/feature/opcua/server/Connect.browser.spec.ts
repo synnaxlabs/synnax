@@ -399,7 +399,8 @@ describe("OPCUA.Server.useConnectModal", () => {
       pem: CERTIFICATE.pem,
     });
     const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    // A second shortcut within 300 ms of the first reads as a double press.
+    fireEvent.click(findButton("Connect"));
     await accepted.answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
