@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -59,15 +60,15 @@ protected:
         ASSERT_NIL(this->client->devices.create(this->dev));
     }
 
-    /// @returns the task of a commanded configure of a read task named name with entry,
-    /// or nullptr when the configure fails.
+    /// @returns the task of a commanded configure of a read task named name with
+    /// entries, or nullptr when the configure fails.
     std::unique_ptr<task::Task> configure_task(
-        const synnax::icd::ReadEntry &entry,
+        const std::vector<synnax::icd::ReadEntry> &entries,
         const std::string &name = "udp read"
     ) {
         synnax::udp::ReadConfig cfg;
         cfg.device = this->dev.key;
-        cfg.entries = {entry};
+        cfg.entries = entries;
         this->cancel.start();
         auto [tsk, handled] = this->factory->configure_task(
             this->ctx,
@@ -83,6 +84,15 @@ protected:
         this->cancel.stop();
         EXPECT_TRUE(handled);
         return std::move(tsk);
+    }
+
+    /// @returns the task of a commanded configure of a read task named name with entry,
+    /// or nullptr when the configure fails.
+    std::unique_ptr<task::Task> configure_task(
+        const synnax::icd::ReadEntry &entry,
+        const std::string &name = "udp read"
+    ) {
+        return this->configure_task(std::vector{entry}, name);
     }
 
     /// @returns the status of a commanded configure of a read task with entry that
@@ -192,6 +202,18 @@ TEST_F(UDPConfigure, RefusesPolledReadTaskOnDeviceWithNoRemote) {
     EXPECT_EQ(
         status.description,
         "The device 'udp device' has no remote to send to. Set a remote on the device."
+    );
+}
+
+/// @brief it should configure a read task on a device with no remote when only a
+/// disabled entry polls.
+TEST_F(UDPConfigure, ConfiguresReadTaskWhosePolledEntryIsDisabled) {
+    auto polled = this->lines(this->channel().key);
+    polled.disabled = true;
+    polled.poll = synnax::icd::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
+    EXPECT_NE(
+        this->configure_task(std::vector{this->lines(this->channel().key), polled}),
+        nullptr
     );
 }
 
