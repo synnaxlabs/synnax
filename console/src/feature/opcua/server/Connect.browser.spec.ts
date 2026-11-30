@@ -22,6 +22,7 @@ import {
   answerNextCommand,
   awaitCommand,
 } from "@/platform/task/testutil";
+import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
 
@@ -48,6 +49,42 @@ const openOnRunningRack = async (
   const endpoint = await screen.findByPlaceholderText(ENDPOINT_PLACEHOLDER);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
   return { scan, result };
+};
+
+/** Opens the connect form of a server stored on a running rack with the connection. */
+const openStored = async (
+  connection: (rack: rack.Key) => Promise<OPCUA.Server.FormValues["connection"]>,
+) => {
+  const name = uniqueName("opcua_server");
+  const { scan, result } = await openOnRunningRack(async (key) => {
+    const server = await client.opcua.servers.create({
+      rack: key,
+      name,
+      connection: await connection(key),
+    });
+    return { rack: key, deviceKey: server.key };
+  });
+  await screen.findByDisplayValue(name);
+  return { scan, result };
+};
+
+const STORED = {
+  ...OPCUA.Server.ZERO_FORM_VALUES.connection,
+  endpoint: "opc.tcp://plc:4840",
+};
+
+const createPrivateCertificate = async () =>
+  await client.certificates.set({
+    name: uniqueName("opcua_certificate"),
+    source: "stored",
+    pem: CERTIFICATE.pem,
+    privateKeyPem: CERTIFICATE.privateKeyPem,
+  });
+
+const testThroughGrant = async (scan: task.Task): Promise<void> => {
+  const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+  pressSaveTrigger();
+  expect((await answered).args).toEqual({ grant: expect.any(String) });
 };
 
 describe("OPCUA.Server.useConnectModal", () => {
@@ -234,5 +271,61 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(
       await client.opcua.servers.retrieve({ where: { name: { eq: name } } }),
     ).toEqual([]);
+  });
+  it("should send a stored login certificate through a grant", async () => {
+    const cert = await createPrivateCertificate();
+    const { scan } = await openStored(async () => ({
+      ...STORED,
+      auth: { type: "certificate", certificate: cert.key },
+    }));
+    await findDialogTriggerByText(cert.name);
+    await testThroughGrant(scan);
+  });
+
+  it("should send a file login certificate through a grant", async () => {
+    let name = "";
+    const { scan } = await openStored(async (rack) => {
+      const cert = await client.certificates.set({
+        name: uniqueName("opcua_file_certificate"),
+        source: "file",
+        certificatePath: "/etc/opcua/user.der",
+        privateKeyFile: "user.pem",
+        rack,
+      });
+      name = cert.name;
+      return { ...STORED, auth: { type: "certificate", certificate: cert.key } };
+    });
+    await findDialogTriggerByText(name);
+    await testThroughGrant(scan);
+  });
+
+  it("should send the client certificate of a secured server through a grant", async () => {
+    const cert = await createPrivateCertificate();
+    const { scan } = await openStored(async () => ({
+      ...STORED,
+      security: { mode: "sign", policy: "Basic256Sha256", clientCertificate: cert.key },
+    }));
+    await testThroughGrant(scan);
+  });
+
+  it("should save no password once the user clears it", async () => {
+    const password = await client.secrets.set({
+      name: uniqueName("opcua_password"),
+      source: "stored",
+      value: "hunter2",
+    });
+    const { scan, result } = await openStored(async () => ({
+      ...STORED,
+      auth: { type: "username", username: "op", password: password.key },
+    }));
+    fireEvent.keyDown(await findDialogTriggerByText(password.name), { key: "Delete" });
+    await findDialogTriggerByText("No secret");
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    expect((await answered).args).not.toHaveProperty("grant");
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.auth).toEqual({ type: "username", username: "op" });
   });
 });
