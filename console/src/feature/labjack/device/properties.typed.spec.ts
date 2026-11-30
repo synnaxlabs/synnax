@@ -187,6 +187,14 @@ describe("LabJack.Device properties with typed devices", async () => {
     expect(again.key).toBe(first.key);
   });
 
+  it("should take back an index channel whose name exists", async () => {
+    const name = uniqueName("labjack_time");
+    const index = { name, dataType: "timestamp", isIndex: true };
+    const [first] = await LabJack.Device.createChannels(client, [index]);
+    const [again] = await LabJack.Device.createChannels(client, [index]);
+    expect(again.key).toBe(first.key);
+  });
+
   it("should refuse a name that exists with another index", async () => {
     const name = uniqueName("labjack_port");
     const [a, b] = await Promise.all([0, 1].map(() => createChannel(true)));
