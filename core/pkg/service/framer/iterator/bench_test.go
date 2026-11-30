@@ -151,6 +151,7 @@ func (e *benchIterEnv) writeData(
 		Start:            telem.SecondTS,
 		Keys:             keys,
 		EnableAutoCommit: new(true),
+		ControlSubject:   testSubject,
 	})
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)
@@ -409,6 +410,7 @@ func (e *benchIterEnv) writeDomains(b *testing.B, keys []channel.Key, numDomains
 			Start:            startTS,
 			Keys:             keys,
 			EnableAutoCommit: new(true),
+			ControlSubject:   testSubject,
 		})
 		if err != nil {
 			b.Fatalf("failed to open writer: %v", err)

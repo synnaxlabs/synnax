@@ -83,7 +83,7 @@ type scanner struct {
 	device *device.Service
 }
 
-var _ driver.Scanner = (*scanner)(nil)
+var _ driver.Scanner[device.Device] = (*scanner)(nil)
 
 // Check implements driver.Scanner. A broker with running tasks reports the state of
 // their shared connection, and the error of the last edit of its properties that the

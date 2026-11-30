@@ -33,7 +33,15 @@ export const toView = ({
   model,
   location,
   properties: { identifier, hardware },
-}: Device): View => ({ key, rack, name, model, location, identifier, hardware });
+}: Device): View => ({
+  key,
+  rack,
+  name,
+  model,
+  location,
+  identifier: primitive.isNonZero(identifier) ? identifier : undefined,
+  hardware,
+});
 
 const useGenericViews = (keys: device.Key[]): View[] | undefined =>
   useByKeys(keys)?.map(toView);
