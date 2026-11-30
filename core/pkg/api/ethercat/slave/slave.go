@@ -162,16 +162,22 @@ func (s *Service) Update(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[slave.Key, slave.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[slave.Action]
+
 // Dispatch applies the action sequence to the slave atomically. Subscribers to
 // sy_ethercat_slave_action_set receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Slave.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[slave.Action](
+		s.cfg.Slave.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest carries the keys of the slaves to delete.

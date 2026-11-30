@@ -44,8 +44,8 @@ var _ = Describe("Handler", func() {
 		transport.EtherCATMasterDispatch.BindHandler(func(
 			context.Context,
 			master.DispatchRequest,
-		) (struct{}, error) {
-			return struct{}{}, nil
+		) (master.DispatchResponse, error) {
+			return master.DispatchResponse{}, nil
 		})
 		transport.EtherCATMasterDelete.BindHandler(func(
 			context.Context,
@@ -137,9 +137,9 @@ var _ = Describe("Handler", func() {
 		transport.EtherCATMasterDispatch.BindHandler(func(
 			_ context.Context,
 			req master.DispatchRequest,
-		) (struct{}, error) {
+		) (master.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return master.DispatchResponse{}, nil
 		})
 		MustSucceed(grpcmaster.NewEtherCATMasterDispatchServiceClient(conn).Exec(
 			ctx,

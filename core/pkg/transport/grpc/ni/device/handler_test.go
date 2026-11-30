@@ -139,9 +139,9 @@ var _ = Describe("Handler", func() {
 		transport.NIDeviceDispatch.BindHandler(func(
 			_ context.Context,
 			req device.DispatchRequest,
-		) (struct{}, error) {
+		) (device.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return device.DispatchResponse{}, nil
 		})
 		MustSucceed(grpcdevice.NewNIDeviceDispatchServiceClient(conn).Exec(
 			ctx,
@@ -165,8 +165,8 @@ var _ = Describe("Handler", func() {
 		transport.NIDeviceDispatch.BindHandler(func(
 			context.Context,
 			device.DispatchRequest,
-		) (struct{}, error) {
-			return struct{}{}, nil
+		) (device.DispatchResponse, error) {
+			return device.DispatchResponse{}, nil
 		})
 		Expect(grpcdevice.NewNIDeviceDispatchServiceClient(conn).Exec(
 			ctx,

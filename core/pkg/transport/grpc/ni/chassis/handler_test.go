@@ -129,9 +129,9 @@ var _ = Describe("Handler", func() {
 		transport.NIChassisDispatch.BindHandler(func(
 			_ context.Context,
 			req chassis.DispatchRequest,
-		) (struct{}, error) {
+		) (chassis.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return chassis.DispatchResponse{}, nil
 		})
 		MustSucceed(grpcchassis.NewNIChassisDispatchServiceClient(conn).Exec(
 			ctx,
@@ -154,9 +154,9 @@ var _ = Describe("Handler", func() {
 		transport.NIChassisDispatch.BindHandler(func(
 			context.Context,
 			chassis.DispatchRequest,
-		) (struct{}, error) {
+		) (chassis.DispatchResponse, error) {
 			Fail("the handler received a request that should not decode")
-			return struct{}{}, nil
+			return chassis.DispatchResponse{}, nil
 		})
 	}
 

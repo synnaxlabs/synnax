@@ -123,9 +123,9 @@ var _ = Describe("Dispatch", func() {
 		transport.RackDispatch.BindHandler(func(
 			_ context.Context,
 			req rack.DispatchRequest,
-		) (struct{}, error) {
+		) (rack.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return rack.DispatchResponse{}, nil
 		})
 	})
 

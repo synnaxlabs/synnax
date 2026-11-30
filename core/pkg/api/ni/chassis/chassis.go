@@ -177,16 +177,22 @@ func (s *Service) Update(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[chassis.Key, chassis.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[chassis.Action]
+
 // Dispatch applies the action sequence to the chassis atomically. Subscribers to
 // sy_ni_chassis_action_set receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Chassis.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[chassis.Action](
+		s.cfg.Chassis.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest carries the keys of the chassis to delete.
