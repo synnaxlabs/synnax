@@ -1284,6 +1284,61 @@ Node union on variant {
 		})
 
 		DescribeTable(
+			"Should reject a restated field that loosens a parent rule",
+			func(rule, own string) {
+				_, diag := Analyze(`
+					Base struct {
+						value int32 { `+rule+` }
+					}
+					Child struct extends Base {
+						value int32 { `+own+` }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"test.Child.value restates the",
+				))
+			},
+			Entry("min", "@validate min 5", "@validate min 1"),
+			Entry("max", "@validate max 5", "@validate max 9"),
+			Entry("multiple_of", "@validate multiple_of 4", "@validate multiple_of 6"),
+		)
+
+		It("Should reject a union variant that loosens a base rule", func() {
+			_, diag := Analyze(`
+				Base struct {
+					name string { @validate max_length 4 }
+				}
+				Choice union on type extends Base {
+					first {
+						name string { @validate max_length 8 }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("max_length rule of its parent"))
+		})
+
+		It(
+			"Should accept a restated field that tightens or keeps a parent rule",
+			func() {
+				_, diag := Analyze(`
+				Base struct {
+					value int32 { @validate min 1 }
+					step  int32 { @validate multiple_of 2 }
+					name  string { @validate required }
+				}
+				Child struct extends Base {
+					value int32 { @validate min 5 }
+					step  int32 { @validate multiple_of 4 }
+					name  string { @validate required }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
+		DescribeTable(
 			"Should reject a finite rule on a type that is not a float",
 			func(source, want string) {
 				_, diag := Analyze(source, "test", loader)

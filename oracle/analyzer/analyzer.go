@@ -116,6 +116,7 @@ func Analyze(
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return table, diag
 }
 
@@ -159,6 +160,7 @@ func AnalyzeSeeded(
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return diag
 }
 
