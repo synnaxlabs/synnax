@@ -11,6 +11,7 @@ package certificate
 
 import (
 	"context"
+	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -18,10 +19,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate/pb"
+	svccertificate "github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certificatepb "github.com/synnaxlabs/synnax/pkg/service/certificate/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -50,6 +54,12 @@ type (
 		struct{},
 		*emptypb.Empty,
 	]
+	dispatchServer = grpc.UnaryServer[
+		certificate.DispatchRequest,
+		*DispatchRequest,
+		struct{},
+		*emptypb.Empty,
+	]
 	deleteServer = grpc.UnaryServer[
 		certificate.DeleteRequest,
 		*DeleteRequest,
@@ -66,6 +76,7 @@ type (
 	setRequestTranslator       struct{}
 	setResponseTranslator      struct{}
 	refreshRequestTranslator   struct{}
+	dispatchRequestTranslator  struct{}
 	deleteRequestTranslator    struct{}
 )
 
@@ -77,6 +88,7 @@ var (
 	_ grpc.BackwardTranslator[certificate.SetRequest, *SetRequest]               = setRequestTranslator{}
 	_ grpc.ForwardTranslator[certificate.SetResponse, *SetResponse]              = setResponseTranslator{}
 	_ grpc.BackwardTranslator[certificate.RefreshRequest, *RefreshRequest]       = refreshRequestTranslator{}
+	_ grpc.BackwardTranslator[certificate.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
 	_ grpc.BackwardTranslator[certificate.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
 )
 
@@ -187,6 +199,31 @@ func (refreshRequestTranslator) Backward(
 	return certificate.RefreshRequest{Key: key, Details: details}, nil
 }
 
+func (dispatchRequestTranslator) Backward(
+	_ context.Context,
+	req *DispatchRequest,
+) (certificate.DispatchRequest, error) {
+	key, err := uuid.Parse(req.Key)
+	if err != nil {
+		return certificate.DispatchRequest{}, err
+	}
+	acts := make([]svccertificate.Action, len(req.Actions))
+	for i, b := range req.Actions {
+		if err = json.Codec.Decode(b, &acts[i]); err != nil {
+			return certificate.DispatchRequest{}, validate.PathedError(
+				errors.Wrap(validate.ErrValidation, err.Error()),
+				"actions",
+				strconv.Itoa(i),
+			)
+		}
+	}
+	return certificate.DispatchRequest{
+		Key:         key,
+		DispatchKey: req.DispatchKey,
+		Actions:     acts,
+	}, nil
+}
+
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
@@ -231,6 +268,13 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.CertificateRefresh = refresh
+	dispatch := &dispatchServer{
+		RequestTranslator:  dispatchRequestTranslator{},
+		ResponseTranslator: grpc.EmptyTranslator{},
+		ServiceDesc:        &CertificateDispatchService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.CertificateDispatch = dispatch
 	del := &deleteServer{
 		RequestTranslator:  deleteRequestTranslator{},
 		ResponseTranslator: grpc.EmptyTranslator{},
@@ -238,5 +282,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.CertificateDelete = del
-	return grpc.CompoundBindableTransport{retrieve, create, set, refresh, del}
+	return grpc.CompoundBindableTransport{
+		retrieve,
+		create,
+		set,
+		refresh,
+		dispatch,
+		del,
+	}
 }
