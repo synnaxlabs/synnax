@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -160,6 +161,21 @@ var _ = Describe("Service", func() {
 			Expect(res.Users[1].Name).To(Equal("Grace"))
 			Expect(res.Users[0].Key).ToNot(Equal(uuid.Nil()))
 			Expect(res.Users[0].Key).ToNot(Equal(res.Users[1].Key))
+		})
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			rec := &Recorder[user.Key, user.Action]{}
+			DeferCleanup(userSvc.Actions().OnChange(rec.Record))
+			MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{
+				Users: []user.User{
+					{Name: "Ada", Role: rbacSvc.Builtin.ViewerKey},
+				},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
 		})
 		It("Should keep a key the caller gives", func(ctx SpecContext) {
 			key := uuid.New()

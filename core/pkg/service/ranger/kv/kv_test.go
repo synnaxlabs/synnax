@@ -177,6 +177,18 @@ var _ = Describe("KV", Ordered, func() {
 		))
 	})
 
+	It("Should refuse to create a pair whose key exists", func(ctx SpecContext) {
+		r := &ranger.Range{Name: "Range", TimeRange: telem.NewRangeSeconds(5, 10)}
+		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		w := kvSvc.NewWriter(tx)
+		Expect(w.Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "a"})).
+			To(Succeed())
+		Expect(w.Create(ctx, kv.Pair{Range: r.Key, Key: "key", Value: "b"})).
+			To(MatchError(validate.ErrValidation))
+		Expect(kvSvc.NewReader(tx).List(ctx, r.Key)).
+			To(Equal([]kv.Pair{{Range: r.Key, Key: "key", Value: "a"}}))
+	})
+
 	It("Should reject a pair on a range that does not exist", func(ctx SpecContext) {
 		missing := uuid.New()
 		err := kvSvc.NewWriter(tx).SetMany(ctx, []kv.Pair{
@@ -311,6 +323,28 @@ var _ = Describe("Dispatch", func() {
 		other := kv.Pair{Range: r.Key, Key: "other"}
 		Expect(apply(ctx, other.GorpKey(), set("value", "after"))).
 			To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should broadcast a create for each created pair", func(ctx SpecContext) {
+		rec := &Recorder[string, kv.Action]{}
+		DeferCleanup(kvSvc.Actions().OnChange(rec.Record))
+		created := []kv.Pair{
+			{Range: r.Key, Key: "a", Value: "1"},
+			{Range: r.Key, Key: "b", Value: "2"},
+		}
+		Expect(write(ctx, func(w kv.Writer) error {
+			return w.Create(ctx, created...)
+		})).To(Succeed())
+		frames := rec.Snapshot()
+		Expect(frames).To(HaveLen(2))
+		for i, p := range created {
+			Expect(frames[i]).To(Equal(frame{
+				Key:         p.GorpKey(),
+				DispatchKey: "dk",
+				Seq:         frames[i].Seq,
+				Actions:     []kv.Action{kv.NewCreateAction(kv.CreatePayload{Pair: p})},
+			}))
+		}
 	})
 
 	It("Should broadcast a set and an applied batch", func(ctx SpecContext) {

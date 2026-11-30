@@ -1,0 +1,69 @@
+{
+  "description": "A signed identifier field that is a multiplexor selects the fields for its value.",
+  "message": {
+    "name": "status",
+    "payload": {
+      "format": "binary",
+      "identifier": {
+        "type": "field",
+        "field": "00000000-0000-4000-8000-000000000001",
+        "value": {
+          "type": "integer",
+          "value": "-1"
+        }
+      },
+      "fields": [
+        {
+          "key": "00000000-0000-4000-8000-000000000001",
+          "name": "kind",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "multiplex_values": [],
+          "start_bit": 0,
+          "bit_length": 8,
+          "byte_order": "little_endian",
+          "kind": "integer"
+        },
+        {
+          "key": "00000000-0000-4000-8000-000000000002",
+          "name": "a",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "multiplex_values": [-1],
+          "start_bit": 8,
+          "bit_length": 8,
+          "byte_order": "little_endian",
+          "kind": "unsigned",
+          "multiplexor": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "key": "00000000-0000-4000-8000-000000000003",
+          "name": "b",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "multiplex_values": [1],
+          "start_bit": 16,
+          "bit_length": 8,
+          "byte_order": "little_endian",
+          "kind": "unsigned",
+          "multiplexor": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    },
+    "bindings": [
+      {
+        "field": "00000000-0000-4000-8000-000000000002",
+        "data_type": "uint8"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "samples": [42],
+      "hex": "ff2a00"
+    }
+  ]
+}

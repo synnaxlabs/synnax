@@ -42,7 +42,7 @@ describe("Group", () => {
     it("should build a create request", () => {
       expect(client.groups.createRequest({ name: "Pumps", parent: RACK })).toEqual({
         endpoint: "/group/create",
-        payload: { name: "Pumps", parent: RACK },
+        payload: { groups: [{ name: "Pumps", parent: RACK }] },
       });
     });
     it("should write a group with a key to the cache, and roll the write back", () => {

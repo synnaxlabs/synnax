@@ -38,7 +38,7 @@ var _ = Describe("Service", func() {
 		tx gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		e = openEnv(ctx, db, nil)
+		e = openEnv(ctx, db)
 		tx = DeferClose(db.OpenTx())
 	})
 
@@ -163,6 +163,16 @@ var _ = Describe("Service", func() {
 			s.Key = uuid.New()
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(retrieve(ctx, s.Key).Key).To(Equal(s.Key))
+		})
+
+		It("Should refuse a server whose key exists", func(ctx SpecContext) {
+			s := create(ctx)
+			s.Name = "Replaced"
+			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		DescribeTable(

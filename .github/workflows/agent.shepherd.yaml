@@ -40,7 +40,7 @@ concurrency:
 jobs:
   resolve:
     name: Resolve
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-build-bot
     permissions:
       contents: read
       issues: read

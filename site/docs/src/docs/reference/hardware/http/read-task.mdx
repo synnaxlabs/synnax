@@ -52,7 +52,7 @@ The **Source** under **Timestamp** of a message sets its timestamps:
 - **Poll time** -> the time halfway through the request.
 - **Payload value** -> the value of a timestamp **Field** of the message, in the format
   of that field: ISO 8601, or Unix time in seconds, milliseconds, microseconds, or
-  nanoseconds. A field with a default cannot give the timestamps.
+  nanoseconds. A field with a constant default cannot give the timestamps.
 
 When you upgrade the Core, it moves the fields of each read task from an earlier version
 into a new ICD named after the task, with one message for each endpoint.
@@ -208,8 +208,8 @@ The options of a field read values that its type alone cannot:
 - **Default** -> the task writes the default when the response has no value for the
   field. No value means that the pointer finds nothing. Except on a JSON channel, `null`
   is also no value, and so is `""` on a channel that is not a string or bytes channel.
-  With no default, the task skips the fields of the response on the field's index
-  channel. See [task options](#task-options) for **NaN fill**.
+  With no default, or a now or random default, the task skips the fields of the response
+  on the field's index channel. See [task options](#task-options) for **NaN fill**.
 - **Enum mapping** -> maps a text label in the response, such as `ON`, to a value of the
   field's type, such as `1`.
 
@@ -339,9 +339,9 @@ server.
 <Problem.Item message={"Field ... not found in response from ..."}>
 <Problem.Cause>
 
-The response has no value at the pointer, and the field has no default. The task skips
-the fields that share its index channel, or records `NaN` for a float field when **NaN
-fill** is on.
+The response has no value at the pointer, and the field has no default, or a now or
+random default. The task skips the fields that share its index channel, or records `NaN`
+for a float field when **NaN fill** is on.
 
 </Problem.Cause>
 <Problem.Fix>

@@ -29,19 +29,34 @@ const (
 
 // newStorage opens a StreamWriter that writes to the storage engine.
 func (s *Service) newStorage(ctx context.Context, cfg Config) (StreamWriter, error) {
-	storageCfg := cfg.toStorage()
-	virtual, err := virtualKeys(ctx, s.cfg.TS, storageCfg.Channels)
+	channels, err := s.cfg.TS.RetrieveChannels(ctx, cfg.Keys.Uint32()...)
 	if err != nil {
 		return nil, err
 	}
-	w, err := s.cfg.TS.NewStreamWriter(ctx, storageCfg)
+	var (
+		virtual []cesium.ChannelKey
+		indexes = make(map[cesium.ChannelKey]cesium.ChannelKey, len(channels))
+	)
+	for _, ch := range channels {
+		if ch.Virtual {
+			virtual = append(virtual, ch.Key)
+		} else if !ch.IsIndex && ch.Index != 0 {
+			indexes[ch.Key] = ch.Index
+		}
+	}
+	var stamper *indexStamper
+	if *cfg.AutoIndex {
+		cfg = withIndexes(cfg, indexes)
+		stamper = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
+	}
+	w, err := s.cfg.TS.NewStreamWriter(ctx, cfg.toStorage())
 	if err != nil {
 		return nil, err
 	}
 	pipe := plumber.New()
 	pipe.SetSegment(storageTSWriterAddr, w)
 	reqT := &confluence.LinearTransform[Request, cesium.WriterRequest]{}
-	reqT.Transform = newRequestTranslator(virtual)
+	reqT.Transform = newRequestTranslator(virtual, stamper)
 	resT := &confluence.LinearTransform[cesium.WriterResponse, Response]{}
 	resT.Transform = translateResponse
 	pipe.SetSegment(storageRequestsAddr, reqT)
@@ -56,25 +71,6 @@ func (s *Service) newStorage(ctx context.Context, cfg Config) (StreamWriter, err
 	lo.Must0(seg.RouteInletTo(storageRequestsAddr))
 	lo.Must0(seg.RouteOutletFrom(storageResponsesAddr))
 	return seg, nil
-}
-
-// virtualKeys returns the keys of the virtual channels among keys.
-func virtualKeys(
-	ctx context.Context,
-	db *cesium.DB,
-	keys []cesium.ChannelKey,
-) ([]cesium.ChannelKey, error) {
-	channels, err := db.RetrieveChannels(ctx, keys...)
-	if err != nil {
-		return nil, err
-	}
-	var virtual []cesium.ChannelKey
-	for _, ch := range channels {
-		if ch.Virtual {
-			virtual = append(virtual, ch.Key)
-		}
-	}
-	return virtual, nil
 }
 
 // unindexedStamper times each sample of a channel with no index 1ns after the one
@@ -125,12 +121,16 @@ func (st *unindexedStamper[K]) stamp(fr telem.Frame[K]) {
 
 func newRequestTranslator(
 	virtual []cesium.ChannelKey,
+	stamper *indexStamper,
 ) func(ctx context.Context, in Request) (cesium.WriterRequest, bool, error) {
 	st := newUnindexedStamper(virtual)
 	return func(ctx context.Context, in Request) (cesium.WriterRequest, bool, error) {
 		fr := in.Frame.ToStorage()
 		if in.Command == CommandWrite {
 			st.stamp(fr)
+			if stamper != nil {
+				fr = stamper.stamp(fr)
+			}
 		}
 		return cesium.WriterRequest{
 			Command: cesium.WriterCommand(in.Command),
