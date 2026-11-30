@@ -102,6 +102,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		OnTargetSet: map[string]func(context.Context, gorp.Tx, ICD) error{
 			"enumeration": s.dropRemovedWords(cfg.Enumeration),
 		},
+		// An enumeration replace rewrites the ICD outside any ICD write, so the service
+		// sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, ic ICD) error {
+			s.state.Dispatcher().
+				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: ic}))
+			return nil
+		},
 		Migrations:      versions.Migrations,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {

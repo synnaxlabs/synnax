@@ -14,8 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -234,6 +237,47 @@ var _ = Describe("Enumeration", func() {
 			Words:       []icd.Word{{Text: "Wclosed", Entry: "shut"}},
 		}))
 		Expect(*statesOf(stored, 1)).To(Equal(*states(pump.Key, "on")))
+	})
+
+	It("Should send an ICD that a replace rewrites as a create", func(
+		ctx SpecContext,
+	) {
+		db := openDB()
+		icds, enumerations := openService(ctx, db, imex.NewService())
+		from := enumeration.Enumeration{
+			Name:    "Valve",
+			Entries: []enumeration.Entry{{Key: "open", Value: 1, Name: "Open"}},
+		}
+		to := enumeration.Enumeration{
+			Name:    "Gate",
+			Entries: []enumeration.Entry{{Key: "up", Value: 1, Name: "Up"}},
+		}
+		var ic icd.ICD
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			created := []enumeration.Enumeration{from, to}
+			if err := enumerations.NewWriter(tx).CreateMany(ctx, created); err != nil {
+				return err
+			}
+			from, to = created[0], created[1]
+			ic = linked(from.Key, "open")
+			return icds.NewWriter(tx).Create(ctx, &ic)
+		})).To(Succeed())
+		rec := &Recorder[icd.Key, icd.Action]{}
+		DeferCleanup(icds.OnAction(rec.Record))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return enumerations.NewWriter(tx).Replace(ctx, from.Key, to.Key)
+		})).To(Succeed())
+		rewritten := retrieveICD(ctx, icds, db, ic.Key)
+		Expect(*statesOf(rewritten, 0)).To(Equal(icd.States{
+			Enumeration: to.Key,
+			Words:       []icd.Word{{Text: "Wopen", Entry: "up"}},
+		}))
+		frames := rec.Snapshot()
+		Expect(frames).To(HaveLen(1))
+		Expect(frames[0].Key).To(Equal(ic.Key))
+		Expect(frames[0].Actions).To(Equal([]icd.Action{
+			icd.NewCreateAction(icd.CreatePayload{ICD: rewritten}),
+		}))
 	})
 
 	It("Should keep the words of an enumeration that keeps its entries", func(
