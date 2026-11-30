@@ -98,17 +98,11 @@ func MigrateDigitalOutputChannels(
 	return channels, nil
 }
 
-// migrateDigitalOutputChannelsLines migrates the lines of a v1 digital output port.
+// migrateDigitalOutputChannelsLines migrates the lines of a v1 digital output port. It
+// leaves an unset state channel absent and drops a line with no command channel, since
+// no write reaches such a line.
 func migrateDigitalOutputChannelsLines(
 	_ context.Context,
-	old map[uint8]v1.CommandStatePair,
-) (map[uint8]channel.CommandStatePair, error) {
-	return commandedLines(old), nil
-}
-
-// commandedLines leaves an unset state channel absent and drops a line with no
-// command channel, since no write reaches such a line.
-func commandedLines(
 	old map[uint8]v1.CommandStatePair,
 ) map[uint8]channel.CommandStatePair {
 	lines := make(map[uint8]channel.CommandStatePair, len(old))

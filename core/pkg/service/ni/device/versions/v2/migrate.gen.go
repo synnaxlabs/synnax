@@ -92,10 +92,7 @@ func autoMigrateDigitalInputChannels(_ context.Context, old v1.DigitalInputChann
 }
 
 func autoMigrateDigitalOutputChannels(ctx context.Context, old v1.DigitalOutputChannels) (DigitalOutputChannels, error) {
-	lines, err := migrateDigitalOutputChannelsLines(ctx, old.Lines)
-	if err != nil {
-		return DigitalOutputChannels{}, err
-	}
+	lines := migrateDigitalOutputChannelsLines(ctx, old.Lines)
 	return DigitalOutputChannels{
 		Lines: lines,
 	}, nil
