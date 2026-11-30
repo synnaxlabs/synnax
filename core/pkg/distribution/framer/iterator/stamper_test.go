@@ -335,6 +335,27 @@ var _ = Describe("Time of clocks at different rates", func() {
 		return index, data
 	}
 
+	// openFaulty opens a node whose time reads fail while failing names the directory
+	// of
+	// the clock they read.
+	openFaulty := func(ctx SpecContext) (testutil.Node, *atomic.Pointer[string]) {
+		GinkgoHelper()
+		failing := &atomic.Pointer[string]{}
+		dist := openStored(ctx, cesium.WithFS(readHookFS{
+			FS: xfs.NewMem(),
+			onRead: func(dir string, n int) error {
+				// The data read looks up single stamps of the index, and the time read
+				// reads them in bulk, so only the time read fails.
+				if d := failing.Load(); d != nil && *d == dir &&
+					n > int(telem.TimestampT.Density()) {
+					return ErrFault
+				}
+				return nil
+			},
+		}))
+		return dist, failing
+	}
+
 	It("Should read the time of a slow clock's series beside a fast clock", func(
 		ctx SpecContext,
 	) {
@@ -423,19 +444,7 @@ var _ = Describe("Time of clocks at different rates", func() {
 	It("Should return the error of a failed time read from Error and Close", func(
 		ctx SpecContext,
 	) {
-		failing := &atomic.Pointer[string]{}
-		dist := openStored(ctx, cesium.WithFS(readHookFS{
-			FS: xfs.NewMem(),
-			onRead: func(dir string, n int) error {
-				// The data read looks up single stamps of the index, and the time read
-				// reads them in bulk, so only the time read fails.
-				if d := failing.Load(); d != nil && *d == dir &&
-					n > int(telem.TimestampT.Density()) {
-					return ErrFault
-				}
-				return nil
-			},
-		}))
+		dist, failing := openFaulty(ctx)
 		index, data := clocked(ctx, dist, "failing", 10, telem.Second)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
 			Keys:   channel.Keys{data.Key()},
@@ -453,17 +462,7 @@ var _ = Describe("Time of clocks at different rates", func() {
 	It("Should keep the error of a failed time read until a seek or SetBounds", func(
 		ctx SpecContext,
 	) {
-		failing := &atomic.Pointer[string]{}
-		dist := openStored(ctx, cesium.WithFS(readHookFS{
-			FS: xfs.NewMem(),
-			onRead: func(dir string, n int) error {
-				if d := failing.Load(); d != nil && *d == dir &&
-					n > int(telem.TimestampT.Density()) {
-					return ErrFault
-				}
-				return nil
-			},
-		}))
+		dist, failing := openFaulty(ctx)
 		index, data := clocked(ctx, dist, "kept", 20, telem.Second)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
 			Keys:   channel.Keys{data.Key()},
@@ -491,6 +490,22 @@ var _ = Describe("Time of clocks at different rates", func() {
 		failRead(iter.Next)
 		Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
 		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+	})
+
+	It("Should clear the error of a failed time read on a seek", func(ctx SpecContext) {
+		dist, failing := openFaulty(ctx)
+		index, data := clocked(ctx, dist, "cleared", 10, telem.Second)
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:   channel.Keys{data.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		dir := index.Key().String()
+		failing.Store(&dir)
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		failing.Store(nil)
+		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
 	})
 })
