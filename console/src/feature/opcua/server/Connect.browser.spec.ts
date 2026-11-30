@@ -74,6 +74,18 @@ const openStored = async (
   return { scan, result, name };
 };
 
+type Opened = Awaited<ReturnType<typeof openStored>>;
+
+/** Passes the next test, saves the server, and returns its stored security. */
+const saveSecurity = async ({ scan, result }: Opened) => {
+  const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+  pressSaveTrigger();
+  await accepted.answered;
+  const key = await result();
+  if (key == null) throw new Error("the modal closed without a server");
+  return (await client.opcua.servers.retrieve({ key })).connection.security;
+};
+
 const STORED = {
   ...OPCUA.Server.ZERO_FORM_VALUES.connection,
   endpoint: "opc.tcp://plc:4840",
@@ -563,30 +575,55 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should accept any certificate on a stored pinned server", async () => {
     const old = await createServerCertificate();
-    const { scan, result } = await openStored(async () => pinned(old.key));
+    const opened = await openStored(async () => pinned(old.key));
     fireEvent.click(await screen.findByText("Any certificate"));
-    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
-    await accepted.answered;
-    const key = await result();
-    if (key == null) throw new Error("the modal closed without a server");
-    const { connection } = await client.opcua.servers.retrieve({ key });
-    expect(connection.security).toMatchObject({
+    expect(await saveSecurity(opened)).toMatchObject({
       serverTrust: { type: "validation_disabled" },
     });
   });
 
   it("should trust the first certificate again on a stored pinned server", async () => {
     const old = await createServerCertificate();
-    const { scan, result } = await openStored(async () => pinned(old.key));
+    const opened = await openStored(async () => pinned(old.key));
     fireEvent.click(await screen.findByText("First certificate"));
-    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
-    await accepted.answered;
-    const key = await result();
-    if (key == null) throw new Error("the modal closed without a server");
-    const { connection } = await client.opcua.servers.retrieve({ key });
-    expect(connection.security).toMatchObject({ serverTrust: { type: "first_use" } });
+    expect(await saveSecurity(opened)).toMatchObject({
+      serverTrust: { type: "first_use" },
+    });
+  });
+
+  it("should secure a stored server at first use", async () => {
+    const opened = await openStored(async () => STORED);
+    fireEvent.click(screen.getByText("Sign"));
+    expect(await saveSecurity(opened)).toMatchObject({
+      mode: "sign",
+      serverTrust: { type: "first_use" },
+    });
+  });
+
+  it("should pin a saved certificate on a stored first-use server", async () => {
+    const saved = await createServerCertificate();
+    const opened = await openStored(async () => ({
+      ...STORED,
+      security: {
+        mode: "sign",
+        policy: "Basic256Sha256",
+        serverTrust: { type: "first_use" },
+      },
+    }));
+    fireEvent.click(await screen.findByText("Pinned certificate"));
+    fireEvent.click(await findDialogTriggerByText("Select a certificate"));
+    fireEvent.click(await findOption("certificate", saved.name));
+    await findDialogTriggerByText(saved.name);
+    expect(await saveSecurity(opened)).toMatchObject({
+      serverTrust: { type: "pinned", certificate: saved.key },
+    });
+  });
+
+  it("should remove the security of a stored pinned server", async () => {
+    const old = await createServerCertificate();
+    const opened = await openStored(async () => pinned(old.key));
+    fireEvent.click(await screen.findByText("None"));
+    expect(await saveSecurity(opened)).toEqual({ mode: "none" });
   });
 
   it("should keep the policy when the mode changes to sign and encrypt", async () => {
