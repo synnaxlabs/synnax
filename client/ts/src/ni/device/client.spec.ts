@@ -358,6 +358,7 @@ describe("NI device", async () => {
         serial: "NULLCHASSIS",
         resourceName: d.resourceName,
         model: d.model,
+        alias: d.alias,
       });
       await expect
         .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
