@@ -137,6 +137,27 @@ describe("LabJack.Device properties with typed devices", async () => {
     expect(ports).toMatchObject({ mux80Attached: true, analogInput: { AIN48: ain48 } });
   });
 
+  it("should take the Mux80 address lines when a T7 maps a Mux80 port", async () => {
+    const dev = await create();
+    const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
+    const index = await createChannel(true);
+    const dio20 = await createChannel(false, index);
+    const withLine = {
+      ...properties,
+      readIndex: index,
+      DI: { channels: { DIO20: dio20 } },
+    };
+    await LabJack.Device.writeProperties(client, dev.key, properties, withLine);
+    const ain48 = await createChannel(false, index);
+    await LabJack.Device.writeProperties(client, dev.key, withLine, {
+      ...withLine,
+      AI: { channels: { AIN48: ain48 } },
+    });
+    const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(ports).toMatchObject({ mux80Attached: true });
+    expect(ports.digitalInput).toEqual({});
+  });
+
   it("should give a T4 analog input the pin of its digital port", async () => {
     const dev = await create("t4");
     const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);

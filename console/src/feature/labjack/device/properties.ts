@@ -144,10 +144,13 @@ const pinOf = (model: labjack.device.Model, port: string): string => {
     : port;
 };
 
+// The T7 pins that address an attached Mux80.
+const MUX80_ADDRESS_LINES = ["DIO20", "DIO21", "DIO22"];
+
 /**
  * Removes from after the ports of other kinds whose pins a port that after newly maps
  * also uses, since the typed table refuses a pin with two roles. The latest configure
- * takes the pin.
+ * takes the pin. A T7 that maps a Mux80 port also takes the Mux80 address lines.
  */
 const releasePins = (
   model: labjack.device.Model,
@@ -160,6 +163,8 @@ const releasePins = (
       if (!(port in before[kind].channels)) claimed.set(pinOf(model, port), kind);
     }),
   );
+  if (model === "t7" && mapsMux80Port(after.AI.channels))
+    MUX80_ADDRESS_LINES.forEach((line) => claimed.set(line, "AI"));
   const keep = <V>(kind: (typeof PIN_KINDS)[number], channels: Record<string, V>) =>
     Object.fromEntries(
       Object.entries(channels).filter(([port]) => {
@@ -270,8 +275,9 @@ export const retrieveTarget = FLAGS.typedLabJackDevices
  * Writes the properties that changed from before to after, and keeps the channels that
  * another write stored since before. Writes the typed device table when
  * `typedLabJackDevices` is on. There, a port newly mapped takes its pin from a port of
- * another kind, and a write to the same port map that lands between the retrieve and
- * the set is lost, as the set replaces the whole map.
+ * another kind, a Mux80 port takes the Mux80 address lines DIO20 to DIO22, and a write
+ * to the same port map that lands between the retrieve and the set is lost, as the set
+ * replaces the whole map.
  */
 export const writeProperties = FLAGS.typedLabJackDevices ? writeTyped : writeGeneric;
 
