@@ -12,6 +12,7 @@ package claim_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -48,6 +49,20 @@ var _ = Describe("Claim", func() {
 	}
 	exclusive := func(tr telem.TimeRange) claim.Config[*int] {
 		return claim.Config[*int]{Open: open, TimeRange: tr, Exclusive: true}
+	}
+	// refused matches the refusal of an open on a held range that prints as tr.
+	refused := func(tr string) types.GomegaMatcher {
+		return SatisfyAll(
+			MatchError(claim.ErrHeld),
+			MatchError("time range "+tr+" is held by another writer: time range held"),
+		)
+	}
+	// invalid matches the refusal of a resize on a held range that prints as tr.
+	invalid := func(tr string) types.GomegaMatcher {
+		return SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError("time range "+tr+" is held by another writer: validation error"),
+		)
 	}
 	// opening returns live(10 * telem.SecondTS) with an Open that calls then only after
 	// release closes, and a channel that closes when that Open starts.
@@ -87,10 +102,7 @@ var _ = Describe("Claim", func() {
 			MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			Expect(s.Open(exclusive(
 				(5 * telem.SecondTS).Range(15 * telem.SecondTS),
-			))).Error().To(MatchError(claim.Error{
-				TimeRange: (10 * telem.SecondTS).Range(15 * telem.SecondTS),
-				Open:      true,
-			}))
+			))).Error().To(refused("1970-01-01T00:00:10Z - :15 (5s)"))
 		})
 
 		It("Should wait for an exclusive claim that it reaches to release", func() {
@@ -113,7 +125,19 @@ var _ = Describe("Claim", func() {
 		It("Should refuse a bounded claim that starts inside a claim", func() {
 			MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			Expect(s.Open(bounded(20 * telem.SecondTS))).Error().
-				To(MatchError(claim.ErrClaimed))
+				To(refused("1970-01-01T00:00:20Z - .000000001 (1ns)"))
+		})
+
+		It("Should refuse an open that reaches two claims", func() {
+			MustSucceed(s.Open(claim.Config[*int]{
+				Open:      open,
+				TimeRange: (5 * telem.SecondTS).Range(8 * telem.SecondTS),
+			}))
+			MustSucceed(s.Open(live(10 * telem.SecondTS)))
+			Expect(s.Open(claim.Config[*int]{
+				Open:      open,
+				TimeRange: (6 * telem.SecondTS).Range(12 * telem.SecondTS),
+			})).Error().To(refused("1970-01-01T00:00:10Z - :12 (2s)"))
 		})
 
 		It("Should let a live claim open over a bounded claim", func() {
@@ -263,10 +287,8 @@ var _ = Describe("Claim", func() {
 				TimeRange: (5 * telem.SecondTS).Range(8 * telem.SecondTS),
 			}))
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
-			Expect(c.MoveStart(6 * telem.SecondTS)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("because another writer holds it")),
-			))
+			Expect(c.MoveStart(6 * telem.SecondTS)).
+				To(invalid("1970-01-01T00:00:06Z - :08 (2s)"))
 		})
 
 		It("Should grow a bounded claim until it reaches another region", func() {
@@ -277,9 +299,8 @@ var _ = Describe("Claim", func() {
 				TimeRange: (20 * telem.SecondTS).Range(30 * telem.SecondTS),
 				Bounded:   true,
 			}))
-			Expect(c.Reach(25 * telem.SecondTS)).To(MatchError(claim.Error{
-				TimeRange: (20 * telem.SecondTS).Range(25 * telem.SecondTS),
-			}))
+			Expect(c.Reach(25 * telem.SecondTS)).
+				To(invalid("1970-01-01T00:00:20Z - :25 (5s)"))
 		})
 	})
 

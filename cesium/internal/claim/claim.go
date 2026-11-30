@@ -13,7 +13,6 @@
 package claim
 
 import (
-	"fmt"
 	"slices"
 	"sync"
 
@@ -23,40 +22,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrClaimed is wrapped by the refusal of an open that reaches a claim.
-var ErrClaimed = errors.New("time range claimed")
+// ErrHeld marks the refusal of an open that reaches a time range another writer holds.
+var ErrHeld = errors.New("time range held")
 
-// Error is the refusal of an open or a resize that reaches another claim. A refused
-// open wraps ErrClaimed, and a refused resize wraps validate.ErrValidation.
-type Error struct {
-	// TimeRange is the part of the other claim that the refused time range reaches.
-	TimeRange telem.TimeRange
-	// Open is true for a refused open.
-	Open bool
-}
-
-// Error implements error.
-func (e Error) Error() string {
-	if e.Open {
-		return fmt.Sprintf(
-			"cannot access time range %v because a writer holds it: %v",
-			e.TimeRange,
-			ErrClaimed,
-		)
-	}
-	return fmt.Sprintf(
-		"cannot write to time range %v because another writer holds it: %v",
-		e.TimeRange,
-		validate.ErrValidation,
-	)
-}
-
-// Unwrap returns the sentinel of the refusal.
-func (e Error) Unwrap() error {
-	if e.Open {
-		return ErrClaimed
-	}
-	return validate.ErrValidation
+// held returns sentinel wrapped with tr, the part of the time range that another
+// writer holds.
+func held(sentinel error, tr telem.TimeRange) error {
+	return errors.Wrapf(sentinel, "time range %v is held by another writer", tr)
 }
 
 // Config is the configuration of an open claim.
@@ -100,7 +72,9 @@ type region[R any] struct {
 
 // Open opens a claim on cfg.TimeRange. It joins the region the time range reaches, or
 // opens a new region with cfg.Open when there is none. It waits for a region that is
-// opening. A bounded or exclusive open is refused where it reaches a claim.
+// opening. It returns an error that wraps ErrHeld when a bounded or exclusive open
+// reaches a claim or an open reaches two claims, and the error of cfg.Open when that
+// fails.
 func (s *Set[R]) Open(cfg Config[R]) (*Claim[R], error) {
 	for {
 		c, created, opening, err := s.joinOrCreate(cfg)
@@ -132,17 +106,8 @@ func (s *Set[R]) joinOrCreate(cfg Config[R]) (
 		if r.opening != nil {
 			return nil, nil, r.opening, nil
 		}
-		if alone {
-			return nil, nil, nil, Error{
-				TimeRange: cfg.TimeRange.Intersection(r.timeRange),
-				Open:      true,
-			}
-		}
-		if joined != nil {
-			return nil, nil, nil, errors.Newf(
-				"time range %s reaches two claims",
-				cfg.TimeRange,
-			)
+		if alone || joined != nil {
+			return nil, nil, nil, held(ErrHeld, cfg.TimeRange.Intersection(r.timeRange))
 		}
 		joined = r
 	}
@@ -292,7 +257,7 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 			continue
 		}
 		if o.timeRange.OverlapsWith(grown) {
-			return Error{TimeRange: grown.Intersection(o.timeRange)}
+			return held(validate.ErrValidation, grown.Intersection(o.timeRange))
 		}
 	}
 	r.timeRange = grown
