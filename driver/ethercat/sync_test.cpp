@@ -157,7 +157,7 @@ TEST(Sync, MatchesZeroSerialSlaveByBusOrder) {
     const MasterStore store(env.client);
     auto m = sync_master(env, masters);
     std::vector found{found_slave(m, 0, 1), found_slave(m, 0, 2)};
-    assign_bus_keys(found, m, {});
+    assign_bus_keys(found, m, {}, found);
     ASSERT_NIL(slaves.sync(found));
     ASSERT_NIL(store.write_bus_order(m.key, {found[0].key, found[1].key}));
     m = ASSERT_NIL_P(env.client->ethercat.masters.retrieve(m.key));
@@ -166,7 +166,7 @@ TEST(Sync, MatchesZeroSerialSlaveByBusOrder) {
         synnax::ethercat::slave::Where{.master = m.key}
     ));
     std::vector rescan{found_slave(m, 0, 1), found_slave(m, 0, 2)};
-    assign_bus_keys(rescan, m, stored);
+    assign_bus_keys(rescan, m, stored, rescan);
     ASSERT_EQ(rescan[0].key, m.slaves[0]);
     ASSERT_EQ(rescan[1].key, m.slaves[1]);
     ASSERT_NIL(slaves.sync(rescan));
@@ -285,7 +285,7 @@ TEST(Sync, KeepsSlavesWithRepeatedSerial) {
     );
     const auto m = sync_master(env, masters);
     std::vector found{found_slave(m, env.serial), found_slave(m, env.serial)};
-    assign_bus_keys(found, m, {});
+    assign_bus_keys(found, m, {}, found);
     ASSERT_NIL(slaves.sync(found));
     const auto stored = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
         synnax::ethercat::slave::Where{.master = m.key}

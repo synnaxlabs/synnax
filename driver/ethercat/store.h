@@ -89,17 +89,19 @@ std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
 
 /// @brief gives a key to each found slave that matches by bus position, and sets its
 /// serial number to 0 so that match_key and find use the key. A slave matches by bus
-/// position when it has no serial number, when its serial number repeats among found
-/// slaves of its model, as on hardware with a fixed serial number, or when its bus
-/// position holds a stored slave of its model with no serial number and no stored slave
-/// has its serial number. It takes the key of a stored slave of its model with no
-/// serial number or with its own: first the one at its bus position, then one that no
-/// position claimed, and a new key when none is left. found holds the slaves of one
-/// master in bus order, and stored_slaves the stored slaves of that master.
+/// position when it has no serial number, when its serial number repeats among the
+/// found slaves of its model on the rack, as on hardware with a fixed serial number, or
+/// when its bus position holds a stored slave of its model with no serial number and no
+/// stored slave has its serial number. It takes the key of a stored slave of its model
+/// with no serial number or with its own: first the one at its bus position, then one
+/// that no position claimed, and a new key when none is left. found holds the slaves of
+/// one master in bus order, stored_slaves the stored slaves of that master, and rack
+/// the found slaves of every master on the rack, before any of them got keys.
 inline void assign_bus_keys(
     std::vector<SlaveResource> &found,
     const MasterResource &stored,
-    const std::vector<SlaveResource> &stored_slaves
+    const std::vector<SlaveResource> &stored_slaves,
+    const std::vector<SlaveResource> &rack
 ) {
     const auto same_model = [](const SlaveResource &a, const SlaveResource &b) {
         return a.vendor_id == b.vendor_id && a.product_code == b.product_code;
@@ -116,7 +118,7 @@ inline void assign_bus_keys(
     const auto by_position = [&](const std::size_t pos) {
         const auto &s = found[pos];
         if (s.serial == 0) return true;
-        const auto repeats = std::ranges::count_if(found, [&](const auto &o) {
+        const auto repeats = std::ranges::count_if(rack, [&](const auto &o) {
             return same_serial(o, s);
         });
         if (repeats > 1) return true;

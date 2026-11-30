@@ -75,7 +75,7 @@ TEST(Store, AssignBusKeysReusesStoredKey) {
     second.key = x::uuid::create();
     const MasterResource stored{.slaves = {first.key, second.key}};
     std::vector found{zero_serial(1), zero_serial(2)};
-    assign_bus_keys(found, stored, {second, first});
+    assign_bus_keys(found, stored, {second, first}, found);
     ASSERT_EQ(found[0].key, first.key);
     ASSERT_EQ(found[1].key, second.key);
 }
@@ -87,7 +87,7 @@ TEST(Store, AssignBusKeysCreatesNewKey) {
     stored_slave.key = x::uuid::create();
     const MasterResource stored{.slaves = {stored_slave.key}};
     std::vector found{zero_serial(2), zero_serial(1)};
-    assign_bus_keys(found, stored, {stored_slave});
+    assign_bus_keys(found, stored, {stored_slave}, found);
     ASSERT_NE(found[0].key, stored_slave.key);
     ASSERT_FALSE(found[0].key.is_nil());
     ASSERT_FALSE(found[1].key.is_nil());
@@ -97,7 +97,7 @@ TEST(Store, AssignBusKeysCreatesNewKey) {
 /// @brief it should leave the key of a slave with a serial number unset.
 TEST(Store, AssignBusKeysSkipsSerial) {
     std::vector found{SlaveResource{.serial = 4}};
-    assign_bus_keys(found, MasterResource{}, {});
+    assign_bus_keys(found, MasterResource{}, {}, found);
     ASSERT_TRUE(found[0].key.is_nil());
 }
 
@@ -109,7 +109,7 @@ TEST(Store, AssignBusKeysSkipsStoredSerial) {
     stored_slave.serial = 5;
     const MasterResource stored{.slaves = {stored_slave.key}};
     std::vector found{zero_serial(1)};
-    assign_bus_keys(found, stored, {stored_slave});
+    assign_bus_keys(found, stored, {stored_slave}, found);
     ASSERT_NE(found[0].key, stored_slave.key);
 }
 
@@ -121,7 +121,7 @@ TEST(Store, AssignBusKeysFallsBackToUnclaimed) {
     auto second = zero_serial(1);
     second.key = x::uuid::create();
     std::vector found{zero_serial(1), zero_serial(1), zero_serial(1)};
-    assign_bus_keys(found, MasterResource{}, {first, second});
+    assign_bus_keys(found, MasterResource{}, {first, second}, found);
     ASSERT_EQ(found[0].key, first.key);
     ASSERT_EQ(found[1].key, second.key);
     ASSERT_NE(found[2].key, first.key);
@@ -136,7 +136,7 @@ TEST(Store, AssignBusKeysPrefersBusPosition) {
     first.key = x::uuid::create();
     const MasterResource stored{.slaves = {x::uuid::create(), first.key}};
     std::vector found{zero_serial(1), zero_serial(1)};
-    assign_bus_keys(found, stored, {first});
+    assign_bus_keys(found, stored, {first}, found);
     ASSERT_EQ(found[1].key, first.key);
     ASSERT_NE(found[0].key, first.key);
 }
@@ -183,7 +183,7 @@ TEST(Store, AssignBusKeysKeysRepeatedSerials) {
     stored_slave.key = x::uuid::create();
     const MasterResource stored{.slaves = {stored_slave.key}};
     std::vector found{repeated, repeated};
-    assign_bus_keys(found, stored, {stored_slave});
+    assign_bus_keys(found, stored, {stored_slave}, found);
     ASSERT_EQ(found[0].key, stored_slave.key);
     ASSERT_FALSE(found[1].key.is_nil());
     ASSERT_NE(found[1].key, stored_slave.key);
@@ -193,6 +193,21 @@ TEST(Store, AssignBusKeysKeysRepeatedSerials) {
     ASSERT_NE(store.match_key(found[0]), store.match_key(found[1]));
 }
 
+/// @brief it should key slaves that share a serial number on two masters of one rack
+/// by bus position.
+TEST(Store, AssignBusKeysKeysSerialsRepeatedAcrossMasters) {
+    const SlaveResource repeated{.serial = 9, .vendor_id = 2, .product_code = 5};
+    std::vector first{repeated};
+    std::vector second{repeated};
+    const std::vector rack{repeated, repeated};
+    assign_bus_keys(first, MasterResource{}, {}, rack);
+    assign_bus_keys(second, MasterResource{}, {}, rack);
+    ASSERT_EQ(first[0].serial, 0U);
+    ASSERT_EQ(second[0].serial, 0U);
+    const SlaveStore store(nullptr);
+    ASSERT_NE(store.match_key(first[0]), store.match_key(second[0]));
+}
+
 /// @brief it should give a slave whose serial number no longer repeats the key of the
 /// stored slave of its model with no serial number at its bus position.
 TEST(Store, AssignBusKeysKeepsSlaveWhoseSerialStopsRepeating) {
@@ -200,7 +215,7 @@ TEST(Store, AssignBusKeysKeepsSlaveWhoseSerialStopsRepeating) {
     stored_slave.key = x::uuid::create();
     const MasterResource stored{.slaves = {stored_slave.key}};
     std::vector found{SlaveResource{.serial = 9, .vendor_id = 2, .product_code = 5}};
-    assign_bus_keys(found, stored, {stored_slave});
+    assign_bus_keys(found, stored, {stored_slave}, found);
     ASSERT_EQ(found[0].key, stored_slave.key);
     ASSERT_EQ(found[0].serial, 0U);
 }
@@ -215,7 +230,7 @@ TEST(Store, AssignBusKeysKeepsStoredSerialMatch) {
     by_serial.serial = 9;
     const MasterResource stored{.slaves = {at_position.key}};
     std::vector found{SlaveResource{.serial = 9, .vendor_id = 2, .product_code = 5}};
-    assign_bus_keys(found, stored, {at_position, by_serial});
+    assign_bus_keys(found, stored, {at_position, by_serial}, found);
     ASSERT_TRUE(found[0].key.is_nil());
     ASSERT_EQ(found[0].serial, 9U);
 }
