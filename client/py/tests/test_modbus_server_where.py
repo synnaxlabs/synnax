@@ -47,4 +47,4 @@ class TestModbusServerRetrieveRequest:
     def test_rejects_an_unknown_field(self) -> None:
         """Should reject a field the request does not have."""
         with pytest.raises(ValidationError):
-            sy.modbus.server.RetrieveRequest.model_validate({"order": "name"})
+            sy.modbus.server.RetrieveRequest.model_validate({"reads": []})
