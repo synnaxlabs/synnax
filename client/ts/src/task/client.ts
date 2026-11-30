@@ -1065,6 +1065,7 @@ const writeCommands = async (
   try {
     await w.write(COMMAND_CHANNEL_NAME, commands);
   } catch (err) {
+    // The write error is the cause; a close error would only hide it.
     await w.close().catch(() => {});
     throw err;
   }
