@@ -71,8 +71,6 @@ describe("Channel", () => {
       const channels: NI.Task.DOChannel[] = [];
       const result = Channel.createNextDO(channels);
       expect(result).toEqual({
-        cmdChannel: 0,
-        stateChannel: 0,
         key: expect.any(String),
         line: 0,
         port: 0,
@@ -226,7 +224,8 @@ describe("Channel", () => {
       const result = Channel.createNextAO(channels);
       expect(result.port).toBe(0);
       expect(result.key.length).toBeGreaterThan(0);
-      expect(result).toMatchObject({ cmdChannel: 0, stateChannel: 0 });
+      expect(result).not.toHaveProperty("command");
+      expect(result).not.toHaveProperty("state");
     });
 
     it("should create a new AI channel with the next available port number", () => {
@@ -235,21 +234,22 @@ describe("Channel", () => {
           type: "ao_voltage",
           key: "1",
           port: 0,
-          cmdChannel: 3,
-          stateChannel: 10,
+          command: 3,
+          state: 10,
         }),
         ni.aoVoltageChannelZ.parse({
           type: "ao_voltage",
           key: "2",
           port: 1,
-          cmdChannel: 4,
-          stateChannel: 11,
+          command: 4,
+          state: 11,
         }),
       ];
       const result = Channel.createNextAO(channels);
       expect(result.port).toBe(2);
       expect(result.key).toBeDefined();
-      expect(result).toMatchObject({ cmdChannel: 0, stateChannel: 0 });
+      expect(result).not.toHaveProperty("command");
+      expect(result).not.toHaveProperty("state");
     });
 
     it("should copy a commanded channel without its Synnax channels", () => {
@@ -258,8 +258,8 @@ describe("Channel", () => {
           type: "ao_current",
           key: "1",
           port: 0,
-          cmdChannel: 3,
-          stateChannel: 10,
+          command: 3,
+          state: 10,
           cmdChannelName: "named_cmd",
         }),
       ];
@@ -267,10 +267,10 @@ describe("Channel", () => {
       expect(result).toMatchObject({
         type: "ao_current",
         port: 1,
-        cmdChannel: 0,
-        stateChannel: 0,
         cmdChannelName: "",
       });
+      expect(result).not.toHaveProperty("command");
+      expect(result).not.toHaveProperty("state");
     });
 
     it("should copy properties from the specified index channel", () => {
@@ -284,7 +284,7 @@ describe("Channel", () => {
       expect(result.key).not.toBe("2");
       expect(result.key.length).toBeGreaterThan(0);
       expect(result.port).toBe(2);
-      expect(result).not.toHaveProperty("cmdChannel");
+      expect(result).not.toHaveProperty("command");
     });
   });
 

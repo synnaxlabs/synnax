@@ -84,18 +84,18 @@ tsk = sy.ni.AnalogWriteTask(
     channels=[
         sy.ni.AOVoltageChannel(
             # The cmd channel will be used to send commands to the device.
-            cmd_channel=ao_0_cmd.key,
+            command=ao_0_cmd.key,
             # The state channel will be used to store the state of the analog output
             # after it has been commanded.
-            state_channel=ao_0_state.key,
+            state=ao_0_state.key,
             # The port on the device that the analog output is connected to.
             port=0,
             # The minimum and maximum voltage values for the output.
             range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
         ),
         sy.ni.AOVoltageChannel(
-            cmd_channel=ao_1_cmd.key,
-            state_channel=ao_1_state.key,
+            command=ao_1_cmd.key,
+            state=ao_1_state.key,
             port=1,
             range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
         ),

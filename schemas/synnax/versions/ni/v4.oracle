@@ -223,7 +223,10 @@ BaseAOChannel struct extends v3.BaseAOChannel {
 
 CommandedChannel struct extends channel.CommandStatePair {
     command?           {
-        @doc value "is the channel that commands the output, absent until the task is configured."
+        @doc value """
+            is the channel that commands the output, absent until the task is
+            configured.
+        """
     }
     cmd_channel_name   string = "" {
         @doc value "is the human-readable name of the command channel."

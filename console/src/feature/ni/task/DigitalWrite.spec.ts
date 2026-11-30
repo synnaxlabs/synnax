@@ -101,13 +101,13 @@ describe("DigitalWrite", () => {
     expect(created.type).toBe(NI.Task.DIGITAL_WRITE_TYPE);
     expect(created.rack).toBe(dev.rack);
     const [c0, c1] = created.config.channels;
-    expect(c0.cmdChannel).not.toBe(0);
-    expect(c1.stateChannel).not.toBe(0);
+    expect(c0.command).toBeDefined();
+    expect(c1.state).toBeDefined();
 
     const identifier = dev.properties.identifier;
-    const cmd = await client.channels.retrieve(c0.cmdChannel);
+    const cmd = await client.channels.retrieve(c0.command ?? 0);
     expect(cmd.name).toBe(`${identifier}_do_0_0_cmd`);
-    const state = await client.channels.retrieve(c1.stateChannel);
+    const state = await client.channels.retrieve(c1.state ?? 0);
     expect(state.name).toBe(`${identifier}_do_0_1_state`);
 
     const updated = await client.devices.retrieve({
@@ -115,12 +115,12 @@ describe("DigitalWrite", () => {
       schemas: NI.Device.SCHEMAS,
     });
     expect(updated.properties.digitalOutput.channels["0l0"]).toEqual({
-      command: c0.cmdChannel,
-      state: c0.stateChannel,
+      command: c0.command,
+      state: c0.state,
     });
     expect(updated.properties.digitalOutput.channels["0l1"]).toEqual({
-      command: c1.cmdChannel,
-      state: c1.stateChannel,
+      command: c1.command,
+      state: c1.state,
     });
     const stateIndex = await client.channels.retrieve(
       updated.properties.digitalOutput.stateIndex,
@@ -142,7 +142,9 @@ describe("DigitalWrite", () => {
       rendered.draft.key,
       NI.Task.DIGITAL_WRITE_SCHEMAS,
     );
-    const cmd = await client.channels.retrieve(deployed.config.channels[0].cmdChannel);
+    const cmd = await client.channels.retrieve(
+      deployed.config.channels[0].command ?? 0,
+    );
     await screen.findByText(cmd.name);
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Line"), "7");
     await waitFor(async () => {
@@ -151,8 +153,8 @@ describe("DigitalWrite", () => {
         schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
       });
       expect(saved.config.channels[0].line).toBe(7);
-      expect(saved.config.channels[0].cmdChannel).toBe(0);
-      expect(saved.config.channels[0].stateChannel).toBe(0);
+      expect(saved.config.channels[0].command).toBeUndefined();
+      expect(saved.config.channels[0].state).toBeUndefined();
     });
     expect(screen.queryByText(cmd.name)).toBeNull();
   });
@@ -178,9 +180,9 @@ describe("DigitalWrite", () => {
       schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
     });
     const [c0] = created.config.channels;
-    const cmd = await client.channels.retrieve(c0.cmdChannel);
+    const cmd = await client.channels.retrieve(c0.command ?? 0);
     expect(cmd.name).toBe(cmdName);
-    const state = await client.channels.retrieve(c0.stateChannel);
+    const state = await client.channels.retrieve(c0.state ?? 0);
     expect(state.name).toBe(stateName);
     const cmdIndex = await client.channels.retrieve(cmd.index);
     expect(cmdIndex.name).toBe(`${cmdName}_time`);
@@ -198,8 +200,8 @@ describe("DigitalWrite", () => {
     });
     first.unmount();
     const [bound] = firstTask.config.channels;
-    const cmd = await client.channels.retrieve(bound.cmdChannel);
-    const state = await client.channels.retrieve(bound.stateChannel);
+    const cmd = await client.channels.retrieve(bound.command ?? 0);
+    const state = await client.channels.retrieve(bound.state ?? 0);
     const ch = createChannel(0, 0);
     const second = await renderDigitalWrite(createConfig([ch], dev.key));
     await screen.findByText(cmd.name);
@@ -209,8 +211,8 @@ describe("DigitalWrite", () => {
         key: second.draft.key,
         schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
       });
-      expect(saved.config.channels[0].cmdChannel).toBe(bound.cmdChannel);
-      expect(saved.config.channels[0].stateChannel).toBe(bound.stateChannel);
+      expect(saved.config.channels[0].command).toBe(bound.command);
+      expect(saved.config.channels[0].state).toBe(bound.state);
     });
     const renamed = uniqueName("valve_cmd");
     const editID = Task.getChannelNameID(ch.key, "cmd");
@@ -218,7 +220,7 @@ describe("DigitalWrite", () => {
     const el = await awaitTextEditing(editID);
     act(() => commitTextEdit(el, renamed));
     await waitFor(async () => {
-      const after = await client.channels.retrieve(bound.cmdChannel);
+      const after = await client.channels.retrieve(bound.command ?? 0);
       expect(after.name).toBe(renamed);
     });
   });
@@ -240,8 +242,8 @@ describe("DigitalWrite", () => {
         key: second.draft.key,
         schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
       });
-      expect(again.config.channels[0].cmdChannel).toBe(
-        firstTask.config.channels[0].cmdChannel,
+      expect(again.config.channels[0].command).toBe(
+        firstTask.config.channels[0].command,
       );
     });
   });
@@ -270,8 +272,8 @@ describe("DigitalWrite disabled channels", () => {
       first.draft.key,
       NI.Task.DIGITAL_WRITE_SCHEMAS,
     );
-    expect(config.channels[1].cmdChannel).toBe(config.channels[0].cmdChannel);
-    expect(config.channels[1].stateChannel).toBe(config.channels[0].stateChannel);
+    expect(config.channels[1].command).toBe(config.channels[0].command);
+    expect(config.channels[1].state).toBe(config.channels[0].state);
     first.unmount();
     const second = await renderDigitalWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);

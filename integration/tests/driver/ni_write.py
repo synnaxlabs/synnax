@@ -12,7 +12,12 @@
 from pydantic import ValidationError
 
 import synnax as sy
-from tests.driver.ni_task import NIAnalogWriteTaskCase, NIDigitalWriteTaskCase
+from tests.driver.ni_task import (
+    NIAnalogWriteTaskCase,
+    NIDigitalWriteTaskCase,
+    command_keys,
+    state_keys as state_keys_of,
+)
 from tests.driver.task import (
     create_channel,
     create_index,
@@ -29,13 +34,13 @@ def _do_channels(
     state_idx = create_index(client, "ni_do_state_time")
     return [
         sy.ni.DOChannel(
-            cmd_channel=create_channel(
+            command=create_channel(
                 client,
                 name=f"ni_do_cmd_{i}",
                 data_type=sy.DataType.UINT8,
                 index=cmd_idx.key,
             ),
-            state_channel=create_channel(
+            state=create_channel(
                 client,
                 name=f"ni_do_state_{i}",
                 data_type=sy.DataType.UINT8,
@@ -165,13 +170,13 @@ def _ao_voltage_channels(
         scaled_units="Volts",
     )
     map_scaled = sy.ni.AOVoltageChannel(
-        cmd_channel=create_channel(
+        command=create_channel(
             client,
             name="ni_ao_volt_cmd_0",
             data_type=sy.DataType.FLOAT64,
             index=cmd_idx.key,
         ),
-        state_channel=create_channel(
+        state=create_channel(
             client,
             name="ni_ao_volt_state_0",
             data_type=sy.DataType.FLOAT64,
@@ -182,13 +187,13 @@ def _ao_voltage_channels(
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOVoltageChannel(
-        cmd_channel=create_channel(
+        command=create_channel(
             client,
             name="ni_ao_volt_cmd_1",
             data_type=sy.DataType.FLOAT64,
             index=cmd_idx.key,
         ),
-        state_channel=create_channel(
+        state=create_channel(
             client,
             name="ni_ao_volt_state_1",
             data_type=sy.DataType.FLOAT64,
@@ -198,13 +203,13 @@ def _ao_voltage_channels(
         range=spatial.ClosedBounds(lower=-10, upper=10),
     )
     lin_scaled = sy.ni.AOVoltageChannel(
-        cmd_channel=create_channel(
+        command=create_channel(
             client,
             name="ni_ao_volt_cmd_2",
             data_type=sy.DataType.FLOAT64,
             index=cmd_idx.key,
         ),
-        state_channel=create_channel(
+        state=create_channel(
             client,
             name="ni_ao_volt_state_2",
             data_type=sy.DataType.FLOAT64,
@@ -243,13 +248,13 @@ def _ao_current_channels(
         scaled_units="Amps",
     )
     map_scaled = sy.ni.AOCurrentChannel(
-        cmd_channel=create_channel(
+        command=create_channel(
             client,
             name="ni_ao_curr_cmd_0",
             data_type=sy.DataType.FLOAT64,
             index=cmd_idx.key,
         ),
-        state_channel=create_channel(
+        state=create_channel(
             client,
             name="ni_ao_curr_state_0",
             data_type=sy.DataType.FLOAT64,
@@ -260,13 +265,13 @@ def _ao_current_channels(
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOCurrentChannel(
-        cmd_channel=create_channel(
+        command=create_channel(
             client,
             name="ni_ao_curr_cmd_1",
             data_type=sy.DataType.FLOAT64,
             index=cmd_idx.key,
         ),
-        state_channel=create_channel(
+        state=create_channel(
             client,
             name="ni_ao_curr_state_1",
             data_type=sy.DataType.FLOAT64,
@@ -276,13 +281,13 @@ def _ao_current_channels(
         range=spatial.ClosedBounds(lower=0.004, upper=0.020),
     )
     lin_scaled = sy.ni.AOCurrentChannel(
-        cmd_channel=create_channel(
+        command=create_channel(
             client,
             name="ni_ao_curr_cmd_2",
             data_type=sy.DataType.FLOAT64,
             index=cmd_idx.key,
         ),
-        state_channel=create_channel(
+        state=create_channel(
             client,
             name="ni_ao_curr_state_2",
             data_type=sy.DataType.FLOAT64,
@@ -358,8 +363,8 @@ def _send_oob_and_assert_state_clamped(
     commanded = [
         ch for ch in tsk.config.channels if not isinstance(ch, sy.ni.AOFuncGenChannel)
     ]
-    cmd_keys = [ch.cmd_channel for ch in commanded]
-    state_keys = [ch.state_channel for ch in commanded]
+    cmd_keys = command_keys(commanded)
+    state_keys = state_keys_of(commanded)
 
     channels = client.channels.retrieve(cmd_keys)
     index_keys = list({ch.index for ch in channels if ch.index != 0})

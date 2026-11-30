@@ -71,13 +71,13 @@ class CDAQDigitalWrite(NIDigitalWriteTaskCase):
         state_idx = create_index(client, "hitl_cdaq_do_state_time")
         return [
             sy.ni.DOChannel(
-                cmd_channel=create_channel(
+                command=create_channel(
                     client,
                     name=f"hitl_cdaq_do_cmd_{i}",
                     data_type=sy.DataType.UINT8,
                     index=cmd_idx.key,
                 ),
-                state_channel=create_channel(
+                state=create_channel(
                     client,
                     name=f"hitl_cdaq_do_state_{i}",
                     data_type=sy.DataType.UINT8,

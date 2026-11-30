@@ -403,8 +403,8 @@ class TestNITask:
                     "key": "AnalogOut1",
                     "type": "ao_voltage",
                     "disabled": False,
-                    "cmd_channel": 1048610,
-                    "state_channel": 1048611,
+                    "command": 1048610,
+                    "state": 1048611,
                     "port": 0,
                     "range": {"lower": -10.0, "upper": 10.0},
                     "units": "Volts",
@@ -603,8 +603,8 @@ class TestNITask:
                 {
                     "key": "Xph3kNL7twt",
                     "disabled": False,
-                    "cmd_channel": 1048605,
-                    "state_channel": 1048603,
+                    "command": 1048605,
+                    "state": 1048603,
                     "port": 0,
                     "line": 1,
                 }

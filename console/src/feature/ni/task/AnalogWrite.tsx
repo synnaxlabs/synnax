@@ -70,9 +70,9 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const names = isGenerated(item)
     ? {}
     : {
-        channel: item.cmdChannel,
+        channel: item.command ?? 0,
         defaultName: device == null ? undefined : ANALOG_OUTPUT.name(item, device),
-        stateChannel: item.stateChannel,
+        stateChannel: item.state ?? 0,
         stateDefaultName:
           device == null ? undefined : analogOutputStateName(item, device),
       };
@@ -114,7 +114,7 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<AOChannel>) => {
         isGenerated(value)
           ? undefined
           : {
-              channel: value.cmdChannel,
+              channel: value.command ?? 0,
               path: deep.variant(path, "type", value.type).cmdChannelName,
               defaultName:
                 device == null ? undefined : ANALOG_OUTPUT.name(value, device),
@@ -137,7 +137,7 @@ const Form: FC = () => {
     const pair =
       dev.channels.channels[ch.port.toString()] ??
       PlatformDevice.ZERO_COMMAND_STATE_PAIR;
-    return { cmdChannel: pair.command, stateChannel: pair.state };
+    return { command: pair.command, state: pair.state };
   };
   const ports =
     dev?.hardware == null
@@ -162,6 +162,7 @@ const Form: FC = () => {
       createChannel={(channels, copy) => Channel.createNextAO(channels, { copy }, dev)}
       contextMenuItems={contextMenuItems}
       resolve={resolve}
+      bindingsOptional
       ports={ports}
     />
   );
@@ -271,7 +272,7 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
   config.channels = config.channels.map((c) => {
     if (isGenerated(c)) return c;
     const pair = ao.channels[c.port.toString()];
-    return { ...c, cmdChannel: pair.command, stateChannel: pair.state };
+    return { ...c, command: pair.command, state: pair.state };
   });
   return [config, dev.rack];
 };

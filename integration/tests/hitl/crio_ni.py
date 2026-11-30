@@ -22,7 +22,9 @@ import synnax as sy
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NIAnalogWriteTaskCase,
+    command_keys,
     retrieve_present_device,
+    state_keys,
 )
 from tests.driver.task import create_channel, create_index, delete_channels
 from tests.hitl.crio_case import CRIOCase
@@ -88,13 +90,13 @@ class CRIOAnalogWrite(CRIOCase, NIAnalogWriteTaskCase):
         state_idx = create_index(client, "hitl_crio_ao_state_time")
         return [
             sy.ni.AOVoltageChannel(
-                cmd_channel=create_channel(
+                command=create_channel(
                     client,
                     name=f"hitl_crio_ao_cmd_{i}",
                     data_type=sy.DataType.FLOAT64,
                     index=cmd_idx.key,
                 ),
-                state_channel=create_channel(
+                state=create_channel(
                     client,
                     name=f"hitl_crio_ao_state_{i}",
                     data_type=sy.DataType.FLOAT64,
@@ -125,7 +127,7 @@ class CRIOAnalogLoopback(CRIOAnalogRead):
             channels=outputs,
         )
         self.client.tasks.configure(write)
-        commands = [ch.cmd_channel for ch in outputs]
+        commands = command_keys(outputs)
         cmd_index = self.client.channels.retrieve(commands[0]).index
         try:
             with (
@@ -152,7 +154,7 @@ class CRIOAnalogLoopback(CRIOAnalogRead):
             self.client.tasks.delete(write.key)
             delete_channels(
                 self.client,
-                commands + [ch.state_channel for ch in outputs],
+                commands + state_keys(outputs),
             )
 
     def _wait_for_levels(

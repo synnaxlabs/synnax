@@ -168,13 +168,13 @@ describe("AnalogWrite", () => {
     expect(created.type).toBe(NI.Task.ANALOG_WRITE_TYPE);
     expect(created.rack).toBe(dev.rack);
     const [c0] = commanded(created.config.channels);
-    expect(c0.cmdChannel).not.toBe(0);
-    expect(c0.stateChannel).not.toBe(0);
+    expect(c0.command).toBeDefined();
+    expect(c0.state).toBeDefined();
 
     const identifier = dev.properties.identifier;
-    const cmd = await client.channels.retrieve(c0.cmdChannel);
+    const cmd = await client.channels.retrieve(c0.command ?? 0);
     expect(cmd.name).toBe(`${identifier}_ao_0_cmd`);
-    const state = await client.channels.retrieve(c0.stateChannel);
+    const state = await client.channels.retrieve(c0.state ?? 0);
     expect(state.name).toBe(`${identifier}_ao_0_state`);
     const cmdIndex = await client.channels.retrieve(cmd.index);
     expect(cmdIndex.name).toBe(`${identifier}_ao_0_cmd_time`);
@@ -186,8 +186,8 @@ describe("AnalogWrite", () => {
     });
     expect(updated.properties.analogOutput.stateIndex).not.toBe(0);
     expect(updated.properties.analogOutput.channels["0"]).toEqual({
-      command: c0.cmdChannel,
-      state: c0.stateChannel,
+      command: c0.command,
+      state: c0.state,
     });
     const stateIndex = await client.channels.retrieve(
       updated.properties.analogOutput.stateIndex,
@@ -205,7 +205,7 @@ describe("AnalogWrite", () => {
       key: rendered.draft.key,
       schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
     });
-    expect(created.config.channels[0]).not.toHaveProperty("cmdChannel");
+    expect(created.config.channels[0]).not.toHaveProperty("command");
     const updated = await client.devices.retrieve({
       key: dev.key,
       schemas: NI.Device.SCHEMAS,
@@ -231,9 +231,9 @@ describe("AnalogWrite", () => {
       schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
     });
     const [generator, voltage] = created.config.channels;
-    expect(generator).not.toHaveProperty("cmdChannel");
-    expect(voltage).not.toHaveProperty("cmdChannel", 0);
-    expect(voltage).not.toHaveProperty("stateChannel", 0);
+    expect(generator).not.toHaveProperty("command");
+    expect(voltage.command).toBeDefined();
+    expect(voltage.state).toBeDefined();
     const updated = await client.devices.retrieve({
       key: dev.key,
       schemas: NI.Device.SCHEMAS,
@@ -262,9 +262,9 @@ describe("AnalogWrite", () => {
       schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
     });
     const [c0] = commanded(created.config.channels);
-    const cmd = await client.channels.retrieve(c0.cmdChannel);
+    const cmd = await client.channels.retrieve(c0.command ?? 0);
     expect(cmd.name).toBe(cmdName);
-    const state = await client.channels.retrieve(c0.stateChannel);
+    const state = await client.channels.retrieve(c0.state ?? 0);
     expect(state.name).toBe(stateName);
     const cmdIndex = await client.channels.retrieve(cmd.index);
     expect(cmdIndex.name).toBe(`${cmdName}_time`);
@@ -284,7 +284,7 @@ describe("AnalogWrite", () => {
     });
     first.unmount();
     const [bound] = commanded(firstTask.config.channels);
-    const cmd = await client.channels.retrieve(bound.cmdChannel);
+    const cmd = await client.channels.retrieve(bound.command ?? 0);
     const second = await renderAnalogWrite(config);
     await findChannelListItem(cmd.name);
     await waitFor(async () => {
@@ -293,8 +293,8 @@ describe("AnalogWrite", () => {
         schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
       });
       const [rebound] = commanded(saved.config.channels);
-      expect(rebound.cmdChannel).toBe(bound.cmdChannel);
-      expect(rebound.stateChannel).toBe(bound.stateChannel);
+      expect(rebound.command).toBe(bound.command);
+      expect(rebound.state).toBe(bound.state);
     });
   });
 
@@ -325,8 +325,8 @@ describe("AnalogWrite", () => {
       });
       const [reused] = commanded(again.config.channels);
       const [original] = commanded(firstTask.config.channels);
-      expect(reused.cmdChannel).toBe(original.cmdChannel);
-      expect(reused.stateChannel).toBe(original.stateChannel);
+      expect(reused.command).toBe(original.command);
+      expect(reused.state).toBe(original.state);
     });
   });
 
@@ -566,8 +566,8 @@ describe("AnalogWrite disabled channels", () => {
       NI.Task.ANALOG_WRITE_SCHEMAS,
     );
     const [disabled, enabled] = commanded(config.channels);
-    expect(enabled.cmdChannel).toBe(disabled.cmdChannel);
-    expect(enabled.stateChannel).toBe(disabled.stateChannel);
+    expect(enabled.command).toBe(disabled.command);
+    expect(enabled.state).toBe(disabled.state);
     first.unmount();
     const second = await renderAnalogWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);

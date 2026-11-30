@@ -90,6 +90,13 @@ export const createNextAI = (
   return { ...next, port: free };
 };
 
+// Drops the Synnax channel bindings of a duplicated output.
+const unbind = <C extends ni.CommandedChannel>({ command, state, ...rest }: C) => ({
+  ...rest,
+  cmdChannelName: "",
+  stateChannelName: "",
+});
+
 /** Creates an analog output channel on the lowest free port, or on the given one. */
 export const createNextAO = (
   channels: AOChannel[],
@@ -100,7 +107,7 @@ export const createNextAO = (
   const base = template(channels, createAOChannel(), copy);
   const next: AOChannel = isGenerated(base)
     ? { ...base, key: id.create() }
-    : { ...base, key: id.create(), ...Task.WRITE_CHANNEL_OVERRIDE };
+    : { ...unbind(base), key: id.create() };
   next.port =
     port ??
     lowestFreePort(

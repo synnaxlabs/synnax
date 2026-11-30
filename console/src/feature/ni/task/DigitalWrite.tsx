@@ -56,9 +56,9 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
       {...rest}
       itemKey={itemKey}
       path={entry}
-      channel={ch.cmdChannel}
+      channel={ch.command ?? 0}
       defaultName={device == null ? undefined : digitalOutputName(ch, device)}
-      stateChannel={ch.stateChannel}
+      stateChannel={ch.state ?? 0}
       stateDefaultName={device == null ? undefined : digitalOutputStateName(ch, device)}
       skipped={skipped}
     >
@@ -77,7 +77,7 @@ const Form: FC = () => {
     const pair =
       dev.channels.channels[getDigitalChannelDeviceKey(ch)] ??
       PlatformDevice.ZERO_COMMAND_STATE_PAIR;
-    return { cmdChannel: pair.command, stateChannel: pair.state };
+    return { command: pair.command, state: pair.state };
   };
   const map =
     dev?.hardware == null
@@ -103,6 +103,7 @@ const Form: FC = () => {
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}
       resolve={resolve}
+      bindingsOptional
       map={map}
     />
   );
@@ -215,7 +216,7 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
   config.channels = config.channels.map((c) => {
     const key = getDigitalChannelDeviceKey(c);
     const pair = dout.channels[key];
-    return { ...c, cmdChannel: pair.command, stateChannel: pair.state };
+    return { ...c, command: pair.command, state: pair.state };
   });
   return [config, dev.rack];
 };

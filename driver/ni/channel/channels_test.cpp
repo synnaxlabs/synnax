@@ -730,8 +730,8 @@ TEST(ChannelsTest, ParseAOVoltageChan) {
         {"port", 0},
         {"disabled", false},
         {"channel", 0},
-        {"cmd_channel", 0},
-        {"state_channel", 0},
+        {"command", 1},
+        {"state", 2},
         {"range", {{"lower", 0}, {"upper", 1}}},
         {"custom_scale", {{"type", "none"}}}
     };
@@ -827,8 +827,8 @@ TEST(ChannelsTest, ParseDOChan) {
         {"port", 0},
         {"line", 1},
         {"disabled", false},
-        {"cmd_channel", 0},
-        {"state_channel", 0},
+        {"command", 1},
+        {"state", 2},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
@@ -844,6 +844,24 @@ TEST(ChannelsTest, ParseDOChan) {
     ASSERT_EQ(calls.size(), 1);
     const auto &call = calls[0];
     EXPECT_EQ(call["args"]["lines"], "cDAQ1Mod2/port0/line1");
+}
+
+/// @brief it should reject an enabled output that has no command channel.
+TEST(ChannelsTest, ParseDOChanWithoutCommand) {
+    x::json::json j = {{"key", "a"}, {"port", 0}, {"line", 1}, {"state", 2}};
+    x::json::Parser p(j);
+    channel::parse_output(p, "ni_digital_write");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_EQ(p.error_json()["errors"][0]["path"], "command");
+}
+
+/// @brief it should accept a disabled output that has no command channel.
+TEST(ChannelsTest, ParseDisabledDOChanWithoutCommand) {
+    x::json::json j = {{"key", "a"}, {"port", 0}, {"line", 1}, {"disabled", true}};
+    x::json::Parser p(j);
+    const auto chan = channel::parse_output(p, "ni_digital_write");
+    ASSERT_NIL(p.error());
+    EXPECT_FALSE(chan->enabled);
 }
 
 TEST(ChannelsTest, ParseCIFrequencyChanHz) {
@@ -1653,6 +1671,10 @@ TEST_P(ChannelRangeTest, PassesRangeToDAQmx) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
+    if (output) {
+        j["command"] = 1;
+        j["state"] = 2;
+    }
     x::json::Parser p(j);
     const auto check = [&](const auto &chan) {
         ASSERT_NIL(p.error());

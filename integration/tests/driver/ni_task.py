@@ -87,6 +87,22 @@ def retrieve_present_device(client: sy.Synnax, alias: str) -> sy.ni.device.Devic
     return device
 
 
+def command_keys(channels: Sequence[sy.ni.CommandedChannel]) -> list[int]:
+    """Returns the command channel of each output. Raises ValueError if one has none."""
+    keys = [ch.command for ch in channels if ch.command is not None]
+    if len(keys) != len(channels):
+        raise ValueError("an output channel has no command channel")
+    return keys
+
+
+def state_keys(channels: Sequence[sy.ni.CommandedChannel]) -> list[int]:
+    """Returns the state channel of each output. Raises ValueError if one has none."""
+    keys = [ch.state for ch in channels if ch.state is not None]
+    if len(keys) != len(channels):
+        raise ValueError("an output channel has no state channel")
+    return keys
+
+
 class _NITaskMixin[TaskT: Task](TaskCase[TaskT]):
     """Shared setup for all NI task tests.
 
@@ -232,6 +248,12 @@ class NICounterReadTaskCase(_NIReadTaskBase[sy.ni.CounterReadTask]):
         return [ch.channel for ch in task.config.channels]
 
 
+def _commanded(task: sy.ni.AnalogWriteTask) -> list[sy.ni.CommandedChannel]:
+    return [
+        ch for ch in task.config.channels if not isinstance(ch, sy.ni.AOFuncGenChannel)
+    ]
+
+
 class NIAnalogWriteTaskCase(_NIWriteTaskBase[sy.ni.AnalogWriteTask]):
     """Base class for NI analog write task tests."""
 
@@ -244,18 +266,10 @@ class NIAnalogWriteTaskCase(_NIWriteTaskBase[sy.ni.AnalogWriteTask]):
     ) -> Sequence[sy.ni.AOChannel]: ...
 
     def _channel_keys(self, task: sy.ni.AnalogWriteTask) -> list[int]:
-        return [
-            ch.cmd_channel
-            for ch in task.config.channels
-            if not isinstance(ch, sy.ni.AOFuncGenChannel)
-        ]
+        return command_keys(_commanded(task))
 
     def _state_keys(self, task: sy.ni.AnalogWriteTask) -> list[int]:
-        return [
-            ch.state_channel
-            for ch in task.config.channels
-            if not isinstance(ch, sy.ni.AOFuncGenChannel)
-        ]
+        return state_keys(_commanded(task))
 
 
 class NIDigitalWriteTaskCase(_NIWriteTaskBase[sy.ni.DigitalWriteTask]):
@@ -270,7 +284,7 @@ class NIDigitalWriteTaskCase(_NIWriteTaskBase[sy.ni.DigitalWriteTask]):
     ) -> Sequence[sy.ni.DOChannel]: ...
 
     def _channel_keys(self, task: sy.ni.DigitalWriteTask) -> list[int]:
-        return [ch.cmd_channel for ch in task.config.channels]
+        return command_keys(task.config.channels)
 
     def _state_keys(self, task: sy.ni.DigitalWriteTask) -> list[int]:
-        return [ch.state_channel for ch in task.config.channels]
+        return state_keys(task.config.channels)

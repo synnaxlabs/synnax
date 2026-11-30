@@ -105,8 +105,8 @@ protected:
                   {"port", 0},
                   {"disabled", false},
                   {"range", {{"lower", 0}, {"upper", 1}}},
-                  {"state_channel", state_ch_1.key},
-                  {"cmd_channel", cmd_ch_1.key},
+                  {"state", state_ch_1.key},
+                  {"command", cmd_ch_1.key},
                   {"custom_scale", {{"type", "none"}}}},
                  {
 
@@ -115,8 +115,8 @@ protected:
                      {"port", 1},
                      {"disabled", false},
                      {"range", {{"lower", 0}, {"upper", 1}}},
-                     {"state_channel", state_ch_2.key},
-                     {"cmd_channel", cmd_ch_2.key},
+                     {"state", state_ch_2.key},
+                     {"command", cmd_ch_2.key},
                      {"custom_scale", {{"type", "none"}}}
                  },
              })}
@@ -414,8 +414,8 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
                {"port", 1},
                {"disabled", false},
                {"range", {{"lower", 0}, {"upper", 5}}},
-               {"state_channel", state_ch_1.key},
-               {"cmd_channel", cmd_ch_1.key},
+               {"state", state_ch_1.key},
+               {"command", cmd_ch_1.key},
                {"custom_scale", {{"type", "none"}}}}}
          )}
     };
@@ -495,8 +495,8 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
                {"port", 0},
                {"disabled", false},
                {"range", {{"lower", 0}, {"upper", 1}}},
-               {"state_channel", state_ch.key},
-               {"cmd_channel", cmd_ch.key},
+               {"state", state_ch.key},
+               {"command", cmd_ch.key},
                {"custom_scale", {{"type", "none"}}}}}
          )}
     };
@@ -569,8 +569,8 @@ protected:
                   {"port", port},
                   {"disabled", false},
                   {"range", {{"lower", 0}, {"upper", 1}}},
-                  {"state_channel", state.key},
-                  {"cmd_channel", cmd.key},
+                  {"state", state.key},
+                  {"command", cmd.key},
                   {"custom_scale", {{"type", "none"}}}},
              })}
         };

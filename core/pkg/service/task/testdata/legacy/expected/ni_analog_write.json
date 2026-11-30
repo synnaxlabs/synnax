@@ -2,7 +2,7 @@
   "auto_start": true,
   "channels": [
     {
-      "cmd_channel": 2010,
+      "command": 2010,
       "cmd_channel_name": "fixture_ao_voltage_cmd",
       "custom_scale": {
         "pre_scaled_units": "Volts",
@@ -18,12 +18,12 @@
         "lower": -9.5,
         "upper": 9.5
       },
-      "state_channel": 2011,
+      "state": 2011,
       "state_channel_name": "fixture_ao_voltage_state",
       "type": "ao_voltage"
     },
     {
-      "cmd_channel": 2020,
+      "command": 2020,
       "cmd_channel_name": "fixture_ao_current_cmd",
       "custom_scale": {
         "pre_scaled_max": 0.02,
@@ -41,7 +41,7 @@
         "lower": 0.004,
         "upper": 0.02
       },
-      "state_channel": 2021,
+      "state": 2021,
       "state_channel_name": "fixture_ao_current_state",
       "type": "ao_current"
     },

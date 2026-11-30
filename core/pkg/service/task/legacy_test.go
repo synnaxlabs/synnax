@@ -225,6 +225,9 @@ var legacyRenames = map[string]string{
 	"subindex":    "sub_index",
 	"cmd_key":     "cmd_channel",
 	"state_key":   "state_channel",
+	// NI output channels store their channels as a command and state pair.
+	"cmd_channel":   "command",
+	"state_channel": "state",
 	// HTTP read spelled the timestamp encoding differently from its write side.
 	"timestamp_format": "time_format",
 	// These were named for the act the Driver performs; the schema stores the state.
@@ -399,6 +402,8 @@ var channelFields = set.New(
 	"cmd_channel",
 	"state_channel",
 	"command_channel",
+	"command",
+	"state",
 )
 
 // isChannelField reports whether the stored or legacy field k holds a channel key.

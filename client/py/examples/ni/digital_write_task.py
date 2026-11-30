@@ -58,10 +58,10 @@ tsk = sy.ni.DigitalWriteTask(
     channels=[
         sy.ni.DOChannel(
             # The cmd channel will be used to send commands to the device.
-            cmd_channel=do_1_cmd.key,
+            command=do_1_cmd.key,
             # The state channel will be used to store the state of the digital output
             # after it has been commanded.
-            state_channel=do_1_state.key,
+            state=do_1_state.key,
             # The port and line on the device that the digital output is connected to.
             port=0,
             line=0,

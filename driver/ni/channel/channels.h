@@ -2183,9 +2183,15 @@ parse_output(x::json::Parser &cfg, const std::string &task_type) {
     visit_leaf(
         [&](const auto &v) {
             out->enabled = !v.disabled;
-            if constexpr (requires { v.cmd_channel; }) {
-                out->cmd_ch_key = v.cmd_channel;
-                out->state_ch_key = v.state_channel;
+            if constexpr (requires { v.command; }) {
+                if (v.disabled) return;
+                if (!v.command)
+                    cfg.field_err("command", "channel must have a command channel");
+                if (!v.state)
+                    cfg.field_err("state", "channel must have a state channel");
+                if (!v.command || !v.state) return;
+                out->cmd_ch_key = *v.command;
+                out->state_ch_key = *v.state;
             } else
                 out->free_running = true;
         },

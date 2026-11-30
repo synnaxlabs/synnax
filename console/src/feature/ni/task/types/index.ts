@@ -429,7 +429,7 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateCommandStateChannels)
     .check(Task.validateEnabledChannel),
 });
 
@@ -473,7 +473,7 @@ export const deployDigitalWriteConfigZ = ni.digitalWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(ni.doChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateCommandStateChannels)
     .check(Task.validateEnabledChannel),
 });
 
