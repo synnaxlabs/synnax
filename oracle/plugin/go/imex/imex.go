@@ -817,7 +817,7 @@ import (
 	"context"
 
 	"{{.Runtime}}"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 {{- range .Imports}}
 	"{{.}}"
 {{- end}}
@@ -839,7 +839,7 @@ var {{.Type}}Ladder = imex.Ladder[{{.Type}}]{
 func decode{{.Type}}(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) ({{.Type}}, error) {
 	switch version {
 {{- range .Arms}}

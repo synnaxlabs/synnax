@@ -45,9 +45,9 @@ var mappings = map[string]primitives.Mapping{
 	"float32": {TargetType: "float32"},
 	"float64": {TargetType: "float64"},
 	"record": {
-		TargetType: "msgpack.EncodedJSON",
+		TargetType: "xjson.Object",
 		Imports: []primitives.Import{
-			{Category: "internal", Path: "github.com/synnaxlabs/x/encoding/msgpack"},
+			{Category: "internal", Path: "github.com/synnaxlabs/x/json", Name: "xjson"},
 		},
 	},
 	"bytes": {TargetType: "[]byte"},

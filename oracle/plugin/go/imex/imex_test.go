@@ -665,7 +665,7 @@ ScanConfig struct {
 				ExpectContent(
 					resp, "core/pkg/service/modbus/versions/imex.gen.go",
 				).ToContain(
-					`"github.com/synnaxlabs/x/encoding/msgpack"`,
+					`xjson "github.com/synnaxlabs/x/json"`,
 					"const Latest = v1.Version",
 					"var ReadConfigLadder = imex.Ladder[ReadConfig]{",
 					"First:  v1.Version,",

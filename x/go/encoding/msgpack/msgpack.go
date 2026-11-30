@@ -11,8 +11,6 @@ package msgpack
 
 import (
 	"bytes"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"io"
 	"math"
 	"strconv"
@@ -92,80 +90,6 @@ func (*codec) EncodeStream(w io.Writer, value any) error {
 		return encoding.SugarEncodingError(value, err)
 	}
 	return nil
-}
-
-// EncodedJSON is a map[string]any that handles backwards-compatible MessagePack
-// decoding. When existing data was stored as a JSON string (the old format), it
-// unmarshals the string into a map. Invalid UTF-8 and lone surrogates in the string
-// become U+FFFD, and the last of duplicate keys wins. When new data arrives as a map,
-// it uses it directly.
-type EncodedJSON map[string]any
-
-func (e *EncodedJSON) DecodeMsgpack(dec *msgpack.Decoder) error {
-	v, err := dec.DecodeInterface()
-	if err != nil {
-		return err
-	}
-	if v == nil {
-		*e = nil
-		return nil
-	}
-	switch val := v.(type) {
-	case string:
-		m := make(map[string]any)
-		if len(val) != 0 {
-			if err = json.Unmarshal(
-				[]byte(val),
-				&m,
-				jsontext.AllowInvalidUTF8(true),
-				jsontext.AllowDuplicateNames(true),
-			); err != nil {
-				return errors.Wrapf(
-					err,
-					"failed to unmarshal JSON string into EncodedJSON",
-				)
-			}
-		}
-		*e = m
-	case map[string]any:
-		*e = val
-	case map[any]any:
-		m := make(map[string]any, len(val))
-		for k, v := range val {
-			ks, ok := k.(string)
-			if !ok {
-				return errors.Newf("EncodedJSON: non-string key %T in map", k)
-			}
-			m[ks] = v
-		}
-		*e = m
-	default:
-		return errors.Newf("EncodedJSON: unsupported type %T", v)
-	}
-	return nil
-}
-
-// NewEncodedJSON encodes v, which must marshal to a JSON object, as an EncodedJSON.
-// It is the inverse of EncodedJSON.Unmarshal.
-func NewEncodedJSON(v any) (EncodedJSON, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	var e EncodedJSON
-	if err = json.Unmarshal(b, &e); err != nil {
-		return nil, errors.Wrapf(err, "%T does not marshal to a JSON object", v)
-	}
-	return e, nil
-}
-
-// Unmarshal decodes the map into the provided struct using JSON marshal/unmarshal.
-func (e EncodedJSON) Unmarshal(into any) error {
-	b, err := json.Marshal(e)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, into)
 }
 
 // UnmarshalUint32 decodes a MessagePack value into a uint32, handling type coercion

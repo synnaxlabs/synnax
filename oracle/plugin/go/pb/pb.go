@@ -1104,16 +1104,13 @@ func (p *Plugin) primitiveMapElementConversion(
 	keyType, valName string, data *templateData,
 ) *mapValueConversionData {
 	if valName == "record" {
-		data.AddInternal(
-			"msgpack",
-			"github.com/synnaxlabs/x/encoding/msgpack",
-		)
+		data.AddInternal("xjson", "github.com/synnaxlabs/x/json")
 		data.AddExternal("google.golang.org/protobuf/types/known/structpb")
 		return &mapValueConversionData{
-			GoMapType:         fmt.Sprintf("map[%s]msgpack.EncodedJSON", keyType),
+			GoMapType:         fmt.Sprintf("map[%s]xjson.Object", keyType),
 			PBMapType:         fmt.Sprintf("map[%s]*structpb.Struct", keyType),
 			ForwardValueExpr:  "structpb.NewStruct(v)",
-			BackwardValueExpr: "msgpack.EncodedJSON(v.AsMap())",
+			BackwardValueExpr: "xjson.Object(v.AsMap())",
 			ForwardHasError:   true,
 		}
 	}
@@ -1988,7 +1985,7 @@ func (p *Plugin) generateArrayConversion(
 	if dealiasPrimitive(elemType, data.table).Name == "record" {
 		data.NeedsRecordArrayHelpers = true
 		data.AddExternal("google.golang.org/protobuf/types/known/structpb")
-		data.AddExternal("github.com/synnaxlabs/x/encoding/msgpack")
+		data.AddInternal("xjson", "github.com/synnaxlabs/x/json")
 		return fmt.Sprintf("recordsToPB(%s)", goField),
 			fmt.Sprintf("recordsFromPB(%s)", pbField),
 			true, false
