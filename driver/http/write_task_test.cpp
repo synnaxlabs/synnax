@@ -925,6 +925,7 @@ TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
         pipeline::testutil::simple_streamer_factory({1}, reads)
     );
     ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return server.received_requests().size(); },
@@ -1250,6 +1251,7 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
         pipeline::testutil::simple_streamer_factory({1, 2}, reads)
     );
     ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] {
@@ -1277,7 +1279,6 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
         bodies_for_path(reqs, "/api/good"),
         (std::vector<std::string>{R"({"value":3})", R"({"value":4})"})
     );
-    write_task.stop("stop", true);
 }
 
 /// @brief when all endpoints return critical errors, no retry should occur.

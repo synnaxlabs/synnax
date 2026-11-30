@@ -100,6 +100,7 @@ cc_test(
         "//driver/ethercat/coe",
         "//driver/ethercat/testutil",
         "//driver/pipeline/testutil",
+        "//x/cpp/defer",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

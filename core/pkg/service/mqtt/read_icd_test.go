@@ -323,6 +323,9 @@ var _ = Describe("Read task ICD messages", func() {
 			broker.publish("plant/status", `{"ts":1,"temp":20,"level":2.5}`, false)
 			Eventually(func() int64 { return stored(ctx, level).Len() }).
 				Should(BeEquivalentTo(1))
+			// The two index channels commit apart.
+			Eventually(func() int64 { return stored(ctx, temp).Len() }).
+				Should(BeEquivalentTo(1))
 			Expect(stored(ctx, temp)).To(MatchSeriesData(telem.NewSeriesV(20.0)))
 			Expect(stored(ctx, stamped)).
 				To(MatchSeriesData(telem.NewSeriesV(telem.SecondTS)))
