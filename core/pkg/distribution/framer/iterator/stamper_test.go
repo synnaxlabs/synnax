@@ -1,0 +1,261 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package iterator_test
+
+import (
+	"path"
+	"sync/atomic"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+// readCountFS adds to read the bytes of each ReadAt on the files of the directory that
+// counted names.
+type readCountFS struct {
+	xfs.FS
+	dir     string
+	counted *atomic.Pointer[string]
+	read    *atomic.Int64
+}
+
+// Sub implements xfs.FS.
+func (f readCountFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return readCountFS{
+		FS:      sub,
+		dir:     path.Join(f.dir, name),
+		counted: f.counted,
+		read:    f.read,
+	}, nil
+}
+
+// Open implements xfs.FS.
+func (f readCountFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return readCountFile{File: file, dir: f.dir, counted: f.counted, read: f.read}, nil
+}
+
+type readCountFile struct {
+	xfs.File
+	dir     string
+	counted *atomic.Pointer[string]
+	read    *atomic.Int64
+}
+
+// ReadAt implements xfs.File.
+func (f readCountFile) ReadAt(p []byte, off int64) (int, error) {
+	n, err := f.File.ReadAt(p, off)
+	if dir := f.counted.Load(); dir != nil && *dir == f.dir {
+		f.read.Add(int64(n))
+	}
+	return n, err
+}
+
+var _ = Describe("Reduced time", func() {
+	// createIndexed creates an index and a channel of each data type on it.
+	createIndexed := func(
+		ctx SpecContext,
+		dist testutil.Node,
+		dataTypes ...telem.DataType,
+	) (channel.Channel, []channel.Channel) {
+		GinkgoHelper()
+		index := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:     "reduced_clock",
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}}))[0]
+		data := make([]channel.Channel, len(dataTypes))
+		for i, dt := range dataTypes {
+			data[i] = channel.Channel{
+				Name:       "reduced_" + string(dt),
+				DataType:   dt,
+				LocalIndex: index.LocalKey,
+			}
+		}
+		return index, MustSucceed(dist.CreateChannels(ctx, data))
+	}
+	// write writes count samples one second apart from one second to index, and count
+	// samples to each channel of data.
+	write := func(
+		ctx SpecContext,
+		dist testutil.Node,
+		index channel.Channel,
+		data []channel.Channel,
+		count int,
+	) {
+		GinkgoHelper()
+		keys := channel.Keys{index.Key()}
+		stamps := make([]telem.TimeStamp, count)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+		}
+		series := []telem.Series{telem.NewSeries(stamps)}
+		for _, ch := range data {
+			keys = append(keys, ch.Key())
+			if ch.DataType == telem.StringT {
+				values := make([]string, count)
+				for i := range values {
+					values[i] = "v"
+				}
+				series = append(series, telem.NewSeries(values))
+				continue
+			}
+			series = append(series, telem.MakeSeries(ch.DataType, count))
+		}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:  keys,
+			Start: telem.SecondTS,
+			Sync:  new(true),
+		}))
+		Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+	}
+	// read returns the frame of one read of keys over all time with reduction.
+	read := func(
+		ctx SpecContext,
+		dist testutil.Node,
+		keys channel.Keys,
+		reduction telem.Reduction,
+	) frame.Frame {
+		GinkgoHelper()
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      keys,
+			Bounds:    telem.TimeRangeMax,
+			Reduction: reduction,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		return fr
+	}
+	// timeOf returns the series of index in fr that times s.
+	timeOf := func(fr frame.Frame, index channel.Channel, s telem.Series) telem.Series {
+		GinkgoHelper()
+		for _, stamps := range fr.Get(index.Key()).Series {
+			if stamps.AlignmentBounds() == s.AlignmentBounds() &&
+				stamps.Multiple() == s.Multiple() {
+				return stamps
+			}
+		}
+		Fail("no series of the index times the series")
+		return telem.Series{}
+	}
+	limit := telem.Reduction{Variant: telem.LimitReduction{
+		Aggregation: telem.AggregationMinMax,
+		PointLimit:  10,
+	}}
+
+	It("Should read about the strided stamps of a strided read from the index", func(
+		ctx SpecContext,
+	) {
+		const (
+			count  = 200_000
+			factor = 10_000
+		)
+		counted := &atomic.Pointer[string]{}
+		read := &atomic.Int64{}
+		kv := DeferClose(memkv.New())
+		store := &storage.Layer{
+			KV:   kv,
+			Gorp: gorp.Wrap(kv),
+			TS: DeferClose(MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(readCountFS{
+					FS:      xfs.NewMem(),
+					counted: counted,
+					read:    read,
+				}),
+			))),
+		}
+		StartRun(store.Run)
+		dist := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+		index, data := createIndexed(ctx, dist, telem.Float32T)
+		write(ctx, dist, index, data, count)
+		dir := index.Key().String()
+		counted.Store(&dir)
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      channel.Keys{data[0].Key()},
+			Bounds:    telem.TimeRangeMax,
+			Reduction: telem.Reduction{Variant: telem.StrideReduction{Factor: factor}},
+		}))
+		var stamps int64
+		Expect(iter.SeekFirst()).To(BeTrue())
+		for iter.Next(iterator.AutoSpan) {
+			for _, s := range iter.Value().Get(index.Key()).Series {
+				stamps += s.Len()
+			}
+		}
+		Expect(iter.Close()).To(Succeed())
+		Expect(stamps).To(Equal(int64(count / factor)))
+		strided := int64(count/factor) * int64(telem.TimestampT.Density())
+		Expect(read.Load()).To(BeNumerically("<", 64*strided))
+	})
+
+	It("Should give a limited read's reducible series the stamps of its alignments",
+		func(ctx SpecContext) {
+			dist := testutil.NewNode(ctx)
+			index, data := createIndexed(ctx, dist, telem.Float32T)
+			write(ctx, dist, index, data, 100)
+			fr := read(ctx, dist, channel.Keys{data[0].Key()}, limit)
+			values := fr.Get(data[0].Key()).Series
+			Expect(values).To(HaveLen(1))
+			Expect(values[0].Multiple()).To(BeNumerically(">", 1))
+			expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+			stamps := timeOf(fr, index, values[0])
+			Expect(stamps).To(MatchSeriesData(expected))
+			Expect(stamps.AlignmentBounds()).To(Equal(expected.AlignmentBounds()))
+		},
+	)
+
+	It("Should give a string key raw stamps beside a reduced key of its index", func(
+		ctx SpecContext,
+	) {
+		dist := testutil.NewNode(ctx)
+		index, data := createIndexed(ctx, dist, telem.StringT, telem.Float32T)
+		write(ctx, dist, index, data, 100)
+		text, number := data[0], data[1]
+		fr := read(ctx, dist, channel.Keys{text.Key(), number.Key()}, limit)
+		raw := fr.Get(text.Key()).Series[0]
+		Expect(raw.Multiple()).To(Equal(uint32(1)))
+		Expect(raw.Len()).To(Equal(int64(100)))
+		rawStamps := timeOf(fr, index, raw)
+		Expect(rawStamps.Len()).To(Equal(int64(100)))
+		Expect(rawStamps.ValueAt[telem.TimeStamp](0)).To(Equal(telem.SecondTS))
+		Expect(rawStamps.ValueAt[telem.TimeStamp](-1)).To(Equal(100 * telem.SecondTS))
+		reduced := fr.Get(number.Key()).Series[0]
+		Expect(reduced.Multiple()).To(BeNumerically(">", 1))
+		expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
+	})
+})
