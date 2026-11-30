@@ -203,8 +203,8 @@ struct ScriptedRead {
         const auto target = this->source->reads.load() + reads;
         x::breaker::Breaker cancel;
         this->task->start("start_cmd", cancel);
+        x::defer::defer stop([this] { this->task->stop("stop_cmd", true); });
         ASSERT_EVENTUALLY_GE(this->source->reads.load(), target);
-        this->task->stop("stop_cmd", true);
     }
 };
 
@@ -228,6 +228,7 @@ TEST(TestCommonReadTask, testBasicOperation) {
     );
     const std::string start_cmd_key = "start_cmd";
     read_task.start(start_cmd_key, cancel);
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
@@ -284,6 +285,7 @@ TEST(TestCommonReadTask, testStopInterruptsBlockedRead) {
         std::make_shared<pipeline::testutil::WriterFactory>()
     );
     ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_TRUE(interruptible->reading.load());
     ASSERT_TRUE(read_task.stop("stop_cmd", true));
     EXPECT_TRUE(interruptible->woken.load());
@@ -311,6 +313,7 @@ TEST(TestCommonReadTask, testCriticalReadErrorSkipsInterrupt) {
         std::make_shared<pipeline::testutil::WriterFactory>()
     );
     ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
     ASSERT_FALSE(read_task.stop("stop_cmd", true));
     EXPECT_EQ(scripted->interrupts.load(), 0);
@@ -336,6 +339,7 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
         mock_writer_factory
     );
     ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     ASSERT_EVENTUALLY_EQ(
         mock_writer_factory->writer_opens.load(std::memory_order_acquire),
@@ -351,7 +355,6 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
     EXPECT_EQ(ack_state.details.running, true);
     // The live source was not closed and reopened.
     EXPECT_EQ(mock_writer_factory->writer_opens.load(std::memory_order_acquire), 1);
-    read_task.stop("stop_cmd", true);
 }
 
 /// @brief it should report error status when source fails to start.
@@ -420,12 +423,12 @@ TEST(TestCommonReadTask, testWriterOpenErrorFailsStart) {
         )
     );
     ASSERT_TRUE(read_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to start task");
     EXPECT_EQ(status.description, "no control authority");
-    read_task->stop("stop_cmd", true);
 }
 
 /// @brief it should report a failed start when the writer fails to open on a restart
@@ -439,6 +442,7 @@ TEST(TestCommonReadTask, testWriterOpenErrorOnRestartFailsStart) {
     );
     auto read_task = create_read_task(ctx, writer_factory);
     ASSERT_TRUE(read_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task->stop("", false); });
     ASSERT_EVENTUALLY_GE(writer_factory->writes->size(), 1);
     ASSERT_TRUE(read_task->stop("stop_cmd", true));
     ASSERT_TRUE(read_task->start("start_cmd_2", cancel));
@@ -465,12 +469,12 @@ TEST(TestCommonReadTask, testWriterReopenErrorFailsRead) {
         )
     );
     ASSERT_TRUE(read_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to read data");
     EXPECT_EQ(status.description, "no control authority");
-    read_task->stop("stop_cmd", true);
 }
 
 /// @brief it should report error status when source fails to stop.
@@ -498,6 +502,7 @@ TEST(TestCommonReadTask, testErrorOnStop) {
     );
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
@@ -540,6 +545,7 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     // First start-stop cycle
     const std::string start_cmd_key1 = "start_cmd1";
     ASSERT_TRUE(read_task.start(start_cmd_key1, cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     auto start_state1 = ctx->statuses[0];
     EXPECT_EQ(start_state1.owner, synnax::task::resource_id(t.key));
@@ -610,6 +616,7 @@ TEST(TestCommonReadTask, testReadError) {
 
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
@@ -678,6 +685,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     // Second start attempt - should succeed
     const std::string start_cmd_key2 = "start_cmd2";
     ASSERT_TRUE(read_task.start(start_cmd_key2, cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
     auto start_state2 = ctx->statuses[1];
     EXPECT_EQ(start_state2.owner, synnax::task::resource_id(t.key));
@@ -733,6 +741,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     // Start the task
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
@@ -807,6 +816,7 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
     ReadTask
         read_task(t, ctx, breaker_config, std::move(mock_source), mock_writer_factory);
     read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     auto start_state = ctx->statuses[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
@@ -872,6 +882,7 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     ReadTask
         read_task(t, ctx, breaker_config, std::move(mock_source), mock_writer_factory);
     read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         ctx->snapshot().size(),
         3,
@@ -883,7 +894,6 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     EXPECT_EQ(statuses[1].description, "Next retry 1/3 in 0.1 s.");
     EXPECT_EQ(statuses[2].variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(statuses[2].message, "Task running");
-    read_task.stop("stop_cmd", true);
 }
 
 /// @brief it should send no queued status while the stop of a removed task waits on
@@ -915,15 +925,17 @@ TEST(TestCommonReadTask, testRemovalSendsNoQueuedStatus) {
     auto breaker_config = x::breaker::default_config("cat");
     breaker_config.base_interval = 10 * x::telem::MILLISECOND;
     ReadTask read_task(t, ctx, breaker_config, std::move(source), mock_writer_factory);
+    std::thread stopper;
     read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] {
+        release.set_value();
+        if (stopper.joinable()) stopper.join();
+        read_task.stop("", false);
+    });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     // The recovery read follows the warning inside the window, so its status waits.
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    std::thread stopper([&] { read_task.stop(true); });
-    x::defer::defer join([&] {
-        release.set_value();
-        stopper.join();
-    });
+    stopper = std::thread([&] { read_task.stop(true); });
     ASSERT_EVENTUALLY_TRUE(blocking->stopping.load());
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     EXPECT_EQ(ctx->snapshot().size(), 2);

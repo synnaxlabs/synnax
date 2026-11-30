@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/payload"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -210,15 +209,8 @@ var _ = Describe("Import DBC", func() {
 	It("Should give every message and field a distinct key", func(ctx SpecContext) {
 		data, _ := readFixture("basic")
 		messages := MustSucceed(importFile(ctx, icd.ImportFormatDBC, data))
-		keys := make(set.Set[icd.MessageKey])
-		for _, m := range messages {
-			keys.Add(m.Key)
-			for _, f := range binaryFields(m) {
-				keys.Add(f.Base().Key)
-			}
-		}
 		Expect(messages).To(HaveLen(5))
-		Expect(keys).To(HaveLen(5 + 13))
+		Expect(messageKeys(messages)).To(HaveLen(5 + 13))
 	})
 
 	It("Should read a VFrameFormat defined as an INT attribute", func(ctx SpecContext) {
