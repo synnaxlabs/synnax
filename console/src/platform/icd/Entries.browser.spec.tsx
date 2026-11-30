@@ -377,7 +377,7 @@ describe("ICD.Entries", () => {
   it("should preview a numbered name for the new channel of a field whose name is taken", async () => {
     const device = uniqueName("port");
     await client.channels.create({
-      name: `${device}_temperature`,
+      name: `${device}_1_temperature`,
       dataType: DataType.FLOAT64,
       virtual: true,
     });
@@ -389,7 +389,7 @@ describe("ICD.Entries", () => {
     });
     await renderEntries({ device, entries: [await createEntry(client, payload)] });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    await screen.findByDisplayValue(`${device}_temperature_2`);
+    await screen.findByDisplayValue(`${device}_1_temperature_2`);
   });
 
   describe("poll", () => {

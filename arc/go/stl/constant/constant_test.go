@@ -56,7 +56,7 @@ var _ = Describe("Constant", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create constant for constant type", func() {
 			cfg := node.Config{
@@ -141,7 +141,7 @@ var _ = Describe("Constant", func() {
 			}
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(inter)
+			s = MustSucceed(node.New(inter))
 			marked = nil
 		})
 
@@ -318,7 +318,7 @@ var _ = Describe("Constant", func() {
 			}
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(inter)
+			s = MustSucceed(node.New(inter))
 			cfg := node.Config{
 				Node: ir.Node{
 					Type: "constant",
@@ -497,7 +497,7 @@ var _ = Describe("Constant", func() {
 				}},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: valueType}},
 			}
-			state := node.New(ir.IR{Nodes: ir.Nodes{v, n}})
+			state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{v, n}}))
 			cfg := node.Config{Node: n, State: state.Node("n")}
 			return cfg, state
 		}

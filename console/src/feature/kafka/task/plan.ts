@@ -26,6 +26,7 @@ import {
   uniqueName,
 } from "@/feature/kafka/task/additions";
 import type { ReadRecord } from "@/feature/kafka/task/types";
+import type { ICD } from "@/platform/icd";
 
 /** The fields picked from the shapes of a sample of one topic. */
 export interface TopicPick {
@@ -39,9 +40,16 @@ export interface TopicPick {
    * message in the ICD that the most records read.
    */
   targets?: (Target | undefined)[];
+  /**
+   * The targets of the kind of each shape, by shape key: one for each ICD whose records
+   * read no message of the shape. Absent, each of those ICDs gets a new message.
+   */
+  kinds?: Map<string, Target[]>;
 }
 
 const NO_DEFAULTS: FieldDefaults = new Map();
+
+const NO_KINDS = new Map<string, Target[]>();
 
 /** What one add puts in the ICDs and the records of a task. */
 export interface Plan {
@@ -51,6 +59,8 @@ export interface Plan {
   additions: Map<string, Addition[]>;
   /** The Default inputs of the fields that the add creates, by topic name. */
   inputs: Map<string, Inputs>;
+  /** The keys of the shapes whose records read a held message, by topic name. */
+  reused: Map<string, Set<string>>;
 }
 
 /** A Default input whose text spells no default of its field. */
@@ -61,6 +71,28 @@ export interface Problem {
   /** Says why the text spells no default. */
   message: string;
 }
+
+/**
+ * @returns each edit that plan makes to an ICD. A new message with no ICD goes to home,
+ * else to a new ICD, which takes no edit.
+ */
+export const editsOf = (
+  { additions, extensions, kinds }: Plan,
+  home?: icd.Key,
+): ICD.Edit[] => {
+  const edits: ICD.Edit[] = [];
+  for (const { icd: key = home, message, reused, appended = [] } of [
+    ...additions.values(),
+  ].flat()) {
+    if (key == null) continue;
+    if (reused !== true) edits.push({ icd: key });
+    else if (appended.length > 0) edits.push({ icd: key, appendsTo: message.key });
+  }
+  for (const { icd: key, message, fields } of extensions)
+    if (fields.length > 0) edits.push({ icd: key, appendsTo: message });
+  for (const { icd: key } of kinds) edits.push({ icd: key });
+  return edits;
+};
 
 /** @returns the first Default input of plan whose text spells no default, if any. */
 export const findProblem = ({ inputs }: Plan): Problem | undefined => {
@@ -132,13 +164,15 @@ export const planAdd = ({
     kinds: [],
     additions: new Map(),
     inputs: new Map(),
+    reused: new Map(),
   };
   const inputsOf = (topic: string): Inputs =>
     map.getOrInsert(plan.inputs, topic, () => new Map());
   const held = topics.map(({ topic }) => readsOf(recordsOf(topic), messagesOf));
   const nameIn = (topic: string) => (recordKey: string) => nameOf(topic, recordKey);
-  for (const { topic, shapes, picks, defaults = NO_DEFAULTS } of topics) {
-    const { extensions, kinds } = createExtensions(
+  for (const pick of topics) {
+    const { topic, shapes, picks, defaults = NO_DEFAULTS, kinds: targets } = pick;
+    const { extensions, kinds, reused } = createExtensions(
       shapes,
       picks,
       defaults,
@@ -146,7 +180,9 @@ export const planAdd = ({
       recordsOf(topic),
       draftOf,
       nameIn(topic),
+      targets ?? NO_KINDS,
     );
+    plan.reused.set(topic, reused);
     for (const { icd: icdKey, message, fields } of extensions)
       drafts.set(
         icdKey,
@@ -173,9 +209,11 @@ export const planAdd = ({
     );
     if (added.length === 0) continue;
     plan.additions.set(topic, added);
-    for (const { icd: icdKey, message, reused } of added)
+    for (const { icd: icdKey, message, shape, reused } of added)
       if (reused !== true)
         map.getOrInsert(making, icdKey ?? home, () => []).push(message);
+      else if (shape != null)
+        map.getOrInsert(plan.reused, topic, () => new Set()).add(shape);
   }
   if (record != null) {
     const added = plan.additions.get(record) ?? [];

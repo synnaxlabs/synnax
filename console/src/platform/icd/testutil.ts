@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, type Synnax } from "@synnaxlabs/client";
+import { icd, type resource, type Synnax } from "@synnaxlabs/client";
+import { createTestClientWithPolicy } from "@synnaxlabs/client/testutil";
 import { type payload, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect } from "vitest";
+import { expect, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Session } from "@/session";
@@ -184,6 +185,30 @@ export const expectRefused = async (
   expect(input.value).toBe(text);
   await userEvent.hover(input);
   await screen.findByText(error);
+};
+
+/** @returns a client with the policies of the Owner role, which reads ICDs only. */
+export const createICDReaderClient = async (client: Synnax): Promise<Synnax> => {
+  const owner = (await client.access.roles.retrieve({})).find(
+    ({ name }) => name === "Owner",
+  );
+  assertDefined(owner, "no built-in role named Owner");
+  const policies = await client.access.policies.retrieve({ roles: [owner.key] });
+  const isICD = ({ type }: resource.ID) => type === icd.TYPE_RESOURCE_ID.type;
+  const reader = await createTestClientWithPolicy(client, [
+    ...policies.map(({ objects, actions }) => ({
+      name: uniqueName("policy"),
+      objects: objects.filter((o) => !isICD(o)),
+      actions,
+    })),
+    {
+      name: uniqueName("policy"),
+      objects: [icd.TYPE_RESOURCE_ID],
+      actions: ["retrieve"],
+    },
+  ]);
+  onTestFinished(async () => await reader.close());
+  return reader;
 };
 
 /** @returns an entry that reads each field of a new message of payload in a new ICD. */

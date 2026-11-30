@@ -85,7 +85,7 @@ export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 type SingleQuery =
   { key: Key; includeStatus?: boolean } | { name: string; includeStatus?: boolean };
 
-const createReqZ = z.object({ racks: newZ.array() });
+const createReqZ = z.object({ racks: newZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ racks: payloadZ.array() });
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -245,12 +245,18 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(rack);
     const { store: statuses } = this.cfg.statuses;
     // A status streamed during the request is newer than the reply.
+    const racks = array.toArray(rack);
+    const keys = racks.flatMap(({ key }) => (key == null || key === 0 ? [] : [key]));
     const res = await statuses.track(async (since) => {
-      const res = await this.cfg.unary.send(
-        "/rack/create",
-        { racks: array.toArray(rack) },
-        createReqZ,
-        createResZ,
+      const res = await this.dispatcher.create(
+        keys,
+        async (dispatchKey) =>
+          await this.cfg.unary.send(
+            "/rack/create",
+            { racks, dispatchKey },
+            createReqZ,
+            createResZ,
+          ),
       );
       res.racks.forEach(({ status: st }) => {
         if (st != null) statuses.ingest(st, { since });
