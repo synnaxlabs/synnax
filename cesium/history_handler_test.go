@@ -98,11 +98,11 @@ var _ = Describe("History handlers that call the DB", func() {
 			if err != nil {
 				return err
 			}
-			if _, err = w.Write(ctx, telem.UnaryFrame(
+			if _, _, err = w.Write(ctx, telem.UnaryFrame(
 				key,
 				telem.NewSeriesSecondsTSV(2, 3),
-			)); err == nil {
-				_, err = w.Commit(ctx)
+			), nil); err == nil {
+				_, _, err = w.Commit(ctx, nil)
 			}
 			return xerrors.Join(err, w.Close())
 		},

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package control
+package controller
 
 import (
 	"sync"
@@ -22,7 +22,7 @@ import (
 type region[R Resource] struct {
 	// resource is the resource being controlled by the region
 	// [not safe for unprotected concurrent access by external callers, but safe to
-	// call static properties like Channel() concurrently]
+	// call static properties like ChannelKey() concurrently]
 	resource R
 	// curr is the gate currently in control of the region.
 	// [not safe for unprotected concurrent access]
@@ -38,17 +38,13 @@ type region[R Resource] struct {
 	// independent regions can access a resource at the same time.
 	// [not safe for unprotected concurrent access]
 	timeRange telem.TimeRange
-	// bounded is true when the region holds a single bounded gate. It does not change
-	// after the region is created.
-	bounded bool
 	// counter tracks the total number of gates opened in the region. This counter
 	// does not get decremented.
 	// [not safe for unprotected concurrent access]
 	counter uint
 	// opening is non-nil from when the region is created until its resource opens or
 	// fails to, and closes at that point. A region that is opening has no gates and no
-	// resource, except an exclusive region, which stays opening with its one gate until
-	// that gate releases. Guarded by controller.mu.
+	// resource. Guarded by controller.mu.
 	opening chan struct{}
 	// use serializes access to resource by authorized gates.
 	use sync.Mutex
@@ -58,7 +54,9 @@ type region[R Resource] struct {
 }
 
 // open opens a new gate on the region with the given config.
-func (r *region[R]) open(cfg GateConfig[R]) (g *Gate[R], t Transfer, err error) {
+func (r *region[R]) open(
+	cfg GateConfig[R],
+) (g *Gate[R], t Transfer, err error) {
 	r.Lock()
 	defer r.Unlock()
 	if *cfg.ErrIfControlled && r.curr != nil {
@@ -66,7 +64,7 @@ func (r *region[R]) open(cfg GateConfig[R]) (g *Gate[R], t Transfer, err error) 
 			control.ErrUnauthorized,
 			"cannot access time range %v because writer %v holds it",
 			cfg.TimeRange.Intersection(r.timeRange),
-			r.curr.Subject(),
+			r.curr.subject,
 		)
 		return g, t, err
 	}
@@ -100,8 +98,8 @@ func (r *region[R]) open(cfg GateConfig[R]) (g *Gate[R], t Transfer, err error) 
 		err = errors.Wrapf(
 			control.ErrUnauthorized,
 			"%s has no control authority - it is currently held by %s",
-			g.Subject(),
-			r.curr.Subject(),
+			g.subject,
+			r.curr.subject,
 		)
 		g = nil
 		return g, t, err
@@ -112,40 +110,15 @@ func (r *region[R]) open(cfg GateConfig[R]) (g *Gate[R], t Transfer, err error) 
 	return g, t, nil
 }
 
-// unsafeFinishOpening wakes the gates that wait for r to open. The caller must hold
-// controller.mu.
-func (r *region[R]) unsafeFinishOpening() {
-	if r.opening != nil {
-		close(r.opening)
-		r.opening = nil
-	}
-}
-
 // state returns the control State of the gate in control, or nil when the region is
-// bounded or still opening. The caller must hold controller.mu.
+// still opening.
 func (r *region[R]) state() *State {
 	r.RLock()
 	defer r.RUnlock()
-	if r.bounded || r.opening != nil || r.curr == nil {
+	if r.curr == nil {
 		return nil
 	}
 	return r.curr.state()
-}
-
-// overlapError returns the error for a write to tr that reaches the region.
-func (r *region[R]) overlapError(tr telem.TimeRange) error {
-	r.RLock()
-	defer r.RUnlock()
-	holder := "a writer that is opening"
-	if r.curr != nil {
-		holder = "writer " + r.curr.Subject().String()
-	}
-	return errors.Wrapf(
-		validate.ErrValidation,
-		"cannot write to time range %v because %s holds it",
-		tr.Intersection(r.timeRange),
-		holder,
-	)
 }
 
 func (r *region[R]) shouldBeInControl(candidate *Gate[R]) bool {
@@ -182,7 +155,6 @@ func (r *region[R]) release(g *Gate[R]) (res R, transfer Transfer) {
 	}
 	if transfer.IsRelease() {
 		r.controller.unsafeRemove(r)
-		r.unsafeFinishOpening()
 	}
 	return r.resource, transfer
 }

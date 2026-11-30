@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/x/confluence"
@@ -33,7 +34,13 @@ import (
 type session struct {
 	confluence.UnarySink[Request]
 	confluence.AbstractUnarySource[Response]
-	w       *cesium.Writer
+	w *cesium.Writer
+	// gates gate the writes of the session on its control of each channel.
+	gates    *gates
+	controls *controls
+	// lacks reports whether the session lacks control of a channel. Cesium calls it
+	// under the channel's claim lock.
+	lacks   func(cesium.ChannelKey) bool
 	stamper *unindexedStamper[cesium.ChannelKey]
 	// autoIndex is nil when the writer does not stamp its indexes.
 	autoIndex *indexStamper
@@ -67,9 +74,13 @@ func (s *Service) newSession(
 	cfg Config,
 	virtual []cesium.ChannelKey,
 	autoIndex *indexStamper,
+	g *gates,
 ) *session {
 	return &session{
 		w:               w,
+		gates:           g,
+		controls:        s.controls,
+		lacks:           g.lacks,
 		stamper:         newUnindexedStamper(virtual),
 		autoIndex:       autoIndex,
 		writes:          s.cfg.Writes,
@@ -113,10 +124,13 @@ func (s *session) run(ctx context.Context) error {
 	}
 }
 
-// close releases the Cesium writer. It returns the first error of the session or of
-// the Cesium writer, joined with any error of the release, and otherwise cause.
+// close releases the Cesium writer and the control of the session. It returns the first
+// error of the session or of the Cesium writer, joined with any error of the release,
+// and otherwise cause.
 func (s *session) close(cause error) error {
-	if err := errors.Combine(s.err, s.w.Close()); err != nil {
+	err := errors.Combine(s.err, s.w.Close())
+	s.controls.notify(s.gates.release())
+	if err != nil {
 		return err
 	}
 	return cause
@@ -134,16 +148,23 @@ func (s *session) exec(
 		authorized, err = s.write(ctx, req.Frame)
 		return 0, authorized && err == nil, err
 	case CommandCommit:
-		end, err = s.commit(ctx)
-		refused := s.writeRefused
+		var refused bool
+		end, refused, err = s.commit(ctx)
+		writeRefused := s.writeRefused
 		s.writeRefused = false
-		if err == nil {
-			return end, !refused, nil
+		if err != nil || refused {
+			return 0, false, err
 		}
+		return end, !writeRefused, nil
 	case CommandSetAuthority:
-		err = s.w.SetAuthority(req.Config.toStorage())
+		var transfers []transfer
+		if transfers, err = s.gates.setAuthority(req.Config); err != nil {
+			s.err = err
+			return 0, false, err
+		}
+		s.controls.notify(transfers)
 	case CommandEndDomain:
-		err = s.w.EndDomain(ctx, req.Config.Keys.Uint32()...)
+		err = s.endDomain(ctx, req.Config.Keys)
 		if err == nil || errors.Is(err, control.ErrUnauthorized) {
 			if syncErr := s.maybeSync(); syncErr != nil {
 				err = syncErr
@@ -165,9 +186,9 @@ func (s *session) exec(
 	return 0, err == nil, err
 }
 
-// write writes fr, commits it when the session auto commits, and relays the frame that
-// the Cesium writer returns. A refusal for no control is not an error: write returns
-// authorized false.
+// write writes fr except the channels the session does not control, and relays the
+// frame that the Cesium writer returns. A refusal for no control is not an error: write
+// returns authorized false.
 func (s *session) write(
 	ctx context.Context,
 	fr frame.Frame,
@@ -179,10 +200,9 @@ func (s *session) write(
 	}
 	// The Cesium writer of an auto commit session commits each index group after
 	// its write.
-	written, err := s.w.Write(ctx, st)
-	refused := errors.Is(err, control.ErrUnauthorized)
-	if err != nil && !refused {
-		return false, err
+	written, refused, err := s.w.Write(ctx, st, s.lacks)
+	if err != nil {
+		return false, s.fail(err)
 	}
 	if s.autoCommit {
 		if err = s.maybeSync(); err != nil {
@@ -193,18 +213,44 @@ func (s *session) write(
 	return !refused, s.relay(ctx, written)
 }
 
-// commit commits the Cesium writer, then syncs it when the persist rule asks, also
-// after a commit refused for no control.
-func (s *session) commit(ctx context.Context) (telem.TimeStamp, error) {
-	end, err := s.w.Commit(ctx)
-	// A commit refused for no control still applies the indexes the writer controls.
-	if err != nil && !errors.Is(err, control.ErrUnauthorized) {
-		return 0, err
+// commit commits the channels the session controls, then syncs the Cesium writer when
+// the persist rule asks, also after a commit refused for no control. It returns true
+// when the session lacked control of a channel with samples to commit.
+func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
+	end, refused, err := s.w.Commit(ctx, s.lacks)
+	if err != nil {
+		return 0, false, s.fail(err)
 	}
 	if syncErr := s.maybeSync(); syncErr != nil {
-		return 0, syncErr
+		return 0, false, syncErr
 	}
-	return end, err
+	return end, refused, nil
+}
+
+// endDomain commits and ends the domains of the indexes the session may end, and
+// commits the channels it controls of the others. It returns an error that wraps
+// control.ErrUnauthorized for an index it may not end.
+func (s *session) endDomain(ctx context.Context, indexes channel.Keys) error {
+	ended, skip, refusal := s.gates.endDomain(indexes)
+	if skip != nil {
+		if _, _, err := s.w.Commit(ctx, skip.Contains); err != nil {
+			return s.fail(err)
+		}
+	}
+	if err := s.w.EndDomain(ctx, ended...); err != nil {
+		return s.fail(err)
+	}
+	return refusal
+}
+
+// fail names the holder in a claim refusal of err and makes the named refusal the error
+// of the session.
+func (s *session) fail(err error) error {
+	named, ok := s.controls.nameHolder(err)
+	if ok && s.err == nil {
+		s.err = named
+	}
+	return named
 }
 
 // maybeSync syncs the Cesium writer on every commit when the session does not auto

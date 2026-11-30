@@ -15,7 +15,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/control"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/meta"
@@ -127,17 +127,10 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := control.New[*controlledWriter](control.Config{
-		Concurrency:     cfg.Channel.Concurrency,
-		Instrumentation: cfg.Instrumentation,
-	})
-	if err != nil {
-		return nil, err
-	}
 	db := &DB{
 		cfg:              cfg,
 		domain:           domainDB,
-		controller:       c,
+		claims:           &claim.Set[*sharedWriter]{},
 		wrapError:        wrapError,
 		closed:           &atomic.Bool{},
 		pending:          &atomic.Int32{},

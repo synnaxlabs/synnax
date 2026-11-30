@@ -309,7 +309,7 @@ var _ = Describe("Delete", func() {
 								}))
 
 								By("Writing data to the channel")
-								MustSucceed(w.Write(ctx, telem.MultiFrame(
+								mustWrite(ctx, w, telem.MultiFrame(
 									[]cesium.ChannelKey{
 										dataChannelKey,
 										indexChannelKey,
@@ -318,9 +318,8 @@ var _ = Describe("Delete", func() {
 										telem.NewSeriesV[int64](100, 101, 102),
 										telem.NewSeriesSecondsTSV(10, 11, 12),
 									},
-								),
 								))
-								MustSucceed(w.Commit(ctx))
+								mustCommit(ctx, w)
 								Expect(w.Close()).To(Succeed())
 
 								// Before deletion:
@@ -800,7 +799,7 @@ var _ = Describe("Delete", func() {
 						}))
 
 						By("Writing data to the channel")
-						MustSucceed(w.Write(ctx, telem.MultiFrame(
+						mustWrite(ctx, w, telem.MultiFrame(
 							[]cesium.ChannelKey{basic1, basic1Index},
 							[]telem.Series{
 								telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
@@ -817,9 +816,8 @@ var _ = Describe("Delete", func() {
 									19,
 								),
 							},
-						),
 						))
-						MustSucceed(w.Commit(ctx))
+						mustCommit(ctx, w)
 						Expect(w.Close()).To(Succeed())
 
 						// Before deletion:
@@ -893,7 +891,7 @@ var _ = Describe("Delete", func() {
 							}))
 
 							By("Writing data to the channel")
-							MustSucceed(w.Write(ctx, telem.MultiFrame(
+							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{basic2Index},
 								[]telem.Series{
 									telem.NewSeriesSecondsTSV(
@@ -909,9 +907,8 @@ var _ = Describe("Delete", func() {
 										19,
 									),
 								},
-							),
 							))
-							MustSucceed(w.Commit(ctx))
+							mustCommit(ctx, w)
 							Expect(w.Close()).To(Succeed())
 
 							// Before deletion:
@@ -995,15 +992,14 @@ var _ = Describe("Delete", func() {
 								}))
 
 								By("Writing data to the channel")
-								MustSucceed(w.Write(ctx, telem.MultiFrame(
+								mustWrite(ctx, w, telem.MultiFrame(
 									[]cesium.ChannelKey{basic3, basic3Index},
 									[]telem.Series{
 										telem.NewSeriesV[int64](100, 101, 102),
 										telem.NewSeriesSecondsTSV(10, 11, 12),
 									},
-								),
 								))
-								MustSucceed(w.Commit(ctx))
+								mustCommit(ctx, w)
 								Expect(w.Close()).To(Succeed())
 
 								// Before deletion:
@@ -1060,16 +1056,15 @@ var _ = Describe("Delete", func() {
 							}))
 
 							By("Writing data to the channel")
-							MustSucceed(w.Write(ctx, telem.MultiFrame(
+							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{index1, basic1, basic2},
 								[]telem.Series{
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
 									telem.NewSeriesV[int64](100, 101, 102, 103, 104),
 									telem.NewSeriesV[int64](100, 101, 102, 103, 104),
 								},
-							),
 							))
-							MustSucceed(w.Commit(ctx))
+							mustCommit(ctx, w)
 							Expect(w.Close()).To(Succeed())
 
 							By("Deleting channel data")
@@ -1146,16 +1141,15 @@ var _ = Describe("Delete", func() {
 								Channels: []cesium.ChannelKey{index1, basic1, basic2},
 								Start:    11 * telem.SecondTS,
 							}))
-							MustSucceed(w.Write(ctx, telem.MultiFrame(
+							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{index1, basic1, basic2},
 								[]telem.Series{
 									telem.NewSeriesSecondsTSV(11, 12, 13, 14),
 									telem.NewSeriesV[int64](101, 102, 103, 104),
 									telem.NewSeriesV[int64](101, 102, 103, 104),
 								},
-							),
 							))
-							MustSucceed(w.Commit(ctx))
+							mustCommit(ctx, w)
 							Expect(w.Close()).To(Succeed())
 
 							Expect(w.Close()).To(Succeed())

@@ -140,7 +140,7 @@ var _ = Describe("Meta backup", func() {
 				)
 				Expect(db.Close()).To(Succeed())
 				changed := metaDataCh
-				changed.Concurrency = control.ConcurrencyShared
+				changed.Concurrency = cesium.Concurrency(control.ConcurrencyShared)
 				Expect(xfs.WriteFile(
 					MustSucceed(fs.Sub(channelKeyToPath(metaDataCh.Key))),
 					meta.File,
@@ -155,7 +155,8 @@ var _ = Describe("Meta backup", func() {
 
 				db = mustOpenDBOnFS(ctx, fs)
 				restored := MustSucceed(db.RetrieveChannel(ctx, metaDataCh.Key))
-				Expect(restored.Concurrency).To(Equal(control.ConcurrencyExclusive))
+				Expect(restored.Concurrency).
+					To(Equal(cesium.Concurrency(control.ConcurrencyExclusive)))
 				Expect(db.RetrieveChannel(ctx, metaAddedCh.Key)).Error().
 					To(MatchError(cesium.ErrChannelNotFound))
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))

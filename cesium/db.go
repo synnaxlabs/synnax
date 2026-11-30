@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/cesium/internal/virtual"
-	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
@@ -30,10 +30,16 @@ type (
 	Channel    = channel.Channel
 	ChannelKey = channel.Key
 	Frame      = channel.Frame
+	// Concurrency is the concurrency of a channel's writers, kept in its metadata.
+	Concurrency = channel.Concurrency
 	// ChannelError is an error of one channel. It carries the key of the channel, so a
 	// caller that holds channel records can name it.
 	ChannelError = channel.Error
 )
+
+// ClaimError is the refusal of a writer, a commit, or a delete that reaches the time
+// range another writer claims. It names the time range, never the writer.
+type ClaimError = claim.Error
 
 var (
 	ErrDBClosed        = resource.NewClosedError("cesium.db")
@@ -50,8 +56,6 @@ type DB struct {
 	// removals tracks the background removals of deleted channel data.
 	removals sync.WaitGroup
 	*options
-	// controlUpdates notifies subscribers of every control transfer the DB arbitrates.
-	controlUpdates controlObserver
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
 	// run orders the start of Run against Close.
@@ -70,9 +74,7 @@ type channelDBs struct {
 	virtual map[ChannelKey]virtual.DB
 }
 
-// Write writes the frame to database at the specified start time. It returns
-// control.ErrUnauthorized if another writer controls a channel in the frame, and then
-// it may have committed only some of the channels.
+// Write writes the frame to database at the specified start time.
 func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
 	if db.closed.Load() {
 		return ErrDBClosed
@@ -87,12 +89,7 @@ func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) err
 	if err != nil {
 		return span.Error(err)
 	}
-	// The writer auto-commits, so a write refused for no control still commits the
-	// channels the writer controls.
-	_, err = w.Write(ctx, frame)
-	if errors.Is(err, xcontrol.ErrUnauthorized) {
-		err = errors.Wrap(err, "another writer controls the frame")
-	}
+	_, _, err = w.Write(ctx, frame, nil)
 	return span.Error(errors.Combine(err, w.Close()))
 }
 

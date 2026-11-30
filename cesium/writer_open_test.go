@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -156,10 +155,9 @@ var _ = Describe("Writer open", func() {
 			opened = make(chan error, 1)
 			go func() {
 				w, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{idxKey},
-					Start:          30 * telem.SecondTS,
-					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: control.Subject{Key: "blocked"},
+					Channels: []cesium.ChannelKey{idxKey},
+					Start:    30 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistOnly,
 				})
 				if err == nil {
 					err = w.Close()
@@ -183,12 +181,6 @@ var _ = Describe("Writer open", func() {
 				})
 			}()
 			Eventually(created, stallTimeout).Should(Receive(Succeed()))
-		})
-
-		It("Should report control states", func() {
-			states := make(chan cesium.ControlUpdate, 1)
-			go func() { states <- db.ControlStates() }()
-			Eventually(states, stallTimeout).Should(Receive())
 		})
 
 		It("Should fail to delete the channel", func() {
@@ -332,10 +324,9 @@ var _ = Describe("Writer open", func() {
 			opened := make(chan error, 1)
 			go func() {
 				_, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{heldKey},
-					Start:          10 * telem.SecondTS,
-					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: control.Subject{Key: "blocked"},
+					Channels: []cesium.ChannelKey{heldKey},
+					Start:    10 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistOnly,
 				})
 				opened <- err
 			}()
@@ -434,11 +425,11 @@ var _ = Describe("Writer open", func() {
 			finishDelete()
 			var w *cesium.Writer
 			Eventually(opened).Should(Receive(&w))
-			MustSucceed(w.Write(ctx, telem.UnaryFrame(
+			mustWrite(ctx, w, telem.UnaryFrame(
 				idxKey,
 				telem.NewSeriesSecondsTSV(10, 11),
-			)))
-			MustSucceed(w.Commit(ctx))
+			))
+			mustCommit(ctx, w)
 			Expect(w.Close()).To(Succeed())
 		})
 	})

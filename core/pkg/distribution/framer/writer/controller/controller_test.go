@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package control_test
+package controller_test
 
 import (
 	"fmt"
@@ -19,9 +19,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/control"
-	xcontrol "github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer/controller"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,23 +32,22 @@ type testResource struct {
 	value int
 }
 
-var _ control.Resource = (*testResource)(nil)
+var _ controller.Resource = (*testResource)(nil)
 
-func (t testResource) ChannelKey() channel.Key { return channel.Key(0) }
+func (t testResource) ChannelKey() channel.Key { return 0 }
 
-// hookedResource calls onChannelKey from ChannelKey, which a region calls while it
-// holds its lock.
+// hookedResource calls onKey from ChannelKey, which a region calls under its lock.
 type hookedResource struct {
-	onChannelKey func()
+	onKey func()
 }
 
-var _ control.Resource = (*hookedResource)(nil)
+var _ controller.Resource = (*hookedResource)(nil)
 
 func (h *hookedResource) ChannelKey() channel.Key {
-	if h.onChannelKey != nil {
-		h.onChannelKey()
+	if h.onKey != nil {
+		h.onKey()
 	}
-	return channel.Key(0)
+	return 0
 }
 
 // parkedInOpenGate returns true if a goroutine in Controller.OpenGate waits on a lock.
@@ -74,7 +73,7 @@ func createResourceNoErr(value int) (func() (t testResource, err error), func() 
 		}
 }
 
-func authorize(g *control.Gate[testResource]) (r testResource, err error) {
+func authorize(g *controller.Gate[testResource]) (r testResource, err error) {
 	err = g.Authorize(func(v testResource) error {
 		r = v
 		return nil
@@ -82,28 +81,28 @@ func authorize(g *control.Gate[testResource]) (r testResource, err error) {
 	return r, err
 }
 
-func baseConfig(value int) (control.GateConfig[testResource], func() int) {
+func baseConfig(value int) (controller.GateConfig[testResource], func() int) {
 	openResource, count := createResourceNoErr(value)
-	return control.GateConfig[testResource]{
-		Subject:      xcontrol.Subject{Key: "test", Name: "test"},
+	return controller.GateConfig[testResource]{
+		Subject:      control.Subject{Key: "test", Name: "test"},
 		TimeRange:    telem.TimeRangeMax,
-		Authority:    xcontrol.AuthorityAbsolute,
+		Authority:    control.AuthorityAbsolute,
 		OpenResource: openResource,
 	}, count
 }
 
 var _ = Describe("Control", func() {
 	var (
-		c   *control.Controller[testResource]
-		cfg = control.Config{Concurrency: xcontrol.ConcurrencyExclusive}
+		c   *controller.Controller[testResource]
+		cfg = controller.Config{Concurrency: control.ConcurrencyExclusive}
 	)
 	JustBeforeEach(func() {
-		c = MustSucceed(control.New[testResource](cfg))
+		c = MustSucceed(controller.New[testResource](cfg))
 	})
 
 	Context("Exclusive", func() {
 		BeforeEach(func() {
-			cfg.Concurrency = xcontrol.ConcurrencyExclusive
+			cfg.Concurrency = control.ConcurrencyExclusive
 		})
 
 		Describe("OpenGate", func() {
@@ -116,9 +115,9 @@ var _ = Describe("Control", func() {
 					Expect(t.IsAcquire()).To(BeTrue())
 					Expect(createCount()).To(Equal(1))
 					Expect(g).ToNot(BeNil())
-					Expect(g.Authority()).To(Equal(xcontrol.AuthorityAbsolute))
-					Expect(g.Subject().Key).To(Equal("test"))
-					Expect(g.Subject().Name).To(Equal("test"))
+					Expect(t.To.Authority).To(Equal(control.AuthorityAbsolute))
+					Expect(t.To.Subject.Key).To(Equal("test"))
+					Expect(t.To.Subject.Name).To(Equal("test"))
 				},
 			)
 
@@ -264,12 +263,12 @@ var _ = Describe("Control", func() {
 						By("Creating another gate on that region")
 						cfg2, _ := baseConfig(1)
 						cfg2.Subject.Key = "g2"
-						cfg2.Authority = xcontrol.AuthorityAbsolute
+						cfg2.Authority = control.AuthorityAbsolute
 						g2, t := MustSucceed2(c.OpenGate(cfg2))
 						Expect(t.Occurred()).To(BeFalse())
 						MustSucceed(authorize(g1))
 						Expect(authorize(g2)).Error().
-							To(MatchError(xcontrol.ErrUnauthorized))
+							To(MatchError(control.ErrUnauthorized))
 					},
 				)
 
@@ -296,6 +295,27 @@ var _ = Describe("Control", func() {
 				})
 			})
 
+			It(
+				"Should report whether a gate has control, as transfers move it",
+				func() {
+					low, _ := baseConfig(1)
+					low.Subject.Key = "low"
+					low.Authority = 1
+					high, _ := baseConfig(1)
+					high.Subject.Key = "high"
+					high.Authority = 2
+					g1, _ := MustSucceed2(c.OpenGate(low))
+					Expect(g1.Authorized()).To(BeTrue())
+					g2, _ := MustSucceed2(c.OpenGate(high))
+					Expect(g2.Authorized()).To(BeTrue())
+					Expect(g1.Authorized()).To(BeFalse())
+					g2.Release()
+					Expect(g1.Authorized()).To(BeTrue())
+					Expect(g2.Authorized()).To(BeFalse())
+					g1.Release()
+				},
+			)
+
 			Describe("ErrOnUnauthorizedOpen", func() {
 				It("Should return nil if gate is err on open", func() {
 					cfg, _ := baseConfig(1)
@@ -312,19 +332,19 @@ var _ = Describe("Control", func() {
 					func() {
 						cfg1, _ := baseConfig(1)
 						cfg1.Subject.Key = "g1"
-						cfg1.Authority = xcontrol.AuthorityAbsolute
+						cfg1.Authority = control.AuthorityAbsolute
 						g1, t := MustSucceed2(c.OpenGate(cfg1))
 						Expect(t.Occurred()).To(BeTrue())
 						Expect(g1).ToNot(BeNil())
 
 						cfg2, _ := baseConfig(1)
 						cfg2.Subject.Key = "g2"
-						cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+						cfg2.Authority = control.AuthorityAbsolute - 1
 						cfg2.ErrOnUnauthorizedOpen = new(true)
 						g2, t, err := c.OpenGate(cfg2)
 						Expect(t.Occurred()).To(BeFalse())
 						Expect(g2).To(BeNil())
-						Expect(err).To(MatchError(xcontrol.ErrUnauthorized))
+						Expect(err).To(MatchError(control.ErrUnauthorized))
 					},
 				)
 
@@ -337,269 +357,18 @@ var _ = Describe("Control", func() {
 					cfg2, _ := baseConfig(1)
 					cfg2.Subject.Key = "g2"
 					cfg2.TimeRange = telem.NewRangeSeconds(15, 100)
-					cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+					cfg2.Authority = control.AuthorityAbsolute - 1
 					cfg2.ErrOnUnauthorizedOpen = new(true)
 					Expect(c.OpenGate(cfg2)).Error().
-						To(MatchError(xcontrol.ErrUnauthorized))
+						To(MatchError(control.ErrUnauthorized))
 
 					cfg3, _ := baseConfig(1)
 					cfg3.Subject.Key = "g3"
 					cfg3.TimeRange = telem.NewRangeSeconds(50, 60)
-					cfg3.Bounded = new(true)
+					cfg3.ErrIfControlled = new(true)
 					g3, _ := MustSucceed2(c.OpenGate(cfg3))
 					g3.Release()
 				})
-			})
-		})
-
-		openAt := func(key string, tr telem.TimeRange) *control.Gate[testResource] {
-			GinkgoHelper()
-			cfg, _ := baseConfig(1)
-			cfg.Subject.Key = key
-			cfg.TimeRange = tr
-			g, _ := MustSucceed2(c.OpenGate(cfg))
-			return g
-		}
-		expectControlled := func(tr telem.TimeRange, controlled bool) {
-			GinkgoHelper()
-			cfg, _ := baseConfig(2)
-			cfg.Subject.Key = "probe"
-			cfg.TimeRange = tr
-			cfg.ErrIfControlled = new(true)
-			if controlled {
-				Expect(c.OpenGate(cfg)).Error().
-					To(MatchError(xcontrol.ErrUnauthorized))
-				return
-			}
-			g, _ := MustSucceed2(c.OpenGate(cfg))
-			g.Release()
-		}
-
-		Describe("MoveStart", func() {
-			It("Should move the start of the region back", func() {
-				g := openAt("test", telem.NewRangeSeconds(10, 20))
-				expectControlled(telem.NewRangeSeconds(5, 6), false)
-				Expect(g.MoveStart(5 * telem.SecondTS)).To(Succeed())
-				expectControlled(telem.NewRangeSeconds(5, 6), true)
-				expectControlled(telem.NewRangeSeconds(1, 5), false)
-			})
-			It("Should not move the region into another region", func() {
-				other := openAt("other", telem.NewRangeSeconds(1, 3))
-				g := openAt("test", telem.NewRangeSeconds(10, 20))
-				Expect(g.MoveStart(2 * telem.SecondTS)).To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(fmt.Sprintf(
-						"cannot write to time range %v because writer %v holds it",
-						telem.NewRangeSeconds(2, 3),
-						other.Subject(),
-					))),
-				))
-				expectControlled(telem.NewRangeSeconds(5, 6), false)
-			})
-			It("Should move the region up to the end of another region", func() {
-				openAt("other", telem.NewRangeSeconds(1, 3))
-				g := openAt("test", telem.NewRangeSeconds(10, 20))
-				Expect(g.MoveStart(3 * telem.SecondTS)).To(Succeed())
-				expectControlled(telem.NewRangeSeconds(3, 4), true)
-			})
-			It("Should free the time before the new start", func() {
-				g := openAt("live", telem.NewRangeSeconds(1, 20))
-				Expect(g.MoveStart(10 * telem.SecondTS)).To(Succeed())
-				expectControlled(telem.NewRangeSeconds(1, 10), false)
-				expectControlled(telem.NewRangeSeconds(10, 11), true)
-			})
-			It("Should do nothing for a start at the end of the region", func() {
-				g := openAt("live", telem.NewRangeSeconds(1, 20))
-				Expect(g.MoveStart(20 * telem.SecondTS)).To(Succeed())
-				expectControlled(telem.NewRangeSeconds(1, 2), true)
-			})
-			It("Should not move the start of a bounded region forward", func() {
-				cfg, _ := baseConfig(1)
-				cfg.Subject.Key = "backfill"
-				cfg.TimeRange = telem.NewRangeSeconds(1, 20)
-				cfg.Bounded = new(true)
-				g, _ := MustSucceed2(c.OpenGate(cfg))
-				Expect(g.MoveStart(10 * telem.SecondTS)).To(Succeed())
-				expectControlled(telem.NewRangeSeconds(1, 2), true)
-			})
-			It("Should let a bounded gate open in the time it frees", func() {
-				g := openAt("live", telem.NewRangeSeconds(1, 20))
-				Expect(g.MoveStart(10 * telem.SecondTS)).To(Succeed())
-				cfg, _ := baseConfig(2)
-				cfg.Subject.Key = "backfill"
-				cfg.TimeRange = telem.NewRangeSeconds(5, 6)
-				cfg.Bounded = new(true)
-				backfill, _ := MustSucceed2(c.OpenGate(cfg))
-				MustSucceed(authorize(backfill))
-				MustSucceed(authorize(g))
-			})
-			It("Should not race with a concurrent lookup", func() {
-				g := openAt("live", telem.NewRangeSeconds(1, 2000))
-				var wg sync.WaitGroup
-				wg.Go(func() {
-					defer GinkgoRecover()
-					for i := range telem.TimeStamp(500) {
-						Expect(g.MoveStart(telem.SecondTS * (2 + i))).To(Succeed())
-					}
-				})
-				wg.Go(func() {
-					for range 500 {
-						c.ResourceAt(telem.NewRangeSeconds(1, 2))
-					}
-				})
-				wg.Wait()
-			})
-		})
-
-		Describe("Reach", func() {
-			It("Should move the end of the region forward", func() {
-				g := openAt("test", telem.NewRangeSeconds(10, 20))
-				expectControlled(telem.NewRangeSeconds(25, 26), false)
-				Expect(g.Reach(30 * telem.SecondTS)).To(Succeed())
-				expectControlled(telem.NewRangeSeconds(25, 26), true)
-				expectControlled(telem.NewRangeSeconds(30, 40), false)
-			})
-			It("Should do nothing when the region already holds the end", func() {
-				g := openAt("test", telem.NewRangeSeconds(10, 20))
-				Expect(g.Reach(15 * telem.SecondTS)).To(Succeed())
-				Expect(g.Reach(20 * telem.SecondTS)).To(Succeed())
-				expectControlled(telem.NewRangeSeconds(15, 16), true)
-				expectControlled(telem.NewRangeSeconds(20, 30), false)
-			})
-			It("Should not move the region into another region", func() {
-				openAt("other", telem.NewRangeSeconds(30, 40))
-				g := openAt("test", telem.NewRangeSeconds(10, 20))
-				Expect(g.Reach(35 * telem.SecondTS)).To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("cannot write to time range")),
-				))
-				expectControlled(telem.NewRangeSeconds(25, 26), false)
-			})
-			It("Should move the region up to the start of another region", func() {
-				openAt("other", telem.NewRangeSeconds(30, 40))
-				g := openAt("test", telem.NewRangeSeconds(10, 20))
-				Expect(g.Reach(30 * telem.SecondTS)).To(Succeed())
-				expectControlled(telem.NewRangeSeconds(29, 30), true)
-			})
-		})
-
-		Describe("Bounded", func() {
-			openBounded := func(key string, tr telem.TimeRange) *control.Gate[testResource] {
-				GinkgoHelper()
-				cfg, _ := baseConfig(1)
-				cfg.Subject.Key = key
-				cfg.TimeRange = tr
-				cfg.Bounded = new(true)
-				g, _ := MustSucceed2(c.OpenGate(cfg))
-				return g
-			}
-			It("Should skip a bounded region in the leading state", func() {
-				openBounded("backfill", telem.NewRangeSeconds(1, 2))
-				openAt("live", telem.NewRangeSeconds(10, 20))
-				Expect(c.LeadingState().Subject.Key).To(Equal("live"))
-			})
-			It("Should have no leading state when every region is bounded", func() {
-				openBounded("backfill", telem.NewRangeSeconds(1, 2))
-				Expect(c.LeadingState()).To(BeNil())
-			})
-			It("Should not let an unbounded gate join a bounded region", func() {
-				g := openBounded("backfill", telem.NewRangeSeconds(1, 2))
-				live := openAt("live", telem.NewRangeSeconds(1, 20))
-				Expect(c.LeadingState().Subject.Key).To(Equal("live"))
-				MustSucceed(authorize(g))
-				MustSucceed(authorize(live))
-			})
-			It(
-				"Should open an unbounded gate over a bounded region and another region",
-				func() {
-					g := openBounded("backfill", telem.NewRangeSeconds(1, 2))
-					live := openAt("live", telem.NewRangeSeconds(10, 20))
-					cfg, _ := baseConfig(1)
-					cfg.Subject.Key = "operator"
-					cfg.TimeRange = telem.NewRangeSeconds(1, 20)
-					cfg.Authority = 1
-					operator, _ := MustSucceed2(c.OpenGate(cfg))
-					MustSucceed(authorize(g))
-					MustSucceed(authorize(live))
-					Expect(authorize(operator)).Error().
-						To(MatchError(xcontrol.ErrUnauthorized))
-					live.Release()
-					MustSucceed(authorize(operator))
-				},
-			)
-			It("Should fail to open a bounded gate over a bounded region", func() {
-				other := openBounded("backfill", telem.NewRangeSeconds(1, 5))
-				cfg, _ := baseConfig(1)
-				cfg.Subject.Key = "second"
-				cfg.TimeRange = telem.NewRangeSeconds(3, 8)
-				cfg.Bounded = new(true)
-				Expect(c.OpenGate(cfg)).Error().To(And(
-					MatchError(xcontrol.ErrUnauthorized),
-					MatchError(ContainSubstring(fmt.Sprintf(
-						"cannot access time range %v because writer %v holds it",
-						telem.NewRangeSeconds(3, 5),
-						other.Subject(),
-					))),
-				))
-			})
-			It(
-				"Should fail to open an exclusive gate where two regions overlap",
-				func() {
-					openBounded("backfill", telem.NewRangeSeconds(1, 5))
-					openAt("live", telem.NewRangeSeconds(1, 20))
-					expectControlled(telem.NewRangeSeconds(3, 4), true)
-				},
-			)
-			It("Should fail a reach into an unbounded region", func() {
-				g := openBounded("backfill", telem.NewRangeSeconds(1, 2))
-				openAt("live", telem.NewRangeSeconds(10, 20))
-				Expect(g.Reach(11 * telem.SecondTS)).To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("cannot write to time range")),
-				))
-			})
-			It("Should extend an unbounded region over a bounded region", func() {
-				g := openBounded("backfill", telem.NewRangeSeconds(5, 6))
-				live := openAt("live", telem.NewRangeSeconds(10, 20))
-				Expect(live.MoveStart(1 * telem.SecondTS)).To(Succeed())
-				Expect(g.Reach(7 * telem.SecondTS)).To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("cannot write to time range")),
-				))
-			})
-			It("Should prefer a bounded region in ResourceAt", func() {
-				cfg, _ := baseConfig(2)
-				cfg.Subject.Key = "backfill"
-				cfg.TimeRange = telem.NewRangeSeconds(5, 6)
-				cfg.Bounded = new(true)
-				MustSucceed2(c.OpenGate(cfg))
-				cfg, _ = baseConfig(1)
-				cfg.Subject.Key = "live"
-				cfg.TimeRange = telem.NewRangeSeconds(10, 20)
-				live, _ := MustSucceed2(c.OpenGate(cfg))
-				Expect(live.MoveStart(1 * telem.SecondTS)).To(Succeed())
-				res, ok := c.ResourceAt(telem.NewRangeSeconds(5, 6))
-				Expect(ok).To(BeTrue())
-				Expect(res.value).To(Equal(2))
-				res, ok = c.ResourceAt(telem.NewRangeSeconds(7, 8))
-				Expect(ok).To(BeTrue())
-				Expect(res.value).To(Equal(1))
-			})
-			It("Should not race with a reach and a concurrent leading state", func() {
-				g := openBounded("backfill", telem.NewRangeSeconds(1, 2))
-				var wg sync.WaitGroup
-				wg.Go(func() {
-					defer GinkgoRecover()
-					for i := range telem.TimeStamp(500) {
-						Expect(g.Reach(2*telem.SecondTS + i)).To(Succeed())
-					}
-				})
-				wg.Go(func() {
-					for range 500 {
-						c.LeadingState()
-					}
-				})
-				wg.Wait()
 			})
 		})
 
@@ -636,7 +405,7 @@ var _ = Describe("Control", func() {
 						Expect(e.value).To(Equal(1))
 						Expect(t.Occurred()).To(BeTrue())
 						v, err := authorize(g)
-						Expect(err).To(MatchError(xcontrol.ErrUnauthorized))
+						Expect(err).To(MatchError(control.ErrUnauthorized))
 						Expect(v.value).To(Equal(0))
 					},
 				)
@@ -650,7 +419,7 @@ var _ = Describe("Control", func() {
 						Expect(createCount1()).To(Equal(1))
 						v, t := g.Release()
 						Expect(t.Occurred()).To(BeTrue())
-						Expect(t.IsRelease()).To(BeTrue())
+						Expect(t.To).To(BeNil())
 						Expect(v.value).To(Equal(11))
 
 						cfg2, createCount2 := baseConfig(42)
@@ -670,7 +439,7 @@ var _ = Describe("Control", func() {
 					func() {
 						cfg1, _ := baseConfig(1)
 						cfg1.Subject.Key = "g1"
-						cfg1.Authority = xcontrol.AuthorityAbsolute - 1
+						cfg1.Authority = control.AuthorityAbsolute - 1
 						g1, _ := MustSucceed2(c.OpenGate(cfg1))
 						inG1, releaseG1 := make(chan struct{}), make(chan struct{})
 						release := sync.OnceFunc(func() { close(releaseG1) })
@@ -718,14 +487,14 @@ var _ = Describe("Control", func() {
 
 							cfg2, _ := baseConfig(1)
 							cfg2.Subject.Key = "g2"
-							cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+							cfg2.Authority = control.AuthorityAbsolute - 1
 							g2, t2 := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t2.Occurred()).To(BeFalse())
 							MustSucceed(authorize(g1))
 							Expect(
 								authorize(g2),
 							).Error().
-								To(MatchError(xcontrol.ErrUnauthorized))
+								To(MatchError(control.ErrUnauthorized))
 						})
 					})
 
@@ -733,13 +502,13 @@ var _ = Describe("Control", func() {
 						Specify("The first gate should maintain control", func() {
 							cfg1, _ := baseConfig(1)
 							cfg1.Subject.Key = "g1"
-							cfg1.Authority = xcontrol.AuthorityAbsolute
+							cfg1.Authority = control.AuthorityAbsolute
 							g1, t := MustSucceed2(c.OpenGate(cfg1))
 							Expect(t.Occurred()).To(BeTrue())
 
 							cfg2, _ := baseConfig(1)
 							cfg2.Subject.Key = "g2"
-							cfg2.Authority = xcontrol.AuthorityAbsolute
+							cfg2.Authority = control.AuthorityAbsolute
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t.Occurred()).To(BeFalse())
 							Expect(t.Occurred()).To(BeFalse())
@@ -748,7 +517,7 @@ var _ = Describe("Control", func() {
 							Expect(
 								authorize(g2),
 							).Error().
-								To(MatchError(xcontrol.ErrUnauthorized))
+								To(MatchError(control.ErrUnauthorized))
 						})
 					})
 
@@ -756,13 +525,13 @@ var _ = Describe("Control", func() {
 						Specify("The second gate should take control", func() {
 							cfg1, _ := baseConfig(1)
 							cfg1.Subject.Key = "g1"
-							cfg1.Authority = xcontrol.AuthorityAbsolute - 1
+							cfg1.Authority = control.AuthorityAbsolute - 1
 							g1, t := MustSucceed2(c.OpenGate(cfg1))
 							Expect(t.Occurred()).To(BeTrue())
 
 							cfg2, _ := baseConfig(1)
 							cfg2.Subject.Key = "g2"
-							cfg2.Authority = xcontrol.AuthorityAbsolute
+							cfg2.Authority = control.AuthorityAbsolute
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t.Occurred()).To(BeTrue())
 							Expect(t.From).ToNot(BeNil())
@@ -771,7 +540,7 @@ var _ = Describe("Control", func() {
 							Expect(t.To.Subject.Key).To(Equal("g2"))
 
 							Expect(authorize(g1)).Error().
-								To(MatchError(xcontrol.ErrUnauthorized))
+								To(MatchError(control.ErrUnauthorized))
 							MustSucceed(authorize(g2))
 						})
 					})
@@ -784,13 +553,13 @@ var _ = Describe("Control", func() {
 							It("Should transfer authority to gate 2", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg1.Authority = control.AuthorityAbsolute - 1
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 
 								cfg2, _ := baseConfig(1)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute - 2
+								cfg2.Authority = control.AuthorityAbsolute - 2
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
@@ -798,9 +567,9 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g2),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 
-								t = g2.SetAuthority(xcontrol.AuthorityAbsolute)
+								t = g2.SetAuthority(control.AuthorityAbsolute)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.From.Subject.Key).To(Equal("g1"))
 								Expect(t.To.Subject.Key).To(Equal("g2"))
@@ -809,7 +578,7 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g1),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 							})
 						},
 					)
@@ -820,25 +589,25 @@ var _ = Describe("Control", func() {
 							It("Should not transfer authority to gate 2", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute
+								cfg1.Authority = control.AuthorityAbsolute
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 								cfg2, _ := baseConfig(1)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg2.Authority = control.AuthorityAbsolute - 1
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 								MustSucceed(authorize(g1))
 								Expect(
 									authorize(g2),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
-								t = g1.SetAuthority(xcontrol.AuthorityAbsolute - 1)
+									To(MatchError(control.ErrUnauthorized))
+								t = g1.SetAuthority(control.AuthorityAbsolute - 1)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(
 									authorize(g2),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g1))
 							})
 						},
@@ -850,25 +619,25 @@ var _ = Describe("Control", func() {
 							It("Should transfer authority back to gate 1", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg1.Authority = control.AuthorityAbsolute - 1
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 
 								cfg2, _ := baseConfig(1)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute
+								cfg2.Authority = control.AuthorityAbsolute
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeTrue())
 
 								Expect(authorize(g1)).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g2))
-								t = g2.SetAuthority(xcontrol.AuthorityAbsolute - 1)
+								t = g2.SetAuthority(control.AuthorityAbsolute - 1)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.From.Subject.Key).To(Equal("g2"))
 								Expect(t.To.Subject.Key).To(Equal("g1"))
 								Expect(authorize(g2)).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g1))
 							})
 						},
@@ -880,27 +649,27 @@ var _ = Describe("Control", func() {
 							It("Should transfer control to gate 1", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute
+								cfg1.Authority = control.AuthorityAbsolute
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 
 								cfg2, _ := baseConfig(1)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg2.Authority = control.AuthorityAbsolute - 1
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
 								MustSucceed(authorize(g1))
 								Expect(authorize(g2)).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 
-								t = g1.SetAuthority(xcontrol.AuthorityAbsolute - 2)
+								t = g1.SetAuthority(control.AuthorityAbsolute - 2)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.From.Subject.Key).To(Equal("g1"))
 								Expect(t.To.Subject.Key).To(Equal("g2"))
 
 								Expect(authorize(g1)).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g2))
 							})
 						},
@@ -912,13 +681,13 @@ var _ = Describe("Control", func() {
 						It("Should transfer control to gate 2", func() {
 							cfg1, _ := baseConfig(1)
 							cfg1.Subject.Key = "g1"
-							cfg1.Authority = xcontrol.AuthorityAbsolute
+							cfg1.Authority = control.AuthorityAbsolute
 							g1, t := MustSucceed2(c.OpenGate(cfg1))
 							Expect(t.Occurred()).To(BeTrue())
 
 							cfg2, _ := baseConfig(1)
 							cfg2.Subject.Key = "g2"
-							cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+							cfg2.Authority = control.AuthorityAbsolute - 1
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t.Occurred()).To(BeFalse())
 
@@ -926,7 +695,7 @@ var _ = Describe("Control", func() {
 							Expect(
 								authorize(g2),
 							).Error().
-								To(MatchError(xcontrol.ErrUnauthorized))
+								To(MatchError(control.ErrUnauthorized))
 
 							v, t := g1.Release()
 							Expect(t.Occurred()).To(BeTrue())
@@ -934,7 +703,7 @@ var _ = Describe("Control", func() {
 							Expect(t.To).ToNot(BeNil())
 							Expect(v.value).To(Equal(1))
 							Expect(authorize(g1)).Error().
-								To(MatchError(xcontrol.ErrUnauthorized))
+								To(MatchError(control.ErrUnauthorized))
 						})
 					})
 
@@ -942,13 +711,13 @@ var _ = Describe("Control", func() {
 						It("Should transfer control to gate 2", func() {
 							cfg1, _ := baseConfig(1)
 							cfg1.Subject.Key = "g1"
-							cfg1.Authority = xcontrol.AuthorityAbsolute
+							cfg1.Authority = control.AuthorityAbsolute
 							g1, t := MustSucceed2(c.OpenGate(cfg1))
 							Expect(t.Occurred()).To(BeTrue())
 
 							cfg2, _ := baseConfig(1)
 							cfg2.Subject.Key = "g2"
-							cfg2.Authority = xcontrol.AuthorityAbsolute
+							cfg2.Authority = control.AuthorityAbsolute
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t.Occurred()).To(BeFalse())
 
@@ -956,7 +725,7 @@ var _ = Describe("Control", func() {
 							Expect(
 								authorize(g2),
 							).Error().
-								To(MatchError(xcontrol.ErrUnauthorized))
+								To(MatchError(control.ErrUnauthorized))
 
 							v, t := g1.Release()
 							Expect(t.Occurred()).To(BeTrue())
@@ -972,20 +741,20 @@ var _ = Describe("Control", func() {
 							Specify("Gate 2 should remain in control", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg1.Authority = control.AuthorityAbsolute - 1
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 
 								cfg2, _ := baseConfig(1)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute
+								cfg2.Authority = control.AuthorityAbsolute
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeTrue())
 
 								Expect(
 									authorize(g1),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g2))
 
 								v, t := g1.Release()
@@ -995,7 +764,7 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g1),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g2))
 							})
 						},
@@ -1007,13 +776,13 @@ var _ = Describe("Control", func() {
 							Specify("Gate 2 should remain in control", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg1.Authority = control.AuthorityAbsolute - 1
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 
 								cfg2, _ := baseConfig(1)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute - 2
+								cfg2.Authority = control.AuthorityAbsolute - 2
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
@@ -1021,9 +790,9 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g2),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 
-								t = g2.SetAuthority(xcontrol.AuthorityAbsolute)
+								t = g2.SetAuthority(control.AuthorityAbsolute)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.From).ToNot(BeNil())
 								Expect(t.To).ToNot(BeNil())
@@ -1035,7 +804,7 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g1),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g2))
 							})
 						},
@@ -1045,20 +814,20 @@ var _ = Describe("Control", func() {
 						It("Should transfer control to the first gate", func() {
 							cfg1, _ := baseConfig(1)
 							cfg1.Subject.Key = "g1"
-							cfg1.Authority = xcontrol.AuthorityAbsolute - 1
+							cfg1.Authority = control.AuthorityAbsolute - 1
 							g1, t := MustSucceed2(c.OpenGate(cfg1))
 							Expect(t.Occurred()).To(BeTrue())
 
 							cfg2, _ := baseConfig(1)
 							cfg2.Subject.Key = "g2"
-							cfg2.Authority = xcontrol.AuthorityAbsolute
+							cfg2.Authority = control.AuthorityAbsolute
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t.Occurred()).To(BeTrue())
 
 							Expect(
 								authorize(g1),
 							).Error().
-								To(MatchError(xcontrol.ErrUnauthorized))
+								To(MatchError(control.ErrUnauthorized))
 							MustSucceed(authorize(g2))
 
 							v, t := g1.Release()
@@ -1067,7 +836,7 @@ var _ = Describe("Control", func() {
 
 							v, t = g2.Release()
 							Expect(t.Occurred()).To(BeTrue())
-							Expect(t.IsRelease()).To(BeTrue())
+							Expect(t.To).To(BeNil())
 							Expect(v.value).To(Equal(1))
 						})
 					})
@@ -1080,11 +849,11 @@ var _ = Describe("Control", func() {
 
 							cfg2, _ := baseConfig(1)
 							cfg2.Subject.Key = "g2"
-							cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+							cfg2.Authority = control.AuthorityAbsolute - 1
 							g2, _ := MustSucceed2(c.OpenGate(cfg2))
 
 							g1.Release()
-							t := g1.SetAuthority(xcontrol.AuthorityAbsolute)
+							t := g1.SetAuthority(control.AuthorityAbsolute)
 							Expect(t.Occurred()).To(BeFalse())
 							MustSucceed(authorize(g2))
 						})
@@ -1104,7 +873,7 @@ var _ = Describe("Control", func() {
 					It("Should transfer control to each subsequent gate", func() {
 						cfg1, _ := baseConfig(1)
 						cfg1.Subject.Key = "g1"
-						cfg1.Authority = xcontrol.AuthorityAbsolute - 2
+						cfg1.Authority = control.AuthorityAbsolute - 2
 						g1, t := MustSucceed2(c.OpenGate(cfg1))
 						Expect(t.Occurred()).To(BeTrue())
 						Expect(t.IsAcquire()).To(BeTrue())
@@ -1114,7 +883,7 @@ var _ = Describe("Control", func() {
 
 						cfg2, _ := baseConfig(1)
 						cfg2.Subject.Key = "g2"
-						cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+						cfg2.Authority = control.AuthorityAbsolute - 1
 						g2, t := MustSucceed2(c.OpenGate(cfg2))
 						Expect(t.Occurred()).To(BeTrue())
 						Expect(t.From).ToNot(BeNil())
@@ -1125,12 +894,12 @@ var _ = Describe("Control", func() {
 						Expect(
 							authorize(g1),
 						).Error().
-							To(MatchError(xcontrol.ErrUnauthorized))
+							To(MatchError(control.ErrUnauthorized))
 						MustSucceed(authorize(g2))
 
 						cfg3, _ := baseConfig(1)
 						cfg3.Subject.Key = "g3"
-						cfg3.Authority = xcontrol.AuthorityAbsolute
+						cfg3.Authority = control.AuthorityAbsolute
 						g3, t := MustSucceed2(c.OpenGate(cfg3))
 						Expect(t.Occurred()).To(BeTrue())
 						Expect(t.From).ToNot(BeNil())
@@ -1141,11 +910,11 @@ var _ = Describe("Control", func() {
 						Expect(
 							authorize(g1),
 						).Error().
-							To(MatchError(xcontrol.ErrUnauthorized))
+							To(MatchError(control.ErrUnauthorized))
 						Expect(
 							authorize(g2),
 						).Error().
-							To(MatchError(xcontrol.ErrUnauthorized))
+							To(MatchError(control.ErrUnauthorized))
 						MustSucceed(authorize(g3))
 					})
 				})
@@ -1154,7 +923,7 @@ var _ = Describe("Control", func() {
 					Specify("Gate 1 should remain in control", func() {
 						cfg1, _ := baseConfig(1)
 						cfg1.Subject.Key = "g1"
-						cfg1.Authority = xcontrol.AuthorityAbsolute
+						cfg1.Authority = control.AuthorityAbsolute
 						g1, t := MustSucceed2(c.OpenGate(cfg1))
 						Expect(t.Occurred()).To(BeTrue())
 						Expect(t.IsAcquire()).To(BeTrue())
@@ -1164,7 +933,7 @@ var _ = Describe("Control", func() {
 
 						cfg2, _ := baseConfig(1)
 						cfg2.Subject.Key = "g2"
-						cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+						cfg2.Authority = control.AuthorityAbsolute - 1
 						g2, t := MustSucceed2(c.OpenGate(cfg2))
 						Expect(t.Occurred()).To(BeFalse())
 
@@ -1172,11 +941,11 @@ var _ = Describe("Control", func() {
 						Expect(
 							authorize(g2),
 						).Error().
-							To(MatchError(xcontrol.ErrUnauthorized))
+							To(MatchError(control.ErrUnauthorized))
 
 						cfg3, _ := baseConfig(1)
 						cfg3.Subject.Key = "g3"
-						cfg3.Authority = xcontrol.AuthorityAbsolute - 2
+						cfg3.Authority = control.AuthorityAbsolute - 2
 						g3, t := MustSucceed2(c.OpenGate(cfg3))
 						Expect(t.Occurred()).To(BeFalse())
 
@@ -1184,11 +953,11 @@ var _ = Describe("Control", func() {
 						Expect(
 							authorize(g2),
 						).Error().
-							To(MatchError(xcontrol.ErrUnauthorized))
+							To(MatchError(control.ErrUnauthorized))
 						Expect(
 							authorize(g3),
 						).Error().
-							To(MatchError(xcontrol.ErrUnauthorized))
+							To(MatchError(control.ErrUnauthorized))
 					})
 				})
 
@@ -1199,19 +968,19 @@ var _ = Describe("Control", func() {
 							It("Should transfer control to gate 2", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute
+								cfg1.Authority = control.AuthorityAbsolute
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 
 								cfg2, _ := baseConfig(2)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg2.Authority = control.AuthorityAbsolute - 1
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
 								cfg3, _ := baseConfig(3)
 								cfg3.Subject.Key = "g3"
-								cfg3.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg3.Authority = control.AuthorityAbsolute - 1
 								g3, t := MustSucceed2(c.OpenGate(cfg3))
 								Expect(t.Occurred()).To(BeFalse())
 
@@ -1219,11 +988,11 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g2),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								Expect(
 									authorize(g3),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 
 								v, t := g1.Release()
 								Expect(t.Occurred()).To(BeTrue())
@@ -1236,12 +1005,12 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g1),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g2))
 								Expect(
 									authorize(g3),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 							})
 						},
 					)
@@ -1252,19 +1021,19 @@ var _ = Describe("Control", func() {
 							It("Should transfer control to gate 3", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute
+								cfg1.Authority = control.AuthorityAbsolute
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 
 								cfg2, _ := baseConfig(2)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute - 2
+								cfg2.Authority = control.AuthorityAbsolute - 2
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
 								cfg3, _ := baseConfig(3)
 								cfg3.Subject.Key = "g3"
-								cfg3.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg3.Authority = control.AuthorityAbsolute - 1
 								g3, t := MustSucceed2(c.OpenGate(cfg3))
 								Expect(t.Occurred()).To(BeFalse())
 
@@ -1272,11 +1041,11 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g2),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								Expect(
 									authorize(g3),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 
 								v, t := g1.Release()
 								Expect(t.Occurred()).To(BeTrue())
@@ -1289,11 +1058,11 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g1),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								Expect(
 									authorize(g2),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g3))
 							})
 						},
@@ -1305,19 +1074,19 @@ var _ = Describe("Control", func() {
 							It("Should transfer control to gate 2", func() {
 								cfg1, _ := baseConfig(1)
 								cfg1.Subject.Key = "g1"
-								cfg1.Authority = xcontrol.AuthorityAbsolute
+								cfg1.Authority = control.AuthorityAbsolute
 								g1, t := MustSucceed2(c.OpenGate(cfg1))
 								Expect(t.Occurred()).To(BeTrue())
 
 								cfg2, _ := baseConfig(2)
 								cfg2.Subject.Key = "g2"
-								cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+								cfg2.Authority = control.AuthorityAbsolute - 1
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
 								cfg3, _ := baseConfig(3)
 								cfg3.Subject.Key = "g3"
-								cfg3.Authority = xcontrol.AuthorityAbsolute - 2
+								cfg3.Authority = control.AuthorityAbsolute - 2
 								g3, t := MustSucceed2(c.OpenGate(cfg3))
 								Expect(t.Occurred()).To(BeFalse())
 
@@ -1325,11 +1094,11 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g2),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								Expect(
 									authorize(g3),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 
 								v, t := g1.Release()
 								Expect(t.Occurred()).To(BeTrue())
@@ -1342,7 +1111,7 @@ var _ = Describe("Control", func() {
 								Expect(
 									authorize(g1),
 								).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								MustSucceed(authorize(g2))
 							})
 						},
@@ -1361,8 +1130,8 @@ var _ = Describe("Control", func() {
 							for i := range 50 {
 								By(fmt.Sprintf("Iteration %d", i))
 								innerC := MustSucceed(
-									control.New[testResource](control.Config{
-										Concurrency: xcontrol.ConcurrencyExclusive,
+									controller.New[testResource](controller.Config{
+										Concurrency: control.ConcurrencyExclusive,
 									}),
 								)
 
@@ -1389,14 +1158,14 @@ var _ = Describe("Control", func() {
 								MustSucceed(authorize(arc))
 
 								// Schematic 1 takes then releases absolute
-								sch1.SetAuthority(xcontrol.AuthorityAbsolute)
+								sch1.SetAuthority(control.AuthorityAbsolute)
 								t = sch1.SetAuthority(1)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.To.Subject.Key).To(Equal("arc"))
 
 								// Schematic 2 takes then releases absolute -
 								// this is the critical step where the bug manifests
-								sch2.SetAuthority(xcontrol.AuthorityAbsolute)
+								sch2.SetAuthority(control.AuthorityAbsolute)
 								t = sch2.SetAuthority(1)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.To.Subject.Key).To(Equal("arc"),
@@ -1405,28 +1174,12 @@ var _ = Describe("Control", func() {
 
 								MustSucceed(authorize(arc))
 								Expect(authorize(sch1)).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 								Expect(authorize(sch2)).Error().
-									To(MatchError(xcontrol.ErrUnauthorized))
+									To(MatchError(control.ErrUnauthorized))
 							}
 						},
 					)
-				},
-			)
-		})
-
-		Describe("PeekResource", func() {
-			It(
-				"Should allow the caller to peek at a gate's resource without being controlled",
-				func() {
-					cfg1, _ := baseConfig(12)
-					cfg1.Subject.Key = "test"
-					cfg1.Subject.Name = "test"
-					cfg1.Authority = xcontrol.AuthorityAbsolute
-					g, t := MustSucceed2(c.OpenGate(cfg1))
-					Expect(t.Occurred()).To(BeTrue())
-					v := g.PeekResource()
-					Expect(v.value).To(Equal(12))
 				},
 			)
 		})
@@ -1436,7 +1189,7 @@ var _ = Describe("Control", func() {
 				cfg1, _ := baseConfig(1)
 				cfg1.Subject.Key = "test"
 				cfg1.Subject.Name = "test"
-				cfg1.Authority = xcontrol.AuthorityAbsolute
+				cfg1.Authority = control.AuthorityAbsolute
 				g, t := MustSucceed2(c.OpenGate(cfg1))
 				Expect(t.Occurred()).To(BeTrue())
 				Expect(t.IsAcquire()).To(BeTrue())
@@ -1445,7 +1198,7 @@ var _ = Describe("Control", func() {
 				Expect(lead).ToNot(BeNil())
 				Expect(
 					lead.Subject,
-				).To(Equal(xcontrol.Subject{Key: "test", Name: "test"}))
+				).To(Equal(control.Subject{Key: "test", Name: "test"}))
 			})
 
 			It("Should not race with concurrent gate open and release", func() {
@@ -1474,35 +1227,35 @@ var _ = Describe("Control", func() {
 
 	Context("Shared Control", func() {
 		BeforeEach(func() {
-			cfg.Concurrency = xcontrol.ConcurrencyShared
+			cfg.Concurrency = control.ConcurrencyShared
 		})
 		It("Should authorize gate with the highest authority", func() {
 			cfg1, _ := baseConfig(1)
 			cfg1.Subject.Key = "g1"
-			cfg1.Authority = xcontrol.AuthorityAbsolute
+			cfg1.Authority = control.AuthorityAbsolute
 			g1, t := MustSucceed2(c.OpenGate(cfg1))
 			Expect(t.Occurred()).To(BeTrue())
 
 			cfg2, _ := baseConfig(1)
 			cfg2.Subject.Key = "g2"
-			cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+			cfg2.Authority = control.AuthorityAbsolute - 1
 			g2, t := MustSucceed2(c.OpenGate(cfg2))
 			Expect(t.Occurred()).To(BeFalse())
 
 			MustSucceed(authorize(g1))
-			Expect(authorize(g2)).Error().To(MatchError(xcontrol.ErrUnauthorized))
+			Expect(authorize(g2)).Error().To(MatchError(control.ErrUnauthorized))
 		})
 
 		It("Should authorize gates with equal authority", func() {
 			cfg1, _ := baseConfig(1)
 			cfg1.Subject.Key = "g1"
-			cfg1.Authority = xcontrol.AuthorityAbsolute
+			cfg1.Authority = control.AuthorityAbsolute
 			g1, t := MustSucceed2(c.OpenGate(cfg1))
 
 			Expect(t.Occurred()).To(BeTrue())
 			cfg2, _ := baseConfig(1)
 			cfg2.Subject.Key = "g2"
-			cfg2.Authority = xcontrol.AuthorityAbsolute
+			cfg2.Authority = control.AuthorityAbsolute
 			g2, t := MustSucceed2(c.OpenGate(cfg2))
 			Expect(t.Occurred()).To(BeFalse())
 			MustSucceed(authorize(g1))
@@ -1513,7 +1266,7 @@ var _ = Describe("Control", func() {
 
 	Context("Concurrent Open and Close", func() {
 		BeforeEach(func() {
-			cfg.Concurrency = xcontrol.ConcurrencyExclusive
+			cfg.Concurrency = control.ConcurrencyExclusive
 		})
 
 		It("Should not deadlock when opening and closing gates concurrently", func() {
@@ -1528,13 +1281,13 @@ var _ = Describe("Control", func() {
 					defer GinkgoRecover()
 					defer wg.Done()
 					for j := range opsPerGoroutine {
-						gateCfg := control.GateConfig[testResource]{
-							Subject: xcontrol.Subject{
+						gateCfg := controller.GateConfig[testResource]{
+							Subject: control.Subject{
 								Key:  fmt.Sprintf("g-%d-%d", i, j),
 								Name: fmt.Sprintf("g-%d-%d", i, j),
 							},
 							TimeRange:    telem.TimeRangeMax,
-							Authority:    xcontrol.AuthorityAbsolute,
+							Authority:    control.AuthorityAbsolute,
 							OpenResource: func() (testResource, error) { return testResource{value: i*1000 + j}, nil },
 						}
 						g, _, err := c.OpenGate(gateCfg)
@@ -1563,27 +1316,27 @@ var _ = Describe("Control", func() {
 	Describe("Releasing the last gate", func() {
 		It("Should not let a new gate join the region", func() {
 			var (
-				c      = MustSucceed(control.New[*hookedResource](cfg))
+				c      = MustSucceed(controller.New[*hookedResource](cfg))
 				first  = &hookedResource{}
 				second = &hookedResource{}
-				joined = make(chan *control.Gate[*hookedResource], 1)
+				joined = make(chan *controller.Gate[*hookedResource], 1)
 				once   sync.Once
 			)
 			gateCfg := func(
 				key string,
 				r *hookedResource,
-			) control.GateConfig[*hookedResource] {
-				return control.GateConfig[*hookedResource]{
-					Subject:      xcontrol.Subject{Key: key},
+			) controller.GateConfig[*hookedResource] {
+				return controller.GateConfig[*hookedResource]{
+					Subject:      control.Subject{Key: key},
 					TimeRange:    telem.TimeRangeMax,
-					Authority:    xcontrol.AuthorityAbsolute,
+					Authority:    control.AuthorityAbsolute,
 					OpenResource: func() (*hookedResource, error) { return r, nil },
 				}
 			}
 			g, _ := MustSucceed2(c.OpenGate(gateCfg("first", first)))
 			// Runs under the region lock, so the new gate is already waiting when the
 			// release lets go of that lock.
-			first.onChannelKey = func() {
+			first.onKey = func() {
 				once.Do(func() {
 					go func() {
 						defer GinkgoRecover()
@@ -1594,13 +1347,12 @@ var _ = Describe("Control", func() {
 				})
 			}
 			res, t := g.Release()
-			Expect(t.IsRelease()).To(BeTrue())
+			Expect(t.To).To(BeNil())
 			Expect(res).To(BeIdenticalTo(first))
-			var j *control.Gate[*hookedResource]
+			var j *controller.Gate[*hookedResource]
 			Eventually(joined).Should(Receive(&j))
-			Expect(j.PeekResource()).To(BeIdenticalTo(second))
 			res, t = j.Release()
-			Expect(t.IsRelease()).To(BeTrue())
+			Expect(t.To).To(BeNil())
 			Expect(res).To(BeIdenticalTo(second))
 		})
 	})
@@ -1608,8 +1360,8 @@ var _ = Describe("Control", func() {
 	Describe("Opening a resource", func() {
 		type opened struct {
 			err error
-			g   *control.Gate[testResource]
-			t   control.Transfer
+			g   *controller.Gate[testResource]
+			t   controller.Transfer
 		}
 		var (
 			regionA = (0 * telem.SecondTS).Range(10 * telem.SecondTS)
@@ -1619,13 +1371,13 @@ var _ = Describe("Control", func() {
 			key string,
 			tr telem.TimeRange,
 			value int,
-		) control.GateConfig[testResource] {
+		) controller.GateConfig[testResource] {
 			cfg, _ := baseConfig(value)
 			cfg.Subject.Key = key
 			cfg.TimeRange = tr
 			return cfg
 		}
-		openAsync := func(cfg control.GateConfig[testResource]) <-chan opened {
+		openAsync := func(cfg controller.GateConfig[testResource]) <-chan opened {
 			result := make(chan opened, 1)
 			go func() {
 				defer GinkgoRecover()
@@ -1635,8 +1387,8 @@ var _ = Describe("Control", func() {
 			return result
 		}
 		receive := func(result <-chan opened) (
-			*control.Gate[testResource],
-			control.Transfer,
+			*controller.Gate[testResource],
+			controller.Transfer,
 			error,
 		) {
 			GinkgoHelper()
@@ -1648,7 +1400,6 @@ var _ = Describe("Control", func() {
 		// OpenResource returns the error sent on finish.
 		openBlocked := func(
 			tr telem.TimeRange,
-			bounded bool,
 		) (result <-chan opened, finish chan<- error) {
 			GinkgoHelper()
 			var (
@@ -1656,7 +1407,6 @@ var _ = Describe("Control", func() {
 				entered = make(chan struct{})
 				errs    = make(chan error, 1)
 			)
-			cfg.Bounded = new(bounded)
 			cfg.OpenResource = func() (testResource, error) {
 				close(entered)
 				var err error
@@ -1689,12 +1439,12 @@ var _ = Describe("Control", func() {
 
 		It("Should not block the release of a gate on another region", func() {
 			held, _ := MustSucceed2(c.OpenGate(gateCfg("held", regionA, 2)))
-			openBlocked(regionB, false)
+			openBlocked(regionB)
 			expectReturns(func() { held.Release() })
 		})
 
 		It("Should hide the region from LeadingState until it opens", func() {
-			opening, finish := openBlocked(regionB, false)
+			opening, finish := openBlocked(regionB)
 			expectReturns(func() { Expect(c.LeadingState()).To(BeNil()) })
 			finish <- nil
 			_, t := MustSucceed2(receive(opening))
@@ -1702,72 +1452,21 @@ var _ = Describe("Control", func() {
 			Expect(c.LeadingState()).ToNot(BeNil())
 		})
 
-		It("Should make ResourceAt wait for the region to open", func() {
-			opening, finish := openBlocked(regionB, false)
-			found := make(chan testResource, 1)
-			go func() {
-				defer GinkgoRecover()
-				found <- MustBeOk(c.ResourceAt(regionB))
-			}()
-			Consistently(found, 50*time.Millisecond).ShouldNot(Receive())
-			finish <- nil
-			Eventually(found).Should(Receive(Equal(testResource{value: 1})))
-			MustSucceed2(receive(opening))
-		})
-
-		It("Should not make ResourceAt wait with a ready bounded region", func() {
-			cfg := gateCfg("bounded", regionB, 2)
-			cfg.Bounded = new(true)
-			MustSucceed2(c.OpenGate(cfg))
-			openBlocked((10 * telem.SecondTS).Range(40*telem.SecondTS), false)
-			expectReturns(func() {
-				Expect(
-					MustBeOk(c.ResourceAt(regionB)),
-				).To(Equal(testResource{value: 2}))
-			})
-		})
-
-		It("Should make ResourceAt wait for an opening bounded region", func() {
-			opening, finish := openBlocked(regionB, true)
-			unbounded := (10 * telem.SecondTS).Range(40 * telem.SecondTS)
-			MustSucceed2(c.OpenGate(gateCfg("unbounded", unbounded, 2)))
-			found := make(chan testResource, 1)
-			go func() {
-				defer GinkgoRecover()
-				found <- MustBeOk(c.ResourceAt(regionB))
-			}()
-			Consistently(found, 50*time.Millisecond).ShouldNot(Receive())
-			finish <- nil
-			Eventually(found).Should(Receive(Equal(testResource{value: 1})))
-			MustSucceed2(receive(opening))
-		})
-
-		It("Should report no resource at a region that fails to open", func() {
-			opening, finish := openBlocked(regionB, false)
-			found := make(chan bool, 1)
-			go func() {
-				defer GinkgoRecover()
-				_, ok := c.ResourceAt(regionB)
-				found <- ok
-			}()
-			Consistently(found, 50*time.Millisecond).ShouldNot(Receive())
-			openErr := errors.New("open failed")
-			finish <- openErr
-			Eventually(found).Should(Receive(BeFalse()))
-			Expect(receive(opening)).Error().To(MatchError(openErr))
-		})
-
 		It("Should make a gate wait for the region opening on its time range", func() {
-			opening, finish := openBlocked(regionB, false)
+			opening, finish := openBlocked(regionB)
 			cfg := gateCfg("waiting", regionB, 2)
-			cfg.Authority = xcontrol.AuthorityAbsolute - 1
+			cfg.Authority = control.AuthorityAbsolute - 1
 			waiting := openAsync(cfg)
 			Consistently(waiting, 50*time.Millisecond).ShouldNot(Receive())
 			finish <- nil
 			first, _ := MustSucceed2(receive(opening))
 			second, t := MustSucceed2(receive(waiting))
 			Expect(t.Occurred()).To(BeFalse())
-			Expect(second.PeekResource()).To(Equal(first.PeekResource()))
+			first.Release()
+			res, t := second.Release()
+			Expect(t.Occurred()).To(BeTrue())
+			Expect(t.To).To(BeNil())
+			Expect(res).To(Equal(testResource{value: 1}))
 		})
 
 		It("Should open one resource for gates racing for a time range", func() {
@@ -1776,7 +1475,7 @@ var _ = Describe("Control", func() {
 				count atomic.Int32
 				wg    sync.WaitGroup
 			)
-			open := make([]*control.Gate[testResource], gates)
+			open := make([]*controller.Gate[testResource], gates)
 			for i := range gates {
 				wg.Go(func() {
 					defer GinkgoRecover()
@@ -1789,13 +1488,17 @@ var _ = Describe("Control", func() {
 			}
 			wg.Wait()
 			Expect(count.Load()).To(Equal(int32(1)))
+			var last testResource
 			for _, g := range open {
-				Expect(g.PeekResource()).To(Equal(testResource{value: 1}))
+				if res, t := g.Release(); t.Occurred() && t.To == nil {
+					last = res
+				}
 			}
+			Expect(last).To(Equal(testResource{value: 1}))
 		})
 
 		It("Should let a waiting gate open the resource after a failed open", func() {
-			opening, finish := openBlocked(regionB, false)
+			opening, finish := openBlocked(regionB)
 			waiting := openAsync(gateCfg("waiting", regionB, 2))
 			Consistently(waiting, 50*time.Millisecond).ShouldNot(Receive())
 			openErr := errors.New("open failed")
@@ -1803,7 +1506,10 @@ var _ = Describe("Control", func() {
 			Expect(receive(opening)).Error().To(MatchError(openErr))
 			g, t := MustSucceed2(receive(waiting))
 			Expect(t.IsAcquire()).To(BeTrue())
-			Expect(g.PeekResource()).To(Equal(testResource{value: 2}))
+			Expect(g.Authorize(func(r testResource) error {
+				Expect(r).To(Equal(testResource{value: 2}))
+				return nil
+			})).To(Succeed())
 		})
 
 		It("Should let a waiting gate open the resource after a panic", func() {
@@ -1829,173 +1535,32 @@ var _ = Describe("Control", func() {
 			Eventually(recovered).Should(Receive(Equal("open failed")))
 			g, t := MustSucceed2(receive(waiting))
 			Expect(t.IsAcquire()).To(BeTrue())
-			Expect(g.PeekResource()).To(Equal(testResource{value: 2}))
-		})
-
-		It("Should fail a reach into the region", func() {
-			held, _ := MustSucceed2(c.OpenGate(gateCfg("held", regionA, 2)))
-			openBlocked(regionB, false)
-			expectReturns(func() {
-				Expect(held.Reach(25 * telem.SecondTS)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("a writer that is opening")),
-				))
-			})
+			Expect(g.Authorize(func(r testResource) error {
+				Expect(r).To(Equal(testResource{value: 2}))
+				return nil
+			})).To(Succeed())
 		})
 	})
 
-	Describe("Exclusive gates", func() {
-		exclusive := func(key string, value int) control.GateConfig[testResource] {
-			cfg, _ := baseConfig(value)
-			cfg.Subject.Key = key
-			cfg.Exclusive = new(true)
-			return cfg
-		}
-
-		It("Should make a gate wait until the exclusive gate releases", func() {
-			held, _ := MustSucceed2(c.OpenGate(exclusive("held", 1)))
-			cfg, _ := baseConfig(2)
-			cfg.Subject.Key = "waiting"
-			cfg.Authority = xcontrol.AuthorityAbsolute - 1
-			waiting := make(chan *control.Gate[testResource], 1)
-			go func() {
-				defer GinkgoRecover()
-				g, _ := MustSucceed2(c.OpenGate(cfg))
-				waiting <- g
-			}()
-			Consistently(waiting, 50*time.Millisecond).ShouldNot(Receive())
-			held.Release()
-			var g *control.Gate[testResource]
-			Eventually(waiting).Should(Receive(&g))
-			Expect(g.PeekResource()).To(Equal(testResource{value: 2}))
-			g.Release()
-		})
-
-		It("Should make ResourceAt wait until the exclusive gate releases", func() {
-			held, _ := MustSucceed2(c.OpenGate(exclusive("held", 1)))
-			found := make(chan bool, 1)
-			go func() {
-				_, ok := c.ResourceAt(telem.TimeRangeMax)
-				found <- ok
-			}()
-			Consistently(found, 50*time.Millisecond).ShouldNot(Receive())
-			held.Release()
-			Eventually(found).Should(Receive(BeFalse()))
-		})
-
-		It("Should hide the region from LeadingState", func() {
-			held, _ := MustSucceed2(c.OpenGate(exclusive("held", 1)))
-			Expect(c.LeadingState()).To(BeNil())
-			held.Release()
-		})
-
-		It("Should fail to open where another gate has control", func() {
-			cfg, _ := baseConfig(1)
-			g, _ := MustSucceed2(c.OpenGate(cfg))
-			Expect(c.OpenGate(exclusive("exclusive", 2))).Error().
-				To(MatchError(xcontrol.ErrUnauthorized))
-			g.Release()
-		})
-	})
-
-	Describe("ResourceAt", func() {
-		at := func(ts telem.TimeStamp) telem.TimeRange { return ts.Range(ts + 1) }
-		openAt := func(value int, tr telem.TimeRange) *control.Gate[testResource] {
-			GinkgoHelper()
-			cfg, _ := baseConfig(value)
-			cfg.TimeRange = tr
-			cfg.Subject.Key = fmt.Sprintf("gate-%d", value)
-			g, _ := MustSucceed2(c.OpenGate(cfg))
-			return g
-		}
-
+	Describe("HolderAt", func() {
 		It(
-			"Should return the resource held by the region covering the time range",
+			"Should return the subject that controls the region of a time range",
 			func() {
-				// Opened out of chronological order so that a lookup keyed off
-				// insertion order or sort position resolves a different region than the
-				// correct one.
-				openAt(2, (20 * telem.SecondTS).Range(30*telem.SecondTS))
-				openAt(1, (0 * telem.SecondTS).Range(10*telem.SecondTS))
-				openAt(3, (40 * telem.SecondTS).Range(50*telem.SecondTS))
-				Expect(
-					MustBeOk(c.ResourceAt(at(5 * telem.SecondTS))),
-				).To(Equal(testResource{value: 1}))
-				Expect(
-					MustBeOk(c.ResourceAt(at(25 * telem.SecondTS))),
-				).To(Equal(testResource{value: 2}))
-				Expect(
-					MustBeOk(c.ResourceAt(at(45 * telem.SecondTS))),
-				).To(Equal(testResource{value: 3}))
-			},
-		)
-
-		It(
-			"Should resolve a region that the time range only partially overlaps",
-			func() {
-				openAt(1, (10 * telem.SecondTS).Range(20*telem.SecondTS))
-				Expect(
-					MustBeOk(
-						c.ResourceAt((5 * telem.SecondTS).Range(15 * telem.SecondTS)),
-					),
-				).
-					To(Equal(testResource{value: 1}))
-				Expect(
-					MustBeOk(
-						c.ResourceAt((15 * telem.SecondTS).Range(25 * telem.SecondTS)),
-					),
-				).
-					To(Equal(testResource{value: 1}))
-			},
-		)
-
-		It(
-			"Should report no resource for a time range falling between regions",
-			func() {
-				openAt(1, (0 * telem.SecondTS).Range(10*telem.SecondTS))
-				openAt(2, (20 * telem.SecondTS).Range(30*telem.SecondTS))
-				Expect(c.ResourceAt(at(15 * telem.SecondTS))).To(Equal(testResource{}))
-			},
-		)
-
-		It("Should report no resource for a time range past every region", func() {
-			openAt(1, (0 * telem.SecondTS).Range(10*telem.SecondTS))
-			Expect(c.ResourceAt(at(50 * telem.SecondTS))).To(Equal(testResource{}))
-		})
-
-		It("Should report no resource when the controller holds no regions", func() {
-			Expect(c.ResourceAt(at(5 * telem.SecondTS))).To(Equal(testResource{}))
-		})
-
-		It("Should report no resource once the region's last gate is released", func() {
-			g := openAt(1, (0 * telem.SecondTS).Range(10*telem.SecondTS))
-			Expect(
-				MustBeOk(c.ResourceAt(at(5 * telem.SecondTS))),
-			).To(Equal(testResource{value: 1}))
-			g.Release()
-			Expect(c.ResourceAt(at(5 * telem.SecondTS))).To(Equal(testResource{}))
-		})
-
-		It(
-			"Should return the shared resource to every gate bound to the same region",
-			func() {
-				cfg, createCount := baseConfig(1)
-				cfg.TimeRange = (0 * telem.SecondTS).Range(20 * telem.SecondTS)
-				MustSucceed2(c.OpenGate(cfg))
-				second, _ := baseConfig(2)
-				second.TimeRange = (10 * telem.SecondTS).Range(30 * telem.SecondTS)
-				second.Subject.Key = "second"
-				MustSucceed2(c.OpenGate(second))
-				// The second gate joined the first gate's region, so its OpenResource
-				// is never called and both stamps resolve to the resource opened for
-				// the first.
-				Expect(createCount()).To(Equal(1))
-				Expect(
-					MustBeOk(c.ResourceAt(at(5 * telem.SecondTS))),
-				).To(Equal(testResource{value: 1}))
-				Expect(
-					MustBeOk(c.ResourceAt(at(25 * telem.SecondTS))),
-				).To(Equal(testResource{value: 1}))
+				low, _ := baseConfig(1)
+				low.Subject = control.Subject{Key: "low"}
+				low.Authority = 1
+				high, _ := baseConfig(2)
+				high.Subject = control.Subject{Key: "high"}
+				high.Authority = 2
+				gl, _ := MustSucceed2(c.OpenGate(low))
+				gh, _ := MustSucceed2(c.OpenGate(high))
+				subject, ok := c.HolderAt(low.TimeRange)
+				Expect(ok).To(BeTrue())
+				Expect(subject.Key).To(Equal("high"))
+				gh.Release()
+				gl.Release()
+				_, ok = c.HolderAt(low.TimeRange)
+				Expect(ok).To(BeFalse())
 			},
 		)
 	})

@@ -419,14 +419,14 @@ var _ = Describe("Iterator Behavior", func() {
 						Channels: []cesium.ChannelKey{idxKey, dataKey},
 						Start:    1 * telem.SecondTS,
 					}))
-					MustSucceed(w.Write(ctx, telem.MultiFrame(
+					mustWrite(ctx, w, telem.MultiFrame(
 						[]cesium.ChannelKey{idxKey, dataKey},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
 							telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 						},
-					)))
-					MustSucceed(w.Commit(ctx))
+					))
+					mustCommit(ctx, w)
 					Expect(w.Close()).To(Succeed())
 				})
 
@@ -653,11 +653,11 @@ var _ = Describe("Iterator Behavior", func() {
 							Channels: []cesium.ChannelKey{idxKey, dataKey},
 							Start:    start,
 						}))
-						MustSucceed(w.Write(ctx, telem.MultiFrame(
+						mustWrite(ctx, w, telem.MultiFrame(
 							[]cesium.ChannelKey{idxKey, dataKey},
 							[]telem.Series{ts, vals},
-						)))
-						MustSucceed(w.Commit(ctx))
+						))
+						mustCommit(ctx, w)
 						Expect(w.Close()).To(Succeed())
 					}
 					write(
@@ -793,11 +793,11 @@ var _ = Describe("Iterator Behavior", func() {
 							Channels: []cesium.ChannelKey{idxKey, dataKey},
 							Start:    start,
 						}))
-						MustSucceed(w.Write(ctx, telem.MultiFrame(
+						mustWrite(ctx, w, telem.MultiFrame(
 							[]cesium.ChannelKey{idxKey, dataKey},
 							[]telem.Series{ts, vals},
-						)))
-						MustSucceed(w.Commit(ctx))
+						))
+						mustCommit(ctx, w)
 						Expect(w.Close()).To(Succeed())
 					}
 					write(

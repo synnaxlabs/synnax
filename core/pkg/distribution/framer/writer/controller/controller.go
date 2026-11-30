@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package control
+package controller
 
 import (
 	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -59,11 +59,10 @@ func (c Config) Override(other Config) Config {
 }
 
 // Controller controls access to a specified resource type over discrete time regions. A
-// Controller maintains a set of regions that occupy non-overlapping time ranges, except
-// that an unbounded region can overlap a bounded one. If the controller is open with
-// control.ConcurrencyExclusive, each region can only have one subject, managed by a
-// Gate, controlling it at a single time. Each region manages an independent set of
-// gates that bid for control over the resource using a mix of both
+// Controller maintains a set of regions that occupy non-overlapping time ranges. If the
+// controller is open with control.ConcurrencyExclusive, each region can only have one
+// subject, managed by a Gate, controlling it at a single time. Each region manages an
+// independent set of gates that bid for control over the resource using a mix of both
 // first-come-first-serve precedence and specified control authorities
 // (control.Authority).
 type Controller[R Resource] struct {
@@ -85,9 +84,8 @@ func New[R Resource](cfg Config) (*Controller[R], error) {
 
 // GateConfig is the configuration for opening a gate.
 type GateConfig[R Resource] struct {
-	// CreateResource is a callback that is called when the gate is opened. It should
-	// return the resource that is being controlled. This is used to create the resource
-	// in the database.
+	// OpenResource opens the resource that the gate controls. The controller calls it
+	// when the gate opens a new region.
 	//
 	// [REQUIRED]
 	OpenResource func() (R, error)
@@ -101,24 +99,8 @@ type GateConfig[R Resource] struct {
 	//
 	// [OPTIONAL] Defaults to false.
 	ErrOnUnauthorizedOpen *bool
-	// Bounded marks a gate that holds only TimeRange, and grows through Gate.Reach. A
-	// bounded gate is alone in its region: it fails to open with
-	// control.ErrUnauthorized where another region holds TimeRange, and no gate joins
-	// it. An unbounded region can open or extend over it, and its next Gate.Reach into
-	// that region fails. A bounded region does not count toward LeadingState.
-	//
-	// [OPTIONAL] Defaults to false.
-	Bounded *bool
-	// Exclusive marks a gate that no other gate joins: a gate that opens on its region
-	// waits until it releases, and LeadingState skips the region. It fails to open with
-	// control.ErrUnauthorized where a gate that is not exclusive controls TimeRange. A
-	// caller that holds several exclusive gates at once must open them in one fixed
-	// order, or two callers can wait on each other forever.
-	//
-	// [OPTIONAL] Defaults to false.
-	Exclusive *bool
-	// Subject sets the identity of the gate, and is used to track changes in control
-	// within the db.
+	// Subject sets the identity of the gate, and names it in control states and
+	// transfers.
 	//
 	// [REQUIRED]
 	Subject control.Subject
@@ -127,8 +109,9 @@ type GateConfig[R Resource] struct {
 	//
 	// [REQUIRED]
 	TimeRange telem.TimeRange
-	// Authority sets the authority of the gate over the resource. For a complete
-	// discussion of authority, see the package level documentation.
+	// Authority sets the authority of the gate over the resource. Among the gates of a
+	// region, the one with the highest authority is in control, and on a tie, the one
+	// that opened first.
 	//
 	// [REQUIRED]
 	Authority control.Authority
@@ -140,8 +123,6 @@ func defaultGateConfig[R Resource]() GateConfig[R] {
 	return GateConfig[R]{
 		ErrIfControlled:       new(false),
 		ErrOnUnauthorizedOpen: new(false),
-		Bounded:               new(false),
-		Exclusive:             new(false),
 	}
 }
 
@@ -153,8 +134,6 @@ func (c GateConfig[R]) Validate() error {
 	v.NotNil("open_resource", c.OpenResource)
 	v.NotNil("err_if_controlled", c.ErrIfControlled)
 	v.NotNil("err_on_unauthorized_open", c.ErrOnUnauthorizedOpen)
-	v.NotNil("bounded", c.Bounded)
-	v.NotNil("exclusive", c.Exclusive)
 	return v.Error()
 }
 
@@ -171,13 +150,11 @@ func (c GateConfig[R]) Override(other GateConfig[R]) GateConfig[R] {
 		c.ErrOnUnauthorizedOpen,
 		other.ErrOnUnauthorizedOpen,
 	)
-	c.Bounded = override.Nil(c.Bounded, other.Bounded)
-	c.Exclusive = override.Nil(c.Exclusive, other.Exclusive)
 	return c
 }
 
 // LeadingState returns the current control State of the leading region in the
-// controller, skipping bounded regions. Returns nil if no regions are under control.
+// controller. Returns nil if no regions are under control.
 func (c *Controller[R]) LeadingState() *State {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -189,58 +166,35 @@ func (c *Controller[R]) LeadingState() *State {
 	return nil
 }
 
-// ResourceAt returns the resource held by the region overlapping tr, reporting false
-// when no region covers it. A bounded region takes precedence over an unbounded region
-// that overlaps it. ResourceAt waits for a region that is opening unless an open
-// bounded region covers tr, so a caller must not hold a lock that the resource's opener
-// needs. The returned resource is safe to read only through fields that are themselves
-// safe for concurrent access, as the controller's lock is released before the caller
-// touches it.
-func (c *Controller[R]) ResourceAt(tr telem.TimeRange) (R, bool) {
-	for {
-		res, ok, opening := c.resourceAt(tr)
-		if opening == nil {
-			return res, ok
-		}
-		<-opening
-	}
-}
-
-func (c *Controller[R]) resourceAt(
-	tr telem.TimeRange,
-) (res R, ok bool, opening <-chan struct{}) {
+// HolderAt returns the subject that controls a region that tr reaches, and false when
+// no gate controls such a region.
+func (c *Controller[R]) HolderAt(tr telem.TimeRange) (control.Subject, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, reg := range c.regions {
 		if !reg.timeRange.OverlapsWith(tr) {
 			continue
 		}
-		if reg.opening != nil {
-			opening = reg.opening
-			continue
-		}
-		res, ok = reg.resource, true
-		if reg.bounded {
-			return res, ok, nil
+		reg.RLock()
+		curr := reg.curr
+		reg.RUnlock()
+		if curr != nil {
+			return curr.subject, true
 		}
 	}
-	return res, ok, opening
+	return control.Subject{}, false
 }
 
 // OpenGate opens a new gate for the region occupying the specified time range. If the
 // region exists, the new gate joins its authority chain. If not, OpenGate creates the
 // region and calls cfg.OpenResource, which can block, while it holds no locks. Gates
-// for a region that is opening, or that an exclusive gate holds, wait for it. If
-// cfg.OpenResource fails, the region is removed and a waiting gate opens the resource
-// itself.
+// for a region that is opening wait for it. If cfg.OpenResource fails, the region is
+// removed and a waiting gate opens the resource itself.
 func (c *Controller[R]) OpenGate(
 	cfg GateConfig[R],
 ) (g *Gate[R], t Transfer, err error) {
 	if cfg, err = config.New(defaultGateConfig[R](), cfg); err != nil {
 		return g, t, err
-	}
-	if *cfg.Bounded || *cfg.Exclusive {
-		cfg.ErrIfControlled = new(true)
 	}
 	for {
 		g, t, created, opening, err := c.joinOrCreate(cfg)
@@ -269,9 +223,6 @@ func (c *Controller[R]) joinOrCreate(cfg GateConfig[R]) (
 	defer c.mu.Unlock()
 	var exists bool
 	for _, reg := range c.regions {
-		if reg.bounded && !*cfg.ErrIfControlled {
-			continue
-		}
 		// Check if there is an existing region that overlaps with that time range.
 		if reg.timeRange.OverlapsWith(cfg.TimeRange) {
 			// v1 optimization: one writer can only overlap with one region at any given
@@ -297,12 +248,11 @@ func (c *Controller[R]) joinOrCreate(cfg GateConfig[R]) (
 	if exists {
 		return g, t, nil, nil, nil
 	}
-	return nil, t, c.unsafeInsertOpeningRegion(cfg.TimeRange, *cfg.Bounded), nil, nil
+	return nil, t, c.unsafeInsertOpeningRegion(cfg.TimeRange), nil, nil
 }
 
 // finishOpening opens the resource of a region from joinOrCreate and its first gate. If
-// the resource fails to open or panics, it removes the region. An exclusive region
-// stays opening until its gate releases.
+// the resource fails to open or panics, it removes the region.
 func (c *Controller[R]) finishOpening(
 	r *region[R],
 	cfg GateConfig[R],
@@ -314,68 +264,26 @@ func (c *Controller[R]) finishOpening(
 	defer func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		opening := r.opening
+		r.opening = nil
+		defer close(opening)
 		if !opened {
 			c.unsafeRemove(r)
-			r.unsafeFinishOpening()
 			return
 		}
 		r.resource = res
-		if g, t, err = r.open(cfg); err != nil || !*cfg.Exclusive {
-			r.unsafeFinishOpening()
-		}
+		g, t, err = r.open(cfg)
 	}()
 	res, err = cfg.OpenResource()
 	opened = err == nil
 	return g, t, err
 }
 
-func (c *Controller[R]) moveStart(r *region[R], start telem.TimeStamp) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if start.Before(r.timeRange.Start) {
-		return c.unsafeResize(r, start.Range(r.timeRange.End))
-	}
-	r.Lock()
-	defer r.Unlock()
-	if !r.bounded && start.Before(r.timeRange.End) {
-		r.timeRange.Start = start
-	}
-	return nil
-}
-
-func (c *Controller[R]) reach(r *region[R], end telem.TimeStamp) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !end.After(r.timeRange.End) {
-		return nil
-	}
-	return c.unsafeResize(r, r.timeRange.Start.Range(end))
-}
-
-func (c *Controller[R]) unsafeResize(r *region[R], grown telem.TimeRange) error {
-	for _, reg := range c.regions {
-		if reg == r || (reg.bounded && !r.bounded) {
-			continue
-		}
-		if reg.timeRange.OverlapsWith(grown) {
-			return reg.overlapError(grown)
-		}
-	}
-	r.Lock()
-	defer r.Unlock()
-	r.timeRange = grown
-	return nil
-}
-
-func (c *Controller[R]) unsafeInsertOpeningRegion(
-	t telem.TimeRange,
-	bounded bool,
-) *region[R] {
+func (c *Controller[R]) unsafeInsertOpeningRegion(t telem.TimeRange) *region[R] {
 	r := &region[R]{
 		gates:      make(set.Set[*Gate[R]]),
 		timeRange:  t,
 		controller: c,
-		bounded:    bounded,
 		opening:    make(chan struct{}),
 	}
 	pos, _ := slices.BinarySearchFunc(c.regions, r, func(a, b *region[R]) int {

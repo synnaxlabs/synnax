@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -24,7 +23,7 @@ func BenchmarkOpenWriter(b *testing.B) {
 	createBenchChannels(b, db, keys)
 	b.ReportAllocs()
 	for b.Loop() {
-		w := openBenchWriter(b, db, keys, control.AuthorityAbsolute)
+		w := openBenchWriter(b, db, keys)
 		if err := w.Close(); err != nil {
 			b.Fatal(err)
 		}

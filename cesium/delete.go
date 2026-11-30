@@ -295,7 +295,7 @@ func openTimeRangeDeletes(
 			}
 		}
 	}()
-	// Take every channel before the first delete, so that a channel a writer controls
+	// Take every channel before the first delete, so that a channel a writer claims
 	// refuses the call before it deletes anything. The key order keeps two deletes from
 	// waiting on each other.
 	for _, t := range targets {
