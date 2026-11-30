@@ -155,6 +155,20 @@ describe("MQTT broker", async () => {
       expect(retrieved.host).toBe(b.host);
     });
 
+    it("should reset a defaulted field that a remove drops", async () => {
+      const b = await create();
+      await client.mqtt.brokers.dispatch(
+        b.key,
+        mqtt.broker.set({ path: ["keep_alive"], value: 60_000_000_000 }),
+      );
+      await client.mqtt.brokers.dispatch(
+        b.key,
+        mqtt.broker.remove({ path: [], key: "keep_alive" }),
+      );
+      const retrieved = await client.mqtt.brokers.retrieve({ key: b.key });
+      expect(retrieved.keepAlive).toBe(b.keepAlive);
+    });
+
     it("should deliver a dispatch to another client's cache", async () => {
       const b = await create();
       await other.mqtt.brokers.retrieve({ key: b.key });

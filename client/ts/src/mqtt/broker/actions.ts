@@ -19,27 +19,26 @@ import {
   type Handlers,
 } from "@/mqtt/broker/actions.gen";
 import {
-  authZ,
   type Broker,
+  brokerZ,
   edgeCommandZ,
   readZ,
-  sparkplugZ,
-  transportZ,
   writeZ,
 } from "@/mqtt/broker/types.gen";
 import { rack } from "@/rack";
 
 // The fields that path actions edit, checked for shape only. The Core validates them.
+// A remove resets a defaulted field, so those fields keep the defaults of the broker.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   host: z.string(),
   port: z.number().optional(),
-  transport: transportZ,
-  auth: authZ,
+  transport: brokerZ.shape.transport,
+  auth: brokerZ.shape.auth,
   clientId: z.string().optional(),
-  keepAlive: z.number(),
-  sparkplug: sparkplugZ,
+  keepAlive: brokerZ.shape.keepAlive,
+  sparkplug: brokerZ.shape.sparkplug,
   reads: readZ.array(),
   writes: writeZ.array(),
   edgeCommands: edgeCommandZ.array(),
