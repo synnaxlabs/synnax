@@ -273,6 +273,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     lines.commit(laid, meets);
   };
   const recomputeRef = useSyncedRef(recompute);
+  const scheduleRef = useRef<((force: boolean) => void) | null>(null);
 
   // React Flow updates its stores many times per interaction, so recomputes coalesce
   // into one per frame. A pan or zoom moves no line, so a frame where no node box or
@@ -302,6 +303,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         if (Edge.Route.owes(cache)) schedule(false);
       });
     };
+    scheduleRef.current = schedule;
     const onGeometry = (): void => schedule(false);
     const onInput = (): void => schedule(true);
     const unsubscribers = [
@@ -310,17 +312,18 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       lines.subscribeInput(onInput),
     ];
     return () => {
+      scheduleRef.current = null;
       unsubscribers.forEach((u) => u());
       if (frame != null) cancelAnimationFrame(frame);
     };
   }, [nodesStore, keepouts, lines, recomputeRef, cache]);
-  // A change to a line or a symbol lays lines out before paint. A move reaches the
-  // scheduler above, so a drag lays lines out once per frame. The list holds each value
-  // that recompute reads from render.
-  useLayoutEffect(
-    () => recomputeRef.current(),
-    [edges, nodes, configs, nodeConfigs, theme, recomputeRef],
-  );
+  // A change to a line or a symbol lays lines out before paint, and the scheduler
+  // routes any lines the pass left owed. A move changes nodes but reaches the scheduler
+  // above, so a drag lays lines out once per frame within the frame budget.
+  useLayoutEffect(() => {
+    recomputeRef.current();
+    if (Edge.Route.owes(cache)) scheduleRef.current?.(false);
+  }, [edges, configs, nodeConfigs, theme, recomputeRef, cache]);
 
   return (
     <Keepout.Context value={keepouts}>

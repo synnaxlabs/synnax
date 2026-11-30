@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { deep, id, xy } from "@synnaxlabs/x";
 import {
   type ConnectionState,
@@ -450,7 +451,7 @@ export const usePen = (
 
     const onKeyDown = (e: KeyboardEvent): void => {
       const s = session ?? drag;
-      if (s == null) return;
+      if (s == null || isInputOrContentEditable(e)) return;
       if (e.key === " ") {
         stop(e);
         s.posture = Edge.Pen.flip(s.posture);
