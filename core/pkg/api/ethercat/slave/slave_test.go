@@ -183,6 +183,26 @@ var _ = Describe("Service", func() {
 			Expect(retrieveSlave(ctx, res.Slaves[0].Key).Master).To(Equal(m.Key))
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_ethercat_slave_action_set",
+			)
+			MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apislave.CreateRequest{
+					Slaves:      []slave.Slave{newSlave()},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx)
 			s := newSlave(func(s *slave.Slave) {

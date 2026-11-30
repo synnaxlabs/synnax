@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Slaves are the slaves to store. A nil key mints a new one.
 		Slaves []slave.Slave `json:"slaves" msgpack:"slaves"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
 	}
 	// CreateResponse carries the created slaves with their keys.
 	CreateResponse struct {
@@ -88,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Slave.NewWriter(tx)
+	w := s.cfg.Slave.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Slaves {
 		req.Slaves[i].Status = nil
 		if err := w.Create(ctx, &req.Slaves[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Slaves: req.Slaves}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
