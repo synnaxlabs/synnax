@@ -555,6 +555,34 @@ var _ = Describe("Validation Rules", func() {
 		)
 	})
 
+	It("Should check a list length and increasing items", func() {
+		source := `
+			@ts output "out"
+
+			Point struct {
+				pre_scaled float64
+			}
+
+			Item struct {
+				points Point[] {
+					@validate min_length 2
+					@validate increasing pre_scaled
+				}
+				coeffs float64[] {
+					@validate min_length 1
+					@validate increasing
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`points: pointZ.array().min(2, "must hold at least 2 items")`+
+				`.check(zod.increasing((item: Point) => item.preScaled, "preScaled")),`,
+			`.array().min(1, "must be non-empty")`+
+				`.check(zod.increasing((item: number) => item)),`,
+		)
+	})
+
 	It("Should keep a length check chainable with a default", func() {
 		source := `
 			@ts output "out"

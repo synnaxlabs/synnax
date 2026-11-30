@@ -39,7 +39,7 @@ func (u Update) actions() ([]Action, error) {
 		if err := v.Validate(); err != nil {
 			return nil, err
 		}
-		// A typed nil pointer would set the zero key, so an absent chassis sets null.
+		// A typed nil pointer would set the zero value, so an absent value sets null.
 		var chassis any
 		if v.Chassis != nil {
 			chassis = *v.Chassis
@@ -60,9 +60,13 @@ func (u Update) actions() ([]Action, error) {
 		if err := v.Validate(); err != nil {
 			return nil, err
 		}
+		var identifier any
+		if v.Identifier != nil {
+			identifier = *v.Identifier
+		}
 		return []Action{
 			set("name", v.Name),
-			set("identifier", v.Identifier),
+			set("identifier", identifier),
 			set("analog_input", v.AnalogInput),
 			set("analog_output", v.AnalogOutput),
 			set("counter_input", v.CounterInput),

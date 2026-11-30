@@ -115,14 +115,14 @@ Transport::Transport(
         grpc::kv::DeleteRequest,
         google::protobuf::Empty,
         grpc::kv::KVDeleteService>>(pool, base_target);
-    this->range_kv_get = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::GetRequest,
-        grpc::kv::GetResponse,
-        grpc::kv::KVGetService>>(pool, base_target);
-    this->range_kv_set = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::SetRequest,
-        google::protobuf::Empty,
-        grpc::kv::KVSetService>>(pool, base_target);
+    this->range_kv_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::kv::RetrieveRequest,
+        grpc::kv::RetrieveResponse,
+        grpc::kv::KVRetrieveService>>(pool, base_target);
+    this->range_kv_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::kv::CreateRequest,
+        grpc::kv::CreateResponse,
+        grpc::kv::KVCreateService>>(pool, base_target);
     this->rack_create_client = std::make_unique<freighter::grpc::UnaryClient<
         grpc::rack::CreateRequest,
         grpc::rack::CreateResponse,
@@ -297,8 +297,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     range_create->use(mw);
     range_dispatch->use(mw);
     range_kv_delete->use(mw);
-    range_kv_get->use(mw);
-    range_kv_set->use(mw);
+    range_kv_retrieve->use(mw);
+    range_kv_create->use(mw);
     rack_create_client->use(mw);
     rack_retrieve->use(mw);
     rack_delete->use(mw);

@@ -580,6 +580,20 @@ var _ = Describe("Passwords", func() {
 			)
 			return err
 		}
+		It("Should report that the Core added no actions", func(ctx SpecContext) {
+			res := MustSucceed(dispatchPassword(
+				authed(ctx, rootToken),
+				apipassword.DispatchRequest{
+					Key: keyOf(ctx, bob.ResourceID()),
+					Actions: []password.Action{password.NewSetUsernameAction(
+						password.SetUsernamePayload{
+							Username: "renamed-" + uuid.New().String(),
+						},
+					)},
+				},
+			))
+			Expect(res.Actions).To(Equal([]password.Action{}))
+		})
 		It("Should let the owner rename another user's password", func(
 			ctx SpecContext,
 		) {

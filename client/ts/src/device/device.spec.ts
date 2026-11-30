@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, record, TimeStamp, unique } from "@synnaxlabs/x";
+import { id, record, sleep, TimeSpan, TimeStamp, unique } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -319,6 +319,17 @@ describe("Device", async () => {
       expect(expectLive(client.devices.watch(dev.key).getCached()).name).toEqual(
         created.name,
       );
+    });
+
+    it("should apply a rename sent before the create resolves", async () => {
+      const dev = createNew();
+      const created = client.devices.create(dev, undefined, {
+        onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)),
+      });
+      const renamed = client.devices.rename(dev.key, "right after");
+      await created;
+      await renamed;
+      expect((await client.devices.retrieve(dev.key)).name).toEqual("right after");
     });
   });
 

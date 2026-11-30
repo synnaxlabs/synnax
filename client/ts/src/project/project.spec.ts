@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
 import { NotFoundError } from "@/index";
@@ -25,6 +25,18 @@ describe("Project", () => {
       });
       expect(proj.name).toEqual("Schematic");
       expect(proj.key).not.toEqual(uuid.ZERO);
+    });
+    test("rename sent right after the create goes after it", async () => {
+      const key = uuid.create();
+      const created = client.projects.create(
+        { key, name: "Schematic" },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.projects.rename(key, "Right after");
+      await created;
+      await renamed;
+      const res = await client.projects.retrieve(key);
+      expect(res.name).toEqual("Right after");
     });
   });
   describe("rename", () => {

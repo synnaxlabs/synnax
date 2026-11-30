@@ -39,41 +39,6 @@ func listPairs(ctx SpecContext, r ranger.Range) []kv.Pair {
 	return MustSucceed(svc.KV.NewReader(db).List(ctx, r.Key))
 }
 
-var _ = Describe("Set", func() {
-	var (
-		u user.User
-		r ranger.Range
-	)
-	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
-		r = createRange(ctx)
-	})
-	setAs := func(ctx SpecContext, pairs ...kv.Pair) (struct{}, error) {
-		return set(AuthedCtx(ctx, u), apikv.SetRequest{Pairs: pairs})
-	}
-	It("Should refuse the set without update on the range", func(ctx SpecContext) {
-		Expect(setAs(ctx, kv.Pair{Range: r.Key, Key: "k", Value: "v"})).Error().
-			To(denied(u, access.ActionUpdate, r.ResourceID()))
-		Expect(listPairs(ctx, r)).To(BeEmpty())
-	})
-	It("Should set the pair with update on the range", func(ctx SpecContext) {
-		grant(ctx, u, access.ActionUpdate, r.ResourceID())
-		pair := kv.Pair{Range: r.Key, Key: "k", Value: "v"}
-		MustSucceed(setAs(ctx, pair))
-		Expect(listPairs(ctx, r)).To(Equal([]kv.Pair{pair}))
-	})
-	It(
-		"Should refuse a pair on a range the subject cannot update",
-		func(ctx SpecContext) {
-			other := createRange(ctx)
-			grant(ctx, u, access.ActionUpdate, r.ResourceID())
-			Expect(setAs(ctx, kv.Pair{Range: other.Key, Key: "k", Value: "v"})).
-				Error().To(denied(u, access.ActionUpdate, other.ResourceID()))
-			Expect(listPairs(ctx, other)).To(BeEmpty())
-		},
-	)
-})
-
 var _ = Describe("Create", func() {
 	var (
 		u user.User
@@ -163,7 +128,7 @@ var _ = Describe("Dispatch", func() {
 		r = createRange(ctx)
 		pair = kv.Pair{Range: r.Key, Key: "k", Value: "stored"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.KV.NewWriter(tx).SetMany(ctx, []kv.Pair{pair})
+			return svc.KV.NewWriter(tx).Create(ctx, pair)
 		})).To(Succeed())
 	})
 	dispatchAs := func(ctx SpecContext, value string) (struct{}, error) {
@@ -196,9 +161,9 @@ var _ = Describe("Delete", func() {
 		u = createUser(ctx)
 		r = createRange(ctx)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.KV.NewWriter(tx).SetMany(ctx, []kv.Pair{
+			return svc.KV.NewWriter(tx).Create(ctx, []kv.Pair{
 				{Range: r.Key, Key: "k", Value: "v"},
-			})
+			}...)
 		})).To(Succeed())
 	})
 	deleteAs := func(ctx SpecContext, keys ...string) (struct{}, error) {
@@ -220,35 +185,4 @@ var _ = Describe("Delete", func() {
 		MustSucceed(deleteAs(ctx, "missing"))
 		Expect(listPairs(ctx, r)).To(HaveLen(1))
 	})
-})
-
-var _ = Describe("Get", func() {
-	var (
-		u    user.User
-		r    ranger.Range
-		pair kv.Pair
-	)
-	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
-		r = createRange(ctx)
-		pair = kv.Pair{Range: r.Key, Key: "k", Value: "v"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.KV.NewWriter(tx).SetMany(ctx, []kv.Pair{pair})
-		})).To(Succeed())
-	})
-	It("Should refuse the get without retrieve on the range", func(ctx SpecContext) {
-		Expect(get(AuthedCtx(ctx, u), apikv.GetRequest{Range: r.Key})).Error().
-			To(denied(u, access.ActionRetrieve, r.ResourceID()))
-	})
-	DescribeTable("Should return the pairs with retrieve on the range", func(
-		ctx SpecContext,
-		keys []string,
-	) {
-		grant(ctx, u, access.ActionRetrieve, r.ResourceID())
-		Expect(get(AuthedCtx(ctx, u), apikv.GetRequest{Range: r.Key, Keys: keys})).
-			To(Equal(apikv.GetResponse{Pairs: []kv.Pair{pair}}))
-	},
-		Entry("for every key", nil),
-		Entry("for the given keys", []string{"k"}),
-	)
 })

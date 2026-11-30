@@ -34,11 +34,26 @@ describe("ni.device reduceAll", () => {
     expect(next.analogInput).toBe(prev.analogInput);
   });
 
+  it("should set the alias", () => {
+    const { next } = ni.device.reduceAll(createDevice(), [
+      ni.device.set({ path: ["alias"], value: "cDAQ1Mod1" }),
+    ]);
+    expect(next.alias).toBe("cDAQ1Mod1");
+  });
+
   it("should remove the chassis for a null set", () => {
     const { next } = ni.device.reduceAll(createDevice(), [
       ni.device.set({ path: ["chassis"], value: null }),
     ]);
     expect(next.chassis).toBeUndefined();
+  });
+
+  it("should remove the identifier for a null set", () => {
+    const { next } = ni.device.reduceAll(createDevice(), [
+      ni.device.set({ path: ["identifier"], value: "dev1" }),
+      ni.device.set({ path: ["identifier"], value: null }),
+    ]);
+    expect(next).not.toHaveProperty("identifier");
   });
 
   it("should decode a nested snake_case path into the camelCase field", () => {

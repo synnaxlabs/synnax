@@ -72,6 +72,7 @@ var _ = Describe("Migration", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Hardware).To(BeNil())
 		Expect(got.Name).To(Equal("NI 9205"))
+		Expect(got.Identifier).To(Equal(new("dev1")))
 		Expect(got.ResourceName).To(Equal("{GUID}"))
 		Expect(got.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{0: 2}))
 		Expect(got.AnalogInput.Index).To(Equal(new(channel.Key(1))))
@@ -89,5 +90,13 @@ var _ = Describe("Migration", func() {
 			2: {Command: new(channel.Key(8))},
 			3: {},
 		}))
+	})
+
+	It("Should leave the identifier of an unconfigured device absent", func(
+		ctx SpecContext,
+	) {
+		old := v1.Device{Key: uuid.New(), Name: "NI 9205"}
+		got := MustSucceed(v2.MigrateDevice(ctx, old))
+		Expect(got.Identifier).To(BeNil())
 	})
 })
