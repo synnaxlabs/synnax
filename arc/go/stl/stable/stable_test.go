@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -53,7 +53,7 @@ var _ = Describe("StableFor", func() {
 				{Key: "source"},
 				{Key: "stable"},
 			},
-			Inputs: map[string]msgpack.EncodedJSON{
+			Inputs: map[string]xjson.Object{
 				"source": {"type": "source"},
 				"stable": {"type": "stable_for"},
 			},
@@ -603,7 +603,7 @@ var _ = Describe("StableFor", func() {
 						{Key: "source"},
 						{Key: "stable"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source": {"type": "source"},
 						"stable": {
 							"type":     "stable_for",
@@ -961,7 +961,7 @@ func newTypedState(ctx context.Context, t types.Type) *node.ProgramState {
 	GinkgoHelper()
 	g := graph.Graph{
 		Nodes: []graph.Node{{Key: "source"}, {Key: "stable"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"source": {"type": "source"},
 			"stable": {"type": "stable_for"},
 		},

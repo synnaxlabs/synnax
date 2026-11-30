@@ -15,7 +15,7 @@ package legacy
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the newest legacy PagerDuty shape. The typed shape sits directly
@@ -25,8 +25,8 @@ const LastVersion imex.Version = 0
 // Alert converts the released alert shape.
 var Alert = legacy.Rewrite{Post: alert}
 
-func alert(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "alerts", func(a msgpack.EncodedJSON) {
+func alert(config xjson.Object) {
+	legacy.EachChild(config, "alerts", func(a xjson.Object) {
 		legacy.FlipBool(a, "enabled", "disabled")
 		legacy.RenameKey(a, "treat_error_as_critical", "errors_critical")
 	})

@@ -22,8 +22,8 @@ import (
 	text "github.com/synnaxlabs/arc/text/versions/v0"
 	types "github.com/synnaxlabs/arc/types/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -88,7 +88,7 @@ var _ = Describe("Codec", func() {
 						{
 							Key:      "test_38",
 							Type:     "test_39",
-							Config:   msgpack.EncodedJSON{"key_40": "value_40"},
+							Config:   xjson.Object{"key_40": "value_40"},
 							Position: spatial.XY{X: 42.5, Y: 43.5},
 						},
 					},
@@ -160,7 +160,7 @@ func BenchmarkEncodeDecodeArc(b *testing.B) {
 				{
 					Key:      "test_38",
 					Type:     "test_39",
-					Config:   msgpack.EncodedJSON{"key_40": "value_40"},
+					Config:   xjson.Object{"key_40": "value_40"},
 					Position: spatial.XY{X: 42.5, Y: 43.5},
 				},
 			},
@@ -232,7 +232,7 @@ func FuzzDecodeArc(f *testing.F) {
 					{
 						Key:      "test_38",
 						Type:     "test_39",
-						Config:   msgpack.EncodedJSON{"key_40": "value_40"},
+						Config:   xjson.Object{"key_40": "value_40"},
 						Position: spatial.XY{X: 42.5, Y: 43.5},
 					},
 				},

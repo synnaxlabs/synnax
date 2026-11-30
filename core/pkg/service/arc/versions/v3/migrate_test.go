@@ -27,7 +27,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -147,7 +147,7 @@ var _ = Describe("MigrateArc", func() {
 							{
 								Key:  "alarm",
 								Type: "set_status",
-								Config: msgpack.EncodedJSON{
+								Config: xjson.Object{
 									"statusKey":   "ox_alarm",
 									"variant":     "error",
 									"message":     "Overpressure",
@@ -158,7 +158,7 @@ var _ = Describe("MigrateArc", func() {
 							{
 								Key:      "scale",
 								Type:     "scale",
-								Config:   msgpack.EncodedJSON{"factor": "2"},
+								Config:   xjson.Object{"factor": "2"},
 								Position: spatial.XY{X: 100, Y: 0},
 							},
 						},

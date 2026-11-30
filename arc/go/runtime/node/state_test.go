@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,7 +37,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "in3"},
 						{Key: "target"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"in1":    {"type": "in1"},
 						"in2":    {"type": "in2"},
 						"in3":    {"type": "in3"},
@@ -128,7 +128,7 @@ var _ = Describe("ProgramState", func() {
 			func(ctx SpecContext) {
 				g := graph.Graph{
 					Nodes: graph.Nodes{{Key: "first"}, {Key: "second"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"first":  {"type": "first"},
 						"second": {"type": "second"},
 					},
@@ -171,7 +171,7 @@ var _ = Describe("ProgramState", func() {
 		It("Should hold a consumed input at its last sample", func(ctx SpecContext) {
 			g := graph.Graph{
 				Nodes: graph.Nodes{{Key: "a"}, {Key: "b"}, {Key: "target"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"a":      {"type": "a"},
 					"b":      {"type": "b"},
 					"target": {"type": "target"},
@@ -269,7 +269,7 @@ var _ = Describe("ProgramState", func() {
 					{Key: "src"},
 					{Key: "dest"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"src":  {"type": "src"},
 					"dest": {"type": "dest"},
 				},
@@ -311,7 +311,7 @@ var _ = Describe("ProgramState", func() {
 					{Key: "producer"},
 					{Key: "consumer"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"producer": {"type": "producer"},
 					"consumer": {"type": "consumer"},
 				},
@@ -368,7 +368,7 @@ var _ = Describe("ProgramState", func() {
 					{Key: "b"},
 					{Key: "target"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"a":      {"type": "a"},
 					"b":      {"type": "b"},
 					"target": {"type": "target"},
@@ -434,7 +434,7 @@ var _ = Describe("ProgramState", func() {
 					{Key: "late"},
 					{Key: "target"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"early":  {"type": "early"},
 					"late":   {"type": "late"},
 					"target": {"type": "target"},
@@ -490,7 +490,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "source"},
 						{Key: "sink"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source": {"type": "source"},
 						"sink":   {"type": "sink"},
 					},
@@ -552,7 +552,7 @@ var _ = Describe("ProgramState", func() {
 					{Key: "b"},
 					{Key: "target"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"a":      {"type": "a"},
 					"b":      {"type": "b"},
 					"target": {"type": "target"},
@@ -613,7 +613,7 @@ var _ = Describe("ProgramState", func() {
 					{Key: "src"},
 					{Key: "dst"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"src": {"type": "src"},
 					"dst": {"type": "dst"},
 				},
@@ -673,7 +673,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "rhs"},
 						{Key: "op"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"lhs": {"type": "lhs"},
 						"rhs": {"type": "rhs"},
 						"op":  {"type": "op"},
@@ -741,7 +741,7 @@ var _ = Describe("ProgramState", func() {
 							{Key: "b"},
 							{Key: "compute"},
 						},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"a":       {"type": "a"},
 							"b":       {"type": "b"},
 							"compute": {"type": "compute"},
@@ -817,7 +817,7 @@ var _ = Describe("ProgramState", func() {
 							{Key: "late"},
 							{Key: "target"},
 						},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"early":  {"type": "early"},
 							"late":   {"type": "late"},
 							"target": {"type": "target"},
@@ -900,7 +900,7 @@ var _ = Describe("ProgramState", func() {
 							{Key: "y"},
 							{Key: "processor"},
 						},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"x":         {"type": "x"},
 							"y":         {"type": "y"},
 							"processor": {"type": "processor"},
@@ -985,7 +985,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "c"},
 						{Key: "combiner"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"a":        {"type": "a"},
 						"b":        {"type": "b"},
 						"c":        {"type": "c"},
@@ -1059,7 +1059,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "source"},
 						{Key: "processor"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source":    {"type": "source"},
 						"processor": {"type": "processor"},
 					},
@@ -1122,7 +1122,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "source"},
 						{Key: "windowed"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source":   {"type": "source"},
 						"windowed": {"type": "windowed"},
 					},
@@ -1184,7 +1184,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "multiplier_source"},
 						{Key: "processor"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"data_source":       {"type": "data_source"},
 						"multiplier_source": {"type": "multiplier_source"},
 						"processor":         {"type": "processor"},
@@ -1259,7 +1259,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "input"},
 						{Key: "calculator"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"input":      {"type": "input"},
 						"calculator": {"type": "calculator"},
 					},
@@ -1325,7 +1325,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "src2"},
 						{Key: "combiner"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"src1":     {"type": "src1"},
 						"src2":     {"type": "src2"},
 						"combiner": {"type": "combiner"},
@@ -1398,7 +1398,7 @@ var _ = Describe("ProgramState", func() {
 					{Key: "data"},
 					{Key: "processor"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"data":      {"type": "data"},
 					"processor": {"type": "processor"},
 				},
@@ -1453,7 +1453,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "source"},
 						{Key: "processor"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source":    {"type": "source"},
 						"processor": {"type": "processor"},
 					},
@@ -1537,7 +1537,7 @@ var _ = Describe("ProgramState", func() {
 						{Key: "input"},
 						{Key: "adder"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"input": {"type": "input"},
 						"adder": {"type": "adder"},
 					},
@@ -1584,7 +1584,7 @@ var _ = Describe("ProgramState", func() {
 				Nodes: []graph.Node{
 					{Key: "generator"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"generator": {"type": "generator"},
 				},
 				Edges: graph.Edges{},
@@ -1609,7 +1609,7 @@ var _ = Describe("ProgramState", func() {
 			It("Should return false for empty series", func(ctx SpecContext) {
 				g := graph.Graph{
 					Nodes:  []graph.Node{{Key: "test"}},
-					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
+					Inputs: map[string]xjson.Object{"test": {"type": "test"}},
 					Functions: []ir.Function{{
 						Key: "test",
 						Outputs: types.Params{
@@ -1631,7 +1631,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1655,7 +1655,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1679,7 +1679,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1703,7 +1703,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1726,7 +1726,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext, last bool) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1752,7 +1752,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1776,7 +1776,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1800,7 +1800,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1823,7 +1823,7 @@ var _ = Describe("ProgramState", func() {
 			It("Should check the last element only", func(ctx SpecContext) {
 				g := graph.Graph{
 					Nodes:  []graph.Node{{Key: "test"}},
-					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
+					Inputs: map[string]xjson.Object{"test": {"type": "test"}},
 					Functions: []ir.Function{{
 						Key: "test",
 						Outputs: types.Params{
@@ -1846,7 +1846,7 @@ var _ = Describe("ProgramState", func() {
 			It("Should handle timestamp type", func(ctx SpecContext) {
 				g := graph.Graph{
 					Nodes:  []graph.Node{{Key: "test"}},
-					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
+					Inputs: map[string]xjson.Object{"test": {"type": "test"}},
 					Functions: []ir.Function{{
 						Key: "test",
 						Outputs: types.Params{
@@ -1869,7 +1869,7 @@ var _ = Describe("ProgramState", func() {
 				func(ctx SpecContext) {
 					g := graph.Graph{
 						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"test": {"type": "test"},
 						},
 						Functions: []ir.Function{{
@@ -1897,7 +1897,7 @@ var _ = Describe("ProgramState", func() {
 			GinkgoHelper()
 			g := graph.Graph{
 				Nodes:  []graph.Node{{Key: "n"}},
-				Inputs: map[string]msgpack.EncodedJSON{"n": {"type": "n"}},
+				Inputs: map[string]xjson.Object{"n": {"type": "n"}},
 				Functions: []ir.Function{
 					{
 						Key: "n",
@@ -1940,7 +1940,7 @@ var _ = Describe("ProgramState", func() {
 					{Key: "src"},
 					{Key: "target"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"src":    {"type": "src"},
 					"target": {"type": "target"},
 				},
@@ -1987,7 +1987,7 @@ var _ = Describe("ProgramState", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "generator"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"generator": {"type": "generator"},
 					},
 				}
@@ -2020,7 +2020,7 @@ var _ = Describe("ProgramState", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "src"}, {Key: "dst"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"src": {"type": "src"},
 						"dst": {"type": "dst"},
 					},
@@ -2106,7 +2106,7 @@ var _ = Describe("ProgramState", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "v"}, {Key: "reader"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"v":      {"type": "variable"},
 						"reader": {"type": "dst"},
 					},
@@ -2211,7 +2211,7 @@ var _ = Describe("ProgramState", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "feeder"}, {Key: "v"}, {Key: "reader"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"feeder": {"type": "feeder"},
 						"v":      {"type": "variable"},
 						"reader": {"type": "dst"},
@@ -3003,7 +3003,7 @@ func newLinkedState(ctx SpecContext) *node.ProgramState {
 			},
 		},
 		Nodes: []graph.Node{{Key: "src"}, {Key: "dst"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"src": {"type": "src"},
 			"dst": {"type": "dst"},
 		},
@@ -3039,7 +3039,7 @@ func newPairState(ctx SpecContext) *node.ProgramState {
 			},
 		},
 		Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "target"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"a": {"type": "a"}, "b": {"type": "b"}, "target": {"type": "target"},
 		},
 		Edges: graph.Edges{
@@ -3079,7 +3079,7 @@ func newRefState(ctx SpecContext) *node.ProgramState {
 			},
 		},
 		Nodes: []graph.Node{{Key: "reg"}, {Key: "reader"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"reg": {"type": "reg"}, "reader": {"type": "reader"},
 		},
 		Edges: graph.Edges{{

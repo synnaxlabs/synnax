@@ -36,7 +36,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -284,7 +284,7 @@ func singleFunctionGraph(key string, outType types.Type, body string) arc.Graph 
 			Body:    ir.Body{Raw: body},
 		}},
 		Nodes:  []graph.Node{{Key: key}},
-		Inputs: map[string]msgpack.EncodedJSON{key: {"type": key}},
+		Inputs: map[string]xjson.Object{key: {"type": key}},
 	}
 }
 
@@ -343,7 +343,7 @@ func binaryOpGraph(
 			{Key: rhsKey},
 			{Key: opKey},
 		},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			lhsKey: {"type": lhsKey},
 			rhsKey: {"type": rhsKey},
 			opKey:  {"type": opKey},
@@ -653,7 +653,7 @@ var _ = Describe("WASM", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "math_ops"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"a":        {"type": "a"},
 						"b":        {"type": "b"},
 						"math_ops": {"type": "math_ops"},
@@ -770,7 +770,7 @@ var _ = Describe("WASM", func() {
 						{Key: "c1"},
 						{Key: "c2"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"c1": {"type": "counter1"},
 						"c2": {"type": "counter2"},
 					},
@@ -835,7 +835,7 @@ var _ = Describe("WASM", func() {
 						{Key: "counter_a"},
 						{Key: "counter_b"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"counter_a": {"type": "counter"},
 						"counter_b": {"type": "counter"},
 					},
@@ -919,7 +919,7 @@ var _ = Describe("WASM", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "x"}, {Key: "add"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"x":   {"type": "x"},
 						"add": {"type": "add"},
 					},
@@ -973,7 +973,7 @@ var _ = Describe("WASM", func() {
 					},
 				},
 				Nodes: []graph.Node{{Key: "a"}, {Key: "compute"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"a":       {"type": "a"},
 					"compute": {"type": "compute"},
 				},
@@ -1022,7 +1022,7 @@ var _ = Describe("WASM", func() {
 					},
 				},
 				Nodes: []graph.Node{{Key: "value"}, {Key: "scale"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"value": {"type": "value"},
 					"scale": {"type": "scale"},
 				},
@@ -1074,7 +1074,7 @@ var _ = Describe("WASM", func() {
 					},
 				},
 				Nodes: []graph.Node{{Key: "value"}, {Key: "scale"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"value": {"type": "value"},
 					"scale": {"type": "scale"},
 				},
@@ -1157,7 +1157,7 @@ var _ = Describe("WASM", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "value"}, {Key: "scale"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"value": {"type": "value"},
 						"scale": {"type": "scale"},
 					},
@@ -1352,7 +1352,7 @@ sequence main {
 						},
 					},
 					Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "math_ops"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"a":        {"type": "a"},
 						"b":        {"type": "b"},
 						"math_ops": {"type": "math_ops"},
@@ -1974,7 +1974,7 @@ sequence main {
 					{Key: "val_src"},
 					{Key: "neg_c"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"val_src": {"type": "val_src"},
 					"neg_c":   {"type": "neg_c"},
 				},
@@ -2021,7 +2021,7 @@ sequence main {
 					{Key: "val_src"},
 					{Key: "neg_cf"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"val_src": {"type": "val_src"},
 					"neg_cf":  {"type": "neg_cf"},
 				},
@@ -2072,7 +2072,7 @@ sequence main {
 						{Key: "source"},
 						{Key: "str_len"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source":  {"type": "source"},
 						"str_len": {"type": "str_len"},
 					},
@@ -2127,7 +2127,7 @@ sequence main {
 						{Key: "source"},
 						{Key: "qstr_len"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source":   {"type": "source"},
 						"qstr_len": {"type": "qstr_len"},
 					},
@@ -2193,7 +2193,7 @@ sequence main {
 						{Key: "src_b"},
 						{Key: "qstr_concat"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"src_a":       {"type": "src_a"},
 						"src_b":       {"type": "src_b"},
 						"qstr_concat": {"type": "qstr_concat"},
@@ -2266,7 +2266,7 @@ sequence main {
 						{Key: "source"},
 						{Key: "labeler"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source":  {"type": "source"},
 						"labeler": {"type": "labeler"},
 					},
@@ -2325,7 +2325,7 @@ sequence main {
 						{Key: "source"},
 						{Key: "tagger"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source": {"type": "source"},
 						"tagger": {"type": "tagger"},
 					},
@@ -2378,7 +2378,7 @@ sequence main {
 						{Key: "source"},
 						{Key: "stringify"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source":    {"type": "source"},
 						"stringify": {"type": "stringify"},
 					},
@@ -2439,7 +2439,7 @@ sequence main {
 						{Key: "source"},
 						{Key: "labeler"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source":  {"type": "source"},
 						"labeler": {"type": "labeler"},
 					},
@@ -2604,7 +2604,7 @@ sequence main {
 					{Key: "input_source"},
 					{Key: "add_input"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"input_source": {"type": "input_source"},
 					"add_input":    {"type": "add_input", "x": int64(10)},
 				},
@@ -2664,7 +2664,7 @@ sequence main {
 					{Key: "input_source"},
 					{Key: "multi_input"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"input_source": {"type": "input_source"},
 					"multi_input": {
 						"type": "multi_input",
@@ -2726,7 +2726,7 @@ sequence main {
 					{Key: "input_source"},
 					{Key: "scale_input"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"input_source": {"type": "input_source"},
 					"scale_input":  {"type": "scale_input", "factor": 2.5},
 				},
@@ -2784,7 +2784,7 @@ sequence main {
 					{Key: "input_source"},
 					{Key: "offset_func"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"input_source": {"type": "input_source"},
 					"offset_func":  {"type": "offset_func", "offset": int64(-50)},
 				},
@@ -2850,7 +2850,7 @@ sequence main {
 					{Key: "input_source"},
 					{Key: "scale_neg"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"input_source": {"type": "input_source"},
 					"scale_neg":    {"type": "scale_neg", "factor": -3.0},
 				},
@@ -3329,7 +3329,7 @@ sequence main {
 						{Key: "trigger_source"},
 						{Key: "void_func"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"trigger_source": {"type": "trigger_source"},
 						"void_func":      {"type": "void_func"},
 					},
@@ -3394,7 +3394,7 @@ sequence main {
 						{Key: "trigger_source"},
 						{Key: "void_with_state"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"trigger_source":  {"type": "trigger_source"},
 						"void_with_state": {"type": "void_with_state"},
 					},
@@ -3567,7 +3567,7 @@ sequence main {
 					Nodes: []graph.Node{
 						{Key: "increment_counter"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"increment_counter": {
 							"type":    "increment_counter",
 							"counter": uint32(100),
@@ -3644,7 +3644,7 @@ sequence main {
 						{Key: "input_source"},
 						{Key: "count_rising"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"input_source": {"type": "input_source"},
 						"count_rising": {
 							"type":    "count_rising",
@@ -3797,7 +3797,7 @@ sequence main {
 				Nodes: []graph.Node{
 					{Key: "combine_sensors"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"combine_sensors": {
 						"type":     "combine_sensors",
 						"temp":     uint32(100),
@@ -3888,7 +3888,7 @@ sequence main {
 					Nodes: []graph.Node{
 						{Key: "multi_op"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"multi_op": {
 							"type":    "multi_op",
 							"a":       uint32(200),
@@ -3974,7 +3974,7 @@ sequence main {
 					Nodes: []graph.Node{
 						{Key: "square_value"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"square_value": {
 							"type":    "square_value",
 							"value":   uint32(300),
@@ -4077,7 +4077,7 @@ sequence main {
 						{Key: "value_source"},
 						{Key: "tolerance_check"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"value_source": {"type": "value_source"},
 						"tolerance_check": {
 							"type":            "tolerance_check",
@@ -4902,7 +4902,7 @@ input_ch -> count_local() -> sink_ch
 						Body:    ir.Body{Raw: `{}`},
 					}},
 					Nodes: []graph.Node{{Key: "log_fn"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"log_fn": {"type": "log_fn", "msg": "hello"},
 					},
 				}

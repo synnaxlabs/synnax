@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v7"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -118,7 +118,7 @@ var _ = Describe("Codec", func() {
 						Target: v7.Handle{Node: "test_19", Param: "test_20"},
 					},
 				},
-				Configs: map[string]msgpack.EncodedJSON{"test_21": {"key_21": "value_21"}},
+				Configs: map[string]xjson.Object{"test_21": {"key_21": "value_21"}},
 			}),
 			Entry("zero values", v7.Schematic{
 				Key:      uuid.Nil(),
@@ -126,7 +126,7 @@ var _ = Describe("Codec", func() {
 				Snapshot: false,
 				Nodes:    []v7.Node{},
 				Edges:    []v7.Edge{},
-				Configs:  map[string]msgpack.EncodedJSON{},
+				Configs:  map[string]xjson.Object{},
 			}),
 			Entry("empty collections", v7.Schematic{
 				Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -134,7 +134,7 @@ var _ = Describe("Codec", func() {
 				Snapshot: true,
 				Nodes:    []v7.Node{},
 				Edges:    []v7.Edge{},
-				Configs:  map[string]msgpack.EncodedJSON{},
+				Configs:  map[string]xjson.Object{},
 			}),
 		)
 	})
@@ -220,7 +220,7 @@ func BenchmarkEncodeDecodeSchematic(b *testing.B) {
 				Target: v7.Handle{Node: "test_19", Param: "test_20"},
 			},
 		},
-		Configs: map[string]msgpack.EncodedJSON{"test_21": {"key_21": "value_21"}},
+		Configs: map[string]xjson.Object{"test_21": {"key_21": "value_21"}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -393,7 +393,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 					Target: v7.Handle{Node: "test_19", Param: "test_20"},
 				},
 			},
-			Configs: map[string]msgpack.EncodedJSON{"test_21": {"key_21": "value_21"}},
+			Configs: map[string]xjson.Object{"test_21": {"key_21": "value_21"}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -408,7 +408,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 			Snapshot: false,
 			Nodes:    []v7.Node{},
 			Edges:    []v7.Edge{},
-			Configs:  map[string]msgpack.EncodedJSON{},
+			Configs:  map[string]xjson.Object{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -423,7 +423,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 			Snapshot: true,
 			Nodes:    []v7.Node{},
 			Edges:    []v7.Edge{},
-			Configs:  map[string]msgpack.EncodedJSON{},
+			Configs:  map[string]xjson.Object{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

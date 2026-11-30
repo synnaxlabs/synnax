@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -33,15 +33,15 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, Device]
 	dispatcher actions.Dispatcher[Key, Action]
-	properties map[string]func(msgpack.EncodedJSON) error
+	properties map[string]func(xjson.Object) error
 }
 
 // CheckProperties returns a check of the properties of a device that decodes them into
 // P, validates the result, and then runs each of checks on it.
 func CheckProperties[P interface{ Validate() error }](
 	checks ...func(P) error,
-) func(msgpack.EncodedJSON) error {
-	return func(props msgpack.EncodedJSON) error {
+) func(xjson.Object) error {
+	return func(props xjson.Object) error {
 		var p P
 		if err := props.Unmarshal(&p); err != nil {
 			return errors.Wrap(validate.ErrValidation, err.Error())

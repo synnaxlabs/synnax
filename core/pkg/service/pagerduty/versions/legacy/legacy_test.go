@@ -13,16 +13,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 var _ = Describe("Alert", func() {
 	It("Should flip the per-alert enabled polarity", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"routing_key": "rk",
 			"alerts":      []any{map[string]any{"enabled": false}},
 		}
-		Expect(legacy.Alert.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Alert.Apply(in)).To(Equal(xjson.Object{
 			"routing_key": "rk",
 			"alerts":      []any{map[string]any{"disabled": true}},
 		}))

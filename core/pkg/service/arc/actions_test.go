@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/x/crdt"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/union"
@@ -46,7 +46,7 @@ func withGraph(nodes graph.Nodes, edges graph.Edges) arc.Arc {
 }
 
 // withInputs returns a whose graph holds inputs.
-func withInputs(a arc.Arc, inputs map[string]msgpack.EncodedJSON) arc.Arc {
+func withInputs(a arc.Arc, inputs map[string]xjson.Object) arc.Arc {
 	b := a.Base()
 	g := graphOf(b)
 	g.Inputs = inputs
@@ -171,16 +171,16 @@ var _ = Describe("Reducer", func() {
 	Describe("SetNodeInputs", func() {
 		It("Should merge the configuration into the existing entry", func() {
 			state := withGraph(graph.Nodes{gnode("n1", 0, 0)}, nil)
-			state = withInputs(state, map[string]msgpack.EncodedJSON{"n1": {"gain": 1}})
+			state = withInputs(state, map[string]xjson.Object{"n1": {"gain": 1}})
 			out := MustSucceed(
 				arc.Reduce(state, arc.NewSetNodeInputsAction(arc.SetNodeInputsPayload{
 					Key:    "n1",
-					Inputs: msgpack.EncodedJSON{"offset": 2},
+					Inputs: xjson.Object{"offset": 2},
 				})),
 			)
 			Expect(
 				graphOf(out.Base()).Inputs["n1"],
-			).To(Equal(msgpack.EncodedJSON{"gain": 1, "offset": 2}))
+			).To(Equal(xjson.Object{"gain": 1, "offset": 2}))
 		})
 		It(
 			"Should overwrite fields present in both the existing and payload configs",
@@ -188,20 +188,20 @@ var _ = Describe("Reducer", func() {
 				state := withGraph(graph.Nodes{gnode("n1", 0, 0)}, nil)
 				state = withInputs(
 					state,
-					map[string]msgpack.EncodedJSON{"n1": {"gain": 1}},
+					map[string]xjson.Object{"n1": {"gain": 1}},
 				)
 				out := MustSucceed(
 					arc.Reduce(
 						state,
 						arc.NewSetNodeInputsAction(arc.SetNodeInputsPayload{
 							Key:    "n1",
-							Inputs: msgpack.EncodedJSON{"gain": 5},
+							Inputs: xjson.Object{"gain": 5},
 						}),
 					),
 				)
 				Expect(
 					graphOf(out.Base()).Inputs["n1"],
-				).To(Equal(msgpack.EncodedJSON{"gain": 5}))
+				).To(Equal(xjson.Object{"gain": 5}))
 			},
 		)
 		It("Should write the configuration even when no node has the key", func() {
@@ -209,12 +209,12 @@ var _ = Describe("Reducer", func() {
 			out := MustSucceed(
 				arc.Reduce(state, arc.NewSetNodeInputsAction(arc.SetNodeInputsPayload{
 					Key:    "ghost",
-					Inputs: msgpack.EncodedJSON{"offset": 2},
+					Inputs: xjson.Object{"offset": 2},
 				})),
 			)
 			Expect(
 				graphOf(out.Base()).Inputs["ghost"],
-			).To(Equal(msgpack.EncodedJSON{"offset": 2}))
+			).To(Equal(xjson.Object{"offset": 2}))
 		})
 	})
 
@@ -233,7 +233,7 @@ var _ = Describe("Reducer", func() {
 						gedge("e2", "n2", "out", "n3", "in"),
 					},
 				)
-				state = withInputs(state, map[string]msgpack.EncodedJSON{
+				state = withInputs(state, map[string]xjson.Object{
 					"n2": {"type": "stage"},
 					"n3": {"type": "stage"},
 				})
@@ -457,7 +457,7 @@ var _ = Describe("Path actions", func() {
 	BeforeEach(func() {
 		state = withInputs(
 			withGraph(graph.Nodes{gnode("n1", 0, 0)}, nil),
-			map[string]msgpack.EncodedJSON{"n1": {"type": "constant", "value": 1.0}},
+			map[string]xjson.Object{"n1": {"type": "constant", "value": 1.0}},
 		)
 		b := state.Base()
 		b.Name = "Press"
@@ -474,7 +474,7 @@ var _ = Describe("Path actions", func() {
 				set([]string{"graph", "inputs", "n1", "value"}, 2.0),
 			))
 			Expect(graphOf(next.Base()).Inputs["n1"]).To(Equal(
-				msgpack.EncodedJSON{"type": "constant", "value": 2.0},
+				xjson.Object{"type": "constant", "value": 2.0},
 			))
 			Expect(graphOf(next.Base()).Nodes).To(Equal(graphOf(state.Base()).Nodes))
 		})
@@ -520,7 +520,7 @@ var _ = Describe("Path actions", func() {
 				Key:  "value",
 			})))
 			Expect(graphOf(next.Base()).Inputs["n1"]).To(Equal(
-				msgpack.EncodedJSON{"type": "constant"},
+				xjson.Object{"type": "constant"},
 			))
 		})
 	})

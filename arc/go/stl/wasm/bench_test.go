@@ -27,7 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/wasm"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero"
 )
@@ -75,7 +75,7 @@ func affineGraph() arc.Graph {
 			constant("b"),
 		},
 		Nodes: []graph.Node{{Key: "x"}, {Key: "a"}, {Key: "b"}, {Key: "affine"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"x":      {"type": "x"},
 			"a":      {"type": "a"},
 			"b":      {"type": "b"},

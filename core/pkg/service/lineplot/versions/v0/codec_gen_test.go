@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,12 +38,12 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.LinePlot{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Name: "test_2",
-				Data: msgpack.EncodedJSON{"key_3": "value_3"},
+				Data: xjson.Object{"key_3": "value_3"},
 			}),
 			Entry("zero values", v0.LinePlot{
 				Key:  uuid.Nil(),
 				Name: "",
-				Data: msgpack.EncodedJSON{},
+				Data: xjson.Object{},
 			}),
 		)
 	})
@@ -53,7 +53,7 @@ func BenchmarkEncodeDecodeLinePlot(b *testing.B) {
 	seed := v0.LinePlot{
 		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Name: "test_2",
-		Data: msgpack.EncodedJSON{"key_3": "value_3"},
+		Data: xjson.Object{"key_3": "value_3"},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -75,7 +75,7 @@ func FuzzDecodeLinePlot(f *testing.F) {
 		seed := v0.LinePlot{
 			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Name: "test_2",
-			Data: msgpack.EncodedJSON{"key_3": "value_3"},
+			Data: xjson.Object{"key_3": "value_3"},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -87,7 +87,7 @@ func FuzzDecodeLinePlot(f *testing.F) {
 		seed := v0.LinePlot{
 			Key:  uuid.Nil(),
 			Name: "",
-			Data: msgpack.EncodedJSON{},
+			Data: xjson.Object{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

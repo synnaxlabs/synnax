@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -636,7 +636,7 @@ var _ = Describe("Time", func() {
 			changedOutputs = nil
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "interval_1"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"interval_1": {"type": "interval", "period": int64(telem.Second)},
 				},
 				Functions: []ir.Function{{
@@ -1069,7 +1069,7 @@ var _ = Describe("Time", func() {
 			changedOutputs = nil
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "wait_1"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"wait_1": {"type": "wait", "duration": int64(telem.Second)},
 				},
 				Functions: []ir.Function{{
@@ -1728,7 +1728,7 @@ var _ = Describe("Time", func() {
 			GinkgoHelper()
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: nodeKey}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					nodeKey: {"type": typ, param: span},
 				},
 				Functions: []ir.Function{{
@@ -1921,7 +1921,7 @@ var _ = Describe("Time", func() {
 				factory := MustSucceed(time.NewHost(ctx, nil, nil, nil))
 				g := graph.Graph{
 					Nodes: []graph.Node{{Key: "interval_1"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"interval_1": {
 							"type":   "interval",
 							"period": int64(span),
@@ -2049,7 +2049,7 @@ var _ = Describe("Time", func() {
 				GinkgoHelper()
 				g := graph.Graph{
 					Nodes: []graph.Node{{Key: "wait_1"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"wait_1": {"type": "wait", "duration": int64(duration)},
 					},
 					Functions: []ir.Function{{
@@ -2284,7 +2284,7 @@ var _ = Describe("Time", func() {
 			changedOutputs = nil
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "now_1"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"now_1": {"type": "now"},
 				},
 				Functions: []ir.Function{

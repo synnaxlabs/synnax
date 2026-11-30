@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -375,13 +375,13 @@ func GraphConfig(
 	ctx context.Context,
 	root *symbol.Symbol,
 	nodeType string,
-	values msgpack.EncodedJSON,
+	values xjson.Object,
 ) node.Config {
-	inputs := msgpack.EncodedJSON{"type": nodeType}
+	inputs := xjson.Object{"type": nodeType}
 	maps.Copy(inputs, values)
 	g := graph.Graph{
 		Nodes:  []graph.Node{{Key: "n"}},
-		Inputs: map[string]msgpack.EncodedJSON{"n": inputs},
+		Inputs: map[string]xjson.Object{"n": inputs},
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, root)
 	if !diagnostics.Ok() {

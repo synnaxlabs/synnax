@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -44,7 +44,7 @@ func testGraph() graph.Graph {
 			Source: ir.Handle{Node: "a", Param: "out"},
 			Target: ir.Handle{Node: "b", Param: "in"},
 		}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"a": {"type": "on", "channel": 1},
 			"b": {"type": "set", "channel": 2},
 		},
@@ -127,7 +127,7 @@ var _ = Describe("Hash", func() {
 
 		It("Should change when node inputs change", func() {
 			changed := testGraph()
-			changed.Inputs["a"] = msgpack.EncodedJSON{"type": "on", "channel": 9}
+			changed.Inputs["a"] = xjson.Object{"type": "on", "channel": 9}
 			Expect(MustSucceed(arc.Hash(graphArc()))).
 				ToNot(Equal(MustSucceed(arc.Hash(graphBase(changed)))))
 		})

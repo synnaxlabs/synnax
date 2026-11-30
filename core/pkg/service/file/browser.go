@@ -24,8 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -104,7 +104,7 @@ func readFailure(err error, dir string) driver.Failure {
 func (b browser) exec(
 	ctx context.Context,
 	cmd task.Command,
-) (msgpack.EncodedJSON, error) {
+) (xjson.Object, error) {
 	if cmd.Type != listCommand {
 		return nil, driver.ErrUnsupportedCommand
 	}
@@ -118,7 +118,7 @@ func (b browser) exec(
 	if err != nil {
 		return nil, err
 	}
-	return msgpack.NewEncodedJSON(l)
+	return xjson.NewObject(l)
 }
 
 // list lists the folder at path, or the roots, the home folder, and the secrets folder

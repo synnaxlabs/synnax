@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/x/crdt"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -64,14 +64,14 @@ func (p SetNodePositionPayload) Handle(state Arc) (Arc, error) {
 func (p SetNodeInputsPayload) Handle(state Arc) (Arc, error) {
 	return onGraph(state, func(g *graph.Graph) {
 		if g.Inputs == nil {
-			g.Inputs = make(map[string]msgpack.EncodedJSON)
+			g.Inputs = make(map[string]xjson.Object)
 		}
 		existing := g.Inputs[p.Key]
 		if existing == nil {
 			g.Inputs[p.Key] = p.Inputs
 			return
 		}
-		merged := make(msgpack.EncodedJSON, len(existing)+len(p.Inputs))
+		merged := make(xjson.Object, len(existing)+len(p.Inputs))
 		maps.Copy(merged, existing)
 		maps.Copy(merged, p.Inputs)
 		g.Inputs[p.Key] = merged
@@ -389,7 +389,7 @@ func edit(state Arc, a patch.Action) (Arc, error) {
 	}
 	var err error
 	state, editErr := onGraph(state, func(g *graph.Graph) {
-		var inputs map[string]msgpack.EncodedJSON
+		var inputs map[string]xjson.Object
 		if inputs, err = patch.EditMap(
 			g.Inputs,
 			[]string{"graph", "inputs"},

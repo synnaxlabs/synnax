@@ -19,13 +19,13 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v10"
 	v9 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v9"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 // stored decodes a v9 config the way the v9 Core persists it.
-func stored(raw msgpack.EncodedJSON) v9.ElementConfig {
+func stored(raw xjson.Object) v9.ElementConfig {
 	GinkgoHelper()
 	return MustSucceed(v9.DecodeWithDefaults(raw))
 }
@@ -33,7 +33,7 @@ func stored(raw msgpack.EncodedJSON) v9.ElementConfig {
 var _ = Describe("MigrateSchematic", func() {
 	// lifted runs a single v9 config through the v10 migration and returns the lifted
 	// variant.
-	lifted := func(ctx SpecContext, raw msgpack.EncodedJSON) v10.ElementConfigVariant {
+	lifted := func(ctx SpecContext, raw xjson.Object) v10.ElementConfigVariant {
 		GinkgoHelper()
 		out := MustSucceed(v10.MigrateSchematic(ctx, v9.Schematic{
 			Configs: map[string]v9.ElementConfig{"n1": stored(raw)},
@@ -42,20 +42,20 @@ var _ = Describe("MigrateSchematic", func() {
 	}
 
 	It("Should fill the defaults of the fields v10 adds", func(ctx SpecContext) {
-		setpoint, ok := lifted(ctx, msgpack.EncodedJSON{
+		setpoint, ok := lifted(ctx, xjson.Object{
 			"variant": "setpoint",
 		}).(v10.SetpointElementConfig)
 		Expect(ok).To(BeTrue())
 		Expect(setpoint.InlineSize).To(BeEquivalentTo(100))
 		Expect(setpoint.StalenessTimeout).To(BeEquivalentTo(5))
 		Expect(setpoint.StateChannel).To(BeNil())
-		input, ok := lifted(ctx, msgpack.EncodedJSON{
+		input, ok := lifted(ctx, xjson.Object{
 			"variant": "input",
 		}).(v10.InputElementConfig)
 		Expect(ok).To(BeTrue())
 		Expect(input.InlineSize).To(BeEquivalentTo(150))
 		Expect(input.StalenessTimeout).To(BeEquivalentTo(5))
-		sel, ok := lifted(ctx, msgpack.EncodedJSON{
+		sel, ok := lifted(ctx, xjson.Object{
 			"variant": "select",
 		}).(v10.SelectElementConfig)
 		Expect(ok).To(BeTrue())
@@ -65,7 +65,7 @@ var _ = Describe("MigrateSchematic", func() {
 	It("Should keep every value the v9 config carries, zero included", func(
 		ctx SpecContext,
 	) {
-		value, ok := lifted(ctx, msgpack.EncodedJSON{
+		value, ok := lifted(ctx, xjson.Object{
 			"variant":   "value",
 			"precision": 0.0,
 			"units":     "kPa",
@@ -73,7 +73,7 @@ var _ = Describe("MigrateSchematic", func() {
 		Expect(ok).To(BeTrue())
 		Expect(value.Precision).To(BeEquivalentTo(0))
 		Expect(value.Units).To(Equal("kPa"))
-		sel, ok := lifted(ctx, msgpack.EncodedJSON{
+		sel, ok := lifted(ctx, xjson.Object{
 			"variant":     "select",
 			"inline_size": 240.0,
 		}).(v10.SelectElementConfig)
@@ -82,7 +82,7 @@ var _ = Describe("MigrateSchematic", func() {
 	})
 
 	It("Should keep the units a v9 symbol showed by default", func(ctx SpecContext) {
-		value, ok := lifted(ctx, msgpack.EncodedJSON{
+		value, ok := lifted(ctx, xjson.Object{
 			"variant": "value",
 		}).(v10.ValueElementConfig)
 		Expect(ok).To(BeTrue())
@@ -162,7 +162,7 @@ var _ = Describe("Migration", func() {
 			Key:  uuid.New(),
 			Name: "Feed system",
 			Configs: map[string]v9.ElementConfig{
-				"n1": stored(msgpack.EncodedJSON{"variant": "setpoint", "units": "mV"}),
+				"n1": stored(xjson.Object{"variant": "setpoint", "units": "mV"}),
 			},
 		}
 		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v9.Key, v9.Schematic]{DB: db}))

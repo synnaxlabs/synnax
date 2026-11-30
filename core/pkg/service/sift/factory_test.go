@@ -24,8 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -117,7 +117,7 @@ var _ = Describe("Factory", func() {
 				Key:    uuid.New(),
 				Rack:   rackSvc.EmbeddedKey,
 				Type:   sift.ScanTaskType,
-				Config: msgpack.EncodedJSON{"rate": -1},
+				Config: xjson.Object{"rate": -1},
 			}
 			Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 				To(MatchError(ContainSubstring("rate")))
@@ -132,7 +132,7 @@ var _ = Describe("Factory", func() {
 					t := newTask(
 						ctx,
 						sift.ScanTaskType,
-						msgpack.EncodedJSON{"rate": 50},
+						xjson.Object{"rate": 50},
 					)
 					Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 						To(MatchError("the disk is full"))
@@ -140,7 +140,7 @@ var _ = Describe("Factory", func() {
 			})
 
 		It("Should run one scan task for each rack", func(ctx SpecContext) {
-			cfg := msgpack.EncodedJSON{"rate": 50}
+			cfg := xjson.Object{"rate": 50}
 			first := newTask(ctx, sift.ScanTaskType, cfg)
 			second := newTask(ctx, sift.ScanTaskType, cfg)
 			dt := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
@@ -159,7 +159,7 @@ var _ = Describe("Factory", func() {
 
 		DescribeTable("Should start a scan task only at boot",
 			func(ctx SpecContext, cmdKey string, running bool) {
-				t := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
+				t := newTask(ctx, sift.ScanTaskType, xjson.Object{"rate": 50})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, cmdKey))
 				DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
 				stat, err := taskStatus(ctx, t)
@@ -172,7 +172,7 @@ var _ = Describe("Factory", func() {
 
 		It("Should keep the rack for a scan task built while it still runs",
 			func(ctx SpecContext) {
-				cfg := msgpack.EncodedJSON{"rate": 50}
+				cfg := xjson.Object{"rate": 50}
 				first := newTask(ctx, sift.ScanTaskType, cfg)
 				second := newTask(ctx, sift.ScanTaskType, cfg)
 				old := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
@@ -199,7 +199,7 @@ var _ = Describe("Factory", func() {
 				APIKey: fakeKey,
 				Assets: []string{"stand", "pad"},
 			}))
-			t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
+			t = newTask(ctx, sift.ScanTaskType, xjson.Object{"rate": 50})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
 		})

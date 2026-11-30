@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/testutil"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -249,7 +249,7 @@ var _ = Describe("Channel", func() {
 					{Key: "producer"},
 					{Key: "writer"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"test":     {"type": "on"},
 					"producer": {"type": "producer"},
 					"writer":   {"type": "write"},
@@ -413,7 +413,7 @@ var _ = Describe("Channel", func() {
 		BeforeEach(func(ctx SpecContext) {
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "source"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"source": {"type": "on"},
 				},
 				Functions: []ir.Function{{
@@ -888,7 +888,7 @@ var _ = Describe("Channel", func() {
 			It("Should skip data when alignment mismatch", func(ctx SpecContext) {
 				g2 := graph.Graph{
 					Nodes: []graph.Node{{Key: "misaligned"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"misaligned": {"type": "on"},
 					},
 					Functions: []ir.Function{
@@ -960,7 +960,7 @@ var _ = Describe("Channel", func() {
 					{Key: "s6"},
 					{Key: "s7"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"s0": {"type": "on"}, "s1": {"type": "on"},
 					"s2": {"type": "on"}, "s3": {"type": "on"},
 					"s4": {"type": "on"}, "s5": {"type": "on"},
@@ -1507,7 +1507,7 @@ var _ = Describe("Channel", func() {
 					{Key: "upstream"},
 					{Key: "sink"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"upstream": {"type": "producer"},
 					"sink":     {"type": "write"},
 				},
@@ -1778,7 +1778,7 @@ var _ = Describe("Channel", func() {
 						{Key: "read"},
 						{Key: "write"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"read":  {"type": "on"},
 						"write": {"type": "write"},
 					},
@@ -1881,7 +1881,7 @@ var _ = Describe("Channel", func() {
 							{Key: "write1"},
 							{Key: "write2"},
 						},
-						Inputs: map[string]msgpack.EncodedJSON{
+						Inputs: map[string]xjson.Object{
 							"read1":  {"type": "on"},
 							"read2":  {"type": "on2"},
 							"write1": {"type": "write"},

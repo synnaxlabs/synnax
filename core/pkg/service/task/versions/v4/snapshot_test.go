@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -73,7 +73,7 @@ var _ = Describe("NewSnapshotMigration", func() {
 					tx,
 					t.Key,
 					t.Name,
-					msgpack.EncodedJSON{},
+					xjson.Object{},
 				)
 				if err != nil {
 					return err

@@ -30,9 +30,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding"
-	xjson "github.com/synnaxlabs/x/encoding/json"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	encjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -94,7 +94,7 @@ type Ladder[T any] struct {
 	Decode func(
 		ctx context.Context,
 		version Version,
-		data msgpack.EncodedJSON,
+		data xjson.Object,
 	) (T, error)
 }
 
@@ -146,7 +146,7 @@ var decodeOptions = jsontext.AllowInvalidUTF8(true)
 // Codec decodes import files. It replaces invalid UTF-8 and lone surrogates with
 // U+FFFD, since Consoles before v0.57 exported lone surrogates as escapes. It rejects a
 // duplicate object name, which no exporter writes.
-var Codec = xjson.NewCodec(decodeOptions)
+var Codec = encjson.NewCodec(decodeOptions)
 
 // UnmarshalJSONFrom reads a flat JSON object, promoting the headers and retaining the
 // bytes for a later Decode. A duplicate object name fails the read. Decode it through

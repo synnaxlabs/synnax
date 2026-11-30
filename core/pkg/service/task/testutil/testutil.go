@@ -24,9 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -213,7 +213,7 @@ func (t *Targets) CreateStatus(ctx context.Context, key status.Key) error {
 func (t *Tasks) Create(
 	ctx context.Context,
 	store config.Store,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (task.Key, error) {
 	tsk := task.Task{Name: store.Type(), Type: store.Type(), Config: data}
 	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {

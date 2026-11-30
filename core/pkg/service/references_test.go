@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -43,7 +43,7 @@ var _ = Describe("References", Ordered, func() {
 		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
 	})
 
-	createTask := func(ctx SpecContext, typ string, cfg msgpack.EncodedJSON) task.Task {
+	createTask := func(ctx SpecContext, typ string, cfg xjson.Object) task.Task {
 		GinkgoHelper()
 		t := task.Task{Name: typ, Type: typ, Config: cfg}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -78,7 +78,7 @@ var _ = Describe("References", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Device.NewWriter(tx).Create(ctx, &dev)
 			})).To(Succeed())
-			tsk = createTask(ctx, "modbus_read", msgpack.EncodedJSON{
+			tsk = createTask(ctx, "modbus_read", xjson.Object{
 				"device": dev.Key,
 				"channels": []any{map[string]any{
 					"type":    "coil",
@@ -171,7 +171,7 @@ var _ = Describe("References", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Status.NewWriter(tx).Set(ctx, &st)
 			})).To(Succeed())
-			tsk := createTask(ctx, pagerduty.AlertTaskType, msgpack.EncodedJSON{
+			tsk := createTask(ctx, pagerduty.AlertTaskType, xjson.Object{
 				"alerts": []any{map[string]any{
 					"key":    "alert-1",
 					"status": st.Key,

@@ -35,7 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -54,12 +54,12 @@ func edgeTag(name string, ch channel.Channel, tagType string) map[string]any {
 
 // edgeConfig returns the config of an edge node task for plant/line1 whose commands
 // write with authority 200.
-func edgeConfig(dev device.Device, tags ...map[string]any) msgpack.EncodedJSON {
+func edgeConfig(dev device.Device, tags ...map[string]any) xjson.Object {
 	list := make([]any, len(tags))
 	for i, t := range tags {
 		list[i] = t
 	}
-	return msgpack.EncodedJSON{
+	return xjson.Object{
 		"device":    dev.Key,
 		"group":     "plant",
 		"edge_node": "line1",
@@ -88,7 +88,7 @@ var _ = Describe("Edge task", func() {
 	})
 
 	// start configures and starts an edge task, and waits for its birth.
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) (driver.Task, task.Task) {
+	start := func(ctx context.Context, cfg xjson.Object) (driver.Task, task.Task) {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.EdgeTaskType, cfg)
 		configured := configure(ctx, factory, t)
@@ -908,7 +908,7 @@ var _ = Describe("Edge task", func() {
 				start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
 				moved := startBroker(0)
 				movedHost := startHost(moved)
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": moved.port})
+				editDevice(ctx, dev, xjson.Object{"port": moved.port})
 				Eventually(host.deaths).Should(HaveLen(1))
 				Expect(host.deaths()[0].bdSeq()).To(Equal(uint64(0)))
 				Eventually(movedHost.births, 10*time.Second).Should(HaveLen(1))
@@ -925,7 +925,7 @@ var _ = Describe("Edge task", func() {
 					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
 				))
 				configured := configure(ctx, factory, t)
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": moved.port})
+				editDevice(ctx, dev, xjson.Object{"port": moved.port})
 				Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 					To(Succeed())
 				Eventually(movedHost.births).Should(HaveLen(1))
@@ -934,7 +934,7 @@ var _ = Describe("Edge task", func() {
 		)
 
 		DescribeTable("Should keep its session through an edit",
-			func(ctx SpecContext, props func() msgpack.EncodedJSON) {
+			func(ctx SpecContext, props func() xjson.Object) {
 				ch := createVirtual(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
 				dev.Name = "Renamed Broker"
@@ -942,11 +942,11 @@ var _ = Describe("Edge task", func() {
 				Consistently(host.deaths, 300*time.Millisecond).Should(BeEmpty())
 				Expect(host.births()).To(HaveLen(1))
 			},
-			Entry("that leaves its properties the same", func() msgpack.EncodedJSON {
-				return msgpack.EncodedJSON{"port": broker.port}
+			Entry("that leaves its properties the same", func() xjson.Object {
+				return xjson.Object{"port": broker.port}
 			}),
-			Entry("that it cannot take", func() msgpack.EncodedJSON {
-				return msgpack.EncodedJSON{"port": 0}
+			Entry("that it cannot take", func() xjson.Object {
+				return xjson.Object{"port": 0}
 			}),
 		)
 
@@ -976,7 +976,7 @@ var _ = Describe("Edge task", func() {
 
 	Describe("Configuration errors", func() {
 		// valid returns the config of a task with one double tag on a new channel.
-		valid := func(ctx context.Context) msgpack.EncodedJSON {
+		valid := func(ctx context.Context) xjson.Object {
 			GinkgoHelper()
 			return edgeConfig(
 				dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
@@ -985,7 +985,7 @@ var _ = Describe("Edge task", func() {
 
 		expectRejected := func(
 			ctx context.Context,
-			cfg msgpack.EncodedJSON,
+			cfg xjson.Object,
 			message string,
 		) {
 			GinkgoHelper()
@@ -1006,25 +1006,25 @@ var _ = Describe("Edge task", func() {
 			"Should reject a config that is not valid",
 			func(
 				ctx SpecContext,
-				build func(ctx context.Context) (msgpack.EncodedJSON, string),
+				build func(ctx context.Context) (xjson.Object, string),
 			) {
 				cfg, message := build(ctx)
 				expectRejected(ctx, cfg, message)
 			},
-			Entry("no device", func(ctx context.Context) (msgpack.EncodedJSON, string) {
+			Entry("no device", func(ctx context.Context) (xjson.Object, string) {
 				cfg := valid(ctx)
 				cfg["device"] = ""
 				return cfg, "device: a broker is required"
 			}),
 			Entry("a device that does not exist",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					cfg := valid(ctx)
 					cfg["device"] = "missing"
 					return cfg, "device: broker missing does not exist"
 				},
 			),
 			Entry("a device that is not an MQTT broker",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					other := device.Device{
 						Key:        uuid.New().String(),
 						Rack:       rackKey,
@@ -1032,7 +1032,7 @@ var _ = Describe("Edge task", func() {
 						Name:       "DAQ",
 						Make:       "ni",
 						Model:      "daq",
-						Properties: msgpack.EncodedJSON{},
+						Properties: xjson.Object{},
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return deviceSvc.NewWriter(tx).Create(ctx, &other)
@@ -1043,64 +1043,64 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a broker whose CA file holds no PEM certificates",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					caFile := filepath.Join(GinkgoT().TempDir(), "ca.crt")
 					Expect(os.WriteFile(caFile, []byte("not a certificate"), 0o600)).
 						To(Succeed())
 					secured := createBrokerDevice(
 						ctx, rackKey, broker.port,
-						msgpack.EncodedJSON{"secure": true, "ca_file": caFile},
+						xjson.Object{"secure": true, "ca_file": caFile},
 					)
 					cfg := valid(ctx)
 					cfg["device"] = secured.Key
 					return cfg, "CA file " + caFile + " holds no PEM certificates"
 				},
 			),
-			Entry("no group", func(ctx context.Context) (msgpack.EncodedJSON, string) {
+			Entry("no group", func(ctx context.Context) (xjson.Object, string) {
 				cfg := valid(ctx)
 				cfg["group"] = ""
 				return cfg, "group: required"
 			}),
 			Entry(
 				"no edge node",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					cfg := valid(ctx)
 					cfg["edge_node"] = ""
 					return cfg, "edge_node: required"
 				},
 			),
 			Entry("a group with a topic separator",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					cfg := valid(ctx)
 					cfg["group"] = "plant/a"
 					return cfg, "group: plant/a must not hold /, +, or #"
 				},
 			),
 			Entry("an edge node with a wildcard",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					cfg := valid(ctx)
 					cfg["edge_node"] = "line+1"
 					return cfg, "edge_node: line+1 must not hold /, +, or #"
 				},
 			),
-			Entry("no tags", func(context.Context) (msgpack.EncodedJSON, string) {
+			Entry("no tags", func(context.Context) (xjson.Object, string) {
 				return edgeConfig(dev), "tags: the task has no enabled tags"
 			}),
 			Entry("only disabled tags",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
 					tag["disabled"] = true
 					return edgeConfig(dev, tag), "tags: the task has no enabled tags"
 				},
 			),
 			Entry("a tag with no name",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					return edgeConfig(dev, edgeTag("", ch, "double")), "tag: required"
 				},
 			),
 			Entry("a channel that does not exist",
-				func(context.Context) (msgpack.EncodedJSON, string) {
+				func(context.Context) (xjson.Object, string) {
 					tag := edgeTag("temp", channel.Channel{}, "double")
 					tag["channel"] = 999999
 					return edgeConfig(
@@ -1110,14 +1110,14 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a Sparkplug B data type it does not know",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					return edgeConfig(dev, edgeTag("temp", ch, "float128")),
 						"tag temp: unknown Sparkplug B data type float128"
 				},
 			),
 			Entry("a string channel as double",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.StringT)
 					return edgeConfig(dev, edgeTag("temp", ch, "double")),
 						"tag temp: channel " + ch.Name +
@@ -1125,7 +1125,7 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a float64 channel as string",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					return edgeConfig(dev, edgeTag("temp", ch, "string")),
 						"tag temp: channel " + ch.Name +
@@ -1133,7 +1133,7 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a timestamp channel as int64",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.TimestampT)
 					return edgeConfig(dev, edgeTag("temp", ch, "int64")),
 						"tag temp: channel " + ch.Name +
@@ -1141,7 +1141,7 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a tag name that appears two times",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					again := edgeTag("temp", ch, "double")
 					again["key"] = "again"
@@ -1150,14 +1150,14 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a tag named bdSeq",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					return edgeConfig(dev, edgeTag("bdSeq", ch, "double")),
 						"tag bdSeq: Sparkplug B reserves the name"
 				},
 			),
 			Entry("a tag named Node Control/Rebirth",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					tag := edgeTag("Node Control/Rebirth", ch, "double")
 					return edgeConfig(dev, tag),
@@ -1165,7 +1165,7 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("two tags that write to the same command channel",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					cmd := createVirtual(ctx, telem.Float64T)
 					temp := edgeTag("temp", ch, "double")
@@ -1180,7 +1180,7 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a command channel that does not exist",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
 					tag["command_channel"] = 999999
 					return edgeConfig(dev, tag),
@@ -1188,7 +1188,7 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					cmd := createVirtual(ctx, telem.StringT)
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
 					tag["command_channel"] = cmd.Key()
@@ -1198,7 +1198,7 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("a json channel as string",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.JSONT)
 					return edgeConfig(dev, edgeTag("temp", ch, "string")),
 						"tag temp: channel " + ch.Name +
@@ -1206,7 +1206,7 @@ var _ = Describe("Edge task", func() {
 				},
 			),
 			Entry("an index channel as the command channel",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					idx, _ := createIndexed(ctx)
 					tag := edgeTag(
 						"temp",

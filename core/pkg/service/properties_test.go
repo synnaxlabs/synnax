@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -38,7 +38,7 @@ var _ = Describe("Device properties", Ordered, func() {
 		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
 	})
 
-	newDevice := func(deviceMake string, props msgpack.EncodedJSON) device.Device {
+	newDevice := func(deviceMake string, props xjson.Object) device.Device {
 		return device.Device{
 			Key:        UniqueChannelName(),
 			Rack:       layer.Rack.EmbeddedKey,
@@ -60,7 +60,7 @@ var _ = Describe("Device properties", Ordered, func() {
 		func(
 			ctx SpecContext,
 			deviceMake string,
-			props msgpack.EncodedJSON,
+			props xjson.Object,
 			path string,
 			message string,
 		) {
@@ -68,43 +68,43 @@ var _ = Describe("Device properties", Ordered, func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring(path + ": " + message)))
 		},
-		Entry("serial with no port", serial.Make, msgpack.EncodedJSON{
+		Entry("serial with no port", serial.Make, xjson.Object{
 			"baud_rate": 9600,
 			"data_bits": 8,
 		}, "properties.port", "required"),
-		Entry("serial with too few data bits", serial.Make, msgpack.EncodedJSON{
+		Entry("serial with too few data bits", serial.Make, xjson.Object{
 			"port":      "/dev/ttyUSB0",
 			"baud_rate": 9600,
 			"data_bits": 4,
 		}, "properties.data_bits", "must be greater than or equal to 5"),
-		Entry("TCP with no host", tcp.Make, msgpack.EncodedJSON{
+		Entry("TCP with no host", tcp.Make, xjson.Object{
 			"port": 502,
 		}, "properties.host", "required"),
-		Entry("UDP with a remote with no port", udp.Make, msgpack.EncodedJSON{
+		Entry("UDP with a remote with no port", udp.Make, xjson.Object{
 			"remote": map[string]any{"host": "127.0.0.1"},
 		}, "properties.remote.port", "must be greater than or equal to 1"),
 		Entry("UDP with a local address that is not an IP address", udp.Make,
-			msgpack.EncodedJSON{"local_address": "localhost", "local_port": 5032},
+			xjson.Object{"local_address": "localhost", "local_port": 5032},
 			"properties.local_address", "must be an IP address"),
-		Entry("UDP with no local port and no remote", udp.Make, msgpack.EncodedJSON{
+		Entry("UDP with no local port and no remote", udp.Make, xjson.Object{
 			"local_address": "127.0.0.1",
 		}, "properties.local_port", "is required when the device has no remote"),
 	)
 
 	It("Should create bus devices whose properties validate", func(ctx SpecContext) {
-		Expect(create(ctx, newDevice(serial.Make, msgpack.EncodedJSON{
+		Expect(create(ctx, newDevice(serial.Make, xjson.Object{
 			"port":      "/dev/ttyUSB0",
 			"baud_rate": 9600,
 			"data_bits": 8,
 		}))).To(Succeed())
-		Expect(create(ctx, newDevice(tcp.Make, msgpack.EncodedJSON{
+		Expect(create(ctx, newDevice(tcp.Make, xjson.Object{
 			"host": "127.0.0.1",
 			"port": 502,
 		}))).To(Succeed())
-		Expect(create(ctx, newDevice(udp.Make, msgpack.EncodedJSON{
+		Expect(create(ctx, newDevice(udp.Make, xjson.Object{
 			"local_port": 5032,
 		}))).To(Succeed())
-		Expect(create(ctx, newDevice(udp.Make, msgpack.EncodedJSON{
+		Expect(create(ctx, newDevice(udp.Make, xjson.Object{
 			"remote": map[string]any{"host": "127.0.0.1", "port": 5031},
 		}))).To(Succeed())
 	})

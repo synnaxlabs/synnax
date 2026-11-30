@@ -26,8 +26,8 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy/v5"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy/v6"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the highest version a Console-written file carries. Envelopes stamped
@@ -56,7 +56,7 @@ type (
 // edges (empty source or target — persisted by ReactFlow after partial-drop
 // interactions) are filtered after the chain runs since the condition is uniform across
 // every legacy version.
-func MigrateData(blob msgpack.EncodedJSON) (Data, error) {
+func MigrateData(blob xjson.Object) (Data, error) {
 	version, err := imex.PeekVersion(blob, "schematic data")
 	if err != nil {
 		return Data{}, err
@@ -97,7 +97,7 @@ func MigrateData(blob msgpack.EncodedJSON) (Data, error) {
 
 // decodeAndMigrate decodes blob as an Old at version and walks it forward to Data.
 func decodeAndMigrate[Old any](
-	blob msgpack.EncodedJSON,
+	blob xjson.Object,
 	version imex.Version,
 	migrate func(Old) Data,
 ) (Data, error) {

@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v5"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/text"
@@ -34,15 +34,15 @@ import (
 //go:embed testdata/*.json
 var fixtures embed.FS
 
-func loadFixture(name string) msgpack.EncodedJSON {
+func loadFixture(name string) xjson.Object {
 	GinkgoHelper()
 	raw := MustSucceed(fixtures.ReadFile("testdata/" + name))
 	var m map[string]any
 	Expect(json.Unmarshal(raw, &m)).To(Succeed())
-	return msgpack.EncodedJSON(m)
+	return xjson.Object(m)
 }
 
-func jsonMap(raw string) msgpack.EncodedJSON {
+func jsonMap(raw string) xjson.Object {
 	GinkgoHelper()
 	var m map[string]any
 	Expect(json.Unmarshal([]byte(raw), &m)).To(Succeed())

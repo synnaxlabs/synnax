@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -73,7 +73,7 @@ var _ = Describe("Pre-v0.54 task key normalization", func() {
 					Key:  legacyKey,
 					Name: "Ancient Task",
 					Type: pagerduty.AlertTaskType,
-					Config: msgpack.EncodedJSON{
+					Config: xjson.Object{
 						"routing_key": "rk-ancient",
 					},
 				},

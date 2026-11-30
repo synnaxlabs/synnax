@@ -30,7 +30,7 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -146,7 +146,7 @@ var _ = Describe("Service", func() {
 					Key:  uuid.New(),
 					Name: "Pump",
 					Type: "http_write",
-					Config: msgpack.EncodedJSON{"endpoints": []any{map[string]any{
+					Config: xjson.Object{"endpoints": []any{map[string]any{
 						"key":     "sp",
 						"path":    "/setpoint",
 						"channel": map[string]any{"pointer": "/value"},
@@ -191,7 +191,7 @@ var _ = Describe("Service", func() {
 	Describe("Normalize", func() {
 		DescribeTable(
 			"Should import both read shapes released Cores stamped at version 2",
-			func(ctx SpecContext, data msgpack.EncodedJSON, nanFill bool) {
+			func(ctx SpecContext, data xjson.Object, nanFill bool) {
 				dev := uuid.New().String()
 				Expect(tasks.CreateDevice(ctx, dev)).To(Succeed())
 				data["device"] = dev
@@ -199,8 +199,8 @@ var _ = Describe("Service", func() {
 				Expect(out).To(HaveKeyWithValue("nan_fill_enabled", nanFill))
 				Expect(out).To(HaveKeyWithValue("device", dev))
 			},
-			Entry("v2", msgpack.EncodedJSON{}, false),
-			Entry("v3", msgpack.EncodedJSON{"nan_fill_enabled": true}, true),
+			Entry("v2", xjson.Object{}, false),
+			Entry("v3", xjson.Object{"nan_fill_enabled": true}, true),
 		)
 
 		It(
@@ -216,7 +216,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			Expect(tasks.CreateDevice(ctx, "dev-1")).To(Succeed())
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"device": "dev-1",
 				"rate":   25,
 				"endpoints": []any{map[string]any{
@@ -234,7 +234,7 @@ var _ = Describe("Service", func() {
 		It("Should apply read config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["rate"]).To(BeNumerically("==", 1))
 		})
@@ -242,7 +242,7 @@ var _ = Describe("Service", func() {
 		It("Should apply write endpoint schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"endpoints": []any{map[string]any{"key": "ep-1"}},
 			}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
@@ -254,7 +254,7 @@ var _ = Describe("Service", func() {
 		It("Should apply scan config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Scan, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Scan, xjson.Object{}))
 			data := MustSucceed(svc.Scan.Read(ctx, db, key))
 			Expect(data["rate"]).To(BeNumerically("==", 0.2))
 		})
@@ -262,7 +262,7 @@ var _ = Describe("Service", func() {
 		It("Should return the read validation error for an invalid endpoint", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"endpoints": []any{map[string]any{"method": "BOGUS"}},
 			})).Error().To(MatchError(ContainSubstring("invalid method: BOGUS")))
 		})
@@ -270,7 +270,7 @@ var _ = Describe("Service", func() {
 		It("Should return the write validation error for an invalid endpoint", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"endpoints": []any{map[string]any{"method": "BOGUS"}},
 			})).Error().To(MatchError(ContainSubstring("invalid method: BOGUS")))
 		})
@@ -281,7 +281,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				value := createChannel(ctx, telem.Float32T, idx)
-				data := MustSucceed(svc.Read.Normalize(ctx, db, 4, msgpack.EncodedJSON{
+				data := MustSucceed(svc.Read.Normalize(ctx, db, 4, xjson.Object{
 					"endpoints": []any{map[string]any{
 						"key":    "ep",
 						"method": "POST",
@@ -339,7 +339,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				cmd := createChannel(ctx, telem.Float64T, idx)
-				data := MustSucceed(svc.Write.Normalize(ctx, db, 4, msgpack.EncodedJSON{
+				data := MustSucceed(svc.Write.Normalize(ctx, db, 4, xjson.Object{
 					"endpoints": []any{map[string]any{
 						"key":    "sp",
 						"method": "PUT",
@@ -401,7 +401,7 @@ var _ = Describe("Service", func() {
 					"data_type": "float64",
 				}
 				data := MustSucceed(svc.Write.Normalize(
-					ctx, db, imex.Version(version), msgpack.EncodedJSON{
+					ctx, db, imex.Version(version), xjson.Object{
 						"endpoints": []any{map[string]any{
 							"key":     "sp",
 							"method":  "PUT",
@@ -418,7 +418,7 @@ var _ = Describe("Service", func() {
 					},
 				))
 				Expect(data).To(HaveKey("inline"))
-				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{}))
+				key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{}))
 				rec := MustSucceed(svc.Write.Prepare(ctx, db, key, "Pump", data))
 				returned := MustSucceed(rec.Data())
 				Expect(returned).ToNot(HaveKey("inline"))
@@ -458,7 +458,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 			cmd = createChannel(ctx, telem.Float64T, idx)
-			key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key = MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"endpoints": []any{map[string]any{
 					"key":  "sp",
 					"path": "/setpoint",
@@ -502,7 +502,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a scan config whose rate is not positive",
 		func(ctx SpecContext, rate float64) {
-			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"rate": rate,
 			})).Error().To(MatchError("rate: must be greater than 0"))
 		},
@@ -512,7 +512,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a read config whose rate is not positive",
 		func(ctx SpecContext, rate float64) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"rate": rate,
 			})).Error().To(MatchError("rate: must be greater than 0"))
 		},

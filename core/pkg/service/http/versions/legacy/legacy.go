@@ -14,7 +14,7 @@ package legacy
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the newest version whose blobs need the rewrite. Released Cores
@@ -33,12 +33,12 @@ var Scan = legacy.Scan
 // listify converts the v0 record-shaped headers, query params, and enum values into
 // their list shapes. It runs before the snake_case key pass because the record keys
 // are data (header names, enum labels) that must not be converted.
-func listify(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "endpoints", func(ep msgpack.EncodedJSON) {
+func listify(config xjson.Object) {
+	legacy.EachChild(config, "endpoints", func(ep xjson.Object) {
 		legacy.RecordToList(ep, "headers", "name", "value")
 		legacy.RecordToList(ep, "queryParams", "parameter", "value")
 		legacy.RecordToList(ep, "query_params", "parameter", "value")
-		legacy.EachChild(ep, "fields", func(f msgpack.EncodedJSON) {
+		legacy.EachChild(ep, "fields", func(f xjson.Object) {
 			legacy.RecordToList(f, "enumValues", "label", "value")
 			legacy.RecordToList(f, "enum_values", "label", "value")
 		})
@@ -47,9 +47,9 @@ func listify(config msgpack.EncodedJSON) {
 
 // read flips the legacy field polarity on read endpoints and renames the timestamp
 // format, which the write side always spelled time_format.
-func read(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "endpoints", func(ep msgpack.EncodedJSON) {
-		legacy.EachChild(ep, "fields", func(f msgpack.EncodedJSON) {
+func read(config xjson.Object) {
+	legacy.EachChild(config, "endpoints", func(ep xjson.Object) {
+		legacy.EachChild(ep, "fields", func(f xjson.Object) {
 			legacy.FlipBool(f, "enabled", "disabled")
 			legacy.RenameKey(f, "timestamp_format", "time_format")
 		})
@@ -57,8 +57,8 @@ func read(config msgpack.EncodedJSON) {
 }
 
 // write flips the legacy endpoint polarity on write endpoints.
-func write(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "endpoints", func(ep msgpack.EncodedJSON) {
+func write(config xjson.Object) {
+	legacy.EachChild(config, "endpoints", func(ep xjson.Object) {
 		legacy.FlipBool(ep, "enabled", "disabled")
 	})
 }

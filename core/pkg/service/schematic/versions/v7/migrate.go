@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy"
 	legacyv6 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy/v6"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 )
 
@@ -65,7 +65,7 @@ func MigrateSchematic(
 		return Schematic{}, err
 	}
 	if out.Configs == nil {
-		out.Configs = make(map[string]msgpack.EncodedJSON)
+		out.Configs = make(map[string]xjson.Object)
 	}
 	out.Edges = make([]Edge, len(d.Edges))
 	for i, e := range d.Edges {
@@ -85,11 +85,11 @@ func MigrateSchematic(
 // edge carries a ReactFlow-style data bag, lifts its segments / color / variant fields
 // into a props map entry keyed by the edge id. Mirrors the Console v6 migrateEdge: a
 // missing or null data field produces no edgeProps; any non-null data object produces
-// an EncodedJSON payload with EdgeProps defaults applied (segments defaults to [],
-// variant defaults to "pipe") so the lifted shape always parses cleanly under the v6
-// EdgeProps schema. Returns the typed edge plus the payload (or nil when there is
-// nothing to lift).
-func migrateEdge(e legacy.Edge) (Edge, msgpack.EncodedJSON, error) {
+// a JSON object with EdgeProps defaults applied (segments defaults to [], variant
+// defaults to "pipe") so the lifted shape always parses cleanly under the v6 EdgeProps
+// schema. Returns the typed edge plus the payload (or nil when there is nothing to
+// lift).
+func migrateEdge(e legacy.Edge) (Edge, xjson.Object, error) {
 	out := Edge{
 		Key:    e.Key,
 		Source: Handle{Node: e.Source, Param: stringOrEmpty(e.SourceHandle)},
@@ -220,17 +220,17 @@ func segmentsToRaw(segs []segment) []any {
 }
 
 // migrateProps decodes each opaque prop entry from raw JSON bytes into the in-memory
-// map[string]any shape that msgpack.EncodedJSON wraps, renaming the legacy v0..v5
+// map[string]any shape that xjson.Object wraps, renaming the legacy v0..v5
 // node-prop "key" field to "variant" to match the v6 NodeProps schema declared in
-// schematic.oracle. Empty entries are dropped because msgpack.EncodedJSON is
+// schematic.oracle. Empty entries are dropped because xjson.Object is
 // nil-equivalent to "no entry".
 func migrateProps(
 	in map[string]jsontext.Value,
-) (map[string]msgpack.EncodedJSON, error) {
+) (map[string]xjson.Object, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
-	out := make(map[string]msgpack.EncodedJSON, len(in))
+	out := make(map[string]xjson.Object, len(in))
 	for k, raw := range in {
 		if len(raw) == 0 {
 			continue

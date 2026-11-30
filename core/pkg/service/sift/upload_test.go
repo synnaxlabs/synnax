@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,7 +60,7 @@ var _ = Describe("Upload", func() {
 	BeforeEach(func(ctx SpecContext) {
 		f = MustOpen(sift.OpenFactory(factoryConfig()))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
-		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
+		t = newTask(ctx, sift.ScanTaskType, xjson.Object{"rate": 1})
 		configure(ctx)
 		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
 		dev = createDevice(ctx, sift.Properties{
@@ -155,7 +155,7 @@ var _ = Describe("Upload", func() {
 
 	It("Should upload while scanning is off", func(ctx SpecContext) {
 		Expect(dt.Stop(false)).To(Succeed())
-		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"disabled": true})
+		t = newTask(ctx, sift.ScanTaskType, xjson.Object{"disabled": true})
 		configure(ctx)
 		key := upload(ctx)
 		statusOf(ctx, key).Should(HaveField("Message", "Uploaded to Sift"))
@@ -481,7 +481,7 @@ var _ = Describe("Upload", func() {
 			go func() { stopped <- last.Stop(false) }()
 			// Lets the stop start before the next scan task configures.
 			Consistently(stopped, 50*time.Millisecond).ShouldNot(Receive())
-			scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
+			scan := newTask(ctx, sift.ScanTaskType, xjson.Object{"rate": 1})
 			var next driver.Task
 			configured := make(chan error, 1)
 			go func() {
@@ -509,7 +509,7 @@ var _ = Describe("Upload", func() {
 		stopped := make(chan error, 1)
 		go func() { stopped <- last.Stop(false) }()
 		Consistently(stopped, 50*time.Millisecond).ShouldNot(Receive())
-		scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
+		scan := newTask(ctx, sift.ScanTaskType, xjson.Object{"rate": 1})
 		claimCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer cancel()
 		configured := make(chan error, 1)

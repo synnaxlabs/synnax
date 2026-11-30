@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,13 +38,13 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.Schematic{
 				Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Name:     "test_2",
-				Data:     msgpack.EncodedJSON{"key_3": "value_3"},
+				Data:     xjson.Object{"key_3": "value_3"},
 				Snapshot: false,
 			}),
 			Entry("zero values", v0.Schematic{
 				Key:      uuid.Nil(),
 				Name:     "",
-				Data:     msgpack.EncodedJSON{},
+				Data:     xjson.Object{},
 				Snapshot: false,
 			}),
 		)
@@ -55,7 +55,7 @@ func BenchmarkEncodeDecodeSchematic(b *testing.B) {
 	seed := v0.Schematic{
 		Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Name:     "test_2",
-		Data:     msgpack.EncodedJSON{"key_3": "value_3"},
+		Data:     xjson.Object{"key_3": "value_3"},
 		Snapshot: false,
 	}
 	w := orc.NewWriter(0)
@@ -78,7 +78,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 		seed := v0.Schematic{
 			Key:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Name:     "test_2",
-			Data:     msgpack.EncodedJSON{"key_3": "value_3"},
+			Data:     xjson.Object{"key_3": "value_3"},
 			Snapshot: false,
 		}
 		w := orc.NewWriter(0)
@@ -91,7 +91,7 @@ func FuzzDecodeSchematic(f *testing.F) {
 		seed := v0.Schematic{
 			Key:      uuid.Nil(),
 			Name:     "",
-			Data:     msgpack.EncodedJSON{},
+			Data:     xjson.Object{},
 			Snapshot: false,
 		}
 		w := orc.NewWriter(0)

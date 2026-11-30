@@ -13,6 +13,7 @@ import (
 	"maps"
 
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
@@ -30,18 +31,18 @@ func (g *Graph) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if g.Inputs == nil {
 		var legacy struct {
 			Nodes []struct {
-				Key    string               `msgpack:"key"`
-				Type   string               `msgpack:"type"`
-				Config xmsgpack.EncodedJSON `msgpack:"config"`
+				Key    string       `msgpack:"key"`
+				Type   string       `msgpack:"type"`
+				Config xjson.Object `msgpack:"config"`
 			} `msgpack:"nodes"`
 		}
 		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		if len(legacy.Nodes) > 0 {
-			g.Inputs = make(map[string]xmsgpack.EncodedJSON, len(legacy.Nodes))
+			g.Inputs = make(map[string]xjson.Object, len(legacy.Nodes))
 			for _, ln := range legacy.Nodes {
-				inputs := xmsgpack.EncodedJSON{}
+				inputs := xjson.Object{}
 				maps.Copy(inputs, ln.Config)
 				inputs["type"] = ln.Type
 				g.Inputs[ln.Key] = inputs

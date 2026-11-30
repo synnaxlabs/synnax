@@ -18,15 +18,15 @@ import (
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy/console"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 // v0State builds a v0 Console Arc state with every model field populated so
 // passthrough regressions in the chain surface.
-func v0State() msgpack.EncodedJSON {
-	return msgpack.EncodedJSON{
+func v0State() xjson.Object {
+	return xjson.Object{
 		"version": "0.0.0",
 		"graph": map[string]any{
 			"nodes": []any{map[string]any{
@@ -51,8 +51,8 @@ func v0State() msgpack.EncodedJSON {
 
 // stateWithProps builds a state at the given version carrying props for one node.
 // version takes both wire forms: the "N.0.0" semver string and the bare number.
-func stateWithProps(version any, props map[string]any) msgpack.EncodedJSON {
-	return msgpack.EncodedJSON{
+func stateWithProps(version any, props map[string]any) xjson.Object {
+	return xjson.Object{
 		"version": version,
 		"graph":   map[string]any{"props": map[string]any{"n1": props}},
 		"mode":    "graph",
@@ -61,12 +61,12 @@ func stateWithProps(version any, props map[string]any) msgpack.EncodedJSON {
 
 var _ = Describe("MigrateData", func() {
 	It("Should error on an unknown declared version", func() {
-		Expect(legacy.MigrateData(msgpack.EncodedJSON{"version": "99.0.0"})).
+		Expect(legacy.MigrateData(xjson.Object{"version": "99.0.0"})).
 			Error().To(MatchError(ContainSubstring("unknown arc state version 99")))
 	})
 
 	It("Should error on a malformed version", func() {
-		Expect(legacy.MigrateData(msgpack.EncodedJSON{"version": ""})).
+		Expect(legacy.MigrateData(xjson.Object{"version": ""})).
 			Error().To(MatchError(ContainSubstring("invalid version")))
 	})
 
@@ -89,7 +89,7 @@ var _ = Describe("MigrateData", func() {
 	It("Should rename the props function key onto the typed input type", func() {
 		doc := MustSucceed(legacy.MigrateData(v0State()))
 
-		Expect(doc.Graph.Inputs).To(Equal(map[string]msgpack.EncodedJSON{
+		Expect(doc.Graph.Inputs).To(Equal(map[string]xjson.Object{
 			"n1": {"type": "stl.on", "channel": "valve_cmd"},
 		}))
 	})
@@ -119,7 +119,7 @@ var _ = Describe("MigrateData", func() {
 			"message":   "pump down",
 		})))
 
-		Expect(doc.Graph.Inputs["n1"]).To(Equal(msgpack.EncodedJSON{
+		Expect(doc.Graph.Inputs["n1"]).To(Equal(xjson.Object{
 			"type":        "status.set",
 			"key_or_name": "pump_state",
 			"variant":     "error",
@@ -128,7 +128,7 @@ var _ = Describe("MigrateData", func() {
 	})
 
 	It("Should take a v1 state's edges already nested", func() {
-		doc := MustSucceed(legacy.MigrateData(msgpack.EncodedJSON{
+		doc := MustSucceed(legacy.MigrateData(xjson.Object{
 			"version": "1.0.0",
 			"graph": map[string]any{"edges": []any{map[string]any{
 				"key":    "e1",
@@ -151,7 +151,7 @@ var _ = Describe("MigrateData", func() {
 			"statusKey": "pump_state",
 		})))
 
-		Expect(doc.Graph.Inputs["n1"]).To(Equal(msgpack.EncodedJSON{
+		Expect(doc.Graph.Inputs["n1"]).To(Equal(xjson.Object{
 			"type":      "set_status",
 			"statusKey": "pump_state",
 		}))
@@ -162,7 +162,7 @@ var _ = Describe("MigrateData", func() {
 			"key": "stl.on",
 		})))
 
-		Expect(doc.Graph.Inputs["n1"]).To(Equal(msgpack.EncodedJSON{"type": "stl.on"}))
+		Expect(doc.Graph.Inputs["n1"]).To(Equal(xjson.Object{"type": "stl.on"}))
 	})
 
 	It("Should fall back to v0 when the blob carries no version field", func() {
@@ -210,7 +210,7 @@ var _ = Describe("MigrateExport", func() {
 				Nodes: graphv0.Nodes{{
 					Key:      "n1",
 					Type:     "constant",
-					Config:   msgpack.EncodedJSON{"keyOrName": "kept"},
+					Config:   xjson.Object{"keyOrName": "kept"},
 					Position: spatial.XY{X: 9, Y: 9},
 				}},
 			},
@@ -228,7 +228,7 @@ var _ = Describe("MigrateExport", func() {
 		}))
 		// The Console wrote keyless edges; the graph migration mints one.
 		Expect(doc.Graph.Edges[0].Key).ToNot(BeEmpty())
-		Expect(doc.Graph.Inputs["n1"]).To(Equal(msgpack.EncodedJSON{
+		Expect(doc.Graph.Inputs["n1"]).To(Equal(xjson.Object{
 			"type": "constant", "keyOrName": "kept",
 		}))
 	})

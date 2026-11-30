@@ -18,7 +18,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v2"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version Log, keyless and
@@ -55,7 +55,7 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Log, error) {
 // Console states embed the body inline, so it rides the storage lift, which decodes the
 // body through the legacy chain.
 func decodeConsoleEnvelope(ctx context.Context, env imex.Envelope) (Log, error) {
-	body, err := env.Decode[msgpack.EncodedJSON]()
+	body, err := env.Decode[xjson.Object]()
 	if err != nil {
 		return Log{}, err
 	}

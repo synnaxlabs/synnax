@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -94,7 +94,7 @@ var _ = Describe("Password", func() {
 				Make:     opcMake,
 				Model:    "OPC UA",
 				Name:     "Broken",
-				Properties: msgpack.EncodedJSON{
+				Properties: xjson.Object{
 					"connection": "opc.tcp://localhost:4840",
 				},
 			}

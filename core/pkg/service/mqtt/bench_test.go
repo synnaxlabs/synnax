@@ -39,7 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -150,7 +150,7 @@ var _ = Describe("Task benchmark", Serial, func() {
 	start := func(
 		ctx context.Context,
 		taskType string,
-		cfg msgpack.EncodedJSON,
+		cfg xjson.Object,
 		f driver.Factory,
 	) {
 		GinkgoHelper()

@@ -20,8 +20,8 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,7 +45,7 @@ var _ = Describe("Codec", func() {
 				Model:      "test_5",
 				Name:       "test_6",
 				Configured: true,
-				Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+				Properties: xjson.Object{"key_8": "value_8"},
 				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 				Parent:     new(v2.Key("test_10")),
 			}),
@@ -57,7 +57,7 @@ var _ = Describe("Codec", func() {
 				Model:      "",
 				Name:       "",
 				Configured: false,
-				Properties: msgpack.EncodedJSON{},
+				Properties: xjson.Object{},
 				Group:      nil,
 				Parent:     nil,
 			}),
@@ -74,7 +74,7 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 		Model:      "test_5",
 		Name:       "test_6",
 		Configured: true,
-		Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+		Properties: xjson.Object{"key_8": "value_8"},
 		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		Parent:     new(v2.Key("test_10")),
 	}
@@ -103,7 +103,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			Model:      "test_5",
 			Name:       "test_6",
 			Configured: true,
-			Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+			Properties: xjson.Object{"key_8": "value_8"},
 			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			Parent:     new(v2.Key("test_10")),
 		}
@@ -122,7 +122,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			Model:      "",
 			Name:       "",
 			Configured: false,
-			Properties: msgpack.EncodedJSON{},
+			Properties: xjson.Object{},
 			Group:      nil,
 			Parent:     nil,
 		}

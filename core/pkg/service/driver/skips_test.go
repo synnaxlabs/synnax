@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 var _ = Describe("Skips", func() {
@@ -55,7 +55,7 @@ var _ = Describe("Skips", func() {
 		Expect(s.Warning(start)).To(Equal(&driver.Warning{
 			Message:     "Skipped 2 of 12,000 records",
 			Description: "second",
-			Data: msgpack.EncodedJSON{
+			Data: xjson.Object{
 				"stats": map[string]any{"read": uint64(12_000), "skipped": uint64(2)},
 			},
 		}))

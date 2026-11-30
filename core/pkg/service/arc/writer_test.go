@@ -20,7 +20,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -293,13 +293,13 @@ var _ = Describe("Writer", func() {
 				Rack:   testRack.Key,
 				Name:   "child-task",
 				Type:   arc.TaskType,
-				Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
+				Config: xjson.Object{"arc_key": a.Base().Key.String()},
 			}
 			other := &task.Task{
 				Rack:   testRack.Key,
 				Name:   "other-arc-task",
 				Type:   arc.TaskType,
-				Config: msgpack.EncodedJSON{"arc_key": b.Base().Key.String()},
+				Config: xjson.Object{"arc_key": b.Base().Key.String()},
 			}
 			Expect(taskSvc.NewWriter(tx).Create(ctx, t)).To(Succeed())
 			Expect(taskSvc.NewWriter(tx).Create(ctx, other)).To(Succeed())
@@ -327,7 +327,7 @@ var _ = Describe("Writer", func() {
 					Rack:   testRack.Key,
 					Name:   "child-task",
 					Type:   arc.TaskType,
-					Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
+					Config: xjson.Object{"arc_key": a.Base().Key.String()},
 				}
 				Expect(taskSvc.NewWriter(tx).Create(ctx, t)).To(Succeed())
 				MustSucceed(arcTaskSvc.Config.Read(ctx, tx, t.Key))
@@ -366,7 +366,7 @@ var _ = Describe("Writer", func() {
 				)
 				Expect(svc.NewWriter(tx).Create(ctx, &a)).To(Succeed())
 
-				cfg := msgpack.EncodedJSON{"arc_key": a.Base().Key.String()}
+				cfg := xjson.Object{"arc_key": a.Base().Key.String()}
 				t1 := &task.Task{
 					Rack:   testRack.Key,
 					Name:   "child-task-1",

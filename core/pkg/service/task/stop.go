@@ -23,8 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
@@ -171,7 +171,7 @@ func (s *Stopper) sendStops(ctx context.Context, keys []Key) error {
 				Task: k,
 				Type: stopCommandType,
 				Key:  uuid.New().String(),
-				Args: msgpack.EncodedJSON{},
+				Args: xjson.Object{},
 			}
 		},
 	)...)

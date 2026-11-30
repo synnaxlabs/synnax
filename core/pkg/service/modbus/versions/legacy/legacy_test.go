@@ -13,15 +13,15 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
-func channels(types ...string) msgpack.EncodedJSON {
+func channels(types ...string) xjson.Object {
 	chs := make([]any, len(types))
 	for i, t := range types {
 		chs[i] = map[string]any{"type": t}
 	}
-	return msgpack.EncodedJSON{"channels": chs}
+	return xjson.Object{"channels": chs}
 }
 
 var _ = Describe("Read", func() {
@@ -47,11 +47,11 @@ var _ = Describe("Read", func() {
 	)
 
 	It("Should flip the channel enabled polarity", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"dataSaving": true,
 			"channels":   []any{map[string]any{"type": "coil_input", "enabled": false}},
 		}
-		Expect(legacy.Read.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Read.Apply(in)).To(Equal(xjson.Object{
 			"data_saving_disabled": false,
 			"channels": []any{
 				map[string]any{"type": "coil", "disabled": true},
@@ -78,8 +78,8 @@ var _ = Describe("Write", func() {
 
 var _ = Describe("Scan", func() {
 	It("Should rename the driver scan fields", func() {
-		in := msgpack.EncodedJSON{"scan_rate": 0.5, "enabled": true}
-		Expect(legacy.Scan.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		in := xjson.Object{"scan_rate": 0.5, "enabled": true}
+		Expect(legacy.Scan.Apply(in)).To(Equal(xjson.Object{
 			"rate":     0.5,
 			"disabled": false,
 		}))

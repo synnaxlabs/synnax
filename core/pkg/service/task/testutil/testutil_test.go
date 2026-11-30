@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -103,7 +103,7 @@ var _ = Describe("Tasks", func() {
 	})
 
 	It("Should create a task whose config lives in the store", func(ctx SpecContext) {
-		key := MustSucceed(tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+		key := MustSucceed(tasks.Create(ctx, svc.Config, xjson.Object{
 			"arc_key": arcKey.String(),
 		}))
 		data := MustSucceed(svc.Config.Read(ctx, db, key))
@@ -112,7 +112,7 @@ var _ = Describe("Tasks", func() {
 	})
 
 	It("Should return the error of a config the store rejects", func(ctx SpecContext) {
-		Expect(tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+		Expect(tasks.Create(ctx, svc.Config, xjson.Object{
 			"arc_key":     uuid.New().String(),
 			"performance": "BOGUS",
 		})).Error().To(MatchError(ContainSubstring("invalid performance: BOGUS")))
@@ -121,7 +121,7 @@ var _ = Describe("Tasks", func() {
 	It("Should filter the tasks by Arc", func(ctx SpecContext) {
 		create := func(a arc.Key) task.Key {
 			GinkgoHelper()
-			return MustSucceed(tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+			return MustSucceed(tasks.Create(ctx, svc.Config, xjson.Object{
 				"arc_key": a.String(),
 			}))
 		}

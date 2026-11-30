@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/arc/graph/versions/v0"
 	ir "github.com/synnaxlabs/arc/ir/versions/v0"
 	types "github.com/synnaxlabs/arc/types/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -111,7 +111,7 @@ var _ = Describe("Codec", func() {
 					{
 						Key:      "test_61",
 						Type:     "test_62",
-						Config:   msgpack.EncodedJSON{"key_63": "value_63"},
+						Config:   xjson.Object{"key_63": "value_63"},
 						Position: spatial.XY{X: 65.5, Y: 66.5},
 					},
 				},
@@ -144,13 +144,13 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.Node{
 				Key:      "test_1",
 				Type:     "test_2",
-				Config:   msgpack.EncodedJSON{"key_3": "value_3"},
+				Config:   xjson.Object{"key_3": "value_3"},
 				Position: spatial.XY{X: 5.5, Y: 6.5},
 			}),
 			Entry("zero values", v0.Node{
 				Key:      "",
 				Type:     "",
-				Config:   msgpack.EncodedJSON{},
+				Config:   xjson.Object{},
 				Position: spatial.XY{X: 0, Y: 0},
 			}),
 		)
@@ -247,7 +247,7 @@ func BenchmarkEncodeDecodeGraph(b *testing.B) {
 			{
 				Key:      "test_61",
 				Type:     "test_62",
-				Config:   msgpack.EncodedJSON{"key_63": "value_63"},
+				Config:   xjson.Object{"key_63": "value_63"},
 				Position: spatial.XY{X: 65.5, Y: 66.5},
 			},
 		},
@@ -271,7 +271,7 @@ func BenchmarkEncodeDecodeNode(b *testing.B) {
 	seed := v0.Node{
 		Key:      "test_1",
 		Type:     "test_2",
-		Config:   msgpack.EncodedJSON{"key_3": "value_3"},
+		Config:   xjson.Object{"key_3": "value_3"},
 		Position: spatial.XY{X: 5.5, Y: 6.5},
 	}
 	w := orc.NewWriter(0)
@@ -382,7 +382,7 @@ func FuzzDecodeGraph(f *testing.F) {
 				{
 					Key:      "test_61",
 					Type:     "test_62",
-					Config:   msgpack.EncodedJSON{"key_63": "value_63"},
+					Config:   xjson.Object{"key_63": "value_63"},
 					Position: spatial.XY{X: 65.5, Y: 66.5},
 				},
 			},
@@ -446,7 +446,7 @@ func FuzzDecodeNode(f *testing.F) {
 		seed := v0.Node{
 			Key:      "test_1",
 			Type:     "test_2",
-			Config:   msgpack.EncodedJSON{"key_3": "value_3"},
+			Config:   xjson.Object{"key_3": "value_3"},
 			Position: spatial.XY{X: 5.5, Y: 6.5},
 		}
 		w := orc.NewWriter(0)
@@ -459,7 +459,7 @@ func FuzzDecodeNode(f *testing.F) {
 		seed := v0.Node{
 			Key:      "",
 			Type:     "",
-			Config:   msgpack.EncodedJSON{},
+			Config:   xjson.Object{},
 			Position: spatial.XY{X: 0, Y: 0},
 		}
 		w := orc.NewWriter(0)

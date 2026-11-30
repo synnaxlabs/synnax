@@ -25,7 +25,7 @@ import (
 	stltest "github.com/synnaxlabs/arc/stl/testutil"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -42,7 +42,7 @@ func newWriteNode(
 	t := types.FromTelem(dt)
 	g := graph.Graph{
 		Nodes: []graph.Node{{Key: "upstream"}, {Key: "sink"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"upstream": {"type": "producer"},
 			"sink":     {"type": "write"},
 		},
@@ -148,7 +148,7 @@ func readSeries(s *channels.ProgramState, key uint32) (data, time []telem.Series
 	ctx := context.Background()
 	g := graph.Graph{
 		Nodes:  []graph.Node{{Key: "source"}},
-		Inputs: map[string]msgpack.EncodedJSON{"source": {"type": "on"}},
+		Inputs: map[string]xjson.Object{"source": {"type": "on"}},
 		Functions: []ir.Function{{
 			Key:     "on",
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},

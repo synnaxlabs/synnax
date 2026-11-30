@@ -27,7 +27,7 @@ import (
 	legacyv6 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy/v6"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v7"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -36,15 +36,15 @@ import (
 //go:embed testdata/*.json
 var fixtures embed.FS
 
-func loadFixture(name string) (msgpack.EncodedJSON, map[string]any) {
+func loadFixture(name string) (xjson.Object, map[string]any) {
 	GinkgoHelper()
 	raw := MustSucceed(fixtures.ReadFile("testdata/" + name))
 	var m map[string]any
 	Expect(json.Unmarshal(raw, &m)).To(Succeed())
-	return msgpack.EncodedJSON(m), m
+	return xjson.Object(m), m
 }
 
-func jsonMap(raw string) msgpack.EncodedJSON {
+func jsonMap(raw string) xjson.Object {
 	GinkgoHelper()
 	var m map[string]any
 	Expect(json.Unmarshal([]byte(raw), &m)).To(Succeed())
@@ -551,7 +551,7 @@ var _ = Describe("SchematicFromConsole", func() {
 				Source: legacyv6.Handle{Node: "n1", Param: "out"},
 				Target: legacyv6.Handle{Node: "n2", Param: "in"},
 			}},
-			Configs: map[string]msgpack.EncodedJSON{"n1": {"variant": "valve"}},
+			Configs: map[string]xjson.Object{"n1": {"variant": "valve"}},
 		})
 
 		Expect(out.Snapshot).To(BeTrue())

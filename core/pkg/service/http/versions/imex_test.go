@@ -16,7 +16,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -26,7 +26,7 @@ var _ = Describe("WriteConfigLadder", func() {
 		cfg := MustSucceed(versions.WriteConfigLadder.Decode(
 			ctx,
 			v3.Version,
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"device": "dev",
 				"endpoints": []any{map[string]any{
 					"key": "ep",
@@ -71,7 +71,7 @@ var _ = Describe("ReadConfigLadder", func() {
 			cfg := MustSucceed(versions.ReadConfigLadder.Decode(
 				ctx,
 				v4.Version,
-				msgpack.EncodedJSON{
+				xjson.Object{
 					"device": "dev",
 					"rate":   2,
 					"endpoints": []any{map[string]any{
@@ -108,7 +108,7 @@ var _ = Describe("ReadConfigLadder", func() {
 		cfg := MustSucceed(versions.ReadConfigLadder.Decode(
 			ctx,
 			v5.Version,
-			msgpack.EncodedJSON{"device": "dev", "rate": 2, "endpoints": []any{}},
+			xjson.Object{"device": "dev", "rate": 2, "endpoints": []any{}},
 		))
 		Expect(cfg.Device).To(BeEquivalentTo("dev"))
 		Expect(cfg.Inline).To(BeNil())

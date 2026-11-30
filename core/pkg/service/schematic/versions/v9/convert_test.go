@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	v9 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v9"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -39,7 +39,7 @@ var _ = Describe("ElementConfigFields", func() {
 
 var _ = Describe("DecodeWithDefaults", func() {
 	It("Should fill the schema defaults of every omitted field", func() {
-		cfg, ok := MustSucceed(v9.DecodeWithDefaults(msgpack.EncodedJSON{
+		cfg, ok := MustSucceed(v9.DecodeWithDefaults(xjson.Object{
 			"variant": "switch",
 		})).Variant.(v9.SwitchElementConfig)
 		Expect(ok).To(BeTrue())
@@ -49,7 +49,7 @@ var _ = Describe("DecodeWithDefaults", func() {
 	})
 
 	It("Should keep a carried value, zero included", func() {
-		cfg, ok := MustSucceed(v9.DecodeWithDefaults(msgpack.EncodedJSON{
+		cfg, ok := MustSucceed(v9.DecodeWithDefaults(xjson.Object{
 			"variant": "line",
 			"end":     map[string]any{"x": 0.0, "y": 40.0},
 		})).Variant.(v9.LineElementConfig)
@@ -59,7 +59,7 @@ var _ = Describe("DecodeWithDefaults", func() {
 	})
 
 	It("Should keep a carried empty string", func() {
-		cfg, ok := MustSucceed(v9.DecodeWithDefaults(msgpack.EncodedJSON{
+		cfg, ok := MustSucceed(v9.DecodeWithDefaults(xjson.Object{
 			"variant": "value",
 			"units":   "",
 		})).Variant.(v9.ValueElementConfig)
@@ -68,7 +68,7 @@ var _ = Describe("DecodeWithDefaults", func() {
 	})
 
 	It("Should fill the control state defaults when the config carries one", func() {
-		cfg, ok := MustSucceed(v9.DecodeWithDefaults(msgpack.EncodedJSON{
+		cfg, ok := MustSucceed(v9.DecodeWithDefaults(xjson.Object{
 			"variant": "switch",
 			"control": map[string]any{"authority": 10.0},
 		})).Variant.(v9.SwitchElementConfig)
@@ -79,12 +79,12 @@ var _ = Describe("DecodeWithDefaults", func() {
 	})
 
 	DescribeTable("Should reject a config that names no known variant",
-		func(stored msgpack.EncodedJSON) {
+		func(stored xjson.Object) {
 			Expect(v9.DecodeWithDefaults(stored)).Error().To(
 				MatchError(validate.ErrValidation),
 			)
 		},
-		Entry("missing", msgpack.EncodedJSON{"scale": 2.0}),
-		Entry("unknown", msgpack.EncodedJSON{"variant": "not-a-symbol"}),
+		Entry("missing", xjson.Object{"scale": 2.0}),
+		Entry("unknown", xjson.Object{"variant": "not-a-symbol"}),
 	)
 })

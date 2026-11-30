@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -156,7 +156,7 @@ var _ = Describe("Service", func() {
 		It("Should save an entry that polls a binary message of its ICD", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"entries": []any{entry(map[string]any{"query": "AQ==", "rate": 5})},
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
@@ -172,7 +172,7 @@ var _ = Describe("Service", func() {
 		It("Should change the hash when a message that an entry reads changes", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"entries": []any{entry(nil)},
 			}))
 			before := MustSucceed(svc.Read.Hash(ctx, db, key))
@@ -187,7 +187,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should keep an entry that an ICD edit breaks and report it on "+
 			"the task status",
 			func(ctx SpecContext, act func() icd.Action, expected string) {
-				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 					"entries": []any{entry(nil)},
 				}))
 				Expect(apply(ctx, act())).To(Succeed())
@@ -213,7 +213,7 @@ var _ = Describe("Service", func() {
 			gone := uuid.New()
 			e["messages"] = []any{map[string]any{"message": gone}}
 			data := MustSucceed(svc.Read.Normalize(
-				ctx, db, svc.Read.Version(), msgpack.EncodedJSON{"entries": []any{e}},
+				ctx, db, svc.Read.Version(), xjson.Object{"entries": []any{e}},
 			))
 			Expect(data["entries"]).To(HaveExactElements(HaveKeyWithValue(
 				"messages",
@@ -229,7 +229,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should refuse an entry at the path of the problem",
 			func(ctx SpecContext, e func() map[string]any, expected string) {
 				Expect(svc.Read.Prepare(
-					ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
+					ctx, db, uuid.New(), "Pump", xjson.Object{
 						"entries": []any{e()},
 					},
 				)).Error().To(SatisfyAll(
@@ -290,7 +290,7 @@ var _ = Describe("Service", func() {
 		It("Should save a target that sends a binary message on a period", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target(100 * telem.Millisecond)},
 			}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
@@ -303,7 +303,7 @@ var _ = Describe("Service", func() {
 		It("Should change the hash when the message of a target changes", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target(nil)},
 			}))
 			before := MustSucceed(svc.Write.Hash(ctx, db, key))
@@ -317,7 +317,7 @@ var _ = Describe("Service", func() {
 
 		It("Should drop the binding of a field that an ICD edit removes from a "+
 			"target", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target(nil)},
 			}))
 			Expect(apply(ctx, remove(
@@ -335,7 +335,7 @@ var _ = Describe("Service", func() {
 
 		It("Should keep a target whose message an ICD edit removes and report it on "+
 			"the task status", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target(nil)},
 			}))
 			Expect(apply(ctx, remove(command.Key.String(), "messages"))).To(Succeed())
@@ -351,7 +351,7 @@ var _ = Describe("Service", func() {
 
 		It("Should report an ICD edit that adds a field with no default on the "+
 			"task status", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target(nil)},
 			}))
 			Expect(apply(ctx, icd.NewSetAction(icd.SetPayload{
@@ -371,7 +371,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should refuse a target at the path of the problem",
 			func(ctx SpecContext, t func() map[string]any, expected string) {
 				Expect(svc.Write.Prepare(
-					ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
+					ctx, db, uuid.New(), "Pump", xjson.Object{
 						"targets": []any{t()},
 					},
 				)).Error().To(SatisfyAll(

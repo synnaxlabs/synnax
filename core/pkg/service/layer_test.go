@@ -96,6 +96,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
@@ -515,14 +516,14 @@ var _ = Describe("Layer", func() {
 				Key:      taskv0.Key(uint64(65537)<<32 | 1),
 				Name:     "Snapshot",
 				Type:     pagerduty.AlertTaskType,
-				Config:   msgpack.EncodedJSON{"routing_key": "rk"},
+				Config:   xjson.Object{"routing_key": "rk"},
 				Snapshot: true,
 			},
 			{
 				Key:    taskv0.Key(uint64(65537)<<32 | 2),
 				Name:   "Live",
 				Type:   pagerduty.AlertTaskType,
-				Config: msgpack.EncodedJSON{"routing_key": "rk"},
+				Config: xjson.Object{"routing_key": "rk"},
 			},
 		}
 		for _, t := range stored {
@@ -1117,7 +1118,7 @@ var _ = Describe("Layer", func() {
 						Key:  key,
 						Name: "Valves",
 						Type: "http_write",
-						Config: msgpack.EncodedJSON{"endpoints": []any{map[string]any{
+						Config: xjson.Object{"endpoints": []any{map[string]any{
 							"enabled": true,
 							"key":     "sp",
 							"method":  "PUT",
@@ -1222,7 +1223,7 @@ var _ = Describe("Layer", func() {
 			ws := projectv0.Workspace{
 				Key:  uuid.New(),
 				Name: "TPC",
-				Layout: msgpack.EncodedJSON{
+				Layout: xjson.Object{
 					"mosaics": map[string]any{
 						"main": map[string]any{
 							"root": map[string]any{
@@ -1310,7 +1311,7 @@ var _ = Describe("Layer", func() {
 								{Variant: panelv0.ViewTab{
 									Key:  uuid.New(),
 									Type: "docs",
-									Args: msgpack.EncodedJSON{"page": "intro"},
+									Args: xjson.Object{"page": "intro"},
 								}},
 								tab(resource.TypeLog),
 							}},

@@ -16,7 +16,7 @@ package legacy
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -29,9 +29,9 @@ var AnalogRead = legacy.Rewrite{Post: analogRead}
 // CounterRead converts the released counter read shape: an optional task-level device
 // the schema no longer stores, the measurement method, count direction, and velocity
 // unit spellings the Python client wrote, and a frequency unit NI-DAQmx rejects.
-var CounterRead = legacy.Rewrite{Post: func(config msgpack.EncodedJSON) {
+var CounterRead = legacy.Rewrite{Post: func(config xjson.Object) {
 	pushDownDevice(config)
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		flattenRange(ch)
 		t := ch["type"]
 		if (t == "ci_frequency" || t == "ci_period") && ch["meas_method"] == "DynAvg" {
@@ -66,8 +66,8 @@ var linearVelocityUnits = map[string]string{
 
 // AnalogWrite converts the released analog write shape: channels carried units the
 // schema no longer stores.
-var AnalogWrite = legacy.Rewrite{Post: func(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+var AnalogWrite = legacy.Rewrite{Post: func(config xjson.Object) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		deleteFixedUnits(ch)
 		flattenRange(ch)
 	})
@@ -91,7 +91,7 @@ var fixedUnitTypes = set.New(
 
 // deleteBuiltinTempPort drops the port of a built-in temperature channel. The sensor
 // is not wired to a port, and the Driver reads it at a fixed location.
-func deleteBuiltinTempPort(ch msgpack.EncodedJSON) {
+func deleteBuiltinTempPort(ch xjson.Object) {
 	if ch["type"] == "ai_temp_builtin" {
 		delete(ch, "port")
 	}
@@ -99,7 +99,7 @@ func deleteBuiltinTempPort(ch msgpack.EncodedJSON) {
 
 // deleteFixedUnits drops the units of a channel whose type accepts only one. It runs
 // after any type rename, so it sees the current spelling.
-func deleteFixedUnits(ch msgpack.EncodedJSON) {
+func deleteFixedUnits(ch xjson.Object) {
 	if t, ok := ch["type"].(string); ok && fixedUnitTypes.Contains(t) {
 		delete(ch, "units")
 	}
@@ -107,8 +107,8 @@ func deleteFixedUnits(ch msgpack.EncodedJSON) {
 
 // Digital converts released digital read and write shapes: channels carried a type
 // tag with one possible value, which the schema no longer stores.
-var Digital = legacy.Rewrite{Post: func(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+var Digital = legacy.Rewrite{Post: func(config xjson.Object) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		delete(ch, "type")
 	})
 }}
@@ -119,9 +119,9 @@ var Scanner = legacy.Scan
 // analogRead copies the config-level device onto channels, replaces the renamed AI
 // type alias, rewrites the charge units, and collapses the flat cold-junction fields
 // into their union.
-func analogRead(config msgpack.EncodedJSON) {
+func analogRead(config xjson.Object) {
 	pushDownDevice(config)
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		if ch["type"] == "ai_frequency_voltage" {
 			ch["type"] = "ai_freq_voltage"
 		}
@@ -138,13 +138,13 @@ func analogRead(config msgpack.EncodedJSON) {
 // pushDownDevice moves a config-level device onto every channel without one. The
 // released Python client serialized device as "" on channels it left unset, so an
 // empty string counts as missing.
-func pushDownDevice(config msgpack.EncodedJSON) {
+func pushDownDevice(config xjson.Object) {
 	device, hasDevice := config["device"]
 	delete(config, "device")
 	if !hasDevice || device == "" {
 		return
 	}
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		if v, ok := ch["device"]; !ok || v == "" {
 			ch["device"] = device
 		}
@@ -166,7 +166,7 @@ var strainConfigs = map[string]string{
 
 // rewriteStrainValues replaces a strain gauge channel's kebab-case bridge names with
 // the NI-DAQmx spellings.
-func rewriteStrainValues(ch msgpack.EncodedJSON) {
+func rewriteStrainValues(ch xjson.Object) {
 	if ch["type"] != "ai_strain_gauge" {
 		return
 	}
@@ -177,7 +177,7 @@ func rewriteStrainValues(ch msgpack.EncodedJSON) {
 // NI-DAQmx names. "C" resolved to Celsius in the Driver's unit table, so a released
 // charge channel measured temperature; "uC" resolved to nothing and NI-DAQmx has no
 // micro-coulomb unit, so PicoCoulombs is the nearest real one.
-func rewriteChargeUnits(ch msgpack.EncodedJSON) {
+func rewriteChargeUnits(ch xjson.Object) {
 	if ch["type"] != "ai_charge" {
 		return
 	}
@@ -193,7 +193,7 @@ func rewriteChargeUnits(ch msgpack.EncodedJSON) {
 // cjc_port with the nested cjc union, keeping only the value the source selects. An
 // unrecognized source falls back to the built-in sensor, which is what the Driver did
 // with it before.
-func collapseCJC(ch msgpack.EncodedJSON) {
+func collapseCJC(ch xjson.Object) {
 	source, hadSource := ch["cjc_source"]
 	if !hadSource && ch["type"] != "ai_thermocouple" {
 		return
@@ -224,7 +224,7 @@ func zeroIfNil(v any) any {
 
 // flattenRange spells the range of an unversioned copy of a current channel as the
 // minimum and maximum that the first typed shape stores, so the ladder lifts it back.
-func flattenRange(ch msgpack.EncodedJSON) {
+func flattenRange(ch xjson.Object) {
 	r, ok := ch["range"].(map[string]any)
 	if !ok {
 		return

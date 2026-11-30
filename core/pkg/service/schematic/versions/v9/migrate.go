@@ -16,8 +16,8 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp/migrate"
 	v8 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v8"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"go.uber.org/zap"
 )
 
@@ -100,7 +100,7 @@ type configLoss struct {
 // its variant's defaults when the variant is known and left out otherwise; both are
 // reported in the returned losses.
 func typeConfigs(
-	raw map[string]msgpack.EncodedJSON,
+	raw map[string]xjson.Object,
 ) (map[string]ElementConfig, map[string]configLoss) {
 	var (
 		out    = make(map[string]ElementConfig, len(raw))

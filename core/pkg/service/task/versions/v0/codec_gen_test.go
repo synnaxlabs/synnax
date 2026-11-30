@@ -21,8 +21,8 @@ import (
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -43,7 +43,7 @@ var _ = Describe("Codec", func() {
 				Key:      v0.Key(2),
 				Name:     "test_2",
 				Type:     "test_3",
-				Config:   msgpack.EncodedJSON{"key_4": "value_4"},
+				Config:   xjson.Object{"key_4": "value_4"},
 				Internal: true,
 				Snapshot: false,
 				Status: new(status.Status[v0.StatusDetails]{
@@ -57,7 +57,7 @@ var _ = Describe("Codec", func() {
 						Task:    v0.Key(16),
 						Running: false,
 						Cmd:     "test_17",
-						Data:    msgpack.EncodedJSON{"key_18": "value_18"},
+						Data:    xjson.Object{"key_18": "value_18"},
 					},
 					Labels: []label.Label{
 						{
@@ -77,7 +77,7 @@ var _ = Describe("Codec", func() {
 				Key:      v0.Key(0),
 				Name:     "",
 				Type:     "",
-				Config:   msgpack.EncodedJSON{},
+				Config:   xjson.Object{},
 				Internal: false,
 				Snapshot: false,
 				Status:   nil,
@@ -91,7 +91,7 @@ func BenchmarkEncodeDecodeTask(b *testing.B) {
 		Key:      v0.Key(2),
 		Name:     "test_2",
 		Type:     "test_3",
-		Config:   msgpack.EncodedJSON{"key_4": "value_4"},
+		Config:   xjson.Object{"key_4": "value_4"},
 		Internal: true,
 		Snapshot: false,
 		Status: new(status.Status[v0.StatusDetails]{
@@ -105,7 +105,7 @@ func BenchmarkEncodeDecodeTask(b *testing.B) {
 				Task:    v0.Key(16),
 				Running: false,
 				Cmd:     "test_17",
-				Data:    msgpack.EncodedJSON{"key_18": "value_18"},
+				Data:    xjson.Object{"key_18": "value_18"},
 			},
 			Labels: []label.Label{
 				{
@@ -142,7 +142,7 @@ func FuzzDecodeTask(f *testing.F) {
 			Key:      v0.Key(2),
 			Name:     "test_2",
 			Type:     "test_3",
-			Config:   msgpack.EncodedJSON{"key_4": "value_4"},
+			Config:   xjson.Object{"key_4": "value_4"},
 			Internal: true,
 			Snapshot: false,
 			Status: new(status.Status[v0.StatusDetails]{
@@ -156,7 +156,7 @@ func FuzzDecodeTask(f *testing.F) {
 					Task:    v0.Key(16),
 					Running: false,
 					Cmd:     "test_17",
-					Data:    msgpack.EncodedJSON{"key_18": "value_18"},
+					Data:    xjson.Object{"key_18": "value_18"},
 				},
 				Labels: []label.Label{
 					{
@@ -183,7 +183,7 @@ func FuzzDecodeTask(f *testing.F) {
 			Key:      v0.Key(0),
 			Name:     "",
 			Type:     "",
-			Config:   msgpack.EncodedJSON{},
+			Config:   xjson.Object{},
 			Internal: false,
 			Snapshot: false,
 			Status:   nil,

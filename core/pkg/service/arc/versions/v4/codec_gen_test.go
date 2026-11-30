@@ -23,8 +23,8 @@ import (
 	types "github.com/synnaxlabs/arc/types/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	crdt "github.com/synnaxlabs/x/crdt/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -117,7 +117,7 @@ var _ = Describe("Codec", func() {
 						},
 					},
 					Nodes:  []graph.Node{{Key: "test_14", Position: spatial.XY{}}},
-					Inputs: map[string]msgpack.EncodedJSON{"test_16": {"key_16": "value_16"}},
+					Inputs: map[string]xjson.Object{"test_16": {"key_16": "value_16"}},
 				},
 			}}),
 		)
@@ -306,7 +306,7 @@ func FuzzDecodeSource(f *testing.F) {
 					},
 				},
 				Nodes:  []graph.Node{{Key: "test_14", Position: spatial.XY{}}},
-				Inputs: map[string]msgpack.EncodedJSON{"test_16": {"key_16": "value_16"}},
+				Inputs: map[string]xjson.Object{"test_16": {"key_16": "value_16"}},
 			},
 		}}
 		w := orc.NewWriter(0)

@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 )
@@ -35,7 +35,7 @@ func replyFirst(ctx context.Context, h *driver.StatusHandler) error {
 		status.VariantSuccess,
 		"Command executed successfully",
 		"",
-		msgpack.EncodedJSON{"attempts": 3.0},
+		xjson.Object{"attempts": 3.0},
 	)
 }
 
@@ -151,7 +151,7 @@ var _ = Describe("StatusHandler", func() {
 		It("should clear the data of a prior warning", func(ctx SpecContext) {
 			Expect(handler.Warn(ctx, driver.Warning{
 				Message: "Skipped 1 of 1 record",
-				Data:    msgpack.EncodedJSON{"stats": "old"},
+				Data:    xjson.Object{"stats": "old"},
 			})).To(Succeed())
 			Expect(handler.Send(
 				ctx, "cmd-2", status.VariantSuccess, false, "Stopped task", "",
@@ -306,7 +306,7 @@ var _ = Describe("StatusHandler", func() {
 	})
 
 	Describe("SendRunning", func() {
-		data := msgpack.EncodedJSON{"scopes": []any{}}
+		data := xjson.Object{"scopes": []any{}}
 
 		It(
 			"should write the text and data of a running instance",
@@ -446,7 +446,7 @@ var _ = Describe("StatusHandler", func() {
 					status.VariantError,
 					"Failed to reach broker",
 					"connection refused",
-					msgpack.EncodedJSON{"attempts": 3.0},
+					xjson.Object{"attempts": 3.0},
 				)).To(Succeed())
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
@@ -464,7 +464,7 @@ var _ = Describe("StatusHandler", func() {
 				status.VariantError,
 				"Failed to reach broker",
 				"connection refused",
-				msgpack.EncodedJSON{"attempts": 3.0},
+				xjson.Object{"attempts": 3.0},
 			)).To(Succeed())
 			Expect(handler.Ack(ctx, "cmd-3", false)).To(Succeed())
 			stat := retrieve(ctx)

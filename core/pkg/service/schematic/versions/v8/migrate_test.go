@@ -21,7 +21,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v7"
 	v8 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v8"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -68,7 +68,7 @@ var _ = Describe("MigrateSchematic", func() {
 				Source: v7.Handle{Node: "valve", Param: "outlet"},
 				Target: v7.Handle{Node: "tank", Param: "inlet"},
 			}},
-			Configs: map[string]msgpack.EncodedJSON{
+			Configs: map[string]xjson.Object{
 				"valve": {"variant": "valve"},
 			},
 		}))
@@ -85,7 +85,7 @@ var _ = Describe("MigrateSchematic", func() {
 				Source: v7.Handle{Node: "valve", Param: "outlet"},
 				Target: v7.Handle{Node: "tank", Param: "inlet"},
 			}},
-			Configs: map[string]msgpack.EncodedJSON{
+			Configs: map[string]xjson.Object{
 				"valve": {"variant": "valve"},
 			},
 		}))
@@ -117,7 +117,7 @@ var _ = Describe("Migration", func() {
 				Source: v7.Handle{Node: "a", Param: "outlet"},
 				Target: v7.Handle{Node: "b", Param: "inlet"},
 			}},
-			Configs: map[string]msgpack.EncodedJSON{"a": {"variant": "valve"}},
+			Configs: map[string]xjson.Object{"a": {"variant": "valve"}},
 		}
 		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v7.Key, v7.Schematic]{DB: db}))
 		Expect(gorp.NewCreate[v7.Key, v7.Schematic]().
@@ -150,18 +150,18 @@ var _ = Describe("Migration", func() {
 })
 
 var _ = Describe("NormalizeScales", func() {
-	scale := func(cfg msgpack.EncodedJSON) v8.Schematic {
-		return v8.Schematic{Configs: map[string]msgpack.EncodedJSON{"s1": cfg}}
+	scale := func(cfg xjson.Object) v8.Schematic {
+		return v8.Schematic{Configs: map[string]xjson.Object{"s1": cfg}}
 	}
 
 	It("Should state a stored scale's orientation as its axis", func() {
-		s := scale(msgpack.EncodedJSON{"variant": "scale", "orientation": "left"})
+		s := scale(xjson.Object{"variant": "scale", "orientation": "left"})
 		v8.NormalizeScales(s)
 		Expect(s.Configs["s1"]["orientation"]).To(Equal("top"))
 	})
 
 	It("Should take the tick gutter off a stored scale's width", func() {
-		s := scale(msgpack.EncodedJSON{
+		s := scale(xjson.Object{
 			"variant":    "scale",
 			"dimensions": map[string]any{"width": 60.0, "height": 160.0},
 		})
@@ -171,7 +171,7 @@ var _ = Describe("NormalizeScales", func() {
 	})
 
 	It("Should hold a narrow bar at zero rather than going negative", func() {
-		s := scale(msgpack.EncodedJSON{
+		s := scale(xjson.Object{
 			"variant":    "scale",
 			"dimensions": map[string]any{"width": 10.0},
 		})
@@ -180,7 +180,7 @@ var _ = Describe("NormalizeScales", func() {
 	})
 
 	It("Should keep the width of a scale drawn without its ticks", func() {
-		s := scale(msgpack.EncodedJSON{
+		s := scale(xjson.Object{
 			"variant":    "scale",
 			"dimensions": map[string]any{"width": 60.0},
 			"indicator":  map[string]any{"showScale": false},
@@ -190,7 +190,7 @@ var _ = Describe("NormalizeScales", func() {
 	})
 
 	It("Should leave a scale that already states its axis untouched", func() {
-		cfg := msgpack.EncodedJSON{
+		cfg := xjson.Object{
 			"variant":     "scale",
 			"orientation": "right",
 			"dimensions":  map[string]any{"width": 160.0, "height": 34.0},
@@ -201,7 +201,7 @@ var _ = Describe("NormalizeScales", func() {
 	})
 
 	It("Should leave every other symbol untouched", func() {
-		cfg := msgpack.EncodedJSON{
+		cfg := xjson.Object{
 			"variant":     "valve",
 			"orientation": "left",
 			"dimensions":  map[string]any{"width": 60.0},
@@ -212,7 +212,7 @@ var _ = Describe("NormalizeScales", func() {
 	})
 
 	It("Should leave a scale it has already normalized untouched", func() {
-		s := scale(msgpack.EncodedJSON{
+		s := scale(xjson.Object{
 			"variant":    "scale",
 			"dimensions": map[string]any{"width": 60.0},
 		})
@@ -232,7 +232,7 @@ var _ = Describe("ScaleMigration", func() {
 			StartRun(db.Run)
 			stored := v8.Schematic{
 				Key: uuid.New(),
-				Configs: map[string]msgpack.EncodedJSON{"s1": {
+				Configs: map[string]xjson.Object{"s1": {
 					"variant":     "scale",
 					"orientation": orientation,
 					"dimensions":  map[string]any{"width": 60.0, "height": 160.0},

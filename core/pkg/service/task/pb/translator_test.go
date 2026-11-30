@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/pb"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,7 +29,7 @@ var _ = Describe("Task", func() {
 		Cmd:        "start",
 		ConfigHash: "abc123",
 		Rack:       7,
-		Data:       msgpack.EncodedJSON{"read_rate": 10.0},
+		Data:       xjson.Object{"read_rate": 10.0},
 	}
 	key := uuid.New()
 	t := task.Task{
@@ -37,7 +37,7 @@ var _ = Describe("Task", func() {
 		Rack:   details.Rack,
 		Name:   "read",
 		Type:   "ni_analog_read",
-		Config: msgpack.EncodedJSON{},
+		Config: xjson.Object{},
 		Status: &task.Status{
 			Key:     "status",
 			Owner:   new(task.ResourceID(key)),

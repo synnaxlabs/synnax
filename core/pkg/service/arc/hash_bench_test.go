@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // program returns a plausible arc source of the given line count. Hash is computed on
@@ -32,11 +32,11 @@ func program(lines int) string {
 }
 
 func bigGraphArc(nodes int) arc.Base {
-	g := graph.Graph{Inputs: map[string]msgpack.EncodedJSON{}}
+	g := graph.Graph{Inputs: map[string]xjson.Object{}}
 	for i := range nodes {
 		key := fmt.Sprintf("node_%d", i)
 		g.Nodes = append(g.Nodes, graph.Node{Key: key})
-		g.Inputs[key] = msgpack.EncodedJSON{"type": "on", "channel": i}
+		g.Inputs[key] = xjson.Object{"type": "on", "channel": i}
 		if i > 0 {
 			g.Edges = append(g.Edges, graph.Edge{
 				Key:    fmt.Sprintf("e%d", i),

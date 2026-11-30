@@ -22,8 +22,8 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/legacy/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/legacy/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/legacy/v4"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the highest version a Console-written file carries. Envelopes stamped
@@ -65,7 +65,7 @@ type (
 // MigrateData decodes the opaque line plot data blob, dispatches on its declared
 // version, and walks the per-step Migrate functions forward to Data. A nil blob and a
 // blob without a version field both fall through to v0 and walk the full chain.
-func MigrateData(blob msgpack.EncodedJSON) (Data, error) {
+func MigrateData(blob xjson.Object) (Data, error) {
 	version, err := imex.PeekVersion(blob, "line plot data")
 	if err != nil {
 		return Data{}, err

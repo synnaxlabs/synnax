@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -81,7 +81,7 @@ func readConfig(
 	ctx context.Context,
 	dev device.Device,
 	entries ...map[string]any,
-) msgpack.EncodedJSON {
+) xjson.Object {
 	GinkgoHelper()
 	list := make([]any, len(entries))
 	for i, e := range entries {
@@ -90,7 +90,7 @@ func readConfig(
 		}
 		list[i] = e
 	}
-	return msgpack.EncodedJSON{"device": dev.Key, "entries": list}
+	return xjson.Object{"device": dev.Key, "entries": list}
 }
 
 // messageEntry returns entry, as plainEntry builds it, with its fields moved into the
@@ -180,7 +180,7 @@ var _ = Describe("Read task", func() {
 	}
 
 	// start configures and starts a new read task, and waits for its subscriptions.
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
+	start := func(ctx context.Context, cfg xjson.Object) task.Task {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 		run(ctx, t)
@@ -755,7 +755,7 @@ var _ = Describe("Read task", func() {
 	Describe("Configuration errors", func() {
 		expectRejected := func(
 			ctx context.Context,
-			cfg msgpack.EncodedJSON,
+			cfg xjson.Object,
 			message string,
 		) {
 			GinkgoHelper()
@@ -775,22 +775,22 @@ var _ = Describe("Read task", func() {
 			"Should reject a config that is not valid",
 			func(
 				ctx SpecContext,
-				build func(ctx context.Context) (msgpack.EncodedJSON, string),
+				build func(ctx context.Context) (xjson.Object, string),
 			) {
 				cfg, message := build(ctx)
 				expectRejected(ctx, cfg, message)
 			},
-			Entry("no broker", func(context.Context) (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{}, "device: a broker is required"
+			Entry("no broker", func(context.Context) (xjson.Object, string) {
+				return xjson.Object{}, "device: a broker is required"
 			}),
 			Entry("a broker that does not exist",
-				func(context.Context) (msgpack.EncodedJSON, string) {
-					return msgpack.EncodedJSON{"device": "missing"},
+				func(context.Context) (xjson.Object, string) {
+					return xjson.Object{"device": "missing"},
 						"device: broker missing does not exist"
 				},
 			),
 			Entry("a device that is not a broker",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					other := device.Device{
 						Key:      "not-a-broker",
 						Rack:     rackKey,
@@ -802,12 +802,12 @@ var _ = Describe("Read task", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return deviceSvc.NewWriter(tx).Create(ctx, &other)
 					})).To(Succeed())
-					return msgpack.EncodedJSON{"device": other.Key},
+					return xjson.Object{"device": other.Key},
 						"device: Card is not an MQTT broker"
 				},
 			),
 			Entry("no enabled entries",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], ""))
 					entry["disabled"] = true
@@ -815,12 +815,12 @@ var _ = Describe("Read task", func() {
 						"entries: the task has no enabled entries"
 				},
 			),
-			Entry("a null entry", func(context.Context) (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"device": dev.Key, "entries": []any{nil}},
+			Entry("a null entry", func(context.Context) (xjson.Object, string) {
+				return xjson.Object{"device": dev.Key, "entries": []any{nil}},
 					"entries: an entry is null"
 			}),
 			Entry("a topic with a wildcard",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev, plainEntry("plant/+/temp", field("v", data[0], "")),
@@ -828,7 +828,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("an unknown QoS",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], ""))
 					entry["qos"] = "bogus"
@@ -836,7 +836,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("a topic that appears two times",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, a := createIndexed(ctx, telem.Float64T)
 					_, b := createIndexed(ctx, telem.Float64T)
 					return readConfig(
@@ -847,7 +847,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("a channel that does not exist",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					missing := map[string]any{
 						"type":    "float",
 						"key":     "v",
@@ -861,7 +861,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("an enum value that does not fit the channel",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Int8T)
 					f := field("v", data[0], "")
 					f["enum_values"] = []any{
@@ -872,7 +872,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("a kind that the channel does not take",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Int8T)
 					f := field("v", data[0], "")
 					f["type"] = "float"
@@ -885,7 +885,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("two topics that write to one channel",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 							ctx, dev,
@@ -900,7 +900,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("an index field that does not exist",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], "/v"))
 					entry["index"] = "time"
@@ -909,7 +909,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("an index field that is disabled",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					idx, data := createIndexed(ctx, telem.Float64T)
 					time := field("time", idx, "/ts")
 					time["time_format"] = "unix_ms"
@@ -921,7 +921,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("an index field on a channel that is not an index",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, stamps := createIndexed(ctx, telem.TimestampT)
 					time := field("time", stamps[0], "/ts")
 					time["time_format"] = "unix_ms"
@@ -932,7 +932,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("an index channel field on a topic with arrival timing",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					idx, data := createIndexed(ctx, telem.Int64T)
 					time := field("time", idx, "/ts")
 					time["time_format"] = "unix_ms"
@@ -945,7 +945,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("a second index channel field",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					idx, data := createIndexed(ctx, telem.Int64T)
 					time := field("time", idx, "/ts")
 					time["time_format"] = "unix_ms"
@@ -963,7 +963,7 @@ var _ = Describe("Read task", func() {
 				},
 			),
 			Entry("an invalid JSON Pointer",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 						ctx,
@@ -976,7 +976,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should not handle a task type of another integration",
 			func(ctx SpecContext) {
-				t := newTask(ctx, rackKey, "opc_read", msgpack.EncodedJSON{})
+				t := newTask(ctx, rackKey, "opc_read", xjson.Object{})
 				Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
 					To(MatchError(driver.ErrTaskNotHandled))
 			},

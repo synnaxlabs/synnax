@@ -16,11 +16,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/legacy"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/legacy/v4"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func jsonMap(raw string) msgpack.EncodedJSON {
+func jsonMap(raw string) xjson.Object {
 	GinkgoHelper()
 	var m map[string]any
 	Expect(json.Unmarshal([]byte(raw), &m)).To(Succeed())
@@ -31,7 +31,7 @@ func jsonMap(raw string) msgpack.EncodedJSON {
 // chain shares the v0 field names, so the same body enters at any version. Its legend
 // and axes hold the values the v1 and v2 steps overwrite, so the result says which
 // steps ran.
-func dataAt(version string) msgpack.EncodedJSON {
+func dataAt(version string) xjson.Object {
 	GinkgoHelper()
 	return jsonMap(`{
 		"version": "` + version + `",

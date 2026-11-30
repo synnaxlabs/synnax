@@ -43,10 +43,10 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
@@ -183,10 +183,10 @@ func clusterProperties() kafka.Properties {
 
 // toJSON converts v, marshaled with opts, into the map a stored task config or device
 // holds.
-func toJSON(v any, opts ...json.Options) msgpack.EncodedJSON {
+func toJSON(v any, opts ...json.Options) xjson.Object {
 	GinkgoHelper()
 	b := MustSucceed(json.Marshal(v, opts...))
-	var m msgpack.EncodedJSON
+	var m xjson.Object
 	Expect(json.Unmarshal(b, &m)).To(Succeed())
 	return m
 }

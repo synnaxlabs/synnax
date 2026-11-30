@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -53,13 +53,13 @@ var _ = Describe("Service", func() {
 
 	Describe("Normalize", func() {
 		It("Should import a config released Cores stamped at 1", func(ctx SpecContext) {
-			MustSucceed(svc.Status.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
+			MustSucceed(svc.Status.Normalize(ctx, db, 1, xjson.Object{}))
 		})
 	})
 
 	Describe("Write", func() {
 		It("Should store an empty config under the given key", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Status, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Status, xjson.Object{}))
 			data := MustSucceed(svc.Status.Read(ctx, db, key))
 			Expect(data["key"]).To(Equal(key.String()))
 		})

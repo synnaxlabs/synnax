@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -91,7 +91,7 @@ var _ = Describe("Service", func() {
 				create := func(a arc.Key) task.Key {
 					GinkgoHelper()
 					return MustSucceed(
-						tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+						tasks.Create(ctx, svc.Config, xjson.Object{
 							"arc_key": a.String(),
 						}),
 					)
@@ -115,7 +115,7 @@ var _ = Describe("Service", func() {
 		It("Should store a decoded config under the given key", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Config, xjson.Object{
 				"arc_key":     arcKey.String(),
 				"performance": "high",
 			}))
@@ -126,7 +126,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should apply schema defaults to absent fields", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Config, xjson.Object{
 				"arc_key": arcKey.String(),
 			}))
 			data := MustSucceed(svc.Config.Read(ctx, db, key))
@@ -135,7 +135,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a config whose Arc does not exist", func(ctx SpecContext) {
 			missing := uuid.New()
-			Expect(tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+			Expect(tasks.Create(ctx, svc.Config, xjson.Object{
 				"arc_key": missing.String(),
 			})).Error().To(MatchError(ContainSubstring(
 				"arc_key: arc " + missing.String() + " does not exist",
@@ -147,7 +147,7 @@ var _ = Describe("Service", func() {
 			func(
 				ctx SpecContext,
 			) {
-				Expect(svc.Config.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				Expect(svc.Config.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"arc_key":     uuid.New().String(),
 					"performance": "BOGUS",
 				})).Error().To(MatchError(ContainSubstring("invalid performance: BOGUS")))
@@ -160,7 +160,7 @@ var _ = Describe("Service", func() {
 			"Should convert the loop mode of a v1 config to a performance level",
 			func(ctx SpecContext) {
 				data := MustSucceed(
-					svc.Config.Normalize(ctx, db, 1, msgpack.EncodedJSON{
+					svc.Config.Normalize(ctx, db, 1, xjson.Object{
 						"arc_key":        arcKey.String(),
 						"execution_mode": "BUSY_WAIT",
 						"rt_priority":    80,
@@ -176,7 +176,7 @@ var _ = Describe("Service", func() {
 		) {
 			data := MustSucceed(svc.Config.Normalize(ctx, db,
 				versions.Latest,
-				msgpack.EncodedJSON{
+				xjson.Object{
 					"arc_key":        arcKey.String(),
 					"performance":    "low",
 					"execution_mode": "BUSY_WAIT",

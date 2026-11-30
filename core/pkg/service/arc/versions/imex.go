@@ -19,7 +19,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // FileType returns the type header of a file that holds an Arc of type t.
@@ -88,7 +88,7 @@ func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 }
 
 func decodeConsole(ctx context.Context, env imex.Envelope) (legacy.Document, error) {
-	body, err := env.Decode[msgpack.EncodedJSON]()
+	body, err := env.Decode[xjson.Object]()
 	if err != nil {
 		return legacy.Document{}, err
 	}
@@ -113,7 +113,7 @@ func decodeConsole(ctx context.Context, env imex.Envelope) (legacy.Document, err
 // from the Core. Every released Console state carries graph.props; neither server
 // payload does. The version header cannot decide it: Arcs stored before 0.54 carried a
 // "0.0.0" version, so their exports look version-stamped too.
-func isConsoleState(body msgpack.EncodedJSON) bool {
+func isConsoleState(body xjson.Object) bool {
 	g, ok := body["graph"].(map[string]any)
 	if !ok {
 		return false

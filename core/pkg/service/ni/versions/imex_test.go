@@ -20,20 +20,20 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-type decoder func(context.Context, msgpack.EncodedJSON) (any, error)
+type decoder func(context.Context, xjson.Object) (any, error)
 
 func decodeV2[T any](ladder imex.Ladder[T]) decoder {
-	return func(ctx context.Context, blob msgpack.EncodedJSON) (any, error) {
+	return func(ctx context.Context, blob xjson.Object) (any, error) {
 		return ladder.Decode(ctx, v2.Version, blob)
 	}
 }
 
-type portDecoder func(context.Context, msgpack.EncodedJSON) (uint16, bool)
+type portDecoder func(context.Context, xjson.Object) (uint16, bool)
 
 // decodePort decodes a v3 body through ladder and returns the port and disabled state
 // of the first channel.
@@ -41,7 +41,7 @@ func decodePort[T any](
 	ladder imex.Ladder[T],
 	first func(T) (uint16, bool),
 ) portDecoder {
-	return func(ctx context.Context, blob msgpack.EncodedJSON) (uint16, bool) {
+	return func(ctx context.Context, blob xjson.Object) (uint16, bool) {
 		GinkgoHelper()
 		return first(MustSucceed(ladder.Decode(ctx, v3.Version, blob)))
 	}
@@ -81,7 +81,7 @@ var _ = Describe("Ladders", func() {
 		cfg := MustSucceed(versions.DigitalReadConfigLadder.Decode(
 			ctx,
 			v2.Version,
-			msgpack.EncodedJSON{"channels": []any{
+			xjson.Object{"channels": []any{
 				map[string]any{"key": "a", "port": 2, "line": 5},
 			}},
 		))
@@ -93,7 +93,7 @@ var _ = Describe("Ladders", func() {
 	DescribeTable(
 		"Should decode a v2 body",
 		func(ctx SpecContext, _ string, decode decoder) {
-			MustSucceed(decode(ctx, msgpack.EncodedJSON{"device": "dev"}))
+			MustSucceed(decode(ctx, xjson.Object{"device": "dev"}))
 		},
 		entries,
 	)
@@ -101,7 +101,7 @@ var _ = Describe("Ladders", func() {
 	DescribeTable(
 		"Should reject a v2 body that does not decode",
 		func(ctx SpecContext, resource string, decode decoder) {
-			Expect(decode(ctx, msgpack.EncodedJSON{"key": 12})).Error().
+			Expect(decode(ctx, xjson.Object{"key": 12})).Error().
 				To(MatchError(ContainSubstring("decode v2 " + resource)))
 		},
 		entries,
@@ -113,7 +113,7 @@ var _ = Describe("Ladders", func() {
 			channel["port"] = 70000
 			port, disabled := decode(
 				ctx,
-				msgpack.EncodedJSON{"channels": []any{channel}},
+				xjson.Object{"channels": []any{channel}},
 			)
 			Expect(port).To(Equal(uint16(math.MaxUint16)))
 			Expect(disabled).To(BeTrue())
@@ -178,7 +178,7 @@ var _ = Describe("Ladders", func() {
 			cfg := MustSucceed(versions.AnalogWriteConfigLadder.Decode(
 				ctx,
 				version,
-				msgpack.EncodedJSON{"channels": []any{channel}},
+				xjson.Object{"channels": []any{channel}},
 			))
 			Expect(cfg.Channels).To(HaveLen(1))
 			ch, ok := cfg.Channels[0].Variant.(v4.AOFuncGenChannel)
@@ -196,7 +196,7 @@ var _ = Describe("Ladders", func() {
 		cfg := MustSucceed(versions.ScanConfigLadder.Decode(
 			ctx,
 			v2.Version,
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"rate":           5,
 				"disabled":       true,
 				"ignored_models": []string{"^cRIO.*"},
@@ -211,7 +211,7 @@ var _ = Describe("Ladders", func() {
 			cfg := MustSucceed(versions.DigitalReadConfigLadder.Decode(
 				ctx,
 				v2.Version,
-				msgpack.EncodedJSON{"channels": []any{
+				xjson.Object{"channels": []any{
 					map[string]any{"key": "a", "port": -1, "line": 40},
 				}},
 			))
@@ -226,7 +226,7 @@ var _ = Describe("Ladders", func() {
 		cfg := MustSucceed(versions.CounterReadConfigLadder.Decode(
 			ctx,
 			v2.Version,
-			msgpack.EncodedJSON{"channels": []any{
+			xjson.Object{"channels": []any{
 				map[string]any{"type": "ci_edge_count", "initial_count": 3.7},
 			}},
 		))

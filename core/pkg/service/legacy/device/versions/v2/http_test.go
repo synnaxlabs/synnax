@@ -14,13 +14,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-func healthCheck(headers ...any) msgpack.EncodedJSON {
-	return msgpack.EncodedJSON{
+func healthCheck(headers ...any) xjson.Object {
+	return xjson.Object{
 		"health_check": map[string]any{"path": "/health", "headers": headers},
 	}
 }
@@ -31,7 +31,7 @@ func header(name, value string) map[string]any {
 
 var _ = Describe("HTTPBlankHeaderMigration", func() {
 	DescribeTable("Should migrate the properties",
-		func(ctx SpecContext, deviceMake string, stored, want msgpack.EncodedJSON) {
+		func(ctx SpecContext, deviceMake string, stored, want xjson.Object) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			d := v2.Device{Key: "server", Make: deviceMake, Properties: stored}
@@ -69,8 +69,8 @@ var _ = Describe("HTTPBlankHeaderMigration", func() {
 		Entry(
 			"of a server with no health check unchanged",
 			"http",
-			msgpack.EncodedJSON{"secure": true},
-			msgpack.EncodedJSON{"secure": true},
+			xjson.Object{"secure": true},
+			xjson.Object{"secure": true},
 		),
 		Entry(
 			"of another device unchanged",

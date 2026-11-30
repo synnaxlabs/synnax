@@ -23,8 +23,8 @@ import (
 	types "github.com/synnaxlabs/arc/types/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	crdt "github.com/synnaxlabs/x/crdt/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -79,7 +79,7 @@ var _ = Describe("Codec", func() {
 						},
 					},
 					Nodes:  []graph.Node{{Key: "test_30", Position: spatial.XY{X: 32.5, Y: 33.5}}},
-					Inputs: map[string]msgpack.EncodedJSON{"test_34": {"key_34": "value_34"}},
+					Inputs: map[string]xjson.Object{"test_34": {"key_34": "value_34"}},
 				},
 				Text: text.Text{
 					Doc: text.Document{
@@ -103,7 +103,7 @@ var _ = Describe("Codec", func() {
 					Functions: []ir.Function{},
 					Edges:     []graph.Edge{},
 					Nodes:     []graph.Node{},
-					Inputs:    map[string]msgpack.EncodedJSON{},
+					Inputs:    map[string]xjson.Object{},
 				},
 				Text: text.Text{
 					Doc: text.Document{Inserts: []crdt.Insert{}, Deletes: []crdt.Delete{}},
@@ -152,7 +152,7 @@ func BenchmarkEncodeDecodeArc(b *testing.B) {
 				},
 			},
 			Nodes:  []graph.Node{{Key: "test_30", Position: spatial.XY{X: 32.5, Y: 33.5}}},
-			Inputs: map[string]msgpack.EncodedJSON{"test_34": {"key_34": "value_34"}},
+			Inputs: map[string]xjson.Object{"test_34": {"key_34": "value_34"}},
 		},
 		Text: text.Text{
 			Doc: text.Document{
@@ -223,7 +223,7 @@ func FuzzDecodeArc(f *testing.F) {
 					},
 				},
 				Nodes:  []graph.Node{{Key: "test_30", Position: spatial.XY{X: 32.5, Y: 33.5}}},
-				Inputs: map[string]msgpack.EncodedJSON{"test_34": {"key_34": "value_34"}},
+				Inputs: map[string]xjson.Object{"test_34": {"key_34": "value_34"}},
 			},
 			Text: text.Text{
 				Doc: text.Document{
@@ -254,7 +254,7 @@ func FuzzDecodeArc(f *testing.F) {
 				Functions: []ir.Function{},
 				Edges:     []graph.Edge{},
 				Nodes:     []graph.Node{},
-				Inputs:    map[string]msgpack.EncodedJSON{},
+				Inputs:    map[string]xjson.Object{},
 			},
 			Text: text.Text{
 				Doc: text.Document{Inserts: []crdt.Insert{}, Deletes: []crdt.Delete{}},

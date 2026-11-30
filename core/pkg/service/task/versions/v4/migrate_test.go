@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -36,7 +36,7 @@ var _ = Describe("Migration", func() {
 			Rack:       65538,
 			Name:       "Pump",
 			Type:       "rack_status",
-			Config:     msgpack.EncodedJSON{"auto_start": true},
+			Config:     xjson.Object{"auto_start": true},
 			ConfigHash: "hash",
 			Internal:   true,
 		}
@@ -57,7 +57,7 @@ var _ = Describe("Migration", func() {
 			Rack:       old.Rack,
 			Name:       "Pump",
 			Type:       "rack_status",
-			Config:     msgpack.EncodedJSON{"auto_start": true},
+			Config:     xjson.Object{"auto_start": true},
 			ConfigHash: "hash",
 			Internal:   true,
 		}))

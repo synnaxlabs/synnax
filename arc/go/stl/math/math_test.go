@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -32,8 +32,8 @@ import (
 
 // nodeConfig encodes nodeType and its window params as graph inputs, so the node
 // state carries the values Next reads live.
-func nodeConfig(nodeType string, inputs types.Params) msgpack.EncodedJSON {
-	cfg := msgpack.EncodedJSON{"type": nodeType}
+func nodeConfig(nodeType string, inputs types.Params) xjson.Object {
+	cfg := xjson.Object{"type": nodeType}
 	for _, p := range inputs {
 		cfg[p.Name] = p.Value
 	}
@@ -46,7 +46,7 @@ func makeMathGraph(nodeType string, dt types.Type, inputs types.Params) graph.Gr
 			{Key: "input"},
 			{Key: "math"},
 		},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"input": {"type": "input"},
 			"math":  nodeConfig(nodeType, inputs),
 		},
@@ -68,7 +68,7 @@ func makeMathGraphWithReset(nodeType string, dt, resetDt types.Type) graph.Graph
 			{Key: "reset_signal"},
 			{Key: "math"},
 		},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"input":        {"type": "input"},
 			"reset_signal": {"type": "reset_signal"},
 			"math":         nodeConfig(nodeType, nil),
@@ -1007,7 +1007,7 @@ var _ = Describe("Derivative", func() {
 				{Key: "input"},
 				{Key: "deriv"},
 			},
-			Inputs: map[string]msgpack.EncodedJSON{
+			Inputs: map[string]xjson.Object{
 				"input": {"type": "input"},
 				"deriv": {"type": "derivative"},
 			},

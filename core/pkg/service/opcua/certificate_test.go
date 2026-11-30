@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -229,7 +229,7 @@ var _ = Describe("Certificate", func() {
 				Make:     opcMake,
 				Model:    "OPC UA",
 				Name:     "Pump PLC",
-				Properties: msgpack.EncodedJSON{"connection": map[string]any{
+				Properties: xjson.Object{"connection": map[string]any{
 					"client_certificate": client.Base().Key.String(),
 				}},
 			}

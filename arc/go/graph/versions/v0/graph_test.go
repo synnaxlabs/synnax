@@ -15,6 +15,7 @@ import (
 	v0 "github.com/synnaxlabs/arc/graph/versions/v0"
 	ir "github.com/synnaxlabs/arc/ir/versions/v0"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -25,7 +26,7 @@ type legacyXY struct{ X, Y float64 }
 type legacyNode struct {
 	Key      string
 	Type     string
-	Config   xmsgpack.EncodedJSON
+	Config   xjson.Object
 	Position legacyXY
 }
 
@@ -76,7 +77,7 @@ var _ = Describe("Graph", func() {
 				Nodes: []legacyNode{{
 					Key:      "n1",
 					Type:     "on",
-					Config:   xmsgpack.EncodedJSON{"channel": 12.0},
+					Config:   xjson.Object{"channel": 12.0},
 					Position: legacyXY{X: 10, Y: 20},
 				}},
 			}
@@ -89,7 +90,7 @@ var _ = Describe("Graph", func() {
 			Expect(decoded.Nodes).To(Equal(v0.Nodes{{
 				Key:      "n1",
 				Type:     "on",
-				Config:   xmsgpack.EncodedJSON{"channel": 12.0},
+				Config:   xjson.Object{"channel": 12.0},
 				Position: spatial.XY{X: 10, Y: 20},
 			}}))
 			Expect(decoded.Edges).To(Equal(ir.Edges{{

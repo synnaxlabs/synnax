@@ -17,11 +17,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy"
 	legacyv3 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy/v3"
 	legacyv5 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy/v5"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func jsonMap(raw string) msgpack.EncodedJSON {
+func jsonMap(raw string) xjson.Object {
 	GinkgoHelper()
 	var m map[string]any
 	Expect(json.Unmarshal([]byte(raw), &m)).To(Succeed())
@@ -30,7 +30,7 @@ func jsonMap(raw string) msgpack.EncodedJSON {
 
 // stateAt renders a Console schematic state stamped at the given semver major. Every
 // version in the chain shares the v0 field names, so one body exercises each arm.
-func stateAt(version string) msgpack.EncodedJSON {
+func stateAt(version string) xjson.Object {
 	GinkgoHelper()
 	return jsonMap(`{
 		"version": "` + version + `",

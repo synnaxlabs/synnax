@@ -24,8 +24,8 @@ import (
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
@@ -46,7 +46,7 @@ type Store interface {
 		snap gorp.Snapshot,
 		key uuid.UUID,
 		name string,
-		data msgpack.EncodedJSON,
+		data xjson.Object,
 	) (Record, error)
 	// Edit applies the path actions at cursors to the record stored under key, then
 	// prepares the result as Prepare does. Each cursor is past the segment that names
@@ -67,7 +67,7 @@ type Store interface {
 		ctx context.Context,
 		snap gorp.Snapshot,
 		key uuid.UUID,
-	) (msgpack.EncodedJSON, error)
+	) (xjson.Object, error)
 	// Hash returns the hash of the record stored under key, as Record.Hash does, and of
 	// the referenced records that ServiceConfig.HashReferences reads through snap. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
@@ -93,7 +93,7 @@ type Store interface {
 	Decode(
 		ctx context.Context,
 		version imex.Version,
-		data msgpack.EncodedJSON,
+		data xjson.Object,
 	) (Decoded, error)
 	// Normalize decodes data as Decode does, then normalizes the result on tx as
 	// Decoded.Normalize does.
@@ -101,8 +101,8 @@ type Store interface {
 		ctx context.Context,
 		tx gorp.Tx,
 		version imex.Version,
-		data msgpack.EncodedJSON,
-	) (msgpack.EncodedJSON, error)
+		data xjson.Object,
+	) (xjson.Object, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
@@ -119,7 +119,7 @@ type Store interface {
 // Decoded is a config blob in the current stored shape that is not yet checked against
 // stored resources. Only a Store builds one.
 type Decoded struct {
-	normalize func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error)
+	normalize func(ctx context.Context, tx gorp.Tx) (xjson.Object, error)
 }
 
 // Normalize drops each target of the config's references that does not exist in tx and
@@ -127,7 +127,7 @@ type Decoded struct {
 func (d Decoded) Normalize(
 	ctx context.Context,
 	tx gorp.Tx,
-) (msgpack.EncodedJSON, error) {
+) (xjson.Object, error) {
 	return d.normalize(ctx, tx)
 }
 
@@ -135,12 +135,12 @@ func (d Decoded) Normalize(
 // builds one.
 type Record struct {
 	hash  string
-	data  func() (msgpack.EncodedJSON, error)
+	data  func() (xjson.Object, error)
 	write func(ctx context.Context, tx gorp.Tx) error
 }
 
 // Data returns the record as Read returns it once written.
-func (r Record) Data() (msgpack.EncodedJSON, error) { return r.data() }
+func (r Record) Data() (xjson.Object, error) { return r.data() }
 
 // Hash returns 16 hexadecimal characters that hash every value of the record except its
 // keys. A list entry added again under a new key hashes as the entry it replaces.
@@ -389,7 +389,7 @@ func (s *Service[E]) Prepare(
 	snap gorp.Snapshot,
 	key uuid.UUID,
 	name string,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (Record, error) {
 	b, err := json.Marshal(data)
 	if err != nil {
@@ -478,7 +478,7 @@ func (s *Service[E]) prepare(
 	}
 	return Record{
 		hash: s.hash(e),
-		data: func() (msgpack.EncodedJSON, error) { return encode(*e) },
+		data: func() (xjson.Object, error) { return encode(*e) },
 		write: func(ctx context.Context, tx gorp.Tx) error {
 			if resolved != nil {
 				if err := resolved(ctx, tx); err != nil {
@@ -505,7 +505,7 @@ func (s *Service[E]) Read(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
-) (msgpack.EncodedJSON, error) {
+) (xjson.Object, error) {
 	e, err := s.retrieve(ctx, snap, key)
 	if err != nil {
 		return nil, err
@@ -563,12 +563,12 @@ func (s *Service[E]) Detach(
 	return true, s.create(ctx, tx, &e)
 }
 
-func encode[E any](e E) (msgpack.EncodedJSON, error) {
+func encode[E any](e E) (xjson.Object, error) {
 	b, err := json.Marshal(e)
 	if err != nil {
 		return nil, err
 	}
-	var data msgpack.EncodedJSON
+	var data xjson.Object
 	if err := json.Unmarshal(b, &data); err != nil {
 		return nil, err
 	}
@@ -593,8 +593,8 @@ func (s *Service[E]) Delete(
 // rewriteLegacy validates data, a legacy config, and rewrites it to the first version
 // of the ladder.
 func (s *Service[E]) rewriteLegacy(
-	data msgpack.EncodedJSON,
-) (msgpack.EncodedJSON, error) {
+	data xjson.Object,
+) (xjson.Object, error) {
 	rewrite := legacy.Rewrite{}
 	if s.cfg.Legacy != nil {
 		rewrite = *s.cfg.Legacy
@@ -613,7 +613,7 @@ func (s *Service[E]) rewriteLegacy(
 func (s *Service[E]) Decode(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (Decoded, error) {
 	ladder := s.cfg.Ladder
 	// A legacy rewrite or a migration gives a field that its source lacks the zero
@@ -642,7 +642,7 @@ func (s *Service[E]) Decode(
 	return Decoded{normalize: func(
 		ctx context.Context,
 		tx gorp.Tx,
-	) (msgpack.EncodedJSON, error) {
+	) (xjson.Object, error) {
 		if _, err := s.table.DropDangling(ctx, tx, &e); err != nil {
 			return nil, err
 		}
@@ -660,8 +660,8 @@ func (s *Service[E]) Normalize(
 	ctx context.Context,
 	tx gorp.Tx,
 	version imex.Version,
-	data msgpack.EncodedJSON,
-) (msgpack.EncodedJSON, error) {
+	data xjson.Object,
+) (xjson.Object, error) {
 	d, err := s.Decode(ctx, version, data)
 	if err != nil {
 		return nil, err

@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -96,7 +96,7 @@ var _ = Describe("Actions", func() {
 			Name:       "Pump",
 			Make:       "Make",
 			Model:      "Model",
-			Properties: msgpack.EncodedJSON{},
+			Properties: xjson.Object{},
 		}
 		Expect(write(ctx, func(w device.Writer) error {
 			return w.Create(ctx, &dev)
@@ -145,7 +145,7 @@ var _ = Describe("Actions", func() {
 		Entry("properties", "properties", map[string]any{"port": 2.0}, func(
 			d *device.Device,
 		) {
-			d.Properties = msgpack.EncodedJSON{"port": 2.0}
+			d.Properties = xjson.Object{"port": 2.0}
 		}),
 	)
 
@@ -262,7 +262,7 @@ var _ = Describe("Actions", func() {
 				Name:       "Parent",
 				Make:       "Make",
 				Model:      "Model",
-				Properties: msgpack.EncodedJSON{},
+				Properties: xjson.Object{},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.NewWriter(tx).Create(ctx, &parent); err != nil {
@@ -294,8 +294,8 @@ var _ = Describe("Actions", func() {
 				device.SetPayload{Path: at(path...), Value: value},
 			)
 		}
-		stored := func() msgpack.EncodedJSON {
-			return msgpack.EncodedJSON{
+		stored := func() xjson.Object {
+			return xjson.Object{
 				"host": "10.0.0.1",
 				"read": map[string]any{
 					"channels": map[string]any{"a": 1.0},
@@ -304,7 +304,7 @@ var _ = Describe("Actions", func() {
 			}
 		}
 		// storedWith returns the stored properties with value at key in read.
-		storedWith := func(key string, value any) msgpack.EncodedJSON {
+		storedWith := func(key string, value any) xjson.Object {
 			GinkgoHelper()
 			props := stored()
 			read, ok := props["read"].(map[string]any)

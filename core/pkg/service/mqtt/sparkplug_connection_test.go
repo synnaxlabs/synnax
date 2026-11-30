@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -72,7 +72,7 @@ var _ = Describe("Sparkplug B host session", func() {
 	})
 
 	// run configures and starts a read task.
-	run := func(ctx context.Context, cfg msgpack.EncodedJSON) (driver.Task, task.Task) {
+	run := func(ctx context.Context, cfg xjson.Object) (driver.Task, task.Task) {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 		configured := configure(ctx, factory, t)
@@ -82,8 +82,8 @@ var _ = Describe("Sparkplug B host session", func() {
 	}
 
 	Describe("STATE message", func() {
-		hostProperties := func(hostID string) msgpack.EncodedJSON {
-			return msgpack.EncodedJSON{"sparkplug": map[string]any{"host_id": hostID}}
+		hostProperties := func(hostID string) xjson.Object {
+			return xjson.Object{"sparkplug": map[string]any{"host_id": hostID}}
 		}
 
 		// retainedState returns the STATE message that the broker retains.

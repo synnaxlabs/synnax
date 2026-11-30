@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -81,13 +81,13 @@ var _ = Describe("Migration", func() {
 			Key:   uuid.New(),
 			Name:  "Ranges",
 			Type:  "range",
-			Query: msgpack.EncodedJSON{"has_labels": []any{label.String()}},
+			Query: xjson.Object{"has_labels": []any{label.String()}},
 		}
 		statuses := v0.View{
 			Key:  uuid.New(),
 			Name: "Statuses",
 			Type: "status",
-			Query: msgpack.EncodedJSON{
+			Query: xjson.Object{
 				"has_labels": []any{label.String()},
 				"variants":   []any{"error", "warning"},
 			},
@@ -119,25 +119,25 @@ var _ = Describe("Migration", func() {
 				Key:   uuid.New(),
 				Name:  "Plot",
 				Type:  "lineplot",
-				Query: msgpack.EncodedJSON{"channels": []any{"a"}},
+				Query: xjson.Object{"channels": []any{"a"}},
 			}
 			undecodable := v0.View{
 				Key:   uuid.New(),
 				Name:  "Team",
 				Type:  "range",
-				Query: msgpack.EncodedJSON{"has_labels": []any{"team-a"}},
+				Query: xjson.Object{"has_labels": []any{"team-a"}},
 			}
 			badVariant := v0.View{
 				Key:   uuid.New(),
 				Name:  "Bogus",
 				Type:  "status",
-				Query: msgpack.EncodedJSON{"variants": []any{"bogus"}},
+				Query: xjson.Object{"variants": []any{"bogus"}},
 			}
 			undecodableStatus := v0.View{
 				Key:   uuid.New(),
 				Name:  "Scalar",
 				Type:  "status",
-				Query: msgpack.EncodedJSON{"variants": "error"},
+				Query: xjson.Object{"variants": "error"},
 			}
 			create(ctx, kept, dropped, undecodable, badVariant, undecodableStatus)
 			run(ctx)
