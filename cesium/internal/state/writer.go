@@ -26,9 +26,9 @@ var (
 	// errConflict is the error of a writer open or a commit that reaches stored data or
 	// another writer's claim.
 	errConflict = errors.Wrap(validate.ErrValidation, "write conflict")
-	// errExhausted is the error of a new stretch when every stored alignment number is
+	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
-	errExhausted = errors.New("alignment numbers are exhausted")
+	ErrExhausted = errors.New("alignment numbers are exhausted")
 )
 
 const (
@@ -270,7 +270,7 @@ func (r *alignmentRequest) run(s *State) {
 		s.reserveAhead()
 		r.w.done <- nil
 	case s.core.limits.Alignments >= uint64(telem.LeadingDomain):
-		r.w.done <- errExhausted
+		r.w.done <- ErrExhausted
 	default:
 		s.park(r)
 	}
@@ -421,7 +421,7 @@ func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
 
-// NewAlignment gives out the alignment number of a new stretch. It returns an error
+// NewAlignment gives out the alignment number of a new stretch. It returns ErrExhausted
 // when every number below the numbers of unstored data is given out.
 func (w *Writer) NewAlignment() (uint32, error) {
 	r := &alignmentRequest{w: w}
