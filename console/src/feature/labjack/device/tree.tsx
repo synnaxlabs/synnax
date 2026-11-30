@@ -15,7 +15,7 @@ import { Access } from "@synnaxlabs/pluto";
 import { HARDWARE } from "@/feature/labjack/device/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/labjack/device/queries";
 import { ContextMenu } from "@/platform/context-menu";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = Tree.createUseDelete({
@@ -58,7 +58,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { data: device } = useRetrieve({ key: resource.id.key });
   return (
-    <PlatformDevice.TreeItemContent
+    <Device.TreeItemContent
       {...rest}
       resource={resource}
       logo={HARDWARE.icon}
