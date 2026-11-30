@@ -2,7 +2,7 @@
 
 How to write integration tests well, focused on Arc, where reactive-runtime semantics
 make naive tests flaky or silently wrong. For running tests and reading debug bundles,
-see `docs/claude/testing.md`.
+see `docs/agents/testing.md`.
 
 ## Where tests live
 
