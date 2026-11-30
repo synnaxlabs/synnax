@@ -790,8 +790,9 @@ var _ = Describe("Stream task", func() {
 			server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 			keys := channel.Keys{ch.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: stamps[0],
+				Keys:           keys,
+				Start:          stamps[0],
+				ControlSubject: testSubject,
 			}))
 			Expect(MustSucceed(w.Write(frame.NewMulti(
 				keys,
@@ -856,8 +857,9 @@ var _ = Describe("Stream task", func() {
 				Should(BeNumerically(">", streams))
 			keys := channel.Keys{other.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: first,
+				Keys:           keys,
+				Start:          first,
+				ControlSubject: testSubject,
 			}))
 			Expect(MustSucceed(w.Write(frame.NewMulti(
 				keys,

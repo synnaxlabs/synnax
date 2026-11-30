@@ -3354,6 +3354,15 @@
         "expected": ["c"]
       },
       {
+        "name": "name eq compares case",
+        "where": {
+          "name": {
+            "eq": "boiler broker"
+          }
+        },
+        "expected": []
+      },
+      {
         "name": "name eq ignores case",
         "where": {
           "name": {

@@ -61,6 +61,7 @@ class Read(BaseModel):
     """Binds a node, or a member of its structure value, to a channel.
 
     Attributes:
+        key: Is the channel key as a string, which keys the binding in the list.
         node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
             the identifier alone in namespace 0.
         field: Is the path to a member of the node's structure value. Names join with
@@ -69,6 +70,7 @@ class Read(BaseModel):
         channel: Is the channel that holds the samples of the node.
     """
 
+    key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     field: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
@@ -79,11 +81,13 @@ class Write(BaseModel):
     """Binds a node to the channel that commands it.
 
     Attributes:
+        key: Is the channel key as a string, which keys the binding in the list.
         node: Is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or
             the identifier alone in namespace 0.
         channel: Is the channel that commands the node.
     """
 
+    key: str
     node: Annotated[str, AfterValidator(validate.max_bytes(4096))] = Field(min_length=1)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -236,6 +240,27 @@ class Configuration(BaseModel):
     )
 
 
+class ReadUnresolved(Read):
+    """Is a read binding."""
+
+    kind: Literal["read"] = "read"
+
+
+class WriteUnresolved(Write):
+    """Is a write binding."""
+
+    kind: Literal["write"] = "write"
+
+
+# Is a binding whose node ID names its namespace by index, as
+# ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI
+# when it connects to the server.
+Unresolved = Annotated[
+    ReadUnresolved | WriteUnresolved,
+    Field(discriminator="kind"),
+]
+
+
 class SecuredChannel(BaseModel):
     """Holds the settings of a signed or encrypted connection.
 
@@ -346,6 +371,7 @@ class Server(BaseModel):
         connection: Holds the settings that the Driver connects with.
         reads: Bind the nodes that read tasks sample to channels.
         writes: Bind the nodes that write tasks command to channels.
+        unresolved: Hold the bindings that wait for the scan task to resolve them.
         status: Is the current connection status of the server.
     """
 
@@ -359,6 +385,7 @@ class Server(BaseModel):
     writes: Annotated[list[Write], AfterValidator(validate.unique("channel"))] = Field(
         default_factory=list
     )
+    unresolved: list[Unresolved] = Field(default_factory=list)
     status: Status | None = None
 
     @_override
@@ -398,8 +425,8 @@ class IdentityUpdate(Identity):
 
 
 class ConfigurationUpdate(Configuration):
-    """Replaces the bindings of the server. A client sends the whole group, because a
-    field it leaves out is cleared.
+    """Replaces the reads and writes of the server and keeps the unresolved bindings as
+    stored. A client sends the whole group, because a field it leaves out is cleared.
     """
 
     group: Literal["configuration"] = "configuration"

@@ -47,6 +47,12 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   module or test code use. It runs Knip in production mode, then traces each finding. An
   export that only other modules' tests use is allowed only in a test utility directory
   (`testutil`, `test`, or `mock`).
+- `uv run --project scripts scripts/check_dead_code_py.py` — runs the pinned `vulture`
+  with a minimum confidence of 80 over the uv workspace members. It fails on a finding
+  that `.github/dead-code-py.json` does not list, and on a listed finding that is gone.
+  Line numbers do not count. Remove a new finding, or prefix an argument that a
+  signature needs with an underscore; after you remove listed code, `--write` updates
+  the list. The `dead-code-py` CI job runs it.
 - `pack_ts.sh <package> <dir>` — builds and packs `@synnaxlabs/<package>` and its Synnax
   dependencies, then installs it in a new project in `<dir>`.
   `check_declarations_ts.sh <package> <dir>` then runs `tsc` on that project with

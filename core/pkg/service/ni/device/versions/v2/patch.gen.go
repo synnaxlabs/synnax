@@ -57,7 +57,7 @@ func (d *Device) Patch(c patch.Cursor) error {
 		d.Hardware = &next
 		return nil
 	case "identifier":
-		return patch.Value(&d.Identifier, c.Next())
+		return patch.OptionalValue(&d.Identifier, c.Next())
 	case "analog_input":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&d.AnalogInput, c, func(def *Device) {
@@ -102,7 +102,7 @@ func (hv *Hardware) Patch(c patch.Cursor) error {
 	case "terminals":
 		return patch.Value(&hv.Terminals, c.Next())
 	case "ai_min_rate":
-		return patch.Value(&hv.AIMinRate, c.Next())
+		return patch.OptionalValue(&hv.AIMinRate, c.Next())
 	case "ai_max_single_channel_rate":
 		return patch.OptionalValue(&hv.AIMaxSingleChannelRate, c.Next())
 	case "ai_max_multi_channel_rate":

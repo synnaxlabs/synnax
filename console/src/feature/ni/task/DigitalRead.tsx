@@ -124,7 +124,7 @@ const onConfigure: Task.OnConfigure<typeof digitalReadConfigZ> = async (
       if (NotFoundError.matches(e)) shouldCreateIndex = true;
       else throw errors.fromUnknown(e);
     }
-  const identifier = channel.escapeInvalidName(dev.identifier);
+  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
   try {
     if (shouldCreateIndex) {
       modified = true;
