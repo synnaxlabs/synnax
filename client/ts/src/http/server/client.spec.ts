@@ -218,6 +218,16 @@ describe("HTTP server", async () => {
       expect(cached.writes[0].request.path).toBe("/pump");
     });
 
+    it("should set a timeout in the string form that the Core stores", async () => {
+      const s = await create();
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.set({ path: ["timeout"], value: "2000000000" }),
+      );
+      const retrieved = await client.http.servers.retrieve({ key: s.key });
+      expect(retrieved.timeout).toBe(2000000000);
+    });
+
     it("should deliver a dispatch to another client's cache", async () => {
       const s = await create();
       await other.http.servers.retrieve({ key: s.key });
