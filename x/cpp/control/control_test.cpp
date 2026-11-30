@@ -20,16 +20,23 @@ TEST(SubjectTest, Equality) {
     ASSERT_NE(a.key, c.key);
 }
 
+/// @brief it should reject a subject with an empty name.
 TEST(SubjectTest, ParseRejectsEmptyName) {
     x::json::Parser parser(std::string(R"({"key": "k", "name": ""})"));
     Subject::parse(parser);
-    ASSERT_FALSE(parser.ok());
+    const auto errs = parser.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    ASSERT_EQ(errs[0]["path"], "name");
+    ASSERT_EQ(errs[0]["message"], "This field is required");
 }
 
+/// @brief it should reject a subject with no name.
 TEST(SubjectTest, ParseRejectsMissingName) {
     x::json::Parser parser(std::string(R"({"key": "k"})"));
     Subject::parse(parser);
-    ASSERT_FALSE(parser.ok());
+    const auto errs = parser.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    ASSERT_EQ(errs[0]["path"], "name");
 }
 
 TEST(StateTest, Parse) {
