@@ -128,16 +128,15 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         }
         auto remote_channels = map_channel_keys(channel_vec);
         std::vector<::synnax::ni::device::Key> dev_keys;
-        if (this->device.has_value())
-            dev_keys.push_back(*this->device);
-        else
-            for (const auto &ch: this->channels) {
-                if (!ch->dev_key.has_value()) {
-                    cfg.field_err("device", "every channel must name a device");
-                    return;
-                }
-                dev_keys.push_back(*ch->dev_key);
+        dev_keys.reserve(this->channels.size());
+        for (const auto &ch: this->channels) {
+            const auto key = this->device.has_value() ? this->device : ch->dev_key;
+            if (!key.has_value()) {
+                cfg.field_err("device", "every channel must name a device");
+                return;
             }
+            dev_keys.push_back(*key);
+        }
         auto [devices_vec, dev_err] = client->ni.devices.retrieve(
             ::synnax::ni::device::Where{.key = dev_keys}
         );
@@ -160,10 +159,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 );
                 return;
             }
-        for (auto &ch: this->channels) {
+        for (std::size_t i = 0; i < this->channels.size(); i++) {
+            auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
-            const auto &key = this->device ? *this->device : *ch->dev_key;
-            ch->bind_remote_info(remote_ch, aliases.at(key));
+            ch->bind_remote_info(remote_ch, aliases.at(dev_keys[i]));
             if (ch->ch.index != 0) this->indexes.insert(ch->ch.index);
         }
     }
