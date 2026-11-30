@@ -836,7 +836,8 @@ export interface Cache {
   paths: Map<string, Kept>;
   rects: Map<string, rect.Rect>;
   fixed: Map<string, Fixed>;
-  /** owed holds the lines that might get better but kept their paths, past a budget. */
+  /** owed holds kept lines that might get better: lines a budget kept, or kept lines
+   * beside a line that moved off. */
   owed: Set<string>;
 }
 
@@ -847,8 +848,8 @@ export const createCache = (): Cache => ({
   owed: new Set(),
 });
 
-/** owes is true when a pass with a budget left lines that might get better. A pass
- * without a budget routes them. */
+/** owes is true when the last pass left lines that might get better: lines a budget
+ * kept, or kept lines beside a line that moved off. The next pass routes them. */
 export const owes = (cache: Cache): boolean => cache.owed.size > 0;
 
 /** DRIFT is how far a measured box may drift, from rounding at another zoom, and still
