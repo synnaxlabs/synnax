@@ -9,6 +9,7 @@
 
 import { NotFoundError, sift } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
+import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -16,6 +17,8 @@ import { describe, expect, it } from "vitest";
 import { Sift } from "@/feature/sift";
 import { createAPIKey, createEnvironment, createRack } from "@/feature/sift/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+
+const path = deep.path<Sift.Environment.FormValues>();
 
 const client = createTestClient();
 
@@ -97,7 +100,7 @@ describe("Sift environment queries", async () => {
     const key = result.current.form.value().key;
     expect(key).not.toBe("");
     act(() => {
-      result.current.form.set("rack", rack.key);
+      result.current.form.set(path.rack, rack.key);
     });
     await act(async () => expect(await result.current.saveAsync()).toBe(true));
     expect(result.current.form.value().key).toBe(key);
