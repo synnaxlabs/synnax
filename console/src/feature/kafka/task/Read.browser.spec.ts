@@ -27,6 +27,7 @@ import {
   array,
   DataType,
   deep,
+  type json,
   payload,
   TimeSpan,
   TimeStamp,
@@ -334,9 +335,8 @@ const OVEN_SHAPE = {
     createInferredField("/temperature", "float", "number"),
     createInferredField("/state", "string", "string"),
   ],
-  index: 0,
+  index: "/time",
   count: 2,
-  present: -1,
 };
 
 /** The oven shape, with a pressure. */
@@ -467,9 +467,7 @@ describe("Kafka read form", () => {
       const pump = {
         sources: ["pump"],
         fields: [createInferredField("/pressure", "integer", "number")],
-        index: -1,
         count: 1,
-        present: -1,
       };
       const second = await answerCommandsUntil(client, [scan], "sample", {
         sample: { data: sampleOfTopic("plant", pump) },
@@ -821,9 +819,7 @@ describe("Kafka read form", () => {
       const pump = {
         sources: ["pump"],
         fields: [createInferredField("/pressure", "integer", "number")],
-        index: -1,
         count: 2,
-        present: -1,
       };
       const dialog = await openAddData(
         dev,
@@ -1166,6 +1162,210 @@ describe("Kafka read form", () => {
         ]);
       });
     });
+
+    describe("last payload", () => {
+      const TEXT: icd.Message["payload"] = {
+        format: "text",
+        delimiter: ",",
+        prefix: "",
+        fields: [],
+      };
+
+      /** @returns a sampled record of the key, at time. */
+      const sampledRecord = (
+        key: string,
+        time: number,
+        format: string,
+        value: string,
+      ) => ({
+        partition: 0,
+        offset: time,
+        key,
+        time,
+        headers: [],
+        format,
+        payload: value,
+      });
+
+      /** @returns the answer of a sample of the topic, with its overrides. */
+      const sampledOf = (topic: object, truncated = false) => ({
+        data: {
+          topics: [
+            {
+              topic: TOPIC,
+              records: [],
+              shapes: [],
+              error: "",
+              missing: false,
+              ...topic,
+            },
+          ],
+          truncated,
+        },
+      });
+
+      /**
+       * Renders a record of the key whose message has the payload, opens it, and
+       * answers the sample of its topic.
+       * @param siblings - Other records of the topic.
+       * @returns the sample command.
+       */
+      const openRecord = async (
+        value: icd.Message["payload"],
+        answer: Omit<CommandAnswer, "type">,
+        recordKey = "",
+        siblings: Kafka.Task.ReadRecord[] = [],
+      ): Promise<task.Command> => {
+        const rec = await createRecord({
+          fields: [createField("temperature", "float")],
+          bound: {},
+          recordKey,
+        });
+        const sample: { answered?: Promise<task.Command[]> } = {};
+        await renderRead({
+          records: [rec, ...siblings],
+          beforeRender: async (dev) => {
+            await client.icds.dispatch(
+              rec.icd,
+              icd.set({
+                path: ["messages", rec.messages[0].message, "payload"],
+                value,
+              }),
+            );
+            const scan = await createScanTask(client, dev);
+            sample.answered = (
+              await answerCommandsUntil(client, [scan], "sample", { sample: answer })
+            ).answered;
+          },
+        });
+        fireEvent.click(
+          await screen.findByRole("treeitem", {
+            name: recordKey === "" ? /Any key/ : new RegExp(recordKey),
+          }),
+        );
+        assertDefined(sample.answered, "the scan task did not listen");
+        const commands = await sample.answered;
+        return commands[commands.length - 1];
+      };
+
+      it("should show the newest record with the key of the record", async () => {
+        const records = [
+          sampledRecord("oven-2", 3, "text", "9,9"),
+          sampledRecord("oven-1", 2, "text", "3.5,4"),
+          sampledRecord("oven-1", 1, "text", "1,2"),
+        ];
+        const cmd = await openRecord(TEXT, sampledOf({ records }), "oven-1");
+        expect(cmd.args).toMatchObject({ topics: [TOPIC], newest: true, count: 1000 });
+        expect((await screen.findByText("3.5")).nextSibling?.textContent).toBe("0");
+        expect(screen.queryByText("9")).toBeNull();
+      });
+
+      it("should show the later of two records with the same time", async () => {
+        // The Core lists the records of a newest sample newest first.
+        const records = [
+          { ...sampledRecord("", 5, "text", "7,8"), offset: 7 },
+          { ...sampledRecord("", 5, "text", "5,6"), offset: 6 },
+        ];
+        await openRecord(TEXT, sampledOf({ records }));
+        await screen.findByText("7");
+        expect(screen.queryByText("5")).toBeNull();
+      });
+
+      it("should show the bytes of a schema registry record", async () => {
+        const records = [sampledRecord("", 1, "schema_registry", "000000002a0b")];
+        await openRecord({ format: "binary", fields: [] }, sampledOf({ records }));
+        await screen.findByText("2A");
+        expect(screen.getByText("0B")).toBeTruthy();
+      });
+
+      it("should say that no record has the key of the record", async () => {
+        const records = [sampledRecord("oven-2", 1, "text", "1,2")];
+        await openRecord(TEXT, sampledOf({ records }), "oven-1");
+        await screen.findByText(`Read no record with key oven-1 from ${TOPIC}.`);
+      });
+
+      /** @returns a record of the key on the topic of openRecord. */
+      const createSibling = async (recordKey: string) =>
+        await createRecord({
+          fields: [createField("temperature", "float")],
+          recordKey,
+        });
+
+      it.each([
+        ["skip the records of a key that an enabled record reads", false, "3.5", "9"],
+        ["show the records of a key that a disabled record reads", true, "9", "3.5"],
+      ])("should %s for a record of no key", async (_, disabled, shown, hidden) => {
+        const sibling = await createSibling("oven-1");
+        const records = [
+          sampledRecord("oven-1", 2, "text", "9,8"),
+          sampledRecord("oven-2", 1, "text", "3.5,4"),
+        ];
+        await openRecord(TEXT, sampledOf({ records }), "", [{ ...sibling, disabled }]);
+        expect((await screen.findByText(shown)).nextSibling?.textContent).toBe("0");
+        expect(screen.queryByText(hidden)).toBeNull();
+      });
+
+      it("should say that other records read each record for a record of no key", async () => {
+        const records = [sampledRecord("oven-1", 1, "text", "1,2")];
+        await openRecord(TEXT, sampledOf({ records }), "", [
+          await createSibling("oven-1"),
+        ]);
+        await screen.findByText(
+          `Read no records from ${TOPIC} that no other record reads.`,
+        );
+      });
+
+      it.each([
+        [
+          "no key",
+          "",
+          [] as string[],
+          "",
+          `The newest record of ${TOPIC} does not fit.`,
+        ],
+        [
+          "a key",
+          "oven-1",
+          ["oven-2"],
+          "",
+          `Key oven-1 is not in the newest records of ${TOPIC} that a sample reads.`,
+        ],
+        [
+          "no key beside a keyed record",
+          "",
+          ["oven-1"],
+          "oven-1",
+          `Other records read each of the newest records of ${TOPIC} that a sample reads.`,
+        ],
+      ])(
+        "should say that the answer left out records for a record of %s",
+        async (_, recordKey, keys, sibling, description) => {
+          const records = keys.map((key, i) =>
+            sampledRecord(key, i + 1, "text", "1,2"),
+          );
+          const siblings = sibling === "" ? [] : [await createSibling(sibling)];
+          await openRecord(TEXT, sampledOf({ records }, true), recordKey, siblings);
+          await screen.findByText("Failed to read the last payload");
+          screen.getByText(description);
+        },
+      );
+
+      it.each([
+        ["does not exist", { missing: true }, `Topic ${TOPIC} does not exist.`],
+        [
+          "cannot be read",
+          { error: "Broker is not reachable" },
+          "Broker is not reachable",
+        ],
+      ])(
+        "should show why it read nothing from a topic that %s",
+        async (_, topic, description) => {
+          await openRecord(TEXT, sampledOf(topic));
+          await screen.findByText("Failed to read the last payload");
+          screen.getByText(description);
+        },
+      );
+    });
   });
 
   describe("adding data", () => {
@@ -1222,9 +1422,9 @@ describe("Kafka read form", () => {
         createInferredField("/time", "timestamp", "number", "unix_ms"),
         ...pointers.map((p) => createInferredField(p, "float", "number")),
       ],
-      index: 0,
+      index: "/time",
       count: 2,
-      present: 1,
+      present: pointers[0],
     });
 
     it("should read each record kind of a key in its own message of one record", async () => {
@@ -1633,7 +1833,7 @@ describe("Kafka read form", () => {
         ...kind,
         fields: [
           ...kind.fields,
-          { ...createInferredField("/state", "string", "string"), enum: labels },
+          { ...createInferredField("/state", "string", "string"), enumLabels: labels },
         ],
       });
       const dialog = await openAddData(dev, {
@@ -1705,7 +1905,7 @@ describe("Kafka read form", () => {
         match: { type: "present", pointer: "/rpm" },
       });
       const { draft, dev } = await renderRead({ records: [rec] });
-      const fault = { ...createKind("/fault", "/status"), present: -1 };
+      const { present: _, ...fault } = createKind("/fault", "/status");
       const dialog = await openAddData(dev, { data: sampleOf(fault) });
       fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
       fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
@@ -1755,9 +1955,7 @@ describe("Kafka read form", () => {
           createInferredField("/id", "unsigned", "number"),
           createInferredField("/level", "float", "number"),
         ],
-        index: -1,
         count: 2,
-        present: -1,
       };
       const dialog = await openAddData(dev, { data: sampleOf(pump) });
       fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
@@ -1782,11 +1980,12 @@ describe("Kafka read form", () => {
       const pump = {
         sources: ["pump"],
         fields: [
-          { ...createInferredField("/state", "string", "string"), enum: ["OFF", "ON"] },
+          {
+            ...createInferredField("/state", "string", "string"),
+            enumLabels: ["OFF", "ON"],
+          },
         ],
-        index: -1,
         count: 3,
-        present: -1,
       };
       const dialog = await openAddData(dev, { data: sampleOf(pump) });
       const state = await dialog.findByRole("checkbox", { name: "Record /state" });
@@ -1823,9 +2022,7 @@ describe("Kafka read form", () => {
           createInferredField("/a/b", "float", "number"),
           createInferredField("/a_b", "float", "number"),
         ],
-        index: -1,
         count: 2,
-        present: -1,
       };
       const dialog = await openAddData(dev, { data: sampleOf(pump) });
       fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
@@ -1868,9 +2065,7 @@ describe("Kafka read form", () => {
       const pump = {
         sources: ["pump"],
         fields: [createInferredField("/pressure", "integer", "number")],
-        index: -1,
         count: 1,
-        present: -1,
       };
       const dialog = await openAddData(dev, { data: sampleOf(OVEN_SHAPE, pump) });
       expect(
@@ -2008,18 +2203,14 @@ describe("Kafka read form", () => {
       const flowOf = (sources: string[]) => ({
         sources,
         fields: [optional("/flow")],
-        index: -1,
         count: 1,
-        present: -1,
       });
 
       /** A shape of a pump that every record of sends a pressure. */
       const PUMP = {
         sources: ["pump"],
         fields: [createInferredField("/pressure", "integer", "number")],
-        index: -1,
         count: 1,
-        present: -1,
       };
 
       /**
@@ -2042,9 +2233,7 @@ describe("Kafka read form", () => {
         const shapeOf = (key: string, fields: object[]) => ({
           sources: [key],
           fields: [temperature, ...fields],
-          index: -1,
           count: 1,
-          present: -1,
         });
         const dialog = await openAddData(rendered.dev, {
           data: sampleOf(shapeOf("oven-1", one), shapeOf("oven-2", two)),
@@ -2089,9 +2278,7 @@ describe("Kafka read form", () => {
         const shape = {
           sources: ["oven-2"],
           fields: [optional("/flow")],
-          index: -1,
           count: 1,
-          present: -1,
         };
         const dialog = await openAddData(dev, { data: sampleOf(shape) });
         await dialog.findByText("Missing from some records");
@@ -2119,9 +2306,7 @@ describe("Kafka read form", () => {
             createInferredField("/temperature", "float", "number"),
             optional("/flow"),
           ],
-          index: -1,
           count: 1,
-          present: -1,
         };
         const dialog = await openAddData(dev, { data: sampleOf(shape) });
         fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /flow" }));
@@ -2317,17 +2502,13 @@ describe("Kafka read form", () => {
             createInferredField("/level", "integer", "number"),
             createInferredField("/door", "string", "string"),
           ],
-          index: -1,
           count: 1,
-          present: -1,
         };
         // oven-2 has no record, so the add also makes it one with its own float.
         const tank = {
           sources: ["oven-1", "oven-2"],
           fields: [temperature, optional("/level")],
-          index: -1,
           count: 2,
-          present: -1,
         };
         const dialog = await openAddData(dev, { data: sampleOf(door, tank) });
         fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
@@ -2346,9 +2527,7 @@ describe("Kafka read form", () => {
         const shape = {
           sources: ["oven-2"],
           fields: [createInferredField("/flow", "float", "number")],
-          index: -1,
           count: 1,
-          present: -1,
         };
         const dialog = await openAddData(dev, { data: sampleOf(shape) });
         fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
@@ -2582,9 +2761,7 @@ describe("Kafka read form", () => {
       const shapeOf = (key: string, name: string) => ({
         sources: [key],
         fields: [createInferredField(`/${name}`, "float", "number")],
-        index: -1,
         count: 1,
-        present: -1,
       });
       const dialog = await openAddData(dev, {
         data: sampleOf(shapeOf("oven-2", "pressure"), shapeOf("oven-5", "flow")),
@@ -2619,9 +2796,7 @@ describe("Kafka read form", () => {
       const shape = {
         sources: ["oven-2"],
         fields: [createInferredField("/temperature", "float", "number")],
-        index: -1,
         count: 1,
-        present: -1,
       };
       const dialog = await openAddData(dev, { data: sampleOf(shape) });
       await dialog.findByText(/^oven-1 of format/);
@@ -2680,9 +2855,7 @@ describe("Kafka read form", () => {
       const shape = {
         sources: ["oven-2"],
         fields: [createInferredField("/pressure", "float", "number")],
-        index: -1,
         count: 1,
-        present: -1,
       };
       const dialog = await openAddData(dev, { data: sampleOf(shape) });
       await dialog.findByText("Fits 2 messages");
@@ -2715,9 +2888,7 @@ describe("Kafka read form", () => {
       const shapeOf = (key: string, name: string) => ({
         sources: [key],
         fields: [createInferredField(`/${name}`, "float", "number")],
-        index: -1,
         count: 1,
-        present: -1,
       });
       const dialog = await openAddData(dev, {
         data: sampleOf(shapeOf("oven-2", "pressure"), shapeOf("oven-5", "flow")),
@@ -2756,9 +2927,7 @@ describe("Kafka read form", () => {
           createInferredField("/pressure", "float", "number"),
           createInferredField("/flow", "float", "number"),
         ],
-        index: -1,
         count: 1,
-        present: -1,
       };
       const dialog = await openAddData(dev, { data: sampleOf(shape) });
       await dialog.findByText("Fits 2 messages");
@@ -2816,9 +2985,7 @@ describe("Kafka read form", () => {
       const floatsOf = (key: string, count: number, ...names: string[]) => ({
         sources: [key],
         fields: names.map((name) => createInferredField(`/${name}`, "float", "number")),
-        index: -1,
         count,
-        present: -1,
       });
 
       /** @returns the records of the task once it holds count of them. */
@@ -2966,12 +3133,11 @@ describe("Kafka read form", () => {
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
       const kind = createInferredField("/kind", "string", "string");
-      const shapeOf = (field: object) => ({
+      const shapeOf = (field: json.InferredField) => ({
         sources: ["oven-2"],
         fields: [kind, field],
-        index: -1,
         count: 1,
-        present: 1,
+        present: field.pointer,
       });
       const recordOf = (offset: number, value: object) => ({
         ...createSampledRecord(offset, value),
@@ -2997,9 +3163,7 @@ describe("Kafka read form", () => {
     const OVEN_2_SHAPE = {
       sources: ["oven-2"],
       fields: [createInferredField("/temperature", "float", "number")],
-      index: -1,
       count: 1,
-      present: -1,
     };
 
     interface TwinsParams {
@@ -3606,9 +3770,7 @@ describe("Kafka read form", () => {
       const pump = {
         sources: ["pump"],
         fields: [createInferredField("/pressure", "integer", "number")],
-        index: -1,
         count: 2,
-        present: -1,
       };
       const dialog = await openAddData(dev, { data: sampleOf(pump) });
       fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
@@ -4083,9 +4245,8 @@ describe("Kafka read form", () => {
           ...OVEN_SHAPE.fields.slice(0, 2),
           createInferredField("/pressure", "float", "number"),
         ],
-        index: 0,
+        index: "/time",
         count: 1,
-        present: -1,
       };
       const scan = await createScanTask(client, dev);
       const first = await answerCommandsUntil(client, [scan], "sample", {
@@ -4158,9 +4319,8 @@ describe("Kafka read form", () => {
           ...OVEN_SHAPE.fields.slice(0, 2),
           createInferredField("/pressure", "float", "number"),
         ],
-        index: 0,
+        index: "/time",
         count: 1,
-        present: -1,
       });
       const scan = await createScanTask(client, dev);
       const first = await answerCommandsUntil(client, [scan], "sample", {
