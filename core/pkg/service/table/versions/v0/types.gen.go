@@ -14,7 +14,7 @@ package v0
 import (
 	"uuid"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a unique identifier for a table, represented as a UUID.
@@ -30,5 +30,5 @@ type Table struct {
 	Name string `json:"name"`
 	// Data is the table configuration including column definitions, channel references,
 	// and formatting options.
-	Data msgpack.EncodedJSON `json:"data"`
+	Data xjson.Object `json:"data"`
 }

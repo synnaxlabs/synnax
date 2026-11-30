@@ -14,7 +14,7 @@ package v1
 import (
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a composite identifier for a task. The high 32 bits contain the rack key, and
@@ -41,7 +41,7 @@ type Task struct {
 	Type string `json:"type"`
 	// Config is task-specific configuration stored as JSON. Structure varies by task
 	// type.
-	Config msgpack.EncodedJSON `json:"config"`
+	Config xjson.Object `json:"config"`
 	// Internal is true if this is an internal system task.
 	Internal bool `json:"internal"`
 	// Snapshot is true if this task is an immutable snapshot copy of another task.

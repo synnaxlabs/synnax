@@ -15,7 +15,7 @@ import (
 	"strconv"
 
 	ir "github.com/synnaxlabs/arc/ir/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -65,7 +65,7 @@ type Graph struct {
 	// Inputs contains per-node inputs keyed by node key. Each value is a JSON object
 	// holding the node's function type under "type" plus its input parameter values.
 	// The wire format stores it as an opaque record; the client types it per function.
-	Inputs map[string]msgpack.EncodedJSON `json:"inputs"`
+	Inputs map[string]xjson.Object `json:"inputs"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

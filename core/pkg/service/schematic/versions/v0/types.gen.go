@@ -14,7 +14,7 @@ package v0
 import (
 	"uuid"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a unique identifier for a schematic, represented as a UUID.
@@ -30,7 +30,7 @@ type Schematic struct {
 	Name string `json:"name"`
 	// Data is the schematic content including symbols, connections, and layout
 	// configuration.
-	Data msgpack.EncodedJSON `json:"data"`
+	Data xjson.Object `json:"data"`
 	// Snapshot indicates whether this schematic represents a saved snapshot state.
 	Snapshot bool `json:"snapshot"`
 }

@@ -14,8 +14,8 @@ package v8
 import (
 	"encoding/json/v2"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
@@ -141,10 +141,10 @@ func (s *Schematic) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			s.Configs = make(map[string]msgpack.EncodedJSON, n)
+			s.Configs = make(map[string]xjson.Object, n)
 			for range n {
 				var key string
-				var val msgpack.EncodedJSON
+				var val xjson.Object
 				if key, err = r.String(); err != nil {
 					return err
 				}

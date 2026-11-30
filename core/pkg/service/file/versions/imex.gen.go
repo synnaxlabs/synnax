@@ -16,7 +16,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/file/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Latest is the portable schema version stamped on exported bodies of every type in
@@ -35,7 +35,7 @@ var BrowserConfigLadder = imex.Ladder[BrowserConfig]{
 func decodeBrowserConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (BrowserConfig, error) {
 	switch version {
 	case v0.Version:

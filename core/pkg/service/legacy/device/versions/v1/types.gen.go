@@ -16,7 +16,7 @@ import (
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -32,7 +32,7 @@ type StatusDetails struct {
 	// device whose state is unknown is not connected.
 	Connected bool `json:"connected"`
 	// Data contains device-specific status data.
-	Data msgpack.EncodedJSON `json:"data,omitzero"`
+	Data xjson.Object `json:"data,omitzero"`
 }
 
 // Status is device-specific status information including operational state and device
@@ -60,7 +60,7 @@ type Device struct {
 	Configured bool `json:"configured"`
 	// Properties contains device-specific configuration properties stored as JSON.
 	// Structure varies by device make and model.
-	Properties msgpack.EncodedJSON `json:"properties"`
+	Properties xjson.Object `json:"properties"`
 	// Status is the current operational status of the device.
 	Status *Status `json:"status,omitzero"`
 	// Parent is an optional parent resource ID for hierarchical device organization

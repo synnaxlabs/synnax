@@ -15,7 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	irpb "github.com/synnaxlabs/arc/ir/pb"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatialpb "github.com/synnaxlabs/x/spatial/pb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -202,9 +202,9 @@ func GraphFromPB(pb *Graph) (graph.Graph, error) {
 		return graph.Graph{}, err
 	}
 	if pb.Inputs != nil {
-		r.Inputs = make(map[string]msgpack.EncodedJSON, len(pb.Inputs))
+		r.Inputs = make(map[string]xjson.Object, len(pb.Inputs))
 		for k, v := range pb.Inputs {
-			r.Inputs[k] = msgpack.EncodedJSON(v.AsMap())
+			r.Inputs[k] = xjson.Object(v.AsMap())
 		}
 	}
 	defaults.FillGroups(&r)

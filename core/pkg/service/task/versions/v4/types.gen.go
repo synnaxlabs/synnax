@@ -15,7 +15,7 @@ import (
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -34,7 +34,7 @@ type StatusDetails struct {
 	// Rack is the key of the rack running the task instance.
 	Rack rack.Key `json:"rack"`
 	// Data contains task-specific status data.
-	Data msgpack.EncodedJSON `json:"data,omitzero"`
+	Data xjson.Object `json:"data,omitzero"`
 }
 
 // Status is task-specific status information including execution state and
@@ -57,7 +57,7 @@ type Task struct {
 	Type string `json:"type"`
 	// Config is task-specific configuration stored as JSON. Structure varies by task
 	// type.
-	Config msgpack.EncodedJSON `json:"config"`
+	Config xjson.Object `json:"config"`
 	// ConfigHash is the Core-assigned hash of config, rewritten on every write and
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.
@@ -89,7 +89,7 @@ type Command struct {
 	// redeploys when it differs.
 	ConfigHash string `json:"config_hash"`
 	// Args contains optional arguments for the command.
-	Args msgpack.EncodedJSON `json:"args"`
+	Args xjson.Object `json:"args"`
 	// Pinned is true when the Driver must refuse a start whose config_hash differs from
 	// the hash of the stored config.
 	Pinned bool `json:"pinned"`

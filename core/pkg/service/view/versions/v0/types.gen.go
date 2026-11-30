@@ -14,7 +14,7 @@ package v0
 import (
 	"uuid"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a unique identifier for a saved view configuration.
@@ -31,5 +31,5 @@ type View struct {
 	Type string `json:"type"`
 	// Query is a type-agnostic JSON object containing view-specific configuration and
 	// query parameters.
-	Query msgpack.EncodedJSON `json:"query"`
+	Query xjson.Object `json:"query"`
 }

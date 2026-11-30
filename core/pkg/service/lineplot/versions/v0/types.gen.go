@@ -14,7 +14,7 @@ package v0
 import (
 	"uuid"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a unique identifier for a line plot, represented as a UUID.
@@ -30,5 +30,5 @@ type LinePlot struct {
 	Name string `json:"name"`
 	// Data is the line plot configuration including channel references, axis settings,
 	// and display options.
-	Data msgpack.EncodedJSON `json:"data"`
+	Data xjson.Object `json:"data"`
 }

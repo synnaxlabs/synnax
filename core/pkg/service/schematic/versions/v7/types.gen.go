@@ -13,7 +13,7 @@ package v7
 
 import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
@@ -70,5 +70,5 @@ type Schematic struct {
 	// Configs contains per-element configuration keyed by node or edge key. The shape
 	// of each value is determined by the element's variant; the wire format
 	// intentionally stores it as an opaque record.
-	Configs map[string]msgpack.EncodedJSON `json:"configs"`
+	Configs map[string]xjson.Object `json:"configs"`
 }

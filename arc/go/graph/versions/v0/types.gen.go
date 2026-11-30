@@ -15,7 +15,7 @@ import (
 	"strconv"
 
 	ir "github.com/synnaxlabs/arc/ir/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -28,7 +28,7 @@ type Node struct {
 	// Type is the function type being instantiated.
 	Type string `json:"type"`
 	// Config contains configuration parameter values as a JSON object.
-	Config msgpack.EncodedJSON `json:"config"`
+	Config xjson.Object `json:"config"`
 	// Position is the canvas position (x, y) for visual layout.
 	Position spatial.XY `json:"position"`
 }

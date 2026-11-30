@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/x/crdt"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/union"
@@ -85,8 +85,8 @@ type SetNodePositionPayload struct {
 // fields absent from the payload are preserved. The node's function type is held under
 // "type".
 type SetNodeInputsPayload struct {
-	Key    string              `json:"key"`
-	Inputs msgpack.EncodedJSON `json:"inputs"`
+	Key    string       `json:"key"`
+	Inputs xjson.Object `json:"inputs"`
 }
 
 // RemoveNodePayload removes the node with the given key along with its inputs entry and
