@@ -25,58 +25,64 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// readCountFS adds to read the bytes of each ReadAt on the files of the directory that
-// counted names.
-type readCountFS struct {
+// readHookFS calls onRead with the directory and the size of each ReadAt on its files,
+// and fails the read with the error that onRead returns.
+type readHookFS struct {
 	xfs.FS
-	dir     string
-	counted *atomic.Pointer[string]
-	read    *atomic.Int64
+	dir    string
+	onRead func(dir string, n int) error
 }
 
 // Sub implements xfs.FS.
-func (f readCountFS) Sub(name string) (xfs.FS, error) {
+func (f readHookFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
 	if err != nil {
 		return nil, err
 	}
-	return readCountFS{
-		FS:      sub,
-		dir:     path.Join(f.dir, name),
-		counted: f.counted,
-		read:    f.read,
-	}, nil
+	return readHookFS{FS: sub, dir: path.Join(f.dir, name), onRead: f.onRead}, nil
 }
 
 // Open implements xfs.FS.
-func (f readCountFS) Open(name string, flag int) (xfs.File, error) {
+func (f readHookFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
 	if err != nil {
 		return nil, err
 	}
-	return readCountFile{File: file, dir: f.dir, counted: f.counted, read: f.read}, nil
+	return readHookFile{File: file, dir: f.dir, onRead: f.onRead}, nil
 }
 
-type readCountFile struct {
+type readHookFile struct {
 	xfs.File
-	dir     string
-	counted *atomic.Pointer[string]
-	read    *atomic.Int64
+	dir    string
+	onRead func(dir string, n int) error
 }
 
 // ReadAt implements xfs.File.
-func (f readCountFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	if dir := f.counted.Load(); dir != nil && *dir == f.dir {
-		f.read.Add(int64(n))
+func (f readHookFile) ReadAt(p []byte, off int64) (int, error) {
+	if err := f.onRead(f.dir, len(p)); err != nil {
+		return 0, err
 	}
-	return n, err
+	return f.File.ReadAt(p, off)
+}
+
+// openStored opens a node on in-memory storage whose Cesium opens with opts.
+func openStored(ctx SpecContext, opts ...cesium.Option) testutil.Node {
+	GinkgoHelper()
+	kv := DeferClose(memkv.New())
+	store := &storage.Layer{
+		KV:   kv,
+		Gorp: gorp.Wrap(kv),
+		TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", opts...))),
+	}
+	StartRun(store.Run)
+	return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 }
 
 var _ = Describe("Reduced time", func() {
@@ -184,22 +190,15 @@ var _ = Describe("Reduced time", func() {
 		)
 		counted := &atomic.Pointer[string]{}
 		read := &atomic.Int64{}
-		kv := DeferClose(memkv.New())
-		store := &storage.Layer{
-			KV:   kv,
-			Gorp: gorp.Wrap(kv),
-			TS: DeferClose(MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(readCountFS{
-					FS:      xfs.NewMem(),
-					counted: counted,
-					read:    read,
-				}),
-			))),
-		}
-		StartRun(store.Run)
-		dist := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+		dist := openStored(ctx, cesium.WithFS(readHookFS{
+			FS: xfs.NewMem(),
+			onRead: func(dir string, n int) error {
+				if c := counted.Load(); c != nil && *c == dir {
+					read.Add(int64(n))
+				}
+				return nil
+			},
+		}))
 		index, data := createIndexed(ctx, dist, telem.Float32T)
 		write(ctx, dist, index, data, count)
 		dir := index.Key().String()
@@ -297,59 +296,51 @@ var _ = Describe("Reduced time", func() {
 })
 
 var _ = Describe("Time of clocks at different rates", func() {
+	// clocked creates an index and a data channel on it, and writes count samples of
+	// each, step apart from one second.
+	clocked := func(
+		ctx SpecContext,
+		dist testutil.Node,
+		name string,
+		count int,
+		step telem.TimeSpan,
+	) (channel.Channel, channel.Channel) {
+		GinkgoHelper()
+		index := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:     name + "_time",
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}}))[0]
+		data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:       name,
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}}))[0]
+		stamps := make([]telem.TimeStamp, count)
+		for i := range stamps {
+			stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * step)
+		}
+		keys := channel.Keys{index.Key(), data.Key()}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:  keys,
+			Start: telem.SecondTS,
+			Sync:  new(true),
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.MakeSeries(telem.Float32T, count),
+		}))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+		return index, data
+	}
+
 	It("Should read the time of a slow clock's series beside a fast clock", func(
 		ctx SpecContext,
 	) {
-		kv := DeferClose(memkv.New())
-		store := &storage.Layer{
-			KV:   kv,
-			Gorp: gorp.Wrap(kv),
-			TS: DeferClose(MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(xfs.NewMem()),
-				cesium.WithChunkSize(64),
-			))),
-		}
-		StartRun(store.Run)
-		dist := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-		// clocked creates an index and a data channel on it, and writes count samples
-		// of each, step apart from one second.
-		clocked := func(
-			name string,
-			count int,
-			step telem.TimeSpan,
-		) (channel.Channel, channel.Channel) {
-			index := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-				Name:     name + "_time",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}}))[0]
-			data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-				Name:       name,
-				DataType:   telem.Float32T,
-				LocalIndex: index.LocalKey,
-			}}))[0]
-			stamps := make([]telem.TimeStamp, count)
-			for i := range stamps {
-				stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * step)
-			}
-			keys := channel.Keys{index.Key(), data.Key()}
-			w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: telem.SecondTS,
-				Sync:  new(true),
-			}))
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeries(stamps),
-				telem.MakeSeries(telem.Float32T, count),
-			}))).To(BeTrue())
-			MustCommit(w)
-			Expect(w.Close()).To(Succeed())
-			return index, data
-		}
-		slowIndex, slow := clocked("slow", 10, telem.Second)
-		_, fast := clocked("fast", 1000, 10*telem.Millisecond)
+		dist := openStored(ctx, cesium.WithFS(xfs.NewMem()), cesium.WithChunkSize(64))
+		slowIndex, slow := clocked(ctx, dist, "slow", 10, telem.Second)
+		_, fast := clocked(ctx, dist, "fast", 1000, 10*telem.Millisecond)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
 			Keys:      channel.Keys{slow.Key(), fast.Key()},
 			Bounds:    telem.TimeRangeMax,
@@ -361,5 +352,71 @@ var _ = Describe("Time of clocks at different rates", func() {
 		Expect(iter.Close()).To(Succeed())
 		Expect(fr.Get(slow.Key()).Len()).To(Equal(int64(10)))
 		Expect(fr.Get(slowIndex.Key()).Len()).To(Equal(int64(10)))
+	})
+
+	It("Should time every series of a slow and a fast clock at the default chunk size",
+		func(ctx SpecContext) {
+			dist := openStored(ctx, cesium.WithFS(xfs.NewMem()))
+			slowIndex, slow := clocked(ctx, dist, "slow", 2_000, telem.Second)
+			fastIndex, fast := clocked(ctx, dist, "fast", 100_000, 20*telem.Millisecond)
+			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+				Keys:   channel.Keys{slow.Key(), fast.Key()},
+				Bounds: telem.TimeRangeMax,
+			}))
+			timed := map[channel.Key]int64{}
+			Expect(iter.SeekFirst()).To(BeTrue())
+			for iter.Next(iterator.AutoSpan) {
+				fr := iter.Value()
+				for _, pair := range [][2]channel.Channel{
+					{slow, slowIndex},
+					{fast, fastIndex},
+				} {
+					for _, s := range fr.Get(pair[0].Key()).Series {
+						Expect(fr.Get(pair[1].Key()).Series).To(ContainElement(
+							WithTransform(
+								telem.Series.AlignmentBounds,
+								Equal(s.AlignmentBounds()),
+							),
+						))
+						timed[pair[0].Key()] += s.Len()
+					}
+				}
+			}
+			Expect(iter.Close()).To(Succeed())
+			Expect(timed).To(Equal(map[channel.Key]int64{
+				slow.Key(): 2_000,
+				fast.Key(): 100_000,
+			}))
+		},
+	)
+
+	It("Should return the error of a failed time read from Error and Close", func(
+		ctx SpecContext,
+	) {
+		failing := &atomic.Pointer[string]{}
+		dist := openStored(ctx, cesium.WithFS(readHookFS{
+			FS: xfs.NewMem(),
+			onRead: func(dir string, n int) error {
+				// The data read looks up single stamps of the index, and the time read
+				// reads them in bulk, so only the time read fails.
+				if d := failing.Load(); d != nil && *d == dir &&
+					n > int(telem.TimestampT.Density()) {
+					return ErrFault
+				}
+				return nil
+			},
+		}))
+		index, data := clocked(ctx, dist, "failing", 10, telem.Second)
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:   channel.Keys{data.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		dir := index.Key().String()
+		failing.Store(&dir)
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(ErrFault))
+		Expect(iter.Close()).To(MatchError(ErrFault))
 	})
 })
