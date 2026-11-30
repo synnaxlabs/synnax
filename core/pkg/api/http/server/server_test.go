@@ -135,6 +135,35 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name in both directions", func(ctx SpecContext) {
+			b := createServer(ctx, func(s *server.Server) { s.Name = "b" })
+			a := createServer(ctx, func(s *server.Server) { s.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool) []server.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apiserver.RetrieveRequest{
+						Where: &server.Where{
+							Key: &filter.Set[server.Key]{
+								In: []server.Key{a.Key, b.Key},
+							},
+						},
+						Order: &apiserver.Order{
+							Field:      apiserver.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Servers,
+					func(e server.Server, _ int) server.Key { return e.Key },
+				)
+			}
+			Expect(byName(false)).To(Equal([]server.Key{a.Key, b.Key}))
+			Expect(byName(true)).To(Equal([]server.Key{b.Key, a.Key}))
+		})
+
 		It("Should reject a named server when retrieve is not granted", func(
 			ctx SpecContext,
 		) {

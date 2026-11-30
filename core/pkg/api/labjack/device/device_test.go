@@ -236,6 +236,35 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name in both directions", func(ctx SpecContext) {
+			b := createDevice(ctx, func(d *device.Device) { d.Name = "b" })
+			a := createDevice(ctx, func(d *device.Device) { d.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool) []device.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apidevice.RetrieveRequest{
+						Where: &device.Where{
+							Key: &filter.Set[device.Key]{
+								In: []device.Key{a.Key, b.Key},
+							},
+						},
+						Order: &apidevice.Order{
+							Field:      apidevice.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Devices,
+					func(e device.Device, _ int) device.Key { return e.Key },
+				)
+			}
+			Expect(byName(false)).To(Equal([]device.Key{a.Key, b.Key}))
+			Expect(byName(true)).To(Equal([]device.Key{b.Key, a.Key}))
+		})
+
 		It("Should reject a named device when retrieve is not granted", func(
 			ctx SpecContext,
 		) {

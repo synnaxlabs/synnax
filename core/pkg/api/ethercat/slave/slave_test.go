@@ -219,6 +219,33 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name in both directions", func(ctx SpecContext) {
+			b := createSlave(ctx, func(s *slave.Slave) { s.Name = "b" })
+			a := createSlave(ctx, func(s *slave.Slave) { s.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool) []slave.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apislave.RetrieveRequest{
+						Where: &slave.Where{
+							Key: &filter.Set[slave.Key]{In: []slave.Key{a.Key, b.Key}},
+						},
+						Order: &apislave.Order{
+							Field:      apislave.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Slaves,
+					func(e slave.Slave, _ int) slave.Key { return e.Key },
+				)
+			}
+			Expect(byName(false)).To(Equal([]slave.Key{a.Key, b.Key}))
+			Expect(byName(true)).To(Equal([]slave.Key{b.Key, a.Key}))
+		})
+
 		It("Should reject a named slave when retrieve is not granted", func(
 			ctx SpecContext,
 		) {

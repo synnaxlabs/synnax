@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	apiicd "github.com/synnaxlabs/synnax/pkg/api/icd"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -71,6 +72,37 @@ var _ = Describe("ICD", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name in both directions", func(ctx SpecContext) {
+			b := createICD(ctx, "b")
+			a := createICD(ctx, "a")
+			u := createUser(ctx)
+			grantOn(
+				ctx,
+				u.ResourceID(),
+				access.ActionRetrieve,
+				b.ResourceID(),
+				a.ResourceID(),
+			)
+			byName := func(descending bool) []icd.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					AuthedCtx(ctx, u),
+					apiicd.RetrieveRequest{
+						Where: &icd.Where{
+							Key: &filter.Set[icd.Key]{In: []icd.Key{a.Key, b.Key}},
+						},
+						Order: &apiicd.Order{
+							Field:      apiicd.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(res.ICDs, func(e icd.ICD, _ int) icd.Key { return e.Key })
+			}
+			Expect(byName(false)).To(Equal([]icd.Key{a.Key, b.Key}))
+			Expect(byName(true)).To(Equal([]icd.Key{b.Key, a.Key}))
+		})
+
 		It("Should retrieve ICDs by key when retrieve is granted", func(
 			ctx SpecContext,
 		) {

@@ -117,6 +117,35 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name in both directions", func(ctx SpecContext) {
+			b := createBroker(ctx, func(b *broker.Broker) { b.Name = "b" })
+			a := createBroker(ctx, func(b *broker.Broker) { b.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool) []broker.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apibroker.RetrieveRequest{
+						Where: &broker.Where{
+							Key: &filter.Set[broker.Key]{
+								In: []broker.Key{a.Key, b.Key},
+							},
+						},
+						Order: &apibroker.Order{
+							Field:      apibroker.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Brokers,
+					func(e broker.Broker, _ int) broker.Key { return e.Key },
+				)
+			}
+			Expect(byName(false)).To(Equal([]broker.Key{a.Key, b.Key}))
+			Expect(byName(true)).To(Equal([]broker.Key{b.Key, a.Key}))
+		})
+
 		It("Should reject a named broker when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
