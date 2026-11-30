@@ -138,6 +138,8 @@ export const Select = ({
       showLabel={showLabel}
       showHelpText={showHelpText}
       onChange={(key, ctx) => {
+        // A cleared device has nothing to configure.
+        if (key == null) return;
         handleChange(key, ctx);
         onChange?.(key, ctx);
       }}
