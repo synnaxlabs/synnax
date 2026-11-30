@@ -307,14 +307,20 @@ public:
         {
             std::lock_guard lock(this->mu);
             std::unordered_set<std::string> present;
-            for (auto &res: updated) {
-                present.insert(res.match);
-                this->apply(res);
-            }
-            for (auto &res: to_create) {
-                present.insert(res.match);
-                this->apply(res);
-            }
+            std::vector<decltype(D::key)> present_keys;
+            for (auto *results: {&updated, &to_create})
+                for (auto &res: *results) {
+                    present.insert(res.match);
+                    present_keys.push_back(res.resource.key);
+                    this->apply(res);
+                }
+            // A scan can find a stored resource under a new match key. The entry under
+            // the old match key then holds the same resource, so it drops.
+            std::erase_if(this->tracked, [&](const auto &entry) {
+                return !present.contains(entry.first) &&
+                       std::ranges::find(present_keys, entry.second.key) !=
+                           present_keys.end();
+            });
             statuses.reserve(this->tracked.size());
             for (auto &[match, res]: this->tracked) {
                 if (!present.contains(match)) set_missing(res);

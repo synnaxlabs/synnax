@@ -101,7 +101,8 @@ struct FakeStore final : Store<Resource> {
         if (const auto hook = std::exchange(this->during_find, nullptr)) hook();
         if (this->find_err) return {std::nullopt, this->find_err};
         for (const auto &r: this->stored)
-            if (r.serial == found.serial) return {r, x::errors::NIL};
+            if (r.serial == found.serial || (!found.key.empty() && r.key == found.key))
+                return {r, x::errors::NIL};
         return {std::nullopt, x::errors::NIL};
     }
 
@@ -485,5 +486,20 @@ TEST(Sync, StopsWhenRetrieveFails) {
     ASSERT_EQ(store->creates, 0);
     ASSERT_TRUE(store->statuses.empty());
     ASSERT_FALSE(sync->get("01A").has_value());
+}
+
+/// @brief it should report a stored resource that a scan finds under a new match key
+/// once, as present.
+TEST(Sync, ReportsResourceUnderNewMatchKeyOnce) {
+    auto stored = found("A");
+    stored.key = "k1";
+    auto [sync, store] = new_sync({stored});
+    auto moved = found("B");
+    moved.key = "k1";
+    ASSERT_NIL(sync->sync({moved}));
+    ASSERT_EQ(store->statuses.size(), 1);
+    ASSERT_EQ(store->statuses[0].key, "k1");
+    ASSERT_EQ(store->statuses[0].status->variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_FALSE(sync->get("A").has_value());
 }
 }
