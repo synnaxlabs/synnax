@@ -278,9 +278,11 @@ export const retrieveTarget = FLAGS.typedLabJackDevices
  * Writes the properties that changed from before to after, and keeps the channels that
  * another write stored since before. Writes the typed device table when
  * `typedLabJackDevices` is on. There, a port newly mapped takes its pin from a port of
- * another kind, a Mux80 port takes the Mux80 address lines DIO20 to DIO22, and a write
- * to the same port map that lands between the retrieve and the set is lost, as the set
- * replaces the whole map.
+ * another kind, a Mux80 port takes the Mux80 address lines DIO20 to DIO22 that the
+ * write does not newly map, and a write to the same port map that lands between the
+ * retrieve and the set is lost, as the set replaces the whole map.
+ * @throws {ValidationError} if the write newly maps a Mux80 address line on a T7 that
+ * maps a Mux80 port.
  */
 export const writeProperties = FLAGS.typedLabJackDevices ? writeTyped : writeGeneric;
 
