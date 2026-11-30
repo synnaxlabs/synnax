@@ -300,11 +300,9 @@ scanner writes only the identity group. The scanner and the user send patch acti
 the same `dispatch` route, and each action changes one field, so concurrent edits to
 different fields both survive. The route does not check field groups: each writer keeps
 to its group. A connected resource has no scanned identity, so its user writes both
-groups. Only four writes change `server_trust`: a `pin`, a write that secures an
-unsecured connection at first use, a write that sets `validation_disabled`, and a write
-that removes security. `Apply` refuses every other write to `server_trust`. To trust a
-renewed certificate, the user removes security and secures the connection again at
-first use.
+groups. Only three writes change `server_trust`: a `pin`, a write that secures an
+unsecured connection at first use, and a write that removes security. To trust a renewed
+certificate, the user removes security and secures the connection again at first use.
 
 The OPC UA scan task resolves the parked `unresolved` bindings of a server when it
 connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, its
