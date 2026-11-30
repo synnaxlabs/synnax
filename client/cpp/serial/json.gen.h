@@ -13,8 +13,10 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/device/key.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/serial/types.gen.h"
@@ -31,6 +33,10 @@ inline Properties Properties::parse(x::json::Parser parser) {
         .parity = parser.field<std::string>("parity", "none"),
         .stop_bits = parser.field<std::string>("stop_bits", "1"),
         .flow_control = parser.field<std::string>("flow_control", "none"),
+        .read = parser.field<std::unordered_map<std::string, ReadChannels>>(
+            "read",
+            std::unordered_map<std::string, ReadChannels>{}
+        ),
     };
 }
 
@@ -42,6 +48,31 @@ inline x::json::json Properties::to_json() const {
     j["parity"] = this->parity;
     j["stop_bits"] = this->stop_bits;
     j["flow_control"] = this->flow_control;
+    {
+        auto obj = x::json::json::object();
+        for (const auto &[key, item]: this->read)
+            obj[key] = item.to_json();
+        j["read"] = obj;
+    }
+    return j;
+}
+
+inline ReadChannels ReadChannels::parse(x::json::Parser parser) {
+    return ReadChannels{
+        .index = parser
+                     .field<::synnax::channel::Key>("index", ::synnax::channel::Key(0)),
+        .channels = parser
+                        .field<std::unordered_map<std::string, ::synnax::channel::Key>>(
+                            "channels",
+                            std::unordered_map<std::string, ::synnax::channel::Key>{}
+                        ),
+    };
+}
+
+inline x::json::json ReadChannels::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["index"] = this->index;
+    j["channels"] = this->channels;
     return j;
 }
 
