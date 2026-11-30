@@ -22,16 +22,16 @@
       "tests": [{ "case": "hitl/labjack" }]
     },
     {
+      "sequence_name": "Modbus",
+      "tests": [{ "case": "hitl/modbus_relay" }]
+    },
+    {
       "sequence_name": "cRIO",
       "tests": [
         { "case": "hitl/crio_driver" },
         { "case": "hitl/crio_ni" },
         { "case": "hitl/crio_arc" }
       ]
-    },
-    {
-      "sequence_name": "Modbus",
-      "tests": [{ "case": "hitl/modbus_relay" }]
     },
     {
       "sequence_name": "EtherCAT Driver restarts",
