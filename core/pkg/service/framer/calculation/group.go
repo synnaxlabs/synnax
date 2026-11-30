@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
@@ -105,8 +106,9 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 	}
 
 	wrt, err := cfg.writer.NewStream(ctx, writer.Config{
-		Keys:  writeKeys,
-		Start: telem.Now(),
+		ControlSubject: control.Subject{Name: "Calculation"},
+		Keys:           writeKeys,
+		Start:          telem.Now(),
 	})
 	if err != nil {
 		return nil, errors.Join(err, cfg.calculators.Close())

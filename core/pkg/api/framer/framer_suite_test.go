@@ -97,14 +97,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
 	apiSvc = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		DB:      db,
-		Framer:  svc.Framer,
-		Channel: svc.Channel,
-		RBAC:    svc.RBAC,
-		Records: svc.Signals.Records(),
-		Errors:  errors.NewCodec(),
-		User:    svc.User,
-		APIKey:  svc.APIKey,
+		DB:       db,
+		Framer:   svc.Framer,
+		Channel:  svc.Channel,
+		RBAC:     svc.RBAC,
+		Records:  svc.Signals.Records(),
+		Errors:   errors.NewCodec(),
+		User:     svc.User,
+		APIKey:   svc.APIKey,
+		Password: svc.Password,
+		Rack:     svc.Rack,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).

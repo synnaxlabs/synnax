@@ -1225,6 +1225,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Errors:          cfg.Errors,
 		User:            cfg.Service.User,
 		APIKey:          cfg.Service.APIKey,
+		Password:        cfg.Service.Password,
+		Rack:            cfg.Service.Rack,
 	}); err != nil {
 		return nil, err
 	}

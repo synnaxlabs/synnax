@@ -31,8 +31,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -702,14 +704,28 @@ var _ = Describe("Framer", func() {
 			return name
 		}
 
-		It("Should name an unnamed subject after the user of the session", func(
+		It("Should name an unnamed subject after a user and its username", func(
 			ctx SpecContext,
 		) {
 			session := auth.Session{Subject: root.ResourceID(), Credential: uuid.New()}
-			Expect(holderName(ctx, session)).To(Equal(root.Name))
+			Expect(holderName(ctx, session)).
+				To(Equal(root.Name + " (" + rootUsername + ")"))
 		})
 
-		It("Should name an unnamed subject after the API key of the session", func(
+		It("Should name an unnamed subject after a user with no password", func(
+			ctx SpecContext,
+		) {
+			var u user.User
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				u, err = userSvc.NewWriter(tx).
+					Create(ctx, user.User{Name: "No password", Role: root.Role})
+				return err
+			})).To(Succeed())
+			session := auth.Session{Subject: u.ResourceID(), Credential: uuid.New()}
+			Expect(holderName(ctx, session)).To(Equal(u.Name))
+		})
+
+		It("Should name an unnamed subject after a user and its API key", func(
 			ctx SpecContext,
 		) {
 			var key apikey.APIKey
@@ -719,7 +735,24 @@ var _ = Describe("Framer", func() {
 				return err
 			})).To(Succeed())
 			session := auth.Session{Subject: root.ResourceID(), Credential: key.Key}
-			Expect(holderName(ctx, session)).To(Equal("Test stand"))
+			Expect(holderName(ctx, session)).To(Equal(root.Name + " (Test stand)"))
+		})
+
+		It("Should name an unnamed subject after a rack and its API key", func(
+			ctx SpecContext,
+		) {
+			r := rack.Rack{Name: "Bench rack"}
+			var key apikey.APIKey
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				if err = svc.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
+					return err
+				}
+				key, _, err = svc.APIKey.NewWriter(tx).
+					Create(ctx, r.ResourceID(), "Driver", 0)
+				return err
+			})).To(Succeed())
+			session := auth.Session{Subject: r.ResourceID(), Credential: key.Key}
+			Expect(holderName(ctx, session)).To(Equal("Bench rack (Driver)"))
 		})
 
 		It("Should acknowledge a commit", func(ctx SpecContext) {
@@ -906,13 +939,15 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{records.Key(), other.Key()}
 			svc := MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-				DB:      db,
-				Framer:  framerSvc,
-				Channel: channelSvc,
-				RBAC:    rbacSvc,
-				Errors:  errors.NewCodec(),
-				User:    userSvc,
-				APIKey:  svc.APIKey,
+				DB:       db,
+				Framer:   framerSvc,
+				Channel:  channelSvc,
+				RBAC:     rbacSvc,
+				Errors:   errors.NewCodec(),
+				User:     userSvc,
+				APIKey:   svc.APIKey,
+				Password: svc.Password,
+				Rack:     svc.Rack,
 				Records: map[channel.Key]signals.Record{
 					records.Key(): {Of: func(sample []byte) (resource.ID, error) {
 						id, err := strconv.Unquote(string(sample))
