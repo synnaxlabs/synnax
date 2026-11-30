@@ -124,6 +124,16 @@ var legacySecrets = map[string]struct{ key, plain string }{
 	"pagerduty_alert": {key: "routing_key", plain: "plain_routing_key"},
 }
 
+// legacyRekeyed lists the task types whose import rekeys each device to the key that
+// the device cutover gives it.
+var legacyRekeyed = set.New(
+	"ni_analog_read",
+	"ni_analog_write",
+	"ni_counter_read",
+	"ni_digital_read",
+	"ni_digital_write",
+)
+
 // legacyICD describes a task type whose import moves fields into the messages of a new
 // ICD, named after the task.
 type legacyICD struct {
@@ -936,15 +946,16 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			expectSubset("config", map[string]any(expected), revealed)
 
 			// The rewrite and the ladder must leave their own output unchanged. An
-			// unversioned copy of a config reads each secret key as a plain value, and
-			// stages again the fields that the import moved into an ICD.
+			// unversioned copy of a config reads each secret key as a plain value, reads
+			// each typed device key as a legacy key, and stages again the fields that
+			// the import moved into an ICD.
 			reimportErr, unreadable := legacyReimportErrors[fixture]
 			if unreadable {
 				Expect(store.Decode(ctx, 0, imported.Config)).Error().
 					To(MatchError(ContainSubstring(reimportErr)))
 			}
 			_, moved := legacySecrets[env.Type]
-			if unreadable || moved || icds {
+			if unreadable || moved || icds || legacyRekeyed.Contains(env.Type) {
 				Expect(
 					MustSucceed(
 						store.Decode(ctx, store.Version(), imported.Config),
