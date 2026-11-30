@@ -42,7 +42,8 @@ var _ = Describe("Dispatch", func() {
 	}
 	apply := func(ctx context.Context, acts ...certificate.Action) error {
 		return write(ctx, func(w certificate.Writer) error {
-			return w.Apply(ctx, c.Base().Key, acts...)
+			_, err := w.Apply(ctx, c.Base().Key, acts...)
+			return err
 		})
 	}
 	record := func() *Recorder[certificate.Key, certificate.Action] {
@@ -97,15 +98,20 @@ var _ = Describe("Dispatch", func() {
 		It("Should broadcast a PEM change with the PEM", func(ctx SpecContext) {
 			rec := record()
 			pem := newCertificate(key, "b", 2*time.Hour)
-			Expect(apply(ctx, replace(pem))).To(Succeed())
+			var added []certificate.Action
+			Expect(write(ctx, func(w certificate.Writer) error {
+				var err error
+				added, err = w.Apply(ctx, c.Base().Key, replace(pem))
+				return err
+			})).To(Succeed())
 			got := storedOf(e.retrieve(ctx, c.Base().Key))
+			changed := []certificate.Action{certificate.NewPemChangedAction(
+				certificate.PemChangedPayload{Pem: got.Pem, Details: got.Details},
+			)}
 			frames := rec.Snapshot()
 			Expect(frames).To(HaveLen(1))
-			Expect(frames[0].Actions).To(Equal([]certificate.Action{
-				certificate.NewPemChangedAction(
-					certificate.PemChangedPayload{Pem: got.Pem, Details: got.Details},
-				),
-			}))
+			Expect(frames[0].Actions).To(Equal(changed))
+			Expect(added).To(Equal(changed))
 		})
 
 		DescribeTable(

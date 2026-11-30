@@ -256,15 +256,19 @@ func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string)
 // broadcast of a PEM replace is a PEM change that holds the new PEM and its details.
 // Apply returns an error wrapping validate.ErrValidation when an action is a create or
 // a PEM change, or the result fails to validate, and an error wrapping
-// query.ErrNotFound when no certificate has the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	var prev, next Certificate
+// query.ErrNotFound when no certificate has the key. Apply returns the PEM changes it
+// broadcasts, which the caller did not send.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	var (
+		prev, next Certificate
+		added      []Action
+	)
 	broadcast := slices.Clone(acts)
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Certificate](key)).
 		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
 			var err error
-			prev, next = c, c
+			prev, next, added = c, c, nil
 			for i, a := range acts {
 				if next, err = Reduce(next, a); err != nil {
 					return Certificate{}, err
@@ -274,6 +278,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 					broadcast[i] = NewPemChangedAction(
 						PemChangedPayload{Pem: s.Pem, Details: s.Details},
 					)
+					added = append(added, broadcast[i])
 				}
 			}
 			if err = next.Validate(); err != nil {
@@ -282,25 +287,26 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, err
 	}
 	if stored, ok := next.Variant.(StoredCertificate); ok {
 		if err := w.renameKey(ctx, stored, prev.Base().Name); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	w.dispatcher.Attach(w.tx, key, broadcast...)
-	return w.writeStatus(ctx, prev, next)
+	return added, w.writeStatus(ctx, prev, next)
 }
 
 // Rename renames the certificate with the given key, its key secret, and its expiry
 // status by applying a set of the name.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.Apply(
+	_, err := w.Apply(
 		ctx,
 		key,
 		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
 	)
+	return err
 }
 
 // Delete deletes the certificates with the given keys, the secrets that hold their

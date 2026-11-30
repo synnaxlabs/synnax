@@ -120,9 +120,10 @@ var _ = Describe("Signals", Ordered, func() {
 			create(ctx, &s)
 			samples := receive(ctx, "sy_secret_action_set", func() {
 				write(ctx, func(w secret.Writer) error {
-					return w.Apply(ctx, s.Base().Key, secret.NewReplaceValueAction(
+					_, err := w.Apply(ctx, s.Base().Key, secret.NewReplaceValueAction(
 						secret.ReplaceValuePayload{Value: "correct horse"},
 					))
+					return err
 				})
 			})
 			Expect(samples).To(HaveLen(1))

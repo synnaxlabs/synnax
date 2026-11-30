@@ -38,7 +38,8 @@ var _ = Describe("Dispatch", func() {
 	}
 	apply := func(ctx context.Context, acts ...secret.Action) error {
 		return write(ctx, func(w secret.Writer) error {
-			return w.Apply(ctx, s.Base().Key, acts...)
+			_, err := w.Apply(ctx, s.Base().Key, acts...)
+			return err
 		})
 	}
 	record := func() *Recorder[secret.Key, secret.Action] {
@@ -126,17 +127,26 @@ var _ = Describe("Dispatch", func() {
 		It("Should broadcast a value change in place of the replace",
 			func(ctx SpecContext) {
 				rec := record()
-				Expect(apply(ctx, set("name", "After"), replace("hunter3"))).
-					To(Succeed())
+				var added []secret.Action
+				Expect(write(ctx, func(w secret.Writer) error {
+					var err error
+					added, err = w.Apply(
+						ctx,
+						s.Base().Key,
+						set("name", "After"),
+						replace("hunter3"),
+					)
+					return err
+				})).To(Succeed())
 				frames := rec.Snapshot()
 				Expect(frames).To(HaveLen(1))
-				updated := e.retrieve(ctx, s.Base().Key).Base().Updated
-				Expect(frames[0].Actions).To(Equal([]secret.Action{
-					set("name", "After"),
-					secret.NewValueChangedAction(
-						secret.ValueChangedPayload{Updated: updated},
-					),
-				}))
+				changed := secret.NewValueChangedAction(secret.ValueChangedPayload{
+					Updated: e.retrieve(ctx, s.Base().Key).Base().Updated,
+				})
+				Expect(frames[0].Actions).To(Equal(
+					[]secret.Action{set("name", "After"), changed},
+				))
+				Expect(added).To(Equal([]secret.Action{changed}))
 			},
 		)
 
