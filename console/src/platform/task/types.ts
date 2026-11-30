@@ -94,9 +94,9 @@ export const WRITE_CHANNEL_OVERRIDE = {
 export const validateChannelDevices = ({
   value: channels,
   issues,
-}: z.core.ParsePayload<{ device: device.Key }[]>) => {
+}: z.core.ParsePayload<{ device?: device.Key }[]>) => {
   channels.forEach(({ device }, i) => {
-    if (device !== "") return;
+    if (device != null && device !== "") return;
     issues.push({
       continue: true,
       code: "custom",

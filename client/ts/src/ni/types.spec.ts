@@ -35,7 +35,6 @@ describe("minMaxValZ", () => {
   it.each(["minVal", "maxVal"])("should reject the replaced %s key", (key) => {
     const result = ni.aiVoltageChannelZ.safeParse({
       type: "ai_voltage",
-      device: "dev",
       port: 0,
       [key]: 5,
     });
@@ -55,13 +54,13 @@ describe("minMaxValZ", () => {
     ).toBe(false);
   });
 
-  it("should accept a range", () => {
+  it("should accept a range on a channel with no device", () => {
     const ch = ni.aiVoltageChannelZ.parse({
       type: "ai_voltage",
-      device: "dev",
       port: 0,
       range: { lower: -10, upper: 10 },
     });
     expect(ch.range).toEqual({ lower: -10, upper: 10 });
+    expect(ch.device).toBeUndefined();
   });
 });
