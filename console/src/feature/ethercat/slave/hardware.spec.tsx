@@ -9,6 +9,7 @@
 
 import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -167,6 +168,29 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
     it("should reject an identifier that a device of another make has", async () => {
       const identifier = createIdentifier();
       await createTestDevice(client, { properties: { identifier } });
+      const slave = await createSlave(client, await createMaster(client, rack.key));
+      let change:
+        ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
+      const Change = () => {
+        change = EtherCAT.Slave.ADAPTER.useChangeIdentifier();
+        return null;
+      };
+      await renderMenuItem(<Change />, { client });
+      await act(async () => {
+        expect(await change?.updateAsync({ key: slave.key, identifier })).toBe(false);
+      });
+      expect(change?.status.description).toMatch(/same channel names/);
+    });
+
+    it("should reject an identifier that a typed NI device has", async () => {
+      const identifier = createIdentifier();
+      await client.ni.devices.create({
+        rack: rack.key,
+        name: uniqueName("ni_dev"),
+        resourceName: id.create(),
+        model: "PXIe-4300",
+        identifier,
+      });
       const slave = await createSlave(client, await createMaster(client, rack.key));
       let change:
         ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;

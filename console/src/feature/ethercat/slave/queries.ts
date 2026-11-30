@@ -51,8 +51,8 @@ const prefixOf = (identifier: string): string | null =>
   Device.channelPrefix({ properties: { identifier } });
 
 /**
- * @throws {ValidationError} if another slave or device has an identifier that gives
- * the same channel names.
+ * @throws {ValidationError} if another slave or device, legacy or typed, has an
+ * identifier that gives the same channel names.
  */
 const checkClash = async (
   client: Synnax,
@@ -61,12 +61,20 @@ const checkClash = async (
 ): Promise<void> => {
   const prefix = prefixOf(identifier);
   if (prefix == null) return;
-  const slave = (await client.ethercat.slaves.retrieve({})).find(
-    (s) => s.key !== key && prefixOf(s.identifier) === prefix,
-  );
+  const [slaves, niDevices, labjackDevices, devices] = await Promise.all([
+    client.ethercat.slaves.retrieve({}),
+    client.ni.devices.retrieve({}),
+    client.labjack.devices.retrieve({}),
+    client.devices.retrieve({}),
+  ]);
+  const typed = [
+    ...slaves.filter((s) => s.key !== key),
+    ...niDevices,
+    ...labjackDevices,
+  ];
   const other =
-    slave ??
-    (await client.devices.retrieve({})).find((d) => Device.channelPrefix(d) === prefix);
+    typed.find((d) => prefixOf(d.identifier) === prefix) ??
+    devices.find((d) => Device.channelPrefix(d) === prefix);
   if (other != null)
     throw new ValidationError(
       `${other.name} has an identifier that gives the same channel names. Pick ` +
