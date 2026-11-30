@@ -262,11 +262,10 @@ export const bindCommand = (
 export const retrieveTarget = FLAGS.typedOPCUAServers ? retrieveTyped : retrieveGeneric;
 
 /**
- * Writes the bindings that changed from before to after, and keeps the bindings that
- * another write stored since before. Writes the typed server table when
- * `typedOPCUAServers` is on. There, a binding compares by its channel, and a binding
- * whose node ID names its namespace by index waits in the unresolved list for the scan
- * task.
+ * Writes the bindings that changed from before to after. Writes the typed server table
+ * when `typedOPCUAServers` is on. There, a binding compares by its channel, a write
+ * keeps the bindings that another write stored since before, and a binding whose node
+ * ID names its namespace by index waits in the unresolved list for the scan task.
  * @throws {NotFoundError} if the server does not exist.
  */
 export const writeBindings = FLAGS.typedOPCUAServers ? writeTyped : writeGeneric;
