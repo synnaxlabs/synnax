@@ -710,8 +710,9 @@ var _ = Describe("Service", func() {
 			keys    []broker.Key
 		)
 		BeforeEach(func(ctx SpecContext) {
-			keys = nil
-			for _, name := range []string{"Valve", "amber", "Breaker"} {
+			names := []string{"Valve", "amber", "Breaker"}
+			keys = make([]broker.Key, 0, len(names))
+			for _, name := range names {
 				b := newBroker()
 				b.Name = name
 				Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
