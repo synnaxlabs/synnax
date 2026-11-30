@@ -26,3 +26,18 @@ describe("actionZ", () => {
     expect(http.server.actionZ.safeParse({ type: "rename" }).success).toBe(false);
   });
 });
+
+describe("reduceAll", () => {
+  it("should set a timeout from the string form that the Core stores", () => {
+    const server = http.server.serverZ.parse({
+      key: "8f2b6c1e-3a4d-4e5f-9a0b-1c2d3e4f5a6b",
+      rack: 1,
+      name: "Weather API",
+      address: { host: "api.example.com" },
+    });
+    const { next } = http.server.reduceAll(server, [
+      http.server.set({ path: ["timeout"], value: "2000000000" }),
+    ]);
+    expect(next.timeout).toBe(2000000000);
+  });
+});
