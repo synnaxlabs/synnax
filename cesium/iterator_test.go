@@ -1880,8 +1880,8 @@ var _ = Describe("Iterator Behavior", func() {
 				It(
 					"Should read a data channel after the iterator refuses a Close",
 					func(ctx SpecContext) {
-						sub := MustSucceed(fs.Sub("refused-close"))
-						refusing := openDBOnFS(ctx, sub)
+						faulty := WrapFaultyFS(MustSucceed(fs.Sub("refused-close")))
+						refusing := openDBOnFS(ctx, faulty)
 						indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
 						Expect(refusing.CreateChannel(
 							ctx,
@@ -1917,6 +1917,7 @@ var _ = Describe("Iterator Behavior", func() {
 						).To(MatchSeriesDataV[int64](1, 2, 3))
 						Expect(i.Close()).To(Succeed())
 						Expect(refusing.Close()).To(Succeed())
+						Expect(faulty.OpenFiles()).To(BeZero())
 					},
 				)
 
