@@ -102,7 +102,7 @@ func MigrateSegmentedEdgeConfig(
 }
 
 // MigrateScaleIndicatorConfig lifts a v13 scale indicator config to v14. See
-// MigrateSchematic for colors. Its bounds become closed bounds; see closed.
+// MigrateSchematic for colors.
 func MigrateScaleIndicatorConfig(
 	ctx context.Context,
 	old v13.ScaleIndicatorConfig,
@@ -114,7 +114,7 @@ func MigrateScaleIndicatorConfig(
 	cfg.LevelColor = fixed(old.LevelColor)
 	cfg.AxisColor = fixed(old.AxisColor)
 	cfg.TextColor = fixed(old.TextColor)
-	cfg.Bounds = closed(old.Bounds)
+	cfg.Bounds = spatial.Endpoints(old.Bounds)
 	return cfg, nil
 }
 
@@ -128,8 +128,7 @@ func MigrateStalenessConfig(
 }
 
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
-// node; see SymbolNode. See MigrateSchematic for colors. The bounds of a gauge or tank
-// become closed bounds; see closed.
+// node; see SymbolNode. See MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
 	n, ok, err := SymbolNode(old)
 	if err != nil {
@@ -229,12 +228,12 @@ func migrateReadoutColors(
 		n.LevelColor = fixed(o.LevelColor)
 		n.AxisColor = fixed(o.AxisColor)
 		n.TextColor = fixed(o.TextColor)
-		n.Bounds = closed(o.Bounds)
+		n.Bounds = spatial.Endpoints(o.Bounds)
 		return n
 	case v13.GaugeNodeConfig:
 		n := as[GaugeNodeConfig](migrated)
 		n.StrokeColor = fixed(o.StrokeColor)
-		n.Bounds = closed(o.Bounds)
+		n.Bounds = spatial.Endpoints(o.Bounds)
 		return n
 	case v13.StringDisplayNodeConfig:
 		n := as[StringDisplayNodeConfig](migrated)
@@ -264,16 +263,4 @@ func fixed(c *xcolor.Color) *servicecolor.Ref {
 		return nil
 	}
 	return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: *c}}
-}
-
-// closed returns b as closed bounds. Reversed ends swap, and equal ends take the
-// default of 0 to 100, since the Core refuses a lower that is not below the upper.
-func closed(b spatial.Bounds) spatial.ClosedBounds {
-	switch {
-	case b.Lower > b.Upper:
-		return spatial.ClosedBounds{Lower: b.Upper, Upper: b.Lower}
-	case b.Lower == b.Upper:
-		return spatial.ClosedBounds{Lower: 0, Upper: 100}
-	}
-	return spatial.ClosedBounds(b)
 }
