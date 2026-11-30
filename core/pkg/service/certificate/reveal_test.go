@@ -55,17 +55,20 @@ var _ = Describe("Reveal", func() {
 	}
 	// holding returns a file certificate on the Core's rack whose file holds data.
 	holding := func(data []byte) certificate.Certificate {
+		GinkgoHelper()
 		path := filepath.Join(GinkgoT().TempDir(), "cert.pem")
 		Expect(os.WriteFile(path, data, 0o600)).To(Succeed())
 		return atPath(coreRack, path)
 	}
 	// onDisk returns a file certificate on rack r whose chain is in a file.
 	onDisk := func(r rack.Key) certificate.Certificate {
+		GinkgoHelper()
 		c := holding([]byte(pemText))
 		return atPath(r, fileOf(c).CertificatePath)
 	}
 	// chainOf returns the chain that Reveal returns for c.
 	chainOf := func(ctx SpecContext, c certificate.Certificate) []byte {
+		GinkgoHelper()
 		c = e.create(ctx, c, nil)
 		return MustSucceed(e.svc.Reveal(ctx, e.db, keyOf(c)))[keyOf(c)].Chain
 	}
