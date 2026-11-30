@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
@@ -192,6 +193,11 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LabJackDeviceRetrieve = noop.UnaryServer[apilabjackdevice.RetrieveRequest, apilabjackdevice.RetrieveResponse]{}
 	t.LabJackDeviceDispatch = noop.UnaryServer[apilabjackdevice.DispatchRequest, struct{}]{}
 	t.LabJackDeviceDelete = noop.UnaryServer[apilabjackdevice.DeleteRequest, struct{}]{}
+	// MQTT BROKER
+	t.MQTTBrokerRetrieve = noop.UnaryServer[
+		mqttbroker.RetrieveRequest,
+		mqttbroker.RetrieveResponse,
+	]{}
 
 	// ETHERCAT MASTER
 	t.EtherCATMasterCreate = noop.UnaryServer[

@@ -20,6 +20,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -1099,6 +1100,7 @@ TEST(TestScanTask, TestUserEditDuringFailedUpdate) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 4);
     scan_task.stop();
     EXPECT_EQ(cluster_api_ptr->dispatch_attempts, 2);
@@ -1168,6 +1170,7 @@ TEST(TestScanTask, TestDeleteDuringFailedUpdate) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 4);
     scan_task.stop();
     EXPECT_EQ(cluster_api_ptr->dispatch_attempts, 1);
@@ -1659,6 +1662,7 @@ TEST(TestScanTask, testRunningTransitions) {
     const auto scan_task = new_test_task(ctx, task);
 
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     EXPECT_TRUE(ctx->statuses[0].details.running);
     EXPECT_EQ(ctx->statuses[0].message, "Started scan task");
@@ -1782,6 +1786,7 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     };
     cancel.start();
     scan_task->exec(cmd, cancel);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     cancel.stop();
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
     EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
@@ -1804,7 +1809,6 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     EXPECT_EQ(ctx->statuses[1].message, "Started scan task");
     EXPECT_TRUE(ctx->statuses[1].details.running);
     EXPECT_EQ(ctx->statuses[1].details.cmd, "start_2");
-    scan_task->stop(false);
 }
 
 /// @brief it should answer a start on an already-running task with its current
@@ -1815,6 +1819,7 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
 
     synnax::task::Command cmd{
@@ -1835,7 +1840,6 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     // The status object outlives every write, so its timestamp has to be refreshed
     // rather than kept from construction.
     EXPECT_GE(ack.time, before);
-    scan_task->stop(false);
 }
 
 /// @brief it should answer a stop on a task that never started, using the variant
@@ -1902,6 +1906,7 @@ TEST(TestScanTask, testScanWarningDoesNotClaimCommand) {
     };
     cancel.start();
     scan_task->exec(cmd, cancel);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     cancel.stop();
 
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
@@ -1910,7 +1915,6 @@ TEST(TestScanTask, testScanWarningDoesNotClaimCommand) {
     EXPECT_EQ(warning.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(warning.details.cmd, driver::task::NO_COMMAND);
     EXPECT_TRUE(warning.details.running);
-    scan_task->stop(false);
 }
 
 /// @brief it should move a device under its new parent when the parent changes.
@@ -2253,12 +2257,11 @@ TEST(TestScanTask, testSignalMonitoringAddsDevicesToContext) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
 
     // Wait for signal thread to process and device to appear in ctx.devices
     ASSERT_EVENTUALLY_GE(scanner_ptr->device_count(), 1);
     EXPECT_TRUE(scanner_ptr->has_device("signaled-device"));
-
-    scan_task.stop();
 }
 
 /// @brief it should remove devices from context when device delete signal arrives.
@@ -2311,6 +2314,7 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_TRUE(scanner_ptr->has_device("device-to-delete"));
     x::telem::Frame signal_frame(1);
     signal_frame.emplace(
@@ -2323,8 +2327,6 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
     const auto scans = cluster_api_ptr->scans.load();
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), scans + 2);
     EXPECT_FALSE(scanner_ptr->has_device("device-to-delete"));
-
-    scan_task.stop();
 }
 
 /// @brief it should filter devices by make and not add mismatched devices.
@@ -2441,6 +2443,7 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
         {partial, partial}
     );
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         ctx->statuses.size(),
         3,
@@ -2470,6 +2473,7 @@ TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
         {first, first, second}
     );
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         ctx->statuses.size(),
         3,
@@ -2491,6 +2495,7 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const auto scan_task = new_test_task(ctx, task, {partial, partial, partial});
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
     synnax::task::Command cmd{
         .task = task.key,
@@ -2517,6 +2522,7 @@ TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     synnax::task::Command cmd{
         .task = task.key,
@@ -2596,6 +2602,7 @@ TEST(TestScanTask, PassesScannerSignalsToScanner) {
         std::move(cluster_api)
     );
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     x::telem::Frame frame(1);
     frame.emplace(thing_set.key, x::telem::Series(std::string(R"({"key":"a"})")));
     cluster_api_ptr->signals->send(std::move(frame));
@@ -2655,6 +2662,7 @@ TEST(TestScanTask, OpensNoStreamWithoutSignals) {
         std::move(cluster_api)
     );
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(cluster_api_ptr->scans.load(), 2);
     scan_task.stop();
     EXPECT_TRUE(cluster_api_ptr->requested_channels.empty());

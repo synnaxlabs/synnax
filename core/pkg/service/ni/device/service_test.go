@@ -224,32 +224,14 @@ var _ = Describe("Service", func() {
 			).To(Equal(device.StatusDetails{Rack: rackKey, Device: d.Key}))
 		})
 
-		It(
-			"Should move an existing status to a replaced device",
-			func(ctx SpecContext) {
-				d := create(ctx)
-				s := retrieveStatus(ctx, d.Key)
-				s.Variant = status.VariantSuccess
-				Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				d.Rack = other.Key
-				d.Name = "Replaced"
-				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-				got := retrieveStatus(ctx, d.Key)
-				Expect(got.Name).To(Equal("Replaced"))
-				Expect(got.Details.Rack).To(Equal(other.Key))
-				Expect(got.Variant).To(Equal(status.VariantSuccess))
-			},
-		)
-
-		It("Should keep a status that already exists", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := create(ctx)
-			s := retrieveStatus(ctx, d.Key)
-			s.Variant = status.VariantSuccess
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
-			Expect(retrieveStatus(ctx, d.Key).Variant).To(Equal(status.VariantSuccess))
+			d.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		It("Should refuse a device on a rack that does not exist", func(

@@ -535,7 +535,7 @@ var _ = Describe("Discover", func() {
 			shapes := samples[0].Shapes
 			Expect(shapes).To(HaveLen(2))
 			Expect(shapes[0].Sources).To(Equal([]string{"tank-1", "tank-2"}))
-			Expect(shapes[0].Fields[shapes[0].Index].Pointer.String()).To(Equal("/ts"))
+			Expect(shapes[0].Index).To(HaveValue(Equal("/ts")))
 			Expect(shapes[1].Sources).To(Equal([]string{"pump-1"}))
 		})
 
@@ -678,7 +678,7 @@ var _ = Describe("Discover", func() {
 						placed[i] = [2]int64{int64(r.Partition), r.Offset}
 					}
 					Expect(placed).To(Equal([][2]int64{{2, 1}, {1, 1}}))
-					Expect(t.Shapes[0].Count).To(Equal(2))
+					Expect(t.Shapes[0].Count).To(Equal(uint32(2)))
 				},
 			)
 
@@ -723,7 +723,7 @@ var _ = Describe("Discover", func() {
 					t, truncated := sampleNewest(ctx, topic, 20)
 					Expect(truncated).To(BeTrue())
 					Expect(t.Shapes).To(HaveLen(1))
-					Expect(t.Shapes[0].Count).To(Equal(18))
+					Expect(t.Shapes[0].Count).To(Equal(uint32(18)))
 					Expect(offsetsOf(t)).To(Equal([]int64{19}))
 				},
 			)
@@ -862,7 +862,7 @@ var _ = Describe("Discover", func() {
 				samples, truncated := sample(ctx, []string{topic}, 20)
 				Expect(truncated).To(BeTrue())
 				Expect(samples[0].Shapes).To(HaveLen(1))
-				Expect(samples[0].Shapes[0].Count).To(Equal(18))
+				Expect(samples[0].Shapes[0].Count).To(BeEquivalentTo(18))
 			},
 		)
 
@@ -982,7 +982,7 @@ var _ = Describe("Discover", func() {
 				Expect(truncated).To(BeTrue())
 				Expect(len(samples[0].Records)).To(BeNumerically("<", 80))
 				Expect(samples[0].Shapes).To(HaveLen(1))
-				Expect(samples[0].Shapes[0].Count).To(Equal(80))
+				Expect(samples[0].Shapes[0].Count).To(BeEquivalentTo(80))
 			},
 		)
 	})

@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ethercat/coe/coe.h"
@@ -756,6 +757,7 @@ TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
 
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     x::telem::Frame frame;
     common::ReadResult result;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
@@ -804,6 +806,7 @@ TEST_F(EtherCATReadTest, SourceAppliesALinearScale) {
     this->mock_master->set_input<int16_t>(0, -40);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -832,6 +835,7 @@ TEST_F(EtherCATReadTest, SourceAppliesTheCalibrationOfTheSlave) {
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -861,6 +865,7 @@ TEST_F(EtherCATReadTest, SourceScalesACalibratedChannelAfterItsCalibration) {
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -945,6 +950,7 @@ TEST_F(EtherCATReadTest, SourceReadsMultipleChannelValues) {
 
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
 
     int16_t status_value = 0;
     int32_t sensor_value = 0;
@@ -992,6 +998,7 @@ TEST_F(EtherCATReadTest, ReadTaskRetriesFailedCyclesWithoutALimit) {
     );
     synnax::task::Command start{.task = task.key, .type = "start"};
     read_task->exec(start, this->cancel);
+    x::defer::defer stop_task([&] { read_task->stop(false); });
     // The first read fails after 400 ms, which is 40 cycles at 100 Hz.
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         this->mock_master->call_count("receive"),
@@ -1168,6 +1175,10 @@ TEST_F(EtherCATReadTest, StartDoesNotWaitOnTheCoreForAStep) {
     );
     x::errors::Error err;
     std::thread starter([&] { err = source.start("start_cmd", this->cancel); });
+    x::defer::defer join([&] {
+        ctx->release();
+        if (starter.joinable()) starter.join();
+    });
     ASSERT_EVENTUALLY_TRUE(this->engine->running());
     ctx->release();
     starter.join();
@@ -1674,6 +1685,7 @@ TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
     this->mock_master->set_input<int16_t>(6, 22);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
