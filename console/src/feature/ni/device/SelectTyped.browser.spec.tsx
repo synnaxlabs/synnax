@@ -19,7 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NI } from "@/feature/ni";
 import { Device } from "@/platform/device";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
-import { findDialogTrigger } from "@/testutil";
+import { findDialogTrigger, pickOption } from "@/testutil";
 
 const path = deep.path<{ rack: number }>();
 
@@ -61,7 +61,7 @@ describe("NI.Device.TYPED_SOURCE", async () => {
     const onConfigure = vi.fn();
     await renderSelect(onConfigure);
     fireEvent.click(await findDialogTrigger());
-    fireEvent.click(await screen.findByText(dev.name));
+    await pickOption(dev.name, "Search devices...");
     await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
     await waitFor(() => expect(onConfigure).toHaveBeenCalledWith(dev.key));
   });
@@ -71,7 +71,7 @@ describe("NI.Device.TYPED_SOURCE", async () => {
     const onConfigure = vi.fn();
     await renderSelect(onConfigure);
     fireEvent.click(await findDialogTrigger());
-    fireEvent.click(await screen.findByText(dev.name));
+    await pickOption(dev.name, "Search devices...");
     await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
     expect((await findDialogTrigger()).textContent).toContain(dev.name);
     expect(onConfigure).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe("NI.Device.TYPED_SOURCE", async () => {
     const dev = await create("dev2");
     await renderSelect(vi.fn());
     fireEvent.click(await findDialogTrigger());
-    fireEvent.click(await screen.findByText(dev.name));
+    await pickOption(dev.name, "Search devices...");
     await waitFor(async () =>
       expect((await findDialogTrigger()).textContent).toContain("Disconnected"),
     );
