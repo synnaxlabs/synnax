@@ -38,21 +38,26 @@ func (b Breakpoint) Validate() error {
 	return v.Error()
 }
 
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType string
+// Type selects the variant of a scale.
+type Type string
 
 const (
-	// LinearScaleType maps raw values to engineering units with a slope and offset.
-	LinearScaleType ScaleType = "linear"
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = "map"
-	// TableScaleType maps raw values to engineering units by linear interpolation
-	// between the breakpoints, and clips raw values outside the table to its first or
-	// last scaled value.
-	TableScaleType ScaleType = "table"
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = "polynomial"
+	TypeLinear     Type = "linear"
+	TypeMapped     Type = "map"
+	TypeTable      Type = "table"
+	TypePolynomial Type = "polynomial"
 )
+
+// IsValid reports whether t is one of the defined Type
+// values.
+func (t Type) IsValid() bool {
+	switch t {
+	case TypeLinear, TypeMapped, TypeTable, TypePolynomial:
+		return true
+	default:
+		return false
+	}
+}
 
 // ScaleVariant is implemented by every Scale variant.
 type ScaleVariant interface {
@@ -159,24 +164,24 @@ func (u Scale) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return enc.WriteToken(jsontext.Null)
 	case LinearScale:
 		return json.MarshalEncode(enc, struct {
-			Type ScaleType `json:"type"`
+			Type Type `json:"type"`
 			LinearScale
-		}{Type: LinearScaleType, LinearScale: v})
+		}{Type: TypeLinear, LinearScale: v})
 	case MapScale:
 		return json.MarshalEncode(enc, struct {
-			Type ScaleType `json:"type"`
+			Type Type `json:"type"`
 			MapScale
-		}{Type: MapScaleType, MapScale: v})
+		}{Type: TypeMapped, MapScale: v})
 	case TableScale:
 		return json.MarshalEncode(enc, struct {
-			Type ScaleType `json:"type"`
+			Type Type `json:"type"`
 			TableScale
-		}{Type: TableScaleType, TableScale: v})
+		}{Type: TypeTable, TableScale: v})
 	case PolynomialScale:
 		return json.MarshalEncode(enc, struct {
-			Type ScaleType `json:"type"`
+			Type Type `json:"type"`
 			PolynomialScale
-		}{Type: PolynomialScaleType, PolynomialScale: v})
+		}{Type: TypePolynomial, PolynomialScale: v})
 	default:
 		return errors.Newf("Scale: unknown variant %T", v)
 	}
@@ -194,7 +199,7 @@ func (u *Scale) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	opts := dec.Options()
 	var disc struct {
-		Type ScaleType `json:"type"`
+		Type Type `json:"type"`
 	}
 	if err := json.Unmarshal(
 		data, &disc, opts, json.RejectUnknownMembers(false),
@@ -202,9 +207,9 @@ func (u *Scale) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case LinearScaleType:
+	case TypeLinear:
 		var v struct {
-			Type ScaleType `json:"type"`
+			Type Type `json:"type"`
 			LinearScale
 		}
 		v.LinearScale.SetDefaults()
@@ -212,9 +217,9 @@ func (u *Scale) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.LinearScale
-	case MapScaleType:
+	case TypeMapped:
 		var v struct {
-			Type ScaleType `json:"type"`
+			Type Type `json:"type"`
 			MapScale
 		}
 		v.MapScale.SetDefaults()
@@ -222,18 +227,18 @@ func (u *Scale) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MapScale
-	case TableScaleType:
+	case TypeTable:
 		var v struct {
-			Type ScaleType `json:"type"`
+			Type Type `json:"type"`
 			TableScale
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
 		u.Variant = v.TableScale
-	case PolynomialScaleType:
+	case TypePolynomial:
 		var v struct {
-			Type ScaleType `json:"type"`
+			Type Type `json:"type"`
 			PolynomialScale
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
@@ -251,16 +256,16 @@ func (u *Scale) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 // Type returns the type of the active variant, or an empty type when there is none.
-func (u Scale) Type() ScaleType {
+func (u Scale) Type() Type {
 	switch u.Variant.(type) {
 	case LinearScale:
-		return LinearScaleType
+		return TypeLinear
 	case MapScale:
-		return MapScaleType
+		return TypeMapped
 	case TableScale:
-		return TableScaleType
+		return TypeTable
 	case PolynomialScale:
-		return PolynomialScaleType
+		return TypePolynomial
 	}
 	return ""
 }

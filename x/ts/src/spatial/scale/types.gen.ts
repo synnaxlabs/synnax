@@ -14,6 +14,10 @@ import { z } from "zod";
 import * as spatial from "@/spatial/types.gen";
 import { zod } from "@/zod";
 
+export const TYPES = ["linear", "map", "table", "polynomial"] as const;
+export const typeZ = z.enum(TYPES);
+export type Type = z.infer<typeof typeZ>;
+
 /** Breakpoint is one point of a table scale. */
 export const breakpointZ = z.object({
   /** preScaled is the raw value at the breakpoint. */
@@ -72,10 +76,6 @@ export const polynomialScaleZ = z.object({
 });
 export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
 
-export const SCALE_TYPES = ["linear", "map", "table", "polynomial"] as const;
-export const scaleTypeZ = z.enum(SCALE_TYPES);
-export type ScaleType = z.infer<typeof scaleTypeZ>;
-
 /** Scale transforms raw hardware values to engineering units. */
 export const scaleZ = z.discriminatedUnion("type", [
   linearScaleZ,
@@ -86,7 +86,7 @@ export const scaleZ = z.discriminatedUnion("type", [
 export type Scale = LinearScale | MapScale | TableScale | PolynomialScale;
 
 export const SCALE_SCHEMAS: {
-  [K in ScaleType]: z.ZodType<Extract<Scale, { type: K }>>;
+  [K in Type]: z.ZodType<Extract<Scale, { type: K }>>;
 } = {
   linear: linearScaleZ,
   map: mapScaleZ,

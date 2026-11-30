@@ -54,7 +54,10 @@ var _ = Describe("Scale", func() {
 			v0.Scale{Variant: v0.LinearScale{Slope: math.NaN()}}, false),
 		Entry("a non-finite breakpoint",
 			v0.Scale{Variant: v0.TableScale{
-				Breakpoints: []v0.Breakpoint{{PreScaled: math.Inf(1)}},
+				Breakpoints: []v0.Breakpoint{
+					{PreScaled: 0},
+					{PreScaled: 1, Scaled: math.Inf(1)},
+				},
 			}}, false),
 		Entry("a table with one breakpoint",
 			v0.Scale{Variant: v0.TableScale{

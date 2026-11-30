@@ -16,27 +16,21 @@ import "github.com/synnaxlabs/x/scale/versions/v0"
 // Breakpoint is one point of a table scale.
 type Breakpoint = v0.Breakpoint
 
+// Type selects the variant of a scale.
+type Type = v0.Type
+
+const (
+	TypeLinear     Type = v0.TypeLinear
+	TypeMapped     Type = v0.TypeMapped
+	TypeTable      Type = v0.TypeTable
+	TypePolynomial Type = v0.TypePolynomial
+)
+
 // Scale transforms raw hardware values to engineering units.
 type Scale = v0.Scale
 
 // ScaleVariant is implemented by every Scale variant.
 type ScaleVariant = v0.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = v0.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and offset.
-	LinearScaleType ScaleType = v0.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = v0.MapScaleType
-	// TableScaleType maps raw values to engineering units by linear interpolation
-	// between the breakpoints, and clips raw values outside the table to its first or
-	// last scaled value.
-	TableScaleType ScaleType = v0.TableScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = v0.PolynomialScaleType
-)
 
 // LinearScale maps raw values to engineering units with a slope and offset.
 type LinearScale = v0.LinearScale
