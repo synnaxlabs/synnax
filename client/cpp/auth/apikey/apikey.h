@@ -79,7 +79,7 @@ public:
         delete_client(std::move(delete_client)) {}
 
     /// @brief creates an API key for the subject, or for the caller when the subject
-    /// is empty.
+    /// is empty. Returns a validation error when the name is empty.
     [[nodiscard]] std::pair<New, x::errors::Error>
     create(const std::string &name, const resource::ID &subject = {}) const {
         grpc::auth::APIKeyCreateRequest req;
