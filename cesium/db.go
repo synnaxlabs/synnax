@@ -57,6 +57,8 @@ type DB struct {
 	*options
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
+	// guard catches a skip predicate of a writer that calls into the DB.
+	guard skipGuard
 	// run orders the start of Run against Close.
 	run lifetime.Guard
 	mu  struct {
@@ -78,6 +80,7 @@ type channelDBs struct {
 // group that fails, for example on a validation error, leaves the groups before it
 // committed.
 func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -114,6 +117,7 @@ func (db *DB) Read(
 	tr telem.TimeRange,
 	keys ...channel.Key,
 ) (frame Frame, err error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return frame, ErrDBClosed
 	}
@@ -135,6 +139,7 @@ func (db *DB) Read(
 
 // Metrics returns current metrics for the database.
 func (db *DB) Metrics() Metrics {
+	db.guard.check()
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var size telem.Size

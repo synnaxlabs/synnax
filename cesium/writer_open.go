@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/virtual"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -109,6 +110,7 @@ func (c WriterConfig) unaryConfig() unary.WriterConfig {
 // OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
 // ErrDBClosed if db is closed.
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
+	db.guard.check()
 	return db.newWriter(ctx, cfgs...)
 }
 
@@ -151,7 +153,7 @@ func (db *DB) newWriter(
 	if err = openDataWriters(ctx, dbs, cfg, domainWriters); err != nil {
 		return nil, err
 	}
-	return assembleWriter(cfg, domainWriters, virtualWriters), nil
+	return assembleWriter(cfg, domainWriters, virtualWriters, &db.guard), nil
 }
 
 // assembleWriter returns a Writer of cfg over the opened writers.
@@ -159,15 +161,21 @@ func assembleWriter(
 	cfg WriterConfig,
 	domainWriters map[ChannelKey]*idxWriter,
 	virtualWriters map[ChannelKey]*virtual.Writer,
+	guard *skipGuard,
 ) *Writer {
-	return &Writer{
+	w := &Writer{
 		internal: slices.SortedFunc(
 			maps.Values(domainWriters),
 			func(a, b *idxWriter) int { return cmp.Compare(a.idx.ch.Key, b.idx.ch.Key) },
 		),
 		virtual:    &virtualWriter{internal: virtualWriters},
 		autoCommit: *cfg.EnableAutoCommit,
+		guard:      guard,
 	}
+	if invariants.Enabled {
+		w.guarded = w.callSkip
+	}
+	return w
 }
 
 // channelDBsFor returns cfg, and the DBs of its channels and of their indexes. Writers

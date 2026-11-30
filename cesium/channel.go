@@ -23,6 +23,7 @@ import (
 // CreateChannel creates a channel in the database. It waits for a DeleteTimeRange on
 // the index of a channel in ch to return, and returns ctx.Err() if ctx ends first.
 func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -54,6 +55,7 @@ func (db *DB) RetrieveChannels(
 	ctx context.Context,
 	keys ...ChannelKey,
 ) ([]Channel, error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
@@ -72,6 +74,7 @@ func (db *DB) RetrieveChannels(
 
 // RetrieveChannel retrieves one channel from the database.
 func (db *DB) RetrieveChannel(ctx context.Context, key ChannelKey) (Channel, error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return Channel{}, ErrDBClosed
 	}

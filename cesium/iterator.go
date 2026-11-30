@@ -57,7 +57,9 @@ type Iterator struct {
 	chunkSize int64
 	frame     Frame
 	ins       alamos.Instrumentation
-	closed    bool
+	// guard catches a skip predicate of a writer that calls into the iterator.
+	guard  *skipGuard
+	closed bool
 }
 
 // Next reads all data occupying the next span of time, returning true if any channel
@@ -87,6 +89,7 @@ func (i *Iterator) NextChunks(
 	span telem.TimeSpan,
 	emit func(Frame) error,
 ) (bool, error) {
+	i.guard.check()
 	return i.read(ctx, span, false, emit)
 }
 
@@ -97,12 +100,14 @@ func (i *Iterator) PrevChunks(
 	span telem.TimeSpan,
 	emit func(Frame) error,
 ) (bool, error) {
+	i.guard.check()
 	return i.read(ctx, span, true, emit)
 }
 
 // SeekFirst moves the iterator to the start of its bounds, returning true if any
 // channel holds data there.
 func (i *Iterator) SeekFirst() bool {
+	i.guard.check()
 	ctx := context.Background()
 	return i.each(func(u *unary.Iterator) bool { return u.SeekFirst(ctx) })
 }
@@ -110,18 +115,21 @@ func (i *Iterator) SeekFirst() bool {
 // SeekLast moves the iterator to the end of its bounds, returning true if any channel
 // holds data there.
 func (i *Iterator) SeekLast() bool {
+	i.guard.check()
 	ctx := context.Background()
 	return i.each(func(u *unary.Iterator) bool { return u.SeekLast(ctx) })
 }
 
 // SeekLE moves the iterator to the last sample at or before ts.
 func (i *Iterator) SeekLE(ts telem.TimeStamp) bool {
+	i.guard.check()
 	ctx := context.Background()
 	return i.each(func(u *unary.Iterator) bool { return u.SeekLE(ctx, ts) })
 }
 
 // SeekGE moves the iterator to the first sample at or after ts.
 func (i *Iterator) SeekGE(ts telem.TimeStamp) bool {
+	i.guard.check()
 	ctx := context.Background()
 	return i.each(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
 }
@@ -149,6 +157,7 @@ func (i *Iterator) Error() error {
 // SetBounds sets the iterator's bounds. The iterator is invalidated, and will not be
 // valid until a seeking call is made.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
+	i.guard.check()
 	i.each(func(u *unary.Iterator) bool { u.SetBounds(bounds); return true })
 }
 
@@ -158,6 +167,7 @@ func (i *Iterator) Value() Frame { return i.frame }
 // Close closes the iterator and returns the error that stopped it, unless a seek or
 // SetBounds has cleared that error since. Closing a closed iterator returns nil.
 func (i *Iterator) Close() error {
+	i.guard.check()
 	if i.closed {
 		return nil
 	}
