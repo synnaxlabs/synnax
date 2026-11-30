@@ -21,6 +21,7 @@ import { CSS } from "@/platform/css";
 import { EnumValues } from "@/platform/icd/EnumValues";
 import { binaryOptionsOf, numberOptionsOf } from "@/platform/icd/number";
 import { Optional, Options } from "@/platform/icd/Options";
+import { within } from "@/platform/icd/pointer";
 
 type Field = icd.BinaryField | icd.TextField | icd.JSONField;
 type Encoding = "binary" | icd.TextFieldType | "json";
@@ -403,7 +404,7 @@ const namePointer = (name: string): string => {
 
 /** @returns whether a field at one of pointers reads the value at pointer or in it. */
 const pointerTaken = (pointers: string[], pointer: string): boolean =>
-  pointers.some((p) => p === pointer || p.startsWith(`${pointer}/`));
+  pointers.some((p) => within(p, pointer));
 
 /**
  * @returns a numbered name that no field takes, and the pointer of the same number,
