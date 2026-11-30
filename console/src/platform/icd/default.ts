@@ -68,14 +68,10 @@ const PARSERS: { [T in Type]: (text: string) => Default<T> } = {
 };
 
 /**
- * The default that a field of each type takes when it gains one: zero, false, empty,
- * null JSON, a random UUID, or the time of each write.
+ * The default that a written field of each type takes when it gains one: zero, false,
+ * empty, null JSON, a random UUID, or the time of each write.
  */
-export const ZERO_DEFAULTS: {
-  [T in icd.JSONField["type"]]: NonNullable<
-    Extract<icd.JSONField, { type: T }>["default"]
-  >;
-} = {
+export const ZERO_DEFAULTS: { [T in Type]: Default<T> } = {
   float: 0,
   integer: "0",
   unsigned: "0",
