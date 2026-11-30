@@ -95,8 +95,8 @@ jobs:
       actions: read
       contents: read
     env:
-      # The station's address on the instrument subnet, where the cRIO reaches the Core.
-      CORE_HOST: 192.168.50.10
+      # The station's address on the office network, where the cRIO reaches the Core.
+      CORE_HOST: 10.1.10.200
       CORE_PORT: 9190
     steps:
       - name: Checkout repository

@@ -13,7 +13,10 @@ import { bounds } from "@/spatial/bounds";
 import { box } from "@/spatial/box";
 import type { dimensions } from "@/spatial/dimensions";
 import { location } from "@/spatial/location";
+import type { LinearScale, MapScale } from "@/spatial/scale/types.gen";
 import { xy } from "@/spatial/xy";
+
+export * from "@/spatial/scale/types.gen";
 
 export interface XYTransformT {
   offset: xy.Crude;
@@ -130,6 +133,14 @@ export class Transform<T extends numeric.Value = number> {
     upper?: T,
   ): Transform<T> {
     return new Transform<T>().scale(upperOrBound, upper);
+  }
+
+  /** @returns a transform that applies a stored linear or map scale. */
+  static fromScale(s: LinearScale | MapScale): Transform {
+    if (s.type === "linear") return Transform.magnify(s.slope).translate(s.offset);
+    const { lower, upper } = s.scaled;
+    const t = Transform.scale<number>(s.preScaled);
+    return (lower > upper ? t.invert() : t).scale(lower, upper);
   }
 
   /** @returns a copy whose next operation translates by value. */
