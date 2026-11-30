@@ -60,25 +60,29 @@ message Connection {
 
 // Read binds a node, or a member of its structure value, to a channel.
 message Read {
+  // key is the channel key as a string, which keys the binding in the list.
+  string key = 1;
   // node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
   // identifier alone in namespace 0.
-  string node = 1;
+  string node = 2;
   // field is the path to a member of the node's structure value. Names join with '.',
   // and '&' escapes the next character. Empty binds the whole value.
-  string field = 2;
+  string field = 3;
   // index is the index channel of the channel.
-  uint32 index = 3;
+  uint32 index = 4;
   // channel is the channel that holds the samples of the node.
-  uint32 channel = 4;
+  uint32 channel = 5;
 }
 
 // Write binds a node to the channel that commands it.
 message Write {
+  // key is the channel key as a string, which keys the binding in the list.
+  string key = 1;
   // node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
   // identifier alone in namespace 0.
-  string node = 1;
+  string node = 2;
   // channel is the channel that commands the node.
-  uint32 channel = 2;
+  uint32 channel = 3;
 }
 
 // StatusDetails identifies the server and rack that a status pertains to.
@@ -105,8 +109,10 @@ message Server {
   repeated Read reads = 5;
   // writes bind the nodes that write tasks command to channels.
   repeated Write writes = 6;
+  // unresolved hold the bindings that wait for the scan task to resolve them.
+  repeated Unresolved unresolved = 7;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 7;
+  optional .service.status.pb.Status status = 8;
 }
 
 // Identity holds the server fields that the connect form and the scanner's certificate
@@ -207,6 +213,29 @@ message SecuritySignAndEncryptPayload {
   // server_trust is which server certificates the Driver trusts.
   ServerTrust server_trust = 3;
 }
+message UnresolvedReadPayload {
+  // key is the channel key as a string, which keys the binding in the list.
+  string key = 1;
+  // node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
+  // identifier alone in namespace 0.
+  string node = 2;
+  // field is the path to a member of the node's structure value. Names join with '.',
+  // and '&' escapes the next character. Empty binds the whole value.
+  string field = 3;
+  // index is the index channel of the channel.
+  uint32 index = 4;
+  // channel is the channel that holds the samples of the node.
+  uint32 channel = 5;
+}
+message UnresolvedWritePayload {
+  // key is the channel key as a string, which keys the binding in the list.
+  string key = 1;
+  // node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
+  // identifier alone in namespace 0.
+  string node = 2;
+  // channel is the channel that commands the node.
+  uint32 channel = 3;
+}
 
 // Auth is how the Driver logs in to the server.
 message Auth {
@@ -232,6 +261,16 @@ message Security {
     SecurityNonePayload none = 1;
     SecuritySignPayload sign = 2;
     SecuritySignAndEncryptPayload sign_and_encrypt = 3;
+  }
+}
+
+// Unresolved is a binding whose node ID names its namespace by index, as
+// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+// it connects to the server.
+message Unresolved {
+  oneof variant {
+    UnresolvedReadPayload read = 1;
+    UnresolvedWritePayload write = 2;
   }
 }
 
