@@ -405,11 +405,9 @@ func (ps *ProgramState) readSeries(
 // writeChannel buffers data and time for key, with data converted to the data type of
 // the channel. It fails, and buffers nothing, when data does not convert.
 func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error {
-	if dt, ok := ps.dataTypes[key]; ok {
-		var err error
-		if data, err = telem.Convert(data, dt); err != nil {
-			return errors.Wrapf(err, "write to %s", ps.channelText(key))
-		}
+	data, err := telem.Convert(data, ps.dataTypes[key])
+	if err != nil {
+		return errors.Wrapf(err, "write to %s", ps.channelText(key))
 	}
 	idx := ps.indexes[key]
 	if idx != 0 {
