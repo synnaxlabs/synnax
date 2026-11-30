@@ -264,4 +264,32 @@ var _ = Describe("DB Metadata Operations", func() {
 				db, telem.TimeRangeMax)).To(BeTrue())
 		})
 	})
+
+	Describe("Retain", func() {
+		var db *unary.DB
+		BeforeEach(func(ctx SpecContext) {
+			db = MustSucceed(unary.Open(ctx, unary.Config{
+				FS:        xfs.NewMem(),
+				MetaCodec: json.Codec,
+				Channel: channel.Channel{
+					Key:      GenerateChannelKey(),
+					Name:     "test",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				},
+			}))
+		})
+
+		It("Should keep the DB open until the release", func() {
+			release := MustSucceed(db.Retain())
+			Expect(db.Close()).To(MatchError(resource.ErrOpen))
+			release()
+			Expect(db.Close()).To(Succeed())
+		})
+
+		It("Should return ErrDBClosed if the DB is closed", func() {
+			Expect(db.Close()).To(Succeed())
+			Expect(db.Retain()).Error().To(MatchError(unary.ErrDBClosed))
+		})
+	})
 })

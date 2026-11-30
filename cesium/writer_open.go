@@ -508,7 +508,8 @@ func openDataWriters(
 }
 
 // openDataOnlyIdxWriter opens an idxWriter for the index of the data channel ch when
-// the writer does not write that index.
+// the writer does not write that index. The index's DB stays open until the idxWriter
+// closes.
 func openDataOnlyIdxWriter(
 	cfg WriterConfig,
 	idx unary.DB,
@@ -524,6 +525,10 @@ func openDataOnlyIdxWriter(
 		)
 	}
 	idxW.writingToIdx = false
+	var err error
+	if idxW.idx.release, err = idx.Retain(); err != nil {
+		return nil, err
+	}
 	return idxW, nil
 }
 
