@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	http "github.com/synnaxlabs/x/http/versions/v0"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // repairRequest drops the header and query parameter rows with no name, which the
@@ -109,3 +110,13 @@ var WriteRepairMigration = repairMigration(
 	"v64_http_write_repair_rows",
 	RepairWriteConfig,
 )
+
+// maxReadRate is the highest polling rate that a read config may hold.
+const maxReadRate telem.Rate = 10000
+
+// ClampReadRate lowers a polling rate above the maximum, which an older Core stored
+// before the rule.
+func ClampReadRate(c *ReadConfig) { c.Rate = min(c.Rate, maxReadRate) }
+
+// ReadRateMigration clamps the polling rate of each stored read config.
+var ReadRateMigration = repairMigration("v64_http_read_rate_max", ClampReadRate)
