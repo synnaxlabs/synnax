@@ -137,6 +137,23 @@ var _ = Describe("ServiceConfig", func() {
 })
 
 var _ = Describe("Service", func() {
+	Describe("Create", func() {
+		It("Should refuse a secret whose key exists", func(ctx SpecContext) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			s := createSecret(ctx, "Before", "a")
+			Expect(create(AuthedCtx(ctx, u),
+				apisecret.CreateRequest{Secrets: []apisecret.Input{{
+					Key:    s.Base().Key,
+					Source: secret.SourceStored,
+					Name:   "After",
+					Value:  "b",
+				}}},
+			)).Error().To(MatchError(validate.ErrValidation))
+			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("Before"))
+		})
+	})
+
 	Describe("Set", func() {
 		It("Should create stored and file secrets and never return a value",
 			func(ctx SpecContext) {

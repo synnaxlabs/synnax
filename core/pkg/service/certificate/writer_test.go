@@ -34,11 +34,27 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Writer", func() {
 	var e *env
 	BeforeEach(func(ctx SpecContext) { e = newEnv(ctx, telem.Hour) })
+
+	Describe("Create", func() {
+		It("Should refuse a key that exists", func(ctx SpecContext) {
+			pemText := newCertificate(newKey(), "plant", 24*time.Hour)
+			c := e.create(ctx, stored("Plant", pemText), nil)
+			again := certificate.Certificate{Variant: certificate.StoredCertificate{
+				Base: certificate.Base{Key: c.Base().Key, Name: "Other"},
+				Pem:  pemText,
+			}}
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Create(ctx, &again, nil)
+			})).To(MatchError(validate.ErrValidation))
+			Expect(e.retrieve(ctx, c.Base().Key).Base().Name).To(Equal("Plant"))
+		})
+	})
 
 	Describe("Set", func() {
 		It("Should read the details of a stored certificate", func(ctx SpecContext) {

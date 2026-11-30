@@ -129,6 +129,30 @@ func (in Input) certificate() (Certificate, error) {
 	return c, nil
 }
 
+// CreateRequest holds the certificates to create.
+type CreateRequest struct {
+	// Certificates are the certificates to create.
+	Certificates []Input `json:"certificates"`
+}
+
+// CreateResponse holds the created certificates.
+type CreateResponse struct {
+	// Certificates are the created certificates, with their keys.
+	Certificates []Certificate `json:"certificates"`
+}
+
+// Create creates the certificates. A private key is saved as a secret that the
+// certificate uses. It returns a validation error when a certificate with one of the
+// keys exists.
+func (s *Service) Create(
+	ctx context.Context,
+	tx gorp.Tx,
+	req CreateRequest,
+) (CreateResponse, error) {
+	certs, err := write(ctx, req.Certificates, s.internal.NewWriter(tx).Create)
+	return CreateResponse{Certificates: certs}, err
+}
+
 // SetRequest holds the certificates to create or replace.
 type SetRequest struct {
 	// Certificates are the certificates to create or replace.
@@ -148,19 +172,27 @@ func (s *Service) Set(
 	tx gorp.Tx,
 	req SetRequest,
 ) (SetResponse, error) {
-	w := s.internal.NewWriter(tx)
-	res := SetResponse{Certificates: make([]Certificate, len(req.Certificates))}
-	for i, in := range req.Certificates {
+	certs, err := write(ctx, req.Certificates, s.internal.NewWriter(tx).Set)
+	return SetResponse{Certificates: certs}, err
+}
+
+func write(
+	ctx context.Context,
+	inputs []Input,
+	write func(context.Context, *Certificate, []byte) error,
+) ([]Certificate, error) {
+	certs := make([]Certificate, len(inputs))
+	for i, in := range inputs {
 		c, err := in.certificate()
 		if err != nil {
-			return SetResponse{}, err
+			return nil, err
 		}
-		if err = w.Set(ctx, &c, []byte(in.PrivateKeyPem)); err != nil {
-			return SetResponse{}, err
+		if err = write(ctx, &c, []byte(in.PrivateKeyPem)); err != nil {
+			return nil, err
 		}
-		res.Certificates[i] = c
+		certs[i] = c
 	}
-	return res, nil
+	return certs, nil
 }
 
 var _ bind.Named = RetrieveRequest{}

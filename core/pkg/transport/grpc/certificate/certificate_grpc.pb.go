@@ -130,6 +130,106 @@ var CertificateRetrieveService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	CertificateCreateService_Exec_FullMethodName = "/grpc.certificate.CertificateCreateService/Exec"
+)
+
+// CertificateCreateServiceClient is the client API for CertificateCreateService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type CertificateCreateServiceClient interface {
+	Exec(ctx context.Context, in *CreateRequest, opts ...grpc.CallOption) (*CreateResponse, error)
+}
+
+type certificateCreateServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewCertificateCreateServiceClient(cc grpc.ClientConnInterface) CertificateCreateServiceClient {
+	return &certificateCreateServiceClient{cc}
+}
+
+func (c *certificateCreateServiceClient) Exec(ctx context.Context, in *CreateRequest, opts ...grpc.CallOption) (*CreateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateResponse)
+	err := c.cc.Invoke(ctx, CertificateCreateService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CertificateCreateServiceServer is the server API for CertificateCreateService service.
+// All implementations should embed UnimplementedCertificateCreateServiceServer
+// for forward compatibility.
+type CertificateCreateServiceServer interface {
+	Exec(context.Context, *CreateRequest) (*CreateResponse, error)
+}
+
+// UnimplementedCertificateCreateServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedCertificateCreateServiceServer struct{}
+
+func (UnimplementedCertificateCreateServiceServer) Exec(context.Context, *CreateRequest) (*CreateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedCertificateCreateServiceServer) testEmbeddedByValue() {}
+
+// UnsafeCertificateCreateServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to CertificateCreateServiceServer will
+// result in compilation errors.
+type UnsafeCertificateCreateServiceServer interface {
+	mustEmbedUnimplementedCertificateCreateServiceServer()
+}
+
+func RegisterCertificateCreateServiceServer(s grpc.ServiceRegistrar, srv CertificateCreateServiceServer) {
+	// If the following call panics, it indicates UnimplementedCertificateCreateServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&CertificateCreateService_ServiceDesc, srv)
+}
+
+func _CertificateCreateService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CertificateCreateServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CertificateCreateService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CertificateCreateServiceServer).Exec(ctx, req.(*CreateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// CertificateCreateService_ServiceDesc is the grpc.ServiceDesc for CertificateCreateService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var CertificateCreateService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.certificate.CertificateCreateService",
+	HandlerType: (*CertificateCreateServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _CertificateCreateService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/certificate/certificate.proto",
+}
+
+const (
 	CertificateSetService_Exec_FullMethodName = "/grpc.certificate.CertificateSetService/Exec"
 )
 

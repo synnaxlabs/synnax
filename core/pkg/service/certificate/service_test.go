@@ -331,7 +331,7 @@ func (e *env) create(
 ) certificate.Certificate {
 	GinkgoHelper()
 	Expect(e.write(ctx, func(w certificate.Writer) error {
-		return w.Set(ctx, &c, privateKey)
+		return w.Create(ctx, &c, privateKey)
 	})).To(Succeed())
 	return c
 }

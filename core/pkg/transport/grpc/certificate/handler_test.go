@@ -34,19 +34,19 @@ var details = svccertificate.Details{
 	Sha256:    "bb",
 }
 
-var _ = Describe("Set", func() {
+var _ = Describe("Create", func() {
 	It("Should decode a file certificate input", func(ctx SpecContext) {
-		var received certificate.SetRequest
-		transport.CertificateSet.BindHandler(func(
+		var received certificate.CreateRequest
+		transport.CertificateCreate.BindHandler(func(
 			_ context.Context,
-			req certificate.SetRequest,
-		) (certificate.SetResponse, error) {
+			req certificate.CreateRequest,
+		) (certificate.CreateResponse, error) {
 			received = req
-			return certificate.SetResponse{}, nil
+			return certificate.CreateResponse{}, nil
 		})
-		client := grpccertificate.NewCertificateSetServiceClient(conn)
+		client := grpccertificate.NewCertificateCreateServiceClient(conn)
 		keyFile := "key.pem"
-		MustSucceed(client.Exec(ctx, &grpccertificate.SetRequest{
+		MustSucceed(client.Exec(ctx, &grpccertificate.CreateRequest{
 			Certificates: []*grpccertificate.Input{{
 				Name:            "Plant",
 				Source:          string(secret.SourceFile),
