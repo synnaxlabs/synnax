@@ -9,15 +9,19 @@
 
 from synnax.opcua.server.actions_gen import (
     Action,
+    DisableValidationPayload,
     InsertPayload,
     MovePayload,
     PinPayload,
     RemovePayload,
+    ResetTrustPayload,
     SetPayload,
+    disable_validation,
     insert,
     move,
     pin,
     remove,
+    reset_trust,
     set,
 )
 from synnax.opcua.server.client import Client
@@ -73,6 +77,7 @@ __all__ = [
     "Client",
     "Connection",
     "Cursor",
+    "DisableValidationPayload",
     "FirstUseServerTrust",
     "InsertPayload",
     "Key",
@@ -84,6 +89,7 @@ __all__ = [
     "Read",
     "ReadUnresolved",
     "RemovePayload",
+    "ResetTrustPayload",
     "SecuredChannel",
     "Security",
     "SecurityPolicy",
@@ -101,10 +107,12 @@ __all__ = [
     "WhereInput",
     "Write",
     "WriteUnresolved",
+    "disable_validation",
     "insert",
     "move",
     "pin",
     "remove",
+    "reset_trust",
     "resource_id",
     "set",
 ]

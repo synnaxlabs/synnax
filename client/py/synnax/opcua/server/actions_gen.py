@@ -39,6 +39,18 @@ class PinPayload(BaseModel):
     certificate: certificate_.Key
 
 
+class DisableValidationPayload(BaseModel):
+    """Makes a secured connection accept any server certificate. It fails when the
+    connection is not secured.
+    """
+
+
+class ResetTrustPayload(BaseModel):
+    """Makes a secured connection trust the first certificate it receives again. It
+    fails when the connection is not secured.
+    """
+
+
 # Replaces the value at a path. It creates the absent objects on the path, and
 # does nothing when the path goes through a missing list entry.
 SetPayload = patch.Set
@@ -66,6 +78,16 @@ class PinAction(BaseModel):
     pin: PinPayload
 
 
+class DisableValidationAction(BaseModel):
+    type: Literal["disable_validation"] = "disable_validation"
+    disable_validation: DisableValidationPayload
+
+
+class ResetTrustAction(BaseModel):
+    type: Literal["reset_trust"] = "reset_trust"
+    reset_trust: ResetTrustPayload
+
+
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -88,7 +110,14 @@ class MoveAction(BaseModel):
 
 # Action is a discriminated union for all Server mutations.
 Action = Annotated[
-    CreateAction | PinAction | SetAction | RemoveAction | InsertAction | MoveAction,
+    CreateAction
+    | PinAction
+    | DisableValidationAction
+    | ResetTrustAction
+    | SetAction
+    | RemoveAction
+    | InsertAction
+    | MoveAction,
     Field(discriminator="type"),
 ]
 
@@ -99,6 +128,14 @@ def create(payload: CreatePayload) -> CreateAction:
 
 def pin(payload: PinPayload) -> PinAction:
     return PinAction(pin=payload)
+
+
+def disable_validation(payload: DisableValidationPayload) -> DisableValidationAction:
+    return DisableValidationAction(disable_validation=payload)
+
+
+def reset_trust(payload: ResetTrustPayload) -> ResetTrustAction:
+    return ResetTrustAction(reset_trust=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

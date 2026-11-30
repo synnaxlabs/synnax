@@ -45,6 +45,22 @@ struct PinPayload {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief DisableValidationPayload makes a secured connection accept any server
+/// certificate. It fails when the connection is not secured.
+struct DisableValidationPayload {
+
+    static DisableValidationPayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief ResetTrustPayload makes a secured connection trust the first certificate it
+/// receives again. It fails when the connection is not secured.
+struct ResetTrustPayload {
+
+    static ResetTrustPayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief SetPayload replaces the value at a path. It creates the absent objects on the
 /// path, and does nothing when the path goes through a missing list entry.
 using SetPayload = ::x::patch::Set;
@@ -65,6 +81,8 @@ using MovePayload = ::x::patch::Move;
 using Action = std::variant<
     CreatePayload,
     PinPayload,
+    DisableValidationPayload,
+    ResetTrustPayload,
     SetPayload,
     RemovePayload,
     InsertPayload,
@@ -82,6 +100,16 @@ inline Action create(CreatePayload payload) {
 
 /// @brief returns an Action that carries the given payload.
 inline Action pin(PinPayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action disable_validation(DisableValidationPayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action reset_trust(ResetTrustPayload payload) {
     return payload;
 }
 
@@ -133,10 +161,32 @@ inline x::json::json PinPayload::to_json() const {
     return j;
 }
 
+inline DisableValidationPayload DisableValidationPayload::parse(x::json::Parser) {
+    return DisableValidationPayload{};
+}
+
+inline x::json::json DisableValidationPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    return j;
+}
+
+inline ResetTrustPayload ResetTrustPayload::parse(x::json::Parser) {
+    return ResetTrustPayload{};
+}
+
+inline x::json::json ResetTrustPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    return j;
+}
+
 inline Action parse_action(x::json::Parser parser) {
     const auto type = parser.field<std::string>("type");
     if (type == "create") return CreatePayload::parse(parser.child("create"));
     if (type == "pin") return PinPayload::parse(parser.child("pin"));
+    if (type == "disable_validation")
+        return DisableValidationPayload::parse(parser.child("disable_validation"));
+    if (type == "reset_trust")
+        return ResetTrustPayload::parse(parser.child("reset_trust"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -154,6 +204,10 @@ inline x::json::json to_json(const Action &value) {
                 type = "create";
             else if constexpr (std::is_same_v<Payload, PinPayload>)
                 type = "pin";
+            else if constexpr (std::is_same_v<Payload, DisableValidationPayload>)
+                type = "disable_validation";
+            else if constexpr (std::is_same_v<Payload, ResetTrustPayload>)
+                type = "reset_trust";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)

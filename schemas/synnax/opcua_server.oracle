@@ -333,6 +333,20 @@ Server struct {
         """
     }
 
+    action DisableValidation {
+        @doc value """
+            makes a secured connection accept any server certificate. It fails when the
+            connection is not secured.
+        """
+    }
+
+    action ResetTrust {
+        @doc value """
+            makes a secured connection trust the first certificate it receives again. It
+            fails when the connection is not secured.
+        """
+    }
+
     action Set = patch.Set
 
     action Remove = patch.Remove

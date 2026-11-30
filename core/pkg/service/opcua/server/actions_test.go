@@ -116,7 +116,7 @@ var _ = Describe("Actions", func() {
 				base.Connection.Security = signed(trust)
 				Expect(server.Reduce(base, a)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("changes only through a pin")),
+					MatchError(ContainSubstring("changes only through a trust action")),
 				))
 			},
 			Entry("a set of the trust", firstUse, set(
@@ -178,8 +178,38 @@ var _ = Describe("Actions", func() {
 						"certificate": uuid.New(),
 					},
 				},
-			))).Error().To(MatchError(ContainSubstring("changes only through a pin")))
+			))).Error().To(
+				MatchError(ContainSubstring("changes only through a trust action")),
+			)
 		})
+
+		disabled := server.ServerTrust{
+			Variant: server.ValidationDisabledServerTrust{},
+		}
+		disable := server.NewDisableValidationAction(server.DisableValidationPayload{})
+		reset := server.NewResetTrustAction(server.ResetTrustPayload{})
+		DescribeTable("Should change the trust with a trust action",
+			func(from server.ServerTrust, a server.Action, to server.ServerTrust) {
+				base.Connection.Security = signed(from)
+				res := MustSucceed(server.Reduce(base, a))
+				Expect(res.Connection.Security).To(Equal(signed(to)))
+			},
+			Entry("disable validation at first use", firstUse, disable, disabled),
+			Entry("disable validation of a pin", pinned, disable, disabled),
+			Entry("reset a pin", pinned, reset, firstUse),
+			Entry("reset disabled validation", disabled, reset, firstUse),
+		)
+
+		DescribeTable("Should refuse a trust action on a connection without security",
+			func(a server.Action) {
+				Expect(server.Reduce(base, a)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("is not secured")),
+				))
+			},
+			Entry("disable validation", disable),
+			Entry("reset the trust", reset),
+		)
 	})
 
 	It("Should ignore a set guarded for another login type", func() {

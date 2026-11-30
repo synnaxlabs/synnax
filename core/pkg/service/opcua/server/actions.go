@@ -29,16 +29,16 @@ func (CreatePayload) Handle(Server) (Server, error) {
 func (p PinPayload) Handle(s Server) (Server, error) {
 	channel, ok := securedChannel(s.Connection)
 	if !ok {
-		return Server{}, pinError("connection.security", "is not secured")
+		return Server{}, trustError("connection.security", "is not secured")
 	}
 	if s.Connection.Endpoint != p.Endpoint {
-		return Server{}, pinError(
+		return Server{}, trustError(
 			"connection.endpoint",
 			"differs from the endpoint that the Driver connected to",
 		)
 	}
 	if channel.Policy != p.Policy {
-		return Server{}, pinError(
+		return Server{}, trustError(
 			"connection.security.policy",
 			"differs from the policy that the Driver connected with",
 		)
@@ -49,28 +49,50 @@ func (p PinPayload) Handle(s Server) (Server, error) {
 		if v.Certificate == p.Certificate {
 			return s, nil
 		}
-		return Server{}, pinError(
+		return Server{}, trustError(
 			"connection.security.server_trust",
 			"pins another certificate",
 		)
 	default:
-		return Server{}, pinError(
+		return Server{}, trustError(
 			"connection.security.server_trust",
 			"does not trust the first certificate",
 		)
 	}
-	channel.ServerTrust = ServerTrust{
-		Variant: PinnedServerTrust{Certificate: p.Certificate},
+	return withTrust(s, channel, PinnedServerTrust{Certificate: p.Certificate}), nil
+}
+
+// Handle makes the secured connection of s accept any server certificate. It returns
+// a validation error when the connection is not secured.
+func (DisableValidationPayload) Handle(s Server) (Server, error) {
+	return setTrust(s, ValidationDisabledServerTrust{})
+}
+
+// Handle makes the secured connection of s trust the first certificate it receives. It
+// returns a validation error when the connection is not secured.
+func (ResetTrustPayload) Handle(s Server) (Server, error) {
+	return setTrust(s, FirstUseServerTrust{})
+}
+
+func setTrust(s Server, trust ServerTrustVariant) (Server, error) {
+	channel, ok := securedChannel(s.Connection)
+	if !ok {
+		return Server{}, trustError("connection.security", "is not secured")
 	}
+	return withTrust(s, channel, trust), nil
+}
+
+func withTrust(s Server, channel SecuredChannel, trust ServerTrustVariant) Server {
+	channel.ServerTrust = ServerTrust{Variant: trust}
 	if _, ok := s.Connection.Security.Variant.(SignSecurity); ok {
 		s.Connection.Security.Variant = SignSecurity{SecuredChannel: channel}
 	} else {
 		s.Connection.Security.Variant = SignAndEncryptSecurity{SecuredChannel: channel}
 	}
-	return s, nil
+	return s
 }
 
-func pinError(path, msg string) error {
+func trustError(path, msg string) error {
 	return validate.PathedError(errors.Wrap(validate.ErrValidation, msg), path)
 }
 
@@ -94,8 +116,9 @@ func (p MovePayload) Handle(s Server) (Server, error) {
 	return apply(s, patch.Move(p))
 }
 
-// apply refuses an action that changes the server trust, as only a pin changes it. An
-// action that secures a connection without security may start it at first use.
+// apply refuses an action that changes the server trust, as only the trust actions
+// change it. An action that secures a connection without security may start it at first
+// use.
 func apply[A patch.Action](s Server, a A) (Server, error) {
 	before, wasSecured := securedChannel(s.Connection)
 	c, err := patch.Begin(a)
@@ -112,9 +135,9 @@ func apply[A patch.Action](s Server, a A) (Server, error) {
 	case wasSecured && after.ServerTrust == before.ServerTrust:
 	case !wasSecured && firstUse:
 	default:
-		return Server{}, pinError(
+		return Server{}, trustError(
 			"connection.security.server_trust",
-			"changes only through a pin",
+			"changes only through a trust action",
 		)
 	}
 	return s, nil

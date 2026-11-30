@@ -48,4 +48,39 @@ describe("opcua.server.reduceAll", () => {
       expect(opcua.server.reduceAll(s, [pin]).next).toEqual(s);
     });
   });
+
+  describe("trust actions", () => {
+    const disable = opcua.server.disableValidation({});
+    const reset = opcua.server.resetTrust({});
+    const certificate = uuid.create();
+
+    it("should disable validation on a secured connection", () => {
+      const { next } = opcua.server.reduceAll(
+        server({ mode: "sign", policy: "Basic256Sha256" }),
+        [disable],
+      );
+      expect(next.connection.security).toMatchObject({
+        serverTrust: { type: "validation_disabled" },
+      });
+    });
+
+    it("should reset a pin to first use", () => {
+      const { next } = opcua.server.reduceAll(
+        server({
+          mode: "sign",
+          policy: "Basic256Sha256",
+          serverTrust: { type: "pinned", certificate },
+        }),
+        [reset],
+      );
+      expect(next.connection.security).toMatchObject({
+        serverTrust: { type: "first_use" },
+      });
+    });
+
+    it("should leave a connection without security as it is", () => {
+      const s = server({ mode: "none" });
+      expect(opcua.server.reduceAll(s, [disable, reset]).next).toEqual(s);
+    });
+  });
 });
