@@ -775,8 +775,8 @@ func validateRuleRanges(table *resolution.Table, diag *diagnostics.Files) {
 }
 
 // validateRestatedRules errors on a field that restates a parent field and loosens one
-// of its rules. Go checks the rules of both, and the other languages check the merged
-// rules, so only a tighter rule means the same in every language.
+// of its rules. Where Go embeds the parent it checks both rules, and elsewhere every
+// language checks the merged rules, so only a tighter rule means the same in both.
 func validateRestatedRules(table *resolution.Table, diag *diagnostics.Files) {
 	check := func(t resolution.Type, extends []resolution.TypeRef, fields []resolution.Field) {
 		parents := resolution.InheritedFields(extends, table)
@@ -791,8 +791,7 @@ func validateRestatedRules(table *resolution.Table, diag *diagnostics.Files) {
 			); rule != "" {
 				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
 					"%s.%s restates the %s rule of its parent with a looser or "+
-						"other value, but Go checks both. A restated rule can only "+
-						"tighten.",
+						"other value. A restated rule can only tighten.",
 					t.QualifiedName, f.Name, rule,
 				))
 			}
