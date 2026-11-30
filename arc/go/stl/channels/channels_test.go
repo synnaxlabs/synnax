@@ -1969,6 +1969,42 @@ var _ = Describe("Channel", func() {
 				Expect(fr.Get(100).Series).To(BeEmpty())
 				Expect(fr.Get(101).Series).To(BeEmpty())
 			})
+			It("Should report a write that does not convert and buffer nothing", func(
+				ctx SpecContext,
+			) {
+				state := channels.NewProgramState([]channels.Digest{
+					{Key: 200, DataType: telem.UUIDT, Index: 201},
+				})
+				host := MustSucceed(channels.NewHost(ctx, nil, state, nil))
+				sink := MustSucceed(host.Create(rnode.Config{
+					Node: ir.Node{
+						Type: "write",
+						Inputs: types.Params{
+							{Name: "channel", Type: types.U32(), Value: uint32(200)},
+						},
+					},
+					State: progState.Node("sink"),
+				}))
+				upstream := progState.Node("upstream")
+				*upstream.Output(0) = telem.NewSeriesV("not-a-uuid")
+				*upstream.OutputTime(0) = telem.NewSeriesSecondsTSV(500)
+				upstream.MarkFresh(0)
+				changed := false
+				var reported error
+				sink.Next(rnode.Context{
+					Context:       ctx,
+					ReserveStamps: testutil.ReserveStamps(0),
+					MarkChanged:   func(int) { changed = true },
+					ReportError:   func(err error) { reported = err },
+				})
+				Expect(changed).To(BeFalse())
+				Expect(reported).To(MatchError(
+					`write to channel 200: value "not-a-uuid" of a string series ` +
+						`is not a uuid`,
+				))
+				_, _, flushed := state.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(flushed).To(BeFalse())
+			})
 			It("Should respect RefreshInputs guard", func(ctx SpecContext) {
 				sink := MustSucceed(factory.Create(rnode.Config{
 					Node: ir.Node{

@@ -5070,5 +5070,97 @@ START => main
 			Expect(got.DataType).To(Equal(telem.UUIDT))
 			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
 		})
+
+		It("Should write a string from a function body into a JSON channel", func(
+			ctx SpecContext,
+		) {
+			out := createVirtualCh(ctx, "body_json_out", telem.JSONT)
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				func output() {
+					%s = "{}"
+				}
+				interval(period=50ms) -> output()
+			`, out.Name)}
+			responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+			DeferCleanup(stop)
+			time.Sleep(20 * time.Millisecond)
+			t := newTask(ctx, newTextFactory(ctx, prog))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+			got := received(responses, out)
+			Expect(got.DataType).To(Equal(telem.JSONT))
+			Expect(got.Data).To(Equal(telem.NewSeriesV("{}").Data))
+		})
+
+		It("Should write the canonical text of a uuid from a function body", func(
+			ctx SpecContext,
+		) {
+			out := createVirtualCh(ctx, "body_uuid_out", telem.UUIDT)
+			id := uuid.New()
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				func output() {
+					%s = "%s"
+				}
+				interval(period=50ms) -> output()
+			`, out.Name, id)}
+			responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+			DeferCleanup(stop)
+			time.Sleep(20 * time.Millisecond)
+			t := newTask(ctx, newTextFactory(ctx, prog))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+			got := received(responses, out)
+			Expect(got.DataType).To(Equal(telem.UUIDT))
+			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
+		})
+
+		It("Should report a function body write that does not convert and run on",
+			func(ctx SpecContext) {
+				bad := createVirtualCh(ctx, "body_bad_uuid", telem.UUIDT)
+				in := createVirtualCh(ctx, "body_after_in", telem.Float32T)
+				out := createVirtualCh(ctx, "body_after_out", telem.Float32T)
+				prog := arc.Text{Raw: fmt.Sprintf(`
+					func output() {
+						%s = "not-a-uuid"
+					}
+					interval(period=50ms) -> output()
+					%s -> %s
+				`, bad.Name, in.Name, out.Name)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-body-write",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+				DeferCleanup(stop)
+				t := MustSucceed(
+					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](
+							svcTask.ResourceID(),
+						)).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Message).To(Equal("Node failed"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						ContainSubstring(bad.Name),
+						ContainSubstring(`"not-a-uuid"`),
+					))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).Should(Succeed())
+				// out takes only what in carries, so a sample on out shows that the
+				// task
+				// still writes after the failed write.
+				write(ctx, in, telem.NewSeriesV[float32](7))
+				Expect(received(responses, out).Data).
+					To(Equal(telem.NewSeriesV[float32](7).Data))
+			},
+		)
 	})
 })
