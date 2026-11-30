@@ -17,12 +17,12 @@ import {
   writtenChannels,
 } from "@/platform/icd/configure";
 import { retrieveMessages } from "@/platform/icd/read";
-import { key as storedKey } from "@/platform/icd/stored/channels";
+import { Stored } from "@/platform/icd/stored";
 import { Task } from "@/platform/task";
 
 /** @returns the key under which a device stores the channels of a message. */
 const storedKeyOf = ({ source, read }: BoundMessage<icd.ReadEntry>): string =>
-  storedKey(source.key, source.messages[read].message);
+  Stored.key(source.key, source.messages[read].message);
 
 /**
  * Gives each field that an enabled entry reads a channel, named after the device and
