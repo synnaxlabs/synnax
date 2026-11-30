@@ -11,6 +11,7 @@ package group
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -115,15 +116,25 @@ func (s *Service) Dispatch(
 var _ bind.Named = RetrieveRequest{}
 
 // Named implements bind.Named. It returns the groups that the top level of Where
-// selects by key or names in ancestors_of.
+// selects by key, and the groups that ancestors_of names anywhere in Where.
 func (r RetrieveRequest) Named() []resource.ID {
 	if r.Where == nil {
 		return nil
 	}
-	return append(
-		bind.Keys(r.Where.Key, group.ResourceID),
-		group.ResourceIDs(r.Where.AncestorsOf)...,
-	)
+	return append(bind.Keys(r.Where.Key, group.ResourceID), ancestorsOf(*r.Where)...)
+}
+
+// ancestorsOf returns the groups that ancestors_of names in w or any of its children.
+// A subject must be able to retrieve them, since the reply shows where they sit.
+func ancestorsOf(w group.Where) []resource.ID {
+	ids := group.ResourceIDs(w.AncestorsOf)
+	for _, c := range slices.Concat(w.And, w.Or) {
+		ids = append(ids, ancestorsOf(c)...)
+	}
+	if w.Not != nil {
+		ids = append(ids, ancestorsOf(*w.Not)...)
+	}
+	return ids
 }
 
 // Retrieve returns the groups that req selects and that the subject can retrieve.

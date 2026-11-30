@@ -266,6 +266,7 @@ var _ = Describe("Group", Ordered, func() {
 
 	Describe("MatchAncestorsOf", func() {
 		ancestorsOf := func(ctx SpecContext, keys ...group.Key) []group.Group {
+			GinkgoHelper()
 			var res []group.Group
 			Expect(svc.NewRetrieve().
 				Where(group.MatchAncestorsOf(keys...)).

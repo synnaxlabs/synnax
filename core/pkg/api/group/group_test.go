@@ -523,6 +523,33 @@ var _ = Describe("Group", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should reject ancestors_of below the top level of Where when retrieve "+
+				"is not granted on the named group",
+			func(ctx SpecContext, wrap func(group.Where) group.Where) {
+				top := newGroup(ctx, resource.TypeChannel, nil)
+				leaf := newGroup(ctx, resource.TypeChannel, &top)
+				u := newUser(ctx, grant(
+					[]access.Action{access.ActionRetrieve},
+					top.ResourceID(),
+				))
+				where := wrap(group.Where{AncestorsOf: []group.Key{leaf.Key}})
+				Expect(retrieveGroups(
+					AuthedCtx(ctx, u),
+					apigroup.RetrieveRequest{Where: &where},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+			Entry("and", func(w group.Where) group.Where {
+				return group.Where{And: []group.Where{w}}
+			}),
+			Entry("or", func(w group.Where) group.Where {
+				return group.Where{Or: []group.Where{w}}
+			}),
+			Entry("not", func(w group.Where) group.Where {
+				return group.Where{Not: &w}
+			}),
+		)
+
 		It(
 			"Should leave out the ancestors that the subject cannot retrieve",
 			func(ctx SpecContext) {
