@@ -18,6 +18,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/labjack/device/actions.gen";
 import {
   type Device,
@@ -226,6 +227,15 @@ export class Client extends query.Retriever<
     );
     this.store.set(res.devices.map(stripStatus));
     return isSingle ? res.devices[0] : res.devices;
+  }
+
+  /**
+   * Renames the device.
+   * @throws {NotFoundError} if the device does not exist.
+   * @throws {PathError} if the name is empty.
+   */
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatch(key, set({ path: ["name"], value: name }));
   }
 
   /**

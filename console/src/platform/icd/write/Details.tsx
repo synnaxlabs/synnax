@@ -93,7 +93,11 @@ const FIELD_SECTIONS: Record<
   (props: FieldSectionProps) => ReactElement
 > = {
   json: ({ payload, field, ...rest }) => (
-    <JSONField path={deep.variant(payload, "format", "json").fields[field]} {...rest} />
+    <JSONField
+      path={deep.variant(payload, "format", "json").fields[field]}
+      {...rest}
+      written
+    />
   ),
   text: ({ payload, field, commanded, actions, autoFocus }) => (
     <TextField

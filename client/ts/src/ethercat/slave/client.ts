@@ -11,6 +11,14 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { actions } from "@/actions";
+import { createOf, reduceAll } from "@/ethercat/slave/actions";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  scopedActionZ,
+} from "@/ethercat/slave/actions.gen";
 import {
   type Key,
   keyZ,
@@ -26,6 +34,7 @@ import {
 import {
   compareCursors,
   cursor,
+  LIST_FIELDS,
   matches,
   retrieveInputZ,
   serverComputed,
@@ -35,6 +44,7 @@ import type { status } from "@/status";
 import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_ethercat_slave_set";
+export const ACTION_CHANNEL_NAME = "sy_ethercat_slave_action_set";
 export const DELETE_CHANNEL_NAME = "sy_ethercat_slave_delete";
 
 type Stored = Omit<Slave, "status">;
@@ -101,6 +111,7 @@ export class Client extends query.Retriever<
 > {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Stored>;
+  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -114,11 +125,28 @@ export class Client extends query.Retriever<
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
         ).map(stripStatus),
-      listen: [
-        query.createSetListener(SET_CHANNEL_NAME, slaveZ, { value: stripStatus }),
-        query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ),
-      ],
+      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    // Every write to a slave reaches the client as actions.
+    const dispatcher = new actions.Controller<Key, Stored, Action>({
+      store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      onError: cache.onError,
+      onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      send: actions.sender(
+        cfg.unary,
+        "/ethercat/slave/dispatch",
+        dispatchReqZ,
+        dispatchResZ,
+      ),
+      reduce: reduceAll,
+      createOf: (action) => {
+        const created = createOf(action);
+        return created == null ? undefined : stripStatus(created);
+      },
+    });
+    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Slave>({
       name: "ethercat.slave.composed",
       source: store,
@@ -162,13 +190,13 @@ export class Client extends query.Retriever<
     });
     this.cfg = cfg;
     this.store = store;
+    this.dispatcher = dispatcher;
   }
 
   /**
-   * Creates the slaves, or replaces the slaves whose keys exist. The Core gives each
-   * new slave an unknown status.
-   * @throws {ValidationError} if a slave is invalid or its rack or master does not
-   * exist.
+   * Creates the slaves. The Core gives each new slave an unknown status.
+   * @throws {ValidationError} if a slave is invalid, its rack or master does not
+   * exist, or a slave with its key exists.
    */
   async create(slave: New, opts?: query.WriteOptions): Promise<Slave>;
   async create(slaves: New[], opts?: query.WriteOptions): Promise<Slave[]>;
@@ -200,6 +228,18 @@ export class Client extends query.Retriever<
     });
     this.store.set(res.slaves.map(stripStatus));
     return isSingle ? res.slaves[0] : res.slaves;
+  }
+
+  /**
+   * Applies the actions to the cached slave until the Core echoes them, and sends them
+   * to the Core to apply in one transaction. Paths and values take the snake_case form
+   * that the Core stores.
+   * @throws {Error} if the cached slave cannot hold an action, before any send.
+   * @throws {NotFoundError} if the slave does not exist.
+   * @throws {ValidationError} if an action fails or the result is invalid.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.dispatcher.send(key, array.toArray(actions));
   }
 
   /**

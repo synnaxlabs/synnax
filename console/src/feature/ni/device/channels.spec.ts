@@ -34,6 +34,7 @@ const createDevice = async () => {
     resourceName: id.create(),
     model: "PXIe-4300",
     identifier: "dev1",
+    alias: "cDAQ1Mod1",
   });
 };
 
@@ -125,6 +126,12 @@ describe("NI.Device read channels with typed devices", () => {
     const stored = await client.ni.devices.retrieve({ key: dev.key });
     expect(stored.counterInput).toEqual({ 0: { index, channel: ctr0 } });
     expect(stored.analogInput.channels).toEqual({ 0: ai0 });
+  });
+
+  it("should give the stored alias as the location of a target", async () => {
+    const dev = await createDevice();
+    const [target] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
+    expect(target.location).toBe("cDAQ1Mod1");
   });
 
   it("should report a device without an identifier as unconfigured", async () => {

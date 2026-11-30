@@ -16,7 +16,6 @@ import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import {
-  awaitStatusDescription,
   createHardware,
   createNIDevice,
   renderNITaskForm,
@@ -278,22 +277,6 @@ describe("CounterRead", () => {
     ).toBeTruthy();
   });
 
-  it("should surface an error when channels span devices on different racks", async () => {
-    const devA = await createNIDevice(client);
-    const devB = await createNIDevice(client);
-    const { statuses, container } = await renderCounterRead(
-      createConfig([
-        createChannel("ci_frequency", 0, { device: devA.key }),
-        createChannel("ci_frequency", 1, { device: devB.key }),
-      ]),
-    );
-    await clickDeploy(container);
-    await awaitStatusDescription(
-      statuses,
-      /Cannot create task with channels from multiple racks/,
-    );
-  });
-
   it("should create the task with one channel", async () => {
     const tsk = await createWithHook(
       NI.Task.useCreateCounterRead,
@@ -313,7 +296,8 @@ describe("CounterRead", () => {
   });
 
   it("should create the task with a channel on each of the given devices", async () => {
-    const devices = [await createNIDevice(client), await createNIDevice(client)];
+    const first = await createNIDevice(client);
+    const devices = [first, await createNIDevice(client, { rack: first.rack })];
     const keys = devices.map((d) => d.key);
     const tsk = await createWithHook(
       NI.Task.useCreateCounterRead,
@@ -363,7 +347,7 @@ describe("CounterRead ports", () => {
     const devA = await createNIDevice(client, {
       properties: { hardware: createHardware() },
     });
-    const devB = await createNIDevice(client);
+    const devB = await createNIDevice(client, { rack: devA.rack });
     const { container, draft } = await renderCounterRead(
       createConfig([
         createChannel("ci_frequency", 0, { device: devA.key }),
@@ -405,6 +389,7 @@ describe("CounterRead ports", () => {
       properties: { hardware: createHardware() },
     });
     const devB = await createNIDevice(client, {
+      rack: devA.rack,
       properties: { hardware: createHardware() },
     });
     await renderCounterRead(

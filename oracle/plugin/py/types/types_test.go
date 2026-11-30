@@ -670,6 +670,33 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should check each unique rule of a list", func() {
+			source := `
+				@py output "out"
+
+				Read struct {
+					key     string
+					channel uint32
+				}
+
+				Server struct {
+					reads Read[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`
+			table, diag := Analyze(source, "server", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`reads: Annotated[list[Read], AfterValidator(validate.unique("channel")), ` +
+					`AfterValidator(validate.unique("key"))]`,
+			))
+		})
+
 		It(
 			"Should apply an exclusive lower bound in place of the implied one",
 			func() {
