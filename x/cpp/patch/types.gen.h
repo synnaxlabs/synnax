@@ -56,7 +56,8 @@ struct Set {
 struct Remove {
     /// @brief path is the path to the list or object.
     std::vector<std::string> path;
-    /// @brief key is the key of the list entry or the name of the object field.
+    /// @brief key is the key of the list entry or the name of the object field. The key
+    /// of a string entry is the string.
     std::string key;
     /// @brief guards are the variant guards for the path.
     std::vector<Guard> guards = {};
@@ -70,7 +71,8 @@ struct Remove {
 struct Insert {
     /// @brief path is the path to the list.
     std::vector<std::string> path;
-    /// @brief value is the new entry. It is an object with a string key.
+    /// @brief value is the new entry: an object with a string key, or a string that is
+    /// its own key.
     x::json::json value;
     /// @brief after is the key of the entry that the new entry goes after. The entry
     /// goes first when absent, and last when no entry has the key.

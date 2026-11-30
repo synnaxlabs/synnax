@@ -72,6 +72,7 @@ func (e *benchIterEnv) writeHist(
 		Start:            telem.SecondTS,
 		Keys:             keys,
 		EnableAutoCommit: new(true),
+		ControlSubject:   testSubject,
 	})
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)

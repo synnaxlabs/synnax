@@ -309,8 +309,9 @@ var _ = Describe("Channel", Ordered, func() {
 							db.OpenWriter(
 								ctx,
 								cesium.WriterConfig{
-									Start:    0,
-									Channels: []cesium.ChannelKey{key},
+									Start:          0,
+									Channels:       []cesium.ChannelKey{key},
+									ControlSubject: testSubject,
 								},
 							),
 						)

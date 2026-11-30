@@ -11,8 +11,8 @@ package group
 
 import (
 	"context"
+	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -116,12 +116,25 @@ func (s *Service) Dispatch(
 var _ bind.Named = RetrieveRequest{}
 
 // Named implements bind.Named. It returns the groups that the top level of Where
-// selects by key.
+// selects by key, and the groups that ancestors_of names anywhere in Where.
 func (r RetrieveRequest) Named() []resource.ID {
 	if r.Where == nil {
 		return nil
 	}
-	return bind.Keys(r.Where.Key, group.ResourceID)
+	return append(bind.Keys(r.Where.Key, group.ResourceID), ancestorsOf(*r.Where)...)
+}
+
+// ancestorsOf returns the groups that ancestors_of names in w or any of its children.
+// A subject must be able to retrieve them, since the reply shows where they sit.
+func ancestorsOf(w group.Where) []resource.ID {
+	ids := group.ResourceIDs(w.AncestorsOf)
+	for _, c := range slices.Concat(w.And, w.Or) {
+		ids = append(ids, ancestorsOf(c)...)
+	}
+	if w.Not != nil {
+		ids = append(ids, ancestorsOf(*w.Not)...)
+	}
+	return ids
 }
 
 // Retrieve returns the groups that req selects and that the subject can retrieve.
@@ -139,42 +152,6 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	return res, nil
-}
-
-type (
-	RetrieveAncestorsRequest struct {
-		Keys []group.Key `json:"keys"`
-	}
-	RetrieveAncestorsResponse struct {
-		Groups []group.Group `json:"groups"`
-	}
-)
-
-var _ bind.Named = RetrieveAncestorsRequest{}
-
-// Named implements bind.Named.
-func (r RetrieveAncestorsRequest) Named() []resource.ID {
-	return group.ResourceIDs(r.Keys)
-}
-
-// RetrieveAncestors returns every group above the groups with the requested keys that
-// the subject can retrieve.
-func (s *Service) RetrieveAncestors(
-	ctx context.Context,
-	snap bind.Snapshot,
-	req RetrieveAncestorsRequest,
-) (RetrieveAncestorsResponse, error) {
-	if len(req.Keys) == 0 {
-		return RetrieveAncestorsResponse{}, nil
-	}
-	ancestors, err := s.internal.Ancestors(ctx, snap, req.Keys...)
-	if err != nil {
-		return RetrieveAncestorsResponse{}, err
-	}
-	return RetrieveAncestorsResponse{Groups: lo.Filter(
-		ancestors,
-		func(g group.Group, _ int) bool { return snap.Allowed(g.ResourceID()) },
-	)}, nil
 }
 
 type DeleteRequest struct {

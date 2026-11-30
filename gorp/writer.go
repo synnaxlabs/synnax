@@ -208,12 +208,12 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	if db == nil {
 		return nil
 	}
-	refs := db.registry.watchers(w.tableName)
-	if len(refs) == 0 {
+	plan := db.registry.watchPlan(w.tableName)
+	if plan.refs == nil {
 		return nil
 	}
 	target := Target{Table: w.tableName, Key: key.Format(k)}
-	return db.registry.targetSet(ctx, w.tx, refs, target)
+	return db.registry.targetSet(ctx, w.tx, plan, target)
 }
 
 func (w *Writer[K, E]) delete(ctx context.Context, k K) error {

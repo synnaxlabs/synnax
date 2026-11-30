@@ -38,10 +38,11 @@ var _ = Describe("Auto index check", func() {
 			{Name: "check_data", DataType: telem.Float64T, LocalIndex: idx.LocalKey},
 		}))[0]
 		w := MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
-			Keys:      channel.Keys{data.Key()},
-			Start:     start,
-			AutoIndex: new(true),
-			Sync:      new(true),
+			Keys:           channel.Keys{data.Key()},
+			Start:          start,
+			AutoIndex:      new(true),
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		return idx, data, w
 	}

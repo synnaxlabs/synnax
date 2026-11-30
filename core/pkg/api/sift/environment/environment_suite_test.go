@@ -55,7 +55,8 @@ var (
 		apienvironment.RetrieveRequest,
 		apienvironment.RetrieveResponse,
 	]
-	del freighter.UnaryHandler[apienvironment.DeleteRequest, struct{}]
+	dispatch freighter.UnaryHandler[apienvironment.DispatchRequest, struct{}]
+	del      freighter.UnaryHandler[apienvironment.DeleteRequest, struct{}]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -90,6 +91,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held: apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

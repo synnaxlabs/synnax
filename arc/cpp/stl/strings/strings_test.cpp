@@ -526,6 +526,27 @@ TEST(StrModule, FormatF64MatchesGoFmtSprintf) {
     );
 }
 
+/// @brief it should format every float verb with and without the # flag.
+TEST(FormatFloatValue, FormatsEveryVerbWithAndWithoutAlt) {
+    EXPECT_EQ(format_float_value(".0f", 1.0), "1");
+    EXPECT_EQ(format_float_value("#.0f", 1.0), "1.");
+    EXPECT_EQ(format_float_value(".0F", 1.0), "1");
+    EXPECT_EQ(format_float_value("#.0F", 1.0), "1.");
+    EXPECT_EQ(format_float_value(".0e", 1.0), "1e+00");
+    EXPECT_EQ(format_float_value("#.0e", 1.0), "1.e+00");
+    EXPECT_EQ(format_float_value(".0E", 1.0), "1E+00");
+    EXPECT_EQ(format_float_value("#.0E", 1.0), "1.E+00");
+    EXPECT_EQ(format_float_value(".3g", 1.0), "1");
+    EXPECT_EQ(format_float_value("#.3g", 1.0), "1.00");
+    EXPECT_EQ(format_float_value(".3G", 1e-7), "1E-07");
+    EXPECT_EQ(format_float_value("#.3G", 1e-7), "1.00E-07");
+}
+
+/// @brief it should return an empty string for a verb that is not a float verb.
+TEST(FormatFloatValue, ReturnsEmptyForUnknownVerb) {
+    EXPECT_EQ(format_float_value(".2d", 1.0), "");
+}
+
 /// @brief it should format an f64 NaN and the infinities under a spec.
 TEST(StrModule, FormatF64HandlesNaNAndInfinity) {
     StrModuleFixture f;

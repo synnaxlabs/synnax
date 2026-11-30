@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiview "github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
@@ -79,6 +80,24 @@ var _ = Describe("Create", func() {
 			Layout: view.RangeLayoutTree,
 		}}.WithKey(uuid.New())
 	}
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, resource.ID{
+				Type: resource.TypeView,
+			})
+			rec := &Recorder[view.Key, view.Action]{}
+			DeferCleanup(svc.View.Actions().OnChange(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apiview.CreateRequest{
+				Views:       []view.View{newView()},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 	It("Should create the view with create on views", func(ctx SpecContext) {
 		u := createUser(ctx)
 		v := newView()

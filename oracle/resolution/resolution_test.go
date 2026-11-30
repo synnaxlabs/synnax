@@ -1419,6 +1419,25 @@ var _ = Describe("PrimitiveBase", func() {
 			resolution.PrimitiveBase(resolution.TypeRef{Name: "ns.Missing"}, table),
 		).To(Equal(""))
 	})
+	It("resolves a type parameter through its default", func() {
+		param := resolution.TypeParam{
+			Name:       "T",
+			Constraint: &resolution.TypeRef{Name: "numeric"},
+			Default:    &resolution.TypeRef{Name: "float64"},
+		}
+		Expect(
+			resolution.PrimitiveBase(resolution.TypeRef{TypeParam: &param}, table),
+		).To(Equal("float64"))
+	})
+	It("resolves a type parameter without a default through its constraint", func() {
+		param := resolution.TypeParam{
+			Name:       "T",
+			Constraint: &resolution.TypeRef{Name: "ns.Name"},
+		}
+		Expect(
+			resolution.PrimitiveBase(resolution.TypeRef{TypeParam: &param}, table),
+		).To(Equal("string"))
+	})
 })
 
 var _ = Describe("SameValue", func() {

@@ -1574,7 +1574,7 @@ var _ = Describe("Control", func() {
 				r *hookedResource,
 			) control.GateConfig[*hookedResource] {
 				return control.GateConfig[*hookedResource]{
-					Subject:      xcontrol.Subject{Key: key},
+					Subject:      xcontrol.Subject{Key: key, Name: "test_writer"},
 					TimeRange:    telem.TimeRangeMax,
 					Authority:    xcontrol.AuthorityAbsolute,
 					OpenResource: func() (*hookedResource, error) { return r, nil },

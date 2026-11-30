@@ -44,7 +44,7 @@ var _ = Describe("Codec", func() {
 				TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 				DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 				Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-				Negative:              new(uint32(6)),
+				Negative:              new(uint16(6)),
 			}),
 			Entry("zero values", v2.AnalogInputPort{
 				Port:                  0,
@@ -58,7 +58,7 @@ var _ = Describe("Codec", func() {
 				TerminalConfigs:       []v2.TerminalConfig{},
 				DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 				Types:                 []v2.AIChannelType{},
-				Negative:              new(uint32(6)),
+				Negative:              new(uint16(6)),
 			}),
 		)
 	})
@@ -220,7 +220,7 @@ var _ = Describe("Codec", func() {
 							TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 							DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 							Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-							Negative:              new(uint32(16)),
+							Negative:              new(uint16(16)),
 						},
 					},
 					AnalogOutputs: []v2.AnalogOutputPort{
@@ -251,7 +251,7 @@ var _ = Describe("Codec", func() {
 						},
 					},
 					Terminals:              []string{"test_31"},
-					AIMinRate:              telem.Rate(32.5),
+					AIMinRate:              new(telem.Rate(32.5)),
 					AIMaxSingleChannelRate: new(telem.Rate(33.5)),
 					AIMaxMultiChannelRate:  new(telem.Rate(34.5)),
 					AOMaxRate:              new(telem.Rate(35.5)),
@@ -260,7 +260,7 @@ var _ = Describe("Codec", func() {
 					AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 43.5, Upper: 44.5}},
 					AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 46.5, Upper: 47.5}},
 				}),
-				Identifier: "test_48",
+				Identifier: new(string("test_48")),
 				AnalogInput: v2.AnalogInputPorts{
 					Index:       new(channel.Key(51)),
 					Temperature: new(channel.Key(52)),
@@ -302,7 +302,7 @@ var _ = Describe("Codec", func() {
 				Model:        "",
 				Chassis:      nil,
 				Hardware:     nil,
-				Identifier:   "",
+				Identifier:   nil,
 				AnalogInput: v2.AnalogInputPorts{
 					Index:       nil,
 					Temperature: nil,
@@ -329,7 +329,7 @@ var _ = Describe("Codec", func() {
 					CounterOutputs:         []v2.CounterPort{},
 					DigitalPorts:           []v2.DigitalPort{},
 					Terminals:              []string{},
-					AIMinRate:              telem.Rate(16.5),
+					AIMinRate:              new(telem.Rate(16.5)),
 					AIMaxSingleChannelRate: new(telem.Rate(17.5)),
 					AIMaxMultiChannelRate:  new(telem.Rate(18.5)),
 					AOMaxRate:              new(telem.Rate(19.5)),
@@ -338,7 +338,7 @@ var _ = Describe("Codec", func() {
 					AOVoltageRanges:        []spatial.ClosedBounds{},
 					AOCurrentRanges:        []spatial.ClosedBounds{},
 				}),
-				Identifier: "test_24",
+				Identifier: new(string("test_24")),
 				AnalogInput: v2.AnalogInputPorts{
 					Index:       new(channel.Key(27)),
 					Temperature: new(channel.Key(28)),
@@ -441,7 +441,7 @@ var _ = Describe("Codec", func() {
 						TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 						DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 						Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-						Negative:              new(uint32(7)),
+						Negative:              new(uint16(7)),
 					},
 				},
 				AnalogOutputs: []v2.AnalogOutputPort{
@@ -472,7 +472,7 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Terminals:              []string{"test_22"},
-				AIMinRate:              telem.Rate(23.5),
+				AIMinRate:              new(telem.Rate(23.5)),
 				AIMaxSingleChannelRate: new(telem.Rate(24.5)),
 				AIMaxMultiChannelRate:  new(telem.Rate(25.5)),
 				AOMaxRate:              new(telem.Rate(26.5)),
@@ -488,7 +488,7 @@ var _ = Describe("Codec", func() {
 				CounterOutputs:         []v2.CounterPort{},
 				DigitalPorts:           []v2.DigitalPort{},
 				Terminals:              []string{},
-				AIMinRate:              telem.Rate(0),
+				AIMinRate:              nil,
 				AIMaxSingleChannelRate: nil,
 				AIMaxMultiChannelRate:  nil,
 				AOMaxRate:              nil,
@@ -504,7 +504,7 @@ var _ = Describe("Codec", func() {
 				CounterOutputs:         []v2.CounterPort{},
 				DigitalPorts:           []v2.DigitalPort{},
 				Terminals:              []string{},
-				AIMinRate:              telem.Rate(7.5),
+				AIMinRate:              new(telem.Rate(7.5)),
 				AIMaxSingleChannelRate: new(telem.Rate(8.5)),
 				AIMaxMultiChannelRate:  new(telem.Rate(9.5)),
 				AOMaxRate:              new(telem.Rate(10.5)),
@@ -523,7 +523,7 @@ func BenchmarkEncodeDecodeAnalogInputPort(b *testing.B) {
 		TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 		DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 		Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-		Negative:              new(uint32(6)),
+		Negative:              new(uint16(6)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -677,7 +677,7 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 					TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 					DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 					Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-					Negative:              new(uint32(16)),
+					Negative:              new(uint16(16)),
 				},
 			},
 			AnalogOutputs: []v2.AnalogOutputPort{
@@ -708,7 +708,7 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 				},
 			},
 			Terminals:              []string{"test_31"},
-			AIMinRate:              telem.Rate(32.5),
+			AIMinRate:              new(telem.Rate(32.5)),
 			AIMaxSingleChannelRate: new(telem.Rate(33.5)),
 			AIMaxMultiChannelRate:  new(telem.Rate(34.5)),
 			AOMaxRate:              new(telem.Rate(35.5)),
@@ -717,7 +717,7 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 			AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 43.5, Upper: 44.5}},
 			AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 46.5, Upper: 47.5}},
 		}),
-		Identifier: "test_48",
+		Identifier: new(string("test_48")),
 		AnalogInput: v2.AnalogInputPorts{
 			Index:       new(channel.Key(51)),
 			Temperature: new(channel.Key(52)),
@@ -834,7 +834,7 @@ func BenchmarkEncodeDecodeHardware(b *testing.B) {
 				TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 				DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 				Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-				Negative:              new(uint32(7)),
+				Negative:              new(uint16(7)),
 			},
 		},
 		AnalogOutputs: []v2.AnalogOutputPort{
@@ -865,7 +865,7 @@ func BenchmarkEncodeDecodeHardware(b *testing.B) {
 			},
 		},
 		Terminals:              []string{"test_22"},
-		AIMinRate:              telem.Rate(23.5),
+		AIMinRate:              new(telem.Rate(23.5)),
 		AIMaxSingleChannelRate: new(telem.Rate(24.5)),
 		AIMaxMultiChannelRate:  new(telem.Rate(25.5)),
 		AOMaxRate:              new(telem.Rate(26.5)),
@@ -896,7 +896,7 @@ func FuzzDecodeAnalogInputPort(f *testing.F) {
 			TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 			DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 			Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-			Negative:              new(uint32(6)),
+			Negative:              new(uint16(6)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -924,7 +924,7 @@ func FuzzDecodeAnalogInputPort(f *testing.F) {
 			TerminalConfigs:       []v2.TerminalConfig{},
 			DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 			Types:                 []v2.AIChannelType{},
-			Negative:              new(uint32(6)),
+			Negative:              new(uint16(6)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1268,7 +1268,7 @@ func FuzzDecodeDevice(f *testing.F) {
 						TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 						DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 						Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-						Negative:              new(uint32(16)),
+						Negative:              new(uint16(16)),
 					},
 				},
 				AnalogOutputs: []v2.AnalogOutputPort{
@@ -1299,7 +1299,7 @@ func FuzzDecodeDevice(f *testing.F) {
 					},
 				},
 				Terminals:              []string{"test_31"},
-				AIMinRate:              telem.Rate(32.5),
+				AIMinRate:              new(telem.Rate(32.5)),
 				AIMaxSingleChannelRate: new(telem.Rate(33.5)),
 				AIMaxMultiChannelRate:  new(telem.Rate(34.5)),
 				AOMaxRate:              new(telem.Rate(35.5)),
@@ -1308,7 +1308,7 @@ func FuzzDecodeDevice(f *testing.F) {
 				AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 43.5, Upper: 44.5}},
 				AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 46.5, Upper: 47.5}},
 			}),
-			Identifier: "test_48",
+			Identifier: new(string("test_48")),
 			AnalogInput: v2.AnalogInputPorts{
 				Index:       new(channel.Key(51)),
 				Temperature: new(channel.Key(52)),
@@ -1357,7 +1357,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			Model:        "",
 			Chassis:      nil,
 			Hardware:     nil,
-			Identifier:   "",
+			Identifier:   nil,
 			AnalogInput: v2.AnalogInputPorts{
 				Index:       nil,
 				Temperature: nil,
@@ -1391,7 +1391,7 @@ func FuzzDecodeDevice(f *testing.F) {
 				CounterOutputs:         []v2.CounterPort{},
 				DigitalPorts:           []v2.DigitalPort{},
 				Terminals:              []string{},
-				AIMinRate:              telem.Rate(16.5),
+				AIMinRate:              new(telem.Rate(16.5)),
 				AIMaxSingleChannelRate: new(telem.Rate(17.5)),
 				AIMaxMultiChannelRate:  new(telem.Rate(18.5)),
 				AOMaxRate:              new(telem.Rate(19.5)),
@@ -1400,7 +1400,7 @@ func FuzzDecodeDevice(f *testing.F) {
 				AOVoltageRanges:        []spatial.ClosedBounds{},
 				AOCurrentRanges:        []spatial.ClosedBounds{},
 			}),
-			Identifier: "test_24",
+			Identifier: new(string("test_24")),
 			AnalogInput: v2.AnalogInputPorts{
 				Index:       new(channel.Key(27)),
 				Temperature: new(channel.Key(28)),
@@ -1606,7 +1606,7 @@ func FuzzDecodeHardware(f *testing.F) {
 					TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 					DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 					Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-					Negative:              new(uint32(7)),
+					Negative:              new(uint16(7)),
 				},
 			},
 			AnalogOutputs: []v2.AnalogOutputPort{
@@ -1637,7 +1637,7 @@ func FuzzDecodeHardware(f *testing.F) {
 				},
 			},
 			Terminals:              []string{"test_22"},
-			AIMinRate:              telem.Rate(23.5),
+			AIMinRate:              new(telem.Rate(23.5)),
 			AIMaxSingleChannelRate: new(telem.Rate(24.5)),
 			AIMaxMultiChannelRate:  new(telem.Rate(25.5)),
 			AOMaxRate:              new(telem.Rate(26.5)),
@@ -1660,7 +1660,7 @@ func FuzzDecodeHardware(f *testing.F) {
 			CounterOutputs:         []v2.CounterPort{},
 			DigitalPorts:           []v2.DigitalPort{},
 			Terminals:              []string{},
-			AIMinRate:              telem.Rate(0),
+			AIMinRate:              nil,
 			AIMaxSingleChannelRate: nil,
 			AIMaxMultiChannelRate:  nil,
 			AOMaxRate:              nil,
@@ -1683,7 +1683,7 @@ func FuzzDecodeHardware(f *testing.F) {
 			CounterOutputs:         []v2.CounterPort{},
 			DigitalPorts:           []v2.DigitalPort{},
 			Terminals:              []string{},
-			AIMinRate:              telem.Rate(7.5),
+			AIMinRate:              new(telem.Rate(7.5)),
 			AIMaxSingleChannelRate: new(telem.Rate(8.5)),
 			AIMaxMultiChannelRate:  new(telem.Rate(9.5)),
 			AOMaxRate:              new(telem.Rate(10.5)),

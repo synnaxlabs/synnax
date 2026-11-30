@@ -367,6 +367,49 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Dispatch", func() {
+		rename := func(
+			key environment.Key,
+			name string,
+		) apienvironment.DispatchRequest {
+			return apienvironment.DispatchRequest{
+				Key:         key,
+				DispatchKey: "dk-1",
+				Actions: []environment.Action{
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"name"},
+						Value: name,
+					}),
+				},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			e := createEnvironment(ctx)
+			grantWrites(ctx, e.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(e.Key, "Renamed")))
+			Expect(MustSucceed(retrieveEnvironment(ctx, e.Key)).Name).
+				To(Equal("Renamed"))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			e := createEnvironment(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(e.Key, "Renamed"))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(MustSucceed(retrieveEnvironment(ctx, e.Key)).Name).
+				To(Equal(e.Name))
+		})
+
+		It("Should reject an invalid result", func(ctx SpecContext) {
+			e := createEnvironment(ctx)
+			grantWrites(ctx, e.Rack)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(e.Key, ""))).
+				Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the environment when delete is granted", func(
 			ctx SpecContext,

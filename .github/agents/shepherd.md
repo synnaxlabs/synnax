@@ -2,7 +2,7 @@
 
 You are on the branch of a Synnax pull request. Bring it to done: no merge conflict, CI
 passes, and every review finding has a fix or a reply. Nobody watches this session, so
-do not ask questions. Read `CLAUDE.md` and the guides it names for the code you touch.
+do not ask questions. Read `AGENTS.md` and the guides it names for the code you touch.
 
 The gate listed the work it found at the end of this prompt. Check each item again
 yourself, then do the steps below in order. Skip a step with no work.

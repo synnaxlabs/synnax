@@ -11,6 +11,7 @@ package server
 
 import (
 	"encoding/base64"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -108,4 +109,30 @@ func normalizeIdentifier(body string) (string, error) {
 	default:
 		return "", errors.New("expected i=, s=, g=, or b= and an identifier")
 	}
+}
+
+// normalizeUnresolvedNode returns id as ns=<index>;<type>=<identifier> with the
+// identifier in its canonical form. It returns a validation error unless id names its
+// namespace by an index above 0.
+func normalizeUnresolvedNode(id string) (string, error) {
+	prefix, body, ok := strings.Cut(id, ";")
+	index, hasNS := strings.CutPrefix(strings.ToLower(prefix), "ns=")
+	n, err := strconv.ParseUint(index, 10, 16)
+	if !ok || !hasNS || err != nil || n == 0 {
+		return "", errors.Wrapf(
+			validate.ErrValidation,
+			"node ID %q does not name its namespace by an index above 0",
+			id,
+		)
+	}
+	identifier, err := normalizeIdentifier(body)
+	if err != nil {
+		return "", errors.Wrapf(
+			validate.ErrValidation,
+			"invalid node ID %q: %s",
+			id,
+			err,
+		)
+	}
+	return fmt.Sprintf("ns=%d;%s", n, identifier), nil
 }

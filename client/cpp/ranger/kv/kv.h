@@ -20,11 +20,13 @@
 #include "core/pkg/transport/grpc/ranger/kv/kv.pb.h"
 
 namespace synnax::ranger::kv {
-/// @brief type alias for the transport used to get range-scoped key-values.
-using GetClient = freighter::UnaryClient<grpc::kv::GetRequest, grpc::kv::GetResponse>;
+/// @brief type alias for the transport used to retrieve range-scoped key-values.
+using RetrieveClient = freighter::
+    UnaryClient<grpc::kv::RetrieveRequest, grpc::kv::RetrieveResponse>;
 
-/// @brief type alias for the transport used to set range-scoped key-values.
-using SetClient = freighter::UnaryClient<grpc::kv::SetRequest, google::protobuf::Empty>;
+/// @brief type alias for the transport used to create range-scoped key-values.
+using CreateClient = freighter::
+    UnaryClient<grpc::kv::CreateRequest, grpc::kv::CreateResponse>;
 
 /// @brief type alias for the transport used to delete range-scoped key-values.
 using DeleteClient = freighter::
@@ -34,20 +36,20 @@ using DeleteClient = freighter::
 /// about a range.
 class Client {
     x::uuid::UUID range_key;
-    std::shared_ptr<GetClient> get_client;
-    std::shared_ptr<SetClient> kv_set_client;
+    std::shared_ptr<RetrieveClient> retrieve_client;
+    std::shared_ptr<CreateClient> create_client;
     std::shared_ptr<DeleteClient> delete_client;
 
 public:
     Client() = default;
 
     Client(
-        std::shared_ptr<GetClient> get_client,
-        std::shared_ptr<SetClient> kv_set_client,
+        std::shared_ptr<RetrieveClient> retrieve_client,
+        std::shared_ptr<CreateClient> create_client,
         std::shared_ptr<DeleteClient> delete_client
     ):
-        get_client(std::move(get_client)),
-        kv_set_client(std::move(kv_set_client)),
+        retrieve_client(std::move(retrieve_client)),
+        create_client(std::move(create_client)),
         delete_client(std::move(delete_client)) {}
 
     /// @brief gets the value of the given key.
@@ -58,15 +60,13 @@ public:
     [[nodiscard]] std::pair<std::string, x::errors::Error>
     get(const std::string &key) const;
 
-    /// @brief sets the value of the given key.
-    /// @param key - the key to set the value of.
-    /// @param value - the value to set.
-    /// @returns an error where ok() is false if the value could not be set.
-    /// Use err.message() to get the error message or err.type() to get the error
-    /// type.
-    /// @note this will overwrite any existing value for the given key.
+    /// @brief creates a pair with the given key and value.
+    /// @param key - the key of the pair.
+    /// @param value - the value of the pair.
+    /// @returns an error where ok() is false if the pair could not be created, such
+    /// as a validation error when the range has a pair with the key.
     [[nodiscard]] x::errors::Error
-    set(const std::string &key, const std::string &value) const;
+    create(const std::string &key, const std::string &value) const;
 
     /// @brief deletes the value of the given key.
     /// @param key - the key to delete the value of.

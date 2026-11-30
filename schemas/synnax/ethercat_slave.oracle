@@ -338,6 +338,7 @@ Slave struct {
     name               string              {
         @doc value         "is a human-readable name for the slave."
         @filter
+        @index sorted
         @patch
         @search
         @validate required

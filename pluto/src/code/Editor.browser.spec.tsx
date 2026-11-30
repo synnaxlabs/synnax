@@ -16,7 +16,15 @@ import {
   resolve,
   selectedByTripleClick,
 } from "@synnaxlabs/lyra/styletest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { Code } from "@/code";
@@ -122,15 +130,20 @@ const linkedCode = async (): Promise<MarkerCode> => {
   return { value: "W2000", target: Uri.parse("https://example.com/w2000") };
 };
 
-/** @returns the marker row of the hover that a real editor opens on a warning. */
-const hoverWarning = async (code?: MarkerCode): Promise<Element> => {
-  await renderWarning(code);
+/** @returns the marker row of the hover that opens on the code of a real editor. */
+const hoverCode = async (): Promise<Element> => {
   const text = () => document.querySelector(".monaco-editor .view-line > span");
   await expect.poll(text).not.toBeNull();
   await userEvent.hover(text() as Element);
   const row = () => document.querySelector(".monaco-hover .marker.hover-contents");
   await expect.poll(row, { timeout: 5000 }).not.toBeNull();
   return row() as Element;
+};
+
+/** @returns the marker row of the hover that a real editor opens on a warning. */
+const hoverWarning = async (code?: MarkerCode): Promise<Element> => {
+  await renderWarning(code);
+  return await hoverCode();
 };
 
 /** @returns the message of the "View Problem" widget of a warning that has a link. */
@@ -141,6 +154,49 @@ const viewProblem = async (): Promise<Element> => {
     document.querySelector(".marker-widget .descriptioncontainer .message");
   await expect.poll(message, { timeout: 5000 }).not.toBeNull();
   return message() as Element;
+};
+
+/** Gives each marker a quick fix of the title until the test finishes. */
+const registerQuickFix = async (title: string): Promise<void> => {
+  const monaco = await import("@codingame/monaco-vscode-editor-api");
+  const registration = monaco.languages.registerCodeActionProvider("plaintext", {
+    provideCodeActions: (_, __, { markers }) => ({
+      actions: [{ title, kind: "quickfix", diagnostics: markers, edit: { edits: [] } }],
+      dispose: () => {},
+    }),
+  });
+  onTestFinished(() => registration.dispose());
+};
+
+/** @returns the action of the name in the hover that a real editor opens on a fix. */
+const hoverAction = async (name: string): Promise<Element> => {
+  const action = () =>
+    Array.from(
+      document.querySelectorAll(".monaco-hover .status-bar .actions > div"),
+    ).find((e) => e.textContent.includes(name));
+  await expect.poll(action, { timeout: 5000 }).toBeDefined();
+  return action() as Element;
+};
+
+/** @returns the title of the fix that the quick fix menu of a real editor shows. */
+const quickFixTitle = async (title: string): Promise<Element> => {
+  const editor = await renderWarning();
+  await registerQuickFix(title);
+  // Monaco measures the row with its icon, so the icon font must load first.
+  await document.fonts.load("12px codicon");
+  editor.focus();
+  const shown = () =>
+    document.querySelector(".action-widget .monaco-list-row.action .title");
+  await expect
+    .poll(
+      () => {
+        if (shown() == null) editor.trigger("spec", "editor.action.quickFix", null);
+        return shown();
+      },
+      { timeout: 10_000, interval: 1000 },
+    )
+    .not.toBeNull();
+  return shown() as Element;
 };
 
 const expectColors = (row: Element, token: string): void => {
@@ -250,6 +306,38 @@ describe("Editor", () => {
         await expect
           .poll(() => openLink)
           .toHaveBeenCalledExactlyOnceWith("https://example.com/w2000");
+      },
+      MONACO_TIMEOUT,
+    );
+  });
+
+  describe("hover actions", () => {
+    it(
+      "should show Quick Fix before View Problem",
+      async () => {
+        await renderWarning();
+        await registerQuickFix("Remove value");
+        await hoverCode();
+        const quickFix = await hoverAction("Quick Fix");
+        const viewProblem = await hoverAction("View Problem");
+        expect(quickFix.getBoundingClientRect().right).toBeLessThanOrEqual(
+          viewProblem.getBoundingClientRect().left,
+        );
+      },
+      MONACO_TIMEOUT,
+    );
+  });
+
+  describe("quick fix menu", () => {
+    it(
+      "should show a long title in full",
+      async () => {
+        const title = await quickFixTitle('Change to `"pressure is high" -> log`');
+        const text = document.createRange();
+        text.selectNodeContents(title);
+        expect(title.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+          text.getBoundingClientRect().width,
+        );
       },
       MONACO_TIMEOUT,
     );
