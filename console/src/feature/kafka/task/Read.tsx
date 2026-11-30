@@ -398,23 +398,20 @@ const RecordDetails: FC<RecordDetailsProps> = ({
             />
           )}
         </PForm.Section>
-        {name !== "" &&
-          read != null &&
-          read.format !== "json" &&
-          ICD.isTaskFormat(read.format) && (
-            <ICD.LastPayload
-              key={device.key}
-              payload={read}
-              source={recordKey === "" ? name : `${name}, key ${recordKey}`}
-              pendingMessage={`Reading ${name}`}
-              emptyMessage={
-                recordKey === ""
-                  ? `Read no records from ${name}.`
-                  : `Read no record with key ${recordKey} from ${name}.`
-              }
-              sample={(client) => lastRecord(client, device, name, recordKey)}
-            />
-          )}
+        {name !== "" && read != null && read.format !== "json" && (
+          <ICD.LastPayload
+            key={device.key}
+            payload={read}
+            source={recordKey === "" ? name : `${name}, key ${recordKey}`}
+            pendingMessage={`Reading ${name}`}
+            emptyMessage={
+              recordKey === ""
+                ? `Read no records from ${name}.`
+                : `Read no record with key ${recordKey} from ${name}.`
+            }
+            sample={(client) => lastRecord(client, device, name, recordKey)}
+          />
+        )}
         {reads.length === 1 && (
           <MessageSections
             topic={topic}
