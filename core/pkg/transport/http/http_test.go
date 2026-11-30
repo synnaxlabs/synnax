@@ -210,6 +210,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/opcua/server/retrieve",
 			),
 			Entry(
+				"unary MQTT broker create",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/create",
+			),
+			Entry(
 				"unary MQTT broker retrieve",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/retrieve",
@@ -263,6 +268,16 @@ var _ = Describe("HTTP", func() {
 				"unary LabJack device delete",
 				http.MethodPost,
 				"/api/v1/labjack/device/delete",
+			),
+			Entry(
+				"unary MQTT broker update",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/update",
+			),
+			Entry(
+				"unary MQTT broker delete",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/delete",
 			),
 			Entry(
 				"unary HTTP server update",
