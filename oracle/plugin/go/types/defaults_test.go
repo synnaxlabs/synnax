@@ -968,6 +968,26 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			).ToBeValidGoSource()
 		})
 
+		It("Should not call Validate for an item rule that has no item check", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Key = uuid { @validate min 1 }
+
+				Item struct {
+					keys Key[]
+				}
+
+				Holder struct {
+					item Item
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToNotContain("func (it Item) Validate() error {").
+				ToNotContain("h.Item.Validate()")
+		})
+
 		It("Should emit NotEmptyString for a required string", func() {
 			source := `
 				@go output "core/pkg/service/x"

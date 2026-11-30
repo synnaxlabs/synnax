@@ -1203,11 +1203,25 @@ func validateHasOwn(f resolution.Field, data *templateData) bool {
 	if _, ok := goEnumCheck(f, probe); ok {
 		return true
 	}
-	rules := itemRules(f, data.table)
 	return len(goConstraintChecks(f, false, probe)) > 0 ||
 		validation.LessThan(f.Domains, "go") != nil ||
 		goPattern(f, data.table) != nil ||
-		(rules != nil && !validation.IsEmpty(rules))
+		hasItemChecks(f, data.table)
+}
+
+// hasItemChecks reports whether itemChecks returns a check for field.
+func hasItemChecks(field resolution.Field, table *resolution.Table) bool {
+	rules := itemRules(field, table)
+	if rules == nil || validation.IsEmpty(rules) {
+		return false
+	}
+	if rules.Pattern != nil {
+		return true
+	}
+	item, _, _ := itemType(field, table)
+	none := func(string, string) constraintCheckData { return constraintCheckData{} }
+	base := resolution.PrimitiveBase(item, table)
+	return len(scalarChecks(base, rules, rules.Required, none)) > 0
 }
 
 // methodRule selects the types that emit a recursive method.
