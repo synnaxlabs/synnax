@@ -121,7 +121,9 @@ class Client:
         authorities: The control authority to set for each channel on the writer.
         Defaults to absolute authority. If not working with concurrent control, it's
         best to leave this as the default.
-        :param name: The name of the writer used in control subject.
+        :param name: The name of the writer used in its control subject. Defaults to
+        "<owner> (<qualifier>)": the user or rack that logged in, and its API key name
+        or username.
         :param strict: Sets whether the writer will fail to write if the data for a
         particular channel does not exactly match this data type. When False, the
         default, the writer will automatically convert the data to the correct type if

@@ -149,9 +149,10 @@ func (p *Provider) PublishFromObservable(
 	}
 	keys := channel.KeysFromChannels(channels)
 	w, err := p.cfg.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-		Keys:        keys,
-		Start:       telem.Now(),
-		Authorities: []control.Authority{255},
+		ControlSubject: control.Subject{Name: "Signals"},
+		Keys:           keys,
+		Start:          telem.Now(),
+		Authorities:    []control.Authority{255},
 	})
 	if err != nil {
 		return nil, err

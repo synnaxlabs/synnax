@@ -303,7 +303,7 @@ func Write(
 	w, _, err := db.OpenWriter(ctx, WriterConfig{
 		Start:     start,
 		Authority: xcontrol.AuthorityAbsolute,
-		Subject:   xcontrol.Subject{Key: uuid.New().String()},
+		Subject:   xcontrol.Subject{Key: uuid.New().String(), Name: "write"},
 	})
 	if err != nil {
 		return db.wrapError(err)

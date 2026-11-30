@@ -87,9 +87,10 @@ func (p *Provider) Start(ctx context.Context) (io.Closer, error) {
 		return xio.NopCloser, nil
 	}
 	sw, err := p.cfg.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-		Keys:        p.keys,
-		Start:       telem.Now(),
-		Authorities: []control.Authority{control.AuthorityAbsolute},
+		ControlSubject: control.Subject{Name: "Signals"},
+		Keys:           p.keys,
+		Start:          telem.Now(),
+		Authorities:    []control.Authority{control.AuthorityAbsolute},
 	})
 	if err != nil {
 		return nil, err

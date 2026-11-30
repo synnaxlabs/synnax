@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -23,10 +24,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
@@ -34,6 +40,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -82,6 +89,23 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Errors *errors.Codec
+	// User retrieves the user that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	User *user.Service
+	// APIKey retrieves the API key that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	APIKey *apikey.Service
+	// Password retrieves the username that names a writer opened without a subject
+	// name.
+	//
+	// [REQUIRED]
+	Password *password.Service
+	// Rack retrieves the rack that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	Rack *rack.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -95,6 +119,10 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
 	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.User = override.Nil(c.User, other.User)
+	c.APIKey = override.Nil(c.APIKey, other.APIKey)
+	c.Password = override.Nil(c.Password, other.Password)
+	c.Rack = override.Nil(c.Rack, other.Rack)
 	return c
 }
 
@@ -106,6 +134,10 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("errors", c.Errors)
+	v.NotNil("user", c.User)
+	v.NotNil("api_key", c.APIKey)
+	v.NotNil("password", c.Password)
+	v.NotNil("rack", c.Rack)
 	return v.Error()
 }
 
@@ -116,6 +148,10 @@ type Service struct {
 	internal *framer.Service
 	records  map[channel.Key]signals.Record
 	errs     *errors.Codec
+	user     *user.Service
+	apiKey   *apikey.Service
+	password *password.Service
+	rack     *rack.Service
 	alamos.Instrumentation
 }
 
@@ -132,6 +168,10 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		access:          cfg.RBAC,
 		records:         cfg.Records,
 		errs:            cfg.Errors,
+		user:            cfg.User,
+		apiKey:          cfg.APIKey,
+		password:        cfg.Password,
+		rack:            cfg.Rack,
 	}, nil
 }
 
@@ -747,7 +787,7 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	// already been freed and cancel does nothing).
 	defer cancel()
 
-	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), stream)
+	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), auth.GetSession(ctx), stream)
 	if err != nil {
 		return err
 	}
@@ -814,6 +854,7 @@ func (s *Service) translateWriterResponse(
 func (s *Service) openWriter(
 	ctx context.Context,
 	subject resource.ID,
+	session svcauth.Session,
 	stream WriterStream,
 ) (framer.StreamWriter, error) {
 	req, err := stream.Receive()
@@ -829,6 +870,12 @@ func (s *Service) openWriter(
 		})
 	}); err != nil {
 		return nil, err
+	}
+	if req.Config.ControlSubject.Name == "" {
+		req.Config.ControlSubject.Name, err = s.principalName(ctx, session)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	authorities := make([]control.Authority, len(req.Config.Authorities))
@@ -870,4 +917,79 @@ func release[I, O confluence.Value](seg confluence.Segment[I, O]) error {
 	cancel()
 	seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// principalName returns "<owner> (<qualifier>)" for the session that opened the
+// request. The owner is the user or rack that holds the session's API key, and the
+// qualifier is the key's name. A session with no API key names its user and the
+// user's username. An empty qualifier leaves the owner alone.
+func (s *Service) principalName(
+	ctx context.Context,
+	session svcauth.Session,
+) (string, error) {
+	var name string
+	err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var key apikey.APIKey
+		err := s.apiKey.NewRetrieve().
+			Where(apikey.MatchKeys(session.Credential)).
+			Entry(&key).
+			Exec(ctx, snap)
+		if err == nil {
+			owner, err := s.ownerName(ctx, snap, key.Subject)
+			name = qualify(owner, key.Name)
+			return err
+		}
+		if !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		owner, err := s.ownerName(ctx, snap, session.Subject)
+		if err != nil {
+			return err
+		}
+		var p password.Password
+		if err = s.password.NewRetrieve().
+			Where(password.MatchSubjects(session.Subject)).
+			Entry(&p).
+			Exec(ctx, snap); err != nil && !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		name = qualify(owner, p.Username)
+		return nil
+	})
+	return name, err
+}
+
+func qualify(owner, qualifier string) string {
+	if qualifier == "" {
+		return owner
+	}
+	return fmt.Sprintf("%s (%s)", owner, qualifier)
+}
+
+// ownerName returns the name of the user or rack that owner identifies. It panics for
+// any other resource type, since only users and racks log in.
+func (s *Service) ownerName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	owner resource.ID,
+) (string, error) {
+	if owner.Type == resource.TypeUser {
+		key, err := user.KeyFromResourceID(owner)
+		if err != nil {
+			return "", err
+		}
+		var u user.User
+		err = s.user.NewRetrieve().Where(user.MatchKeys(key)).Entry(&u).Exec(ctx, snap)
+		return u.Name, err
+	}
+	if owner.Type == resource.TypeRack {
+		key, err := rack.KeyFromResourceID(owner)
+		if err != nil {
+			return "", err
+		}
+		var r rack.Rack
+		err = s.rack.NewRetrieve().Where(rack.MatchKeys(key)).Entry(&r).Exec(ctx, snap)
+		return r.Name, err
+	}
+	panic(fmt.Sprintf("session owner %v is not a user or a rack", owner))
 }

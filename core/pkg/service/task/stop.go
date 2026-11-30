@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -179,8 +180,9 @@ func (s *Stopper) sendStops(ctx context.Context, keys []Key) error {
 		return err
 	}
 	sw, err := s.cfg.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{s.cfg.Task.CommandChannelKey()},
-		Start: telem.Now(),
+		ControlSubject: control.Subject{Name: "Task stopper"},
+		Keys:           channel.Keys{s.cfg.Task.CommandChannelKey()},
+		Start:          telem.Now(),
 	})
 	if err != nil {
 		return err

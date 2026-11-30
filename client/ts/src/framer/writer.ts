@@ -65,7 +65,11 @@ const baseWriterConfigZ = z.object({
    * needs a start, and it must be a sample of that index.
    */
   start: TimeStamp.z.optional(),
-  /** controlSubject sets the control subject of the writer. */
+  /**
+   * controlSubject sets the control subject of the writer. Without a name, the Core
+   * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
+   * name or username.
+   */
   controlSubject: control.subjectZ.optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
