@@ -40,7 +40,7 @@ describe("live list order", () => {
     await waitForStreamLive(client.connection);
     const rack = await client.racks.create({ name: `where-order-${id.create()}` });
     const prefix = id.create();
-    const names = ["beta", "Alpha", "gamma"].map((n) => `${prefix}${n}`);
+    const names = ["Beta", "alpha", "gamma"].map((n) => `${prefix}${n}`);
     const list = client.labjack.devices.watch({
       where: { name: { in: names } },
       order,
@@ -69,8 +69,8 @@ describe("live list order", () => {
 
   it("should order names by lower case", async () => {
     expect(await namesInOrder({ field: "name", descending: false })).toEqual([
-      "Alpha",
-      "beta",
+      "alpha",
+      "Beta",
       "gamma",
     ]);
   });
@@ -78,8 +78,8 @@ describe("live list order", () => {
   it("should reverse the order when descending", async () => {
     expect(await namesInOrder({ field: "name", descending: true })).toEqual([
       "gamma",
-      "beta",
-      "Alpha",
+      "Beta",
+      "alpha",
     ]);
   });
 });

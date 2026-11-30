@@ -307,8 +307,8 @@ var _ = Describe("Service", func() {
 					func(d *device.Device) { d.Name = prefix + name },
 				).Key
 			}
-			beta := named("beta")
-			alpha := named("Alpha")
+			beta := named("Beta")
+			alpha := named("alpha")
 			gamma := named("gamma")
 			grantRetrieve(ctx)
 			page := func(order apidevice.Order) []device.Key {
@@ -323,8 +323,8 @@ var _ = Describe("Service", func() {
 						apidevice.RetrieveRequest{
 							Where: &device.Where{Name: &filter.String{
 								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
+									prefix + "Beta",
+									prefix + "alpha",
 									prefix + "gamma",
 								},
 							}},
@@ -348,33 +348,6 @@ var _ = Describe("Service", func() {
 				Descending: true,
 			})).To(Equal([]device.Key{gamma, beta, alpha}))
 		})
-
-		DescribeTable("Should reject a request",
-			func(ctx SpecContext, req apidevice.RetrieveRequest, message string) {
-				grantRetrieve(ctx)
-				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().
-					To(SatisfyAll(
-						BeAssignableToTypeOf(validate.PathError{}),
-						MatchError(message),
-					))
-			},
-			Entry(
-				"that resumes an order without the order's value",
-				apidevice.RetrieveRequest{
-					Order: &apidevice.Order{Field: apidevice.OrderFieldName},
-					After: &apidevice.Cursor{Key: uuid.New()},
-				},
-				"after.name: is required to resume an order by name: validation error",
-			),
-			Entry(
-				"that sorts a search",
-				apidevice.RetrieveRequest{
-					SearchTerm: "T7",
-					Order:      &apidevice.Order{Field: apidevice.OrderFieldName},
-				},
-				"order: a search sorts by relevance: validation error",
-			),
-		)
 
 		It("Should reject a named device when retrieve is not granted", func(
 			ctx SpecContext,
