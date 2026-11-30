@@ -94,16 +94,16 @@ var _ = Describe("Dispatch", func() {
 			Expect(got.PrivateKey).To(Equal(storedOf(c).PrivateKey))
 		})
 
-		It("Should broadcast a PEM change without the PEM", func(ctx SpecContext) {
+		It("Should broadcast a PEM change with the PEM", func(ctx SpecContext) {
 			rec := record()
 			pem := newCertificate(key, "b", 2*time.Hour)
 			Expect(apply(ctx, replace(pem))).To(Succeed())
-			details := storedOf(e.retrieve(ctx, c.Base().Key)).Details
+			got := storedOf(e.retrieve(ctx, c.Base().Key))
 			frames := rec.Snapshot()
 			Expect(frames).To(HaveLen(1))
 			Expect(frames[0].Actions).To(Equal([]certificate.Action{
 				certificate.NewPemChangedAction(
-					certificate.PemChangedPayload{Details: details},
+					certificate.PemChangedPayload{Pem: got.Pem, Details: got.Details},
 				),
 			}))
 		})

@@ -30,7 +30,7 @@ class CreatePayload(BaseModel):
 class ReplacePemPayload(BaseModel):
     """Replaces the PEM of a stored certificate. The new leaf must match the saved
     private key, if there is one. The Core broadcasts pem_changed in place of this
-    action, so no client receives the PEM.
+    action.
 
     Attributes:
         pem: Is the new certificate chain as PEM, leaf first.
@@ -44,9 +44,11 @@ class PemChangedPayload(BaseModel):
     replace_pem; clients never dispatch it.
 
     Attributes:
+        pem: Is the new certificate chain as PEM, leaf first.
         details: Describes the new leaf.
     """
 
+    pem: str
     details: Details
 
 

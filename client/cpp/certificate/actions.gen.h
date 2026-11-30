@@ -33,7 +33,7 @@ struct CreatePayload {
 
 /// @brief ReplacePemPayload replaces the PEM of a stored certificate. The new leaf must
 /// match the saved private key, if there is one. The Core broadcasts pem_changed in
-/// place of this action, so no client receives the PEM.
+/// place of this action.
 struct ReplacePemPayload {
     /// @brief pem is the new certificate chain as PEM, leaf first.
     std::string pem;
@@ -45,6 +45,8 @@ struct ReplacePemPayload {
 /// @brief PemChangedPayload reports that the PEM of a certificate changed. Emitted by
 /// the Core in place of replace_pem; clients never dispatch it.
 struct PemChangedPayload {
+    /// @brief pem is the new certificate chain as PEM, leaf first.
+    std::string pem;
     /// @brief details describes the new leaf.
     Details details;
 
@@ -144,12 +146,14 @@ inline x::json::json ReplacePemPayload::to_json() const {
 
 inline PemChangedPayload PemChangedPayload::parse(x::json::Parser parser) {
     return PemChangedPayload{
+        .pem = parser.field<std::string>("pem"),
         .details = parser.field<Details>("details"),
     };
 }
 
 inline x::json::json PemChangedPayload::to_json() const {
     x::json::json j = x::json::json::object();
+    j["pem"] = this->pem;
     j["details"] = this->details.to_json();
     return j;
 }

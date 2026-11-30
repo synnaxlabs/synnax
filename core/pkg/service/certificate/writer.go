@@ -253,7 +253,7 @@ func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string)
 // Apply applies the actions to the certificate with the given key, renames its key
 // secret after a new name, rewrites its expiry status, and attaches the actions to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. The
-// broadcast of a PEM replace is a PEM change that holds the new details and no PEM.
+// broadcast of a PEM replace is a PEM change that holds the new PEM and its details.
 // Apply returns an error wrapping validate.ErrValidation when an action is a create or
 // a PEM change, or the result fails to validate, and an error wrapping
 // query.ErrNotFound when no certificate has the key.
@@ -270,9 +270,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 					return Certificate{}, err
 				}
 				if a.Type == ActionTypeReplacePem {
-					details, _ := next.Details()
+					s, _ := next.Variant.(StoredCertificate)
 					broadcast[i] = NewPemChangedAction(
-						PemChangedPayload{Details: details},
+						PemChangedPayload{Pem: s.Pem, Details: s.Details},
 					)
 				}
 			}

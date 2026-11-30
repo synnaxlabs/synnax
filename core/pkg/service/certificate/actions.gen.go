@@ -41,7 +41,7 @@ type CreatePayload struct {
 
 // ReplacePemPayload replaces the PEM of a stored certificate. The new leaf must match
 // the saved private key, if there is one. The Core broadcasts pem_changed in place of
-// this action, so no client receives the PEM.
+// this action.
 type ReplacePemPayload struct {
 	Pem string `json:"pem" msgpack:"pem"`
 }
@@ -49,6 +49,7 @@ type ReplacePemPayload struct {
 // PemChangedPayload reports that the PEM of a certificate changed. Emitted by the Core
 // in place of replace_pem; clients never dispatch it.
 type PemChangedPayload struct {
+	Pem     string  `json:"pem" msgpack:"pem"`
 	Details Details `json:"details" msgpack:"details"`
 }
 

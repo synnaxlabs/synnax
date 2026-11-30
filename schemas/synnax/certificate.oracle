@@ -131,11 +131,14 @@ Certificate union on source secret.Source extends Base {
         @doc value """
             replaces the PEM of a stored certificate. The new leaf must match the saved
             private key, if there is one. The Core broadcasts pem_changed in place of
-            this action, so no client receives the PEM.
+            this action.
         """
     }
 
     action PemChanged {
+        pem     string  {
+            @doc value "is the new certificate chain as PEM, leaf first."
+        }
         details Details {
             @doc value "describes the new leaf."
         }

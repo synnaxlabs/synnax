@@ -33,7 +33,7 @@ export type CreatePayload = z.infer<typeof createPayloadZ>;
 /**
  * ReplacePem replaces the PEM of a stored certificate. The new leaf must match the
  * saved private key, if there is one. The Core broadcasts pem_changed in place of this
- * action, so no client receives the PEM.
+ * action.
  */
 export const replacePemPayloadZ = z.object({
   pem: z.string(),
@@ -46,6 +46,7 @@ export type ReplacePemPayload = z.infer<typeof replacePemPayloadZ>;
  * place of replace_pem; clients never dispatch it.
  */
 export const pemChangedPayloadZ = z.object({
+  pem: z.string(),
   details: detailsZ,
 });
 
