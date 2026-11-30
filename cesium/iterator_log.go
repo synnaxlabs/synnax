@@ -161,8 +161,8 @@ func (v *logView) channel(i int) (*state.Channel, []checkpoint.Part, uint64, boo
 }
 
 // load loads the live slots of v again when the step is new and the state published
-// since the last load. It registers the count of each load first, as register says, and
-// loads again when a segment names a clock that v does not hold.
+// since the last load. It registers the count of the load first, as register says, and
+// loads again under that count when a segment names a clock that v does not hold.
 func (v *logView) load() {
 	if v.fresh || (v.loaded && v.live == 0) {
 		return
@@ -179,9 +179,7 @@ func (v *logView) load() {
 			err = errors.Join(err, clockErr)
 			break
 		}
-		again := v.e.register()
-		v.e.unregister(count)
-		count, err = again, v.loadNext()
+		err = v.loadNext()
 	}
 	if v.loaded {
 		v.freeze()
