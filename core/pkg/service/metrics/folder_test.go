@@ -93,6 +93,39 @@ var _ = Describe("Folder", func() {
 		},
 	)
 
+	It("Should rename a root channel named Metrics past a name another channel holds",
+		func(ctx SpecContext) {
+			folder := MustSucceed(
+				groups.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
+			)
+			chs := []channel.Channel{
+				{Name: "Metrics", DataType: telem.Float32T, Virtual: true},
+				{Name: "Metrics_2", DataType: telem.Float32T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := groups.NewWriter(tx).
+					Rename(ctx, folder.Key, "Host metrics"); err != nil {
+					return err
+				}
+				return channels.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+			var renamed []channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(channel.KeysFromChannels(chs)...)).
+				Entries(&renamed).
+				Exec(ctx, db)).To(Succeed())
+			names := make(map[channel.Key]string, len(renamed))
+			for _, ch := range renamed {
+				names[ch.Key()] = ch.Name
+			}
+			Expect(names).To(Equal(map[channel.Key]string{
+				chs[0].Key(): "Metrics_3",
+				chs[1].Key(): "Metrics_2",
+			}))
+		},
+	)
+
 	It("Should make a new folder when a user deletes the stored one", func(
 		ctx SpecContext,
 	) {
