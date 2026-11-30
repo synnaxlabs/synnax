@@ -127,7 +127,9 @@ class Sync {
     }
 
     /// @brief gives present the status that the scanner reported for found, or a
-    /// success when the scanner reported none, and marks it connected.
+    /// success when the scanner reported none. It marks present connected even when
+    /// the scanner reported an error or not connected, as a scan that finds hardware
+    /// is the one source of `connected`.
     static void set_present(D &present, const D &found) {
         if (found.status.has_value())
             present.status = found.status;
