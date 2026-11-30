@@ -175,23 +175,23 @@ type Where struct {
 // Identity holds the broker fields that the connect form owns.
 type Identity struct {
 	// Rack is the key of the rack that connects to the broker.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the broker.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Host is the hostname or IP address of the broker.
-	Host string `json:"host" msgpack:"host"`
+	Host string `json:"host"`
 	// Port is the TCP port. Absent takes 1883, or 8883 when the transport is TLS.
-	Port *uint16 `json:"port,omitzero" msgpack:"port,omitempty"`
+	Port *uint16 `json:"port,omitzero"`
 	// Transport is the transport that the Core connects to the broker over.
-	Transport Transport `json:"transport" msgpack:"transport"`
+	Transport Transport `json:"transport"`
 	// Auth holds the credentials that the Core connects to the broker with.
-	Auth Auth `json:"auth" msgpack:"auth"`
+	Auth Auth `json:"auth"`
 	// ClientID is the MQTT client ID. Absent derives one from the key of the broker.
-	ClientID *string `json:"client_id,omitzero" msgpack:"client_id,omitempty"`
+	ClientID *string `json:"client_id,omitzero"`
 	// KeepAlive is the keep alive interval, in whole seconds.
-	KeepAlive telem.TimeSpan `json:"keep_alive" msgpack:"keep_alive"`
+	KeepAlive telem.TimeSpan `json:"keep_alive"`
 	// Sparkplug configures how the Core takes part in a Sparkplug B system.
-	Sparkplug Sparkplug `json:"sparkplug" msgpack:"sparkplug"`
+	Sparkplug Sparkplug `json:"sparkplug"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -227,11 +227,11 @@ func (i Identity) Validate() error {
 // Configuration holds the broker fields that the task forms own.
 type Configuration struct {
 	// Reads bind the values that read tasks receive to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
+	Reads []Read `json:"reads"`
 	// Writes bind the channels whose commands write tasks publish.
-	Writes []Write `json:"writes" msgpack:"writes"`
+	Writes []Write `json:"writes"`
 	// EdgeCommands bind the tags that the Core publishes as an edge node to channels.
-	EdgeCommands []EdgeCommand `json:"edge_commands" msgpack:"edge_commands"`
+	EdgeCommands []EdgeCommand `json:"edge_commands"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
