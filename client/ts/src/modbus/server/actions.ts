@@ -46,7 +46,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a server in order. Path actions edit every field but the key.
+ * Applies actions to a server in order. Path actions edit every field but the key and
+ * the status.
  * @throws {Error} if the server cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);
