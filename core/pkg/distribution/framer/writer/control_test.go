@@ -10,6 +10,8 @@
 package writer_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -163,9 +165,11 @@ var _ = Describe("Control moved from Cesium", func() {
 						MustSucceed(w.Write(ctx, frame(1, 10)))
 						Expect(w.Commit(ctx)).Error().To(And(
 							MatchError(validate.ErrValidation),
-							MatchError(ContainSubstring(
-								"because writer [Live]<live> holds it",
-							)),
+							MatchError(ContainSubstring(fmt.Sprintf(
+								"cannot write to time range %v because writer "+
+									"[Live]<live> holds it",
+								(10*telem.SecondTS).Range(telem.TimeStampMax),
+							))),
 						))
 						Expect(w.Close()).To(MatchError(validate.ErrValidation))
 						MustSucceed(live.Write(ctx, frame(10, 11)))

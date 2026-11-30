@@ -105,6 +105,19 @@ func (r *region) state() *State {
 	return r.curr.state()
 }
 
+// holderUnless returns the subject of the gate in control, and false when self has a
+// gate in the region.
+func (r *region) holderUnless(self control.Subject) (control.Subject, bool) {
+	r.RLock()
+	defer r.RUnlock()
+	for g := range r.gates {
+		if g.subject.Key == self.Key {
+			return control.Subject{}, false
+		}
+	}
+	return r.curr.subject, true
+}
+
 func (r *region) shouldBeInControl(candidate *Gate) bool {
 	if r.curr == nil {
 		return true

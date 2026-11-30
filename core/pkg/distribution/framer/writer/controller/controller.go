@@ -160,17 +160,24 @@ func (c *Controller) LeadingState() *State {
 	return c.regions[0].state()
 }
 
-// HolderAt returns the subject that controls a region that tr reaches, and false when
-// no gate controls such a region.
-func (c *Controller) HolderAt(tr telem.TimeRange) (control.Subject, bool) {
+// HolderAt returns the subject that controls the first region that tr reaches and that
+// self has no gate in, with the time range of that region. It returns false when there
+// is no such region.
+func (c *Controller) HolderAt(
+	tr telem.TimeRange,
+	self control.Subject,
+) (control.Subject, telem.TimeRange, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, reg := range c.regions {
-		if reg.timeRange.OverlapsWith(tr) {
-			return reg.state().Subject, true
+		if !reg.timeRange.OverlapsWith(tr) {
+			continue
+		}
+		if holder, ok := reg.holderUnless(self); ok {
+			return holder, reg.timeRange, true
 		}
 	}
-	return control.Subject{}, false
+	return control.Subject{}, telem.TimeRange{}, false
 }
 
 // OpenGate opens a new gate for the region occupying the specified time range. If the

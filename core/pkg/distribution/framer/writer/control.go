@@ -104,18 +104,20 @@ func (cs *controls) states() []ControlState {
 	return states
 }
 
-// holderAt returns the subject that controls the time range tr of key.
+// holderAt returns the subject that controls a region of key that tr reaches and that
+// self has no gate in, with the time range of that region.
 func (cs *controls) holderAt(
 	key channel.Key,
 	tr telem.TimeRange,
-) (control.Subject, bool) {
+	self control.Subject,
+) (control.Subject, telem.TimeRange, bool) {
 	cs.mu.Lock()
 	c, ok := cs.byKey[key]
 	cs.mu.Unlock()
 	if !ok {
-		return control.Subject{}, false
+		return control.Subject{}, telem.TimeRange{}, false
 	}
-	return c.c.HolderAt(tr)
+	return c.c.HolderAt(tr, self)
 }
 
 // heldIndexed returns the subject and key of a channel indexed by index that a gate
@@ -442,10 +444,11 @@ func (g *gates) release() []transfer {
 	return transfers
 }
 
-// nameHolder names the writer that controls tr in a refusal of Cesium that wraps
-// cesium.ErrHeld, from a call of the writer self on tr, and returns true. A refused
-// write or commit stays a validation error, and a refused open or delete wraps
-// control.ErrUnauthorized. It returns err and false for any other error.
+// nameHolder names, in a refusal of Cesium that wraps cesium.ErrHeld from a call of the
+// writer self on tr, the writer that holds part of tr and that part, and returns true.
+// With no writer to name, it names "a writer" and tr. A refused write or commit stays a
+// validation error, and a refused open or delete wraps control.ErrUnauthorized. It
+// returns err and false for any other error.
 func (cs *controls) nameHolder(
 	err error,
 	tr telem.TimeRange,
@@ -456,9 +459,8 @@ func (cs *controls) nameHolder(
 		return err, false
 	}
 	holder := "a writer"
-	subject, ok := cs.holderAt(channel.Key(chErr.Key), tr)
-	if ok && subject.Key != self.Key {
-		holder = "writer " + subject.String()
+	if subject, held, ok := cs.holderAt(channel.Key(chErr.Key), tr, self); ok {
+		holder, tr = "writer "+subject.String(), tr.Intersection(held)
 	}
 	if errors.Is(err, validate.ErrValidation) {
 		return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(

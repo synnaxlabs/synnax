@@ -1136,14 +1136,36 @@ var _ = Describe("Control", func() {
 				high.Authority = 2
 				gl, _ := MustSucceed2(c.OpenGate(low))
 				gh, _ := MustSucceed2(c.OpenGate(high))
-				subject, ok := c.HolderAt(low.TimeRange)
+				subject, held, ok := c.HolderAt(low.TimeRange, control.Subject{})
 				Expect(ok).To(BeTrue())
 				Expect(subject.Key).To(Equal("high"))
+				Expect(held).To(Equal(telem.TimeRangeMax))
 				gh.Release()
 				gl.Release()
-				_, ok = c.HolderAt(low.TimeRange)
+				_, _, ok = c.HolderAt(low.TimeRange, control.Subject{})
 				Expect(ok).To(BeFalse())
 			},
 		)
+		It("Should skip a region that the caller has a gate in", func() {
+			own := baseConfig()
+			own.Subject = control.Subject{Key: "own"}
+			own.TimeRange = telem.NewRangeSeconds(0, 10)
+			other := baseConfig()
+			other.Subject = control.Subject{Key: "other"}
+			other.TimeRange = telem.NewRangeSeconds(20, 30)
+			g1, _ := MustSucceed2(c.OpenGate(own))
+			g2, _ := MustSucceed2(c.OpenGate(other))
+			subject, held, ok := c.HolderAt(
+				telem.NewRangeSeconds(5, 25),
+				own.Subject,
+			)
+			Expect(ok).To(BeTrue())
+			Expect(subject.Key).To(Equal("other"))
+			Expect(held).To(Equal(telem.NewRangeSeconds(20, 30)))
+			_, _, ok = c.HolderAt(telem.NewRangeSeconds(0, 10), own.Subject)
+			Expect(ok).To(BeFalse())
+			g2.Release()
+			g1.Release()
+		})
 	})
 })

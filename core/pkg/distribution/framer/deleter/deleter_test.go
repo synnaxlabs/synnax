@@ -11,6 +11,7 @@ package deleter_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -168,7 +169,7 @@ var _ = Describe("Deleter", Ordered, func() {
 		})
 		Describe("Held time range", func() {
 			It("Should refuse a delete that reaches the time range of an open writer, "+
-				"naming the writer", func(ctx SpecContext) {
+				"naming the writer and the time range it holds", func(ctx SpecContext) {
 				subject := control.Subject{Key: "holder", Name: "Holder"}
 				w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					ControlSubject: subject,
@@ -178,12 +179,14 @@ var _ = Describe("Deleter", Ordered, func() {
 				Expect(s.dist.Framer.DeleteTimeRange(
 					ctx,
 					s.keys[:1],
-					(12 * telem.SecondTS).Range(30*telem.SecondTS),
+					(5 * telem.SecondTS).Range(30*telem.SecondTS),
 				)).To(SatisfyAll(
 					MatchError(control.ErrUnauthorized),
-					MatchError(ContainSubstring(
-						"because writer "+subject.String()+" holds it",
-					)),
+					MatchError(ContainSubstring(fmt.Sprintf(
+						"cannot access time range %v because writer %v holds it",
+						(10*telem.SecondTS).Range(30*telem.SecondTS),
+						subject,
+					))),
 				))
 				Expect(w.Close()).To(Succeed())
 			})
