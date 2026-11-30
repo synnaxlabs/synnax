@@ -946,9 +946,9 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			expectSubset("config", map[string]any(expected), revealed)
 
 			// The rewrite and the ladder must leave their own output unchanged. An
-			// unversioned copy of a config reads each secret key as a plain value, reads
-			// each typed device key as a legacy key, and stages again the fields that
-			// the import moved into an ICD.
+			// unversioned copy of a config reads each secret key as a plain value,
+			// reads each typed device key as a legacy key, and stages again the fields
+			// that the import moved into an ICD.
 			reimportErr, unreadable := legacyReimportErrors[fixture]
 			if unreadable {
 				Expect(store.Decode(ctx, 0, imported.Config)).Error().
