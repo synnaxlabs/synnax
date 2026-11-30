@@ -30,6 +30,7 @@ cc_library(
         ":device",
         ":holders",
         ":tasks",
+        "//client/cpp/icd",
         "//client/cpp/task",
         "//driver/common",
         "//driver/task",

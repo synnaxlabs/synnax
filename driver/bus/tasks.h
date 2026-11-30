@@ -10,6 +10,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -159,6 +160,7 @@ public:
 /// Its source shares the connection that acquire gives with the other tasks on the
 /// device.
 /// @param cfg the options of the task.
+/// @param positions the position in the task of each of entries, which errors name.
 /// @param claims holds the device for the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
 /// error of icd::Receiver::create, and the error of ReadClaims::claim.
@@ -167,6 +169,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<std::size_t> &positions,
     const std::string &device,
     Acquire acquire,
     ReadClaims &claims

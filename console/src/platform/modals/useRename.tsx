@@ -19,6 +19,8 @@ import { Triggers } from "@/platform/triggers";
 import type { Session } from "@/session";
 
 export interface RenameParams {
+  /** Labels the button that commits the name. Defaults to "Save". */
+  action?: string;
   allowEmpty?: boolean;
   initialValue?: string;
   label?: string;
@@ -27,6 +29,7 @@ export interface RenameParams {
 }
 
 const Rename = ({
+  action = "Save",
   allowEmpty = false,
   label = "Name",
   title = "Name",
@@ -73,7 +76,7 @@ const Rename = ({
             trigger={Triggers.SAVE}
             triggerIndicator
           >
-            Save
+            {action}
           </Button.Button>
         </Nav.Bar.End>
       </Modal.Footer>
