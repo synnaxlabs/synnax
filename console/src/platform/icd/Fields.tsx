@@ -795,6 +795,8 @@ export interface JSONFieldProps {
   onNameChange?: (name: string) => void;
   /** A command channel fills the field, so the scale and offset convert in reverse. */
   commanded?: boolean;
+  /** A write task sends the field, so its default can be now or random. */
+  written?: boolean;
 }
 
 /**
@@ -807,6 +809,7 @@ export const JSONField = ({
   autoFocus = false,
   onNameChange,
   commanded = false,
+  written = false,
 }: JSONFieldProps): ReactElement => {
   const { get, set, mode } = Form.useContext();
   const field = Form.useFieldValue(path);
@@ -839,7 +842,7 @@ export const JSONField = ({
         />
       </Input.Item>
       {isNumberKind(type) && <Conversion path={path} commanded={commanded} />}
-      <Optional path={path} field={field} />
+      <Optional path={path} field={field} direction={written ? "write" : "read"} />
       <EnumValues path={path} label="Enum mapping" />
     </Form.Section>
   );

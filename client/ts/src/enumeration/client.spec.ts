@@ -12,7 +12,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import type { color } from "@/color";
 import { enumeration } from "@/enumeration";
-import { NotFoundError } from "@/index";
+import { icd } from "@/icd";
+import { NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { schematic } from "@/schematic";
 import {
@@ -171,6 +172,71 @@ describe("enumeration.Client", () => {
       );
       const stored = await createTestClient().enumerations.retrieve(created.key);
       expect(stored.entries[1].color).toEqual(ref);
+    });
+  });
+
+  describe("batch", () => {
+    it("should create an enumeration and an ICD in one transaction", async () => {
+      const name = `batched-${id.create()}`;
+      const create = client.enumerations.createRequest({
+        name,
+        entries: [{ key: "open", value: 1, name: "Open" }],
+      });
+      const [{ key }] = create.payload.enumerations;
+      const icdCreate = client.icds.createRequest({ name: "Valves", messages: [] });
+      const [{ key: icdKey }] = icdCreate.payload.icds;
+      await client.batch.send([create, icdCreate]);
+      for (const c of [client, createTestClient()]) {
+        expect((await c.enumerations.retrieve(key)).name).toEqual(name);
+        expect((await c.icds.retrieve(icdKey)).name).toEqual("Valves");
+      }
+    });
+
+    it("should create no enumeration when a later request fails", async () => {
+      const refused = await client.icds.create({ name: "Refused", messages: [] });
+      const create = client.enumerations.createRequest({ name: "Discarded" });
+      const [{ key }] = create.payload.enumerations;
+      const err = await client.batch
+        .send([
+          create,
+          client.icds.dispatchRequest(
+            refused.key,
+            icd.set({ path: ["key"], value: uuid.create() }),
+          ),
+        ])
+        .catch((e: unknown) => e);
+      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
+      expect(err).toBeInstanceOf(PathError);
+      expect(err).toMatchObject({
+        path: ["requests", "1"],
+        error: expect.any(ValidationError),
+        message: expect.stringMatching(/^requests\.1: decoding document: /),
+      });
+      for (const c of [client, createTestClient()])
+        await expect(c.enumerations.retrieve(key)).rejects.toThrow(
+          new NotFoundError(`enumeration with key ${key} not found`),
+        );
+    });
+
+    it("should list an enumeration in a query for uses before its batch commits", async () => {
+      const list = client.enumerations.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const create = client.enumerations.createRequest({
+          name: id.create(),
+          entries: [],
+        });
+        const [{ key }] = create.payload.enumerations;
+        await client.batch.send([create], {
+          onOptimistic: async () =>
+            await expect
+              .poll(() => list.getCached()?.records.find((e) => e.key === key)?.uses)
+              .toEqual([]),
+        });
+      } finally {
+        off();
+      }
     });
   });
 

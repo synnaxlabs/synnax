@@ -11,6 +11,7 @@ package http_test
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -278,6 +280,98 @@ var _ = Describe("Write config", func() {
 				before := MustSucceed(svc.Write.Hash(ctx, db, key))
 				set(ctx, pointerPath(m), "/setpoint")
 				Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
+			},
+		)
+
+		It(
+			"Should report an ICD edit that adds a field with no default to the message of "+
+				"an endpoint on the task status",
+			func(ctx SpecContext) {
+				key := MustSucceed(tasks.Create(
+					ctx, svc.Write, writeConfigOf(writeEndpoint(ic, m, cmd)),
+				))
+				p, _ := m.Payload.Variant.(icd.JSONPayload)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icdSvc.NewWriter(tx).
+						Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
+							Path: []string{
+								"messages",
+								m.Key.String(),
+								"payload",
+								"fields",
+							},
+							Value: append(
+								slices.Clone(p.Fields),
+								jsonField("unit", "/unit", icd.StringJSONField{}),
+							),
+						}))
+				})).To(Succeed())
+				st := taskStatus(ctx, key)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(ContainSubstring(
+					"endpoints.0.message: message Setpoint: field unit: needs a channel or a " +
+						"default",
+				))
+			},
+		)
+
+		It("Should drop the binding of a field that an ICD edit removes from the "+
+			"message of an endpoint", func(ctx SpecContext) {
+			p, _ := m.Payload.Variant.(icd.JSONPayload)
+			unit := jsonField("unit", "/unit", icd.StringJSONField{})
+			set(
+				ctx,
+				[]string{"messages", m.Key.String(), "payload", "fields"},
+				append(slices.Clone(p.Fields), unit),
+			)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(
+				writeEndpoint(ic, m, cmd, map[string]any{
+					"type":  "value",
+					"field": unit.Base().Key,
+					"value": map[string]any{"type": "string", "value": "psi"},
+				}),
+			)))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+					icd.RemovePayload{
+						Path: []string{"messages", m.Key.String(), "payload", "fields"},
+						Key:  unit.Base().Key.String(),
+					},
+				))
+			})).To(Succeed())
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["endpoints"]).
+				To(HaveExactElements(HaveKeyWithValue(
+					"message",
+					HaveKeyWithValue("bindings", HaveExactElements(
+						HaveKeyWithValue("field", fieldKey(m, 0).String()),
+					)),
+				)))
+			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
+		})
+
+		It(
+			"Should keep an endpoint whose message an ICD edit removes and report it on "+
+				"the task status",
+			func(ctx SpecContext) {
+				key := MustSucceed(tasks.Create(
+					ctx, svc.Write, writeConfigOf(writeEndpoint(ic, m, cmd)),
+				))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+						icd.RemovePayload{
+							Path: []string{"messages"},
+							Key:  m.Key.String(),
+						},
+					))
+				})).To(Succeed())
+				Expect(
+					MustSucceed(svc.Write.Read(ctx, db, key))["endpoints"],
+				).To(HaveLen(1))
+				st := taskStatus(ctx, key)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(ContainSubstring(
+					"endpoints.0.message: message " + m.Key.String() + " does not exist in ICD",
+				))
 			},
 		)
 

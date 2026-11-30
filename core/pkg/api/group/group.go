@@ -61,29 +61,33 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
+	// CreateRequest holds the groups to create. A group with a zero key gets a new one.
 	CreateRequest struct {
-		Parent *resource.ID  `json:"parent"`
-		Name   string        `json:"name"`
-		Scope  resource.Type `json:"scope"`
-		Key    group.Key     `json:"key"`
+		Groups []group.Group `json:"groups"`
 	}
 	CreateResponse struct {
-		Group group.Group `json:"group"`
+		Groups []group.Group `json:"groups"`
 	}
 )
 
-// Create creates a group. It returns an error wrapping validate.ErrValidation when a
-// group with its key exists.
+// Create creates the groups, in order. It returns an error wrapping
+// validate.ErrValidation when the request holds no groups or a group with one of their
+// keys exists.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	g := group.Group{Key: req.Key, Name: req.Name, Scope: req.Scope, Parent: req.Parent}
-	if err := s.internal.NewWriter(tx).Create(ctx, &g); err != nil {
-		return CreateResponse{}, err
+	if len(req.Groups) == 0 {
+		return CreateResponse{}, validate.PathedError(validate.ErrRequired, "groups")
 	}
-	return CreateResponse{Group: g}, nil
+	w := s.internal.NewWriter(tx)
+	for i := range req.Groups {
+		if err := w.Create(ctx, &req.Groups[i]); err != nil {
+			return CreateResponse{}, err
+		}
+	}
+	return CreateResponse(req), nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single group. DispatchKey is
@@ -91,16 +95,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[group.Action]
+
 // Dispatch applies the action sequence to the target group atomically. Subscribers to
 // the group action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[group.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}

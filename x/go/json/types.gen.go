@@ -58,11 +58,16 @@ type Shape struct {
 	Sources []string `json:"sources" msgpack:"sources"`
 	// Fields are the fields of the documents, in the order first seen.
 	Fields []InferredField `json:"fields" msgpack:"fields"`
+	// Containers are the pointers of the arrays of the documents, and of the objects
+	// that hold no field or container, in the order first seen. Inference reads no
+	// field inside a container.
+	Containers []string `json:"containers" msgpack:"containers"`
 	// Index is the pointer of the timestamp field that indexes the documents. Absent
 	// when no field can.
 	Index *string `json:"index,omitzero" msgpack:"index,omitempty"`
-	// Present is the pointer of the field that only the documents of the shape hold,
-	// among the shapes of their sources. Absent when the shape has none.
+	// Present is the pointer of the field, or else of the container, that only the
+	// documents of the shape hold, among the shapes of their sources. Absent when the
+	// shape has none.
 	Present *string `json:"present,omitzero" msgpack:"present,omitempty"`
 	// Count is the number of documents of the shape.
 	Count uint32 `json:"count" msgpack:"count"`
