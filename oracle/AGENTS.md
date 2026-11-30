@@ -290,6 +290,14 @@ whitespace sets. Use it for a format that every client must refuse, such as a ho
 value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
 compile.
 
+## List rules
+
+`@validate min_length <n>` on a `T[]` field requires at least `n` items, so an absent
+list fails and the analyzer refuses a default. `@validate increasing` on a number list,
+or `@validate increasing <field>` on a struct list with a required number field,
+requires each item to be greater than the item before it. Go, Zod, and Pydantic check
+both. C++ checks only that a list with a positive `min_length` is present.
+
 ## Contextual validation
 
 A rule that needs facts outside the config, such as the data type of a referenced
