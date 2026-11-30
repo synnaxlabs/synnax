@@ -174,7 +174,6 @@ type Transport struct {
 	SchematicRetrieve freighter.UnaryServer[schematic.RetrieveRequest, schematic.RetrieveResponse]
 	SchematicDelete   freighter.UnaryServer[schematic.DeleteRequest, struct{}]
 	SchematicDispatch freighter.UnaryServer[schematic.DispatchRequest, schematic.DispatchResponse]
-	SchematicCopy     freighter.UnaryServer[schematic.CopyRequest, schematic.CopyResponse]
 	// SCHEMATIC SYMBOL
 	SchematicSymbolCreate      freighter.UnaryServer[symbol.CreateRequest, symbol.CreateResponse]
 	SchematicSymbolRetrieve    freighter.UnaryServer[symbol.RetrieveRequest, symbol.RetrieveResponse]
@@ -261,7 +260,6 @@ type Transport struct {
 	TaskCreate   freighter.UnaryServer[task.CreateRequest, task.CreateResponse]
 	TaskRetrieve freighter.UnaryServer[task.RetrieveRequest, task.RetrieveResponse]
 	TaskDelete   freighter.UnaryServer[task.DeleteRequest, struct{}]
-	TaskCopy     freighter.UnaryServer[task.CopyRequest, task.CopyResponse]
 	// TaskDispatch applies path actions to a task.
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
 	// DEVICE
@@ -600,7 +598,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.SchematicRetrieve,
 		t.SchematicDelete,
 		t.SchematicDispatch,
-		t.SchematicCopy,
 
 		// SCHEMATIC SYMBOL
 		t.SchematicSymbolCreate,
@@ -677,7 +674,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskCreate,
 		t.TaskRetrieve,
 		t.TaskDelete,
-		t.TaskCopy,
 		t.TaskDispatch,
 
 		// DEVICE
@@ -940,7 +936,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.SchematicRetrieve.BindHandler(bind.Read(l.binder, l.Schematic.Retrieve))
 	t.SchematicDelete.BindHandler(bind.Write(l.binder, l.Schematic.Delete))
 	t.SchematicDispatch.BindHandler(bind.Write(l.binder, l.Schematic.Dispatch))
-	t.SchematicCopy.BindHandler(bind.Write(l.binder, l.Schematic.Copy))
 
 	// SCHEMATIC SYMBOL
 	t.SchematicSymbolCreate.BindHandler(bind.Write(l.binder, l.Symbol.Create))
@@ -1025,7 +1020,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.TaskDelete.BindHandler(
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
-	t.TaskCopy.BindHandler(bind.Write(l.binder, l.Task.Copy))
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
 
 	// DEVICE

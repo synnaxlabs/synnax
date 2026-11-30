@@ -537,56 +537,6 @@ var _ = Describe("Owner access", func() {
 		))
 		Expect(retrieveSchematic(ctx, stored.Key).Name).To(Equal("Stored"))
 	})
-
-	Describe("Copy", func() {
-		var (
-			u   user.User
-			src schematic.Schematic
-		)
-		BeforeEach(func(ctx SpecContext) {
-			u = newUser(ctx)
-			src = createSchematic(ctx, "Copy source")
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				access.ActionCreate,
-				resource.ID{Type: resource.TypeSchematic},
-			)
-		})
-		copyAs := func(ctx SpecContext) (apischematic.CopyResponse, error) {
-			return copySchematic(AuthedCtx(ctx, u), apischematic.CopyRequest{
-				Key:  src.Key,
-				Name: "Copy",
-			})
-		}
-		It("Should refuse a copy without update on its owner", func(ctx SpecContext) {
-			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, src.ResourceID())
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, access.ActionUpdate, project.ResourceID(proj.Key)))
-		})
-		It(
-			"Should refuse a copy without retrieve on the source",
-			func(ctx SpecContext) {
-				grantUpdateOn(ctx, u.ResourceID(), project.ResourceID(proj.Key))
-				Expect(copyAs(ctx)).Error().
-					To(denied(u, access.ActionRetrieve, src.ResourceID()))
-			},
-		)
-		It("Should copy with update on its owner", func(ctx SpecContext) {
-			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, src.ResourceID())
-			grantUpdateOn(ctx, u.ResourceID(), project.ResourceID(proj.Key))
-			res := MustSucceed(copyAs(ctx))
-			Expect(retrieveSchematic(ctx, res.Schematic.Key).Name).To(Equal("Copy"))
-		})
-	})
-})
-
-var _ = Describe("CopyRequest", func() {
-	It("Should name the schematic it copies as its source", func() {
-		key := uuid.New()
-		Expect(apischematic.CopyRequest{Key: key}.Sources()).
-			To(Equal([]resource.ID{schematic.ResourceID(key)}))
-	})
 })
 
 var _ = Describe("Delete", func() {
