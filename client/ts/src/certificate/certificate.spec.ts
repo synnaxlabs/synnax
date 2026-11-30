@@ -492,7 +492,7 @@ describe("Certificate", () => {
         privateKeyPem: PRIVATE_KEY,
       });
       await expect(client.certificates.replacePem(c.key, OTHER_PEM)).rejects.toThrow(
-        ValidationError,
+        PathError,
       );
       expect(await createTestClient().certificates.retrieve(c.key)).toMatchObject({
         pem: PEM,

@@ -129,9 +129,9 @@ interface TrustParams {
 }
 
 /**
- * Saves the certificate that the server offered and resolves to its key. It replaces the
- * PEM of the current certificate when that certificate is stored, has no private key,
- * and no other record uses it. Otherwise it creates a new certificate.
+ * Saves the certificate that the server offered and resolves to its key. It replaces
+ * the PEM of the current certificate when that certificate is stored, has no private
+ * key, and no other record uses it. Otherwise it creates a new certificate.
  */
 const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Key>({
   name: "server certificate",

@@ -874,9 +874,7 @@ describe("Secret", () => {
         source: "stored",
         value: "a",
       });
-      await expect(client.secrets.replaceValue(s.key, "")).rejects.toThrow(
-        ValidationError,
-      );
+      await expect(client.secrets.replaceValue(s.key, "")).rejects.toThrow(PathError);
     });
   });
 
