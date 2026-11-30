@@ -207,14 +207,5 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(dispatched.DispatchKey).To(Equal("dk"))
 		Expect(dispatched.Actions).To(HaveLen(2))
 		Expect(dispatched.Actions[1].Set.Path).To(Equal([]string{"writes"}))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.ConfigurationUpdate{},
-			})
-		})).To(Succeed())
-		updated := next()
-		Expect(len(updated.Actions)).To(BeNumerically(">=", 2))
-		Expect(updated.Actions[0].Set.Path).To(Equal([]string{"reads"}))
-		Expect(updated.Actions[1].Set.Path).To(Equal([]string{"writes"}))
 	})
 })

@@ -92,38 +92,6 @@ class TestServerClient:
         with pytest.raises(sy.ValidationError):
             client.opcua.servers.create(server)
 
-    def test_update_identity(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.opcua.servers.create(new_server(rack))
-        stored = client.opcua.servers.update(
-            created.key,
-            opcua.server.IdentityUpdate(
-                rack=rack.key, name="Renamed", connection=created.connection
-            ),
-        )
-        assert stored.name == "Renamed"
-        assert client.opcua.servers.retrieve(created.key) == stored
-
-    def test_update_configuration(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.opcua.servers.create(new_server(rack))
-        index = client.channels.create(
-            name=f"opcua_time_{uuid4().hex}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data = client.channels.create(
-            name=f"opcua_temp_{uuid4().hex}",
-            data_type=sy.DataType.FLOAT64,
-            index=index.key,
-        )
-        read = opcua.server.Read(
-            key=str(data.key), node="i=2258", index=index.key, channel=data.key
-        )
-        stored = client.opcua.servers.update(
-            created.key, opcua.server.ConfigurationUpdate(reads=[read])
-        )
-        assert stored.reads == [read]
-        assert stored.name == created.name
-
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply each action of a dispatch to the server."""
         created = client.opcua.servers.create(new_server(rack))

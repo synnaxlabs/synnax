@@ -101,40 +101,6 @@ func (s *Service) Create(
 	return CreateResponse{Servers: req.Servers}, nil
 }
 
-// UpdateRequest carries one field group to write to a stored server.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update server.Update `json:"update"`
-	// Key selects the server to update.
-	Key server.Key `json:"key"`
-}
-
-// UpdateResponse carries the server as stored after an update.
-type UpdateResponse struct {
-	// Server is the stored server, without its status.
-	Server server.Server `json:"server"`
-}
-
-// Update writes the field group of req to the server stored under req.Key, as
-// server.Writer.ApplyUpdate does. It returns the stored server, or a validation error
-// when the request carries no group.
-func (s *Service) Update(
-	ctx context.Context,
-	tx gorp.Tx,
-	req UpdateRequest,
-) (UpdateResponse, error) {
-	if err := s.cfg.Server.NewWriter(tx).
-		ApplyUpdate(ctx, req.Key, req.Update); err != nil {
-		return UpdateResponse{}, err
-	}
-	var res UpdateResponse
-	err := s.cfg.Server.NewRetrieve().
-		Where(server.MatchKeys(req.Key)).
-		Entry(&res.Server).
-		Exec(ctx, tx)
-	return res, err
-}
-
 // DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
 // client-generated identifier for the batch, echoed on the broadcast so the sender
 // recognizes its own echo.

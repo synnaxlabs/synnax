@@ -436,127 +436,36 @@ var _ = Describe("Service", func() {
 		)
 	})
 
-	Describe("ApplyUpdate", func() {
-		It("Should write the identity group and keep the bindings", func(
-			ctx SpecContext,
-		) {
-			s := newServer()
-			s.Reads = []server.Read{
-				{Key: "5", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 5},
-			}
-			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       s.Rack,
-					Name:       "Renamed",
-					Connection: newConnection("opc.tcp://other:4840"),
-				}},
-			})).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Connection.Endpoint).To(Equal("opc.tcp://other:4840"))
-			Expect(got.Reads).To(Equal(s.Reads))
-			Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Renamed"))
-		})
+	Describe("Apply", func() {
+		set := func(path string, value any) server.Action {
+			return server.NewSetAction(
+				server.SetPayload{Path: []string{path}, Value: value},
+			)
+		}
 
-		It("Should write the configuration group and keep the connection", func(
+		It("Should refuse a connection whose certificate has no private key", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-					Reads: []server.Read{
-						{
-							Key:     "2",
-							Node:    "NSU=urn:plc;s=Temp",
-							Field:   "a",
-							Index:   1,
-							Channel: 2,
-						},
-					},
-					Writes: []server.Write{
-						{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4},
-					},
-				}},
-			})).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Name).To(Equal(s.Name))
-			Expect(got.Connection).To(Equal(s.Connection))
-			Expect(got.Reads[0].Node).To(Equal("nsu=urn:plc;s=Temp"))
-			Expect(got.Writes).To(HaveLen(1))
+			key := createCertificate(ctx, false)
+			var channel server.SecuredChannel
+			channel.SetDefaults()
+			channel.Policy = server.SecurityPolicyBasic256Sha256
+			channel.ClientCertificate = &key
+			conn := s.Connection
+			conn.Security = server.Security{
+				Variant: server.SignSecurity{SecuredChannel: channel},
+			}
+			Expect(e.svc.NewWriter(tx).Apply(ctx, s.Key, set("connection", conn))).
+				Error().To(MatchError(ContainSubstring("has no private key")))
 		})
-
-		It(
-			"Should refuse an identity whose client certificate has no private key",
-			func(
-				ctx SpecContext,
-			) {
-				s := create(ctx)
-				key := createCertificate(ctx, false)
-				var channel server.SecuredChannel
-				channel.SetDefaults()
-				channel.Policy = server.SecurityPolicyBasic256Sha256
-				channel.ClientCertificate = &key
-				conn := s.Connection
-				conn.Security = server.Security{
-					Variant: server.SignSecurity{SecuredChannel: channel},
-				}
-				Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-					Variant: server.IdentityUpdate{Identity: server.Identity{
-						Rack:       s.Rack,
-						Name:       s.Name,
-						Connection: conn,
-					}},
-				})).To(MatchError(ContainSubstring("has no private key")))
-			},
-		)
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
 			Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       other.Key,
-					Name:       s.Name,
-					Connection: s.Connection,
-				}},
-			})).To(Succeed())
+			MustSucceed(e.svc.NewWriter(tx).Apply(ctx, s.Key, set("rack", other.Key)))
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
-		})
-
-		DescribeTable("Should reject an invalid update",
-			func(ctx SpecContext, update server.Update) {
-				s := create(ctx)
-				Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, update)).
-					To(MatchError(validate.ErrValidation))
-				Expect(retrieve(ctx, s.Key)).To(Equal(s))
-			},
-			Entry("no group", server.Update{}),
-			Entry("an identity without a name", server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       1,
-					Connection: newConnection("opc.tcp://plc:4840"),
-				}},
-			}),
-			Entry("an identity with a name of only spaces", server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       1,
-					Name:       "  ",
-					Connection: newConnection("opc.tcp://plc:4840"),
-				}},
-			}),
-			Entry("a write to a node named by its namespace index", server.Update{
-				Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-					Writes: []server.Write{{Key: "1", Node: "ns=3;i=7", Channel: 1}},
-				}},
-			}),
-		)
-
-		It("Should return not found for a missing server", func(ctx SpecContext) {
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), server.Update{
-				Variant: server.ConfigurationUpdate{},
-			})).To(MatchError(query.ErrNotFound))
 		})
 	})
 
