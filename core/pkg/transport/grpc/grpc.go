@@ -179,7 +179,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// OPC UA SERVER
 	t.OPCUAServerCreate = noop.UnaryServer[server.CreateRequest, server.CreateResponse]{}
 	t.OPCUAServerRetrieve = noop.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]{}
-	t.OPCUAServerUpdate = noop.UnaryServer[server.UpdateRequest, server.UpdateResponse]{}
 	t.OPCUAServerDispatch = noop.UnaryServer[server.DispatchRequest, server.DispatchResponse]{}
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
 	// HTTP SERVER
@@ -202,7 +201,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		kafkacluster.RetrieveRequest,
 		kafkacluster.RetrieveResponse,
 	]{}
-	t.KafkaClusterUpdate = noop.UnaryServer[kafkacluster.UpdateRequest, struct{}]{}
+	t.KafkaClusterDispatch = noop.UnaryServer[kafkacluster.DispatchRequest, struct{}]{}
 	t.KafkaClusterDelete = noop.UnaryServer[kafkacluster.DeleteRequest, struct{}]{}
 
 	// MODBUS SERVER
