@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -263,7 +264,9 @@ var _ = Describe("Cluster", func() {
 var _ = Describe("msgpack", func() {
 	roundTrip := func(in, out any) {
 		GinkgoHelper()
-		Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(in)), out)).To(Succeed())
+		Expect(
+			msgpack.Unmarshal(MustSucceed(msgpacktestutil.Marshal(in)), out),
+		).To(Succeed())
 	}
 
 	DescribeTable("Should round trip a transport",
@@ -288,7 +291,7 @@ var _ = Describe("msgpack", func() {
 	)
 
 	It("Should trust the system roots when msgpack omits the server trust", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{"type": "tls"}))
+		raw := MustSucceed(msgpacktestutil.Marshal(map[string]any{"type": "tls"}))
 		var decoded v0.Transport
 		Expect(msgpack.Unmarshal(raw, &decoded)).To(Succeed())
 		Expect(decoded.Variant).To(Equal(v0.TLSTransport{
@@ -316,7 +319,7 @@ var _ = Describe("msgpack", func() {
 	)
 
 	It("Should write the mechanism and credentials at the top level", func() {
-		raw := MustSucceed(msgpack.Marshal(v0.Auth{
+		raw := MustSucceed(msgpacktestutil.Marshal(v0.Auth{
 			Variant: v0.PlainAuth{Credentials: credentials},
 		}))
 		var fields map[string]any
@@ -327,7 +330,9 @@ var _ = Describe("msgpack", func() {
 
 	DescribeTable("Should reject an unknown discriminator",
 		func(target any, field string) {
-			raw := MustSucceed(msgpack.Marshal(map[string]any{field: "unknown"}))
+			raw := MustSucceed(
+				msgpacktestutil.Marshal(map[string]any{field: "unknown"}),
+			)
 			Expect(msgpack.Unmarshal(raw, target)).
 				To(MatchError(validate.ErrValidation))
 		},
@@ -337,7 +342,7 @@ var _ = Describe("msgpack", func() {
 
 	DescribeTable("Should reject a variant whose fields have the wrong type",
 		func(target any, fields map[string]any) {
-			raw := MustSucceed(msgpack.Marshal(fields))
+			raw := MustSucceed(msgpacktestutil.Marshal(fields))
 			Expect(msgpack.Unmarshal(raw, target)).
 				To(MatchError(ContainSubstring("msgpack: ")))
 		},
