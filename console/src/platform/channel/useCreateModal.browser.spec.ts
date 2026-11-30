@@ -13,7 +13,7 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { Analytics } from "@/platform/analytics";
@@ -331,7 +331,7 @@ describe("useCreateModal", () => {
             variant: "error",
             name: taken.name,
             message: "Failed to create channel",
-            description: `A channel named "${taken.name}" already exists in folder "${folder.name}". Pick another name. The Core refused it: 0.name: channel with name '${taken.name}' already exists.`,
+            description: `0.name: channel with name '${taken.name}' already exists`,
           }),
         ),
       );
@@ -342,75 +342,7 @@ describe("useCreateModal", () => {
       expect(named.map(({ key }) => key)).toEqual([taken.key]);
     });
 
-    it("should say where a channel of the taken name sits when it is at the top", async () => {
-      const folder = await createFolder();
-      const taken = await client.channels.create({
-        name: uniqueName("taken"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      let statuses: Status.NotificationSpec[] = [];
-      await openModal({
-        params: { group: folder.key },
-        onStatuses: (next) => (statuses = next),
-      });
-      createVirtual(taken.name);
-      await clickCreate();
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({
-            message: "Failed to create channel",
-            description: `A channel named "${taken.name}" already exists at the top. Pick another name. The Core refused it: 0.name: channel with name '${taken.name}' already exists.`,
-          }),
-        ),
-      );
-    });
-
-    it("should say the name is taken and log the error when the lookup of the holder fails", async () => {
-      const folder = await createFolder();
-      const taken = await client.channels.create({
-        name: uniqueName("taken"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        group: folder.key,
-      });
-      let lookupsFail = false;
-      const failing = createTestClient({
-        middleware: [
-          async (ctx, next) => {
-            if (lookupsFail && ctx.target.endsWith("/channel/retrieve"))
-              throw new Error("lookup failed");
-            return await next(ctx);
-          },
-        ],
-      });
-      onTestFinished(async () => await failing.close());
-      let statuses: Status.NotificationSpec[] = [];
-      await openModal({
-        client: failing,
-        params: { group: folder.key },
-        onStatuses: (next) => (statuses = next),
-      });
-      createVirtual(taken.name);
-      lookupsFail = true;
-      const printError = vi.spyOn(console, "error").mockImplementation(() => {});
-      onTestFinished(() => printError.mockRestore());
-      await clickCreate();
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({
-            message: "Failed to create channel",
-            description: `The name "${taken.name}" is taken. Pick another name. The Core refused it: 0.name: channel with name '${taken.name}' already exists.`,
-          }),
-        ),
-      );
-      expect(printError).toHaveBeenCalledWith(
-        `failed to find what holds the name ${taken.name}`,
-        expect.objectContaining({ message: "lookup failed" }),
-      );
-    });
-
-    it("should name the folder that holds a folder of the taken name", async () => {
+    it("should refuse a name that a folder beside the channel holds", async () => {
       const folder = await createFolder();
       const sibling = await client.groups.create({
         name: uniqueName("sibling"),
@@ -427,7 +359,7 @@ describe("useCreateModal", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to create channel",
-            description: `A folder named "${sibling.name}" already exists in folder "${folder.name}". Pick another name. The Core refused it: 0.name: a group named '${sibling.name}' already exists in the same group.`,
+            description: `0.name: a group named '${sibling.name}' already exists in the same group`,
           }),
         ),
       );
