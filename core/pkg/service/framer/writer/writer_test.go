@@ -95,9 +95,10 @@ var _ = Describe("Writer", func() {
 			series[i] = telem.NewSeriesSecondsTSV(1, 30)
 		}
 		live := MustSucceed(writerSvc.Open(ctx, writer.Config{
-			Keys:  keys[:1],
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			ControlSubject: control.Subject{Key: "live", Name: "Live"},
+			Keys:           keys[:1],
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
 		}))
 		fill := MustSucceed(writerSvc.Open(ctx, writer.Config{
 			Keys:             keys,
@@ -109,7 +110,8 @@ var _ = Describe("Writer", func() {
 		Expect(fill.Write(frame.NewMulti(keys, series))).To(BeTrue())
 		Expect(fill.Commit()).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(" is held by another writer")),
+			MatchError(ContainSubstring("cannot write to time range")),
+			MatchError(ContainSubstring("because writer [Live]<live> holds it")),
 		))
 		Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 		Expect(live.Close()).To(Succeed())
@@ -389,7 +391,8 @@ var _ = Describe("Writer", func() {
 			Expect(fill.Write(frameAt(keys, 1, 30))).To(BeTrue())
 			Expect(fill.EndDomain(channel.Keys{idx.Key()})).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(" is held by another writer")),
+				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring("because writer ")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())

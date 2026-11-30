@@ -422,7 +422,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(backfill.Commit(ctx)).Error().To(And(
 								MatchError(validate.ErrValidation),
 								MatchError(
-									ContainSubstring(" is held by another writer"),
+									ContainSubstring(
+										": held by another writer: validation error",
+									),
 								),
 							))
 							Expect(backfill.Close()).To(Succeed())
@@ -630,7 +632,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(w.Commit(ctx)).Error().To(And(
 								MatchError(validate.ErrValidation),
 								MatchError(
-									ContainSubstring(" is held by another writer"),
+									ContainSubstring(
+										": held by another writer: validation error",
+									),
 								),
 							))
 							Expect(w.Close()).To(Succeed())
@@ -719,7 +723,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(w.Commit(ctx)).Error().To(And(
 								MatchError(validate.ErrValidation),
 								MatchError(
-									ContainSubstring(" is held by another writer"),
+									ContainSubstring(
+										": held by another writer: validation error",
+									),
 								),
 							))
 							Expect(w.Close()).To(Succeed())
@@ -818,7 +824,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							).Error().To(And(
 								MatchError(validate.ErrValidation),
 								MatchError(
-									ContainSubstring(" is held by another writer"),
+									ContainSubstring(
+										": held by another writer: validation error",
+									),
 								),
 							))
 							Expect(w2.Close()).To(Succeed())

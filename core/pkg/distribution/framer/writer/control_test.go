@@ -163,9 +163,9 @@ var _ = Describe("Control moved from Cesium", func() {
 						MustSucceed(w.Write(ctx, frame(1, 10)))
 						Expect(w.Commit(ctx)).Error().To(And(
 							MatchError(validate.ErrValidation),
-							MatchError(
-								ContainSubstring(" is held by another writer"),
-							),
+							MatchError(ContainSubstring(
+								"because writer [Live]<live> holds it",
+							)),
 						))
 						Expect(w.Close()).To(MatchError(validate.ErrValidation))
 						MustSucceed(live.Write(ctx, frame(10, 11)))
@@ -228,7 +228,9 @@ var _ = Describe("Control moved from Cesium", func() {
 						MustSucceed(w.Write(ctx, frame(1, 30)))
 						Expect(w.Commit(ctx)).Error().To(And(
 							MatchError(validate.ErrValidation),
-							MatchError(ContainSubstring(" is held by another writer")),
+							MatchError(ContainSubstring(
+								"because writer [Operator]<operator> holds it",
+							)),
 						))
 						Expect(w.Close()).To(MatchError(validate.ErrValidation))
 						Expect(operator.Close()).To(Succeed())

@@ -58,8 +58,12 @@ type session struct {
 	relayStopped <-chan struct{}
 	mode         Mode
 	group        uint32
-	// err is the first error that the session raised itself. The Cesium writer keeps
-	// its own first error and returns it from every later call.
+	// subject and timeRange are the control subject and the time range of the session,
+	// which name the holder in a refused write or commit.
+	subject   control.Subject
+	timeRange telem.TimeRange
+	// err is the first error that the session raised itself or named. The Cesium writer
+	// keeps its own first error and returns it from every later call.
 	err     error
 	errSent bool
 	// writeRefused is true when a write was refused for no control since the last
@@ -91,6 +95,8 @@ func (s *Service) newSession(
 		lastSync:        s.cfg.Clock.Now(),
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
+		subject:         cfg.ControlSubject,
+		timeRange:       cfg.Start.Range(telem.TimeStampMax),
 		synchronous:     *cfg.Sync,
 	}
 }
@@ -202,7 +208,7 @@ func (s *session) write(
 	// its write.
 	written, refused, err := s.w.Write(ctx, st, s.lacks)
 	if err != nil {
-		return false, err
+		return false, s.fail(err)
 	}
 	if s.autoCommit {
 		if err = s.maybeSync(); err != nil {
@@ -219,7 +225,7 @@ func (s *session) write(
 func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	end, refused, err := s.w.Commit(ctx, s.lacks)
 	if err != nil {
-		return 0, false, err
+		return 0, false, s.fail(err)
 	}
 	if syncErr := s.maybeSync(); syncErr != nil {
 		return 0, false, syncErr
@@ -234,13 +240,23 @@ func (s *session) endDomain(ctx context.Context, indexes channel.Keys) error {
 	ended, skip, refusal := s.gates.endDomain(indexes)
 	if skip != nil {
 		if _, _, err := s.w.Commit(ctx, skip.Contains); err != nil {
-			return err
+			return s.fail(err)
 		}
 	}
 	if err := s.w.EndDomain(ctx, ended...); err != nil {
-		return err
+		return s.fail(err)
 	}
 	return refusal
+}
+
+// fail names the holder in a refusal of err for a time range that another writer holds,
+// and makes the named refusal the error of the session.
+func (s *session) fail(err error) error {
+	named, ok := s.controls.nameHolder(err, s.timeRange, s.subject)
+	if ok && s.err == nil {
+		s.err = named
+	}
+	return named
 }
 
 // maybeSync syncs the Cesium writer on every commit when the session does not auto

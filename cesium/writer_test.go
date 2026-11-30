@@ -3403,7 +3403,9 @@ var _ = Describe("Writer Behavior", func() {
 					mustWrite(ctx, w, frame(1, 30))
 					Expect(w.EndDomain(ctx, idx)).To(And(
 						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring(" is held by another writer")),
+						MatchError(ContainSubstring(
+							": held by another writer: validation error",
+						)),
 					))
 					Expect(w.Close()).To(MatchError(validate.ErrValidation))
 					Expect(live.Close()).To(Succeed())

@@ -489,9 +489,10 @@ var _ = Describe("Writer", func() {
 				MustSucceed(gw.CreateChannels(ctx, channels)),
 			)
 			live := MustSucceed(gw.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys[:1],
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				ControlSubject: control.Subject{Key: "live", Name: "Live"},
+				Keys:           keys[:1],
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
 			}))
 			fill := MustSucceed(gw.Framer.OpenWriter(ctx, writer.Config{
 				Keys:             keys,
@@ -503,7 +504,8 @@ var _ = Describe("Writer", func() {
 			Expect(fill.Write(frame.NewMulti(keys, series))).To(BeTrue())
 			Expect(fill.Commit()).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(" is held by another writer")),
+				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring("because writer [Live]<live> holds it")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())
@@ -559,9 +561,10 @@ var _ = Describe("Writer", func() {
 			}}))[0]
 			keys := channel.Keys{idx.Key()}
 			live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				ControlSubject: control.Subject{Key: "live", Name: "Live"},
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
 			}))
 			fill := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 				Keys:             keys,
@@ -575,11 +578,48 @@ var _ = Describe("Writer", func() {
 			}))).To(BeTrue())
 			Expect(fill.EndDomain(keys)).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(" is held by another writer")),
+				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring("because writer [Live]<live> holds it")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())
 		})
+		It(
+			"Should name the writer that holds the time range of a write that fails",
+			func(ctx SpecContext) {
+				host := testutil.NewNode(ctx)
+				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:        "time",
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
+					Leaseholder: 1,
+				}}))[0]
+				keys := channel.Keys{idx.Key()}
+				live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "live", Name: "Live"},
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				fill := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					Keys:  keys,
+					Start: 1 * telem.SecondTS,
+					Mode:  cesium.WriterModePersistOnly,
+					Sync:  new(true),
+				}))
+				Expect(fill.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(1, 30),
+				}))).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("cannot write to time range")),
+					MatchError(
+						ContainSubstring("because writer [Live]<live> holds it"),
+					),
+				))
+				Expect(fill.Close()).To(MatchError(validate.ErrValidation))
+				Expect(live.Close()).To(Succeed())
+			},
+		)
 		It("Should acknowledge a writer of free channels", func(ctx SpecContext) {
 			s := freeWriterScenario(ctx)
 			defer func() { Expect(s.Close()).To(Succeed()) }()
