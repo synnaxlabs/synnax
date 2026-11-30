@@ -14,6 +14,9 @@ import (
 	gotls "crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"os"
+	"path/filepath"
+	"testing/fstest"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,6 +24,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,16 +34,21 @@ import (
 
 var _ = Describe("ClientConfig", func() {
 	var (
-		tx      gorp.Tx
-		certs   *certificate.Service
-		certPEM string
-		keyPEM  string
+		tx       gorp.Tx
+		certs    *certificate.Service
+		coreRack rack.Key
+		certPEM  string
+		keyPEM   string
+		otherKey string
 	)
 	BeforeEach(func(ctx SpecContext) {
-		var db *gorp.DB
-		db, certs = openCertificates(ctx)
-		tx = DeferClose(db.OpenTx())
 		certPEM, keyPEM = certtestutil.NewPair()
+		_, otherKey = certtestutil.NewPair()
+		var db *gorp.DB
+		db, certs, coreRack = openCertificates(ctx, secret.ServiceConfig{
+			Folder: fstest.MapFS{"other.pem": {Data: []byte(otherKey)}},
+		})
+		tx = DeferClose(db.OpenTx())
 	})
 	create := func(ctx context.Context, privateKey []byte) certificate.Key {
 		GinkgoHelper()
@@ -47,6 +57,25 @@ var _ = Describe("ClientConfig", func() {
 			Pem:  certPEM,
 		}}
 		Expect(certs.NewWriter(tx).Set(ctx, &c, privateKey)).To(Succeed())
+		return c.Base().Key
+	}
+	// createFile creates a file certificate of the Core's rack whose file holds chain,
+	// with the private key file keyFile.
+	createFile := func(
+		ctx context.Context,
+		chain string,
+		keyFile *string,
+	) certificate.Key {
+		GinkgoHelper()
+		path := filepath.Join(GinkgoT().TempDir(), "cert.pem")
+		Expect(os.WriteFile(path, []byte(chain), 0o600)).To(Succeed())
+		c := certificate.Certificate{Variant: certificate.FileCertificate{
+			Base:            certificate.Base{Name: "Broker"},
+			CertificatePath: path,
+			PrivateKeyFile:  keyFile,
+			Rack:            coreRack,
+		}}
+		Expect(certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	trust := func(v tls.ServerTrustVariant) tls.TLS {
@@ -101,6 +130,34 @@ var _ = Describe("ClientConfig", func() {
 		Expect(tls.ClientConfig(ctx, tx, certs, t)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("client_certificate")),
+		))
+	})
+
+	It("Should refuse a certificate authority that holds no valid certificate", func(
+		ctx SpecContext,
+	) {
+		ca := createFile(
+			ctx,
+			"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+			nil,
+		)
+		Expect(tls.ClientConfig(
+			ctx, tx, certs, trust(tls.CertificateAuthorityServerTrust{Certificate: ca}),
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("server_trust.certificate: holds no PEM")),
+		))
+	})
+
+	It("Should refuse a client certificate whose private key is of another pair", func(
+		ctx SpecContext,
+	) {
+		client := createFile(ctx, certPEM, new("other.pem"))
+		t := trust(tls.SystemRootsServerTrust{})
+		t.ClientCertificate = &client
+		Expect(tls.ClientConfig(ctx, tx, certs, t)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("client_certificate: ")),
 		))
 	})
 

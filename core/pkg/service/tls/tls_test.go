@@ -57,7 +57,7 @@ var _ = Describe("Validate", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		var db *gorp.DB
-		db, certs = openCertificates(ctx)
+		db, certs, _ = openCertificates(ctx)
 		tx = DeferClose(db.OpenTx())
 	})
 
@@ -98,8 +98,12 @@ var _ = Describe("Validate", func() {
 })
 
 // openCertificates opens a certificate service and the services it needs on a new
-// in-memory DB.
-func openCertificates(ctx SpecContext) (*gorp.DB, *certificate.Service) {
+// in-memory DB, and returns the rack of the Core. Each of secretCfgs overrides the
+// config of the secret service.
+func openCertificates(
+	ctx SpecContext,
+	secretCfgs ...secret.ServiceConfig,
+) (*gorp.DB, *certificate.Service, rack.Key) {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
@@ -116,11 +120,10 @@ func openCertificates(ctx SpecContext) (*gorp.DB, *certificate.Service) {
 		),
 		HealthCheckInterval: telem.Hour,
 	}))
-	secrets := secrettestutil.OpenService(
-		ctx,
-		db,
-		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
-	)
+	secrets := secrettestutil.OpenService(ctx, db, append(
+		[]secret.ServiceConfig{{EncryptionKey: secret.NewEncryptionKey()}},
+		secretCfgs...,
+	)...)
 	certs := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      db,
 		Secret:  secrets,
@@ -128,5 +131,5 @@ func openCertificates(ctx SpecContext) (*gorp.DB, *certificate.Service) {
 		Rack:    racks.EmbeddedKey,
 		HostKey: 1,
 	}))
-	return db, certs
+	return db, certs, racks.EmbeddedKey
 }
