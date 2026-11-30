@@ -244,8 +244,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				Expect(writerSvc.Open(ctx, writer.Config{
 					ControlSubject: testSubject,
-					Keys:           channel.Keys{distchannel.NewKey(node.KeyFree, 9999)},
-					Start:          telem.SecondTS,
+					Keys: channel.Keys{
+						distchannel.NewKey(node.KeyFree, 9999),
+					},
+					Start: telem.SecondTS,
 				})).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
