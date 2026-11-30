@@ -1559,6 +1559,64 @@ TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
+/// @brief Verify a task with no top-level device fails to parse when a channel names
+/// no device.
+TEST(ReadTaskConfigTest, testCrossDeviceChannelWithoutDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
+    auto dev = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev));
+    auto ch1 = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("ch1"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    auto ch2 = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("ch2"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto voltage_channel = [](const synnax::channel::Key key) {
+        return x::json::json{
+            {"type", "ai_voltage"},
+            {"key", "key" + std::to_string(key)},
+            {"port", 0},
+            {"disabled", false},
+            {"channel", key},
+            {"terminal_config", "Cfg_Default"},
+            {"range", {{"lower", -10}, {"upper", 10}}},
+            {"custom_scale", {{"type", "none"}}},
+        };
+    };
+    x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {[&] {
+                  auto ch = voltage_channel(ch1.key);
+                  ch["device"] = dev.key.to_string();
+                  return ch;
+              }(),
+              voltage_channel(ch2.key)}
+         )}
+    };
+    auto p = x::json::Parser(j);
+    auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    EXPECT_NE(
+        p.error().message().find("every channel must name a device"),
+        std::string::npos
+    );
+}
+
 /// @brief Verify a counter read config without a top-level device binds each
 /// channel's own device, the wire shape produced by per-channel-device consoles.
 TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
