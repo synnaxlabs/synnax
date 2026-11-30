@@ -41,9 +41,9 @@ var _ = Describe("Signals", Ordered, func() {
 		db = node.DB
 		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
 	})
-	// receive streams the channel with the given name and returns the samples of the
-	// next frame after write runs.
-	receive := func(ctx context.Context, name string, write func()) [][]byte {
+	// receive streams the channel with the given name, runs each write and waits for
+	// the frame it makes, and returns the samples of the last frame.
+	receive := func(ctx context.Context, name string, writes ...func()) [][]byte {
 		GinkgoHelper()
 		var ch channel.Channel
 		Expect(layer.Channel.NewRetrieve().
@@ -64,9 +64,11 @@ var _ = Describe("Signals", Ordered, func() {
 			Expect(shutdown.Close()).To(Succeed())
 		}()
 		Eventually(responses.Outlet()).Should(Receive())
-		write()
 		var res framer.StreamerResponse
-		Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
+		for _, write := range writes {
+			write()
+			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
+		}
 		var samples [][]byte
 		for sample := range res.Frame.SeriesAt(0).Samples() {
 			samples = append(samples, sample)
@@ -117,8 +119,9 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should broadcast a value replace as a change without the value",
 		func(ctx SpecContext) {
 			s := stored("Replace")
-			create(ctx, &s)
 			samples := receive(ctx, "sy_secret_action_set", func() {
+				create(ctx, &s)
+			}, func() {
 				write(ctx, func(w secret.Writer) error {
 					_, err := w.Apply(ctx, s.Base().Key, secret.NewReplaceValueAction(
 						secret.ReplaceValuePayload{Value: "correct horse"},
