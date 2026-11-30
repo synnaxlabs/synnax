@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -155,6 +156,29 @@ describe("LabJack.Device properties with typed devices", async () => {
     });
     const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
     expect(ports).toMatchObject({ mux80Attached: true });
+    expect(ports.digitalInput).toEqual({});
+  });
+
+  it("should refuse an address line that the same write maps with a Mux80 port", async () => {
+    const dev = await create();
+    const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
+    const index = await createChannel(true);
+    const [ain48, dio21] = await Promise.all(
+      [0, 1].map(() => createChannel(false, index)),
+    );
+    const withMux80 = {
+      ...properties,
+      readIndex: index,
+      AI: { channels: { AIN48: ain48 } },
+    };
+    await LabJack.Device.writeProperties(client, dev.key, properties, withMux80);
+    await expect(
+      LabJack.Device.writeProperties(client, dev.key, withMux80, {
+        ...withMux80,
+        DI: { channels: { DIO21: dio21 } },
+      }),
+    ).rejects.toThrow(ValidationError);
+    const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
     expect(ports.digitalInput).toEqual({});
   });
 

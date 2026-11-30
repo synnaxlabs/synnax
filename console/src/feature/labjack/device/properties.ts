@@ -150,7 +150,8 @@ const MUX80_ADDRESS_LINES = ["DIO20", "DIO21", "DIO22"];
 /**
  * Removes from after the ports of other kinds whose pins a port that after newly maps
  * also uses, since the typed table refuses a pin with two roles. The latest configure
- * takes the pin. A T7 that maps a Mux80 port also takes the Mux80 address lines.
+ * takes the pin. A T7 that maps a Mux80 port also takes the Mux80 address lines that
+ * after does not newly map, so the Core refuses a write that newly maps both.
  */
 const releasePins = (
   model: labjack.device.Model,
@@ -164,7 +165,9 @@ const releasePins = (
     }),
   );
   if (model === "t7" && mapsMux80Port(after.AI.channels))
-    MUX80_ADDRESS_LINES.forEach((line) => claimed.set(line, "AI"));
+    MUX80_ADDRESS_LINES.forEach((line) => {
+      if (!claimed.has(line)) claimed.set(line, "AI");
+    });
   const keep = <V>(kind: (typeof PIN_KINDS)[number], channels: Record<string, V>) =>
     Object.fromEntries(
       Object.entries(channels).filter(([port]) => {
