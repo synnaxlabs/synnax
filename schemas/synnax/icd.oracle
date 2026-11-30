@@ -222,7 +222,7 @@ TimestampDefault union on type {
         @doc value "is one fixed timestamp."
     }
     now {
-        @doc value "is the time of each read or write."
+        @doc value "is the time of each write. A read ignores it."
     }
 
     @doc value  "is the default of a timestamp field."
@@ -238,7 +238,7 @@ UUIDDefault union on type {
         @doc value "is one fixed UUID."
     }
     random {
-        @doc value "is a new random UUID for each read or write."
+        @doc value "is a new random UUID for each write. A read ignores it."
     }
 
     @doc value  "is the default of a UUID field."
@@ -356,8 +356,8 @@ JSONField union on type payload.Kind extends JSONBaseField {
     }
 
     @doc value  """
-        is a field read from a JSON document. With no default, a read needs its value
-        and a write needs a channel.
+        is a field read from a JSON document. With no default, or a now or random
+        default, a read needs its value. With no default, a write needs a channel.
     """
     @go marshal
 }

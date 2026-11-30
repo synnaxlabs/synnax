@@ -1524,7 +1524,7 @@ describe("ICD editor", () => {
     expect(await screen.findByText('Default "AQI="')).toBeTruthy();
   });
 
-  it("should set the default of a timestamp JSON field to the time now", async () => {
+  it("should give an optional timestamp JSON field the Unix epoch, then take the time now", async () => {
     const ic = await createICD([
       createJSONMessage([
         {
@@ -1537,6 +1537,13 @@ describe("ICD editor", () => {
     await renderEditor(ic);
     await openOptions(1);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    // A read and a write can use the message, and only a constant fills a read.
+    await waitFor(async () =>
+      expect(await retrieveJSONField(ic.key)).toMatchObject({
+        default: { type: "constant", value: TimeStamp.ZERO },
+      }),
+    );
+    fireEvent.click(await screen.findByText("Now"));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
         default: { type: "now" },
@@ -1600,13 +1607,15 @@ describe("ICD editor", () => {
     );
   });
 
-  it("should set a random and then a constant default of a UUID JSON field", async () => {
+  it("should give an optional UUID JSON field the nil UUID, then a random and a constant default", async () => {
     const ic = await createICD([
       createJSONMessage([{ ...createJSONBase("Device", "/device"), type: "uuid" }]),
     ]);
     await renderEditor(ic);
     await openOptions(1);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    expect(await screen.findByText(`Default ${uuid.ZERO}`)).toBeTruthy();
+    fireEvent.click(await screen.findByText("Random"));
     expect(await screen.findByText("Default Random")).toBeTruthy();
     fireEvent.click(await screen.findByText("Constant"));
     const station = uuid.create();

@@ -205,6 +205,14 @@ describe("Reuse", () => {
       expect(fitOf(shape([temp]), m)?.message).toBe(m);
     });
 
+    it("should not fit a field with a now default that the documents lack", () => {
+      const m = message([
+        field("/temp", "float"),
+        field("/at", "timestamp", { timeFormat: "unix_ms", default: { type: "now" } }),
+      ]);
+      expect(fitOf(shape([temp]), m)).toBeUndefined();
+    });
+
     it("should not fit a field with no default that some documents lack", () => {
       const m = message([field("/temp", "float")]);
       const optional = sampled("/temp", "float", { optional: true });

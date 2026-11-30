@@ -3359,8 +3359,8 @@ func (*UUIDDefault_Constant) isUUIDDefault_Variant() {}
 
 func (*UUIDDefault_Random) isUUIDDefault_Variant() {}
 
-// JSONField is a field read from a JSON document. With no default, a read needs its
-// value and a write needs a channel.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 type JSONField struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	JsonBaseField *JSONBaseField         `protobuf:"bytes,1,opt,name=json_base_field,json=jsonBaseField,proto3" json:"json_base_field,omitempty"`

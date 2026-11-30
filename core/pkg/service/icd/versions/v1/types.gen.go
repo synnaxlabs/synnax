@@ -803,7 +803,7 @@ type TimestampDefaultType string
 const (
 	// ConstantTimestampDefaultType is one fixed timestamp.
 	ConstantTimestampDefaultType TimestampDefaultType = "constant"
-	// NowTimestampDefaultType is the time of each read or write.
+	// NowTimestampDefaultType is the time of each write. A read ignores it.
 	NowTimestampDefaultType TimestampDefaultType = "now"
 )
 
@@ -820,7 +820,7 @@ type ConstantTimestampDefault struct {
 
 func (ConstantTimestampDefault) isTimestampDefaultVariant() {}
 
-// NowTimestampDefault is the time of each read or write.
+// NowTimestampDefault is the time of each write. A read ignores it.
 type NowTimestampDefault struct {
 }
 
@@ -924,7 +924,7 @@ type UUIDDefaultType string
 const (
 	// ConstantUUIDDefaultType is one fixed UUID.
 	ConstantUUIDDefaultType UUIDDefaultType = "constant"
-	// RandomUUIDDefaultType is a new random UUID for each read or write.
+	// RandomUUIDDefaultType is a new random UUID for each write. A read ignores it.
 	RandomUUIDDefaultType UUIDDefaultType = "random"
 )
 
@@ -941,7 +941,7 @@ type ConstantUUIDDefault struct {
 
 func (ConstantUUIDDefault) isUUIDDefaultVariant() {}
 
-// RandomUUIDDefault is a new random UUID for each read or write.
+// RandomUUIDDefault is a new random UUID for each write. A read ignores it.
 type RandomUUIDDefault struct {
 }
 
@@ -1269,8 +1269,8 @@ func (b BytesJSONField) Validate() error {
 	return v.Error()
 }
 
-// JSONField is a field read from a JSON document. With no default, a read needs its
-// value and a write needs a channel.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 type JSONField struct {
 	Variant JSONFieldVariant
 }

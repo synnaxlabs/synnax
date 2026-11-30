@@ -1518,6 +1518,40 @@ describe("MQTT read form", () => {
     expect(options.queryByText("int64")).toBeNull();
   });
 
+  it.each([
+    [
+      "timestamp",
+      createTimeField(),
+      { type: "constant", value: TimeStamp.ZERO },
+      "Now",
+    ],
+    [
+      "UUID",
+      createField("station", "uuid"),
+      { type: "constant", value: uuid.ZERO },
+      "Random",
+    ],
+  ] as const)(
+    "should give an optional %s field a constant zero default in its details",
+    async (_, field, zero, generated) => {
+      const { draft } = await renderRead({
+        fields: [field],
+        bound: { [field.key]: 0 },
+      });
+      await selectField(field.name);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+      const { icd: icdKey } = plainOf((await retrieveEntries(draft.key))[0]);
+      await waitFor(async () =>
+        expect(jsonFieldsOf(await client.icds.retrieve(icdKey))[0]).toMatchObject({
+          default: zero,
+        }),
+      );
+      expect(await screen.findByText("Default")).toBeTruthy();
+      // A read ignores a generated default, so its details offer none.
+      expect(screen.queryByText(generated)).toBeNull();
+    },
+  );
+
   it("should remove the default of a timestamp field in its details", async () => {
     const at = TimeStamp.milliseconds(1_700_000_000_000);
     const time = icd.jsonFieldZ.parse({
@@ -1784,7 +1818,7 @@ describe("MQTT read form", () => {
     expect((box as HTMLInputElement).checked).toBe(false);
   });
 
-  it("should read the time only from a timestamp field with no default", async () => {
+  it("should read the time only from a timestamp field with no constant default", async () => {
     const started = icd.jsonFieldZ.parse({
       name: "started",
       pointer: "/started",
@@ -1804,7 +1838,7 @@ describe("MQTT read form", () => {
     const option = await screen.findByRole("option", { name: /^started/ });
     expect(option.getAttribute("aria-disabled")).toBe("true");
     expect(option.textContent).toContain(
-      "It has a default, so it cannot be the index.",
+      "It has a constant default, so it cannot be the index.",
     );
   });
 
