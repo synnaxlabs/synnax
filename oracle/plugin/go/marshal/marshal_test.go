@@ -913,8 +913,8 @@ var _ = Describe("Go Marshal Plugin", func() {
 				`
 					resp := MustGenerate(source, "test", loader, marshalPlugin)
 					ExpectContent(resp, "codec_gen_test.go").ToContain(
-						"Doc: test.Doc(msgpack.EncodedJSON{}),",
-						"Draft: test.Doc(msgpack.EncodedJSON{}),",
+						"Doc: test.Doc(xjson.Object{}),",
+						"Draft: test.Doc(xjson.Object{}),",
 					)
 				},
 			)

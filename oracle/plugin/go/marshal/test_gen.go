@@ -1085,19 +1085,10 @@ func (b *testValueBuilder) primitiveExpr(typ resolution.Type) (string, error) {
 	return base, nil
 }
 
-// recordExpr builds a msgpack.EncodedJSON literal, so the value satisfies fields and
-// map elements typed as map[string]msgpack.EncodedJSON without an explicit cast.
+// recordExpr builds an xjson.Object literal, so the value satisfies fields and map
+// elements typed as map[string]xjson.Object without an explicit cast.
 func (b *testValueBuilder) recordExpr(idx int) string {
-	const importPath = "github.com/synnaxlabs/x/encoding/msgpack"
-	alias, registered := b.imports[importPath]
-	if !registered {
-		b.imports[importPath] = ""
-	}
-	qualifier := alias
-	if qualifier == "" {
-		qualifier = "msgpack"
-	}
-	return fmt.Sprintf(`%s.EncodedJSON{"key_%d": "value_%d"}`, qualifier, idx, idx)
+	return fmt.Sprintf(`%s{"key_%d": "value_%d"}`, recordGoType(b.imports), idx, idx)
 }
 
 func (b *testValueBuilder) zeroPrimitiveExpr(
@@ -1122,15 +1113,7 @@ func (b *testValueBuilder) zeroPrimitiveExpr(
 	case "record":
 		// A record is a map, and a nil map decodes as an allocated empty one, so the
 		// round-trippable zero is the empty value rather than nil.
-		const importPath = "github.com/synnaxlabs/x/encoding/msgpack"
-		if _, registered := b.imports[importPath]; !registered {
-			b.imports[importPath] = ""
-		}
-		qualifier := b.imports[importPath]
-		if qualifier == "" {
-			qualifier = "msgpack"
-		}
-		base = qualifier + ".EncodedJSON{}"
+		base = recordGoType(b.imports) + "{}"
 	case "any":
 		return "nil", nil
 	default:

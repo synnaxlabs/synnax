@@ -151,7 +151,7 @@ func targetType(typ resolution.Type) string {
 
 // processField mirrors gotypes' optionality handling: optional values get a
 // pointer prefix only when the underlying type is not already a slice, map, or
-// msgpack.EncodedJSON (which carry their own nil semantics).
+// xjson.Object (which carry their own nil semantics).
 func processField(
 	field resolution.Field,
 	r *resolver.Resolver,
@@ -161,7 +161,7 @@ func processField(
 	if field.Optional &&
 		!strings.HasPrefix(goType, "[]") &&
 		!strings.HasPrefix(goType, "map[") &&
-		!strings.HasPrefix(goType, "msgpack.EncodedJSON") {
+		!strings.HasPrefix(goType, "xjson.Object") {
 		goType = "*" + goType
 	}
 	return fieldData{

@@ -382,7 +382,7 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 {{- if .NeedsRecordArrayHelpers}}
 
 // recordsToPB converts a slice of opaque records to structpb structs.
-func recordsToPB(rs []msgpack.EncodedJSON) ([]*structpb.Struct, error) {
+func recordsToPB(rs []xjson.Object) ([]*structpb.Struct, error) {
 	result := make([]*structpb.Struct, len(rs))
 	for i := range rs {
 		var err error
@@ -395,8 +395,8 @@ func recordsToPB(rs []msgpack.EncodedJSON) ([]*structpb.Struct, error) {
 }
 
 // recordsFromPB converts a slice of structpb structs to opaque records.
-func recordsFromPB(pbs []*structpb.Struct) []msgpack.EncodedJSON {
-	result := make([]msgpack.EncodedJSON, len(pbs))
+func recordsFromPB(pbs []*structpb.Struct) []xjson.Object {
+	result := make([]xjson.Object, len(pbs))
 	for i, pb := range pbs {
 		result[i] = pb.AsMap()
 	}

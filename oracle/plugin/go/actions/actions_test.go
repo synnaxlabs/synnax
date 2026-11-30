@@ -357,7 +357,7 @@ var _ = Describe("Go Actions Plugin", func() {
 					resp := MustGenerate(source, "bag", loader, p)
 					content := string(resp.Files[0].Content)
 					Expect(content).ToNot(ContainSubstring("*[]"))
-					Expect(content).ToNot(ContainSubstring("*msgpack.EncodedJSON"))
+					Expect(content).ToNot(ContainSubstring("*xjson.Object"))
 					Expect(content).To(ContainSubstring("Names []string"))
 				},
 			)
