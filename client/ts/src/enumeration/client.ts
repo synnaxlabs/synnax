@@ -193,8 +193,7 @@ export class Client extends query.Retriever<
 
   /**
    * Builds a request that creates the enumerations, as create does, for
-   * `client.batch.send`. A batch that holds it and an ICD create makes both in one
-   * transaction. Its cache write holds the enumerations.
+   * `client.batch.send`. Its cache write holds the enumerations.
    * @throws {ValidationError} if an enumeration has a bad shape.
    */
   createRequest(enumerations: New | New[]): batch.Request<z.infer<typeof createReqZ>> {

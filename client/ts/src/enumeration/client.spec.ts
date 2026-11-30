@@ -13,7 +13,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { color } from "@/color";
 import { enumeration } from "@/enumeration";
 import { icd } from "@/icd";
-import { NotFoundError, PathError } from "@/index";
+import { NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { schematic } from "@/schematic";
 import {
@@ -193,14 +193,14 @@ describe("enumeration.Client", () => {
     });
 
     it("should create no enumeration when a later request fails", async () => {
-      const held = await client.icds.create({ name: "Held", messages: [] });
+      const refused = await client.icds.create({ name: "Refused", messages: [] });
       const create = client.enumerations.createRequest({ name: "Discarded" });
       const [{ key }] = create.payload.enumerations;
       const err = await client.batch
         .send([
           create,
           client.icds.dispatchRequest(
-            held.key,
+            refused.key,
             icd.set({ path: ["key"], value: uuid.create() }),
           ),
         ])
@@ -209,12 +209,34 @@ describe("enumeration.Client", () => {
       expect(err).toBeInstanceOf(PathError);
       expect(err).toMatchObject({
         path: ["requests", "1"],
+        error: expect.any(ValidationError),
         message: expect.stringMatching(/^requests\.1: decoding document: /),
       });
       for (const c of [client, createTestClient()])
         await expect(c.enumerations.retrieve(key)).rejects.toThrow(
           new NotFoundError(`enumeration with key ${key} not found`),
         );
+    });
+
+    it("should list an enumeration in a query for uses before its batch commits", async () => {
+      const list = client.enumerations.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const create = client.enumerations.createRequest({
+          name: id.create(),
+          entries: [],
+        });
+        const [{ key }] = create.payload.enumerations;
+        await client.batch.send([create], {
+          onOptimistic: async () =>
+            await expect
+              .poll(() => list.getCached()?.records.find((e) => e.key === key)?.uses)
+              .toEqual([]),
+        });
+      } finally {
+        off();
+      }
     });
   });
 
