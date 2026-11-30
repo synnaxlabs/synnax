@@ -494,6 +494,20 @@ describe("ICD.Entries", () => {
       expect(await retrievePoll(key)).toBeUndefined();
     });
 
+    it("should show the query and rate of a stored poll", async () => {
+      const payload = icd.textPayloadZ.parse({ format: "text", fields: [] });
+      const entry = await createEntry(client, payload, {
+        poll: { query: new Uint8Array([0x01, 0x03]), rate: 4 },
+      });
+      await renderEntries({ entries: [entry] });
+      const { name } = await client.icds.retrieve(entry.icd);
+      fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+      expect(await screen.findByLabelText<HTMLInputElement>(/^Query/)).toHaveValue(
+        "01 03",
+      );
+      expect(screen.getByLabelText<HTMLInputElement>(/^Rate/)).toHaveValue("4");
+    });
+
     it("should stop polling when the query is cleared", async () => {
       const key = await renderEntry();
       await typeText(/^Query/, "01");
