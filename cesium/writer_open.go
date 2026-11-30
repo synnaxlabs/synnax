@@ -67,10 +67,9 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Sync *bool
-	// Name sets the human-readable name for the writer, which is useful for identifying
-	// it in control transfer scenarios.
+	// ControlSubject identifies the writer in control transfers.
 	//
-	// [OPTIONAL] - Defaults to an empty string.
+	// [REQUIRED] - The name is required. The key defaults to a new UUID.
 	ControlSubject xcontrol.Subject
 	// Channels sets the channels that the writer will write to. If a channel does not
 	// exist, the writer fill fail to open.

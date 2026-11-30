@@ -62,7 +62,9 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Sync *bool
-	// ControlSubject is an identifier for the writer.
+	// ControlSubject identifies the writer in control transfers.
+	//
+	// [REQUIRED] - The name is required. The key defaults to a new UUID.
 	ControlSubject control.Subject
 	// Keys are the channel keys to write to. At least one key must be provided. All
 	// Frames written to the Writer must have a array specified for each key, and all
