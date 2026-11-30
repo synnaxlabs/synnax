@@ -115,7 +115,7 @@ export interface MessagePlan {
  * names a channel the same, a new channel takes the kind of its message, such as
  * `plant_pump_code_ts`, or the name of a text or binary message.
  */
-export const planMessage = (
+const planMessage = (
   planner: Task.Planner,
   { source, read: r, message, fields }: BoundMessage<ReadSource>,
   prefix: string,
@@ -235,12 +235,52 @@ export const planMessage = (
  * @returns the channels that a message binds once deployed, other than the ones that
  * deploying creates.
  */
-export const keptChannels = ({ channels: plan }: MessagePlan): channel.Key[] => {
+const keptChannels = ({ channels: plan }: MessagePlan): channel.Key[] => {
   const kept = Object.values(plan.channels);
   if (plan.indexField != null && plan.newIndex == null && plan.props != null)
     kept.push(plan.props.index);
   return kept;
 };
+
+/**
+ * @returns the channels that the bindings of sources write, and also. A disabled source
+ * counts: it keeps its bindings for when it is enabled again, and the Core refuses a
+ * channel that two enabled bindings write.
+ */
+export const writtenChannels = (
+  sources: readonly Pick<ReadSource, "messages">[],
+  also: readonly channel.Key[] = [],
+): Set<channel.Key> => {
+  const written = new Set([
+    ...sources.flatMap(({ messages }) =>
+      messages.flatMap(({ bindings }) => bindings.map((b) => b.channel)),
+    ),
+    ...also,
+  ]);
+  written.delete(0);
+  return written;
+};
+
+/**
+ * Plans the channels of each message of bound, in deploy order with one planner. A
+ * message plans with the channels that earlier ones keep added to written, so no two
+ * messages write one channel.
+ *
+ * @param prefixOf - Returns the prefix of the names of the channels of a message.
+ * @param propsOf - Returns what the device stores for a message.
+ */
+export const planMessages = <B extends BoundMessage<ReadSource>>(
+  planner: Task.Planner,
+  bound: B[],
+  written: Set<channel.Key>,
+  prefixOf: (b: B) => string,
+  propsOf: (b: B) => Task.ReadChannelProps | undefined,
+): MessagePlan[] =>
+  bound.map((b) => {
+    const plan = planMessage(planner, b, prefixOf(b), propsOf(b), written, bound);
+    keptChannels(plan).forEach((ch) => written.add(ch));
+    return plan;
+  });
 
 /**
  * Gives each field that a message reads its channel, as plan plans it. Rewrites the
