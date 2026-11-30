@@ -360,17 +360,18 @@ describe("NI device", async () => {
         chassis.key,
       );
       const send = spyOnSend(other);
+      const serial = id.create();
       await client.ni.devices.update(d.key, {
         group: "identity",
         rack: rack.key,
-        serial: "NULLCHASSIS",
+        serial,
         resourceName: d.resourceName,
         model: d.model,
         alias: d.alias,
       });
       await expect
         .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
-        .toBe("NULLCHASSIS");
+        .toBe(serial);
       send.mockRestore();
       expect(
         expectLive(other.ni.devices.watch(d.key).getCached()).chassis,
