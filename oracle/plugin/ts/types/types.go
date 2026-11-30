@@ -3026,12 +3026,16 @@ func applyStringRules(
 	fieldName string,
 	data *templateData,
 ) string {
+	// The other checks skip an empty required string, which reports only that it is
+	// required.
+	when := ""
 	if rules.Required {
 		zodType = fmt.Sprintf(
 			"%s.min(1, \"%s is required\")",
 			zodType,
 			casing.Label(fieldName),
 		)
+		when = ", { when: zod.filled }"
 	}
 	// Zod's .min and .max count UTF-16 code units, but the other languages count code
 	// points. The two agree on whether a string is empty.
@@ -3039,9 +3043,10 @@ func applyStringRules(
 		if *rules.MinLength > 1 {
 			addXImport(data, xImport{name: "zod", submodule: "zod"})
 			zodType = fmt.Sprintf(
-				"%s.check(zod.minLength(%d))",
+				"%s.check(zod.minLength(%d%s))",
 				zodType,
 				*rules.MinLength,
+				when,
 			)
 		} else {
 			zodType = fmt.Sprintf("%s.min(%d)", zodType, *rules.MinLength)
@@ -3050,30 +3055,45 @@ func applyStringRules(
 	if rules.MaxLength != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		zodType = fmt.Sprintf(
-			"%s.check(zod.maxLength(%d))",
+			"%s.check(zod.maxLength(%d%s))",
 			zodType,
 			*rules.MaxLength,
+			when,
 		)
 	}
 	if rules.MaxBytes != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		zodType = fmt.Sprintf(
-			"%s.check(zod.maxUTF8Bytes(%d))",
+			"%s.check(zod.maxUTF8Bytes(%d%s))",
 			zodType,
 			*rules.MaxBytes,
+			when,
 		)
 	}
-	if rules.Pattern != nil {
+	switch {
+	case rules.Pattern == nil:
+	case rules.Required:
+		// Zod's .regex takes no when, so the check is a refine.
+		message := "must match " + *rules.Pattern
 		if rules.PatternMessage != nil {
-			zodType = fmt.Sprintf(
-				"%s.regex(/%s/, %s)",
-				zodType,
-				*rules.Pattern,
-				tsStringLiteral(*rules.PatternMessage),
-			)
-		} else {
-			zodType = fmt.Sprintf("%s.regex(/%s/)", zodType, *rules.Pattern)
+			message = *rules.PatternMessage
 		}
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		zodType = fmt.Sprintf(
+			"%s.refine((v) => /%s/.test(v), { error: %s, when: zod.filled })",
+			zodType,
+			*rules.Pattern,
+			tsStringLiteral(message),
+		)
+	case rules.PatternMessage != nil:
+		zodType = fmt.Sprintf(
+			"%s.regex(/%s/, %s)",
+			zodType,
+			*rules.Pattern,
+			tsStringLiteral(*rules.PatternMessage),
+		)
+	default:
+		zodType = fmt.Sprintf("%s.regex(/%s/)", zodType, *rules.Pattern)
 	}
 	return zodType
 }
