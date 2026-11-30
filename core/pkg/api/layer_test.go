@@ -349,8 +349,19 @@ var _ = Describe("Layer", func() {
 			Rack: svc.Rack.EmbeddedKey,
 			Name: "Pump PLC",
 			Connection: modbusserver.Connection{Variant: modbusserver.TCPConnection{
+				Timeout: telem.Second,
+				Retries: 1,
 				Address: net.Address{Host: "pump"},
+				UnitID:  255,
 			}},
+			RequestPolicy: modbusserver.RequestPolicy{
+				MaxReadRegisters:  125,
+				MaxWriteRegisters: 123,
+				MaxReadBits:       2000,
+				MaxWriteBits:      1968,
+				MaxGap:            125,
+				WriteFunction:     modbusserver.WriteFunctionMultiple,
+			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Modbus.Servers.NewWriter(tx).Create(ctx, &s)
