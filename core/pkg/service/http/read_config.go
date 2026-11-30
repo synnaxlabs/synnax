@@ -68,6 +68,46 @@ func (r readResolver) hash(
 	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
 }
 
+// checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
+// read through snap, as resolve does for a config that lifts nothing. It also checks
+// that each message of the endpoint with fields binds one.
+func (r readResolver) checkReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	reads := readsOf(cfg)
+	if err := r.reads.Check(ctx, snap, reads, nil); err != nil {
+		return err
+	}
+	return r.reads.CheckBound(ctx, snap, reads)
+}
+
+// detachReferences removes from the endpoints of cfg each binding of a field that its
+// ICD, read through snap, no longer holds.
+func (r readResolver) detachReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) (bool, error) {
+	return read.DetachEach(
+		ctx,
+		snap,
+		r.reads,
+		cfg.Endpoints,
+		func(ep ReadEndpoint) (icd.Key, []icd.ReadMessage, bool) {
+			if ep.ICD == nil {
+				return icd.Key{}, nil, false
+			}
+			return *ep.ICD, ep.Messages, true
+		},
+		func(ep ReadEndpoint, msgs []icd.ReadMessage) ReadEndpoint {
+			ep.Messages = msgs
+			return ep
+		},
+	)
+}
+
 // readsOf returns the read of each enabled endpoint of cfg that names an ICD.
 func readsOf(cfg *ReadConfig) []read.Read {
 	var reads []read.Read
