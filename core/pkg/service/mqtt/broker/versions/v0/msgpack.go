@@ -10,6 +10,7 @@
 package v0
 
 import (
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/vmihailenco/msgpack/v5"
@@ -50,7 +51,7 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Type AuthType `msgpack:"type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err = xmsgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Type {
@@ -58,7 +59,7 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 		u.Variant = NoneAuth{}
 	case UsernameAuthType:
 		var v UsernameAuth
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
@@ -103,7 +104,7 @@ func (u *SparkplugMode) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Type SparkplugModeType `msgpack:"type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err = xmsgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Type {
@@ -111,7 +112,7 @@ func (u *SparkplugMode) DecodeMsgpack(dec *msgpack.Decoder) error {
 		u.Variant = PassiveSparkplugMode{}
 	case PrimarySparkplugModeType:
 		var v PrimarySparkplugMode
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
@@ -161,19 +162,19 @@ func (u *Read) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Type ReadType `msgpack:"type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err = xmsgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Type {
 	case PlainReadType:
 		var v PlainRead
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case SparkplugReadType:
 		var v SparkplugRead
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
@@ -219,19 +220,19 @@ func (u *Write) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Type WriteType `msgpack:"type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err = xmsgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Type {
 	case PlainWriteType:
 		var v PlainWrite
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case SparkplugWriteType:
 		var v SparkplugWrite
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
