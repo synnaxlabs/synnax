@@ -184,6 +184,8 @@ var _ = Describe("Dispatch", func() {
 		Expect(client.Exec(ctx, &grpccertificate.DispatchRequest{
 			Key:     uuid.New().String(),
 			Actions: [][]byte{[]byte("{")},
-		})).Error().To(MatchError(ContainSubstring("actions.0")))
+		})).Error().To(MatchError(
+			ContainSubstring("failed to decode certificate.Action"),
+		))
 	})
 })
