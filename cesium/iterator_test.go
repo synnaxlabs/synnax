@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
@@ -1875,6 +1876,49 @@ var _ = Describe("Iterator Behavior", func() {
 						Expect(i.Close()).To(Succeed())
 					}
 				})
+
+				It(
+					"Should read a data channel after the iterator refuses a Close",
+					func(ctx SpecContext) {
+						sub := MustSucceed(fs.Sub("refused-close"))
+						refusing := openDBOnFS(ctx, sub)
+						indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
+						Expect(refusing.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      indexKey,
+								Name:     "Shackleton",
+								DataType: telem.TimestampT,
+								IsIndex:  true,
+							},
+							cesium.Channel{
+								Key:      dataKey,
+								Name:     "Endurance",
+								DataType: telem.Int64T,
+								Index:    indexKey,
+							},
+						)).To(Succeed())
+						Expect(refusing.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+							[]cesium.ChannelKey{indexKey, dataKey},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(10, 11, 12),
+								telem.NewSeriesV[int64](1, 2, 3),
+							},
+						))).To(Succeed())
+						i := MustSucceed(refusing.OpenIterator(cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{dataKey},
+						}))
+						Expect(refusing.Close()).To(MatchError(resource.ErrOpen))
+						Expect(i.SeekFirst()).To(BeTrue())
+						Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(
+							i.Value().Get(dataKey).Series[0],
+						).To(MatchSeriesDataV[int64](1, 2, 3))
+						Expect(i.Close()).To(Succeed())
+						Expect(refusing.Close()).To(Succeed())
+					},
+				)
 
 				// openFaulty writes five samples to an index and a data channel through
 				// a fault-injecting file system and returns the keys of both.
