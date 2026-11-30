@@ -711,10 +711,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			kafkacluster.RetrieveRequest,
 			kafkacluster.RetrieveResponse,
 		](router, "/api/v1/kafka/cluster/retrieve"),
-		KafkaClusterUpdate: unary[kafkacluster.UpdateRequest, struct{}](
-			router,
-			"/api/v1/kafka/cluster/update",
-		),
 		KafkaClusterDispatch: unary[kafkacluster.DispatchRequest, struct{}](
 			router,
 			"/api/v1/kafka/cluster/dispatch",

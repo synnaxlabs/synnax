@@ -220,13 +220,5 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(dispatched.DispatchKey).To(Equal("dk"))
 		Expect(dispatched.Actions).To(HaveLen(1))
 		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
-				Variant: cluster.ConfigurationUpdate{},
-			})
-		})).To(Succeed())
-		updated := next()
-		Expect(updated.Actions).To(HaveLen(1))
-		Expect(updated.Actions[0].Set.Path).To(Equal([]string{"reads"}))
 	})
 })

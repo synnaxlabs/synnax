@@ -98,25 +98,6 @@ func (s *Service) Create(
 	return CreateResponse(req), nil
 }
 
-// UpdateRequest carries one field group to write to a stored cluster.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update cluster.Update `json:"update" msgpack:"update"`
-	// Key selects the cluster to update.
-	Key cluster.Key `json:"key" msgpack:"key"`
-}
-
-// Update writes the field group of req to the cluster stored under req.Key, as
-// cluster.Writer.ApplyUpdate does. It returns a validation error when the request
-// carries no group.
-func (s *Service) Update(
-	ctx context.Context,
-	tx gorp.Tx,
-	req UpdateRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Cluster.NewWriter(tx).ApplyUpdate(ctx, req.Key, req.Update)
-}
-
 // DispatchRequest carries an action sequence to apply to one cluster. DispatchKey is a
 // client-generated identifier for the batch, echoed on the broadcast so the sender
 // recognizes its own echo.

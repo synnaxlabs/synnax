@@ -356,7 +356,6 @@ type Transport struct {
 		kafkacluster.RetrieveRequest,
 		kafkacluster.RetrieveResponse,
 	]
-	KafkaClusterUpdate   freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
 	KafkaClusterDispatch freighter.UnaryServer[kafkacluster.DispatchRequest, struct{}]
 	KafkaClusterDelete   freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
@@ -710,7 +709,6 @@ func (l *Layer) BindTo(t Transport) {
 		// KAFKA CLUSTER
 		t.KafkaClusterCreate,
 		t.KafkaClusterRetrieve,
-		t.KafkaClusterUpdate,
 		t.KafkaClusterDispatch,
 		t.KafkaClusterDelete,
 
@@ -1059,7 +1057,6 @@ func (l *Layer) BindTo(t Transport) {
 	// KAFKA CLUSTER
 	t.KafkaClusterCreate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Create))
 	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
-	t.KafkaClusterUpdate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Update))
 	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
 

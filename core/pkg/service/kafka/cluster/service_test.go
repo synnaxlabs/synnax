@@ -201,14 +201,11 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
-	identity := func(c cluster.Cluster) cluster.Identity {
-		return cluster.Identity{
-			Rack:      c.Rack,
-			Name:      c.Name,
-			Brokers:   c.Brokers,
-			Transport: c.Transport,
-			Auth:      c.Auth,
-		}
+	moveTo := func(r rack.Key) cluster.Action {
+		return cluster.NewSetAction(cluster.SetPayload{
+			Path:  []string{"rack"},
+			Value: r,
+		})
 	}
 
 	Describe("OpenService", func() {
@@ -399,11 +396,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a move to a missing rack as invalid", func(ctx SpecContext) {
 			c := create(ctx)
-			update := identity(c)
-			update.Rack = 999
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
-				Variant: cluster.IdentityUpdate{Identity: update},
-			})).To(SatisfyAll(
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, moveTo(999))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				Not(MatchError(query.ErrNotFound)),
 			))
@@ -606,11 +599,9 @@ var _ = Describe("Service", func() {
 			c := newCluster()
 			c.Auth = plain(createFileSecret(ctx, rackSvc.EmbeddedKey))
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-			update := identity(c)
-			update.Rack = createRack(ctx, cluster.Integration)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
-				Variant: cluster.IdentityUpdate{Identity: update},
-			})).To(MatchError(validate.ErrValidation))
+			r := createRack(ctx, cluster.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, moveTo(r))).
+				To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
 		})
 
@@ -624,132 +615,6 @@ var _ = Describe("Service", func() {
 			}}
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).
 				To(MatchError(validate.ErrValidation))
-		})
-	})
-
-	Describe("ApplyUpdate", func() {
-		It("Should write the identity group and keep the reads", func(
-			ctx SpecContext,
-		) {
-			c := newCluster()
-			c.Reads = []cluster.Read{read("plant", nil, "", uuid.New())}
-			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-			update := identity(c)
-			update.Name = "Renamed"
-			update.Brokers = []net.Address{
-				{Host: "10.0.0.2", Port: new(uint16(9093))},
-			}
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
-				Variant: cluster.IdentityUpdate{Identity: update},
-			})).To(Succeed())
-			got := retrieve(ctx, c.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Brokers).To(Equal(update.Brokers))
-			Expect(got.Reads).To(Equal(c.Reads))
-			Expect(retrieveStatus(ctx, c.Key).Name).To(Equal("Renamed"))
-		})
-
-		It("Should write the configuration group and keep the connection", func(
-			ctx SpecContext,
-		) {
-			c := create(ctx)
-			configuration := cluster.Configuration{
-				Reads: []cluster.Read{read("plant", new("pump"), "/t", uuid.New())},
-			}
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
-				Variant: cluster.ConfigurationUpdate{Configuration: configuration},
-			})).To(Succeed())
-			got := retrieve(ctx, c.Key)
-			Expect(identity(got)).To(Equal(identity(c)))
-			Expect(got.Reads).To(Equal(configuration.Reads))
-		})
-
-		It("Should move the status with the rack", func(ctx SpecContext) {
-			c := create(ctx)
-			update := identity(c)
-			update.Rack = createRack(ctx, cluster.Integration)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
-				Variant: cluster.IdentityUpdate{Identity: update},
-			})).To(Succeed())
-			Expect(retrieveStatus(ctx, c.Key).Details.Rack).To(Equal(update.Rack))
-		})
-
-		It("Should reject a move to a rack of which a certificate is not a file", func(
-			ctx SpecContext,
-		) {
-			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
-			c := newCluster()
-			c.Transport = tls(&ca, nil)
-			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-			update := identity(c)
-			update.Rack = createRack(ctx, cluster.Integration)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
-				Variant: cluster.IdentityUpdate{Identity: update},
-			})).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
-		})
-
-		DescribeTable(
-			"Should reject an invalid update",
-			func(ctx SpecContext, update func(cluster.Cluster) cluster.Update) {
-				c := create(ctx)
-				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, update(c))).
-					To(MatchError(validate.ErrValidation))
-				Expect(retrieve(ctx, c.Key)).To(Equal(c))
-			},
-			Entry("no group", func(cluster.Cluster) cluster.Update {
-				return cluster.Update{}
-			}),
-			Entry("an identity without a name", func(c cluster.Cluster) cluster.Update {
-				i := identity(c)
-				i.Name = ""
-				return cluster.Update{Variant: cluster.IdentityUpdate{Identity: i}}
-			}),
-			Entry(
-				"an identity with no brokers",
-				func(c cluster.Cluster) cluster.Update {
-					i := identity(c)
-					i.Brokers = nil
-					return cluster.Update{Variant: cluster.IdentityUpdate{Identity: i}}
-				},
-			),
-			Entry("a configuration with a duplicate read", func(
-				cluster.Cluster,
-			) cluster.Update {
-				m := uuid.New()
-				return cluster.Update{Variant: cluster.ConfigurationUpdate{
-					Configuration: cluster.Configuration{Reads: []cluster.Read{
-						read("plant", nil, "", m),
-						read("plant", nil, "", m),
-					}},
-				}}
-			}),
-		)
-
-		It("Should reject a move to a rack that does not run Kafka", func(
-			ctx SpecContext,
-		) {
-			c := create(ctx)
-			update := identity(c)
-			update.Rack = createRack(ctx)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, c.Key, cluster.Update{
-				Variant: cluster.IdentityUpdate{Identity: update},
-			})).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
-		})
-
-		It("Should return not found for a missing cluster", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), cluster.Update{
-				Variant: cluster.ConfigurationUpdate{},
-			})).To(MatchError(query.ErrNotFound))
-		})
-
-		It("Should return not found before it checks an identity", func(
-			ctx SpecContext,
-		) {
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), cluster.Update{
-				Variant: cluster.IdentityUpdate{},
-			})).To(MatchError(query.ErrNotFound))
 		})
 	})
 
@@ -835,6 +700,38 @@ var _ = Describe("Service", func() {
 
 		It("Should do nothing for an empty action list", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
+		})
+
+		It("Should reject a move to a rack of which a certificate is not a file", func(
+			ctx SpecContext,
+		) {
+			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
+			c := newCluster()
+			c.Transport = tls(&ca, nil)
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+			r := createRack(ctx, cluster.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, moveTo(r))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, c.Key).Rack).To(Equal(c.Rack))
+		})
+
+		It("Should reject an empty name", func(ctx SpecContext) {
+			c := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("name", ""))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, c.Key)).To(Equal(c))
+		})
+
+		It("Should reject a duplicate read", func(ctx SpecContext) {
+			c := create(ctx)
+			m := uuid.New()
+			reads := []cluster.Read{
+				read("plant", nil, "", m),
+				read("plant", nil, "", m),
+			}
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("reads", reads))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 		})
 
 		It("Should return not found for a missing cluster", func(ctx SpecContext) {
