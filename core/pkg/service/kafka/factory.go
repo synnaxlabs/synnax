@@ -197,14 +197,13 @@ func (f *factory) ConfigureTask(
 	return configured, nil
 }
 
-// resolveProperties retrieves the Kafka cluster device key and decodes its connection
-// properties.
-func resolveProperties(
+// resolveConnection retrieves the Kafka cluster device key and returns its connection.
+func resolveConnection(
 	ctx context.Context,
 	db *gorp.DB,
 	svc *device.Service,
 	key device.Key,
-) (Properties, error) {
+) (connection, error) {
 	var dev device.Device
 	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return svc.NewRetrieve().
@@ -212,7 +211,11 @@ func resolveProperties(
 			Entry(&dev).
 			Exec(ctx, snap)
 	}); err != nil {
-		return Properties{}, errors.Wrapf(err, "retrieving device %s", key)
+		return connection{}, errors.Wrapf(err, "retrieving device %s", key)
 	}
-	return decodeProperties(dev)
+	props, err := decodeProperties(dev)
+	if err != nil {
+		return connection{}, err
+	}
+	return connectionOf(props)
 }

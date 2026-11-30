@@ -270,9 +270,9 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/labjack/device/delete",
 			),
 			Entry(
-				"unary MQTT broker update",
+				"unary MQTT broker dispatch",
 				http.MethodPost,
-				"/api/v1/mqtt/broker/update",
+				"/api/v1/mqtt/broker/dispatch",
 			),
 			Entry(
 				"unary MQTT broker delete",
@@ -380,6 +380,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/delete",
 			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
+			Entry(
+				"unary range KV create",
+				http.MethodPost,
+				"/api/v1/range/kv/create",
+			),
+			Entry(
+				"unary range KV retrieve",
+				http.MethodPost,
+				"/api/v1/range/kv/retrieve",
+			),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
 			Entry("unary secret resolve", http.MethodPost, "/api/v1/secret/resolve"),
 			Entry(

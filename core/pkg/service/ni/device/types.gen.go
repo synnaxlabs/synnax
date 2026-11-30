@@ -165,6 +165,8 @@ type Where struct {
 	Serial *filter.String `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName selects by resource_name.
 	ResourceName *filter.String `json:"resource_name,omitzero" msgpack:"resource_name,omitempty"`
+	// Alias selects by alias.
+	Alias *filter.String `json:"alias,omitzero" msgpack:"alias,omitempty"`
 	// Model selects by model.
 	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
 	// Rack selects by rack.
@@ -180,6 +182,8 @@ type Identity struct {
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	// Alias is the NI-MAX alias of the device, such as cDAQ1Mod1.
+	Alias string `json:"alias" msgpack:"alias"`
 	// Model is the product name of the device.
 	Model string `json:"model" msgpack:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.

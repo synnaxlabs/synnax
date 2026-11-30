@@ -1683,6 +1683,7 @@
         "name": "Mod 1",
         "serial": "01A1",
         "resource_name": "cDAQ1Mod1",
+        "alias": "cDAQ1Mod1",
         "model": "NI 9205"
       },
       "b": {
@@ -1691,6 +1692,7 @@
         "name": "Mod 2",
         "serial": "01A2",
         "resource_name": "cDAQ1Mod2",
+        "alias": "Renamed",
         "model": "NI 9263"
       },
       "c": {
@@ -1699,6 +1701,7 @@
         "name": "USB DAQ",
         "serial": "",
         "resource_name": "Dev1",
+        "alias": "",
         "model": "USB-6001"
       }
     },
@@ -1879,6 +1882,37 @@
           }
         },
         "expected": ["a", "b"]
+      },
+      {
+        "name": "alias eq",
+        "where": { "alias": { "eq": "Renamed" } },
+        "expected": ["b"]
+      },
+      {
+        "name": "alias eq empty",
+        "where": { "alias": { "eq": "" } },
+        "expected": ["c"]
+      },
+      {
+        "name": "alias in",
+        "where": { "alias": { "in": ["cDAQ1Mod1", "Renamed"] } },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "alias eq ignores case",
+        "where": { "alias": { "eq": "renamed", "case_insensitive": true } },
+        "expected": ["b"]
+      },
+      {
+        "name": "alias contains ignores case",
+        "where": { "alias": { "contains": "mod", "case_insensitive": true } },
+        "expected": ["a"]
+      },
+      {
+        "name": "alias regex",
+        "where": { "alias": { "regex": "^cDAQ" } },
+        "expected": ["a"],
+        "server_computed": true
       },
       {
         "name": "model eq",

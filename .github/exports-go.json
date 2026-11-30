@@ -158,6 +158,12 @@
       "caller": "sy-5127-labjack-device-pb"
     },
     {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
+      "name": "ClientConfig",
+      "caller": "sy-5127-kafka-typed-scan"
+    },
+    {
       "module": "x/go",
       "package": "github.com/synnaxlabs/x/confluence",
       "name": "Attach",
@@ -709,24 +715,6 @@
       "receiver": "Writer",
       "name": "TakeBack",
       "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
-      "name": "Quarantine",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
-      "name": "CarryStatus",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
-      "name": "TypedKey",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8484"
     }
   ]
 }

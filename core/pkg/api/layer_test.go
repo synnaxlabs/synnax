@@ -117,7 +117,7 @@ var _ = Describe("Layer", func() {
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/group/create",
-					"payload": {"key": %[1]q, "name": "Batched", "scope": "project"}
+					"payload": {"groups": [{"key": %[1]q, "name": "Batched", "scope": "project"}]}
 				},
 				{
 					"endpoint": "/project/dispatch",
@@ -147,7 +147,7 @@ var _ = Describe("Layer", func() {
 			Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/group/create",
-					"payload": {"key": %[1]q, "name": "Denied", "scope": "project"}
+					"payload": {"groups": [{"key": %[1]q, "name": "Denied", "scope": "project"}]}
 				},
 				{
 					"endpoint": "/project/dispatch",
@@ -190,7 +190,9 @@ var _ = Describe("Layer", func() {
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/arc/directory/create",
-					"payload": {"parent": %[1]q, "directory": {"key": %[2]q, "name": "Batched"}}
+					"payload": {"directories": [
+						{"key": %[2]q, "name": "Batched", "parent": %[1]q}
+					]}
 				},
 				{
 					"endpoint": "/arc/dispatch",
@@ -218,7 +220,7 @@ var _ = Describe("Layer", func() {
 		Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 			{
 				"endpoint": "/group/create",
-				"payload": {"key": %[1]q, "name": "Discarded", "scope": "project"}
+				"payload": {"groups": [{"key": %[1]q, "name": "Discarded", "scope": "project"}]}
 			},
 			{
 				"endpoint": "/project/dispatch",
