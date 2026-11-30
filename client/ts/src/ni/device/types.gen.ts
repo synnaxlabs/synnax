@@ -286,6 +286,7 @@ export type Where = {
   name?: filter.String;
   serial?: filter.String;
   resourceName?: filter.String;
+  alias?: filter.String;
   model?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
 };
@@ -310,6 +311,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   serial: filter.stringZ.optional(),
   /** resourceName selects by resource_name. */
   resourceName: filter.stringZ.optional(),
+  /** alias selects by alias. */
+  alias: filter.stringZ.optional(),
   /** model selects by model. */
   model: filter.stringZ.optional(),
   /** rack selects by rack. */
@@ -374,6 +377,8 @@ export const identityZ = z.object({
    * renames.
    */
   resourceName: z.string().min(1, "Resource name is required"),
+  /** alias is the NI-MAX alias of the device, such as cDAQ1Mod1. */
+  alias: z.string().default(""),
   /** model is the product name of the device. */
   model: z.string().min(1, "Model is required"),
   /** chassis is the chassis that holds the device. Absent for a standalone device. */
@@ -454,6 +459,11 @@ export const deviceZ = z.object({
    * renames.
    */
   resourceName: z.string().min(1, "Resource name is required"),
+  /**
+   * alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
+   * every scan, so it follows a rename.
+   */
+  alias: z.string().default(""),
   /** model is the product name of the device. */
   model: z.string().min(1, "Model is required"),
   /** chassis is the chassis that holds the device. Absent for a standalone device. */

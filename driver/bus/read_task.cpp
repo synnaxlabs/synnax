@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstddef>
 #include <memory>
 #include <set>
 #include <string>
@@ -66,14 +67,16 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
     return res;
 }
 
-std::pair<common::ConfigureResult, x::errors::Error> configure_read(
+std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<std::size_t> &positions,
     const std::string &device,
     Acquire acquire,
-    Readers &readers
+    const bool datagram,
+    ReadClaims &claims
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> channels;
@@ -87,12 +90,13 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     if (retrieve_err) return {common::ConfigureResult{}, retrieve_err};
     auto [receiver, receiver_err] = icd::Receiver::create(
         entries,
+        positions,
         resources.icds,
         resources.channels,
-        false
+        datagram
     );
     if (receiver_err) return {common::ConfigureResult{}, receiver_err};
-    auto [claim, claim_err] = readers.claim(device, task);
+    auto [claim, claim_err] = claims.claim(device, task);
     if (claim_err) return {common::ConfigureResult{}, claim_err};
     std::vector<synnax::channel::Channel> bound;
     bound.reserve(resources.channels.size());

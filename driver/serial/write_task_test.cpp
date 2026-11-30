@@ -232,6 +232,7 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
             {{.icd = ic.key,
               .messages =
                   {{.message = m.key, .bindings = {{.field = v.key, .channel = 3}}}}}},
+            {0},
             {ic},
             {{3, ch}},
             false
@@ -241,14 +242,14 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
     t.key = x::uuid::create();
     t.name = "serial read";
     const auto writes = std::make_shared<pipeline::testutil::WriterFactory>();
-    bus::Readers readers(INTEGRATION_NAME);
+    bus::ReadClaims claims(INTEGRATION_NAME);
     common::ReadTask reader(
         t,
         this->ctx,
         common::unlimited_retry_config(t.name),
         std::make_unique<bus::Source>(
             this->acquire(this->props()),
-            ASSERT_NIL_P(readers.claim("device", t)),
+            ASSERT_NIL_P(claims.claim("device", t)),
             std::move(receiver),
             std::vector{ch},
             true
@@ -387,9 +388,9 @@ TEST_F(SerialWriteTask, WarnsWhilePortIsMissing) {
 TEST(SerialWriteConfigure, NamesMissingDeviceAndTargets) {
     x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    Factory factory;
+    const auto factory = create_factory();
     cancel.start();
-    const auto [tsk, handled] = factory.configure_task(
+    const auto [tsk, handled] = factory->configure_task(
         ctx,
         synnax::task::Task{.name = "t", .type = WRITE_TASK_TYPE},
         "start-cmd",

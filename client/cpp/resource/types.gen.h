@@ -53,4 +53,5 @@ constexpr const char *TYPE_ICD = "icd";
 constexpr const char *TYPE_ENUMERATION = "enumeration";
 constexpr const char *TYPE_MQTT_BROKER = "mqtt_broker";
 constexpr const char *TYPE_KAFKA_CLUSTER = "kafka_cluster";
+constexpr const char *TYPE_SIFT_ENVIRONMENT = "sift_environment";
 }

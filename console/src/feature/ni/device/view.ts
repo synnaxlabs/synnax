@@ -21,7 +21,7 @@ export interface View extends Pick<
   "rack" | "name" | "model" | "identifier" | "hardware"
 > {
   key: device.Key;
-  /** The DAQmx alias of the device. Empty for a typed device, which stores none. */
+  /** The DAQmx alias of the device. */
   location: string;
 }
 
@@ -46,12 +46,13 @@ export const fromTyped = ({
   model,
   identifier,
   hardware,
+  alias,
 }: ni.device.Device): View => ({
   key,
   rack,
   name,
   model,
-  location: "",
+  location: alias,
   identifier,
   hardware,
 });
@@ -88,6 +89,12 @@ export const useView = (key: device.Key): View | undefined =>
 
 const path = deep.path<{ config: { device: device.Key } }>();
 
+/** The key of the device the form's config names, or no keys when it names none. */
+export const useConfigDeviceKeys = (): device.Key[] => {
+  const key = Form.useFieldValue(path.config.device, { optional: true }) ?? "";
+  return primitive.isNonZero(key) ? [key] : NO_KEYS;
+};
+
 /** The view of the device the form's config names. */
 export const useViewFromConfig = (): View | undefined =>
-  useView(Form.useFieldValue(path.config.device, { optional: true }) ?? "");
+  useViews(useConfigDeviceKeys())?.[0];

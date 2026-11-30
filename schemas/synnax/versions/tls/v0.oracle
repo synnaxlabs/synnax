@@ -45,3 +45,15 @@ TLS struct {
     @doc value  "configures a TLS connection to a server."
     @go marshal
 }
+
+Transport union on type {
+    plaintext {
+        @doc value "connects over plain TCP, with no encryption."
+    }
+    tls extends TLS {
+        @doc value "connects over TLS."
+    }
+
+    @doc value  "is how a client connects to a server: in plain text or over TLS."
+    @go marshal
+}

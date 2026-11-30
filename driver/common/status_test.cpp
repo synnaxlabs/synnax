@@ -26,8 +26,8 @@ TEST(TestTaskStateHandler, testStartCommunication) {
     auto handler = StatusHandler(ctx, task);
 
     handler.send_start("cmd_key");
-    ASSERT_GE(ctx->statuses.size(), 1);
-    const auto first = ctx->statuses[0];
+    ASSERT_GE(ctx->snapshot().size(), 1);
+    const auto first = ctx->snapshot()[0];
     EXPECT_TRUE(first.key.empty());
     EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first.details.cmd, "cmd_key");
@@ -41,8 +41,8 @@ TEST(TestTaskStateHandler, testStartCommunication) {
         "Failed to start task"
     );
     handler.send_start("cmd_key");
-    ASSERT_GE(ctx->statuses.size(), 2);
-    const auto second = ctx->statuses[1];
+    ASSERT_GE(ctx->snapshot().size(), 2);
+    const auto second = ctx->snapshot()[1];
     EXPECT_EQ(second.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second.details.cmd, "cmd_key");
     EXPECT_EQ(second.name, "task1");
@@ -63,12 +63,12 @@ TEST(TestTaskStateHandler, testCancelledStartSendsNothing) {
         "Failed to start task"
     );
     handler.send_start("start_cmd");
-    EXPECT_TRUE(ctx->statuses.empty());
+    EXPECT_TRUE(ctx->snapshot().empty());
     handler.send_stop("stop_cmd");
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[0].message, "Stopped task");
-    EXPECT_EQ(ctx->statuses[0].details.cmd, "stop_cmd");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Stopped task");
+    EXPECT_EQ(ctx->snapshot()[0].details.cmd, "stop_cmd");
 }
 
 /// @brief it should echo the config hash the instance was built from.
@@ -82,12 +82,12 @@ TEST(TestTaskStateHandler, testEchoesConfigHash) {
     auto handler = StatusHandler(ctx, task);
 
     handler.send_start("cmd_key");
-    ASSERT_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].details.config_hash, "hash1");
+    ASSERT_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].details.config_hash, "hash1");
 
     handler.send_stop("cmd_key");
-    ASSERT_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[1].details.config_hash, "hash1");
+    ASSERT_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].details.config_hash, "hash1");
 }
 
 /// @brief it should correctly communicate a warning to the context.
@@ -100,8 +100,8 @@ TEST(TestTaskStateHandler, testSendWarning) {
     auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
 
     handler.send_warning("Test warning message", "");
-    ASSERT_GE(ctx->statuses.size(), 1);
-    const auto first = ctx->statuses[0];
+    ASSERT_GE(ctx->snapshot().size(), 1);
+    const auto first = ctx->snapshot()[0];
     EXPECT_EQ(first.name, "task1");
     EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first.variant, synnax::status::VARIANT_WARNING);
@@ -112,8 +112,8 @@ TEST(TestTaskStateHandler, testSendWarning) {
         "Failed to start task"
     );
     handler.send_warning("This warning should not be sent", "");
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto second = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto second = ctx->snapshot()[1];
     EXPECT_EQ(second.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(second.message, "Failed to start task");
@@ -131,16 +131,16 @@ TEST(TestTaskStateHandle, testClearWarning) {
 
     // First send a warning
     handler.send_warning("Test warning message", "");
-    ASSERT_GE(ctx->statuses.size(), 1);
-    const auto first = ctx->statuses[0];
+    ASSERT_GE(ctx->snapshot().size(), 1);
+    const auto first = ctx->snapshot()[0];
     EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(first.message, "Test warning message");
 
     // Now clear the warning
     handler.clear_warning();
-    ASSERT_GE(ctx->statuses.size(), 2);
-    const auto second = ctx->statuses[1];
+    ASSERT_GE(ctx->snapshot().size(), 2);
+    const auto second = ctx->snapshot()[1];
     EXPECT_EQ(second.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(second.message, "Task running");
@@ -151,14 +151,14 @@ TEST(TestTaskStateHandle, testClearWarning) {
         "Failed to start task"
     );
     handler.send_warning("This is an error", "");
-    ASSERT_GE(ctx->statuses.size(), 3);
-    const auto third = ctx->statuses[2];
+    ASSERT_GE(ctx->snapshot().size(), 3);
+    const auto third = ctx->snapshot()[2];
     EXPECT_EQ(third.variant, synnax::status::VARIANT_ERROR);
 
     // Clear warning should have no effect when in error state
-    const size_t stateCount = ctx->statuses.size();
+    const size_t stateCount = ctx->snapshot().size();
     handler.clear_warning();
-    EXPECT_EQ(ctx->statuses.size(), stateCount); // No new state should be added
+    EXPECT_EQ(ctx->snapshot().size(), stateCount); // No new state should be added
 }
 
 /// @brief it should immediately send an error status to the context.
@@ -174,8 +174,8 @@ TEST(TestTaskStateHandler, testSendError) {
         x::errors::Error(x::errors::VALIDATION, "fatal runtime error"),
         "Failed to run Arc program"
     );
-    ASSERT_GE(ctx->statuses.size(), 1);
-    const auto first = ctx->statuses[0];
+    ASSERT_GE(ctx->snapshot().size(), 1);
+    const auto first = ctx->snapshot()[0];
     EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first.name, "task1");
     EXPECT_EQ(first.variant, synnax::status::VARIANT_ERROR);
@@ -184,9 +184,9 @@ TEST(TestTaskStateHandler, testSendError) {
     EXPECT_EQ(first.description, "fatal runtime error");
 
     // Verify nil errors are ignored
-    const size_t count = ctx->statuses.size();
+    const size_t count = ctx->snapshot().size();
     handler.send_error(x::errors::NIL, "Failed to run Arc program");
-    EXPECT_EQ(ctx->statuses.size(), count);
+    EXPECT_EQ(ctx->snapshot().size(), count);
 }
 
 /// @brief it should correctly communicate the stopping state of a task.
@@ -199,8 +199,8 @@ TEST(TestTaskStateHandler, testStopCommunication) {
     auto handler = StatusHandler(ctx, task);
 
     handler.send_stop("cmd_key");
-    ASSERT_GE(ctx->statuses.size(), 1);
-    const auto first = ctx->statuses[0];
+    ASSERT_GE(ctx->snapshot().size(), 1);
+    const auto first = ctx->snapshot()[0];
     EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first.details.cmd, "cmd_key");
     EXPECT_EQ(first.variant, synnax::status::VARIANT_SUCCESS);
@@ -212,8 +212,8 @@ TEST(TestTaskStateHandler, testStopCommunication) {
         "Failed to stop task"
     );
     handler.send_stop("cmd_key");
-    ASSERT_GE(ctx->statuses.size(), 2);
-    const auto second = ctx->statuses[1];
+    ASSERT_GE(ctx->snapshot().size(), 2);
+    const auto second = ctx->snapshot()[1];
     EXPECT_EQ(second.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second.details.cmd, "cmd_key");
     EXPECT_EQ(second.variant, synnax::status::VARIANT_ERROR);
@@ -234,8 +234,8 @@ TEST(TestTaskStateHandler, testAckReSendsCurrentStatus) {
     handler.send_start("cmd_key");
     handler.send_warning("Task degraded", "");
     handler.ack("cmd_key_2", true);
-    ASSERT_GE(ctx->statuses.size(), 3);
-    const auto third = ctx->statuses[2];
+    ASSERT_GE(ctx->snapshot().size(), 3);
+    const auto third = ctx->snapshot()[2];
     EXPECT_EQ(third.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(third.details.cmd, "cmd_key_2");
     EXPECT_EQ(third.variant, synnax::status::VARIANT_WARNING);
@@ -253,8 +253,8 @@ TEST(TestTaskStateHandler, testAckBeforeAnySend) {
     auto handler = StatusHandler(ctx, task);
 
     handler.ack("cmd_key", false);
-    ASSERT_GE(ctx->statuses.size(), 1);
-    const auto first = ctx->statuses[0];
+    ASSERT_GE(ctx->snapshot().size(), 1);
+    const auto first = ctx->snapshot()[0];
     EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first.details.cmd, "cmd_key");
     EXPECT_EQ(first.variant, synnax::status::VARIANT_SUCCESS);
@@ -515,9 +515,30 @@ TEST(TestTaskStateHandler, ClearWarningDropsDescription) {
 
     handler.send_warning("Failed to read data", "The device is unreachable.");
     handler.clear_warning();
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[1].message, "Task running");
-    EXPECT_EQ(ctx->statuses[1].description, "");
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Task running");
+    EXPECT_EQ(ctx->snapshot()[1].description, "");
+}
+
+/// @brief it should answer a command on one thread while another thread sends warnings.
+TEST(TestTaskStateHandler, AckWhileWarningOnAnotherThread) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    handler.send_start("start_cmd");
+    std::thread warner([&] {
+        for (int i = 0; i < 100; i++) {
+            handler.send_warning("Failed to read data", std::to_string(i));
+            handler.clear_warning();
+        }
+    });
+    for (int i = 0; i < 100; i++)
+        handler.ack("ack_" + std::to_string(i), true);
+    warner.join();
+    std::size_t acks = 0;
+    for (const auto &s: ctx->snapshot())
+        if (s.details.cmd.starts_with("ack_")) acks++;
+    EXPECT_EQ(acks, 100);
 }
 
 /// @brief it should send repeated identical errors inside the window only once.
@@ -530,10 +551,10 @@ TEST(TestStatusWindow, testSuppressesIdenticalErrors) {
     handler.send_error(err, "Failed to run Arc program");
     handler.send_error(err, "Failed to run Arc program");
     handler.send_error(err, "Failed to run Arc program");
-    EXPECT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to run Arc program");
-    EXPECT_EQ(ctx->statuses[0].description, "device disconnected");
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to run Arc program");
+    EXPECT_EQ(ctx->snapshot()[0].description, "device disconnected");
 }
 
 /// @brief it should send each start reply at once, as the Console waits for command
@@ -545,9 +566,9 @@ TEST(TestStatusWindow, testStartSkipsWindow) {
 
     handler.send_start("cmd1");
     handler.send_start("cmd2");
-    EXPECT_EQ(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[0].details.cmd, "cmd1");
-    EXPECT_EQ(ctx->statuses[1].details.cmd, "cmd2");
+    EXPECT_EQ(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[0].details.cmd, "cmd1");
+    EXPECT_EQ(ctx->snapshot()[1].details.cmd, "cmd2");
 }
 
 /// @brief it should send each stop reply at once, as the Console waits for command
@@ -559,9 +580,9 @@ TEST(TestStatusWindow, testStopSkipsWindow) {
 
     handler.send_stop("cmd1");
     handler.send_stop("cmd2");
-    EXPECT_EQ(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[0].details.cmd, "cmd1");
-    EXPECT_EQ(ctx->statuses[1].details.cmd, "cmd2");
+    EXPECT_EQ(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[0].details.cmd, "cmd1");
+    EXPECT_EQ(ctx->snapshot()[1].details.cmd, "cmd2");
 }
 
 /// @brief it should send a reply at once inside the window and drop the pending status,
@@ -667,7 +688,7 @@ public:
     void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
         this->cmds.push_back(cmd);
         if (this->ctx != nullptr)
-            this->statuses_at_exec.push_back(this->ctx->statuses.size());
+            this->statuses_at_exec.push_back(this->ctx->snapshot().size());
     }
     void stop(bool will_reconfigure) override {}
     [[nodiscard]] bool disabled() const override { return this->is_disabled; }
@@ -694,12 +715,12 @@ TEST(TestHandleConfigErr, testErrorWithPendingStart) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to configure task");
-    EXPECT_EQ(ctx->statuses[0].description, "bad config");
-    EXPECT_EQ(ctx->statuses[0].details.cmd, "start_cmd");
-    EXPECT_TRUE(ctx->statuses[0].details.config_hash.empty());
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to configure task");
+    EXPECT_EQ(ctx->snapshot()[0].description, "bad config");
+    EXPECT_EQ(ctx->snapshot()[0].details.cmd, "start_cmd");
+    EXPECT_TRUE(ctx->snapshot()[0].details.config_hash.empty());
 }
 
 /// @brief it should keep the running state and config hash of a running instance that a
@@ -733,8 +754,8 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
     );
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto &s = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto s = ctx->snapshot()[1];
     EXPECT_EQ(s.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(s.message, "Failed to deploy changes");
     EXPECT_EQ(
@@ -765,9 +786,9 @@ TEST(TestHandleConfigErr, testFailedRedeployAnswersNoCommand) {
         task::REDEPLOY,
         cancel
     );
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[1].message, "Failed to deploy changes");
-    EXPECT_TRUE(ctx->statuses[1].details.cmd.empty());
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Failed to deploy changes");
+    EXPECT_TRUE(ctx->snapshot()[1].details.cmd.empty());
 }
 
 /// @brief it should report a task whose instance stopped before its deploy failed as
@@ -791,9 +812,9 @@ TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
         "start_2",
         cancel
     );
-    ASSERT_EQ(ctx->statuses.size(), 3);
-    EXPECT_EQ(ctx->statuses[2].message, "Failed to configure task");
-    EXPECT_FALSE(ctx->statuses[2].details.running);
+    ASSERT_EQ(ctx->snapshot().size(), 3);
+    EXPECT_EQ(ctx->snapshot()[2].message, "Failed to configure task");
+    EXPECT_FALSE(ctx->snapshot()[2].details.running);
 }
 
 /// @brief it should not start a redeploy on its own, since the task manager starts it.
@@ -816,7 +837,7 @@ TEST(TestHandleConfigErr, testRedeployDoesNotAutoStart) {
     );
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
-    EXPECT_TRUE(ctx->statuses.empty());
+    EXPECT_TRUE(ctx->snapshot().empty());
     EXPECT_TRUE(raw->cmds.empty());
 }
 
@@ -835,7 +856,7 @@ TEST(TestHandleConfigErr, testCancelledConfigureWritesNothing) {
     );
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
-    EXPECT_TRUE(ctx->statuses.empty());
+    EXPECT_TRUE(ctx->snapshot().empty());
 }
 
 /// @brief a config error should list each field error on its own line.
@@ -855,10 +876,10 @@ TEST(TestHandleConfigErr, ListsFieldErrors) {
         cancel
     );
     cancel.stop();
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to configure task");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to configure task");
     EXPECT_EQ(
-        ctx->statuses[0].description,
+        ctx->snapshot()[0].description,
         "device: this field is required\nchannels.0.port: must be positive"
     );
 }
@@ -883,10 +904,10 @@ TEST(TestHandleConfigErr, testErrorAtBootWritesError) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to configure task");
-    EXPECT_FALSE(ctx->statuses[0].details.running);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Failed to configure task");
+    EXPECT_FALSE(ctx->snapshot()[0].details.running);
 }
 
 /// @brief a config error at boot should write no status for a task moved here, since
@@ -909,7 +930,7 @@ TEST(TestHandleConfigErr, testErrorAtBootOfAMovedTaskSilent) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
-    EXPECT_TRUE(ctx->statuses.empty());
+    EXPECT_TRUE(ctx->snapshot().empty());
 }
 
 /// @brief a config error at boot with auto-start requested should write an error
@@ -931,9 +952,9 @@ TEST(TestHandleConfigErr, testErrorAtBootWithAutoStart) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_TRUE(ctx->statuses[0].details.cmd.empty());
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_TRUE(ctx->snapshot()[0].details.cmd.empty());
 }
 
 /// @brief a successful configure during a deploy should write no status. The start
@@ -955,7 +976,7 @@ TEST(TestHandleConfigErr, testSuccessWithPendingStart) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
-    EXPECT_TRUE(ctx->statuses.empty());
+    EXPECT_TRUE(ctx->snapshot().empty());
 }
 
 /// @brief a successful configure at boot should not write a status.
@@ -976,7 +997,7 @@ TEST(TestHandleConfigErr, testSuccessAtBootSilent) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
-    EXPECT_TRUE(ctx->statuses.empty());
+    EXPECT_TRUE(ctx->snapshot().empty());
 }
 
 /// @brief it should not auto-start a task that a start command deploys, so the start
@@ -1001,7 +1022,7 @@ TEST(TestHandleConfigErr, testAutoStartLeavesThePendingStart) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
-    EXPECT_TRUE(ctx->statuses.empty());
+    EXPECT_TRUE(ctx->snapshot().empty());
     EXPECT_TRUE(raw->cmds.empty());
 }
 
@@ -1032,13 +1053,13 @@ TEST(TestHandleConfigErr, testAutoStartAtBootExecsStart) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_LOADING);
-    EXPECT_EQ(ctx->statuses[0].message, "Starting task");
-    EXPECT_EQ(ctx->statuses[0].name, "task1");
-    EXPECT_EQ(ctx->statuses[0].details.cmd, "");
-    EXPECT_EQ(ctx->statuses[0].details.config_hash, "hash1");
-    EXPECT_FALSE(ctx->statuses[0].details.running);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_LOADING);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Starting task");
+    EXPECT_EQ(ctx->snapshot()[0].name, "task1");
+    EXPECT_EQ(ctx->snapshot()[0].details.cmd, "");
+    EXPECT_EQ(ctx->snapshot()[0].details.config_hash, "hash1");
+    EXPECT_FALSE(ctx->snapshot()[0].details.running);
     ASSERT_EQ(raw->cmds.size(), 1);
     EXPECT_EQ(raw->cmds[0].type, synnax::task::START_CMD_TYPE);
     EXPECT_EQ(raw->statuses_at_exec, std::vector<size_t>{1});
@@ -1067,7 +1088,7 @@ TEST(TestHandleConfigErr, testAutoStartOfADisabledTaskWritesNoLoadingStatus) {
     cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
-    EXPECT_TRUE(ctx->statuses.empty());
+    EXPECT_TRUE(ctx->snapshot().empty());
     ASSERT_EQ(raw->cmds.size(), 1);
     EXPECT_EQ(raw->cmds[0].type, synnax::task::START_CMD_TYPE);
 }
