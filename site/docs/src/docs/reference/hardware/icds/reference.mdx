@@ -404,8 +404,11 @@ A **Field value** identifier has these properties. In Python, the class is
   The integer field of the message that holds the identifier.
 </Field.Item>
 
-<Field.Item id="identifier-value" label="Value" field="value" type="number" default="0">
-  The raw value that the field must hold.
+<Field.Item id="identifier-value" label="Value" field="value" type="raw value" required>
+  The raw value that the field must hold: a signed or unsigned integer that fits the
+  field. It matches a decoded value that is the same number, whatever its kind. In
+  Python, the class is `IntegerRawValue` or `UnsignedRawValue`. In TypeScript, `type` is
+  `"integer"` or `"unsigned"`, and `value` is the number as text, such as `"4"`.
 </Field.Item>
 
 </Field.List>
