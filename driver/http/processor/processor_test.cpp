@@ -614,11 +614,6 @@ TEST(ProcessorTest, ShutdownFailsActiveAndWaitingRequests) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(1)
     );
-    // The wait only records a failure, so keep proc alive until the caller ends.
-    if (HasFailure()) {
-        caller.join();
-        return;
-    }
     proc.reset();
     caller.join();
 
@@ -644,11 +639,6 @@ TEST(ProcessorTest, ShutdownWakesActivePoll) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(1)
     );
-    // The wait only records a failure, so keep proc alive until the caller ends.
-    if (HasFailure()) {
-        caller.join();
-        return;
-    }
     const auto start = std::chrono::steady_clock::now();
     proc.reset();
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(300));
