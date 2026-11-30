@@ -127,7 +127,10 @@ func (dispatchRequestTranslator) Backward(
 ) (device.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return device.DispatchRequest{}, err
+		return device.DispatchRequest{}, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, err.Error()),
+			"key",
+		)
 	}
 	acts := make([]svcdevice.Action, len(req.Actions))
 	for i, b := range req.Actions {

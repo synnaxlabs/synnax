@@ -178,6 +178,9 @@ var _ = Describe("Handler", func() {
 		Expect(grpcdevice.NewLabJackDeviceDispatchServiceClient(conn).Exec(
 			ctx,
 			&grpcdevice.DispatchRequest{Key: "not-a-uuid"},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("invalid uuid"),
+			ContainSubstring(`"path":["key"]`),
+		)))
 	})
 })
