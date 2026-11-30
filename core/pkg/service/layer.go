@@ -1429,6 +1429,7 @@ var typedDevices = []resource.Type{
 	resource.TypeOPCUAServer,
 	resource.TypeLabjackDevice,
 	resource.TypeHTTPServer,
+	resource.TypeEtherCATSlave,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
