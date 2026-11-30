@@ -72,6 +72,15 @@ var _ = Describe("NameErrors", func() {
 		))
 	})
 
+	It("Should name the channel of a distribution channel error", func(
+		ctx SpecContext,
+	) {
+		err := distchannel.Error{Key: idx.Key(), Err: errors.New("bad write")}
+		Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(
+			fmt.Sprintf("channel %q: bad write", idx.Name),
+		))
+	})
+
 	It("Should leave only the name of a channel whose error is the reference", func(
 		ctx SpecContext,
 	) {

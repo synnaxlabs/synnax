@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -86,7 +87,9 @@ func (n *Namer) Name(ctx context.Context, subject resource.ID, err error) error 
 	if err == nil {
 		return nil
 	}
-	if _, ok := errors.AsType[cesium.ChannelError](err); !ok {
+	_, fromStorage := errors.AsType[cesium.ChannelError](err)
+	_, fromDistribution := errors.AsType[distchannel.Error](err)
+	if !fromStorage && !fromDistribution {
 		return err
 	}
 	named := err

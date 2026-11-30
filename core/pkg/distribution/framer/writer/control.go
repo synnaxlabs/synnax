@@ -252,7 +252,7 @@ func (g *gates) open(
 	})
 	if err != nil {
 		g.controls.release(key)
-		return transfers, cesium.ChannelError{Key: ch.Key, Err: err}
+		return transfers, channel.Error{Key: key, Err: err}
 	}
 	g.byKey[key] = gt
 	g.own.Add(key)
@@ -364,8 +364,8 @@ func (g *gates) endDomain(
 			continue
 		}
 		if subject, held, ok := g.controls.heldIndexed(index, g.own); ok {
-			refusal = cesium.ChannelError{Key: uint32(index), Err: errors.Wrap(
-				cesium.ChannelError{Key: uint32(held), Err: errors.Wrapf(
+			refusal = channel.Error{Key: index, Err: errors.Wrap(
+				channel.Error{Key: held, Err: errors.Wrapf(
 					control.ErrUnauthorized,
 					"writer %v holds the channel",
 					subject,
@@ -414,7 +414,7 @@ func (g *gates) authorizeKey(key channel.Key) error {
 		return nil
 	}
 	if err := gt.Authorize(); err != nil {
-		return cesium.ChannelError{Key: uint32(key), Err: err}
+		return channel.Error{Key: key, Err: err}
 	}
 	return nil
 }
@@ -463,14 +463,14 @@ func (cs *controls) nameHolder(
 		holder, tr = "writer "+subject.String(), tr.Intersection(held)
 	}
 	if errors.Is(err, validate.ErrValidation) {
-		return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
+		return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
 			validate.ErrValidation,
 			"cannot write to time range %v because %s holds it",
 			tr,
 			holder,
 		)}, true
 	}
-	return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
+	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
 		control.ErrUnauthorized,
 		"cannot access time range %v because %s holds it",
 		tr,
