@@ -32,6 +32,7 @@ import (
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/twmb/franz-go/pkg/kfake"
+	"github.com/twmb/franz-go/pkg/kgo"
 )
 
 var _ = Describe("Typed cluster scan", func() {
@@ -295,16 +296,99 @@ var _ = Describe("Typed cluster scan", func() {
 		Expect(stat.Details.Connected).To(BeFalse())
 	})
 
-	It("Should answer no commands", func(ctx SpecContext) {
-		Expect(start(ctx).Exec(ctx, task.Command{
-			Task: scanTask.Key,
-			Type: "browse",
-			Key:  "cmd-1",
+	// command runs a command of typ with args on dt and returns the status that
+	// answers it. It decodes the data of a success into res.
+	command := func(
+		ctx SpecContext,
+		dt driver.Task,
+		typ string,
+		args any,
+		res any,
+	) task.Status {
+		GinkgoHelper()
+		key := uuid.New().String()
+		Expect(dt.Exec(ctx, task.Command{
+			Task: scanTask.Key, Type: typ, Key: key, Args: toJSON(args),
 		})).To(Succeed())
+		var stat task.Status
 		Eventually(func(g Gomega) {
-			stat := retrieveTaskStatus(ctx, g, scanTask)
-			g.Expect(stat.Details.Cmd).To(Equal("cmd-1"))
-			g.Expect(stat.Variant).To(Equal(status.VariantError))
-		}).Should(Succeed())
+			stat = retrieveTaskStatus(ctx, g, scanTask)
+			g.Expect(stat.Details.Cmd).To(Equal(key))
+		}).WithTimeout(15 * time.Second).Should(Succeed())
+		if res != nil && stat.Variant == status.VariantSuccess {
+			Expect(stat.Details.Data.Unmarshal(res)).To(Succeed())
+		}
+		return stat
+	}
+	// expectAnswered checks that stat answers a command that succeeded.
+	expectAnswered := func(stat task.Status) {
+		GinkgoHelper()
+		Expect(stat.Description).To(BeEmpty())
+		Expect(stat.Variant).To(Equal(status.VariantSuccess))
+	}
+	// withTopic starts a cluster that holds topic with one record.
+	withTopic := func(ctx SpecContext, topic string) *kfake.Cluster {
+		GinkgoHelper()
+		fake := MustSucceed(
+			kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, topic)),
+		)
+		DeferCleanup(fake.Close)
+		cl := newKafkaClient(kgo.SeedBrokers(fake.ListenAddrs()...))
+		produceJSON(ctx, cl, topic, "", map[string]int{"v": 1})
+		return fake
+	}
+
+	It("Should test the connection to a cluster that is not stored", func(
+		ctx SpecContext,
+	) {
+		args := map[string]any{"cluster": newCluster(brokers(cluster))}
+		expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
+	})
+
+	It("Should refuse to test a cluster with no brokers", func(ctx SpecContext) {
+		args := map[string]any{"cluster": newCluster(nil)}
+		stat := command(ctx, start(ctx), "test_connection", args, nil)
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Message).To(Equal("Invalid cluster settings"))
+		Expect(stat.Description).To(ContainSubstring("brokers"))
+	})
+
+	It("Should browse the topics of a stored cluster", func(ctx SpecContext) {
+		c := create(ctx, newCluster(brokers(withTopic(ctx, "plant"))))
+		var res struct {
+			Topics []struct {
+				Name string `json:"name"`
+			} `json:"topics"`
+		}
+		stat := command(ctx, start(ctx), "browse", map[string]any{"cluster": c.Key}, &res)
+		expectAnswered(stat)
+		Expect(res.Topics).To(HaveLen(1))
+		Expect(res.Topics[0].Name).To(Equal("plant"))
+	})
+
+	It("Should sample the topics of a stored cluster", func(ctx SpecContext) {
+		c := create(ctx, newCluster(brokers(withTopic(ctx, "plant"))))
+		var res struct {
+			Topics []struct {
+				Topic   string `json:"topic"`
+				Records []any  `json:"records"`
+			} `json:"topics"`
+		}
+		args := map[string]any{"cluster": c.Key, "topics": []string{"plant"}}
+		expectAnswered(command(ctx, start(ctx), "sample", args, &res))
+		Expect(res.Topics).To(HaveLen(1))
+		Expect(res.Topics[0].Topic).To(Equal("plant"))
+		Expect(res.Topics[0].Records).To(HaveLen(1))
+	})
+
+	It("Should fail to browse a cluster that does not exist", func(ctx SpecContext) {
+		args := map[string]any{"cluster": uuid.New()}
+		stat := command(ctx, start(ctx), "browse", args, nil)
+		Expect(stat.Variant).To(Equal(status.VariantError))
+	})
+
+	It("Should refuse a command that it does not know", func(ctx SpecContext) {
+		stat := command(ctx, start(ctx), "list_assets", map[string]any{}, nil)
+		Expect(stat.Variant).To(Equal(status.VariantError))
 	})
 })

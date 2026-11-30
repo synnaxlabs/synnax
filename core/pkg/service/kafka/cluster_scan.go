@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/sasl"
 	"github.com/twmb/franz-go/pkg/sasl/plain"
 	"github.com/twmb/franz-go/pkg/sasl/scram"
@@ -126,7 +127,28 @@ func clusterResources(
 	}
 }
 
-// clusterScanner pings typed Kafka clusters.
+// clusterTestConnectionArgs are the arguments of a test_connection command for a typed
+// cluster.
+type clusterTestConnectionArgs struct {
+	// Cluster is the cluster to test. It need not be stored yet, but its password and
+	// certificates must be.
+	Cluster cluster.Cluster `json:"cluster"`
+}
+
+// clusterBrowseArgs are the arguments of a browse command for a typed cluster.
+type clusterBrowseArgs struct {
+	// Cluster is the key of the cluster to browse.
+	Cluster cluster.Key `json:"cluster"`
+}
+
+// clusterSampleArgs are the arguments of a sample command for a typed cluster.
+type clusterSampleArgs struct {
+	// Cluster is the key of the cluster to read.
+	Cluster       cluster.Key `json:"cluster"`
+	sampleOptions `json:",inline"`
+}
+
+// clusterScanner pings typed Kafka clusters and answers the commands of the scan task.
 type clusterScanner struct{ cfg FactoryConfig }
 
 var _ driver.Scanner[cluster.Cluster] = clusterScanner{}
@@ -145,8 +167,84 @@ func (s clusterScanner) Check(ctx context.Context, c cluster.Cluster) error {
 	return ping(ctx, conn)
 }
 
-// Exec implements driver.Scanner. The scan task of typed clusters answers no commands
-// yet.
-func (clusterScanner) Exec(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+// Exec implements driver.Scanner.
+func (s clusterScanner) Exec(
+	ctx context.Context,
+	cmd task.Command,
+) (msgpack.EncodedJSON, error) {
+	switch cmd.Type {
+	case testConnectionCommand:
+		var args clusterTestConnectionArgs
+		if err := unmarshalArgs(cmd, &args); err != nil {
+			return nil, err
+		}
+		if err := args.Cluster.Validate(); err != nil {
+			return nil, settingsFailure(err)
+		}
+		conn, err := s.connection(ctx, func(gorp.Snapshot) (cluster.Cluster, error) {
+			return args.Cluster, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return nil, testConnection(ctx, conn)
+	case browseCommand:
+		var args clusterBrowseArgs
+		if err := unmarshalArgs(cmd, &args); err != nil {
+			return nil, err
+		}
+		conn, err := s.connection(ctx, s.stored(ctx, args.Cluster))
+		if err != nil {
+			return nil, err
+		}
+		return browse(ctx, conn)
+	case sampleCommand:
+		var args clusterSampleArgs
+		if err := unmarshalArgs(cmd, &args); err != nil {
+			return nil, err
+		}
+		conn, err := s.connection(ctx, s.stored(ctx, args.Cluster))
+		if err != nil {
+			return nil, err
+		}
+		return sample(ctx, conn, args.sampleOptions)
+	}
 	return nil, driver.ErrUnsupportedCommand
+}
+
+// stored returns a function that retrieves the cluster with key from a snapshot.
+func (s clusterScanner) stored(
+	ctx context.Context,
+	key cluster.Key,
+) func(gorp.Snapshot) (cluster.Cluster, error) {
+	return func(snap gorp.Snapshot) (cluster.Cluster, error) {
+		var c cluster.Cluster
+		err := s.cfg.Clusters.NewRetrieve().
+			Where(cluster.MatchKeys(key)).
+			Entry(&c).
+			Exec(ctx, snap)
+		return c, err
+	}
+}
+
+// connection returns the connection to the cluster that get returns, in one snapshot.
+// It returns a driver.Failure when the cluster holds settings that cannot open a
+// client, such as a certificate file of another rack.
+func (s clusterScanner) connection(
+	ctx context.Context,
+	get func(gorp.Snapshot) (cluster.Cluster, error),
+) (connection, error) {
+	var conn connection
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		c, err := get(snap)
+		if err != nil {
+			return err
+		}
+		conn, err = clusterConnection(ctx, snap, s.cfg.Secret, s.cfg.Certificate, c)
+		return err
+	})
+	if errors.Is(err, validate.ErrValidation) {
+		return connection{}, settingsFailure(err)
+	}
+	return conn, err
 }
