@@ -195,16 +195,21 @@ var _ = Describe("Dispatch rename", func() {
 })
 
 var _ = Describe("Dispatch", func() {
-	// routingKey is the key of the secret that holds the routing key of an alert
-	// config.
-	const routingKey = "6c1f4f6e-2b0a-4b8e-9d55-0e3c5f1a7b02"
+	var (
+		// routingKey is the key of the secret that holds the routing key of an alert
+		// config.
+		routingKey    string
+		routingKeyID  resource.ID
+		setRoutingKey []task.Action
+	)
 	BeforeEach(func(ctx SpecContext) {
-		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Key: uuid.MustParse(routingKey), Name: "Routing key"},
-		}}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("rk"))
-		})).To(Succeed())
+		key := createSecret(ctx)
+		routingKey = key.String()
+		routingKeyID = secret.ResourceID(key)
+		setRoutingKey = []task.Action{task.NewSetAction(task.SetPayload{
+			Path:  []string{"config", "routing_key"},
+			Value: routingKey,
+		})}
 	})
 	createDraft := func(ctx SpecContext) task.Task {
 		GinkgoHelper()
@@ -218,11 +223,6 @@ var _ = Describe("Dispatch", func() {
 		})).To(Succeed())
 		return t
 	}
-	setRoutingKey := []task.Action{task.NewSetAction(task.SetPayload{
-		Path:  []string{"config", "routing_key"},
-		Value: routingKey,
-	})}
-	routingKeyID := secret.ResourceID(uuid.MustParse(routingKey))
 	It("Should apply the actions and return the ones the Core added", func(
 		ctx SpecContext,
 	) {
