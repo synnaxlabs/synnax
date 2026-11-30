@@ -55,7 +55,7 @@ def read_server_certificate() -> str:
     return ssl.DER_cert_to_PEM_cert(der)
 
 
-# Fixed keys, so that each device creation replaces the certificates instead of adding
+# Fixed keys, so that each device creation reuses the certificates instead of adding
 # them.
 SERVER_CERTIFICATE_KEY = UUID("4cf6f0fe-ef6b-462b-b358-081b64c1094d")
 CLIENT_CERTIFICATE_KEY = UUID("0d39be54-6541-45bc-ac8d-4606a6d467c3")
@@ -63,17 +63,30 @@ CLIENT_CERTIFICATE_KEY = UUID("0d39be54-6541-45bc-ac8d-4606a6d467c3")
 
 def create_certificates(client: sy.Synnax) -> tuple[UUID, UUID]:
     """Saves the certificates of the simulator in the Core: the server certificate to
-    trust, and the client certificate with its private key.
+    trust, and the client certificate with its private key. A saved server certificate
+    takes the PEM that the server wrote last.
 
     :returns: The keys of the server and client certificates.
     """
-    client.certificates.set(
-        [
+    saved = {
+        c.key
+        for c in client.certificates.retrieve(
+            keys=[SERVER_CERTIFICATE_KEY, CLIENT_CERTIFICATE_KEY]
+        )
+    }
+    server_pem = read_server_certificate()
+    if SERVER_CERTIFICATE_KEY in saved:
+        client.certificates.replace_pem(SERVER_CERTIFICATE_KEY, server_pem)
+    else:
+        client.certificates.create(
             certificate.NewStored(
                 key=SERVER_CERTIFICATE_KEY,
                 name="OPC UA simulator server certificate",
-                pem=read_server_certificate(),
-            ),
+                pem=server_pem,
+            )
+        )
+    if CLIENT_CERTIFICATE_KEY not in saved:
+        client.certificates.create(
             certificate.NewStored(
                 key=CLIENT_CERTIFICATE_KEY,
                 name="OPC UA simulator client certificate",
@@ -81,9 +94,8 @@ def create_certificates(client: sy.Synnax) -> tuple[UUID, UUID]:
                     (CERT_DIR / "client-certificate.der").read_bytes()
                 ),
                 private_key_pem=(CERT_DIR / "client-private-key.pem").read_text(),
-            ),
-        ]
-    )
+            )
+        )
     return SERVER_CERTIFICATE_KEY, CLIENT_CERTIFICATE_KEY
 
 
@@ -563,13 +575,14 @@ class OPCUATLSAuthSim(OPCUASim):
     @staticmethod
     def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
         server_certificate, client_certificate = create_certificates(client)
-        client.secrets.set(
-            secret.NewStored(
-                key=TLS_AUTH_PASSWORD_KEY,
-                name=f"{OPCUATLSAuthSim.device_name} password",
-                value=TLS_AUTH_PASSWORD,
+        if not client.secrets.retrieve(keys=[TLS_AUTH_PASSWORD_KEY]):
+            client.secrets.create(
+                secret.NewStored(
+                    key=TLS_AUTH_PASSWORD_KEY,
+                    name=f"{OPCUATLSAuthSim.device_name} password",
+                    value=TLS_AUTH_PASSWORD,
+                )
             )
-        )
         return opcua.Device(
             endpoint=OPCUATLSAuthSim.endpoint,
             name=OPCUATLSAuthSim.device_name,

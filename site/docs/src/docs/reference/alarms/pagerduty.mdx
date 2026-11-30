@@ -71,7 +71,7 @@ client.statuses.set(
     )
 )
 
-routing_key = client.secrets.set(
+routing_key = client.secrets.create(
     name="Engine alerts routing key",
     value="<your-32-character-integration-key>",
 )
