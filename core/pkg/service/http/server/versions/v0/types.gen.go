@@ -25,6 +25,7 @@ import (
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -38,9 +39,7 @@ var validatePattern2 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 var validatePattern3 = regexp.MustCompile("^[^?#[:space:]]*$")
 
-var validatePattern4 = regexp.MustCompile("^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$")
-
-var validatePattern5 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
+var validatePattern4 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 
 // Key uniquely identifies an HTTP server.
 type Key = uuid.UUID
@@ -953,10 +952,9 @@ type Server struct {
 	Name string `json:"name" msgpack:"name"`
 	// Scheme is the URL scheme that the Driver reaches the server with.
 	Scheme Scheme `json:"scheme" msgpack:"scheme"`
-	// Host is the hostname or IP address of the server.
-	Host string `json:"host" msgpack:"host"`
-	// Port is the TCP port. Absent takes the default port of the scheme.
-	Port *uint16 `json:"port,omitzero" msgpack:"port,omitempty"`
+	// Address is the address of the server. An absent port takes the default of the
+	// scheme.
+	Address net.Address `json:"address" msgpack:"address"`
 	// BasePath is the path that prefixes the path of every request.
 	BasePath string `json:"base_path" msgpack:"base_path"`
 	// Timeout is the timeout of each request.
@@ -1008,12 +1006,7 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (s Server) Validate() error {
 	v := validate.New("Server")
 	v.NotEmptyString("name", s.Name)
-	v.NotEmptyString("host", s.Host)
-	v.Ternary("host", !validatePattern4.MatchString(string(s.Host)), "Host must be a hostname or an IP address, with no scheme, port, or path")
-	if s.Port != nil {
-		v.GreaterThanEq("port", *s.Port, 1)
-	}
-	v.Ternary("base_path", !validatePattern5.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
+	v.Ternary("base_path", !validatePattern4.MatchString(string(s.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", s.Timeout, 10000000)
 	v.LessThanEq("timeout", s.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", s.MaxConcurrentRequests, 1)
@@ -1021,6 +1014,7 @@ func (s Server) Validate() error {
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
 	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(s.Scheme.Validate(), "scheme") })
+	v.Exec(func() error { return validate.PathedError(s.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(s.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(s.HealthCheck.Validate(), "health_check") })
 	for i := range s.Reads {
