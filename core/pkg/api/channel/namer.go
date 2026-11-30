@@ -80,9 +80,12 @@ func NewNamer(cfgs ...NamerConfig) (*Namer, error) {
 
 // Name returns err with each channel error in it naming its channel by record, for the
 // channels that subject can retrieve. A channel that subject cannot retrieve keeps its
-// key. Name returns an err that holds no channel error at once, with no access check.
-// When the access check fails, Name logs the failure and returns err.
+// key. Name returns an err with no channel error unchanged, with no access check. When
+// the access check fails, Name logs the failure and returns err.
 func (n *Namer) Name(ctx context.Context, subject resource.ID, err error) error {
+	if err == nil {
+		return nil
+	}
 	if _, ok := errors.AsType[cesium.ChannelError](err); !ok {
 		return err
 	}
