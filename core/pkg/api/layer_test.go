@@ -117,7 +117,7 @@ var _ = Describe("Layer", func() {
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/group/create",
-					"payload": {"key": %[1]q, "name": "Batched", "scope": "project"}
+					"payload": {"groups": [{"key": %[1]q, "name": "Batched", "scope": "project"}]}
 				},
 				{
 					"endpoint": "/project/dispatch",
@@ -147,7 +147,7 @@ var _ = Describe("Layer", func() {
 			Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/group/create",
-					"payload": {"key": %[1]q, "name": "Denied", "scope": "project"}
+					"payload": {"groups": [{"key": %[1]q, "name": "Denied", "scope": "project"}]}
 				},
 				{
 					"endpoint": "/project/dispatch",
@@ -218,7 +218,7 @@ var _ = Describe("Layer", func() {
 		Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 			{
 				"endpoint": "/group/create",
-				"payload": {"key": %[1]q, "name": "Discarded", "scope": "project"}
+				"payload": {"groups": [{"key": %[1]q, "name": "Discarded", "scope": "project"}]}
 			},
 			{
 				"endpoint": "/project/dispatch",

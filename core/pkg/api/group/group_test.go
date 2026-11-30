@@ -133,6 +133,12 @@ var _ = Describe("Group", func() {
 			},
 		)
 
+		It("Should reject a request that holds no groups", func(ctx SpecContext) {
+			u := newUser(ctx, grant(createAction, groups))
+			Expect(create(AuthedCtx(ctx, u), apigroup.CreateRequest{})).
+				Error().To(MatchError(validate.ErrRequired))
+		})
+
 		It("Should create every group in the request", func(ctx SpecContext) {
 			u := newUser(ctx, grant(createAction, groups))
 			res := MustSucceed(create(AuthedCtx(ctx, u), apigroup.CreateRequest{

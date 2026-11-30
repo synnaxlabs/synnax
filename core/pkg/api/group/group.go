@@ -71,12 +71,16 @@ type (
 )
 
 // Create creates the groups, in order. It returns an error wrapping
-// validate.ErrValidation when a group with one of their keys exists.
+// validate.ErrValidation when the request holds no groups or a group with one of their
+// keys exists.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
+	if len(req.Groups) == 0 {
+		return CreateResponse{}, validate.PathedError(validate.ErrRequired, "groups")
+	}
 	w := s.internal.NewWriter(tx)
 	for i := range req.Groups {
 		if err := w.Create(ctx, &req.Groups[i]); err != nil {
