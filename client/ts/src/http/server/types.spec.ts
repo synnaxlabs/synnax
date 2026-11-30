@@ -16,7 +16,7 @@ const SERVER = {
   key: "22222222-2222-4222-8222-222222222222",
   rack: 1,
   name: "Weather API",
-  host: "api.example.com",
+  address: { host: "api.example.com" },
 } as const;
 
 const SECRET = "33333333-3333-4333-8333-333333333333";
@@ -28,7 +28,7 @@ describe("serverZ", () => {
       type: "https",
       certificateValidationDisabled: false,
     });
-    expect(server.port).toBeUndefined();
+    expect(server.address.port).toBeUndefined();
     expect(server.basePath).toEqual("");
     expect(server.timeout).toEqual(TimeSpan.SECOND.nanoseconds);
     expect(server.maxConcurrentRequests).toEqual(6);
@@ -67,9 +67,9 @@ describe("serverZ", () => {
 
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
-    ["an empty host", { host: "" }],
+    ["an empty host", { address: { host: "" } }],
     ["an unknown scheme", { scheme: { type: "ftp" } }],
-    ["port 0", { port: 0 }],
+    ["port 0", { address: { host: "api.example.com", port: 0 } }],
     ["a timeout under 10 ms", { timeout: TimeSpan.milliseconds(9).nanoseconds }],
     ["more than 64 concurrent requests", { maxConcurrentRequests: 65 }],
     ["a read with no index", { reads: [{ request: {}, index: 0, channel: 2 }] }],

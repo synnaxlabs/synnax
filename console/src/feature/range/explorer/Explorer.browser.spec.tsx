@@ -931,7 +931,11 @@ describe("range/explorer/Explorer", () => {
       await renderExplorer();
       fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
       const axis = await screen.findByRole("group", { name: "Time axis" });
-      expect(treatment(within(axis).getAllByText(/\d/)[0])).toBe("numeric");
+      // The axis lays out its ticks once it measures its width, and a re-render
+      // replaces them, so each try reads a tick that is in the document.
+      await waitFor(() =>
+        expect(treatment(within(axis).getAllByText(/\d/)[0])).toBe("numeric"),
+      );
       expect(screen.queryByRole("button", { name: "Fit all" })).toBeNull();
       fireEvent.pointerDown(axis, { clientX: 50, pointerId: 1 });
       fireEvent.pointerMove(axis, { clientX: 20, pointerId: 1 });
