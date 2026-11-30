@@ -407,7 +407,10 @@ var _ = Describe("PlanDelete breaker", func() {
 			held, release := make(chan struct{}), make(chan struct{})
 			hook := func(func() error) error {
 				close(held)
-				<-release
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
 				return errors.New("disk full")
 			}
 			committed := make(chan error, 1)
