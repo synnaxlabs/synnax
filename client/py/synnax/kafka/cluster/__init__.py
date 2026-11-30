@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.kafka.cluster.types_gen import (
+    ORDER_FIELD_NAME,
     TYPE_RESOURCE_ID,
     Auth,
     Cluster,
@@ -15,6 +16,8 @@ from synnax.kafka.cluster.types_gen import (
     Cursor,
     Key,
     NoneAuth,
+    Order,
+    OrderField,
     PlainAuth,
     PlaintextTransport,
     Read,
@@ -32,6 +35,7 @@ from synnax.kafka.cluster.types_gen import (
 )
 
 __all__ = [
+    "ORDER_FIELD_NAME",
     "TYPE_RESOURCE_ID",
     "Auth",
     "Cluster",
@@ -39,6 +43,8 @@ __all__ = [
     "Cursor",
     "Key",
     "NoneAuth",
+    "Order",
+    "OrderField",
     "PlainAuth",
     "PlaintextTransport",
     "Read",

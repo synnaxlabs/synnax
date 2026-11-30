@@ -51,7 +51,7 @@ describe("retrieveRequestZ", () => {
   });
 
   it("should reject a field the request does not have", () => {
-    expect(kafka.cluster.retrieveRequestZ.safeParse({ order: "name" }).success).toBe(
+    expect(kafka.cluster.retrieveRequestZ.safeParse({ color: "red" }).success).toBe(
       false,
     );
   });
