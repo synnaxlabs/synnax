@@ -311,7 +311,9 @@ func processVariant(
 		data,
 		validateRule,
 	)
-	vd.Receiver = receiverName(vd.TypeName, hasSliceRecurse(vd.ValidateRecurse))
+	vd.Receiver = receiverName(
+		vd.TypeName, hasLoops(vd.ValidateRecurse, vd.ConstraintChecks),
+	)
 	vd.NeedsValidate = len(vd.ValidateRecurse) > 0 ||
 		len(vd.EnumChecks) > 0 || len(vd.ConstraintChecks) > 0
 	addRecurseImports(vd.ValidateRecurse, data)

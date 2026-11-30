@@ -882,6 +882,31 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	})
 
 	Describe("@validate constraints", func() {
+		It("Should check the type rules of each item of a collection", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pos = int32 { @validate min 1 }
+				Slug = string { @validate pattern "^[a-z]+$" }
+
+				Item struct {
+					positions Pos[]
+					fixed     Pos[2]
+					slugs     map<string, Slug>
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (it Item) Validate() error {",
+				"for i, item := range it.Positions {",
+				`v.GreaterThanEq("positions."+strconv.Itoa(i), item, 1)`,
+				"for i, item := range it.Fixed {",
+				"for key, item := range it.Slugs {",
+				`v.Ternary("slugs."+key, !validatePattern0.MatchString(string(item)), `+
+					`"must match ^[a-z]+$")`,
+			).ToBeValidGoSource()
+		})
+
 		It("Should emit NotEmptyString for a required string", func() {
 			source := `
 				@go output "core/pkg/service/x"
