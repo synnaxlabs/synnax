@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -112,12 +113,13 @@ var _ = Describe("Dispatch", func() {
 		}
 
 		It("Should encrypt the new value and set updated", func(ctx SpecContext) {
+			e.now += telem.SecondTS
 			Expect(apply(ctx, replace("hunter3"))).To(Succeed())
 			Expect(e.svc.Reveal(ctx, e.db, s.Base().Key)).To(Equal(
 				map[secret.Key][]byte{s.Base().Key: []byte("hunter3")},
 			))
 			got := e.retrieve(ctx, s.Base().Key)
-			Expect(got.Base().Updated).To(BeNumerically(">", s.Base().Updated))
+			Expect(got.Base().Updated).To(Equal(e.now))
 			Expect(got.Base().Name).To(Equal("Before"))
 		})
 

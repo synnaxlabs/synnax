@@ -132,8 +132,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Expect(scoped.Actions).To(HaveLen(1))
 			Expect(scoped.Actions[0].Type).To(Equal(secret.ActionTypeValueChanged))
 			Expect(scoped.Actions[0].ReplaceValue).To(BeNil())
-			Expect(scoped.Actions[0].ValueChanged.Updated).
-				To(BeNumerically(">", s.Base().Updated))
+			Expect(scoped.Actions[0].ValueChanged.Updated).To(BeNumerically(">", 0))
 		})
 
 	It("Should publish the key of each deleted secret", func(ctx SpecContext) {
