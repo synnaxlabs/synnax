@@ -86,8 +86,9 @@ var _ = Describe("Write task with targets", func() {
 	) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{key},
-			Start: start,
+			Keys:           channel.Keys{key},
+			Start:          start,
+			ControlSubject: testSubject,
 		}))
 		Expect(MustSucceed(w.Write(frame.NewUnary(key, s)))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())

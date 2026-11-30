@@ -39,6 +39,8 @@ export const matches = (record: Device, where?: Where): boolean => {
     !filter.matchesString(where.resourceName, record.resourceName)
   )
     return false;
+  if (where.alias != null && !filter.matchesString(where.alias, record.alias))
+    return false;
   if (where.model != null && !filter.matchesString(where.model, record.model))
     return false;
   if (where.rack != null && !filter.matchesSet(where.rack, record.rack)) return false;
@@ -57,6 +59,7 @@ export const serverComputed = (where?: Where): boolean =>
     where.name?.regex != null ||
     where.serial?.regex != null ||
     where.resourceName?.regex != null ||
+    where.alias?.regex != null ||
     where.model?.regex != null);
 
 const inputs = {
@@ -68,6 +71,8 @@ const inputs = {
   serial: filter.stringInputZ.exactOptional(),
   /** resourceName selects by resource_name. */
   resourceName: filter.stringInputZ.exactOptional(),
+  /** alias selects by alias. */
+  alias: filter.stringInputZ.exactOptional(),
   /** model selects by model. */
   model: filter.stringInputZ.exactOptional(),
   /** rack selects by rack. */
@@ -117,6 +122,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "name",
         "serial",
         "resourceName",
+        "alias",
         "model",
         "rack",
       ]),
@@ -129,6 +135,7 @@ export const LIST_FIELDS: readonly string[] = [
   "name",
   "serial",
   "resource_name",
+  "alias",
   "model",
   "chassis",
 ];

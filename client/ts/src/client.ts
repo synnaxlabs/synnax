@@ -47,6 +47,7 @@ import { labjack } from "@/labjack";
 import { license } from "@/license";
 import { lineplot } from "@/lineplot";
 import { log } from "@/log";
+import { mqtt } from "@/mqtt";
 import { ni } from "@/ni";
 import { opcua } from "@/opcua";
 import { panel } from "@/panel";
@@ -57,6 +58,7 @@ import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
+import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
@@ -249,7 +251,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   lineplot: changes(lineplot.SET_CHANNEL_NAME, lineplot.DELETE_CHANNEL_NAME),
   log: changes(log.SET_CHANNEL_NAME, log.DELETE_CHANNEL_NAME),
   modbus_server: null,
-  mqtt_broker: null,
+  mqtt_broker: changes(mqtt.broker.SET_CHANNEL_NAME, mqtt.broker.DELETE_CHANNEL_NAME),
   ni_chassis: changes(ni.chassis.SET_CHANNEL_NAME, ni.chassis.DELETE_CHANNEL_NAME),
   ni_device: changes(ni.device.SET_CHANNEL_NAME, ni.device.DELETE_CHANNEL_NAME),
   node: null,
@@ -270,6 +272,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     schematic.symbol.DELETE_CHANNEL_NAME,
   ),
   secret: changes(secret.ACTION_CHANNEL_NAME, secret.DELETE_CHANNEL_NAME),
+  sift_environment: changes(
+    sift.environment.SET_CHANNEL_NAME,
+    sift.environment.DELETE_CHANNEL_NAME,
+  ),
   status: changes(status.SET_CHANNEL_NAME, status.DELETE_CHANNEL_NAME),
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
@@ -311,6 +317,7 @@ export default class Synnax extends framer.Client {
   readonly devices: device.Client;
   readonly ethercat: ethercat.Client;
   readonly labjack: labjack.Client;
+  readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
   readonly opcua: opcua.Client;
   readonly control: control.Client;
@@ -550,6 +557,7 @@ export default class Synnax extends framer.Client {
     });
     this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
+    this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({

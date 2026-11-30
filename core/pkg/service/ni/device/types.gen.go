@@ -147,7 +147,7 @@ type DigitalPort = versions.DigitalPort
 // NI device.
 type Hardware = versions.Hardware
 
-var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Where is a filter that selects NI devices.
 type Where struct {
@@ -165,6 +165,8 @@ type Where struct {
 	Serial *filter.String `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName selects by resource_name.
 	ResourceName *filter.String `json:"resource_name,omitzero" msgpack:"resource_name,omitempty"`
+	// Alias selects by alias.
+	Alias *filter.String `json:"alias,omitzero" msgpack:"alias,omitempty"`
 	// Model selects by model.
 	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
 	// Rack selects by rack.
@@ -180,6 +182,8 @@ type Identity struct {
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	// Alias is the NI-MAX alias of the device, such as cDAQ1Mod1.
+	Alias string `json:"alias" msgpack:"alias"`
 	// Model is the product name of the device.
 	Model string `json:"model" msgpack:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
@@ -206,9 +210,9 @@ func (i Identity) Validate() error {
 type Configuration struct {
 	// Name is a human-readable name for the device.
 	Name string `json:"name" msgpack:"name"`
-	// Identifier is the prefix of the device's channel names. The device is
-	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	// Identifier is the prefix of the device's channel names. Absent while the device
+	// is unconfigured.
+	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
 	// AnalogInput are the channels of the analog input ports.
 	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.
@@ -226,7 +230,9 @@ type Configuration struct {
 func (c Configuration) Validate() error {
 	v := validate.New("Configuration")
 	v.NotEmptyString("name", c.Name)
-	v.Ternary("identifier", !validatePattern0.MatchString(string(c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	if c.Identifier != nil {
+		v.Ternary("identifier", !validatePattern0.MatchString(string(*c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	}
 	return v.Error()
 }
 

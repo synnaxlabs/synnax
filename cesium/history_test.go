@@ -76,8 +76,9 @@ var _ = Describe("History", func() {
 			) *cesium.Writer {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{key},
-					Start:    start,
+					Channels:       []cesium.ChannelKey{key},
+					Start:          start,
+					ControlSubject: testSubject,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				return w

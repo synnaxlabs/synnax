@@ -34,8 +34,9 @@ var _ = Describe("OnHistoryChange", func() {
 		write := func(stamps ...telem.TimeStamp) {
 			GinkgoHelper()
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{key},
-				Start: stamps[0] * telem.SecondTS,
+				Keys:           channel.Keys{key},
+				Start:          stamps[0] * telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			series := telem.NewSeriesSecondsTSV(stamps...)
 			Expect(w.Write(frame.NewUnary(key, series))).To(BeTrue())

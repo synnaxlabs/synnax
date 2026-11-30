@@ -19,22 +19,25 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/icd/pb";
 
 // ChecksumAlgorithm is a CRC that ends a sync frame.
 enum ChecksumAlgorithm {
-  CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE = 0;
-  CHECKSUM_ALGORITHM_CRC_16_MODBUS = 1;
-  CHECKSUM_ALGORITHM_CRC_32 = 2;
+  CHECKSUM_ALGORITHM_UNSPECIFIED = 0;
+  CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE = 1;
+  CHECKSUM_ALGORITHM_CRC_16_MODBUS = 2;
+  CHECKSUM_ALGORITHM_CRC_32 = 3;
 }
 
 // ByteOrder is the byte order of a multi-byte binary field.
 enum ByteOrder {
-  BYTE_ORDER_LITTLE_ENDIAN = 0;
-  BYTE_ORDER_BIG_ENDIAN = 1;
+  BYTE_ORDER_UNSPECIFIED = 0;
+  BYTE_ORDER_LITTLE_ENDIAN = 1;
+  BYTE_ORDER_BIG_ENDIAN = 2;
 }
 
 // LengthSize is the number of bytes in the length field of a sync frame.
 enum LengthSize {
-  LENGTH_SIZE_ONE = 0;
-  LENGTH_SIZE_TWO = 1;
-  LENGTH_SIZE_FOUR = 2;
+  LENGTH_SIZE_UNSPECIFIED = 0;
+  LENGTH_SIZE_ONE = 1;
+  LENGTH_SIZE_TWO = 2;
+  LENGTH_SIZE_FOUR = 3;
 }
 
 // BaseField carries the parts every message field shares.

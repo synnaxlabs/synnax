@@ -12,9 +12,11 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax.opcua.server import actions_gen
 from synnax.opcua.server.types_gen import (
     Cursor,
     Key,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Server,
@@ -43,6 +45,15 @@ class _UpdateRequest(BaseModel):
 
 class _UpdateResponse(BaseModel):
     server: Server
+
+
+class _DispatchRequest(BaseModel):
+    key: Key
+    actions: list[actions_gen.Action]
+
+
+class _DispatchResponse(BaseModel):
+    actions: list[actions_gen.Action] | None = None
 
 
 class _DeleteRequest(BaseModel):
@@ -88,6 +99,22 @@ class Client:
         """
         req = _UpdateRequest(key=key, update=update)
         return self._client.send("/opcua/server/update", req, _UpdateResponse).server
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a server, in order, in one transaction. An empty list
+        does nothing and does not check the key.
+
+        :param key: The key of the server.
+        :param actions: The actions to apply, such as ``opcua.server.set``. A path
+            segment into a list names the ``key`` of an entry.
+        :raises NotFoundError: If no server has the key.
+        :raises ValidationError: If an action is invalid or the result is not a valid
+            server.
+        """
+        req = _DispatchRequest(key=key, actions=normalize(actions))
+        self._client.send("/opcua/server/dispatch", req, _DispatchResponse)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes servers with their statuses. Deleting a missing server succeeds.
@@ -163,6 +190,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
@@ -176,6 +204,7 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
@@ -193,8 +222,9 @@ class Client:
         :param where: A filter tree that the servers must also match.
         :param keys: Keeps servers with one of these keys.
         :param search_term: Keeps the servers whose names match, closest match first.
+        :param order: Sorts the servers. With no order, they sort by key.
         :param limit: The most servers to return.
-        :param after: Retrieves the servers past this key.
+        :param after: Retrieves the servers strictly past this position in their order.
         :param include_status: Whether to fill the status of each server.
         :param one: Returns one server for any filter.
         :returns: One server for a plain ``key`` or ``name`` or when ``one`` is set,
@@ -210,6 +240,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
             include_status=include_status,

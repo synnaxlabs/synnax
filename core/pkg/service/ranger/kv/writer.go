@@ -31,6 +31,22 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// Create creates the pairs. It returns an error wrapping validate.ErrValidation when a
+// pair with the same range and key exists. After the transaction commits, Create
+// broadcasts a create action for each pair.
+func (w Writer) Create(ctx context.Context, pairs ...Pair) error {
+	if err := w.table.NewCreate().
+		Exclusive().
+		Entries(&pairs).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for _, p := range pairs {
+		w.dispatcher.Attach(w.tx, p.GorpKey(), NewCreateAction(CreatePayload{Pair: p}))
+	}
+	return nil
+}
+
 // SetMany sets multiple key-value pairs on the specified range.
 func (w Writer) SetMany(ctx context.Context, pairs []Pair) error {
 	if err := w.table.NewCreate().Entries(&pairs).Exec(ctx, w.tx); err != nil {

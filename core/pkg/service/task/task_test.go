@@ -12,6 +12,7 @@ package task_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -854,6 +855,56 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(t.Key).ToNot(Equal(m.Key))
 		})
 
+		It(
+			"Should create the same config from a retrieved task",
+			func(ctx SpecContext) {
+				create := func(t *task.Task) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, t)
+					})).To(Succeed())
+					DeferCleanup(func(ctx SpecContext) {
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							return svc.NewWriter(tx).Delete(ctx, t.Key, true)
+						})).To(Succeed())
+					})
+				}
+				retrieveConfig := func(key task.Key) msgpack.EncodedJSON {
+					GinkgoHelper()
+					var t task.Task
+					Expect(svc.NewRetrieve().
+						Where(task.MatchKeys(key)).
+						Entry(&t).
+						Exec(ctx, db)).To(Succeed())
+					delete(t.Config, "key")
+					return t.Config
+				}
+				orig := &task.Task{
+					Type: testType,
+					Rack: testRack.Key,
+					Name: "Original",
+					Config: msgpack.EncodedJSON{
+						"plain_routing_key": "plain-key",
+						"alerts": []any{
+							map[string]any{"key": "a", "status": "st-a"},
+						},
+					},
+				}
+				create(orig)
+				stored := retrieveConfig(orig.Key)
+				Expect(stored).ToNot(HaveKey("plain_routing_key"))
+				Expect(stored).To(HaveKey("routing_key"))
+				copied := &task.Task{
+					Type:   testType,
+					Rack:   testRack.Key,
+					Name:   "Copied",
+					Config: maps.Clone(stored),
+				}
+				create(copied)
+				Expect(retrieveConfig(copied.Key)).To(Equal(stored))
+			},
+		)
+
 		It("Should reject a copy with an empty name", func(ctx SpecContext) {
 			openTx()
 			m := &task.Task{Type: testType, Rack: testRack.Key, Name: "Test Task"}
@@ -1378,6 +1429,12 @@ var _ = Describe("Task", Ordered, func() {
 			It("Should keep the details of a running instance in the error", func(
 				ctx SpecContext,
 			) {
+				// A running status that names the test rack ends its outage, so the
+				// monitor copies a new outage onto running tasks. The frozen clock
+				// holds it off until the checks end, and the wait keeps it out of later
+				// specs.
+				frozenNow.Store(int64(telem.Now()))
+				DeferCleanup(func() { frozenNow.Store(0) })
 				details := task.StatusDetails{
 					Running:    true,
 					ConfigHash: watched.ConfigHash,
@@ -1395,6 +1452,11 @@ var _ = Describe("Task", Ordered, func() {
 					"The task still runs its last deployed config. " + unfitDescription,
 				))
 				Expect(st.Details).To(Equal(details))
+				frozenNow.Store(0)
+				Eventually(func(g Gomega) {
+					g.Expect(taskStatus(ctx).Message).
+						To(Equal("Task stopped responding"))
+				}).Should(Succeed())
 			})
 
 			It("Should restore the placeholder once the config of a task that was "+

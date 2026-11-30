@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -69,10 +70,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the slaves to create or replace.
+	// CreateRequest carries the slaves to create.
 	CreateRequest struct {
 		// Slaves are the slaves to store. A nil key mints a new one.
 		Slaves []slave.Slave `json:"slaves" msgpack:"slaves"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
 	}
 	// CreateResponse carries the created slaves with their keys.
 	CreateResponse struct {
@@ -87,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Slave.NewWriter(tx)
+	w := s.cfg.Slave.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Slaves {
 		req.Slaves[i].Status = nil
 		if err := w.Create(ctx, &req.Slaves[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Slaves: req.Slaves}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -153,7 +157,30 @@ func (s *Service) Update(
 	tx gorp.Tx,
 	req UpdateRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Slave.NewWriter(tx).Apply(ctx, req.Key, req.Update)
+	return struct{}{}, s.cfg.Slave.NewWriter(tx).ApplyUpdate(ctx, req.Key, req.Update)
+}
+
+// DispatchRequest carries an action sequence to apply to one slave. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[slave.Key, slave.Action]
+
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[slave.Action]
+
+// Dispatch applies the action sequence to the slave atomically. Subscribers to
+// sy_ethercat_slave_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	return actions.NoneAdded[slave.Action](
+		s.cfg.Slave.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest carries the keys of the slaves to delete.

@@ -89,8 +89,9 @@ var _ = Describe("Sparkplug B write targets", func() {
 	) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		e := Eventually(func(g Gomega) {

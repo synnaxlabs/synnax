@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -42,9 +43,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -73,6 +78,7 @@ var errChannelLimit = errors.New("channel limit exceeded")
 
 func TestMQTT(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service MQTT Suite", SuiteConfig())
 }
 
@@ -133,10 +139,25 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:   db,
 		ImEx: imex.NewService(),
 	}))
+	secrets := secrettestutil.OpenService(
+		ctx,
+		db,
+		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
+	)
 	mqttSvc = MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
 		ICD:     icdSvc,
+		Status:  statusSvc,
+		Secret:  secrets,
+		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+			DB:      db,
+			Secret:  secrets,
+			Status:  statusSvc,
+			Rack:    rackSvc.EmbeddedKey,
+			HostKey: 1,
+		})),
+		Rack: rackSvc,
 	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
@@ -582,3 +603,5 @@ func (b *testBroker) clientCount() int {
 func (b *testBroker) subscriptions() int {
 	return int(atomic.LoadInt64(&b.server.Info.Subscriptions))
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

@@ -42,12 +42,15 @@ struct Where;
 struct Cursor;
 struct Write;
 struct Read;
-struct RetrieveRequest;
+struct Order;
 struct HealthCheck;
 struct Configuration;
+struct RetrieveRequest;
 struct Server;
 struct Identity;
 struct RetrieveResponse;
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
@@ -234,6 +237,9 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the server at the position.
     Key key;
+    /// @brief name is the name of the server at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -291,6 +297,8 @@ Response parse_response(x::json::Parser parser);
 
 /// @brief Write binds a request to the channel whose commands send it.
 struct Write {
+    /// @brief key uniquely identifies the binding within the server.
+    std::string key;
     /// @brief request is the request that commands send.
     Request request;
     /// @brief channel is the channel whose commands send the request.
@@ -302,6 +310,8 @@ struct Write {
 
 /// @brief Read binds a value in the responses of a request to a channel.
 struct Read {
+    /// @brief key uniquely identifies the binding within the server.
+    std::string key;
     /// @brief request is the request whose responses hold the value.
     ReadRequest request;
     /// @brief pointer is the JSON Pointer to the value in the response body.
@@ -315,48 +325,18 @@ struct Read {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-using Status = ::synnax::status::Status<StatusDetails>;
+/// @brief Order is a sort of servers.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort by key.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
 
-/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
-struct RetrieveOptions {
-    /// @brief search_term keeps the servers that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the servers strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most servers to return.
-    std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
-};
-
-/// @brief RetrieveRequest is a request to retrieve servers.
-struct RetrieveRequest {
-    /// @brief where selects the servers to retrieve. An absent where selects all of
-    /// them.
-    std::optional<Where> where;
-    /// @brief search_term keeps the servers that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the servers strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most servers to return.
-    std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
-
-    /// @brief returns a request for the records that where selects.
-    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
-        return {
-            .where = std::move(where),
-            .search_term = options.search_term,
-            .after = options.after,
-            .limit = options.limit,
-            .include_status = options.include_status,
-        };
-    }
-
-    static RetrieveRequest parse(x::json::Parser parser);
+    static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
+
+using Status = ::synnax::status::Status<StatusDetails>;
 
 /// @brief HealthCheck is the request that the Driver sends to check that a server
 /// answers.
@@ -387,6 +367,52 @@ struct Configuration {
     std::vector<Write> writes = {};
 
     static Configuration parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
+struct RetrieveOptions {
+    /// @brief search_term keeps the servers that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the servers. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the servers strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most servers to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+};
+
+/// @brief RetrieveRequest is a request to retrieve servers.
+struct RetrieveRequest {
+    /// @brief where selects the servers to retrieve. An absent where selects all of
+    /// them.
+    std::optional<Where> where;
+    /// @brief search_term keeps the servers that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the servers. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the servers strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most servers to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+
+    /// @brief returns a request for the records that where selects.
+    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
+        return {
+            .where = std::move(where),
+            .search_term = options.search_term,
+            .order = options.order,
+            .after = options.after,
+            .limit = options.limit,
+            .include_status = options.include_status,
+        };
+    }
+
+    static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 

@@ -47,6 +47,7 @@ import (
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
@@ -65,6 +66,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
@@ -111,7 +113,7 @@ type Transport struct {
 	UserDelete   freighter.UnaryServer[user.DeleteRequest, struct{}]
 	UserRetrieve freighter.UnaryServer[user.RetrieveRequest, user.RetrieveResponse]
 	// UserDispatch applies actions to a user.
-	UserDispatch freighter.UnaryServer[user.DispatchRequest, struct{}]
+	UserDispatch freighter.UnaryServer[user.DispatchRequest, user.DispatchResponse]
 	// CHANNEL
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
@@ -143,27 +145,28 @@ type Transport struct {
 	RangeRetrieve freighter.UnaryServer[ranger.RetrieveRequest, ranger.RetrieveResponse]
 	RangeDelete   freighter.UnaryServer[ranger.DeleteRequest, struct{}]
 	// RangeDispatch applies path actions to a range.
-	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, struct{}]
+	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, ranger.DispatchResponse]
 	// KV
-	KVGet    freighter.UnaryServer[kv.GetRequest, kv.GetResponse]
-	KVSet    freighter.UnaryServer[kv.SetRequest, struct{}]
-	KVDelete freighter.UnaryServer[kv.DeleteRequest, struct{}]
+	KVGet      freighter.UnaryServer[kv.GetRequest, kv.GetResponse]
+	KVSet      freighter.UnaryServer[kv.SetRequest, struct{}]
+	KVCreate   freighter.UnaryServer[kv.CreateRequest, kv.CreateResponse]
+	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
+	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
 	// KVDispatch applies path actions to a range key-value pair.
 	KVDispatch freighter.UnaryServer[kv.DispatchRequest, struct{}]
 	// RESOURCE
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]
 	// GROUP
-	GroupCreate            freighter.UnaryServer[group.CreateRequest, group.CreateResponse]
-	GroupDelete            freighter.UnaryServer[group.DeleteRequest, struct{}]
-	GroupDispatch          freighter.UnaryServer[group.DispatchRequest, struct{}]
-	GroupRetrieve          freighter.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]
-	GroupRetrieveAncestors freighter.UnaryServer[group.RetrieveAncestorsRequest, group.RetrieveAncestorsResponse]
+	GroupCreate   freighter.UnaryServer[group.CreateRequest, group.CreateResponse]
+	GroupDelete   freighter.UnaryServer[group.DeleteRequest, struct{}]
+	GroupDispatch freighter.UnaryServer[group.DispatchRequest, group.DispatchResponse]
+	GroupRetrieve freighter.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]
 	// PROJECT
 	ProjectCreate   freighter.UnaryServer[project.CreateRequest, project.CreateResponse]
 	ProjectRetrieve freighter.UnaryServer[project.RetrieveRequest, project.RetrieveResponse]
 	ProjectDelete   freighter.UnaryServer[project.DeleteRequest, struct{}]
-	ProjectDispatch freighter.UnaryServer[project.DispatchRequest, struct{}]
+	ProjectDispatch freighter.UnaryServer[project.DispatchRequest, project.DispatchResponse]
 	ProjectExport   freighter.UnaryServer[project.ExportRequest, project.ExportResponse]
 	ProjectImport   freighter.UnaryServer[project.ImportRequest, project.ImportResponse]
 	// SCHEMATIC
@@ -176,7 +179,7 @@ type Transport struct {
 	SchematicSymbolCreate      freighter.UnaryServer[symbol.CreateRequest, symbol.CreateResponse]
 	SchematicSymbolRetrieve    freighter.UnaryServer[symbol.RetrieveRequest, symbol.RetrieveResponse]
 	SchematicSymbolDelete      freighter.UnaryServer[symbol.DeleteRequest, struct{}]
-	SchematicSymbolDispatch    freighter.UnaryServer[symbol.DispatchRequest, struct{}]
+	SchematicSymbolDispatch    freighter.UnaryServer[symbol.DispatchRequest, symbol.DispatchResponse]
 	SchematicSymbolExportGroup freighter.UnaryServer[symbol.ExportGroupRequest, symbol.ExportGroupResponse]
 	SchematicSymbolImportGroup freighter.UnaryServer[symbol.ImportGroupRequest, symbol.ImportGroupResponse]
 	SchematicSymbolDeleteGroup freighter.UnaryServer[symbol.DeleteGroupRequest, struct{}]
@@ -204,7 +207,7 @@ type Transport struct {
 	ICDCreate   freighter.UnaryServer[icd.CreateRequest, icd.CreateResponse]
 	ICDRetrieve freighter.UnaryServer[icd.RetrieveRequest, icd.RetrieveResponse]
 	ICDCheck    freighter.UnaryServer[icd.CheckRequest, icd.CheckResponse]
-	ICDDispatch freighter.UnaryServer[icd.DispatchRequest, struct{}]
+	ICDDispatch freighter.UnaryServer[icd.DispatchRequest, icd.DispatchResponse]
 	ICDImport   freighter.UnaryServer[icd.ImportRequest, icd.ImportResponse]
 	ICDDelete   freighter.UnaryServer[icd.DeleteRequest, struct{}]
 	// PANEL
@@ -219,13 +222,13 @@ type Transport struct {
 	LabelAdd      freighter.UnaryServer[label.AddRequest, struct{}]
 	LabelRemove   freighter.UnaryServer[label.RemoveRequest, struct{}]
 	// LabelDispatch applies path actions to a label.
-	LabelDispatch freighter.UnaryServer[label.DispatchRequest, struct{}]
+	LabelDispatch freighter.UnaryServer[label.DispatchRequest, label.DispatchResponse]
 	// COLOR
 	ColorCreate   freighter.UnaryServer[color.CreateRequest, color.CreateResponse]
 	ColorRetrieve freighter.UnaryServer[color.RetrieveRequest, color.RetrieveResponse]
 	ColorDelete   freighter.UnaryServer[color.DeleteRequest, struct{}]
 	// ColorDispatch applies path actions to a named color.
-	ColorDispatch freighter.UnaryServer[color.DispatchRequest, struct{}]
+	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
 	// ENUMERATION
@@ -241,7 +244,7 @@ type Transport struct {
 	// EnumerationReplace moves the users of an enumeration to another, then deletes it.
 	EnumerationReplace freighter.UnaryServer[enumeration.ReplaceRequest, struct{}]
 	// EnumerationDispatch applies path actions to an enumeration.
-	EnumerationDispatch freighter.UnaryServer[enumeration.DispatchRequest, struct{}]
+	EnumerationDispatch freighter.UnaryServer[enumeration.DispatchRequest, enumeration.DispatchResponse]
 	// EnumerationRetrieveBuiltins returns the shipped values of the built-in
 	// enumerations.
 	EnumerationRetrieveBuiltins freighter.UnaryServer[
@@ -253,7 +256,7 @@ type Transport struct {
 	RackRetrieve freighter.UnaryServer[rack.RetrieveRequest, rack.RetrieveResponse]
 	RackDelete   freighter.UnaryServer[rack.DeleteRequest, struct{}]
 	// RackDispatch applies actions to a rack.
-	RackDispatch freighter.UnaryServer[rack.DispatchRequest, struct{}]
+	RackDispatch freighter.UnaryServer[rack.DispatchRequest, rack.DispatchResponse]
 	// TASK
 	TaskCreate   freighter.UnaryServer[task.CreateRequest, task.CreateResponse]
 	TaskRetrieve freighter.UnaryServer[task.RetrieveRequest, task.RetrieveResponse]
@@ -266,20 +269,20 @@ type Transport struct {
 	DeviceRetrieve freighter.UnaryServer[device.RetrieveRequest, device.RetrieveResponse]
 	DeviceDelete   freighter.UnaryServer[device.DeleteRequest, struct{}]
 	// DeviceDispatch applies actions to a device.
-	DeviceDispatch freighter.UnaryServer[device.DispatchRequest, struct{}]
+	DeviceDispatch freighter.UnaryServer[device.DispatchRequest, device.DispatchResponse]
 
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
 	NIDeviceUpdate   freighter.UnaryServer[nidevice.UpdateRequest, nidevice.UpdateResponse]
-	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, struct{}]
+	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
 	NIChassisRetrieve freighter.UnaryServer[nichassis.RetrieveRequest, nichassis.RetrieveResponse]
 	NIChassisUpdate   freighter.UnaryServer[nichassis.UpdateRequest, nichassis.UpdateResponse]
-	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, struct{}]
+	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, nichassis.DispatchResponse]
 	NIChassisDelete   freighter.UnaryServer[nichassis.DeleteRequest, struct{}]
 
 	// OPC UA SERVER
@@ -304,26 +307,57 @@ type Transport struct {
 	// LABJACK DEVICE
 	LabJackDeviceCreate   freighter.UnaryServer[labjackdevice.CreateRequest, labjackdevice.CreateResponse]
 	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
-	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, struct{}]
+	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, labjackdevice.DispatchResponse]
 	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
 
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
 	EtherCATMasterRetrieve freighter.UnaryServer[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse]
 	EtherCATMasterUpdate   freighter.UnaryServer[ethercatmaster.UpdateRequest, struct{}]
+	EtherCATMasterDispatch freighter.UnaryServer[ethercatmaster.DispatchRequest, ethercatmaster.DispatchResponse]
 	EtherCATMasterDelete   freighter.UnaryServer[ethercatmaster.DeleteRequest, struct{}]
 
 	// ETHERCAT SLAVE
 	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
 	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
+	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
 
 	// MQTT BROKER
+	MQTTBrokerCreate freighter.UnaryServer[
+		mqttbroker.CreateRequest,
+		mqttbroker.CreateResponse,
+	]
 	MQTTBrokerRetrieve freighter.UnaryServer[
 		mqttbroker.RetrieveRequest,
 		mqttbroker.RetrieveResponse,
 	]
+	MQTTBrokerDispatch freighter.UnaryServer[mqttbroker.DispatchRequest, struct{}]
+	MQTTBrokerDelete   freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
+
+	// SIFT ENVIRONMENT
+	SiftEnvironmentCreate freighter.UnaryServer[
+		environment.CreateRequest,
+		environment.CreateResponse,
+	]
+	SiftEnvironmentRetrieve freighter.UnaryServer[
+		environment.RetrieveRequest,
+		environment.RetrieveResponse,
+	]
+	SiftEnvironmentDelete freighter.UnaryServer[environment.DeleteRequest, struct{}]
+
+	// KAFKA CLUSTER
+	KafkaClusterCreate freighter.UnaryServer[
+		kafkacluster.CreateRequest,
+		kafkacluster.CreateResponse,
+	]
+	KafkaClusterRetrieve freighter.UnaryServer[
+		kafkacluster.RetrieveRequest,
+		kafkacluster.RetrieveResponse,
+	]
+	KafkaClusterUpdate freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
+	KafkaClusterDelete freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
@@ -333,9 +367,9 @@ type Transport struct {
 	AccessDeleteRole     freighter.UnaryServer[role.DeleteRequest, struct{}]
 	AccessRetrieveRole   freighter.UnaryServer[role.RetrieveRequest, role.RetrieveResponse]
 	// AccessDispatchPolicy applies path actions to a policy.
-	AccessDispatchPolicy freighter.UnaryServer[policy.DispatchRequest, struct{}]
+	AccessDispatchPolicy freighter.UnaryServer[policy.DispatchRequest, policy.DispatchResponse]
 	// AccessDispatchRole applies path actions to a role.
-	AccessDispatchRole freighter.UnaryServer[role.DispatchRequest, struct{}]
+	AccessDispatchRole freighter.UnaryServer[role.DispatchRequest, role.DispatchResponse]
 	// STATUS
 	StatusSet      freighter.UnaryServer[status.SetRequest, status.SetResponse]
 	StatusRetrieve freighter.UnaryServer[status.RetrieveRequest, status.RetrieveResponse]
@@ -347,11 +381,11 @@ type Transport struct {
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
 	ArcDelete            freighter.UnaryServer[arc.DeleteRequest, struct{}]
 	ArcRetrieve          freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
-	ArcDispatch          freighter.UnaryServer[arc.DispatchRequest, struct{}]
+	ArcDispatch          freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
 	ArcUpdateTask        freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
 	ArcRetrieveDirectory freighter.UnaryServer[arcdirectory.RetrieveRequest, arcdirectory.RetrieveResponse]
 	ArcCreateDirectory   freighter.UnaryServer[arc.CreateDirectoryRequest, arc.CreateDirectoryResponse]
-	ArcDispatchDirectory freighter.UnaryServer[arc.DispatchDirectoryRequest, struct{}]
+	ArcDispatchDirectory freighter.UnaryServer[arc.DispatchDirectoryRequest, arc.DispatchDirectoryResponse]
 	ArcDeleteDirectory   freighter.UnaryServer[arc.DeleteDirectoryRequest, struct{}]
 	ArcLSP               freighter.StreamServer[arc.LSPMessage, arc.LSPMessage]
 	// VIEW
@@ -363,7 +397,7 @@ type Transport struct {
 	SecretRetrieve freighter.UnaryServer[secret.RetrieveRequest, secret.RetrieveResponse]
 	SecretDelete   freighter.UnaryServer[secret.DeleteRequest, struct{}]
 	// SecretDispatch applies path actions to a secret.
-	SecretDispatch    freighter.UnaryServer[secret.DispatchRequest, struct{}]
+	SecretDispatch    freighter.UnaryServer[secret.DispatchRequest, secret.DispatchResponse]
 	SecretGrantCreate freighter.UnaryServer[secret.GrantCreateRequest, secret.GrantCreateResponse]
 	SecretResolve     freighter.UnaryServer[secret.ResolveRequest, secret.ResolveResponse]
 	// CERTIFICATE
@@ -371,11 +405,11 @@ type Transport struct {
 	CertificateRetrieve freighter.UnaryServer[certificate.RetrieveRequest, certificate.RetrieveResponse]
 	CertificateDelete   freighter.UnaryServer[certificate.DeleteRequest, struct{}]
 	// CertificateDispatch applies path actions to a certificate.
-	CertificateDispatch freighter.UnaryServer[certificate.DispatchRequest, struct{}]
+	CertificateDispatch freighter.UnaryServer[certificate.DispatchRequest, certificate.DispatchResponse]
 	// CertificateRefresh saves the details that a rack read from a certificate file.
 	CertificateRefresh freighter.UnaryServer[certificate.RefreshRequest, struct{}]
 	// ViewDispatch applies path actions to a view.
-	ViewDispatch freighter.UnaryServer[view.DispatchRequest, struct{}]
+	ViewDispatch freighter.UnaryServer[view.DispatchRequest, view.DispatchResponse]
 	// IMPORT/EXPORT
 	ImExImport freighter.UnaryServer[imex.ImportRequest, imex.ImportResponse]
 	ImExExport freighter.UnaryServer[imex.ExportRequest, imex.ExportResponse]
@@ -430,6 +464,7 @@ type Layer struct {
 	EtherCATMaster *ethercatmaster.Service
 	EtherCATSlave  *ethercatslave.Service
 	MQTTBroker     *mqttbroker.Service
+	KafkaCluster   *kafkacluster.Service
 	Policy         *policy.Service
 	Role           *role.Service
 	Arc            *arc.Service
@@ -438,6 +473,8 @@ type Layer struct {
 	Batch          *batch.Service
 	binder         *bind.Service
 	config         config.LayerConfig
+
+	SiftEnvironment *environment.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -535,7 +572,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.GroupDelete,
 		t.GroupDispatch,
 		t.GroupRetrieve,
-		t.GroupRetrieveAncestors,
 
 		// RANGE
 		t.RangeCreate,
@@ -546,6 +582,8 @@ func (l *Layer) BindTo(t Transport) {
 		// KV
 		t.KVGet,
 		t.KVSet,
+		t.KVCreate,
+		t.KVRetrieve,
 		t.KVDelete,
 		t.KVDispatch,
 
@@ -668,6 +706,11 @@ func (l *Layer) BindTo(t Transport) {
 		t.OPCUAServerUpdate,
 		t.OPCUAServerDispatch,
 		t.OPCUAServerDelete,
+		// KAFKA CLUSTER
+		t.KafkaClusterCreate,
+		t.KafkaClusterRetrieve,
+		t.KafkaClusterUpdate,
+		t.KafkaClusterDelete,
 
 		// HTTP SERVER
 		t.HTTPServerCreate,
@@ -681,18 +724,28 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabJackDeviceDispatch,
 		t.LabJackDeviceDelete,
 		// MQTT BROKER
+		t.MQTTBrokerCreate,
 		t.MQTTBrokerRetrieve,
+		t.MQTTBrokerDispatch,
+		t.MQTTBrokerDelete,
 
 		// ETHERCAT MASTER
 		t.EtherCATMasterCreate,
 		t.EtherCATMasterRetrieve,
 		t.EtherCATMasterUpdate,
+		t.EtherCATMasterDispatch,
 		t.EtherCATMasterDelete,
 		// ETHERCAT SLAVE
 		t.EtherCATSlaveCreate,
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveUpdate,
+		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
+
+		// SIFT ENVIRONMENT
+		t.SiftEnvironmentCreate,
+		t.SiftEnvironmentRetrieve,
+		t.SiftEnvironmentDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -854,7 +907,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
 	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
-	t.GroupRetrieveAncestors.BindHandler(bind.Read(l.binder, l.Group.RetrieveAncestors))
 
 	// BATCH
 	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
@@ -868,6 +920,8 @@ func (l *Layer) BindTo(t Transport) {
 	// KV
 	t.KVGet.BindHandler(bind.Read(l.binder, l.KV.Get))
 	t.KVSet.BindHandler(bind.Write(l.binder, l.KV.Set))
+	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
+	t.KVRetrieve.BindHandler(bind.Read(l.binder, l.KV.Retrieve))
 	t.KVDelete.BindHandler(bind.Write(l.binder, l.KV.Delete))
 	t.KVDispatch.BindHandler(bind.Write(l.binder, l.KV.Dispatch))
 
@@ -1000,6 +1054,11 @@ func (l *Layer) BindTo(t Transport) {
 	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
 	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
+	// KAFKA CLUSTER
+	t.KafkaClusterCreate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Create))
+	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
+	t.KafkaClusterUpdate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Update))
+	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
 
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
@@ -1015,18 +1074,36 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
 	// MQTT BROKER
+	t.MQTTBrokerCreate.BindHandler(bind.Write(l.binder, l.MQTTBroker.Create))
 	t.MQTTBrokerRetrieve.BindHandler(bind.Read(l.binder, l.MQTTBroker.Retrieve))
+	t.MQTTBrokerDispatch.BindHandler(bind.Write(l.binder, l.MQTTBroker.Dispatch))
+	t.MQTTBrokerDelete.BindHandler(bind.Write(l.binder, l.MQTTBroker.Delete))
 
 	// ETHERCAT MASTER
 	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
 	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
 	t.EtherCATMasterUpdate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Update))
+	t.EtherCATMasterDispatch.BindHandler(
+		bind.Write(l.binder, l.EtherCATMaster.Dispatch),
+	)
 	t.EtherCATMasterDelete.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Delete))
 	// ETHERCAT SLAVE
 	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
 	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
 	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
+	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
+
+	// SIFT ENVIRONMENT
+	t.SiftEnvironmentCreate.BindHandler(
+		bind.Write(l.binder, l.SiftEnvironment.Create),
+	)
+	t.SiftEnvironmentRetrieve.BindHandler(
+		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
+	)
+	t.SiftEnvironmentDelete.BindHandler(
+		bind.Write(l.binder, l.SiftEnvironment.Delete),
+	)
 
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
@@ -1322,6 +1399,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.KafkaCluster, err = kafkacluster.NewService(kafkacluster.ServiceConfig{
+		Cluster: cfg.Service.Kafka.Clusters,
+		Status:  cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
 	if l.NIDevice, err = nidevice.NewService(nidevice.ServiceConfig{
 		Device: cfg.Service.NI.Devices,
 		Status: cfg.Service.Status,
@@ -1337,6 +1420,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
 		Server: cfg.Service.HTTP.Servers,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.SiftEnvironment, err = environment.NewService(environment.ServiceConfig{
+		Environment: cfg.Service.Sift.Environments,
+		Status:      cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}

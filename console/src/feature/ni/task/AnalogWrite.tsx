@@ -188,7 +188,7 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
       if (NotFoundError.matches(e)) shouldCreateStateIndex = true;
       else throw errors.fromUnknown(e);
     }
-  const identifier = channel.escapeInvalidName(dev.identifier);
+  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
   try {
     if (shouldCreateStateIndex) {
       modified = true;

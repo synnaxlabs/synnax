@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -69,10 +70,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the masters to create or replace.
+	// CreateRequest carries the masters to create.
 	CreateRequest struct {
 		// Masters are the masters to store. A nil key mints a new one.
 		Masters []master.Master `json:"masters" msgpack:"masters"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
 	}
 	// CreateResponse carries the created masters with their keys.
 	CreateResponse struct {
@@ -87,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Master.NewWriter(tx)
+	w := s.cfg.Master.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Masters {
 		req.Masters[i].Status = nil
 		if err := w.Create(ctx, &req.Masters[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Masters: req.Masters}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -153,7 +157,30 @@ func (s *Service) Update(
 	tx gorp.Tx,
 	req UpdateRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Master.NewWriter(tx).Apply(ctx, req.Key, req.Update)
+	return struct{}{}, s.cfg.Master.NewWriter(tx).ApplyUpdate(ctx, req.Key, req.Update)
+}
+
+// DispatchRequest carries an action sequence to apply to one master. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[master.Key, master.Action]
+
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[master.Action]
+
+// Dispatch applies the action sequence to the master atomically. Subscribers to
+// sy_ethercat_master_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	return actions.NoneAdded[master.Action](
+		s.cfg.Master.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest carries the keys of the masters to delete.

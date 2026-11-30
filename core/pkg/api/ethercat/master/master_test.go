@@ -143,6 +143,27 @@ var _ = Describe("Service", func() {
 			deleteMaster(ctx, res.Masters[0].Key)
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_ethercat_master_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apimaster.CreateRequest{
+					Masters:     []master.Master{newMaster()},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteMaster(ctx, res.Masters[0].Key)
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			m := newMaster(func(m *master.Master) {
@@ -177,6 +198,65 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createMaster(ctx, func(m *master.Master) { m.Name = "b" })
+			a := createMaster(ctx, func(m *master.Master) { m.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool, after *apimaster.Cursor) []master.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apimaster.RetrieveRequest{
+						Where: &master.Where{
+							Key: &filter.Set[master.Key]{
+								In: []master.Key{a.Key, b.Key},
+							},
+						},
+						After: after,
+						Order: &apimaster.Order{
+							Field:      apimaster.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Masters,
+					func(e master.Master, _ int) master.Key { return e.Key },
+				)
+			}
+			Expect(byName(false, nil)).To(Equal([]master.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]master.Key{b.Key, a.Key}))
+			pastA := &apimaster.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]master.Key{b.Key}))
+			pastB := &apimaster.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]master.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apimaster.RetrieveRequest, message string) {
+				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apimaster.RetrieveRequest{
+					Order: &apimaster.Order{Field: apimaster.OrderFieldName},
+					After: &apimaster.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apimaster.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apimaster.Order{Field: apimaster.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should reject a named master when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
@@ -421,6 +501,36 @@ var _ = Describe("Service", func() {
 					Configuration: master.Configuration{Name: "Renamed"},
 				}},
 			})).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveMaster(ctx, m.Key).Name).To(Equal(m.Name))
+		})
+	})
+
+	Describe("Dispatch", func() {
+		rename := func(key master.Key) apimaster.DispatchRequest {
+			return apimaster.DispatchRequest{
+				Key: key,
+				Actions: []master.Action{master.NewSetAction(master.SetPayload{
+					Path:  []string{"name"},
+					Value: "Renamed",
+				})},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			m := createMaster(ctx)
+			grantWrites(ctx, m.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(m.Key)))
+			got := retrieveMaster(ctx, m.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Interface).To(Equal(m.Interface))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			m := createMaster(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(m.Key))).
+				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveMaster(ctx, m.Key).Name).To(Equal(m.Name))
 		})
 	})

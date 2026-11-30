@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPINIChassis(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API NI Chassis Suite", SuiteConfig())
 }
 
@@ -44,7 +46,7 @@ var (
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apichassis.CreateRequest, apichassis.CreateResponse]
 	update   freighter.UnaryHandler[apichassis.UpdateRequest, apichassis.UpdateResponse]
-	dispatch freighter.UnaryHandler[apichassis.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apichassis.DispatchRequest, apichassis.DispatchResponse]
 	del      freighter.UnaryHandler[apichassis.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apichassis.RetrieveRequest,
