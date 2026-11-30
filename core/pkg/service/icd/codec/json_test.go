@@ -377,6 +377,16 @@ var _ = Describe("JSON", func() {
 		}}))
 	}
 
+	It("Should decode a null on a JSON channel as a value", func() {
+		dec := decoder(icd.JSONField{Variant: icd.JSONJSONField{
+			Key: uuid.New(), Name: "doc", Scale: 1, Pointer: "/doc",
+		}}, telem.JSONT)
+		samples := [][][]byte{make([][]byte, 1)}
+		_, ok := decode(dec, []byte(`{"doc": null}`), samples)
+		Expect(ok).To(BeTrue())
+		Expect(string(samples[0][0][4:])).To(Equal("null"))
+	})
+
 	Describe("Generated defaults", func() {
 		It("Should fill a missing timestamp with the time of the read", func() {
 			dec := decoder(icd.JSONField{Variant: icd.TimestampJSONField{

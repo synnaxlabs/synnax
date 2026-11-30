@@ -291,8 +291,8 @@ var _ = Describe("Service", func() {
 						"channel": valve.Key(),
 					})
 				},
-				"targets.0.message.bindings.1.field: field valve has more than one "+
-					"binding",
+				"targets.0.message: message Command: field valve has more than one "+
+					"binding: validation error",
 			),
 		)
 	})
