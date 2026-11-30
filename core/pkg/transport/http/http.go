@@ -911,9 +911,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/status/set-by-key-or-name",
 		),
-		StatusRename: unary[status.RenameRequest, struct{}](
+		StatusDispatch: unary[status.DispatchRequest, status.DispatchResponse](
 			router,
-			"/api/v1/status/rename",
+			"/api/v1"+api.PathStatusDispatch,
 		),
 
 		// VIEW
