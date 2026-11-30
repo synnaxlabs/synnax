@@ -36,6 +36,14 @@ SetPayload = patch.Set
 RemovePayload = patch.Remove
 
 
+# Adds an entry to a list. It does nothing when an entry with the same key exists.
+InsertPayload = patch.Insert
+
+
+# Moves an entry in a list. It does nothing when the entry is missing.
+MovePayload = patch.Move
+
+
 class CreateAction(BaseModel):
     type: Literal["create"] = "create"
     create: CreatePayload
@@ -51,9 +59,19 @@ class RemoveAction(BaseModel):
     remove: RemovePayload
 
 
+class InsertAction(BaseModel):
+    type: Literal["insert"] = "insert"
+    insert: InsertPayload
+
+
+class MoveAction(BaseModel):
+    type: Literal["move"] = "move"
+    move: MovePayload
+
+
 # Action is a discriminated union for all Server mutations.
 Action = Annotated[
-    CreateAction | SetAction | RemoveAction,
+    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
     Field(discriminator="type"),
 ]
 
@@ -68,3 +86,11 @@ def set(payload: SetPayload) -> SetAction:
 
 def remove(payload: RemovePayload) -> RemoveAction:
     return RemoveAction(remove=payload)
+
+
+def insert(payload: InsertPayload) -> InsertAction:
+    return InsertAction(insert=payload)
+
+
+def move(payload: MovePayload) -> MoveAction:
+    return MoveAction(move=payload)

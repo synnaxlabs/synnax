@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/legacy"
@@ -49,6 +50,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Legacy holds the devices that open moves into the server table, before the config
+	// migrations run. Nil leaves the legacy devices in place.
+	//
+	// [OPTIONAL]
+	Legacy *legacydevice.Service
 	alamos.Instrumentation
 }
 
@@ -61,6 +67,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
 	c.Signals = override.Nil(c.Signals, other.Signals)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -109,6 +116,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.Servers) {
 		return nil, err
+	}
+	if cfg.Legacy != nil {
+		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       "opcua_cutover",
+			Migrations:      []gorp.Migration{s.legacyMigration(cfg)},
+		}); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig]{

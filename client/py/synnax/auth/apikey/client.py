@@ -12,7 +12,6 @@ from pydantic import BaseModel
 from freighter import Empty, UnaryClient
 from synnax import resource
 from synnax.auth.apikey.types_gen import APIKey, Key
-from synnax.util.send_required import send_required
 
 
 class _CreateRequest(BaseModel):
@@ -59,8 +58,7 @@ class Client:
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
         """
-        res = send_required(
-            self._client,
+        res = self._client.send(
             _CREATE_ENDPOINT,
             _CreateRequest(subject=subject, name=name),
             _CreateResponse,
@@ -71,8 +69,7 @@ class Client:
         """Lists the caller's API keys, or those of the given subjects when the caller
         may retrieve them.
         """
-        res = send_required(
-            self._client,
+        res = self._client.send(
             _RETRIEVE_ENDPOINT,
             _RetrieveRequest(subjects=subjects or []),
             _RetrieveResponse,
@@ -81,6 +78,4 @@ class Client:
 
     def delete(self, *keys: Key) -> None:
         """Deletes API keys and ends their sessions. Unknown keys are ignored."""
-        send_required(
-            self._client, _DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty
-        )
+        self._client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)

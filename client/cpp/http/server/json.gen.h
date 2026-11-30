@@ -26,6 +26,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http::server {
 
@@ -113,6 +114,7 @@ inline x::json::json ReadRequest::to_json() const {
 
 inline Read Read::parse(x::json::Parser parser) {
     return Read{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .request = parser.field<ReadRequest>("request"),
         .pointer = parser.field<std::string>("pointer", ""),
         .index = parser.required_field<::synnax::channel::Key>("index"),
@@ -122,6 +124,7 @@ inline Read Read::parse(x::json::Parser parser) {
 
 inline x::json::json Read::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     j["request"] = this->request.to_json();
     j["pointer"] = this->pointer;
     j["index"] = this->index;
@@ -131,6 +134,7 @@ inline x::json::json Read::to_json() const {
 
 inline Write Write::parse(x::json::Parser parser) {
     return Write{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .request = parser.field<Request>("request"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
@@ -138,6 +142,7 @@ inline Write Write::parse(x::json::Parser parser) {
 
 inline x::json::json Write::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     j["request"] = this->request.to_json();
     j["channel"] = this->channel;
     return j;
