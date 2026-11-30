@@ -111,8 +111,10 @@ type Store interface {
 	// the delete or retarget. Set it before the store serves either.
 	OnRewrite(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
 	// OnTargetSet sets the hook that runs in the transaction of each write that sets a
-	// record of one of HashedTables that a record uses, with the key of the record. An
-	// error from the hook fails the write. Set it before the store serves writes.
+	// record of one of HashedTables that a record uses through a Use reference, or
+	// through a chain of them, with the key of the record. The hook runs once for each
+	// record that the write sets, so it can run more than once in one write. An error
+	// from the hook fails the write. Set it before the store serves writes.
 	OnTargetSet(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
 }
 
