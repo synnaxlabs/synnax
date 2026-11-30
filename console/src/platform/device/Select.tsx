@@ -89,7 +89,7 @@ export interface SelectProps
   resourceName?: string;
   make: string;
   model?: string;
-  path?: deep.Target<device.Key>;
+  path?: deep.Target<device.Key | undefined>;
   icon: Icon.ReactElement;
   /** How the location of each listed device reads. */
   locationFormat?: Location.Format;

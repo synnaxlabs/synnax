@@ -46,7 +46,7 @@ const conflictMessage = (port: string, claim: Claim, enabled: Claim[]): string =
 };
 
 // Each device has its own ports, so only the channels on one device can conflict.
-const reportConflicts = <C extends Task.Channel & { device: string }>(
+const reportConflicts = <C extends Task.Channel & { device?: string }>(
   kind: PortKind<C>,
   channels: C[],
   devices: Device.View[],
