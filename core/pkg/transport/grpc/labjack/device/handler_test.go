@@ -58,8 +58,8 @@ var _ = Describe("Handler", func() {
 		transport.LabJackDeviceDispatch.BindHandler(func(
 			context.Context,
 			device.DispatchRequest,
-		) (struct{}, error) {
-			return struct{}{}, nil
+		) (device.DispatchResponse, error) {
+			return device.DispatchResponse{}, nil
 		})
 	})
 
@@ -142,9 +142,9 @@ var _ = Describe("Handler", func() {
 		transport.LabJackDeviceDispatch.BindHandler(func(
 			_ context.Context,
 			req device.DispatchRequest,
-		) (struct{}, error) {
+		) (device.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return device.DispatchResponse{}, nil
 		})
 		act := svcdevice.NewSetAction(svcdevice.SetPayload{
 			Path:  []string{"name"},
