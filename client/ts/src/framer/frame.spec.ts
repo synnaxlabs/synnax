@@ -379,6 +379,11 @@ describe("framer.Frame", () => {
       const s = new Series({ data: new Float32Array([1]), clock: 7 });
       expect(new framer.Frame(12, s).toPayload().series[0].clock).toEqual(7);
     });
+
+    it("should leave out the clock of a series that has none", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      expect(new framer.Frame(12, s).toPayload().series[0].clock).toBeUndefined();
+    });
   });
 
   describe("latest", () => {

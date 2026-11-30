@@ -18,9 +18,9 @@ export const integrations = ["modbus"];
 
 /**
  * Docs `reference/hardware/mqtt/write-task` (Create an MQTT write task): open Add
- * targets, add a command topic by name, because a command topic publishes nothing until
- * a command arrives, set its pointer and JSON type, add a static field, and start the
- * task.
+ * targets, add a command topic by name in its prompt, because a command topic publishes
+ * nothing until a command arrives, set its pointer and JSON type, add a static field,
+ * and start the task.
  */
 export default serverTaskScript(MQTT, {
   item: "Create write task",
@@ -33,6 +33,14 @@ export default serverTaskScript(MQTT, {
       { text: true },
     );
     session.endZoom();
+    const topic = session.page.getByPlaceholder("Topic", { exact: true });
+    await session.waitFor(topic);
+    await session.type("plant/valve/set");
+    await session.hold(500);
+    await session.click(
+      session.page.getByRole("button", { name: "Add", exact: true }),
+      { zoom: false },
+    );
     await session.waitForHidden(dialog);
     await capture.zoomCenter(
       session,
@@ -41,7 +49,6 @@ export default serverTaskScript(MQTT, {
     );
     await session.hold(800);
 
-    await setText(session, form, "Topic", "plant/valve/set");
     await setText(session, form, "Pointer", "/position");
     await choose(session, form, "JSON type", "Number");
     await session.click(

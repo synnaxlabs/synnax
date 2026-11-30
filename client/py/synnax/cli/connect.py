@@ -21,6 +21,7 @@ from synnax.config import Cluster, Clusters
 from synnax.exceptions import AuthError, ConfigurationError
 from synnax.options import Options
 from x.exceptions import Error
+from x.net import host_port
 
 
 def _prompt_client_options(prompt: Prompt) -> Options:
@@ -99,10 +100,10 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     try:
         client = Synnax(**opts.model_dump())
     except Unreachable:
-        prompt.error(f"Cannot reach Synnax server at {opts.host}:{opts.port}")
+        prompt.error(f"Cannot reach Core at {host_port(opts.host, opts.port)}")
         return None
     except Timeout:
-        prompt.error(f"No response from Synnax server at {opts.host}:{opts.port}")
+        prompt.error(f"No response from Core at {host_port(opts.host, opts.port)}")
         return None
     except AuthError:
         prompt.error("Invalid credentials")

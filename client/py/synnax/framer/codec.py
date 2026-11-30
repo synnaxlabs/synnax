@@ -19,7 +19,7 @@ from synnax.exceptions import ValidationError
 from synnax.framer.frame import Frame, FramePayload
 from synnax.telem import Alignment, DataType, Series, TimeRange
 from x.codec import Codec as XCodec, JSONCodec
-from x.telem import DataTypeCode, code_of, data_type_of
+from x.telem import code_of, data_type_of
 
 _EXTENDED_FLAG_POS = 7
 _MULTIPLES_PRESENT_FLAG_POS = 6
@@ -102,13 +102,6 @@ def _needs_type_override(agreed: DataType, dt: DataType) -> bool:
     return agreed != dt and not (_is_int64_like(agreed) and _is_int64_like(dt))
 
 
-def _code_of(key: channel.Key, dt: DataType) -> int:
-    code = code_of(dt)
-    if code == DataTypeCode.unknown:
-        raise ValidationError(f'data type "{dt}" of channel {key} has no type code')
-    return int(code)
-
-
 class _Agreement:
     """The values that the frames of one state agree on, as one side sees them."""
 
@@ -131,11 +124,10 @@ class CodecState:
     def __init__(self, *, keys: list[channel.Key], data_types: list[DataType]) -> None:
         self.keys = sorted(set(keys))
         self.index = {k: i for i, k in enumerate(self.keys)}
-        agreed = [DataType.UNKNOWN] * len(self.keys)
-        for k, dt in zip(keys, data_types, strict=True):
-            agreed[self.index[k]] = dt
-        self.enc = _Agreement(self.keys, agreed)
-        self.dec = _Agreement(self.keys, [DataType.UNKNOWN] * len(self.keys))
+        by_key = dict(zip(keys, data_types, strict=True))
+        self.enc = _Agreement(self.keys, [by_key[k] for k in self.keys])
+        # The remote declares the decoded types in the first frame of the state.
+        self.dec = _Agreement(self.keys, [])
 
 
 class _Plan:
@@ -191,7 +183,7 @@ class _Reader:
     def data_type(self) -> DataType:
         code = self.uint8()
         dt = data_type_of(code)
-        if dt == DataType.UNKNOWN:
+        if dt is None:
             raise ValidationError(
                 f"remote sent data type code {code}, which this codec does not know"
             )
@@ -260,9 +252,7 @@ class Codec:
         plan = _Plan(ag)
         if not ag.types_declared:
             plan.ext |= _TYPES_DECLARED
-            plan.codes = [
-                _code_of(k, dt) for k, dt in zip(state.keys, ag.data_types, strict=True)
-            ]
+            plan.codes = [int(code_of(dt)) for dt in ag.data_types]
         overrides = undeclared = False
         for _, ser, i in entries:
             if i < 0:
@@ -274,11 +264,10 @@ class Codec:
         if overrides:
             plan.ext |= _OVERRIDES_PRESENT
             plan.clocks = list(ag.clocks)
-            for key, ser, i in entries:
+            for _, ser, i in entries:
                 kinds = 0
                 if i >= 0:
                     if _needs_type_override(ag.data_types[i], ser.data_type):
-                        _code_of(key, ser.data_type)
                         kinds |= _TYPE_KIND
                     if ser.clock != plan.clocks[i]:
                         kinds |= _CLOCK_KIND
