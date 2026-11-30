@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/device/tree.css";
+import "@/platform/device/Row.css";
 
 import { device, query, type rack, status, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";

@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -102,8 +103,9 @@ var _ = Describe("Calculation", Ordered, func() {
 		w := MustSucceed(dist.Framer.OpenWriter(
 			ctx,
 			framer.WriterConfig{
-				Start: 1 * telem.SecondTS,
-				Keys:  writerKeys,
+				Start:          1 * telem.SecondTS,
+				Keys:           writerKeys,
+				ControlSubject: testSubject,
 			},
 		))
 		streamer := MustSucceed(
@@ -114,7 +116,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				},
 			),
 		)
-		_, sOutlet := confluence.Attach(streamer, 1, 1)
+		_, sOutlet := confluencetestutil.Attach(streamer, 1)
 		streamer.Flow(sCtx)
 		Eventually(sOutlet.Outlet()).Should(Receive())
 		return w, sOutlet, calcs, func() {
@@ -710,8 +712,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: 1 * telem.SecondTS,
-					Keys:  channel.Keys{base.Key(), sig.Key()},
+					Start:          1 * telem.SecondTS,
+					Keys:           channel.Keys{base.Key(), sig.Key()},
+					ControlSubject: testSubject,
 				}))
 				defer func() {
 					Expect(rm.Close(ctx)).To(Succeed())
@@ -721,7 +724,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				_, sOutlet := confluence.Attach(strm, 1, 1)
+				_, sOutlet := confluencetestutil.Attach(strm, 1)
 				strm.Flow(sCtx)
 				Eventually(sOutlet.Outlet()).Should(Receive())
 
@@ -835,8 +838,9 @@ var _ = Describe("Calculation", Ordered, func() {
 					Expression: fmt.Sprintf("return %s * 2", base.Name),
 				}))
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.Now(),
-					Keys:  channel.Keys{base.Key()},
+					Start:          telem.Now(),
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -845,7 +849,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				_, outlet := confluence.Attach(s, 1, 1)
+				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
 				Eventually(outlet.Outlet()).Should(Receive())
 				rm := c.OpenRequestManager()
@@ -880,8 +884,9 @@ var _ = Describe("Calculation", Ordered, func() {
 					Expression: fmt.Sprintf("return %s * 2", base.Name),
 				}))
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.Now(),
-					Keys:  channel.Keys{base.Key()},
+					Start:          telem.Now(),
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -890,7 +895,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				_, outlet := confluence.Attach(s, 1, 1)
+				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
 				Eventually(outlet.Outlet()).Should(Receive())
 				repeated := c.OpenRequestManager()
@@ -965,8 +970,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				))
 				defer func() { Expect(svc.Close()).To(Succeed()) }()
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.Now(),
-					Keys:  channel.Keys{base.Key()},
+					Start:          telem.Now(),
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -975,7 +981,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				_, outlet := confluence.Attach(s, 1, 1)
+				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
 				Eventually(outlet.Outlet()).Should(Receive())
 				heldRM := svc.OpenRequestManager()
@@ -1044,8 +1050,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				))
 				defer func() { Expect(svc.Close()).To(Succeed()) }()
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.Now(),
-					Keys:  channel.Keys{base.Key()},
+					Start:          telem.Now(),
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -1054,7 +1061,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				_, outlet := confluence.Attach(s, 1, 1)
+				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
 				Eventually(outlet.Outlet()).Should(Receive())
 				heldRM := svc.OpenRequestManager()
@@ -1261,8 +1268,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				})
 				Expect(readerRM.Set(ctx, channel.Keys{reader.Key()})).To(Succeed())
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: 1 * telem.SecondTS,
-					Keys:  channel.Keys{base.Key()},
+					Start:          1 * telem.SecondTS,
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				Eventually(func(g Gomega) {
@@ -1704,8 +1712,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			calcs = append(calcs, MustSucceed(creator.Indexes(ctx, calcs))...)
 			keys := channel.KeysFromChannels(calcs)
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: 1 * telem.SecondTS,
-				Keys:  channel.KeysFromChannels(bases),
+				Start:          1 * telem.SecondTS,
+				Keys:           channel.KeysFromChannels(bases),
+				ControlSubject: testSubject,
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			sCtx, cancel := signal.Isolated()
@@ -1714,7 +1723,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Keys:        keys,
 				SendOpenAck: new(true),
 			}))
-			_, sOutlet := confluence.Attach(streamer, 1, 1)
+			_, sOutlet := confluencetestutil.Attach(streamer, 1)
 			streamer.Flow(sCtx)
 			Eventually(sOutlet.Outlet()).Should(Receive())
 			write := func() {
@@ -1817,8 +1826,9 @@ var _ = Describe("Calculation", Ordered, func() {
 					Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
 				}))
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: 1 * telem.SecondTS,
-					Keys:  channel.KeysFromChannels(bases),
+					Start:          1 * telem.SecondTS,
+					Keys:           channel.KeysFromChannels(bases),
+					ControlSubject: testSubject,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				sCtx, cancel := signal.Isolated()
@@ -1827,7 +1837,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				_, sOutlet := confluence.Attach(streamer, 1, 1)
+				_, sOutlet := confluencetestutil.Attach(streamer, 1)
 				streamer.Flow(sCtx)
 				Eventually(sOutlet.Outlet()).Should(Receive())
 

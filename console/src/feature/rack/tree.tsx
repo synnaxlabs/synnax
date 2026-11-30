@@ -230,6 +230,24 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
+    ...(FLAGS.typedMQTTBrokers
+      ? [
+          Tree.createSource(
+            client.mqtt.brokers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("mqtt_broker"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedKafkaClusters
+      ? [
+          Tree.createSource(
+            client.kafka.clusters,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("kafka_cluster"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

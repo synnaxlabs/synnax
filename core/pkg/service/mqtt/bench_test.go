@@ -324,8 +324,9 @@ var _ = Describe("Task benchmark", Serial, func() {
 			newFactory(64),
 		)
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  keys,
-			Start: telem.Now(),
+			Keys:           keys,
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 		values := make([]float64, sc.samples)

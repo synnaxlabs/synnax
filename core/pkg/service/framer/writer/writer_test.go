@@ -25,6 +25,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
@@ -165,7 +166,7 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			keys := channel.Keys{ch.Key()}
 			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "low"},
+				ControlSubject:   control.Subject{Key: "low", Name: "low"},
 				Keys:             keys,
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{1},
@@ -177,7 +178,7 @@ var _ = Describe("Writer", func() {
 				telem.NewSeriesSecondsTSV(10),
 			))).To(BeTrue())
 			holder := MustSucceed(writerSvc.Open(ctx, writer.Config{
-				ControlSubject: control.Subject{Key: "high"},
+				ControlSubject: control.Subject{Key: "high", Name: "high"},
 				Keys:           keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{control.AuthorityAbsolute},
@@ -307,7 +308,7 @@ var _ = Describe("Writer", func() {
 			}))
 			sCtx, cancel := signal.Isolated()
 			defer cancel()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(
 				sCtx,
 				confluence.CloseOutputInletsOnExit(),
@@ -505,7 +506,7 @@ var _ = Describe("Writer", func() {
 			Keys:        keys,
 			SendOpenAck: new(true),
 		}))
-		_, out := confluence.Attach(streamer, 10)
+		_, out := confluencetestutil.Attach(streamer, 10)
 		sCtx, cancel := signal.WithCancel(ctx)
 		defer cancel()
 		streamer.Flow(sCtx)
@@ -535,7 +536,7 @@ var _ = Describe("Writer", func() {
 				Keys:        keys,
 				SendOpenAck: new(true),
 			}))
-			_, out := confluence.Attach(streamer, 10)
+			_, out := confluencetestutil.Attach(streamer, 10)
 			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
 			streamer.Flow(sCtx)
@@ -590,7 +591,7 @@ var _ = Describe("Writer", func() {
 						SendOpenAck: new(true),
 					}),
 				)
-				_, out := confluence.Attach(streamer, 10)
+				_, out := confluencetestutil.Attach(streamer, 10)
 				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				streamer.Flow(sCtx)

@@ -35,7 +35,15 @@ describe("OPC UA server queries", async () => {
       rack: rack.key,
       name: uniqueName("opcua_server"),
       connection: { endpoint: "opc.tcp://localhost:4840" },
-      reads: [{ node: "i=2258", field: "", index: index.key, channel: data.key }],
+      reads: [
+        {
+          key: data.key.toString(),
+          node: "i=2258",
+          field: "",
+          index: index.key,
+          channel: data.key,
+        },
+      ],
     });
 
   describe("useRetrieve", () => {

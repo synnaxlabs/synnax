@@ -73,7 +73,7 @@ func (s *Sparkplug) Patch(c patch.Cursor) error {
 		}
 		return s.Mode.Patch(c)
 	case "groups":
-		return patch.Value(&s.Groups, c.Next())
+		return patch.Values(&s.Groups, c.Next())
 	default:
 		return c.UnknownField()
 	}

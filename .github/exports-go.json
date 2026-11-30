@@ -101,19 +101,6 @@
       "caller": "sy-6599-name-every-path-describe-and-refuse-ambiguous-names"
     },
     {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/telem",
-      "receiver": "DataTypeCode",
-      "name": "DataType",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/7949"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/telem",
-      "name": "CodeOf",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/7949"
-    },
-    {
       "module": "gorp",
       "package": "github.com/synnaxlabs/gorp",
       "name": "ReferenceID",
@@ -146,22 +133,9 @@
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/certificate",
-      "name": "PEM",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8727"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/certificate",
-      "receiver": "Service",
-      "name": "Reveal",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/8727"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/confluence",
-      "name": "Attach",
-      "caller": "sy-6397-confluence-attach-testutil"
+      "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
+      "name": "ClientConfig",
+      "caller": "sy-5127-kafka-typed-scan"
     },
     {
       "module": "cesium",
