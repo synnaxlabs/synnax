@@ -12,6 +12,7 @@ package resolution_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/resolution"
 )
 
@@ -1439,5 +1440,48 @@ var _ = Describe("SameValue", func() {
 		a := resolution.ExpressionValue{Kind: resolution.ValueKindInt}
 		Expect(resolution.SameValue(nil, nil)).To(BeTrue())
 		Expect(resolution.SameValue(&a, nil)).To(BeFalse())
+	})
+})
+
+var _ = Describe("OwnedFields", func() {
+	It("Should keep declared and substituted generic fields only", func() {
+		table := resolution.NewTable()
+		param := resolution.TypeParam{Name: "T"}
+		parent := resolution.Type{
+			Name:          "Tagged",
+			QualifiedName: "ns.Tagged",
+			Namespace:     "ns",
+			Form: resolution.StructForm{
+				TypeParams: []resolution.TypeParam{param},
+				Fields: []resolution.Field{
+					{Name: "value", Type: resolution.TypeRef{TypeParam: &param}},
+					{Name: "kind", Type: resolution.TypeRef{Name: "string"}},
+					{Name: "id", Type: resolution.TypeRef{Name: "string"}},
+				},
+			},
+		}
+		childForm := resolution.StructForm{
+			Extends: []resolution.TypeRef{{
+				Name:     "ns.Tagged",
+				TypeArgs: []resolution.TypeRef{{Name: "string"}},
+			}},
+			Fields: []resolution.Field{
+				{Name: "name", Type: resolution.TypeRef{Name: "string"}},
+				{Name: "id", Type: resolution.TypeRef{Name: "uuid"}},
+			},
+		}
+		child := resolution.Type{
+			Name:          "Device",
+			QualifiedName: "ns.Device",
+			Namespace:     "ns",
+			Form:          childForm,
+		}
+		Expect(table.Add(parent)).To(Succeed())
+		Expect(table.Add(child)).To(Succeed())
+		names := lo.Map(
+			resolution.OwnedFields(child, childForm, table),
+			func(f resolution.Field, _ int) string { return f.Name },
+		)
+		Expect(names).To(ConsistOf("value", "id", "name"))
 	})
 })

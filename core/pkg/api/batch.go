@@ -17,6 +17,7 @@ const (
 	PathGroupCreate             = "/group/create"
 	PathGroupDelete             = "/group/delete"
 	PathStatusSet               = "/status/set"
+	PathStatusDispatch          = "/status/dispatch"
 	PathLabelSet                = "/label/set"
 	PathLabelRemove             = "/label/remove"
 	PathArcDirectoryCreate      = "/arc/directory/create"
@@ -24,6 +25,7 @@ const (
 	PathChannelDispatch         = "/channel/dispatch"
 	PathGroupDispatch           = "/group/dispatch"
 	PathRangeDispatch           = "/range/dispatch"
+	PathRangeKVCreate           = "/range/kv/create"
 	PathRangeKVDispatch         = "/range/kv/dispatch"
 	PathProjectDispatch         = "/project/dispatch"
 	PathSchematicDispatch       = "/schematic/dispatch"
@@ -65,6 +67,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathGroupCreate:             batch.Route(l.Group.Create),
 		PathGroupDelete:             batch.Route(l.Group.Delete),
 		PathStatusSet:               batch.Route(l.Status.Set),
+		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
 		PathLabelSet:                batch.Route(l.Label.Add),
 		PathLabelRemove:             batch.Route(l.Label.Remove),
 		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
@@ -72,6 +75,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
+		PathRangeKVCreate:           batch.Route(l.KV.Create),
 		PathRangeKVDispatch:         batch.Route(l.KV.Dispatch),
 		PathProjectDispatch:         batch.Route(l.Project.Dispatch),
 		PathSchematicDispatch:       batch.Route(l.Schematic.Dispatch),

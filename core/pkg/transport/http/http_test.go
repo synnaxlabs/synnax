@@ -270,11 +270,6 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/labjack/device/delete",
 			),
 			Entry(
-				"unary MQTT broker update",
-				http.MethodPost,
-				"/api/v1/mqtt/broker/update",
-			),
-			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/dispatch",
@@ -359,7 +354,37 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/sift/environment/delete",
 			),
-			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
+			Entry(
+				"unary Kafka cluster create",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/create",
+			),
+			Entry(
+				"unary Kafka cluster retrieve",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/retrieve",
+			),
+			Entry(
+				"unary Kafka cluster update",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/update",
+			),
+			Entry(
+				"unary Kafka cluster delete",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/delete",
+			),
+			Entry("unary status dispatch", http.MethodPost, "/api/v1/status/dispatch"),
+			Entry(
+				"unary range KV create",
+				http.MethodPost,
+				"/api/v1/range/kv/create",
+			),
+			Entry(
+				"unary range KV retrieve",
+				http.MethodPost,
+				"/api/v1/range/kv/retrieve",
+			),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
 			Entry("unary secret resolve", http.MethodPost, "/api/v1/secret/resolve"),
 			Entry(
@@ -398,6 +423,7 @@ var _ = Describe("HTTP", func() {
 			Entry("view rename", "/view/rename"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
+			Entry("status rename", "/status/rename"),
 		)
 
 		It("Should not register a route for an unknown path", func() {
