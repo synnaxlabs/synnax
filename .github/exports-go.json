@@ -23,6 +23,13 @@
       "caller": "sy-6397-move-cesium-sessions-to-the-framer-and-fix-channel"
     },
     {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium",
+      "receiver": "Writer",
+      "name": "Sync",
+      "caller": "sy-6397-16-2b-framer-sessions"
+    },
+    {
       "module": "gorp",
       "package": "github.com/synnaxlabs/gorp",
       "receiver": "UniqueIndex",
@@ -105,6 +112,19 @@
       "package": "github.com/synnaxlabs/x/query",
       "name": "NotFound",
       "caller": "sy-6599-name-every-path-describe-and-refuse-ambiguous-names"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/telem",
+      "receiver": "DataTypeCode",
+      "name": "DataType",
+      "caller": "https://github.com/synnaxlabs/synnax/pull/7949"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/telem",
+      "name": "CodeOf",
+      "caller": "https://github.com/synnaxlabs/synnax/pull/7949"
     },
     {
       "module": "gorp",
@@ -701,6 +721,18 @@
       "receiver": "Writer",
       "name": "TakeBack",
       "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/read",
+      "name": "DetachEach",
+      "caller": "sy-6990-fix-http-mqtt-kafka-tasks"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/icd/write",
+      "name": "DetachEach",
+      "caller": "sy-6990-fix-http-mqtt-kafka-tasks"
     }
   ]
 }
