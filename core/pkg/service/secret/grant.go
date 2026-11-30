@@ -196,7 +196,10 @@ func (s *Service) open(sec Secret, reader rack.Key) ([]byte, error) {
 // to a client. It returns a validation error when the Core has no secrets folder.
 func (s *Service) ReadFile(name string) ([]byte, error) {
 	if s.cfg.Folder == nil {
-		return nil, errors.Wrap(validate.ErrValidation, "the Core has no secrets folder")
+		return nil, errors.Wrap(
+			validate.ErrValidation,
+			"the Core has no secrets folder",
+		)
 	}
 	return fs.ReadFile(s.cfg.Folder, name)
 }

@@ -47,6 +47,7 @@ var _ = Describe("Reveal", func() {
 	keyOf := func(c certificate.Certificate) certificate.Key { return c.Base().Key }
 	// atPath returns a file certificate on rack r whose chain is at path.
 	atPath := func(r rack.Key, path string) certificate.Certificate {
+		GinkgoHelper()
 		c := file("Plant", r)
 		variant := fileOf(c)
 		variant.CertificatePath = path

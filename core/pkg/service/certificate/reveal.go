@@ -15,6 +15,7 @@ import (
 	"encoding/pem"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -122,7 +123,7 @@ func readChainFile(path string) ([]byte, error) {
 			path,
 		)
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, err
 	}
