@@ -34,9 +34,13 @@ func ClientConfig(
 	if err != nil {
 		return nil, err
 	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	_, validationDisabled := t.ServerTrust.Variant.(ValidationDisabledServerTrust)
+	cfg := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: validationDisabled,
+	}
 	switch v := t.ServerTrust.Variant.(type) {
-	case SystemRootsServerTrust:
+	case SystemRootsServerTrust, ValidationDisabledServerTrust:
 	case CertificateAuthorityServerTrust:
 		cfg.RootCAs = x509.NewCertPool()
 		if !cfg.RootCAs.AppendCertsFromPEM(pems[v.Certificate].Chain) {
@@ -45,8 +49,6 @@ func ClientConfig(
 				"server_trust.certificate: holds no PEM certificate",
 			)
 		}
-	case ValidationDisabledServerTrust:
-		cfg.InsecureSkipVerify = true
 	default:
 		return nil, errors.Newf("unknown server trust %T", v)
 	}
