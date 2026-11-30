@@ -77,13 +77,18 @@ var _ = Describe("Clash upgrade breaker", func() {
 			To(ConsistOf(bound))
 	})
 
-	It("Should not report a folder clash for a Metrics channel when the store held no "+
-		"folder of the name", func(ctx SpecContext) {
+	It("Should report the reserved metrics name for a Metrics channel when the store "+
+		"held no folder of the name", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{groupv1.MetricsFolder}, func([]channelv1.Channel) {})
 		MustOpen(svctestutil.OpenLayer(ctx, n))
-		Expect(renameStatuses(ctx, n)["Metrics_2"].Description).
-			ToNot(ContainSubstring("because a folder beside it held the same name"))
+		statuses := renameStatuses(ctx, n)
+		Expect(statuses).To(HaveLen(1))
+		Expect(statuses["Metrics_2"].Description).To(Equal(
+			`The upgrade renamed channel "Metrics" to "Metrics_2", because the Core ` +
+				`keeps the top-level name "Metrics" for its metrics folder. Update ` +
+				"each reference to the old name outside Synnax.",
+		))
 	})
 
 	It("Should report a repeat for a second top-level Metrics folder",
