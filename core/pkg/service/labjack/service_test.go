@@ -100,6 +100,7 @@ var _ = Describe("Service", func() {
 			DB:     db,
 			Status: statusSvc,
 			Rack:   rackSvc,
+			Device: devices,
 			Stores: svc.Stores(),
 		}))
 		dev = device.Device{
