@@ -53,6 +53,7 @@ TEST(Server, RoundTrips) {
     server.address.port = 8080;
     server.reads.push_back(
         Read{
+            .key = "weather",
             .request =
                 ReadRequest{
                     .method = ::x::http::METHOD_GET,
@@ -66,6 +67,7 @@ TEST(Server, RoundTrips) {
     );
     server.writes.push_back(
         Write{
+            .key = "valve",
             .request = Request{.method = ::x::http::METHOD_PUT, .path = "/valve"},
             .channel = 3,
         }
@@ -80,6 +82,7 @@ TEST(Server, RoundTrips) {
     ASSERT_EQ(parsed.address.port, 8080);
     ASSERT_EQ(parsed.reads.at(0).request.query.at(0).value, "si");
     ASSERT_EQ(parsed.reads.at(0).pointer, "/t");
+    ASSERT_EQ(parsed.reads.at(0).key, "weather");
     ASSERT_EQ(parsed.reads.at(0).channel, 2);
     ASSERT_EQ(parsed.writes.at(0).request.method, ::x::http::METHOD_PUT);
     ASSERT_EQ(parsed.writes.at(0).channel, 3);

@@ -59,6 +59,22 @@ class TestServerClient:
         )
         assert by_key.key == by_name.key == created.key
 
+    def test_retrieve_order(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should page through servers by name without regard to case."""
+        token = uuid4().hex
+        names = [f"{token}b", f"{token}A", f"{token}c"]
+        client.opcua.servers.create([new_server(rack, n) for n in names])
+        order = opcua.server.Order(field="name")
+        pages: list[list[opcua.server.Server]] = []
+        after: opcua.server.Cursor | None = None
+        while page := client.opcua.servers.retrieve(
+            name=names, order=order, after=after, limit=2
+        ):
+            pages.append(page)
+            after = opcua.server.Cursor(key=page[-1].key, name=page[-1].name)
+        assert [len(p) for p in pages] == [2, 1]
+        assert [s.name for p in pages for s in p] == sorted(names, key=str.lower)
+
     def test_retrieve_missing(self, client: sy.Synnax) -> None:
         with pytest.raises(sy.NotFoundError):
             client.opcua.servers.retrieve(uuid4())

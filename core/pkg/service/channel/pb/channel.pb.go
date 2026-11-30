@@ -39,28 +39,31 @@ const (
 type OperationType int32
 
 const (
-	OperationType_OPERATION_TYPE_MIN        OperationType = 0
-	OperationType_OPERATION_TYPE_MAX        OperationType = 1
-	OperationType_OPERATION_TYPE_AVG        OperationType = 2
-	OperationType_OPERATION_TYPE_NONE       OperationType = 3
-	OperationType_OPERATION_TYPE_DERIVATIVE OperationType = 4
+	OperationType_OPERATION_TYPE_UNSPECIFIED OperationType = 0
+	OperationType_OPERATION_TYPE_MIN         OperationType = 1
+	OperationType_OPERATION_TYPE_MAX         OperationType = 2
+	OperationType_OPERATION_TYPE_AVG         OperationType = 3
+	OperationType_OPERATION_TYPE_NONE        OperationType = 4
+	OperationType_OPERATION_TYPE_DERIVATIVE  OperationType = 5
 )
 
 // Enum value maps for OperationType.
 var (
 	OperationType_name = map[int32]string{
-		0: "OPERATION_TYPE_MIN",
-		1: "OPERATION_TYPE_MAX",
-		2: "OPERATION_TYPE_AVG",
-		3: "OPERATION_TYPE_NONE",
-		4: "OPERATION_TYPE_DERIVATIVE",
+		0: "OPERATION_TYPE_UNSPECIFIED",
+		1: "OPERATION_TYPE_MIN",
+		2: "OPERATION_TYPE_MAX",
+		3: "OPERATION_TYPE_AVG",
+		4: "OPERATION_TYPE_NONE",
+		5: "OPERATION_TYPE_DERIVATIVE",
 	}
 	OperationType_value = map[string]int32{
-		"OPERATION_TYPE_MIN":        0,
-		"OPERATION_TYPE_MAX":        1,
-		"OPERATION_TYPE_AVG":        2,
-		"OPERATION_TYPE_NONE":       3,
-		"OPERATION_TYPE_DERIVATIVE": 4,
+		"OPERATION_TYPE_UNSPECIFIED": 0,
+		"OPERATION_TYPE_MIN":         1,
+		"OPERATION_TYPE_MAX":         2,
+		"OPERATION_TYPE_AVG":         3,
+		"OPERATION_TYPE_NONE":        4,
+		"OPERATION_TYPE_DERIVATIVE":  5,
 	}
 )
 
@@ -142,7 +145,7 @@ func (x *Operation) GetType() OperationType {
 	if x != nil {
 		return x.Type
 	}
-	return OperationType_OPERATION_TYPE_MIN
+	return OperationType_OPERATION_TYPE_UNSPECIFIED
 }
 
 func (x *Operation) GetResetChannel() uint32 {
@@ -1042,13 +1045,14 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\b_virtualB\a\n" +
 	"\x05_pathB\n" +
 	"\n" +
-	"\b_grouped*\x8f\x01\n" +
-	"\rOperationType\x12\x16\n" +
-	"\x12OPERATION_TYPE_MIN\x10\x00\x12\x16\n" +
-	"\x12OPERATION_TYPE_MAX\x10\x01\x12\x16\n" +
-	"\x12OPERATION_TYPE_AVG\x10\x02\x12\x17\n" +
-	"\x13OPERATION_TYPE_NONE\x10\x03\x12\x1d\n" +
-	"\x19OPERATION_TYPE_DERIVATIVE\x10\x04B\xc5\x01\n" +
+	"\b_grouped*\xaf\x01\n" +
+	"\rOperationType\x12\x1e\n" +
+	"\x1aOPERATION_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12OPERATION_TYPE_MIN\x10\x01\x12\x16\n" +
+	"\x12OPERATION_TYPE_MAX\x10\x02\x12\x16\n" +
+	"\x12OPERATION_TYPE_AVG\x10\x03\x12\x17\n" +
+	"\x13OPERATION_TYPE_NONE\x10\x04\x12\x1d\n" +
+	"\x19OPERATION_TYPE_DERIVATIVE\x10\x05B\xc5\x01\n" +
 	"\x16com.service.channel.pbB\fChannelProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/service/channel/pb\xa2\x02\x03SCP\xaa\x02\x12Service.Channel.Pb\xca\x02\x12Service\\Channel\\Pb\xe2\x02\x1eService\\Channel\\Pb\\GPBMetadata\xea\x02\x14Service::Channel::Pbb\x06proto3"
 
 var (

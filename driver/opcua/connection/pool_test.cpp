@@ -809,7 +809,7 @@ TEST_F(ConnectionPoolTest, AcquireKeepsConnectionOpenedAfterDeadline) {
 TEST_F(ConnectionPoolTest, AcquireStopsWaitingAtDeadline) {
     Pool pool(testutil::create_store());
     server->probe_delay = 200 * x::telem::MILLISECOND;
-    std::thread first([&] { ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); });
+    std::jthread first([&] { ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); });
     // A created session shows that the first caller is mid-connect, which the slow
     // server keeps it in for several more requests.
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
@@ -826,7 +826,6 @@ TEST_F(ConnectionPoolTest, AcquireStopsWaitingAtDeadline) {
         ),
         errors::DEADLINE_EXCEEDED
     );
-    first.join();
 }
 
 /// @brief it should stop following continuation points once its deadline passes, and
