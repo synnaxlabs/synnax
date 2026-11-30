@@ -26,7 +26,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
@@ -34,6 +37,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Cutover", func() {
@@ -735,4 +739,54 @@ var _ = Describe("Cutover", func() {
 			Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		})
 	})
+
+	It("Should clear the server of a stored config whose device did not move", func(
+		ctx SpecContext,
+	) {
+		dev := e.create(ctx, opcMake, map[string]any{"endpoint": "localhost:4840"})
+		moved := v2.WriteConfig{}
+		moved.Key = uuid.New()
+		moved.Device = dev.Key
+		gone := v2.WriteConfig{}
+		gone.Key = uuid.New()
+		gone.Device = "missing"
+		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
+			uuid.UUID,
+			v2.WriteConfig,
+		]{DB: e.db, Name: config.TableName("opc_write")}))
+		Expect(gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
+			Entries(&[]v2.WriteConfig{moved, gone}).
+			Exec(ctx, e.db)).To(Succeed())
+		Expect(stored.Close()).To(Succeed())
+		svc := open(ctx)
+		Expect(MustSucceed(svc.Write.Read(ctx, e.db, moved.Key))["device"]).
+			To(Equal(device.TypedKey(dev.Key).String()))
+		Expect(MustSucceed(svc.Write.Read(ctx, e.db, gone.Key))["device"]).
+			To(BeNil())
+	})
+
+	DescribeTable("Should refuse to delete a moved server that a task config uses",
+		func(ctx SpecContext, store func(*opcua.Service) config.Store) {
+			_, s := move(ctx, map[string]any{"endpoint": "localhost:4840"})
+			svc := open(ctx)
+			tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+				DB:     e.db,
+				Status: e.statuses,
+				Rack:   e.racks,
+				Device: e.devices,
+				Stores: svc.Stores(),
+			}))
+			MustSucceed(tasks.Create(ctx, store(svc), msgpack.EncodedJSON{
+				"device": s.Key.String(),
+			}))
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Servers.NewWriter(tx).Delete(ctx, s.Key)
+			})).To(MatchError(validate.ErrValidation))
+			Expect(svc.Servers.NewRetrieve().
+				Where(server.MatchKeys(s.Key)).
+				Exists(ctx, e.db)).To(BeTrue())
+		},
+		Entry("read", func(s *opcua.Service) config.Store { return s.Read }),
+		Entry("write", func(s *opcua.Service) config.Store { return s.Write }),
+	)
 })

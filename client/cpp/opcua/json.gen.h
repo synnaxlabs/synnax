@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/opcua/server/json.gen.h"
 #include "client/cpp/opcua/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -104,7 +104,7 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         "stream_rate",
         ::x::telem::Rate(25)
     );
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::opcua::server::Key>>("device");
     result.sampling = parser.has("sampling") ? parse_sampling(parser.child("sampling"))
                                              : Sampling{UnarySampling{}};
     result.channels = parser.field<std::vector<ReadChannel>>(
@@ -125,7 +125,7 @@ inline x::json::json ReadConfig::to_json() const {
         j.update(parent);
     j["sample_rate"] = this->sample_rate;
     j["stream_rate"] = this->stream_rate;
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["sampling"] = ::synnax::opcua::to_json(this->sampling);
     j["channels"] = x::json::to_array(this->channels);
     j["nan_fill_enabled"] = this->nan_fill_enabled;
@@ -134,9 +134,10 @@ inline x::json::json ReadConfig::to_json() const {
 
 inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     WriteConfig result;
-    static_cast<::synnax::task::WriteConfig &>(
+    static_cast<::synnax::task::PersistConfig &>(
         result
-    ) = ::synnax::task::WriteConfig::parse(parser);
+    ) = ::synnax::task::PersistConfig::parse(parser);
+    result.device = parser.field<std::optional<::synnax::opcua::server::Key>>("device");
     result.channels = parser.field<std::vector<WriteChannel>>(
         "channels",
         std::vector<WriteChannel>{}
@@ -146,8 +147,10 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
 
 inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::task::WriteConfig::to_json(); parent.is_object())
+    if (const auto parent = ::synnax::task::PersistConfig::to_json();
+        parent.is_object())
         j.update(parent);
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["channels"] = x::json::to_array(this->channels);
     return j;
 }

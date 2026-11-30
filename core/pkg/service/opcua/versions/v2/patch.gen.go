@@ -60,56 +60,6 @@ func (rc *ReadChannel) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (rc *ReadConfig) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&rc.ReadConfig.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
-	case "auto_start":
-		return patch.Value(&rc.ReadConfig.PersistConfig.StartConfig.AutoStart, c.Next())
-	case "data_saving_disabled":
-		return patch.Value(&rc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
-	case "sample_rate":
-		return patch.Defaulted(&rc.ReadConfig.SampleRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
-		})
-	case "stream_rate":
-		return patch.Defaulted(&rc.ReadConfig.StreamRate, c.Next(), func(def *ReadConfig) {
-			rc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
-		})
-	case "device":
-		return patch.Value(&rc.Device, c.Next())
-	case "sampling":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&rc.Sampling, c, func(def *ReadConfig) {
-				rc.Sampling = def.Sampling
-			})
-		}
-		return rc.Sampling.Patch(c)
-	case "channels":
-		return patch.List(&rc.Channels, c.Next())
-	case "nan_fill_enabled":
-		return patch.Value(&rc.NaNFillEnabled, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (rc *ReadConfig) HashContent(h *content.Hash) {
-	h.Bool(rc.ReadConfig.PersistConfig.StartConfig.AutoStart)
-	h.Bool(rc.ReadConfig.PersistConfig.DataSavingDisabled)
-	h.Float(float64(rc.ReadConfig.SampleRate))
-	h.Float(float64(rc.ReadConfig.StreamRate))
-	h.String(rc.Device)
-	rc.Sampling.HashContent(h)
-	h.Len(len(rc.Channels))
-	for i0 := range rc.Channels {
-		rc.Channels[i0].HashContent(h)
-	}
-	h.Bool(rc.NaNFillEnabled)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (s *Sampling) Patch(c patch.Cursor) error {
 	switch v := s.Variant.(type) {
 	case UnarySampling:
