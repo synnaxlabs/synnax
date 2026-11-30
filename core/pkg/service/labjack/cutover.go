@@ -103,6 +103,36 @@ type legacyProperties struct {
 	} `json:"DO"`
 }
 
+// dropChannels removes the channels of next that no longer exist, with a warning.
+func (s *Service) dropChannels(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	channels *channel.Service,
+	d legacy.Device,
+	next *device.Device,
+) error {
+	dropped, err := s.Devices.DropDangling(ctx, tx, next)
+	if err != nil {
+		return err
+	}
+	exists := func(k channel.Key) (bool, error) {
+		return channels.NewRetrieve().Where(channel.MatchKeys(k)).Exists(ctx, tx)
+	}
+	missing, err := dropMissing(next, exists)
+	if err != nil {
+		return err
+	}
+	if dropped || missing {
+		ins.L.Warn(
+			"dropped channels that no longer exist from a LabJack device",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+		)
+	}
+	return nil
+}
+
 func (s *Service) move(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -115,23 +145,8 @@ func (s *Service) move(
 	if err != nil {
 		return legacy.Quarantine(ctx, tx, ins, d, err.Error())
 	}
-	dropped, err := s.Devices.DropDangling(ctx, tx, &next)
-	if err != nil {
+	if err = s.dropChannels(ctx, tx, ins, channels, d, &next); err != nil {
 		return err
-	}
-	exists := func(k channel.Key) (bool, error) {
-		return channels.NewRetrieve().Where(channel.MatchKeys(k)).Exists(ctx, tx)
-	}
-	missing, err := dropMissing(&next, exists)
-	if err != nil {
-		return err
-	}
-	if dropped || missing {
-		ins.L.Warn(
-			"dropped channels that no longer exist from a LabJack device",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
 	}
 	if shared := resolvePins(&next); len(shared) > 0 {
 		ins.L.Warn(
