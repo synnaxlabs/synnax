@@ -18,14 +18,14 @@ import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
 
-HOST = "admin@192.168.50.30"
-"""The cRIO on the instrument subnet. On NI Linux Real-Time, admin is root."""
+HOST = "admin@10.1.10.230"
+"""The cRIO on the office network. On NI Linux Real-Time, admin is root."""
 KEY = pathlib.Path("C:/hitl/keys/crio")
 """The key of the cRIO, which only the runner's user can read."""
 KNOWN_HOSTS = pathlib.Path("C:/hitl/keys/known_hosts")
 DRIVER = pathlib.Path.home() / "synnax-binaries" / "synnax-driver-nilinuxrt"
 """The Driver that the workflow downloads from the build."""
-RACK_NAME = "NI-cRIO-9041-021061D4"
+RACK_NAME = "synnax-crio-1"
 """The rack the Driver enrolls, named after the cRIO's hostname."""
 
 _DIR = "/home/admin/hitl"
@@ -54,8 +54,8 @@ class CRIOCase(HardwareCase):
     Setup starts the Driver with a new state file, so the Driver enrolls a new rack on
     the Core under test. The Driver stamps samples with the cRIO's clock, so the cRIO
     must sync it to this machine over NTP. The cRIO dials the address the conductor
-    connects to, so that address must reach the Core from the instrument subnet.
-    Teardown stops the Driver, copies its log into the results, and deletes the rack.
+    connects to, so that address must reach the Core from the office network. Teardown
+    stops the Driver, copies its log into the results, and deletes the rack.
     """
 
     rack: sy.Rack
