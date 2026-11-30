@@ -52,13 +52,7 @@ import {
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
-import {
-  isTaskFormat,
-  type Messages,
-  mostRead,
-  readFields,
-  taskFields,
-} from "@/platform/icd/read";
+import { type Field, type Messages, mostRead, readFields } from "@/platform/icd/read";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use as useTree } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
@@ -228,9 +222,7 @@ const EntryDetails = ({
           actions={
             !isPreview && (
               <>
-                {encoding != null && isTaskFormat(encoding) && (
-                  <AddField onClick={onAddField} />
-                )}
+                {encoding != null && <AddField onClick={onAddField} />}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
                   <Icon.Add />
                   Add message
@@ -454,7 +446,7 @@ const EntryPlans = ({ prefix, children }: EntryPlansProps): ReactElement => {
       source.messages.flatMap((read, r): BoundMessage<icd.ReadEntry>[] => {
         const message = messageOf(messages, source, r);
         if (message == null) return [];
-        const fields = readFields(taskFields(message) ?? [], read);
+        const fields = readFields<Field>(message.payload.fields, read);
         return [{ source, read: r, message, fields }];
       }),
     );
