@@ -81,8 +81,6 @@ TEST(TestAuth, LoginSendsAPIKeyProof) {
     const auto mw = std::make_shared<Middleware>(
         std::move(mock_create_client),
         nullptr,
-        nullptr,
-        nullptr,
         api_key_proof("syk_key")
     );
     ASSERT_NIL(mw->authenticate());
@@ -338,8 +336,6 @@ TEST(TestAuth, AuthenticateRejectsNonUUIDCredential) {
     auto *create = mock_create_client.get();
     const auto mw = std::make_shared<Middleware>(
         std::move(mock_create_client),
-        nullptr,
-        nullptr,
         nullptr,
         api_key_proof("syk_key")
     );

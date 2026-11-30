@@ -70,4 +70,3 @@ message StreamerResponse {
   bool ack = 3;
   bool missed = 4;
 }
-
