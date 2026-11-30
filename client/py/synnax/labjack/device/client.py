@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax.labjack.device import actions_gen
 from synnax.labjack.device.actions_gen import Action
 from synnax.labjack.device.types_gen import (
     Cursor,
@@ -86,6 +87,17 @@ class Client:
         """
         req = _DispatchRequest(key=key, actions=normalize(actions))
         self._client.send("/labjack/device/dispatch", req, Empty)
+
+    def rename(self, key: Key, name: str) -> None:
+        """Renames a device.
+
+        :param key: The key of the device.
+        :param name: The new name of the device.
+        :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        self.dispatch(key, action)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes devices with their statuses. Deleting a missing device succeeds.

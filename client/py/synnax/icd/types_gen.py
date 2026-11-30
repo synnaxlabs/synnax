@@ -107,7 +107,7 @@ class ConstantTimestampDefault(BaseModel):
 
 
 class NowTimestampDefault(BaseModel):
-    """Is the time of each read or write."""
+    """Is the time of each write. A read ignores it."""
 
     type: Literal["now"] = "now"
 
@@ -127,7 +127,7 @@ class ConstantUUIDDefault(BaseModel):
 
 
 class RandomUUIDDefault(BaseModel):
-    """Is a new random UUID for each read or write."""
+    """Is a new random UUID for each write. A read ignores it."""
 
     type: Literal["random"] = "random"
 
@@ -214,6 +214,28 @@ WriteValue = Annotated[
     | JSONWriteValue
     | UUIDWriteValue
     | BytesWriteValue,
+    Field(discriminator="type"),
+]
+
+
+class IntegerRawValue(BaseModel):
+    """Is a signed integer."""
+
+    type: Literal["integer"] = "integer"
+    value: payload_.Integer = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+class UnsignedRawValue(BaseModel):
+    """Is an unsigned integer."""
+
+    type: Literal["unsigned"] = "unsigned"
+    value: payload_.Unsigned = Field(ge=0, le=18446744073709551615)
+
+
+# Is a raw value of an integer binary field. It matches a decoded value that is
+# the same number, whatever its variant.
+RawValue = Annotated[
+    IntegerRawValue | UnsignedRawValue,
     Field(discriminator="type"),
 ]
 
@@ -308,32 +330,6 @@ class WriteBaseBinding(BaseModel):
     """
 
     field: FieldKey
-
-
-class CANIdentifier(BaseModel):
-    """Matches a CAN frame by arbitration identifier."""
-
-    type: Literal["can"] = "can"
-    id: int = Field(default=0, ge=0, le=4294967295)
-    extended: bool = False
-    fd: bool = False
-    bitrate_switched: bool = False
-    mask: int | None = Field(default=None, ge=0, le=4294967295)
-
-
-class FieldIdentifier(BaseModel):
-    """Matches a binary frame by the raw value of one of its fields."""
-
-    type: Literal["field"] = "field"
-    field: FieldKey
-    value: int = Field(default=0, ge=-2147483648, le=2147483647)
-
-
-# Selects which frames on a bus belong to a binary message.
-Identifier = Annotated[
-    CANIdentifier | FieldIdentifier,
-    Field(discriminator="type"),
-]
 
 
 class FloatJSONMatch(JSONBaseMatch):
@@ -438,6 +434,32 @@ class SlipFraming(BaseModel):
 # Splits a byte stream into frames. The type field selects how.
 Framing = Annotated[
     DelimitedFraming | FixedFraming | SyncFraming | CobsFraming | SlipFraming,
+    Field(discriminator="type"),
+]
+
+
+class CANIdentifier(BaseModel):
+    """Matches a CAN frame by arbitration identifier."""
+
+    type: Literal["can"] = "can"
+    id: int = Field(default=0, ge=0, le=4294967295)
+    extended: bool = False
+    fd: bool = False
+    bitrate_switched: bool = False
+    mask: int | None = Field(default=None, ge=0, le=4294967295)
+
+
+class FieldIdentifier(BaseModel):
+    """Matches a binary frame by the raw value of one of its fields."""
+
+    type: Literal["field"] = "field"
+    field: FieldKey
+    value: RawValue
+
+
+# Selects which frames on a bus belong to a binary message.
+Identifier = Annotated[
+    CANIdentifier | FieldIdentifier,
     Field(discriminator="type"),
 ]
 
@@ -637,8 +659,8 @@ class BytesJSONField(JSONBaseField):
     default: str | None = None
 
 
-# Is a field read from a JSON document. With no default, a read needs its value
-# and a write needs a channel.
+# Is a field read from a JSON document. With no default, or a now or random
+# default, a read needs its value. With no default, a write needs a channel.
 JSONField = Annotated[
     FloatJSONField
     | IntegerJSONField

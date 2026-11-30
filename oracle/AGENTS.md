@@ -1,4 +1,4 @@
-Go development rules for this module: @../docs/claude/toolchains/go.md
+Go development rules for this module: @../docs/agents/toolchains/go.md
 
 # Oracle
 
@@ -189,9 +189,10 @@ to a type so that it can mean absence.
 An `@ref` scalar with a zero default (`= 0`, `= ""`) holds no target while it is zero.
 This is the "not applicable" default above, so use it only where no valid key is zero. A
 `detach` reference needs `X?`, an array, or a zero default. A required field in an array
-element also detaches: the detach drops the element. The same rules hold for top-level
-and nested fields. A nested `map<K, Key>` holds one target per value, and its detach
-drops the entry. A walk also reaches through the values of a map of structs.
+element or a map value also detaches: the detach drops the element or the entry. The
+same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one target
+per value, and its detach drops the entry. A walk also reaches through the values of a
+map of structs.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -276,14 +277,18 @@ breaks the rule. The analyzer rejects it on a type, in a struct with a type para
 that has no default, and on fields it cannot compare.
 
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
-optional field only when present. Go, Zod, and Pydantic check it, so the analyzer
-refuses syntax that RE2, JavaScript, and Rust read differently: a `(?` group other than
-`(?:`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`, `\w`, `\W`, `\s`,
-`\S`, `\b`, `\B`, `[[:`, `[]`, and `[^]`. Go does not compile lookaround or
-backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, and explicit whitespace sets. Use it for
-a format that every client must refuse, such as a host. `@go validate pattern` is the
-same rule for Go only, so clients still read a stored value that breaks it. The analyzer
-rejects a field with both, and a regex Go cannot compile.
+optional field only when present. Go, Zod, Pydantic, and C++ check it, so the analyzer
+refuses syntax that RE2, JavaScript, Rust, and C++ ECMAScript read differently: a `(?`
+group other than `(?:`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`,
+`\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\a`, `\x`, `\<`, `\>`, a digit escape, a brace that
+is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an unescaped
+`.`, and non-ASCII text. C++ matches bytes, Go runes, and JavaScript UTF-16 units, so
+`\x`, digit escapes, and the last three differ on non-ASCII input. Go does not compile
+lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
+whitespace sets. Use it for a format that every client must refuse, such as a host.
+`@go validate pattern` is the same rule for Go only, so clients still read a stored
+value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
+compile.
 
 ## Contextual validation
 
@@ -329,6 +334,13 @@ number with `@pb number N` and reserve the old one with `@pb reserved N` on the 
 or inline union variant, so old and new readers skip each other's field. One
 `@pb reserved` line lists every reserved number. A number two fields share, or a field
 on a reserved number, fails generation.
+
+An enum starts with `<ENUM>_UNSPECIFIED = 0`, so an unset field fails to decode, and
+numbers its members from 1. An enum whose first member is `unspecified` keeps that
+member as 0, so an unset field decodes as that member. `@pb legacy_numbers` keeps the
+numbers a stable release shipped instead. Use it only for an enum that must cross a
+minor-version boundary: the Driver's version-mismatch status carries the status
+`Variant` and the resource `Type`.
 
 ## Path actions
 

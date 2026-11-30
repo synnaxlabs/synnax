@@ -103,7 +103,7 @@ var _ = Describe("Binary", func() {
 		// identified returns a message named name that kind with value identifies.
 		identified := func(
 			name string,
-			value int32,
+			value payload.Unsigned,
 			fields ...icd.BinaryField,
 		) codec.BinaryMessage {
 			kind := byteField("kind", 0)
@@ -112,7 +112,9 @@ var _ = Describe("Binary", func() {
 				Payload: icd.BinaryPayload{
 					Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
 						Field: kind.Base().Key,
-						Value: value,
+						Value: icd.RawValue{
+							Variant: icd.UnsignedRawValue{Value: value},
+						},
 					}},
 					Fields: append([]icd.BinaryField{kind}, fields...),
 				},
@@ -149,7 +151,7 @@ var _ = Describe("Binary", func() {
 			Payload: icd.BinaryPayload{
 				Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
 					Field: kind.Base().Key,
-					Value: 1,
+					Value: icd.RawValue{Variant: icd.UnsignedRawValue{Value: 1}},
 				}},
 				Fields: []icd.BinaryField{kind, v},
 			},

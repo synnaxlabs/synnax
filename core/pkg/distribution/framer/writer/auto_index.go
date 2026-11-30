@@ -143,5 +143,6 @@ func (g *stampGroup) next(now telem.TimeStamp) telem.Series {
 		stamps[j] = t0 + telem.TimeStamp(j)
 	}
 	g.last = stamps[len(stamps)-1]
+	series.Clock = g.index
 	return series
 }

@@ -230,6 +230,21 @@ var _ = Describe("FS", func() {
 						Expect(buf).To(Equal([]byte("oldoldoldnewnew")))
 						Expect(f.Close()).To(Succeed())
 					})
+					It("Should append at the end after another handle writes", func() {
+						flag := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+						a := MustSucceed(fs.Open("test_file.txt", flag))
+						b := MustSucceed(fs.Open("test_file.txt", flag))
+						Expect(a.Write([]byte("aa"))).To(Equal(2))
+						Expect(b.Write([]byte("bb"))).To(Equal(2))
+						Expect(a.Write([]byte("cc"))).To(Equal(2))
+						Expect(a.Close()).To(Succeed())
+						Expect(b.Close()).To(Succeed())
+						f := MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
+						buf := make([]byte, 6)
+						Expect(f.Read(buf)).To(Equal(6))
+						Expect(buf).To(Equal([]byte("aabbcc")))
+						Expect(f.Close()).To(Succeed())
+					})
 					It("Should overwrite when there is no Append flag", func() {
 						f := MustSucceed(
 							fs.Open("test_file.txt", os.O_CREATE|os.O_WRONLY),
