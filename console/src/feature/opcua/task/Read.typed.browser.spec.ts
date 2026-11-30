@@ -71,13 +71,16 @@ const createDraft = async (device: string, channels: OPCUA.Task.ReadChannel[]) =
     OPCUA.Task.READ_SCHEMAS,
   );
 
-const deploy = async (taskKey: string, nodeName: string) => {
+const deploy = async (
+  taskKey: string,
+  { nodeName, nodeId }: OPCUA.Task.ReadChannel,
+) => {
   const { container, unmount } = await renderTaskFormTab(
     OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE],
     { client, taskKey },
   );
   await awaitEditableForm();
-  await screen.findByText(new RegExp(nodeName));
+  await screen.findByText(`${nodeName} ${nodeId}`);
   const deployed = await deployAndAwaitTask(
     client,
     container,
@@ -95,7 +98,7 @@ describe("Read with typed servers", () => {
     const server = await createServer(rack.key, "opc.tcp://localhost:4840");
     const channels = [createReadChannel(), createReadChannel()];
     const draft = await createDraft(server.key, channels);
-    const first = await deploy(draft.key, channels[0].nodeName);
+    const first = await deploy(draft.key, channels[0]);
     expect(first.rack).toBe(rack.key);
     const keys = first.config.channels.map(({ channel }) => channel);
     keys.forEach((key) => expect(key).not.toBe(0));
@@ -114,7 +117,7 @@ describe("Read with typed servers", () => {
     );
     expect(reads).toHaveLength(2);
 
-    const second = await deploy(draft.key, channels[0].nodeName);
+    const second = await deploy(draft.key, channels[0]);
     expect(second.config.channels.map(({ channel }) => channel)).toEqual(keys);
     const after = await client.opcua.servers.retrieve({ key: server.key });
     expect(after.reads).toEqual(reads);
