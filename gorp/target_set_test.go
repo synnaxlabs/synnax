@@ -64,37 +64,11 @@ var _ = Describe("OnTargetSet through a chain of Use references", func() {
 		jobs    *gorp.Table[string, chainJob]
 		// hooked holds "table:key" for each hook run, in order.
 		hooked []string
-		// formatsWatch is true when the format table watches the enum table.
-		formatsWatch bool
+		// formatWatched is true when the format table watches the enum table.
+		formatWatched bool
 	)
-	open := func(ctx SpecContext) {
+	openJobs := func(ctx SpecContext) {
 		GinkgoHelper()
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
-		StartRun(db.Run)
-		enums = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, chainEnum]{
-			DB:   db,
-			Name: "enum",
-		}))
-		formatHooks := map[string]func(context.Context, gorp.Tx, chainFormat) error{}
-		if formatsWatch {
-			formatHooks["enum"] = func(_ context.Context, _ gorp.Tx, f chainFormat) error {
-				hooked = append(hooked, "format:"+f.Key)
-				return nil
-			}
-		}
-		formats = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, chainFormat]{
-			DB:   db,
-			Name: "format",
-			References: []gorp.Reference[string, chainFormat]{
-				keyRef("enums", "enum", gorp.Use, func(f *chainFormat) []string {
-					return f.Enums
-				}),
-				keyRef("links", "format", gorp.Use, func(f *chainFormat) []string {
-					return f.Links
-				}),
-			},
-			OnTargetSet: formatHooks,
-		}))
 		jobs = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, chainJob]{
 			DB:   db,
 			Name: "job",
@@ -130,70 +104,96 @@ var _ = Describe("OnTargetSet through a chain of Use references", func() {
 		GinkgoHelper()
 		Expect(jobs.NewCreate().Entry(&j).Exec(ctx, db)).To(Succeed())
 	}
-	BeforeEach(func() {
+	// setEnum writes the enum with key again and returns the hooks it ran.
+	setEnum := func(ctx SpecContext, key string) []string {
+		GinkgoHelper()
 		hooked = nil
-		formatsWatch = false
+		createEnum(ctx, key)
+		return hooked
+	}
+	BeforeEach(func() { formatWatched = false })
+	JustBeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		StartRun(db.Run)
+		enums = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, chainEnum]{
+			DB:   db,
+			Name: "enum",
+		}))
+		formatHooks := map[string]func(context.Context, gorp.Tx, chainFormat) error{}
+		if formatWatched {
+			formatHooks["enum"] = func(_ context.Context, _ gorp.Tx, f chainFormat) error {
+				hooked = append(hooked, "format:"+f.Key)
+				return nil
+			}
+		}
+		formats = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, chainFormat]{
+			DB:   db,
+			Name: "format",
+			References: []gorp.Reference[string, chainFormat]{
+				keyRef("enums", "enum", gorp.Use, func(f *chainFormat) []string {
+					return f.Enums
+				}),
+				keyRef("links", "format", gorp.Use, func(f *chainFormat) []string {
+					return f.Links
+				}),
+			},
+			OnTargetSet: formatHooks,
+		}))
+		openJobs(ctx)
+		createEnum(ctx, "e1")
 	})
 
 	It("Should run the hook of an entry that holds the target through another entry",
 		func(ctx SpecContext) {
-			open(ctx)
-			createEnum(ctx, "e1")
 			createFormat(ctx, chainFormat{Key: "f1", Enums: []string{"e1"}})
 			createJob(ctx, chainJob{Key: "j1", Formats: []string{"f1"}})
-			hooked = nil
-			createEnum(ctx, "e1")
-			Expect(hooked).To(Equal([]string{"job:j1"}))
+			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
 		})
-
-	It("Should run the hooks of nearer holders first", func(ctx SpecContext) {
-		formatsWatch = true
-		open(ctx)
-		createEnum(ctx, "e1")
-		createFormat(ctx, chainFormat{Key: "f1", Enums: []string{"e1"}})
-		createJob(ctx, chainJob{Key: "j1", Formats: []string{"f1"}})
-		hooked = nil
-		createEnum(ctx, "e1")
-		Expect(hooked).To(Equal([]string{"format:f1", "job:j1"}))
-	})
 
 	It("Should run the hook of an entry that holds the target through two paths once",
 		func(ctx SpecContext) {
-			open(ctx)
-			createEnum(ctx, "e1")
 			createFormat(ctx, chainFormat{Key: "f1", Enums: []string{"e1"}})
 			createFormat(ctx, chainFormat{Key: "f2", Enums: []string{"e1"}})
 			createJob(ctx, chainJob{Key: "j1", Formats: []string{"f1", "f2"}})
-			hooked = nil
-			createEnum(ctx, "e1")
-			Expect(hooked).To(Equal([]string{"job:j1"}))
+			Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
 		})
-
-	It("Should run each hook once through a cycle of Use references", func(
-		ctx SpecContext,
-	) {
-		formatsWatch = true
-		open(ctx)
-		createEnum(ctx, "e1")
-		createFormat(ctx, chainFormat{Key: "f2"})
-		createFormat(ctx, chainFormat{
-			Key:   "f1",
-			Enums: []string{"e1"},
-			Links: []string{"f2"},
-		})
-		createFormat(ctx, chainFormat{Key: "f2", Links: []string{"f1"}})
-		hooked = nil
-		createEnum(ctx, "e1")
-		Expect(hooked).To(Equal([]string{"format:f1", "format:f2"}))
-	})
 
 	It("Should not follow a Place reference", func(ctx SpecContext) {
-		open(ctx)
-		createEnum(ctx, "e1")
 		createFormat(ctx, chainFormat{Key: "f1", Enums: []string{"e1"}})
 		createJob(ctx, chainJob{Key: "j1", Placed: "f1"})
-		hooked = nil
-		createEnum(ctx, "e1")
-		Expect(hooked).To(BeEmpty())
+		Expect(setEnum(ctx, "e1")).To(BeEmpty())
+	})
+
+	It("Should follow the tables that are open at each write", func(ctx SpecContext) {
+		createFormat(ctx, chainFormat{Key: "f1", Enums: []string{"e1"}})
+		createJob(ctx, chainJob{Key: "j1", Formats: []string{"f1"}})
+		Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+		Expect(jobs.Close()).To(Succeed())
+		Expect(setEnum(ctx, "e1")).To(BeEmpty())
+		openJobs(ctx)
+		Expect(setEnum(ctx, "e1")).To(Equal([]string{"job:j1"}))
+	})
+
+	Context("When the format table watches the enum table", func() {
+		BeforeEach(func() { formatWatched = true })
+
+		It("Should run the hooks of nearer holders first", func(ctx SpecContext) {
+			createFormat(ctx, chainFormat{Key: "f1", Enums: []string{"e1"}})
+			createJob(ctx, chainJob{Key: "j1", Formats: []string{"f1"}})
+			Expect(setEnum(ctx, "e1")).To(Equal([]string{"format:f1", "job:j1"}))
+		})
+
+		It("Should run each hook once through a cycle of Use references", func(
+			ctx SpecContext,
+		) {
+			createFormat(ctx, chainFormat{Key: "f2"})
+			createFormat(ctx, chainFormat{
+				Key:   "f1",
+				Enums: []string{"e1"},
+				Links: []string{"f2"},
+			})
+			createFormat(ctx, chainFormat{Key: "f2", Links: []string{"f1"}})
+			Expect(setEnum(ctx, "e1")).To(Equal([]string{"format:f1", "format:f2"}))
+		})
 	})
 })

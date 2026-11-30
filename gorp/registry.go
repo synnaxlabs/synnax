@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -81,7 +82,7 @@ type detachOp struct {
 // registry holds the tables of a DB that take part in references, by name, and the
 // open tables that have indexes, by key prefix.
 type registry struct {
-	// mu guards tables, names, referencing, indexed, and spaces.
+	// mu guards tables, names, referencing, indexed, spaces, and watches.
 	mu     sync.RWMutex
 	tables map[string]registeredTable
 	// names maps a key prefix to the name of the registered table that stores under it.
@@ -92,6 +93,10 @@ type registry struct {
 	indexed map[string][]any
 	// spaces maps the name of a space of unique indexes to its *uniqueSpace.
 	spaces map[string]any
+	// watches caches the watchPlan of each table name. A change to tables or
+	// referencing
+	// clears it.
+	watches map[string]watchPlan
 }
 
 func newRegistry() *registry {
@@ -101,6 +106,7 @@ func newRegistry() *registry {
 		referencing: make(map[string][]registeredReference),
 		indexed:     make(map[string][]any),
 		spaces:      make(map[string]any),
+		watches:     make(map[string]watchPlan),
 	}
 }
 
@@ -151,6 +157,7 @@ func (r *registry) register(name string, prefix []byte, table registeredTable) e
 	}
 	r.tables[name] = table
 	r.names[string(prefix)] = name
+	clear(r.watches)
 	return nil
 }
 
@@ -172,6 +179,7 @@ func (r *registry) addReferences(refs []registeredReference) {
 			r.referencing[target] = append(r.referencing[target], ref)
 		}
 	}
+	clear(r.watches)
 }
 
 // unregister removes the table named name and its references from r, and calls leave
@@ -180,6 +188,7 @@ func (r *registry) unregister(name string, prefix []byte, leave func(*registry))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	leave(r)
+	clear(r.watches)
 	delete(r.tables, name)
 	delete(r.names, string(prefix))
 	for target, refs := range r.referencing {
@@ -238,12 +247,37 @@ func (r *registry) dependents(
 	return out, nil
 }
 
-// watchPaths returns, by the name of a target table, the Use references to that table
-// that lie on a chain of Use references from the table named table to a table that
-// watches it. It returns nil when no such chain exists.
-func (r *registry) watchPaths(table string) map[string][]registeredReference {
+// watchPlan is the part of a write's walk to the entries that watch it that depends
+// only on the tables and their references.
+type watchPlan struct {
+	// refs maps the name of a table to the Use references to it that lie on a chain of
+	// Use references from the written table to a table that watches it.
+	refs map[string][]registeredReference
+	// watching maps the name of each table that watches the written table to the table.
+	watching map[string]registeredTable
+}
+
+// watchPlan returns the watchPlan of a write to the table named table. Its refs are nil
+// when no table watches it through a chain of Use references.
+func (r *registry) watchPlan(table string) watchPlan {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
+	p, ok := r.watches[table]
+	r.mu.RUnlock()
+	if ok {
+		return p
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok = r.watches[table]; !ok {
+		p = r.planWatch(table)
+		r.watches[table] = p
+	}
+	return p
+}
+
+// planWatch builds the watchPlan of a write to the table named table. The caller holds
+// the lock of r.
+func (r *registry) planWatch(table string) watchPlan {
 	type edge struct {
 		target string
 		ref    registeredReference
@@ -266,15 +300,16 @@ func (r *registry) watchPaths(table string) map[string][]registeredReference {
 		}
 		frontier = next
 	}
-	useful := set.Set[string]{}
+	watching := make(map[string]registeredTable)
 	for t := range reached {
 		if rt, ok := r.tables[t]; ok && rt.watches(table) {
-			useful.Add(t)
+			watching[t] = rt
 		}
 	}
-	if len(useful) == 0 {
-		return nil
+	if len(watching) == 0 {
+		return watchPlan{}
 	}
+	useful := set.New(slices.Collect(maps.Keys(watching))...)
 	for grew := true; grew; {
 		grew = false
 		for _, e := range edges {
@@ -284,29 +319,30 @@ func (r *registry) watchPaths(table string) map[string][]registeredReference {
 			}
 		}
 	}
-	paths := make(map[string][]registeredReference)
+	refs := make(map[string][]registeredReference)
 	for _, e := range edges {
 		if useful.Contains(e.ref.ownerTable()) {
-			paths[e.target] = append(paths[e.target], e.ref)
+			refs[e.target] = append(refs[e.target], e.ref)
 		}
 	}
-	return paths
+	return watchPlan{refs: refs, watching: watching}
 }
 
-// targetSet runs the target hook of each entry that holds target through a chain of
-// Use references, when the table of the entry watches the table of target. It runs the
-// hooks of the entries that hold target directly first, then those one link further,
-// and the hook of each entry once.
-func (r *registry) targetSet(ctx context.Context, tx Tx, target Target) error {
-	paths := r.watchPaths(target.Table)
-	if paths == nil {
-		return nil
-	}
+// targetSet runs the target hook of each entry that holds target through a chain of Use
+// references, when the table of the entry watches the table of target. p is the
+// watchPlan of the table of target. targetSet runs the hooks of the entries that hold
+// target directly first, then those one link further, and the hook of each entry once.
+func (r *registry) targetSet(
+	ctx context.Context,
+	tx Tx,
+	p watchPlan,
+	target Target,
+) error {
 	seen := set.Set[Target]{target: {}}
 	for frontier := []Target{target}; len(frontier) > 0; {
 		var holders []Target
 		for _, t := range frontier {
-			for _, ref := range paths[t.Table] {
+			for _, ref := range p.refs[t.Table] {
 				keys, err := ref.dependents(ctx, tx, t)
 				if err != nil {
 					return err
@@ -321,14 +357,11 @@ func (r *registry) targetSet(ctx context.Context, tx Tx, target Target) error {
 			}
 		}
 		for _, h := range holders {
-			owner, err := r.table(h.Table)
-			if err != nil {
-				return err
-			}
-			if !owner.watches(target.Table) {
+			owner, ok := p.watching[h.Table]
+			if !ok {
 				continue
 			}
-			if err = owner.targetSet(ctx, tx, h.Key, target.Table); err != nil {
+			if err := owner.targetSet(ctx, tx, h.Key, target.Table); err != nil {
 				return err
 			}
 		}
