@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { opcua, status, TimeSpan } from "@synnaxlabs/client";
+import { type opcua, status, TimeSpan } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
-import { Access, type Flux } from "@synnaxlabs/pluto";
+import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 
 import { NETWORK as DEVICE_NETWORK } from "@/feature/opcua/device/network";
@@ -28,7 +28,6 @@ import {
   ZERO_FORM_VALUES,
 } from "@/feature/opcua/server/form";
 import { Analytics } from "@/platform/analytics";
-import { Command } from "@/platform/command";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 
@@ -195,14 +194,3 @@ const ENDPOINT_INPUT_PROPS = {
   placeholder: "opc.tcp://localhost:4840",
   autoFocus: true,
 } as const;
-
-const ConnectCommand = Command.create({
-  key: "opc_ua_connect_server",
-  name: "Connect OPC UA server",
-  icon: <Icon.Logo.OPCUA />,
-  useOnSelect: useConnectModal,
-  useVisible: () => Access.useCreateGranted(opcua.server.TYPE_RESOURCE_ID),
-});
-
-/** The palette commands of typed OPC UA servers. */
-export const COMMANDS = [ConnectCommand];
