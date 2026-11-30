@@ -431,8 +431,10 @@ func getPath(t resolution.Type, lang string) string {
 }
 
 // validateLengthRules errors on a min_length or max_length rule on a field whose type
-// is not a string or bytes, such as a uuid, a number, or an array. It also errors on a
-// max_length rule on bytes in a type that generates Go, which has no check for it.
+// is not a string, bytes, or a T[] list, such as a uuid or a number. It also errors on
+// a max_length rule on a list or, in a type that generates Go, on bytes, which have no
+// check for it, and on a min_length rule on a list with a default, since an absent list
+// must fail.
 func validateLengthRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
 		form, ok := t.Form.(resolution.StructForm)
@@ -454,10 +456,30 @@ func validateLengthRules(table *resolution.Table, diag *diagnostics.Files) {
 				}
 			}
 			switch base := resolution.PrimitiveBase(typeRef, table); {
-			case base != "string" && base != "bytes":
+			case validation.IsList(typeRef) && rules.MaxLength != nil:
 				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-					"%s.%s has a length rule, but its type is not a string or bytes",
+					"%s.%s has a max_length rule, which a list cannot have",
 					t.QualifiedName, f.Name,
+				))
+			case validation.IsList(typeRef) && *rules.MinLength < 1:
+				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+					"%s.%s has a min_length rule below 1, which a list cannot have",
+					t.QualifiedName, f.Name,
+				))
+			case validation.IsList(typeRef) && f.Default != nil:
+				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(
+					nil,
+					"%s.%s has a min_length rule and a default, which a list cannot have",
+					t.QualifiedName,
+					f.Name,
+				))
+			case validation.IsList(typeRef):
+			case base != "string" && base != "bytes":
+				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(
+					nil,
+					"%s.%s has a length rule, but its type is not a string, bytes, or a list",
+					t.QualifiedName,
+					f.Name,
 				))
 			case base == "bytes" && rules.MaxLength != nil && generatesIn(t, "go"):
 				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
@@ -946,6 +968,98 @@ func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// validateIncreasingRules errors on an increasing rule outside a T[] field, on a bare
+// one whose items are not numbers, and on one whose key is not a required number field
+// of the item struct.
+func validateIncreasingRules(table *resolution.Table, diag *diagnostics.Files) {
+	for _, t := range table.Types {
+		form, ok := t.Form.(resolution.StructForm)
+		if !ok {
+			if validation.Parse(t.Domains["validate"]).Increasing != nil {
+				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+					"%s has an increasing rule, but only a T[] field can have one",
+					t.QualifiedName,
+				))
+			}
+			continue
+		}
+		for _, f := range resolution.OwnedFields(t, form, table) {
+			key := validation.Parse(f.Domains["validate"]).Increasing
+			if key == nil {
+				continue
+			}
+			if problem := increasingProblem(f, *key, table); problem != "" {
+				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+					"%s.%s has an increasing rule, but %s",
+					t.QualifiedName, f.Name, problem,
+				))
+			}
+		}
+	}
+}
+
+// increasingProblem returns why the increasing rule with key cannot apply to f, or ""
+// when it can.
+func increasingProblem(f resolution.Field, key string, table *resolution.Table) string {
+	if !validation.IsList(f.Type) || len(f.Type.TypeArgs) == 0 {
+		return "only a T[] field can have one"
+	}
+	elem := f.Type.TypeArgs[0]
+	if key == "" {
+		if !resolution.IsNumberPrimitive(resolution.PrimitiveBase(elem, table)) {
+			return "its items are not numbers, so it must name a field of the item"
+		}
+		if handInTS(elem, table) {
+			return "its items are a hand-written TypeScript type"
+		}
+		return ""
+	}
+	item, ok := elem.Resolve(table)
+	if !ok {
+		return "its items are not structs"
+	}
+	if _, ok := item.Form.(resolution.StructForm); !ok {
+		return "its items are not structs"
+	}
+	field, ok := lo.Find(
+		resolution.UnifiedFields(item, table),
+		func(u resolution.Field) bool { return u.Name == key },
+	)
+	if !ok {
+		return fmt.Sprintf("%s has no field %s", item.QualifiedName, key)
+	}
+	if field.Optional ||
+		!resolution.IsNumberPrimitive(resolution.PrimitiveBase(field.Type, table)) {
+		return fmt.Sprintf("its key %s is not a required number field", key)
+	}
+	if handInTS(field.Type, table) {
+		return fmt.Sprintf("its key %s has a hand-written TypeScript type", key)
+	}
+	return ""
+}
+
+// handInTS reports whether ref or a type it aliases is hand-written in TypeScript,
+// such as telem.TimeStamp, whose values are class instances that do not compare.
+func handInTS(ref resolution.TypeRef, table *resolution.Table) bool {
+	for {
+		t, ok := ref.Resolve(table)
+		if !ok {
+			return false
+		}
+		if omit.IsHand(t, "ts") {
+			return true
+		}
+		switch form := t.Form.(type) {
+		case resolution.AliasForm:
+			ref = form.Target
+		case resolution.DistinctForm:
+			ref = form.Base
+		default:
+			return false
 		}
 	}
 }

@@ -309,6 +309,7 @@ exports_go:
 exports_py:
   - *client_py
   - *py
+  - .github/exports-py.json
   - integration/**
   - scripts/check_exports_py.py
 
