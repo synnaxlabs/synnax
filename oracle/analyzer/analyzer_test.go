@@ -1283,6 +1283,18 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 		})
 
+		It(
+			"Should accept a finite rule on a type parameter with a float default",
+			func() {
+				_, diag := Analyze(`
+				Range struct<T extends numeric = float64> {
+					lower T { @validate finite }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
 		DescribeTable(
 			"Should reject a finite rule on a type that is not a float",
 			func(source, want string) {
@@ -1303,6 +1315,11 @@ Node union on variant {
 			Entry("a distinct integer", `
 				Count int32 { @validate finite }
 			`, "test.Count has a finite rule, but its type is not a float"),
+			Entry("a type parameter with an integer default", `
+				Range struct<T extends numeric = int32> {
+					lower T { @validate finite }
+				}
+			`, "test.Range.lower has a finite rule, but its type is not a float"),
 		)
 
 		DescribeTable(
