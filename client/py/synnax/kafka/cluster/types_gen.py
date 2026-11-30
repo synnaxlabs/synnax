@@ -27,6 +27,11 @@ from synnax import (
 from synnax.resource import ID
 from x import filter, net, validate
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -62,6 +67,18 @@ class Read(BaseModel):
     pointer: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
+
+
+class Order(BaseModel):
+    """Is a sort of clusters.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class PlaintextTransport(BaseModel):
@@ -140,9 +157,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the cluster at the position.
+        name: Is the name of the cluster at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class NoneAuth(BaseModel):
@@ -184,6 +203,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the clusters to retrieve. An absent where selects all of them.
         search_term: Keeps the clusters that match the term, closest match first.
+        order: Sorts the clusters. An absent order sorts them by key.
         after: Starts the clusters strictly past this position in their order.
         limit: Is the most clusters to return.
         include_status: Includes the status of each record.
@@ -193,6 +213,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False

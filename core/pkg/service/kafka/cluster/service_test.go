@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -738,6 +739,90 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("name", "Mixer"))).
 				To(MatchError(query.ErrNotFound))
 		})
+	})
+
+	Describe("OrderBy", func() {
+		var (
+			breaker cluster.Cluster
+			keys    []cluster.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			names := []string{"Valve", "amber", "Breaker"}
+			keys = make([]cluster.Key, 0, len(names))
+			for _, name := range names {
+				c := newCluster()
+				c.Name = name
+				Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+				keys = append(keys, c.Key)
+				breaker = c
+			}
+			// An ordered retrieve reads only committed index state.
+			Expect(tx.Commit(ctx)).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, keys...)
+				})).To(Succeed())
+			})
+		})
+		names := func(ctx SpecContext, o cluster.Order) []string {
+			GinkgoHelper()
+			var res []cluster.Cluster
+			Expect(svc.NewRetrieve().
+				Where(cluster.MatchKeys(keys...)).
+				OrderBy(o).
+				Entries(&res).
+				Exec(ctx, db)).To(Succeed())
+			return lo.Map(res, func(c cluster.Cluster, _ int) string {
+				return c.Name
+			})
+		}
+
+		DescribeTable(
+			"Should walk the clusters by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				Expect(names(ctx, cluster.OrderByName(dir))).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := cluster.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+				Expect(names(ctx, o)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+		)
+
+		DescribeTable(
+			"Should match names in their exact case",
+			func(ctx SpecContext, match, expected []string) {
+				var res []cluster.Cluster
+				Expect(svc.NewRetrieve().
+					Where(cluster.MatchNames(match...)).
+					Entries(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(lo.Map(res, func(c cluster.Cluster, _ int) string {
+					return c.Name
+				})).To(ConsistOf(expected))
+			},
+			Entry(
+				"the same case",
+				[]string{"Valve", "amber"},
+				[]string{"Valve", "amber"},
+			),
+			Entry("another case", []string{"VALVE", "Amber"}, []string{}),
+		)
 	})
 
 	Describe("Delete", func() {

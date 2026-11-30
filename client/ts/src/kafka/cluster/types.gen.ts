@@ -20,6 +20,10 @@ import { secret } from "@/secret";
 import { status } from "@/status";
 import { tls } from "@/tls";
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 /** Credentials carries the user name and password of a SASL mechanism. */
 export const credentialsZ = z.object({
   /** username is the user name to authenticate with. */
@@ -56,6 +60,15 @@ export const readZ = z.object({
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
 export interface Read extends z.infer<typeof readZ> {}
+
+/** Order is a sort of clusters. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort by key. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -186,6 +199,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the cluster at the position. */
   key: keyZ,
+  /** name is the name of the cluster at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -198,6 +213,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the clusters that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the clusters. An absent order sorts them by key. */
+  order: orderZ.optional(),
   /** after starts the clusters strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most clusters to return. */
