@@ -9,11 +9,13 @@
 
 import { icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { array } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { ICD } from "@/platform/icd";
 import { createEntry } from "@/platform/icd/testutil";
+import type { Task } from "@/platform/task";
 
 const client = createTestClient();
 
@@ -71,15 +73,16 @@ describe("ICD.configureEntries", () => {
       await createEntry(client, text("temperature")),
       await createEntry(client, text("pressure")),
     ];
-    const stored: ICD.StoredReads = {};
-    // The third create, the index of entry 2, fails after entry 1 has its channels.
+    const stored: Task.StoredChannels["read"] = {};
     const original = client.channels.create.bind(client.channels);
-    let calls = 0;
     const create = vi
       .spyOn(client.channels, "create")
-      .mockImplementation(async (...args: Parameters<typeof original>) => {
-        if (++calls === 3) throw new Error("connection lost");
-        return await original(...args);
+      .mockImplementation(async (channels, options) => {
+        if (
+          array.toArray(channels).some(({ name }) => name.startsWith(`${dev.name}_2_`))
+        )
+          throw new Error("connection lost");
+        return await original(channels, options);
       });
     // A failed deploy drops its copy of the config, so the retry starts from entries.
     const failed = structuredClone(entries);

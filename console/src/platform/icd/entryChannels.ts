@@ -34,9 +34,6 @@ const writtenChannels = (entries: icd.ReadEntry[]): Set<channel.Key> => {
   return written;
 };
 
-/** The channels that deploys made for a device, by the stored key of each message. */
-export type StoredReads = Record<string, Task.ReadChannelProps>;
-
 /** @returns the key under which a device stores the channels of a message. */
 const storedKeyOf = ({ source, read }: BoundMessage<icd.ReadEntry>): string =>
   storedKey(source.key, source.messages[read].message);
@@ -51,7 +48,7 @@ const planEntries = (
   planner: Task.Planner,
   prefixOf: (entry: icd.ReadEntry) => string,
   bound: BoundMessage<icd.ReadEntry>[],
-  stored: StoredReads,
+  stored: Task.StoredChannels["read"],
   written: Set<channel.Key>,
 ): MessagePlan[] => {
   const plans: MessagePlan[] = [];
@@ -82,7 +79,7 @@ export const configureEntries = async (
   client: Synnax,
   entries: icd.ReadEntry[],
   dev: Pick<device.Device, "name">,
-  stored: StoredReads,
+  stored: Task.StoredChannels["read"],
 ): Promise<void> => {
   const enabled = entries.filter(({ disabled }) => !disabled);
   const messages = await retrieveMessages(
