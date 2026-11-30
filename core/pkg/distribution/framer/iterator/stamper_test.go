@@ -377,8 +377,7 @@ var _ = Describe("Time of clocks at different rates", func() {
 		return index, data
 	}
 
-	// openFaulty opens a node whose time reads fail while failing names the directory
-	// of the clock they read.
+	// openFaulty opens a node that fails the time reads of the clock failing names.
 	openFaulty := func(ctx SpecContext) (testutil.Node, *atomic.Pointer[string]) {
 		GinkgoHelper()
 		failing := &atomic.Pointer[string]{}
