@@ -31,14 +31,18 @@ export const createSiftDevice = async (
   client: Synnax,
   { rack, properties }: CreateSiftDeviceOptions = {},
 ): Promise<device.Device> =>
-  await createTestDevice(client, {
-    name: uniqueName("sift"),
-    make: Device.MAKE,
-    model: "sift",
-    rack,
-    properties: {
-      uri: "localhost:50051",
-      apiKey: properties?.apiKey ?? (await createAPIKey(client)).key,
-      ...properties,
+  await createTestDevice(
+    client,
+    {
+      name: uniqueName("sift"),
+      make: Device.MAKE,
+      model: "sift",
+      rack,
+      properties: {
+        uri: "localhost:50051",
+        apiKey: properties?.apiKey ?? (await createAPIKey(client)).key,
+        ...properties,
+      },
     },
-  });
+    Device.SCHEMAS,
+  );
