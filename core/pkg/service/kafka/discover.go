@@ -363,10 +363,15 @@ func partitionRanges(
 	return ranges, err
 }
 
-// sampleArgs select the records that a sample reads.
+// sampleArgs are the arguments of a sample command for a cluster device.
 type sampleArgs struct {
 	// Device is the key of the cluster device to read.
-	Device device.Key `json:"device"`
+	Device        device.Key `json:"device"`
+	sampleOptions `json:",inline"`
+}
+
+// sampleOptions select the records that a sample reads.
+type sampleOptions struct {
 	// Topics are the topics to read.
 	Topics []string `json:"topics"`
 	// Count is the most records to read from each topic. Zero selects 100, and the most
@@ -432,8 +437,8 @@ type sampleResult struct {
 	Truncated bool `json:"truncated"`
 }
 
-// sampleTopics reads up to args.Count records of each topic of args, in windows spread
-// back in time or, when args.Newest is true, the newest records by time from one window
+// sampleTopics reads up to opts.Count records of each topic of opts, in windows spread
+// back in time or, when opts.Newest is true, the newest records by time from one window
 // of the newest records of each partition, and infers the shapes of their values. A
 // topic that cannot be read carries the reason and does not stop the others. It holds
 // at most sampleByteLimit bytes of records. The answer keeps the records that
@@ -441,24 +446,24 @@ type sampleResult struct {
 func sampleTopics(
 	ctx context.Context,
 	conn connection,
-	args sampleArgs,
+	opts sampleOptions,
 ) (sampleResult, error) {
-	if err := validateSampleTopics(args.Topics); err != nil {
+	if err := validateSampleTopics(opts.Topics); err != nil {
 		return sampleResult{}, err
 	}
-	count := int64(cmp.Or(args.Count, defaultSampleCount))
+	count := int64(cmp.Or(opts.Count, defaultSampleCount))
 	count = min(max(count, 1), maxSampleCount)
 	conn, err := reachCluster(ctx, conn)
 	if err != nil {
 		return sampleResult{}, err
 	}
-	cl, details, err := openCluster(ctx, conn, args.Topics)
+	cl, details, err := openCluster(ctx, conn, opts.Topics)
 	if err != nil {
 		return sampleResult{}, err
 	}
 	defer cl.Close()
 	adm := kadm.NewClient(cl)
-	res, readable := newSampleResult(args.Topics, details)
+	res, readable := newSampleResult(opts.Topics, details)
 	if len(readable) == 0 {
 		return res, nil
 	}
@@ -473,13 +478,13 @@ func sampleTopics(
 			errs[topic] = err
 		}
 	}
-	ranges, older := sampleRanges(partitions, count, args.Newest)
-	records, full, err := fetchSamples(ctx, conn, ranges, args.Newest, errs)
+	ranges, older := sampleRanges(partitions, count, opts.Newest)
+	records, full, err := fetchSamples(ctx, conn, ranges, opts.Newest, errs)
 	if err != nil {
 		return sampleResult{}, err
 	}
 	order := byOffset
-	if args.Newest {
+	if opts.Newest {
 		order = newestFirst
 	}
 	sampled := make([][]sampledRecord, len(res.Topics))
@@ -490,7 +495,7 @@ func sampleTopics(
 		}
 		rs := records[t.Topic]
 		slices.SortFunc(rs, order)
-		if args.Newest && int64(len(rs)) > count {
+		if opts.Newest && int64(len(rs)) > count {
 			// Each partition reads at least one record, so a topic can hold more.
 			rs, older = rs[:count], true
 		}
