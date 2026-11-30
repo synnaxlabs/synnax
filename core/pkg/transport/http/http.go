@@ -816,6 +816,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			environment.RetrieveRequest,
 			environment.RetrieveResponse,
 		](router, "/api/v1/sift/environment/retrieve"),
+		SiftEnvironmentDispatch: unary[environment.DispatchRequest, struct{}](
+			router,
+			"/api/v1/sift/environment/dispatch",
+		),
 		SiftEnvironmentDelete: unary[environment.DeleteRequest, struct{}](
 			router,
 			"/api/v1/sift/environment/delete",

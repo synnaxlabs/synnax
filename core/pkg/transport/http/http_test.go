@@ -360,6 +360,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/sift/environment/retrieve",
 			),
 			Entry(
+				"unary Sift environment dispatch",
+				http.MethodPost,
+				"/api/v1/sift/environment/dispatch",
+			),
+			Entry(
 				"unary Sift environment delete",
 				http.MethodPost,
 				"/api/v1/sift/environment/delete",

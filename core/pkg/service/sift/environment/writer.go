@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -28,45 +29,114 @@ import (
 // Integration is the name that a rack lists in its integrations when it runs Sift.
 const Integration = "sift"
 
-// Writer creates and deletes Sift environments in the transaction given to
+// Writer creates, changes, and deletes Sift environments in the transaction given to
 // Service.NewWriter.
 type Writer struct {
-	tx     gorp.Tx
-	status status.Writer
-	certs  *certificate.Service
-	racks  *rack.Service
-	table  *gorp.Table[Key, Environment]
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	certs      *certificate.Service
+	racks      *rack.Service
+	table      *gorp.Table[Key, Environment]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
 }
 
 // Create stores e and writes its unknown status. An environment with a nil key gets a
 // new one. Create returns a validation error when an environment is stored under the
 // key of e, when e fails Validate, or when e names a rack that does not run Sift, a
 // client certificate with no private key, or a file certificate or secret of another
-// rack.
+// rack. After the transaction commits, Create broadcasts a create action that carries
+// the stored environment.
 func (w Writer) Create(ctx context.Context, e *Environment) error {
 	if e.Key == uuid.Nil() {
 		e.Key = uuid.New()
 	}
-	if err := e.Validate(); err != nil {
-		return err
-	}
-	if err := w.checkRack(ctx, *e); err != nil {
-		return err
-	}
-	if err := w.checkTLS(ctx, *e); err != nil {
+	if err := w.prepare(ctx, *e); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(e).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	st := Status{
-		Owner:   new(e.ResourceID()),
-		Name:    e.Name,
-		Time:    telem.Now(),
-		Variant: status.VariantWarning,
-		Message: "Status unknown",
-		Details: StatusDetails{Rack: e.Rack, Environment: e.Key},
+	if err := w.setStatus(ctx, *e); err != nil {
+		return err
 	}
+	w.dispatcher.Attach(w.tx, e.Key, NewCreateAction(CreatePayload{Environment: *e}))
+	return nil
+}
+
+// Apply applies the actions to the environment stored under key and attaches them to
+// the transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path, so edits to other paths that committed before it
+// survive. A rename or rack move updates the status. Apply returns an error wrapping
+// query.ErrNotFound when no environment is stored under key, and a validation error
+// when an action is a create or fails, or when the result fails the checks of Create.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	var prev, next Environment
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Environment](key)).
+		ChangeErr(func(_ gorp.Context, e Environment) (Environment, error) {
+			prev = e
+			updated, err := Reduce(e, acts...)
+			if err != nil {
+				return Environment{}, err
+			}
+			updated.Key = key
+			if err = w.prepare(ctx, updated); err != nil {
+				return Environment{}, err
+			}
+			next = updated
+			return updated, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if next.Name != prev.Name || next.Rack != prev.Rack {
+		if err := w.setStatus(ctx, next); err != nil {
+			return err
+		}
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+func (w Writer) prepare(ctx context.Context, e Environment) error {
+	if err := e.Validate(); err != nil {
+		return err
+	}
+	if err := w.checkRack(ctx, e); err != nil {
+		return err
+	}
+	return w.checkTLS(ctx, e)
+}
+
+// setStatus writes the status of e with the name and rack of e, or an unknown status
+// when e has none.
+func (w Writer) setStatus(ctx context.Context, e Environment) error {
+	var st Status
+	err := w.statuses.NewRetrieve[StatusDetails]().
+		Where(status.MatchOwners[StatusDetails](e.ResourceID())).
+		Entry(&st).
+		Exec(ctx, w.tx)
+	if errors.Is(err, query.ErrNotFound) {
+		st = Status{
+			Owner:   new(e.ResourceID()),
+			Time:    telem.Now(),
+			Variant: status.VariantWarning,
+			Message: "Status unknown",
+			Details: StatusDetails{Environment: e.Key},
+		}
+	} else if err != nil {
+		return err
+	}
+	st.Name = e.Name
+	st.Details.Rack = e.Rack
 	return w.status.Set(ctx, &st)
 }
 

@@ -342,7 +342,8 @@ type Transport struct {
 		environment.RetrieveRequest,
 		environment.RetrieveResponse,
 	]
-	SiftEnvironmentDelete freighter.UnaryServer[environment.DeleteRequest, struct{}]
+	SiftEnvironmentDispatch freighter.UnaryServer[environment.DispatchRequest, struct{}]
+	SiftEnvironmentDelete   freighter.UnaryServer[environment.DeleteRequest, struct{}]
 
 	// KAFKA CLUSTER
 	KafkaClusterCreate freighter.UnaryServer[
@@ -757,6 +758,7 @@ func (l *Layer) BindTo(t Transport) {
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
 		t.SiftEnvironmentRetrieve,
+		t.SiftEnvironmentDispatch,
 		t.SiftEnvironmentDelete,
 
 		// ACCESS
@@ -1114,6 +1116,9 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.SiftEnvironmentRetrieve.BindHandler(
 		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
+	)
+	t.SiftEnvironmentDispatch.BindHandler(
+		bind.Write(l.binder, l.SiftEnvironment.Dispatch),
 	)
 	t.SiftEnvironmentDelete.BindHandler(
 		bind.Write(l.binder, l.SiftEnvironment.Delete),
