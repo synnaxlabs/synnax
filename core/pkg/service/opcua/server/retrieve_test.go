@@ -27,7 +27,7 @@ var _ = Describe("Retrieve", func() {
 		prefix  string
 	)
 	BeforeEach(func(ctx SpecContext) {
-		e = openEnv(ctx, db, nil)
+		e = openEnv(ctx, db)
 		prefix = uuid.New().String()
 		var created []server.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
