@@ -1043,7 +1043,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Signals:         l.Signals,
-		Device:          l.Device,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}

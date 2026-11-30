@@ -37,7 +37,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -340,11 +339,6 @@ var _ = Describe("Task", Ordered, func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
-			Device: MustOpen(device.OpenService(ctx, device.ServiceConfig{
-				DB:     db,
-				Status: stat,
-				Rack:   rackService,
-			})),
 		}))
 		named := MustOpen(
 			config.OpenService(ctx, config.ServiceConfig[kafka.ReadConfig]{

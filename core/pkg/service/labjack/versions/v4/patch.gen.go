@@ -34,7 +34,7 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 			rc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
 		})
 	case "device":
-		return patch.Value(&rc.Device, c.Next())
+		return patch.OptionalValue(&rc.Device, c.Next())
 	case "channels":
 		return patch.List(&rc.Channels, c.Next())
 	case "device_scan_backlog_warn_on_count":
@@ -52,7 +52,12 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 	h.Bool(rc.ReadConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(rc.ReadConfig.SampleRate))
 	h.Float(float64(rc.ReadConfig.StreamRate))
-	h.Bytes(rc.Device[:])
+	if rc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rc.Device)[:])
+	}
 	h.Len(len(rc.Channels))
 	for i0 := range rc.Channels {
 		rc.Channels[i0].HashContent(h)
@@ -81,7 +86,7 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	case "data_saving_disabled":
 		return patch.Value(&wc.PersistConfig.DataSavingDisabled, c.Next())
 	case "device":
-		return patch.Value(&wc.Device, c.Next())
+		return patch.OptionalValue(&wc.Device, c.Next())
 	case "state_rate":
 		return patch.Defaulted(&wc.StateRate, c.Next(), func(def *WriteConfig) {
 			wc.StateRate = def.StateRate
@@ -97,7 +102,12 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 func (wc *WriteConfig) HashContent(h *content.Hash) {
 	h.Bool(wc.PersistConfig.StartConfig.AutoStart)
 	h.Bool(wc.PersistConfig.DataSavingDisabled)
-	h.Bytes(wc.Device[:])
+	if wc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*wc.Device)[:])
+	}
 	h.Float(float64(wc.StateRate))
 	h.Len(len(wc.Channels))
 	for i0 := range wc.Channels {

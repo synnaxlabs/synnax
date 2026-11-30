@@ -37,15 +37,16 @@ func MigrateWriteConfig(ctx context.Context, old v3.WriteConfig) (WriteConfig, e
 }
 
 // typedKey returns the key that the device cutover gives the device with the legacy
-// key. A blank legacy key stays absent as the zero key.
-func typedKey(key string) device.Key {
+// key, or nil for a blank legacy key.
+func typedKey(key string) *device.Key {
 	if key == "" {
-		return device.Key{}
+		return nil
 	}
-	return legacy.TypedKey(key)
+	k := legacy.TypedKey(key)
+	return &k
 }
 
-func migrateReadConfigDevice(_ context.Context, key string) device.Key {
+func migrateReadConfigDevice(_ context.Context, key string) *device.Key {
 	return typedKey(key)
 }
 

@@ -122,7 +122,7 @@ type DigitalWriteChannel = v3.DigitalWriteChannel
 type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device the task acquires from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the channels the task acquires.
 	Channels []ReadChannel `json:"channels" msgpack:"channels"`
 	// DeviceScanBacklogWarnOnCount is the device-side scan backlog above which the task
@@ -178,7 +178,7 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.PersistConfig
 	// Device is the key of the device the task writes to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
 	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
 	// Channels are the channels the task drives.

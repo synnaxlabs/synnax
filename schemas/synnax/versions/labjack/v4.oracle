@@ -24,13 +24,13 @@ BaseWriteChannel = v2.BaseWriteChannel
 WriteChannel = v2.WriteChannel
 
 ReadConfig struct extends v3.ReadConfig {
-    device labjack_device.Key {
+    device labjack_device.Key? {
         @doc value "is the key of the device the task acquires from."
     }
 }
 
 WriteConfig struct extends task.PersistConfig {
-    device     labjack_device.Key {
+    device     labjack_device.Key? {
         @doc value "is the key of the device the task writes to."
     }
     state_rate telem.Rate = 10 {

@@ -40,7 +40,7 @@ var _ = Describe("Device keys", func() {
 		cfg := MustSucceed(v4.MigrateReadConfig(ctx, v3.ReadConfig{
 			Device: legacyKey,
 		}))
-		Expect(cfg.Device).To(Equal(typed))
+		Expect(cfg.Device).To(HaveValue(Equal(typed)))
 	})
 
 	It("Should key a write task by its legacy device and keep its fields", func(
@@ -48,7 +48,7 @@ var _ = Describe("Device keys", func() {
 	) {
 		old := writeConfig(legacyKey)
 		cfg := MustSucceed(v4.MigrateWriteConfig(ctx, old))
-		Expect(cfg.Device).To(Equal(typed))
+		Expect(cfg.Device).To(HaveValue(Equal(typed)))
 		Expect(cfg.Key).To(Equal(old.Key))
 		Expect(cfg.DataSavingDisabled).To(BeTrue())
 		Expect(cfg.StateRate).To(BeEquivalentTo(20))
@@ -56,9 +56,9 @@ var _ = Describe("Device keys", func() {
 
 	It("Should leave a blank legacy device key absent", func(ctx SpecContext) {
 		read := MustSucceed(v4.MigrateReadConfig(ctx, v3.ReadConfig{}))
-		Expect(read.Device).To(BeZero())
+		Expect(read.Device).To(BeNil())
 		write := MustSucceed(v4.MigrateWriteConfig(ctx, writeConfig("")))
-		Expect(write.Device).To(BeZero())
+		Expect(write.Device).To(BeNil())
 	})
 
 	It("Should key stored configs by their legacy device", func(ctx SpecContext) {
@@ -90,11 +90,11 @@ var _ = Describe("Device keys", func() {
 		Expect(gorp.NewRetrieve[uuid.UUID, v4.ReadConfig]().
 			Where(gorp.MatchKeys[uuid.UUID, v4.ReadConfig](read.Key)).
 			Entry(&gotRead).Exec(ctx, db)).To(Succeed())
-		Expect(gotRead.Device).To(Equal(typed))
+		Expect(gotRead.Device).To(HaveValue(Equal(typed)))
 		var gotWrite v4.WriteConfig
 		Expect(gorp.NewRetrieve[uuid.UUID, v4.WriteConfig]().
 			Where(gorp.MatchKeys[uuid.UUID, v4.WriteConfig](write.Key)).
 			Entry(&gotWrite).Exec(ctx, db)).To(Succeed())
-		Expect(gotWrite.Device).To(Equal(typed))
+		Expect(gotWrite.Device).To(HaveValue(Equal(typed)))
 	})
 })
