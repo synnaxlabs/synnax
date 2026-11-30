@@ -12,7 +12,8 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests, which
+# the pull request already ran, because the Windows bots cannot keep up with the queue.
 
 name: CI
 
@@ -130,6 +131,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
+      dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
       dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
       docs: ${{ steps.filter.outputs.docs }}
       drift: ${{ steps.filter.outputs.drift }}
@@ -305,7 +307,9 @@ jobs:
       macos: *full
       targets: //arc/cpp/...
       test_flags: --spawn_strategy=local --jobs=1
-      windows: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.arc_cpp == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -392,7 +396,9 @@ jobs:
       macos: *full
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
-      windows: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.client_cpp == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -526,6 +532,46 @@ jobs:
       # billed, so pull requests keep the free one.
       runner:
         ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
+
+  # Fails on a Go function that no main package or test of any module reaches, unless
+  # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
+  dead-code-go:
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.dead_code_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'dead-code-go')
+    runs-on: ubuntu-latest
+    env:
+      # The proxy drops streams at times, so a failed fetch falls back to the source.
+      GOPROXY: https://proxy.golang.org|direct
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The check compiles only deadcode, and the modules download faster than a cache
+      # restores.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: x/go/go.mod
+          cache: false
+
+      - name: Download the Go modules
+        run: |
+          .github/scripts/go_mod_download.sh alamos/go arc/go cesium core freighter/go \
+            freighter/integration gorp oracle x/go
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: latest-known
+          cache-dependency-glob: uv.lock
+
+      - name: Check for new Go functions that nothing reaches
+        run: uv run --project scripts scripts/check_dead_code_go.py
 
   # Fails on dead Python code that vulture finds with high confidence, unless
   # .github/dead-code-py.json lists it, and on a listed finding that is gone.
@@ -721,7 +767,9 @@ jobs:
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
-      windows: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.driver == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -951,7 +999,7 @@ jobs:
       directories: freighter/cpp
       macos: *full
       targets: //freighter/cpp/...
-      windows: true
+      windows: &windows ${{ github.event_name != 'merge_group' }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1442,7 +1490,7 @@ jobs:
       directories: x/cpp
       macos: *full
       targets: //x/cpp/...
-      windows: true
+      windows: *windows
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1603,6 +1651,7 @@ jobs:
       - copyright
       - core
       - core-image
+      - dead-code-go
       - dead-code-py
       - dependency-review
       - desktop-shell
@@ -1678,6 +1727,8 @@ jobs:
     permissions:
       actions: write
       contents: read
+      issues: read
+      pull-requests: read
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
@@ -1689,11 +1740,15 @@ jobs:
 
       - name: Start Agent - Shepherd
         env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"

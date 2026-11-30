@@ -493,6 +493,54 @@ var _ = Describe("Validate", func() {
 			})
 		})
 
+		Describe("MinItems", func() {
+			It("Should accept a slice with enough items", func() {
+				Expect(v.MinItems("points", []int{1, 2}, 2)).To(BeFalse())
+				Expect(v.Error()).NotTo(HaveOccurred())
+			})
+
+			It("Should refuse a slice with too few items", func() {
+				Expect(v.MinItems("points", []int{1}, 2)).To(BeTrue())
+				Expect(v.Error()).To(MatchError(
+					ContainSubstring("points: must hold at least 2 items"),
+				))
+			})
+		})
+
+		Describe("Increasing", func() {
+			values := []float64{1, 2, 2, 3, 1}
+			increases := func(i int) bool { return values[i-1] < values[i] }
+
+			It("Should accept strictly increasing items", func() {
+				Expect(v.Increasing("points", "x", 2, increases)).To(BeFalse())
+				Expect(v.Error()).NotTo(HaveOccurred())
+			})
+
+			It(
+				"Should flag each item that does not increase on the one before",
+				func() {
+					Expect(
+						v.Increasing("points", "x", len(values), increases),
+					).To(BeTrue())
+					Expect(v.Error()).To(SatisfyAll(
+						MatchError(ContainSubstring(
+							"points.2.x: must be greater than the item before it",
+						)),
+						MatchError(ContainSubstring("points.4.x")),
+						Not(MatchError(ContainSubstring("points.1.x"))),
+						Not(MatchError(ContainSubstring("points.3.x"))),
+					))
+				},
+			)
+
+			It("Should path an error at the item when the key is empty", func() {
+				Expect(v.Increasing("coeffs", "", len(values), increases)).To(BeTrue())
+				Expect(v.Error()).To(MatchError(ContainSubstring(
+					"coeffs.2: must be greater than the item before it",
+				)))
+			})
+		})
+
 		Describe("NonZero", func() {
 			DescribeTable("Should accept a non-zero value", func(check func() bool) {
 				Expect(check()).To(BeFalse())
