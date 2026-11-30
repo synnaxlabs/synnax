@@ -168,6 +168,23 @@ TEST(Resources, StoresChassisAndModule) {
     ASSERT_EQ(resources->stored_hardware(module).value().terminals.at(0), "PFI0");
 }
 
+/// @brief it should store the new alias of a device renamed in NI MAX on the next sync.
+TEST(Resources, StoresRenamedAlias) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::rack::Rack rack{.name = "ni_resources_rack"};
+    ASSERT_NIL(client->racks.create(rack));
+    auto dev = scanned(rack.key, false);
+    const auto resources = create_resources(client, rack.key);
+    ASSERT_NIL(resources->sync({dev}));
+    dev.location = "Renamed" + dev.resource_name.substr(0, 4);
+    ASSERT_NIL(resources->sync({dev}));
+    const auto stored = ASSERT_NIL_P(client->ni.devices.retrieve(
+        synnax::ni::device::Where{.serial = dev.key},
+        x::filter::one
+    ));
+    ASSERT_EQ(stored.alias, dev.location);
+}
+
 /// @brief it should track a device that a set signal carries.
 TEST(Resources, TracksSetSignal) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
