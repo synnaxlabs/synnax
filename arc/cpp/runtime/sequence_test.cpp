@@ -3363,8 +3363,8 @@ INSTANTIATE_TEST_SUITE_P(
             R"(
     sequence main {
         stage armed {
-            %a% == 1 => abort
-            %b% == 1 => flight
+            %a% == 1 => inline abort
+            %b% == 1 => inline flight
         }
     }
     sequence abort { stage s { "abort" -> %log% } }
@@ -3375,8 +3375,8 @@ INSTANTIATE_TEST_SUITE_P(
             "two_lines_in_a_top_level_stage",
             R"(
     stage armed {
-        %a% == 1 => abort
-        %b% == 1 => flight
+        %a% == 1 => inline abort
+        %b% == 1 => inline flight
     }
     sequence abort { stage s { "abort" -> %log% } }
     sequence flight { stage f { "flight" -> %log% } }
@@ -4561,10 +4561,17 @@ std::vector<Form> both(const std::string &items) {
     return out;
 }
 
-/// @brief returns each form with each way to start it.
+/// @brief returns each form as an inline copy.
+std::vector<Form> uses(std::vector<Form> forms) {
+    for (auto &f: forms)
+        f.use = "inline " + f.use;
+    return forms;
+}
+
+/// @brief returns each form with each way to start an inline copy.
 std::vector<Form> starts(const std::vector<Form> &forms) {
     std::vector<Form> out;
-    for (const auto &f: forms) {
+    for (const auto &f: uses(forms)) {
         out.push_back({f.name + " with no trigger", f.declaration, f.use});
         out.push_back({f.name + " on true", f.declaration, "true => " + f.use});
         out.push_back(
@@ -4573,6 +4580,38 @@ std::vector<Form> starts(const std::vector<Form> &forms) {
     }
     return out;
 }
+
+/// @brief returns a main that names each named form, as a stage and as a sequence.
+std::vector<Form> exits(const std::vector<Form> &forms) {
+    std::vector<Form> out;
+    for (const auto &f: forms) {
+        if (f.declaration.empty()) continue;
+        const std::string lines = "%tank% -> %out_b%\n%gate% == 1 => " + f.use;
+        out.push_back(
+            {f.name + " from a stage", f.declaration, "stage main {\n" + lines + "\n}"}
+        );
+        out.push_back(
+            {f.name + " from a sequence",
+             f.declaration,
+             "sequence main {\nstage run {\n" + lines + "\n}\n}"}
+        );
+    }
+    return out;
+}
+
+/// @brief a main and an abort that name each other.
+const std::string LOOP = R"(
+    sequence main {
+        stage press {
+            1 -> %valve_a%
+            %gate% == 1 => abort
+        }
+    }
+    stage abort {
+        0 -> %valve_a%
+        %start_b% == 1 => main
+    }
+    %start_a% == 1 => main)";
 
 /// @brief a body that writes tank plus 10 to out_a.
 const std::string WATCH = "%tank% + limit -> %out_a%";
@@ -5250,13 +5289,13 @@ TEST(ParametersTest, ShowsAValueParameterInAFormatString) {
     );
 }
 
-/// @brief it should follow a variable of the caller while the instance runs.
-TEST(ParametersTest, FollowsAVariableOfTheCallerWhileTheInstanceRuns) {
+/// @brief it should follow a variable of the holder while an inline copy runs.
+TEST(ParametersTest, FollowsAVariableOfTheHolderWhileAnInlineCopyRuns) {
     using namespace parameters;
     const std::vector<std::pair<std::string, float>> lines = {
-        {"%gate% == 1 => fill(l, %valve_a%)", 1.0f},
-        {"%gate% == 1 => fill(l * 2, %valve_a%)", 2.0f},
-        {"fill(l, %valve_a%)", 1.0f},
+        {"%gate% == 1 => inline fill(l, %valve_a%)", 1.0f},
+        {"%gate% == 1 => inline fill(l * 2, %valve_a%)", 2.0f},
+        {"inline fill(l, %valve_a%)", 1.0f},
     };
     for (const auto &[line, scale]: lines) {
         SCOPED_TRACE(line);
@@ -5349,22 +5388,30 @@ TEST(ParametersTest, GivesEachUseItsOwnCopy) {
     auto all = stages;
     all.insert(all.end(), sequences.begin(), sequences.end());
     std::vector<Form> programs;
-    const auto lines = [](const Form &f) {
-        return "%start_a% == 1 => " + f.use + "\n%start_b% == 1 => " + f.use;
+    const auto lines = [](const std::string &use) {
+        return "%start_a% == 1 => " + use + "\n%start_b% == 1 => " + use;
     };
     for (const auto &f: all) {
-        programs.push_back({f.name + " at the top level", f.declaration, lines(f)});
+        const auto in_place = lines("inline " + f.use);
+        programs.push_back(
+            {f.name + " inline at the top level", f.declaration, in_place}
+        );
         programs.push_back(
             {f.name + " in a stage",
              f.declaration,
-             "stage main {\n" + lines(f) + "\n}\n%gate% == 1 => main"}
+             "stage main {\n" + in_place + "\n}\n%gate% == 1 => main"}
         );
+        if (!f.declaration.empty())
+            programs.push_back(
+                {f.name + " at the top level", f.declaration, lines(f.use)}
+            );
     }
     for (const auto &f: sequences)
         programs.push_back(
             {f.name + " in a sequence",
              f.declaration,
-             "sequence main {\n" + lines(f) + "\n}\n%gate% == 1 => main"}
+             "sequence main {\n" + lines("inline " + f.use) +
+                 "\n}\n%gate% == 1 => main"}
         );
     for (const auto &program: programs) {
         SCOPED_TRACE(program.name);
@@ -5381,7 +5428,7 @@ TEST(ParametersTest, GivesEachUseItsOwnCopy) {
 /// @brief it should not start a body again while it runs.
 TEST(ParametersTest, DoesNotStartABodyAgainWhileItRuns) {
     using namespace parameters;
-    for (const auto &form: both("limit -> %out_a%")) {
+    for (const auto &form: uses(both("limit -> %out_a%"))) {
         SCOPED_TRACE(form.name);
         auto h = new_h(
             form.declaration + "\nstage main {\n%gate% == 1 => " + form.use +
@@ -5399,7 +5446,7 @@ TEST(ParametersTest, DoesNotStartABodyAgainWhileItRuns) {
 /// @brief it should start a sequence again after it completes.
 TEST(ParametersTest, StartsASequenceAgainAfterItCompletes) {
     using namespace parameters;
-    for (const auto &form: forms("sequence", "limit -> %out_a%")) {
+    for (const auto &form: uses(forms("sequence", "limit -> %out_a%"))) {
         SCOPED_TRACE(form.name);
         auto h = new_h(
             form.declaration + "\nstage main {\n%gate% == 1 => " + form.use +
@@ -5484,7 +5531,8 @@ TEST(ParametersTest, EndsABodyOnNextAndKeepsItsStageActive) {
 /// @brief it should start a stage again after next ends it.
 TEST(ParametersTest, StartsAStageAgainAfterNextEndsIt) {
     using namespace parameters;
-    for (const auto &form: forms("stage", WATCH + "\n%tank% > limit * 2 => next")) {
+    const auto ends = forms("stage", WATCH + "\n%tank% > limit * 2 => next");
+    for (const auto &form: uses(ends)) {
         SCOPED_TRACE(form.name);
         auto h = new_h(
             form.declaration + "\nstage main {\n%gate% == 1 => " + form.use +
@@ -5499,5 +5547,190 @@ TEST(ParametersTest, StartsAStageAgainAfterNextEndsIt) {
             (void) h.flush();
         }
     }
+}
+
+/// @brief it should stop the body that holds a line and start the body it names.
+TEST(ParametersTest, StopsTheBodyThatHoldsALineAndStartsTheBodyItNames) {
+    using namespace parameters;
+    for (const auto &form: exits(both(WATCH))) {
+        SCOPED_TRACE(form.name);
+        auto h = new_h(form.declaration + "\n" + form.use + "\n%start_a% == 1 => main");
+        h.trigger("start_a");
+        level(h, 5);
+        const auto before = h.flush();
+        EXPECT_EQ(last<float>(before, h.key("out_b")), 5.0f);
+        EXPECT_TRUE(collect<float>(before, h.key("out_a")).empty());
+
+        h.trigger("gate");
+        level(h, 5);
+        const auto after = h.flush();
+        EXPECT_EQ(last<float>(after, h.key("out_a")), 15.0f);
+        EXPECT_TRUE(collect<float>(after, h.key("out_b")).empty());
+    }
+}
+
+/// @brief it should start a sequence again when a line in it names it.
+TEST(ParametersTest, StartsASequenceAgainWhenALineInItNamesIt) {
+    using namespace parameters;
+    const std::vector<names::Case> cases = {
+        {"a sequence",
+         R"(
+    sequence main {
+        stage open {
+            1 -> %valve_a%
+            %gate% == 1 => next
+        }
+        stage close {
+            0 -> %valve_a%
+            %start_b% == 1 => main
+        }
+    }
+    %start_a% == 1 => main)"},
+        {"a sequence with parameters",
+         R"(
+    sequence main(valve chan u8) {
+        stage open {
+            1 -> valve
+            %gate% == 1 => next
+        }
+        stage close {
+            0 -> valve
+            %start_b% == 1 => main(valve)
+        }
+    }
+    %start_a% == 1 => main(%valve_a%))"},
+    };
+    for (const auto &c: cases) {
+        SCOPED_TRACE(c.name);
+        auto h = new_h(c.source);
+        h.trigger("start_a");
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+
+        h.trigger("gate");
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 0);
+
+        h.trigger("start_b");
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+    }
+}
+
+/// @brief it should start a stage again when a line in it names it.
+TEST(ParametersTest, StartsAStageAgainWhenALineInItNamesIt) {
+    using namespace parameters;
+    const std::vector<names::Case> cases = {
+        {"a stage",
+         R"(
+    stage main {
+        1 -> %valve_a%
+        %start_b% == 1 => main
+    }
+    %start_a% == 1 => main)"},
+        {"a stage with parameters",
+         R"(
+    stage main(valve chan u8) {
+        1 -> valve
+        %start_b% == 1 => main(valve)
+    }
+    %start_a% == 1 => main(%valve_a%))"},
+    };
+    for (const auto &c: cases) {
+        SCOPED_TRACE(c.name);
+        auto h = new_h(c.source);
+        h.trigger("start_a");
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+
+        h.trigger("start_b");
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+    }
+}
+
+/// @brief it should run two bodies that name each other.
+TEST(ParametersTest, RunsTwoBodiesThatNameEachOther) {
+    using namespace parameters;
+    auto h = new_h(LOOP);
+    h.trigger("start_a");
+    for (int i = 0; i < 2; i++) {
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+
+        h.trigger("gate");
+        EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 0);
+
+        h.trigger("start_b");
+    }
+}
+
+/// @brief it should not start a line again while a body that it started runs.
+TEST(ParametersTest, DoesNotStartALineAgainWhileABodyThatItStartedRuns) {
+    using namespace parameters;
+    auto h = new_h(LOOP);
+    h.trigger("start_a");
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+
+    h.trigger("start_a");
+    EXPECT_FALSE(written(h, h.flush(), "valve_a"));
+
+    h.trigger("gate");
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 0);
+
+    h.trigger("start_a");
+    EXPECT_FALSE(written(h, h.flush(), "valve_a"));
+}
+
+/// @brief it should stop the top-level body when an inline copy in it names a body.
+TEST(ParametersTest, StopsTheTopLevelBodyWhenAnInlineCopyInItNamesABody) {
+    using namespace parameters;
+    auto h = new_h(R"(
+    stage abort {
+        1 -> %valve_b%
+    }
+    stage watch(limit f32) {
+        %tank% > limit => abort
+    }
+    sequence main {
+        stage run {
+            %tank% -> %out_b%
+            inline watch(10)
+        }
+    }
+    %start_a% == 1 => main)");
+    h.trigger("start_a");
+    level(h, 5);
+    const auto before = h.flush();
+    EXPECT_EQ(last<float>(before, h.key("out_b")), 5.0f);
+    EXPECT_FALSE(written(h, before, "valve_b"));
+
+    level(h, 15);
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_b")), 1);
+
+    level(h, 5);
+    EXPECT_TRUE(collect<float>(h.flush(), h.key("out_b")).empty());
+}
+
+/// @brief it should keep a step of the holder out of an inline copy.
+TEST(ParametersTest, KeepsAStepOfTheHolderOutOfAnInlineCopy) {
+    using namespace parameters;
+    auto h = new_h(R"(
+    stage watch(limit f32) {
+        %tank% > limit => vent
+    }
+    sequence main {
+        sequence inner {
+            stage run {
+                inline watch(10)
+            }
+            stage vent {
+                1 -> %valve_a%
+            }
+        }
+    }
+    stage vent {
+        1 -> %valve_b%
+    }
+    %start_a% == 1 => main)");
+    h.trigger("start_a");
+    level(h, 15);
+    const auto out = h.flush();
+    EXPECT_EQ(last<std::uint8_t>(out, h.key("valve_b")), 1);
+    EXPECT_FALSE(written(h, out, "valve_a"));
 }
 }

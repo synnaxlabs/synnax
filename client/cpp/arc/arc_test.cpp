@@ -343,9 +343,7 @@ sequence main {
     }
 }
 
-inline stage {
-    main
-}
+true => main
 )"}};
 
     ASSERT_NIL(client.arcs.create(arc));

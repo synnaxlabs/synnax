@@ -12,7 +12,7 @@ from itertools import product
 from string import Template
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels
+from framework.utils import create_indexed_pair, create_virtual_channels, hold
 from tests.arc.arc import ArcCase
 
 # The exported sequence calls one that the module keeps private.
@@ -65,9 +65,6 @@ export stage hold(valve chan bool = false) {
 """,
 }
 
-# The text in front of a use for each way to start it.
-STARTS = {"bare": "", "true": "true => ", "trigger": "pb_matrix_go => "}
-
 
 def _marks(kind: str, out: str) -> str:
     """Returns the braces of a stage or sequence that marks out when it starts."""
@@ -77,73 +74,66 @@ def _marks(kind: str, out: str) -> str:
 
 
 @dataclass(frozen=True)
-class Use:
-    """One use of a stage or sequence in a stage or sequence that holds it."""
+class Exit:
+    """One line of a stage or sequence that names a top-level stage or sequence."""
 
     kind: str
     form: str
     holder: str
-    start: str
 
     @property
     def channel(self) -> str:
-        """The channel that the body marks when it starts."""
-        return f"pb_m_{self.kind}_{self.form}_{self.holder}_{self.start}"
+        """The channel that the named body marks when it starts."""
+        return f"pb_x_{self.kind}_{self.form}_{self.holder}"
 
     @property
-    def after(self) -> str:
-        """The channel that the step after the body marks."""
-        return f"{self.channel}_after"
+    def alive(self) -> str:
+        """The channel that the holder writes the probe to while it runs."""
+        return f"{self.channel}_alive"
 
     @property
     def body(self) -> str:
-        """The name of the body with no parameters that this use has for its own."""
+        """The name of the body with no parameters that this line names."""
         return self.channel.removeprefix("pb_")
 
     @property
-    def line(self) -> str:
-        """The line of the holder that uses the body."""
-        text = {
+    def source(self) -> str:
+        """The holder, and the flow that starts it."""
+        target = {
             "named": self.body,
             "call": f"mark_{self.kind}({self.channel})",
-            "anonymous": f"{self.kind} {_marks(self.kind, self.channel)}",
         }[self.form]
-        return STARTS[self.start] + text
+        lines = f"pb_exit_probe -> {self.alive}\npb_exit_go => {target}"
+        holder = f"{self.body}_holder"
+        if self.holder == "stage":
+            text = f"stage {holder} {{\n{lines}\n}}"
+        else:
+            text = f"sequence {holder} {{\nstage run {{\n{lines}\n}}\n}}"
+        return f"{text}\npb_start => {holder}"
 
 
-MATRIX = [
-    Use(*vector)
+EXITS = [
+    Exit(*vector)
     for vector in product(
         ("stage", "sequence"),
-        ("named", "call", "anonymous"),
+        ("named", "call"),
         ("stage", "sequence"),
-        STARTS,
     )
 ]
 
 
-def _matrix_source() -> str:
-    """Returns the Arc source that holds each use of the matrix."""
+def _exits_source() -> str:
+    """Returns the Arc source that holds each exit."""
     parts = [
         "stage mark_stage(out chan bool) " + _marks("stage", "out"),
         "sequence mark_sequence(out chan bool) " + _marks("sequence", "out"),
     ]
     parts += [
-        f"{use.kind} {use.body} {_marks(use.kind, use.channel)}"
-        for use in MATRIX
-        if use.form == "named"
+        f"{line.kind} {line.body} {_marks(line.kind, line.channel)}"
+        for line in EXITS
+        if line.form == "named"
     ]
-    held = "\n".join(use.line for use in MATRIX if use.holder == "stage")
-    parts.append(
-        "stage matrix {\npb_matrix_probe -> pb_matrix_alive\n"
-        f"{held}\n}}\npb_start => matrix"
-    )
-    parts += [
-        f"inline sequence {use.body}_holder {{\n{use.line}\ntrue -> {use.after}\n}}\n"
-        f"pb_start => {use.body}_holder"
-        for use in MATRIX
-        if use.holder == "sequence"
-    ]
+    parts += [line.source for line in EXITS]
     return "\n".join(parts)
 
 
@@ -446,8 +436,62 @@ pb_copy_b => note_stage
 pb_copy_a => note_sequence
 pb_copy_b => note_sequence
 
-// ──── each form, holder, and start ────
-$matrix
+// ──── a line that names its own body ────
+sequence again_seq(valve chan bool, count chan bool) {
+    stage open {
+        true -> count
+        true -> valve
+        pb_again_go => next
+    }
+    stage close {
+        false -> valve
+        pb_again_back => again_seq(valve, count)
+    }
+}
+stage again_stage(count chan bool) {
+    true -> count
+    pb_again_back => again_stage(count)
+}
+pb_start => again_seq(pb_again_valve, pb_again_seq)
+pb_start => again_stage(pb_again_stage)
+
+// ──── two bodies that name each other ────
+sequence loop_main {
+    stage press {
+        true -> pb_loop_valve
+        pb_loop_abort => loop_abort
+    }
+}
+stage loop_abort {
+    false -> pb_loop_valve
+    pb_loop_restart => loop_main
+}
+pb_start => loop_main
+
+// ──── arguments of an inline call ────
+stage follow {
+    amount f32 := 10
+    pb_follow_amount -> amount
+    amount -> pb_follow_seen
+    inline fill(
+        limit=amount,
+        level=pb_follow_level,
+        valve=pb_follow_valve_a,
+        echo=pb_follow_echo_a,
+        ready=pb_follow_ready_a
+    )
+    inline fill(
+        limit=amount * 2,
+        level=pb_follow_level,
+        valve=pb_follow_valve_b,
+        echo=pb_follow_echo_b,
+        ready=pb_follow_ready_b
+    )
+}
+pb_start => follow
+
+// ──── exit to a named body ────
+$exits
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -474,8 +518,14 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_rescale_go": BOOL,
     "pb_copy_a": BOOL,
     "pb_copy_b": BOOL,
-    "pb_matrix_go": BOOL,
-    "pb_matrix_probe": BOOL,
+    "pb_follow_amount": F32,
+    "pb_follow_level": F32,
+    "pb_exit_go": BOOL,
+    "pb_exit_probe": F32,
+    "pb_again_go": BOOL,
+    "pb_again_back": BOOL,
+    "pb_loop_abort": BOOL,
+    "pb_loop_restart": BOOL,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -536,10 +586,18 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_mod_b": F32,
     "pb_mod_hold_a": F32,
     "pb_mod_hold_b": F32,
-    "pb_matrix_alive": BOOL,
+    "pb_follow_ready_a": BOOL,
+    "pb_follow_ready_b": BOOL,
+    "pb_follow_valve_a": BOOL,
+    "pb_follow_valve_b": BOOL,
+    "pb_follow_echo_a": F32,
+    "pb_follow_echo_b": F32,
+    "pb_follow_seen": F32,
+    "pb_again_valve": BOOL,
+    "pb_loop_valve": BOOL,
 }
-OUTPUTS |= {use.channel: BOOL for use in MATRIX}
-OUTPUTS |= {use.after: BOOL for use in MATRIX if use.holder == "sequence"}
+OUTPUTS |= {line.channel: BOOL for line in EXITS}
+OUTPUTS |= {line.alive: F32 for line in EXITS}
 
 # The case holds the low and other channels at 220 and the high channels at 240, above
 # the automation at 200. Each name is pb_auth_<stage or seq>_<channel>_<instance>.
@@ -557,7 +615,12 @@ STAMPED: list[str] = [
 ]
 
 # Each of these has an index, so the case can count the samples that the copies wrote.
-COUNTED: list[str] = ["pb_copy_stage", "pb_copy_sequence"]
+COUNTED: list[str] = [
+    "pb_copy_stage",
+    "pb_copy_sequence",
+    "pb_again_seq",
+    "pb_again_stage",
+]
 
 
 class ParameterizedBodies(ArcCase):
@@ -594,9 +657,15 @@ class ParameterizedBodies(ArcCase):
         the case fails if the two are less than 500 ms apart.
     17. Two top-level flows start one stage, and two start one sequence. Each flow
         starts its own copy.
-    18. A stage and a sequence hold each kind of body: a stage or a sequence, with
-        a name, with parameters, or anonymous. Each one starts with no trigger, on
-        true, and on a trigger. The holder keeps running.
+    18. A stage holds two inline calls of a sequence. One argument is a variable of
+        the stage, and one is an expression over that variable. Each copy follows
+        the variable while it runs.
+    19. A line of a stage and of a sequence names a top-level stage and a top-level
+        sequence, by name and by call. The holder stops, and the named body starts.
+    20. A line of a sequence and of a stage names its own body. The body starts
+        again.
+    21. A sequence and a stage name each other. Control goes from one to the other
+        and back.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -617,7 +686,7 @@ class ParameterizedBodies(ArcCase):
         self._retrieve_rack()
         library = self.load_module(LIBRARY_SOURCE, name_prefix="pb_library")
         self.arc_name = self.load_arc(
-            AUTOMATION_SOURCE.substitute(library=library, matrix=_matrix_source()),
+            AUTOMATION_SOURCE.substitute(library=library, exits=_exits_source()),
             name_prefix=self.arc_name_prefix,
             trigger=self.start_cmd_channel,
         )
@@ -647,7 +716,10 @@ class ParameterizedBodies(ArcCase):
         self._verify_channel_default(defaults)
         self._verify_parameter_wait()
         self._verify_copies_at_the_top_level()
-        self._verify_matrix()
+        self._verify_inline_arguments()
+        self._verify_exits()
+        self._verify_restart()
+        self._verify_loop()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -828,39 +900,80 @@ class ParameterizedBodies(ArcCase):
                 "channel parameter 'valve' cannot have a default" in status.description
             ), status
 
-    def _verify_copies_at_the_top_level(self) -> None:
+    def _wait_for_count(self, name: str, count: int, after: str) -> None:
         span = sy.TimeRange(self.start, sy.TimeStamp.MAX)
+
+        def written() -> bool | None:
+            return len(self.client.read(span, name)) == count or None
+
+        if sy.poll(written, timeout=5 * sy.TimeSpan.SECOND, interval=0.05) is None:
+            self.fail(f"{name} does not hold {count} samples after {after}")
+
+    def _verify_copies_at_the_top_level(self) -> None:
         for trigger, count in (("pb_copy_a", 1), ("pb_copy_b", 2)):
             self.log(f"Writing {trigger}=1 for copy {count} of each body to start")
             self.writer.write(trigger, 1)
-            for name in COUNTED:
+            for name in ("pb_copy_stage", "pb_copy_sequence"):
+                self._wait_for_count(name, count, trigger)
 
-                def written(name: str = name, count: int = count) -> bool | None:
-                    return len(self.client.read(span, name)) == count or None
+    def _verify_inline_arguments(self) -> None:
+        self._wait_for_ready("pb_follow_ready_a", "pb_follow_ready_b")
+        self.log("Writing pb_follow_level=5 for each copy to add its argument")
+        self.writer.write("pb_follow_level", 5.0)
+        self.wait_for_eq("pb_follow_echo_a", 15)
+        self.wait_for_eq("pb_follow_echo_b", 25)
+        self.log("Writing pb_follow_amount=20 for the variable of the holder")
+        self.writer.write("pb_follow_amount", 20.0)
+        self.wait_for_eq("pb_follow_seen", 20)
+        self.log("Each copy must add the new value of its argument")
+        self.writer.write("pb_follow_level", 6.0)
+        self.wait_for_eq("pb_follow_echo_a", 26)
+        self.wait_for_eq("pb_follow_echo_b", 46)
+        self.log("Each copy must close its valve above the new limit only")
+        self.writer.write("pb_follow_level", 30.0)
+        self.wait_for_eq("pb_follow_valve_a", 0)
+        if self.read_tlm("pb_follow_valve_b") != 1:
+            self.fail("The copy with a limit of 40 closed its valve at a level of 30")
 
-                if (
-                    sy.poll(written, timeout=5 * sy.TimeSpan.SECOND, interval=0.05)
-                    is None
-                ):
-                    self.fail(f"{name} does not hold {count} samples after {trigger}")
+    def _verify_exits(self) -> None:
+        self.log("Writing pb_exit_probe=1 for each holder to show that it runs")
+        self.writer.write("pb_exit_probe", 1.0)
+        for line in EXITS:
+            self.wait_for_eq(line.alive, 1)
+            if self.read_tlm(line.channel) is not None:
+                self.fail(f"{line.channel} ran before pb_exit_go")
+        self.log("Writing pb_exit_go=1 for each holder to start the body it names")
+        self.writer.write("pb_exit_go", 1)
+        for line in EXITS:
+            self.wait_for_eq(line.channel, 1)
+        self.log("No holder can run after the body that it names starts")
+        self.writer.write("pb_exit_probe", 2.0)
+        hold(0.5, reason="nothing may change")
+        for line in EXITS:
+            if self.read_tlm(line.alive) != 1:
+                self.fail(f"{line.alive} changed, so the holder of {line.channel} runs")
 
-    def _verify_matrix(self) -> None:
-        self.log("Each body with no trigger and each body on true must run")
-        for use in MATRIX:
-            if use.start != "trigger":
-                self.wait_for_eq(use.channel, 1)
-        self.log("No body on a trigger can run before the trigger")
-        for use in MATRIX:
-            if use.start == "trigger" and self.read_tlm(use.channel) is not None:
-                self.fail(f"{use.channel} ran before pb_matrix_go")
-        self.log("Writing pb_matrix_go=1 for each body on a trigger to start")
-        self.writer.write("pb_matrix_go", 1)
-        for use in MATRIX:
-            self.wait_for_eq(use.channel, 1)
-        self.log("Writing pb_matrix_probe=1 for the stage that holds the bodies")
-        self.writer.write("pb_matrix_probe", 1)
-        self.wait_for_eq("pb_matrix_alive", 1)
-        self.log("No sequence that holds a body can move to its next step")
-        for use in MATRIX:
-            if use.holder == "sequence" and self.read_tlm(use.after) is not None:
-                self.fail(f"{use.after} ran, so the sequence left {use.channel}")
+    def _verify_restart(self) -> None:
+        self.log("Each body must start one time")
+        self.wait_for_eq("pb_again_valve", 1)
+        self._wait_for_count("pb_again_seq", 1, "pb_start")
+        self._wait_for_count("pb_again_stage", 1, "pb_start")
+        self.log("Writing pb_again_go=1 for the sequence to move to its last stage")
+        self.writer.write("pb_again_go", 1)
+        self.wait_for_eq("pb_again_valve", 0)
+        self.log("Writing pb_again_back=1 for each body to start again")
+        self.writer.write("pb_again_back", 1)
+        self.wait_for_eq("pb_again_valve", 1)
+        self._wait_for_count("pb_again_seq", 2, "pb_again_back")
+        self._wait_for_count("pb_again_stage", 2, "pb_again_back")
+
+    def _verify_loop(self) -> None:
+        for turn in (1, 2):
+            self.log(f"Turn {turn}: loop_main must hold the valve open")
+            self.wait_for_eq("pb_loop_valve", 1)
+            self.log("Writing pb_loop_abort=1 for loop_main to exit to loop_abort")
+            self.writer.write("pb_loop_abort", 1)
+            self.wait_for_eq("pb_loop_valve", 0)
+            self.log("Writing pb_loop_restart=1 for loop_abort to exit to loop_main")
+            self.writer.write("pb_loop_restart", 1)
+        self.wait_for_eq("pb_loop_valve", 1)

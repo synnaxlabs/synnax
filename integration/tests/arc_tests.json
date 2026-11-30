@@ -95,7 +95,7 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
-          "case": "arc/anonymous_bodies",
+          "case": "arc/inline_bodies",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
