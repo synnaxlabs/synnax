@@ -72,7 +72,7 @@ const REGISTRY = {
     drawn.set("value text", s.color);
     drawn.set("value fill", s.backgroundTelem.props);
   }),
-  ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) => {
+  ...stalenessTest.createRegistry(scale.Transform.TYPE, scale.Transform.z, (s) => {
     drawn.set("scale level", s.color);
     drawn.set("scale axis", s.axisColor);
     drawn.set("scale text", s.textColor);

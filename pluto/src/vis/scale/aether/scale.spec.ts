@@ -33,8 +33,8 @@ const setup = (
 ) => {
   const source = telemTest.source<number>(value);
   const recorder = canvasTest.record();
-  const h = renderAether(scale.Scale, {
-    state: scale.Scale.z.parse({
+  const h = renderAether(scale.Transform, {
+    state: scale.Transform.z.parse({
       box: BOX,
       telem: telemTest.numberSourceSpec(source),
       ...state,
