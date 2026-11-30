@@ -134,8 +134,9 @@ var _ = Describe("Driver", func() {
 	writeCommand := func(ctx context.Context, cmd task.Command) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{taskService.CommandChannelKey()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{taskService.CommandChannelKey()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		Expect(w.Write(frame.NewUnary(
@@ -2581,8 +2582,9 @@ var _ = Describe("Driver", func() {
 				// Write valid JSON that won't unmarshal into task.Command
 				// (task field expects a UUID string).
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{taskService.CommandChannelKey()},
-					Start: telem.Now(),
+					Keys:           channel.Keys{taskService.CommandChannelKey()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					taskService.CommandChannelKey(),
@@ -2635,8 +2637,9 @@ var _ = Describe("Driver", func() {
 				)
 
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{taskService.CommandChannelKey()},
-					Start: telem.Now(),
+					Keys:           channel.Keys{taskService.CommandChannelKey()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					taskService.CommandChannelKey(),

@@ -354,8 +354,9 @@ func stream(ctx context.Context, keys channel.Keys) testStreamer {
 	})
 	// A streamer misses the frames written before it connects.
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{probe},
-		Start: telem.Now(),
+		Keys:           channel.Keys{probe},
+		Start:          telem.Now(),
+		ControlSubject: testSubject,
 	}))
 	Eventually(func(g Gomega) {
 		g.Expect(w.Write(frame.NewUnary(probe, telem.NewSeriesV[int64](1)))).
