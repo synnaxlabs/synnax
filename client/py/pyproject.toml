@@ -38,7 +38,6 @@ Repository = "https://github.com/synnaxlabs/synnax"
 dev = [
     "asyncua>=2.1.0,<3",
     "confluent-kafka>=2.16.1,<3",
-    "deptry>=0.25.1,<1",
     "flask>=3.1.3,<4",
     "mypy>=2.4.1,<3",
     "ruff>=0.17.6,<1",
@@ -57,6 +56,8 @@ dev = [
     "nptdms>=1.14.0,<2",
     "trustme>=1.2.1,<2",
 ]
+# Only the CI dependency check installs it: it has no free-threaded wheel.
+deptry = ["deptry>=0.25.1,<1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["synnax"]
