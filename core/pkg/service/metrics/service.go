@@ -66,7 +66,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Status reports a channel that the service renames to keep the name of its folder.
+	// Status reports a renamed channel and a calculated metric that does not compile.
 	//
 	// [REQUIRED]
 	Status *status.Service
