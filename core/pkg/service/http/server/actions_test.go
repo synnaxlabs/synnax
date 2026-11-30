@@ -103,12 +103,12 @@ var _ = Describe("Actions", func() {
 			res,
 			set([]string{"transport", "client_certificate"}, cert.String()),
 		))
-		Expect(res.Transport.Variant).To(Equal(tls.TLSTransport{TLS: tls.TLS{
+		Expect(res.Transport.Variant).To(Equal(tls.TLSTransport{
 			ServerTrust: tls.ServerTrust{
 				Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
 			},
-			ClientCertificate: &cert,
-		}}))
+			ClientCertificate: new(cert),
+		}))
 	})
 
 	It("Should reject a remove of the required name", func() {

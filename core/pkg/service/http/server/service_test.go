@@ -260,7 +260,7 @@ var _ = Describe("Service", func() {
 				ServerTrust: tls.ServerTrust{
 					Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
 				},
-				ClientCertificate: &cert,
+				ClientCertificate: new(cert),
 			}}}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(retrieve(ctx, s.Key).Transport).To(Equal(s.Transport))
