@@ -72,8 +72,9 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // key in its type's config store; the task row itself carries only the config hash.
 // Create returns an error wrapping validate.ErrValidation when a task with the key
 // exists. A provided status is persisted as given. Without one, the task gets a "not
-// deployed" placeholder. After the transaction commits, Create broadcasts a create
-// action that carries the stored task.
+// deployed" placeholder. A config that cannot start replaces either with an error
+// status. After the transaction commits, Create broadcasts a create action that carries
+// the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -118,7 +119,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		t.Key,
 		NewCreateAction(CreatePayload{Task: *t}),
 	)
-	return nil
+	return w.reportFit(ctx, *t, store)
 }
 
 // CreateMany creates the given tasks. It returns an error wrapping

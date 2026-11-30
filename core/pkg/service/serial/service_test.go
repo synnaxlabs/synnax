@@ -393,7 +393,7 @@ var _ = Describe("Service", func() {
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: field mode has no binding and no default",
+				"targets.0.message: message Command: field mode: needs a channel or a default",
 			))
 		})
 
