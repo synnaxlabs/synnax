@@ -437,21 +437,7 @@ func numberChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 		rules := validation.FieldRules(f, data.table)
 		value, guard := checkTarget(f)
-		literal := numberLiteral
-		if base == "float32" || base == "float64" {
-			literal = floatLiteral
-		}
-		access := "result." + memberName(f) + "."
-		if f.Optional {
-			access = "result." + memberName(f) + "->"
-		}
-		switch {
-		case telem.IsTimeSpan(f.Type, data.table, "cpp"):
-			value = access + "nanoseconds()"
-			literal = spanLiteral
-		case telem.IsRate(f.Type, data.table, "cpp"):
-			value = access + "hz()"
-		}
+		value, literal := numberValue(f, base, value, data)
 		add := func(invalid, message string) {
 			checks = append(checks, checkData{
 				Invalid: guard + invalid,
@@ -492,6 +478,30 @@ func numberChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 	}
 	return checks
+}
+
+// numberValue returns the expression that a number rule on f compares, given its parsed
+// value, and the function that renders a rule bound in a message.
+func numberValue(
+	f resolution.Field,
+	base, value string,
+	data *templateData,
+) (string, func(*validation.Number) string) {
+	literal := numberLiteral
+	if base == "float32" || base == "float64" {
+		literal = floatLiteral
+	}
+	access := "result." + memberName(f) + "."
+	if f.Optional {
+		access = "result." + memberName(f) + "->"
+	}
+	switch {
+	case telem.IsTimeSpan(f.Type, data.table, "cpp"):
+		return access + "nanoseconds()", spanLiteral
+	case telem.IsRate(f.Type, data.table, "cpp"):
+		return access + "hz()", literal
+	}
+	return value, literal
 }
 
 // numberLiteral renders n as a C++ literal.
