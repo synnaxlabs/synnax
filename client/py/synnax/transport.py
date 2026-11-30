@@ -20,12 +20,15 @@ from freighter import (
     URL,
     AsyncMiddleware,
     AsyncWebsocketClient,
+    Context,
     Empty,
     FileTransport,
     HTTPClient,
     KeepAlive,
     Middleware,
+    Next,
     UnaryClient,
+    Unreachable,
     WebsocketClient,
     async_instrumentation_middleware,
     instrumentation_middleware,
@@ -40,6 +43,20 @@ _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
 # The shortest keep-alive interval that the Core accepts.
 _MIN_KEEP_ALIVE = TimeSpan.SECOND
+
+
+def _unreachable_middleware(url: URL) -> Middleware:
+    """Names the Core in each Unreachable that a unary request raises, ahead of the
+    cause."""
+    prefix = f"Cannot reach Core at {url.host}:{url.port}"
+
+    def middleware(ctx: Context, next_: Next) -> Context:
+        try:
+            return next_(ctx)
+        except Unreachable as e:
+            raise Unreachable(target=e.target, message=f"{prefix}: {e}") from e
+
+    return middleware
 
 
 class Transport:
@@ -140,6 +157,7 @@ class Transport:
         )
         self.unary = http
         self.file_transport = http
+        self.unary.use(_unreachable_middleware(url))
         self.use(instrumentation_middleware(instrumentation))
         self.use_async(async_instrumentation_middleware(instrumentation))
 
