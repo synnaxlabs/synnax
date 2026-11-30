@@ -55,8 +55,12 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
             resource,
             NISysCfgResourcePropertyIsSimulated,
             &is_simulated
-        ))
-        return {dev, err};
+        )) {
+        LOG(WARNING) << SCAN_LOG_PREFIX
+                     << "device missing simulated property, skipping: "
+                     << err.message();
+        return {Device(), SKIP_DEVICE_ERR};
+    }
     dev.is_simulated = is_simulated;
     VLOG(1) << SCAN_LOG_PREFIX << "processing device resource: " << resource;
     VLOG(1) << SCAN_LOG_PREFIX << "device rack: " << dev.rack;
@@ -208,11 +212,7 @@ Scanner::scan(const common::ScannerContext &ctx) {
         }
         auto [dev, parse_err] = this->parse_device(curr_resource);
         this->syscfg->CloseHandle(curr_resource);
-        if (parse_err.matches(SKIP_DEVICE_ERR)) continue;
-        if (parse_err) {
-            this->syscfg->CloseHandle(resources);
-            return {{}, parse_err};
-        }
+        if (parse_err) continue;
         ni_devices.push_back(std::move(dev));
     }
     auto close_err = this->syscfg->CloseHandle(resources);

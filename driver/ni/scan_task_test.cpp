@@ -132,6 +132,8 @@ public:
     unsigned int session_timeout_ms = 0;
     /// @brief when set, NextResource fails once it has returned this many resources.
     std::optional<std::size_t> fail_after;
+    /// @brief the serial number of a resource whose IsSimulated read fails.
+    std::optional<std::string> unreadable_serial;
 
     explicit FakeAPI(std::vector<Resource> resources):
         resources(std::move(resources)) {}
@@ -190,6 +192,9 @@ public:
         void *value
     ) override {
         const auto &res = this->at(handle);
+        if (property == NISysCfgResourcePropertyIsSimulated &&
+            this->unreadable_serial == res.serial)
+            return NISysCfg_PropDoesNotExist;
         switch (property) {
             case NISysCfgResourcePropertyIsSimulated:
             case NISysCfgResourcePropertyIsChassis:
@@ -371,14 +376,36 @@ std::vector<synnax::device::Device> scan_once(
     return ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
 }
 
-/// @brief a scan that fails while it lists the hardware should return the error, not
-/// the devices listed so far, which would mark the rest as disconnected.
+/// @brief it should return an error and no devices when listing the hardware fails.
 TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
+    for (const std::size_t fail_after: {0, 1}) {
+        auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {"01A2B3C4", "NI 9485"},
+            {"01A2B3C5", "NI 9485"},
+        });
+        api->fail_after = fail_after;
+        x::json::json j = {{"disabled", false}};
+        auto p = x::json::Parser(j);
+        Scanner scanner(
+            loaded(api),
+            loaded(std::make_shared<daqmx::MockAPI>()),
+            ScanTaskConfig(p),
+            synnax::task::Task{}
+        );
+        const auto [devices, err] = scanner.scan(common::ScannerContext{});
+        EXPECT_TRUE(err);
+        EXPECT_TRUE(devices.empty());
+    }
+}
+
+/// @brief it should skip a device whose simulated property cannot be read and still
+/// return the other devices.
+TEST(ScannerTest, testSkipsDeviceWithUnreadableSimulatedProperty) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
         {"01A2B3C4", "NI 9485"},
         {"01A2B3C5", "NI 9485"},
     });
-    api->fail_after = 1;
+    api->unreadable_serial = "01A2B3C4";
     x::json::json j = {{"disabled", false}};
     auto p = x::json::Parser(j);
     Scanner scanner(
@@ -387,8 +414,9 @@ TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
         ScanTaskConfig(p),
         synnax::task::Task{}
     );
-    const auto [devices, err] = scanner.scan(common::ScannerContext{});
-    EXPECT_TRUE(err);
+    const auto devices = ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].key, "01A2B3C5");
 }
 
 /// @brief the scanner should skip cRIO and unknown devices whether or not their product
