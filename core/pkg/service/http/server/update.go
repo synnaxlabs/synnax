@@ -91,8 +91,7 @@ func (w Writer) Apply(ctx context.Context, key Key, update Update) error {
 			s.Rack = v.Rack
 			s.Name = v.Name
 			s.Scheme = v.Scheme
-			s.Host = v.Host
-			s.Port = v.Port
+			s.Address = v.Address
 			s.BasePath = v.BasePath
 			s.Timeout = v.Timeout
 			s.MaxConcurrentRequests = v.MaxConcurrentRequests

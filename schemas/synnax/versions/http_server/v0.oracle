@@ -12,6 +12,7 @@ import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/http/v0"
+import "schemas/x/versions/net/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
@@ -238,11 +239,11 @@ Server struct {
     scheme                  Scheme = https {
         @doc value "is the URL scheme that the Driver reaches the server with."
     }
-    host                    string         {
-        @doc value "is the hostname or IP address of the server."
-    }
-    port                    uint16?        {
-        @doc value "is the TCP port. Absent takes the default port of the scheme."
+    address                 net.Address    {
+        @doc value """
+            is the address of the server. An absent port takes the default of the
+            scheme.
+        """
     }
     base_path               string = "" {
         @doc value "is the path that prefixes the path of every request."

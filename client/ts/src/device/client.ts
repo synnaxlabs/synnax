@@ -396,10 +396,20 @@ export class Client extends query.Retriever<
     await this.dispatcher.send(key, array.toArray(actions));
   }
 
-  /** Subscribes to every device set delivered to the cache. Statuses excluded. */
-  onSet(handler: (device: Omit<Device, "status">) => void): destructor.Destructor {
+  /**
+   * Subscribes to every device set delivered to the cache, with where the set came
+   * from and whether the device is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (
+      device: Omit<Device, "status">,
+      origin: query.SetOrigin,
+      added: boolean,
+    ) => void,
+  ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 
