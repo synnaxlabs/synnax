@@ -211,6 +211,7 @@ func (s *Service) Add(
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster:
@@ -252,6 +253,7 @@ func (s *Service) Remove(
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster:
