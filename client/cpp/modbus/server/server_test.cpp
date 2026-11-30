@@ -24,6 +24,34 @@ x::json::json valid_server() {
 }
 }
 
+/// @brief it should round trip a where with and, or, and not children through JSON.
+TEST(Where, RoundTrips) {
+    const auto where = (Where{.name = "PLC"} && Where{.rack = 1}) ||
+                       !Where{.name = "spare"};
+    x::json::Parser parser(where.to_json());
+    const auto parsed = Where::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.to_json(), where.to_json());
+    const auto &ors = parsed.or_.value();
+    ASSERT_EQ(ors.size(), 2U);
+    ASSERT_EQ(ors.at(0).and_.value().size(), 2U);
+    ASSERT_TRUE(ors.at(1).not_.has_value());
+}
+
+/// @brief it should round trip a retrieve request through JSON.
+TEST(RetrieveRequest, RoundTrips) {
+    const auto req = RetrieveRequest::from(
+        Where{.name = "PLC"},
+        RetrieveOptions{.search_term = "PL", .limit = 5, .include_status = true}
+    );
+    x::json::Parser parser(req.to_json());
+    const auto parsed = RetrieveRequest::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.to_json(), req.to_json());
+    ASSERT_EQ(parsed.limit, 5U);
+    ASSERT_TRUE(parsed.include_status);
+}
+
 /// @brief it should parse a TCP server and apply the defaults.
 TEST(Server, AppliesTCPDefaults) {
     x::json::Parser parser(valid_server());

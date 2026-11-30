@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
@@ -711,6 +712,12 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/kafka/cluster/delete",
 		),
+
+		// MODBUS SERVER
+		ModbusServerRetrieve: unary[
+			modbusserver.RetrieveRequest,
+			modbusserver.RetrieveResponse,
+		](router, "/api/v1/modbus/server/retrieve"),
 
 		// LABJACK DEVICE
 		LabJackDeviceCreate: unary[labjackdevice.CreateRequest, labjackdevice.CreateResponse](

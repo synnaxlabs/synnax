@@ -220,6 +220,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/mqtt/broker/retrieve",
 			),
 			Entry(
+				"unary Modbus server retrieve",
+				http.MethodPost,
+				"/api/v1/modbus/server/retrieve",
+			),
+			Entry(
 				"unary OPC UA server create",
 				http.MethodPost,
 				"/api/v1/opcua/server/create",
