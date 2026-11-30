@@ -71,12 +71,13 @@ public:
 
     /// @brief applies the actions to the server with the given key in one transaction.
     /// Each action edits only its path, so concurrent edits to different fields both
-    /// survive.
+    /// survive. An empty list does nothing and returns no error.
     /// @param key the key of the server.
     /// @param actions the actions to apply, in order.
-    /// @returns an error that matches NOT_FOUND when no server has the key, or
-    /// VALIDATION when the server cannot hold an action.
-    [[nodiscard]] x::errors::Error
+    /// @returns the actions that the Core added: a set of the stored reads or writes
+    /// when it stored a node ID in another form. The error matches NOT_FOUND when no
+    /// server has the key, or VALIDATION when the server cannot hold an action.
+    [[nodiscard]] std::pair<std::vector<Action>, x::errors::Error>
     dispatch(const Key &key, const std::vector<Action> &actions) const;
 
 private:

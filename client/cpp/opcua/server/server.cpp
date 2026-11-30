@@ -18,13 +18,22 @@ Client::Client(
     retrieve_client(std::move(retrieve_client)),
     dispatch_client(std::move(dispatch_client)) {}
 
-x::errors::Error
+std::pair<std::vector<Action>, x::errors::Error>
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     ::grpc::opcua_server::DispatchRequest req;
     req.set_key(key.to_string());
     for (const auto &action: actions)
         req.add_actions(to_json(action).dump());
-    return this->dispatch_client->send("/opcua/server/dispatch", req).second;
+    auto [res, err] = this->dispatch_client->send("/opcua/server/dispatch", req);
+    if (err) return {{}, err};
+    std::vector<Action> added;
+    added.reserve(res.actions_size());
+    for (const auto &encoded: res.actions()) {
+        const x::json::Parser parser(encoded);
+        added.push_back(parse_action(parser));
+        if (const auto parse_err = parser.error()) return {{}, parse_err};
+    }
+    return {std::move(added), x::errors::NIL};
 }
 
 std::pair<Server, x::errors::Error>
