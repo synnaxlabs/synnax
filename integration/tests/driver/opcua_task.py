@@ -48,7 +48,7 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
 
         return sy.opcua.ReadTask(
             name=task_name,
-            device=device.key,
+            device=self.client.opcua.servers.retrieve(name=device.name).key,
             sample_rate=sample_rate,
             stream_rate=stream_rate,
             sampling=self.sampling,
@@ -89,7 +89,7 @@ class OPCUAWriteTaskCase(SimulatorCase, WriteTaskCase[sy.opcua.WriteTask]):
         channels = self.create_channels(self.client)
         return sy.opcua.WriteTask(
             name=task_name,
-            device=device.key,
+            device=self.client.opcua.servers.retrieve(name=device.name).key,
             channels=channels,
         )
 

@@ -17,6 +17,18 @@ import synnax as sy
 from tests.task_targets import TaskTargets
 
 
+@pytest.fixture
+def opc_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.opcua.server.Key:
+    """Creates an OPC UA server on the rack of task_targets."""
+    return client.opcua.servers.create(
+        sy.opcua.server.Server(
+            rack=task_targets.rack,
+            name="PLC",
+            connection=sy.opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
+        )
+    ).key
+
+
 @pytest.mark.opcua
 class TestOPCDevice:
     def test_certificate_properties(self) -> None:
@@ -145,7 +157,7 @@ class TestOPCReadTask:
             {
                 "name": "non_array_sampling",
                 "data": {
-                    "device": "some-device-key",
+                    "device": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
                     "sample_rate": 10,
                     "stream_rate": 5,
                     "sampling": {"type": "unary"},
@@ -165,7 +177,7 @@ class TestOPCReadTask:
             {
                 "name": "namespace_uri_node_id",
                 "data": {
-                    "device": "some-device-key",
+                    "device": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
                     "sample_rate": 10,
                     "stream_rate": 5,
                     "channels": [
@@ -180,7 +192,7 @@ class TestOPCReadTask:
             {
                 "name": "array_sampling",
                 "data": {
-                    "device": "some-device-key",
+                    "device": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
                     "sample_rate": 10,
                     "data_saving_disabled": True,
                     "auto_start": True,
@@ -204,15 +216,24 @@ class TestOPCReadTask:
         input_data = test_data["data"]
         sy.opcua.ReadConfig.model_validate(input_data)
 
+    def test_rejects_a_legacy_device_key(self) -> None:
+        """Should reject a device key that is not an OPC UA server key."""
+        with pytest.raises(ValidationError):
+            sy.opcua.ReadConfig.model_validate({"device": "some-device-key"})
+
+    def test_no_server_by_default(self) -> None:
+        """Should leave the server absent when none is given."""
+        assert sy.opcua.ReadTask().config.device is None
+
     def test_unary_sampling_by_default(self) -> None:
         """Should sample one value per node when no sampling is given."""
-        task = sy.opcua.ReadTask(device="some-device-key")
+        task = sy.opcua.ReadTask(device=uuid4())
         assert task.config.model_dump()["sampling"] == {"type": "unary"}
 
     def test_array_sampling(self) -> None:
         """Should write the array sampling and its size."""
         task = sy.opcua.ReadTask(
-            device="some-device-key",
+            device=uuid4(),
             sampling=sy.opcua.ArraySampling(size=5),
         )
         assert task.config.model_dump()["sampling"] == {"type": "array", "size": 5}
@@ -228,12 +249,15 @@ class TestOPCReadTask:
             sy.opcua.ArraySampling(size=0)
 
     def test_create_and_retrieve_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        opc_server: sy.opcua.server.Key,
     ) -> None:
         """Test that ReadTask can be created and retrieved from the database."""
         task = sy.opcua.ReadTask(
             name="test-task",
-            device="some-device-key",
+            device=opc_server,
             sample_rate=10,
             stream_rate=5,
             sampling=sy.opcua.UnarySampling(),
@@ -255,11 +279,14 @@ class TestOPCReadTask:
         sy.opcua.ReadTask(createdTask)
 
     def test_nan_fill_enabled_round_trip(
-        self, client: sy.Synnax, task_targets: TaskTargets
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        opc_server: sy.opcua.server.Key,
     ) -> None:
         """Should keep nan_fill_enabled through a create and retrieve."""
         task = sy.opcua.ReadTask(
-            name="test-task", device="some-device-key", nan_fill_enabled=True
+            name="test-task", device=opc_server, nan_fill_enabled=True
         )
         task_targets.attach(task.config)
         created = client.tasks.create(
@@ -270,38 +297,6 @@ class TestOPCReadTask:
         )
         retrieved = client.tasks.retrieve(key=created.key)
         assert sy.opcua.ReadTask(retrieved).config.nan_fill_enabled is True
-
-    def test_update_device_properties_maps_fields(self, client: sy.Synnax) -> None:
-        """Should map a field channel by node and field, apart from node channels."""
-        rack = client.racks.retrieve_embedded_rack()
-        dev = sy.opcua.Device(
-            endpoint="opc.tcp://localhost:4840",
-            name="Test OPC UA Device",
-            location="opc.tcp://localhost:4840",
-            rack=rack.key,
-        )
-        client.devices.create(dev)
-        task = sy.opcua.ReadTask(
-            name="test-task",
-            device=dev.key,
-            channels=[
-                sy.opcua.ReadChannel(
-                    node_id="NS=1;S=TestMotor", field="Speed", channel=11
-                ),
-                sy.opcua.ReadChannel(
-                    node_id="NS=1;S=TestMotor", field="Position.Y", channel=12
-                ),
-                sy.opcua.ReadChannel(node_id="NS=1;S=TestDouble", channel=13),
-            ],
-        )
-        task.update_device_properties(client.devices)
-        read = client.devices.retrieve(key=dev.key).properties["read"]
-        assert isinstance(read, dict)
-        assert read["fields"] == [
-            {"node_id": "NS=1;S=TestMotor", "field": "Speed", "channel": 11},
-            {"node_id": "NS=1;S=TestMotor", "field": "Position.Y", "channel": 12},
-        ]
-        assert read["channels"] == {"NS=1;S=TestDouble": 13}
 
 
 @pytest.mark.opcua
@@ -327,7 +322,7 @@ class TestOPCWriteTask:
             {
                 "name": "multiple_channels_config",
                 "data": {
-                    "device": "some-device-key",
+                    "device": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
                     "auto_start": False,
                     "channels": [
                         {
@@ -353,12 +348,15 @@ class TestOPCWriteTask:
         sy.opcua.WriteConfig.model_validate(input_data)
 
     def test_create_and_retrieve_write_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        opc_server: sy.opcua.server.Key,
     ) -> None:
         """Test that WriteTask can be created and retrieved from the database."""
         task = sy.opcua.WriteTask(
             name="test-write-task",
-            device="some-device-key",
+            device=opc_server,
             auto_start=True,
             channels=[
                 sy.opcua.WriteChannel(
@@ -381,7 +379,7 @@ class TestOPCWriteTask:
         """Test that disabled channels are handled correctly."""
         task = sy.opcua.WriteTask(
             name="test-disabled-channels",
-            device="some-device-key",
+            device=uuid4(),
             auto_start=False,
             channels=[
                 sy.opcua.WriteChannel(
@@ -403,11 +401,16 @@ class TestOPCWriteTask:
         assert task.config.channels[0].disabled is False
         assert task.config.channels[1].disabled is True
 
+    def test_rejects_a_legacy_device_key(self) -> None:
+        """Should reject a device key that is not an OPC UA server key."""
+        with pytest.raises(ValidationError):
+            sy.opcua.WriteConfig.model_validate({"device": "some-device-key"})
+
     def test_write_channel_auto_key_generation(self) -> None:
         """Test that the WriteTask assigns keys to channels missing one."""
         task = sy.opcua.WriteTask(
             name="test",
-            device="some-device-key",
+            device=uuid4(),
             channels=[
                 sy.opcua.WriteChannel(
                     node_id="ns=2;i=8",
@@ -420,12 +423,15 @@ class TestOPCWriteTask:
         assert len(channel.key) > 0
 
     def test_write_task_serialization_round_trip(
-        self, client: sy.Synnax, task_targets: TaskTargets
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        opc_server: sy.opcua.server.Key,
     ) -> None:
         """Test that task can be serialized and deserialized correctly."""
         original_task = sy.opcua.WriteTask(
             name="test-round-trip",
-            device="some-device-key",
+            device=opc_server,
             auto_start=False,
             channels=[
                 sy.opcua.WriteChannel(
