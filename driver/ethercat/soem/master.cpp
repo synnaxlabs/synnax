@@ -1178,16 +1178,7 @@ Master::write_dc_register(const uint16_t pos, const uint16_t address, const T va
         EC_TIMEOUTRET3
     );
     if (wkc == 1) return x::errors::NIL;
-    return x::errors::Error(
-        errors::ACTIVATION_ERROR,
-        std::format(
-            "module {} ({}) {} a write to DC register 0x{:04X}",
-            pos,
-            this->slave_name(pos),
-            response(wkc),
-            address
-        )
-    );
+    return this->dc_register_error(pos, "write to", address, wkc);
 }
 
 template<std::integral T>
@@ -1196,19 +1187,26 @@ Master::read_dc_register(const uint16_t pos, const uint16_t address) {
     std::array<uint8_t, sizeof(T)> bytes{};
     const int wkc = this->api->read_register(pos, address, bytes, EC_TIMEOUTRET3);
     if (wkc == 1) return {x::binary::from_little_endian<T>(bytes), x::errors::NIL};
-    return {
-        0,
-        x::errors::Error(
-            errors::ACTIVATION_ERROR,
-            std::format(
-                "module {} ({}) {} a read of DC register 0x{:04X}",
-                pos,
-                this->slave_name(pos),
-                response(wkc),
-                address
-            )
+    return {0, this->dc_register_error(pos, "read of", address, wkc)};
+}
+
+x::errors::Error Master::dc_register_error(
+    const uint16_t pos,
+    const std::string_view access,
+    const uint16_t address,
+    const int wkc
+) {
+    return x::errors::Error(
+        errors::ACTIVATION_ERROR,
+        std::format(
+            "module {} ({}) {} a {} DC register 0x{:04X}",
+            pos,
+            this->slave_name(pos),
+            response(wkc),
+            access,
+            address
         )
-    };
+    );
 }
 
 x::errors::Error Master::clear_sync(const uint16_t pos) {
@@ -1223,10 +1221,24 @@ x::errors::Error Master::clear_dc_activation() {
     std::string failed;
     for (int i = 1; i <= this->api->context.slavecount; ++i) {
         if (this->record(i).group != ENABLED_GROUP || !this->record(i).hasdc) continue;
-        if (const auto err = this->clear_sync(i)) {
-            if (!failed.empty()) failed += "; ";
-            failed += err.data();
-        }
+        std::array<uint8_t, 2> activation{};
+        const int wkc = this->api->read_register(
+            i,
+            ECT_REG_DCCUC,
+            activation,
+            EC_TIMEOUTRET3
+        );
+        // A slave can show DC in its features and still have no SYNC unit, such as the
+        // EL2008. It refuses the read and has no activation to clear.
+        if (wkc == 0) continue;
+        x::errors::Error err;
+        if (wkc != 1)
+            err = this->dc_register_error(i, "read of", ECT_REG_DCCUC, wkc);
+        else if (activation != std::array<uint8_t, 2>{})
+            err = this->clear_sync(i);
+        if (!err) continue;
+        if (!failed.empty()) failed += "; ";
+        failed += err.data();
     }
     if (failed.empty()) return x::errors::NIL;
     return x::errors::Error(errors::ACTIVATION_ERROR, failed);

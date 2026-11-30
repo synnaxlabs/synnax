@@ -1790,7 +1790,8 @@ TEST_F(SOEMMasterTest, DisabledSlaveStaysOutOfStateTransitions) {
 }
 
 /// @brief it should write zero to 0x0980 and then to 0x0981 on each enabled slave with
-/// a distributed clock, before it maps the slaves and so requests SAFE-OP.
+/// a distributed clock and DC activation set, before it maps the slaves and so requests
+/// SAFE-OP.
 TEST_F(SOEMMasterTest, ActivateClearsDCActivationBeforeMapping) {
     MockSlaveInfo dc;
     dc.state = EC_STATE_PRE_OP;
@@ -1804,6 +1805,8 @@ TEST_F(SOEMMasterTest, ActivateClearsDCActivationBeforeMapping) {
     this->configs = {{3, {.enabled = false}}};
     this->mock->obytes = 2;
     this->mock->ibytes = 4;
+    this->mock->register_values[{1, 0x0981}] = 0x07;
+    this->mock->register_values[{3, 0x0981}] = 0x07;
     ASSERT_NIL(this->activate());
     const std::vector<RegisterWrite> expected = {
         {.slave = 1, .address = 0x0980, .value = 0, .size = 1},
@@ -1821,6 +1824,7 @@ TEST_F(SOEMMasterTest, ActivateFailsWhenDCActivationCannotBeCleared) {
     dc.name = "EL3104";
     this->add_slave(dc);
     ASSERT_NIL_P(this->master->scan());
+    this->mock->register_values[{1, 0x0981}] = 0x07;
     this->mock->write_register_return = 0;
     const auto err = this->activate();
     ASSERT_OCCURRED_AS(err, errors::ACTIVATION_ERROR);
@@ -1837,6 +1841,7 @@ TEST_F(SOEMMasterTest, ActivateReportsADCWriteThatGotNoReply) {
     dc.name = "EL3104";
     this->add_slave(dc);
     ASSERT_NIL_P(this->master->scan());
+    this->mock->register_values[{1, 0x0981}] = 0x07;
     this->mock->write_register_return = EC_NOFRAME;
     const auto err = this->activate();
     ASSERT_OCCURRED_AS(err, errors::ACTIVATION_ERROR);
@@ -1844,6 +1849,66 @@ TEST_F(SOEMMasterTest, ActivateReportsADCWriteThatGotNoReply) {
         err.data(),
         "module 1 (EL3104) did not reply to a write to DC register 0x0980"
     );
+}
+
+/// @brief it should fail activation, before it maps the slaves, when a slave does not
+/// reply to the read of its DC activation.
+TEST_F(SOEMMasterTest, ActivateReportsADCActivationReadThatGotNoReply) {
+    MockSlaveInfo dc;
+    dc.state = EC_STATE_PRE_OP;
+    dc.hasdc = true;
+    dc.name = "EL3104";
+    this->add_slave(dc);
+    ASSERT_NIL_P(this->master->scan());
+    this->mock->unanswered_reads.insert({1, 0x0980});
+    const auto err = this->activate();
+    ASSERT_OCCURRED_AS(err, errors::ACTIVATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "module 1 (EL3104) did not reply to a read of DC register 0x0980"
+    );
+    EXPECT_TRUE(this->mock->register_writes.empty());
+    EXPECT_EQ(this->mock->mapped_group, std::nullopt);
+}
+
+/// @brief it should skip a slave that refuses the read of its DC activation, since it
+/// has no SYNC unit, and still start the bus.
+TEST_F(SOEMMasterTest, ActivateSkipsASlaveThatRefusesTheReadOfItsDCActivation) {
+    MockSlaveInfo dc;
+    dc.state = EC_STATE_PRE_OP;
+    dc.hasdc = true;
+    dc.name = "EL2008";
+    this->add_slave(dc);
+    dc.name = "EL3104";
+    this->add_slave(dc);
+    ASSERT_NIL_P(this->master->scan());
+    this->mock->obytes = 2;
+    this->mock->ibytes = 4;
+    this->mock->refused_reads.insert({1, 0x0980});
+    this->mock->unwritable_slaves = {1};
+    this->mock->register_values[{2, 0x0981}] = 0x07;
+    ASSERT_NIL(this->activate());
+    const std::vector<RegisterWrite> expected = {
+        {.slave = 2, .address = 0x0980, .value = 0, .size = 1},
+        {.slave = 2, .address = 0x0981, .value = 0, .size = 1},
+    };
+    EXPECT_EQ(this->mock->register_writes, expected);
+    EXPECT_EQ(this->mock->mapped_group, 1);
+}
+
+/// @brief it should write nothing to the DC activation registers of a slave when both
+/// read zero.
+TEST_F(SOEMMasterTest, ActivateLeavesDCActivationThatIsOff) {
+    MockSlaveInfo dc;
+    dc.state = EC_STATE_PRE_OP;
+    dc.hasdc = true;
+    this->add_slave(dc);
+    ASSERT_NIL_P(this->master->scan());
+    this->mock->obytes = 2;
+    this->mock->ibytes = 4;
+    ASSERT_NIL(this->activate());
+    EXPECT_TRUE(this->mock->register_writes.empty());
+    EXPECT_EQ(this->mock->mapped_group, 1);
 }
 
 /// @brief it should give each read and write of a DC register the SOEM timeout that
@@ -1866,8 +1931,6 @@ TEST_F(SOEMMasterTest, ActivateStartsSyncOnASlaveWithOnlyADCMode) {
     this->initialize_with_dc_slave({DC_ONLY});
     ASSERT_NIL(this->activate());
     const std::vector<RegisterWrite> expected = {
-        {.slave = 1, .address = 0x0980, .value = 0, .size = 1},
-        {.slave = 1, .address = 0x0981, .value = 0, .size = 1},
         {.slave = 1, .address = 0x0980, .value = 0, .size = 1, .mapped = true},
         {.slave = 1, .address = 0x09A0, .value = 1000, .size = 4, .mapped = true},
         {.slave = 1,
@@ -1883,7 +1946,7 @@ TEST_F(SOEMMasterTest, ActivateStartsSyncOnASlaveWithOnlyADCMode) {
         {.slave = 1, .address = 0x0981, .value = 0x07, .size = 1, .mapped = true},
     };
     EXPECT_EQ(this->mock->register_writes, expected);
-    EXPECT_EQ(this->mock->requests_before_write, std::vector<size_t>(7, 0));
+    EXPECT_EQ(this->mock->requests_before_write, std::vector<size_t>(5, 0));
 }
 
 /// @brief it should add the SYNC0 shift of the mode to the start time.
@@ -1892,8 +1955,8 @@ TEST_F(SOEMMasterTest, ActivateShiftsTheFirstSYNC0Event) {
     mode.sync0_shift = 250'000;
     this->initialize_with_dc_slave({mode});
     ASSERT_NIL(this->activate());
-    ASSERT_EQ(this->mock->register_writes.size(), 7);
-    EXPECT_EQ(this->mock->register_writes[5].value, 6'000'250'000);
+    ASSERT_EQ(this->mock->register_writes.size(), 5);
+    EXPECT_EQ(this->mock->register_writes[3].value, 6'000'250'000);
 }
 
 /// @brief it should put the first SYNC0 event at least 100 ms after the system time of
@@ -1906,8 +1969,8 @@ TEST_F(SOEMMasterTest, ActivateKeepsTheFirstSYNC0EventAheadWithANegativeShift) {
         .sync0_shift = -200'000'000,
     }});
     ASSERT_NIL(this->activate());
-    ASSERT_EQ(this->mock->register_writes.size(), 7);
-    EXPECT_EQ(this->mock->register_writes[5].value, 5'101'000'000);
+    ASSERT_EQ(this->mock->register_writes.size(), 5);
+    EXPECT_EQ(this->mock->register_writes[3].value, 5'101'000'000);
 }
 
 /// @brief it should start the cyclic unit 100 ms after the system time of the slave
@@ -1915,21 +1978,17 @@ TEST_F(SOEMMasterTest, ActivateKeepsTheFirstSYNC0EventAheadWithANegativeShift) {
 TEST_F(SOEMMasterTest, ActivateStartsTheCyclicUnitOfAModeWithSYNC0Off) {
     this->initialize_with_dc_slave({{.name = "DC", .assign_activate = 0x0100}});
     ASSERT_NIL(this->activate());
-    ASSERT_EQ(this->mock->register_writes.size(), 7);
-    EXPECT_EQ(this->mock->register_writes[3].value, 0);
-    EXPECT_EQ(this->mock->register_writes[5].value, 5'100'000'000);
-    EXPECT_EQ(this->mock->register_writes[6].value, 0x01);
+    ASSERT_EQ(this->mock->register_writes.size(), 5);
+    EXPECT_EQ(this->mock->register_writes[1].value, 0);
+    EXPECT_EQ(this->mock->register_writes[3].value, 5'100'000'000);
+    EXPECT_EQ(this->mock->register_writes[4].value, 0x01);
 }
 
 /// @brief it should leave DC sync off on a slave that lists an SM mode.
 TEST_F(SOEMMasterTest, ActivateLeavesSyncOffOnASlaveWithAnSMMode) {
     this->initialize_with_dc_slave({SM, DC_SECOND});
     ASSERT_NIL(this->activate());
-    const std::vector<RegisterWrite> expected = {
-        {.slave = 1, .address = 0x0980, .value = 0, .size = 1},
-        {.slave = 1, .address = 0x0981, .value = 0, .size = 1},
-    };
-    EXPECT_EQ(this->mock->register_writes, expected);
+    EXPECT_TRUE(this->mock->register_writes.empty());
 }
 
 /// @brief it should run the DC mode that the catalog gives for the mode a slave holds
@@ -1943,13 +2002,13 @@ TEST_F(SOEMMasterTest, ActivateRunsTheCatalogModeWhenNoModeIsChosen) {
     ASSERT_TRUE(catalog.has_value());
     EXPECT_EQ(catalog.value().assign_activate, 0x0300);
     ASSERT_NIL(this->activate());
-    ASSERT_EQ(this->mock->register_writes.size(), 7);
-    EXPECT_EQ(this->mock->register_writes[3].address, 0x09A0);
-    EXPECT_EQ(this->mock->register_writes[3].value, 1000);
-    EXPECT_EQ(this->mock->register_writes[4].address, 0x09A4);
-    EXPECT_EQ(this->mock->register_writes[4].value, 999'999'000);
-    EXPECT_EQ(this->mock->register_writes[6].address, 0x0981);
-    EXPECT_EQ(this->mock->register_writes[6].value, 0x07);
+    ASSERT_EQ(this->mock->register_writes.size(), 5);
+    EXPECT_EQ(this->mock->register_writes[1].address, 0x09A0);
+    EXPECT_EQ(this->mock->register_writes[1].value, 1000);
+    EXPECT_EQ(this->mock->register_writes[2].address, 0x09A4);
+    EXPECT_EQ(this->mock->register_writes[2].value, 999'999'000);
+    EXPECT_EQ(this->mock->register_writes[4].address, 0x0981);
+    EXPECT_EQ(this->mock->register_writes[4].value, 0x07);
 }
 
 /// @brief it should leave DC sync off on a disabled slave.
@@ -2055,9 +2114,9 @@ TEST_F(SOEMMasterTest, ActivateLeavesASyncUnitThePDIOwns) {
         {{.name = "DC", .assign_activate = 0x0301, .sync0_factor = 1}}
     );
     ASSERT_NIL(this->activate());
-    ASSERT_EQ(this->mock->register_writes.size(), 3);
+    ASSERT_EQ(this->mock->register_writes.size(), 1);
     EXPECT_EQ(
-        this->mock->register_writes[2],
+        this->mock->register_writes[0],
         (RegisterWrite{
             .slave = 1,
             .address = 0x0980,
@@ -2091,7 +2150,7 @@ TEST_F(SOEMMasterTest, ActivateFailsWhenADCClockDoesNotSettle) {
             (x::telem::MILLISECOND * 50).to_string() + ". It must be within " +
             (x::telem::MICROSECOND * 10).to_string() + " before SYNC0 starts."
     );
-    EXPECT_EQ(this->mock->register_writes.size(), 2);
+    EXPECT_TRUE(this->mock->register_writes.empty());
     EXPECT_TRUE(this->mock->state_change_requests.empty());
 }
 
@@ -2107,7 +2166,7 @@ TEST_F(SOEMMasterTest, ActivateReadsTheClockDifferenceOnlyAfterAFrame) {
         "no frame carried the reference clock to the modules within " +
             (x::telem::MILLISECOND * 50).to_string()
     );
-    EXPECT_EQ(this->mock->register_writes.size(), 2);
+    EXPECT_TRUE(this->mock->register_writes.empty());
     EXPECT_TRUE(this->mock->state_change_requests.empty());
 }
 
@@ -2116,7 +2175,7 @@ TEST_F(SOEMMasterTest, ActivateReadsTheSignOfTheClockDifference) {
     this->initialize_with_dc_slave({DC_ONLY});
     this->mock->register_values[{1, 0x092C}] = 0x80000000 | 5'000;
     ASSERT_NIL(this->activate());
-    EXPECT_EQ(this->mock->register_writes.size(), 7);
+    EXPECT_EQ(this->mock->register_writes.size(), 5);
 }
 
 /// @brief it should fail activation when a slave refuses a read of its clock
@@ -2155,6 +2214,8 @@ TEST_F(SOEMMasterTest, DeactivateClearsDCActivationPastAFailedSlave) {
     this->mock->ibytes = 4;
     ASSERT_NIL(this->activate());
     this->mock->register_writes.clear();
+    this->mock->register_values[{1, 0x0981}] = 0x07;
+    this->mock->register_values[{2, 0x0981}] = 0x07;
     this->mock->unwritable_slaves = {1};
     this->master->deactivate();
     const std::vector<RegisterWrite> expected = {

@@ -24,6 +24,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -360,13 +361,20 @@ private:
     template<std::integral T>
     std::pair<T, x::errors::Error> read_dc_register(uint16_t pos, uint16_t address);
 
+    /// @brief returns errors::ACTIVATION_ERROR for an access, such as "read of", to the
+    /// DC register of a slave at address that failed with the working counter wkc.
+    x::errors::Error
+    dc_register_error(uint16_t pos, std::string_view access, uint16_t address, int wkc);
+
     /// @brief turns SYNC off on a slave: writes zero to 0x0980, then to 0x0981.
     /// @returns errors::ACTIVATION_ERROR when the slave does not take a write.
     x::errors::Error clear_sync(uint16_t pos);
 
     /// @brief writes zero to the DC activation registers (0x0980 and 0x0981) of every
-    /// enabled slave with a distributed clock, also after a slave fails a write.
-    /// @returns errors::ACTIVATION_ERROR that names each slave that failed a write.
+    /// enabled slave with a distributed clock that has them set, also after a slave
+    /// fails. Skips a slave that refuses to read them.
+    /// @returns errors::ACTIVATION_ERROR that names each slave that failed a read or a
+    /// write.
     x::errors::Error clear_dc_activation();
 
     /// @brief waits until a frame carries the reference clock to the slaves, then until
