@@ -702,6 +702,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/kafka/cluster/update",
 		),
+		KafkaClusterDispatch: unary[kafkacluster.DispatchRequest, struct{}](
+			router,
+			"/api/v1/kafka/cluster/dispatch",
+		),
 		KafkaClusterDelete: unary[kafkacluster.DeleteRequest, struct{}](
 			router,
 			"/api/v1/kafka/cluster/delete",

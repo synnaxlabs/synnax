@@ -202,6 +202,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		kafkacluster.RetrieveResponse,
 	]{}
 	t.KafkaClusterUpdate = noop.UnaryServer[kafkacluster.UpdateRequest, struct{}]{}
+	t.KafkaClusterDispatch = noop.UnaryServer[kafkacluster.DispatchRequest, struct{}]{}
 	t.KafkaClusterDelete = noop.UnaryServer[kafkacluster.DeleteRequest, struct{}]{}
 
 	// MODBUS SERVER
