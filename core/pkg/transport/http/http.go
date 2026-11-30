@@ -777,10 +777,18 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/ethercat/slave/delete",
 		),
 		// SIFT ENVIRONMENT
+		SiftEnvironmentCreate: unary[
+			environment.CreateRequest,
+			environment.CreateResponse,
+		](router, "/api/v1/sift/environment/create"),
 		SiftEnvironmentRetrieve: unary[
 			environment.RetrieveRequest,
 			environment.RetrieveResponse,
 		](router, "/api/v1/sift/environment/retrieve"),
+		SiftEnvironmentDelete: unary[environment.DeleteRequest, struct{}](
+			router,
+			"/api/v1/sift/environment/delete",
+		),
 
 		// ACCESS
 		AccessCreatePolicy: unary[policy.CreateRequest, policy.CreateResponse](

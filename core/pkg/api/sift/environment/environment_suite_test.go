@@ -24,7 +24,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	. "github.com/synnaxlabs/x/testutil"
@@ -41,11 +44,18 @@ var (
 	db     *gorp.DB
 	svc    *service.Layer
 	apiSvc *apienvironment.Service
+	// apiKey is a secret that every environment of the suite names.
+	apiKey secret.Key
 	// These handlers run their routes as the API layer binds them.
+	create freighter.UnaryHandler[
+		apienvironment.CreateRequest,
+		apienvironment.CreateResponse,
+	]
 	retrieve freighter.UnaryHandler[
 		apienvironment.RetrieveRequest,
 		apienvironment.RetrieveResponse,
 	]
+	del freighter.UnaryHandler[apienvironment.DeleteRequest, struct{}]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -53,6 +63,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		s := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
+		if err := svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("key")); err != nil {
+			return err
+		}
+		apiKey = s.Base().Key
+		return svc.Rack.NewWriter(tx).Apply(
+			ctx,
+			svc.Rack.EmbeddedKey,
+			rack.NewSetAction(rack.SetPayload{
+				Path:  []string{"integrations"},
+				Value: []string{environment.Integration},
+			}),
+		)
+	})).To(Succeed())
 	apiSvc = MustSucceed(apienvironment.NewService(apienvironment.ServiceConfig{
 		Environment: svc.Sift.Environments,
 		Status:      svc.Status,
@@ -62,6 +89,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC: svc.RBAC,
 		Held: apiauth.HeldTables(),
 	}))
+	create = bind.Write(binder, apiSvc.Create)
+	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 

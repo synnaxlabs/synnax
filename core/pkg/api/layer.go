@@ -335,10 +335,15 @@ type Transport struct {
 	MQTTBrokerDelete freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
 
 	// SIFT ENVIRONMENT
+	SiftEnvironmentCreate freighter.UnaryServer[
+		environment.CreateRequest,
+		environment.CreateResponse,
+	]
 	SiftEnvironmentRetrieve freighter.UnaryServer[
 		environment.RetrieveRequest,
 		environment.RetrieveResponse,
 	]
+	SiftEnvironmentDelete freighter.UnaryServer[environment.DeleteRequest, struct{}]
 
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
@@ -717,7 +722,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.EtherCATSlaveDelete,
 
 		// SIFT ENVIRONMENT
+		t.SiftEnvironmentCreate,
 		t.SiftEnvironmentRetrieve,
+		t.SiftEnvironmentDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -1061,8 +1068,14 @@ func (l *Layer) BindTo(t Transport) {
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
 	// SIFT ENVIRONMENT
+	t.SiftEnvironmentCreate.BindHandler(
+		bind.Write(l.binder, l.SiftEnvironment.Create),
+	)
 	t.SiftEnvironmentRetrieve.BindHandler(
 		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
+	)
+	t.SiftEnvironmentDelete.BindHandler(
+		bind.Write(l.binder, l.SiftEnvironment.Delete),
 	)
 
 	// ACCESS

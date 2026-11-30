@@ -26,12 +26,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var environmentType = resource.ID{Type: resource.TypeSiftEnvironment}
+var (
+	environmentType = resource.ID{Type: resource.TypeSiftEnvironment}
+	statusType      = resource.ID{Type: resource.TypeStatus}
+	secretType      = resource.ID{Type: resource.TypeSecret}
+	allWrites       = []access.Action{
+		access.ActionCreate,
+		access.ActionUpdate,
+		access.ActionDelete,
+	}
+)
 
 var _ = Describe("Service", func() {
 	var u user.User
@@ -48,12 +58,37 @@ var _ = Describe("Service", func() {
 				Variant: environment.PlaintextTransport{},
 			},
 			Address: net.Address{Host: "plc.example.com"},
-			APIKey:  uuid.New(),
+			APIKey:  apiKey,
 		}
 		for _, override := range overrides {
 			override(&s)
 		}
 		return s
+	}
+	// grantWrites lets u write any Sift environment and its status, use any secret, and
+	// update the rack r.
+	grantWrites := func(ctx SpecContext, r rack.Key) {
+		GinkgoHelper()
+		grant(ctx, u, allWrites, environmentType, statusType)
+		grant(ctx, u, []access.Action{access.ActionRetrieve}, secretType)
+		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+	}
+	retrieveEnvironment := func(
+		ctx SpecContext,
+		key environment.Key,
+	) (environment.Environment, error) {
+		var e environment.Environment
+		err := svc.Sift.Environments.NewRetrieve().
+			Where(environment.MatchKeys(key)).
+			Entry(&e).
+			Exec(ctx, db)
+		return e, err
+	}
+	deleteEnvironment := func(ctx SpecContext, key environment.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Sift.Environments.NewWriter(tx).Delete(ctx, key)
+		})).To(Succeed())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
@@ -66,18 +101,9 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := newEnvironment(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[environment.Key, environment.Environment]().Entry(&s).
-				Exec(ctx, tx)
+			return svc.Sift.Environments.NewWriter(tx).Create(ctx, &s)
 		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewDelete[environment.Key, environment.Environment]().
-					Where(gorp.MatchKeys[environment.Key, environment.Environment](
-						s.Key,
-					)).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		})
+		DeferCleanup(deleteEnvironment, s.Key)
 		return s
 	}
 
@@ -270,6 +296,100 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Environments).To(BeEmpty())
+		})
+	})
+
+	Describe("Create", func() {
+		It("Should mint a key when writes are granted", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			e := newEnvironment()
+			e.Key = uuid.Nil()
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apienvironment.CreateRequest{
+					Environments: []environment.Environment{e},
+				},
+			))
+			key := res.Environments[0].Key
+			Expect(key).ToNot(Equal(uuid.Nil()))
+			Expect(MustSucceed(retrieveEnvironment(ctx, key)).Name).To(Equal(e.Name))
+			deleteEnvironment(ctx, key)
+		})
+
+		It("Should not echo a status the client sent", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			e := newEnvironment()
+			e.Status = &environment.Status{Message: "Environment connected"}
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apienvironment.CreateRequest{
+					Environments: []environment.Environment{e},
+				},
+			))
+			Expect(res.Environments[0].Status).To(BeNil())
+			deleteEnvironment(ctx, e.Key)
+		})
+
+		It("Should reject the request without update access on the rack", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, u, allWrites, environmentType, statusType)
+			grant(ctx, u, []access.Action{access.ActionRetrieve}, secretType)
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apienvironment.CreateRequest{
+					Environments: []environment.Environment{newEnvironment()},
+				},
+			)).Error().To(MatchError(access.ErrDenied))
+		})
+
+		It("Should reject the request when create is not granted", func(
+			ctx SpecContext,
+		) {
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apienvironment.CreateRequest{
+					Environments: []environment.Environment{newEnvironment()},
+				},
+			)).Error().To(MatchError(access.ErrDenied))
+		})
+
+		It("Should reject an invalid environment", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apienvironment.CreateRequest{
+					Environments: []environment.Environment{newEnvironment(
+						func(e *environment.Environment) { e.Name = "" },
+					)},
+				},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("Delete", func() {
+		It("Should remove the environment when delete is granted", func(
+			ctx SpecContext,
+		) {
+			e := createEnvironment(ctx)
+			grantWrites(ctx, e.Rack)
+			MustSucceed(del(
+				testutil.AuthedCtx(ctx, u),
+				apienvironment.DeleteRequest{Keys: []environment.Key{e.Key}},
+			))
+			Expect(retrieveEnvironment(ctx, e.Key)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should reject the request when delete is not granted", func(
+			ctx SpecContext,
+		) {
+			e := createEnvironment(ctx)
+			Expect(del(
+				testutil.AuthedCtx(ctx, u),
+				apienvironment.DeleteRequest{Keys: []environment.Key{e.Key}},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(MustSucceed(retrieveEnvironment(ctx, e.Key)).Key).To(Equal(e.Key))
 		})
 	})
 })

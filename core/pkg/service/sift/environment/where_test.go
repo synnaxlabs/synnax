@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
@@ -62,9 +63,14 @@ var _ = Describe("Where", Ordered, func() {
 				racktestutil.CreateDriverRole(ctx, whereDB, roleSvc),
 			),
 		}))
-		svc = MustOpen(
-			environment.OpenService(ctx, environment.ServiceConfig{DB: whereDB}),
-		)
+		var secrets *secret.Service
+		svc, secrets, _ = openService(ctx, whereDB, stat, racks, nil)
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
+		Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
+			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+		})).To(Succeed())
 		rackKeys := lo.Uniq(lo.MapToSlice(v.Records, func(
 			_ string,
 			d environment.Environment,
@@ -78,6 +84,7 @@ var _ = Describe("Where", Ordered, func() {
 			})).To(Succeed())
 		}
 		for _, d := range v.Records {
+			d.APIKey = apiKey.Base().Key
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return gorp.NewCreate[environment.Key, environment.Environment]().
 					Entry(&d).

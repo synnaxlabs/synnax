@@ -14,6 +14,7 @@ import (
 	"context"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
@@ -65,6 +66,50 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{cfg: cfg}, nil
+}
+
+type (
+	// CreateRequest carries the environments to create.
+	CreateRequest struct {
+		// Environments are the environments to store. A nil key mints a new one.
+		Environments []environment.Environment `json:"environments" msgpack:"environments"`
+	}
+	// CreateResponse carries the created environments with their keys.
+	CreateResponse struct {
+		// Environments are the stored environments, without their statuses.
+		Environments []environment.Environment `json:"environments" msgpack:"environments"`
+	}
+)
+
+// Create stores the given environments.
+func (s *Service) Create(
+	ctx context.Context,
+	tx gorp.Tx,
+	req CreateRequest,
+) (CreateResponse, error) {
+	w := s.cfg.Environment.NewWriter(tx)
+	for i := range req.Environments {
+		req.Environments[i].Status = nil
+		if err := w.Create(ctx, &req.Environments[i]); err != nil {
+			return CreateResponse{}, err
+		}
+	}
+	return CreateResponse(req), nil
+}
+
+// DeleteRequest carries the keys of the environments to delete.
+type DeleteRequest struct {
+	// Keys selects the environments to delete.
+	Keys []environment.Key `json:"keys" msgpack:"keys"`
+}
+
+// Delete removes the given environments with their statuses.
+func (s *Service) Delete(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DeleteRequest,
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Environment.NewWriter(tx).Delete(ctx, req.Keys...)
 }
 
 var _ bind.Named = RetrieveRequest{}

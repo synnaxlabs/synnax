@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -42,6 +43,7 @@ var _ = Describe("Signals", Ordered, func() {
 		channelSvc *channel.Service
 		framerSvc  *framer.Service
 		rackSvc    *rack.Service
+		secrets    *secret.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -81,10 +83,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Channel: channelSvc,
 			Framer:  node.Framer,
 		}))
-		MustOpen(environment.OpenService(ctx, environment.ServiceConfig{
-			DB:      node.DB,
-			Signals: sigs,
-		}))
+		_, secrets, _ = openService(ctx, node.DB, stat, rackSvc, sigs)
 		MustOpen(sigs.Start(ctx))
 	})
 
@@ -118,13 +117,19 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should publish environment sets and deletes", func(ctx SpecContext) {
 		sets := openStreamer(ctx, "sy_sift_environment_set")
 		deletes := openStreamer(ctx, "sy_sift_environment_delete")
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+		})).To(Succeed())
 		s := environment.Environment{
 			Key:       uuid.New(),
 			Rack:      rackSvc.EmbeddedKey,
 			Name:      "Boiler Environment",
 			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
 			Address:   net.Address{Host: "boiler.example.com"},
-			APIKey:    uuid.New(),
+			APIKey:    apiKey.Base().Key,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[environment.Key, environment.Environment]().Entry(&s).
