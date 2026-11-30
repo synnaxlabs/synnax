@@ -1227,7 +1227,7 @@ TEST(ReactiveVariableReadsTest, LogsAVariableOncePerChangeAcrossStageReActivatio
 TEST(ReactiveVariableReadsTest, ReEmitsRepeatedDerivationsOfTheSameValue) {
     Sequence h(
         R"(
-    stage {
+    inline stage {
         x := %cpu% * 2
         x -> %out%
     })",
@@ -1246,7 +1246,7 @@ TEST(ReactiveVariableReadsTest, ReEmitsRepeatedDerivationsOfTheSameValue) {
 TEST(ReactiveVariableReadsTest, ReFiresADerivationOnEveryFreshSample) {
     Sequence h(
         R"(
-    stage {
+    inline stage {
         x := %cpu% * 2
         x -> %out%
     })",
@@ -1269,7 +1269,7 @@ TEST(ReactiveVariableReadsTest, ReFiresADerivationOnEveryFreshSample) {
 TEST(ReactiveVariableReadsTest, ReEmitsRepeatedFormatStringDerivations) {
     Sequence h(
         R"(
-    stage {
+    inline stage {
         x := "v: " + str(%cpu%)
         x -> %out%
     })",
@@ -1290,7 +1290,7 @@ TEST(ReactiveVariableReadsTest, ReEmitsRepeatedFormatStringDerivations) {
 TEST(ReactiveVariableReadsTest, DerivesAChannelReadVariableAndReadsIt) {
     Sequence h(
         R"(
-    stage {
+    inline stage {
         x := %cpu% * 2
         x -> %out%
         x + 1 -> %out2%
@@ -1988,10 +1988,10 @@ TEST(
 TEST(VariableReassignmentTest, RePointsAChannelReadVariableFromAnAnonymousSequence) {
     Sequence h(
         R"(
-    stage {
+    inline stage {
         x := %cpu% * 2
         x -> %out%
-        %go2% -> sequence {
+        %go2% -> inline sequence {
             x = %cpu% * 3
         }
     })",
@@ -2289,7 +2289,7 @@ TEST(
         R"(
     sequence s {
         ia := %sensor%
-        stage {
+        inline stage {
             ia -> %out_direct%
             f"a={ia}" -> %out_fmt%
         }
@@ -2317,7 +2317,7 @@ TEST(
         R"(
     sequence s {
         r := %in_val% + u8(1)
-        stage {
+        inline stage {
             r -> %out%
         }
     }
@@ -2859,7 +2859,7 @@ TEST(TimerBraceInputsTest, AdoptsTheReassignedIntervalPeriodAtTheNextFire) {
         rate := i64 ns(100ms)
         stage s1 {
             interval(rate) -> %tick_ch%
-            wait(1s) -> sequence {
+            wait(1s) -> inline sequence {
                 rate = i64 ns(2s)
             }
         }
@@ -2903,7 +2903,7 @@ TEST(TimerBraceInputsTest, FiresTheWaitEarlierWhenItsDurationIsShortenedMidWait)
     sequence main {
         hold := i64 ns(5s)
         stage s1 {
-            wait(300ms) -> sequence {
+            wait(300ms) -> inline sequence {
                 hold = i64 ns(1s)
             }
             wait(duration=hold) -> %done_ch%
@@ -2933,7 +2933,7 @@ TEST(TimerBraceInputsTest, HoldsTheWaitLongerWhenItsDurationIsLengthenedMidWait)
     sequence main {
         hold := i64 ns(500ms)
         stage s1 {
-            wait(200ms) -> sequence {
+            wait(200ms) -> inline sequence {
                 hold = i64 ns(3s)
             }
             wait(duration=hold) -> %done_ch%
@@ -2968,7 +2968,7 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveStringValueAtEachIntervalFire) {
         text := "hello"
         stage s1 {
             interval(300ms) -> text -> %log_ch%
-            wait(100ms) -> sequence {
+            wait(100ms) -> inline sequence {
                 text = "goodbye"
             }
         }
@@ -3008,7 +3008,7 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveNumericValueAtEachIntervalFire) {
         k u8 := 5
         stage s1 {
             interval(300ms) -> k -> %out_ch%
-            wait(100ms) -> sequence {
+            wait(100ms) -> inline sequence {
                 k = 9
             }
         }
@@ -3042,7 +3042,7 @@ TEST(
         stage s1 {
             interval(10s) -> k -> %slow_out%
             k -> %live_out%
-            wait(100ms) -> sequence {
+            wait(100ms) -> inline sequence {
                 k = 9
             }
         }
@@ -3079,7 +3079,7 @@ TEST(MidChainVariableReadsTest, EmitsTheLiveStatefulVariableValueAtEachIntervalF
         k u8 $= 5
         stage s1 {
             interval(300ms) -> k -> %out_ch%
-            wait(100ms) -> sequence {
+            wait(100ms) -> inline sequence {
                 k = 9
             }
         }
@@ -3478,7 +3478,7 @@ TEST(NameTest, DoesNotRunATriggeredBodyOfAStageThatLeftAndEnteredAgain) {
     sequence main {
         stage armed {
             "armed" -> %log%
-            %b% == 1 => stage { %probe% -> %alive_inner% }
+            %b% == 1 => inline stage { %probe% -> %alive_inner% }
             %a% == 1 => next
         }
         stage hold { %start% == 1 => armed }
@@ -5216,7 +5216,7 @@ TEST(ParametersTest, KeepsAnAnonymousBodyInItsOwnInstance) {
     auto h = new_h(R"(
     sequence watch(limit f32, valve chan u8) {
         stage armed {
-            %tank% > limit => stage {
+            %tank% > limit => inline stage {
                 1 -> valve
             }
         }
@@ -5338,7 +5338,7 @@ TEST(ParametersTest, StopsABodyWhenTheStageThatHoldsItStops) {
 TEST(ParametersTest, StopsABodyWhenTheSequenceThatHoldsItStops) {
     using namespace parameters;
     for (const auto &form: starts(both(WATCH)))
-        stops(form, "sequence {\n" + form.use + "\n}");
+        stops(form, "inline sequence {\n" + form.use + "\n}");
 }
 
 /// @brief it should give each use its own copy.

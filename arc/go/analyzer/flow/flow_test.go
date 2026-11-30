@@ -1930,12 +1930,12 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                "yes_branch_a" -> log_str
 			                "yes_branch_b" -> log_str
 			                1 -> log_num
 			            },
-			            no: stage {
+			            no: inline stage {
 			                "no_branch_a" -> log_str
 			                "no_branch_b" -> log_str
 			                0 -> log_num
@@ -1981,12 +1981,12 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: sequence {
+			            yes: inline sequence {
 			                "yes_step_1" -> log_str
 			                "yes_step_2" -> log_str
 			                1 -> log_num
 			            },
-			            no: sequence {
+			            no: inline sequence {
 			                "no_step_1" -> log_str
 			                "no_step_2" -> log_str
 			                0 -> log_num
@@ -2026,8 +2026,8 @@ sequence main {
 
 			stage main {
 			    flag -> gate() -> {
-			        yes: stage { "yes_branch" -> log_str },
-			        no: stage { "no_branch" -> log_str }
+			        yes: inline stage { "yes_branch" -> log_str },
+			        no: inline stage { "no_branch" -> log_str }
 			    }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2073,11 +2073,11 @@ sequence main {
 
 			stage main {
 			    flag -> gate() -> {
-			        yes: sequence {
+			        yes: inline sequence {
 			            "yes_a" -> log_str
 			            "yes_b" -> log_str
 			        },
-			        no: sequence {
+			        no: inline sequence {
 			            "no_a" -> log_str
 			            "no_b" -> log_str
 			        }
@@ -2122,7 +2122,7 @@ sequence main {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: stage my_step { "yes_branch" -> log_str },
-			            no: stage { "no_branch" -> log_str }
+			            no: inline stage { "no_branch" -> log_str }
 			        }
 			    }
 			}`))
@@ -2166,7 +2166,7 @@ sequence main {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: sequence my_seq { "yes_branch" -> log_str },
-			            no: sequence { "no_branch" -> log_str }
+			            no: inline sequence { "no_branch" -> log_str }
 			        }
 			    }
 			}`))
@@ -2216,7 +2216,7 @@ sequence main {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: stage child { "took_yes" -> log_str },
-			            no: stage { "took_no" -> log_str }
+			            no: inline stage { "took_no" -> log_str }
 			        }
 			    }
 			    stage peer {
@@ -2263,7 +2263,7 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                "yes_anonymous" -> log_str
 			                1 -> log_num
 			            },
@@ -2304,7 +2304,7 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                "wrong_type" -> log_num
 			            }
 			        }
@@ -2346,7 +2346,7 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: sequence {
+			            yes: inline sequence {
 			                "wrong_type" -> log_num
 			            }
 			        }
@@ -2388,7 +2388,7 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                "hello" -> mystery_chan
 			            }
 			        }
@@ -2442,8 +2442,8 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        pressure -> decide(low=30.0, high=80.0) -> {
-			            vent: stage { "vent" -> vent_log },
-			            press: sequence {
+			            vent: inline stage { "vent" -> vent_log },
+			            press: inline sequence {
 			                "press_step_1" -> press_log
 			                "press_step_2" -> press_log
 			            },
@@ -2489,9 +2489,9 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        outer_flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                inner_flag -> gate() -> {
-			                    yes: stage { "inner_yes" -> log_str },
+			                    yes: inline stage { "inner_yes" -> log_str },
 			                    no: "inner_no" -> log_str
 			                }
 			            }
@@ -2525,7 +2525,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage {
+			flag -> inline stage {
 			    "branch_a" -> log_str
 			    "branch_b" -> log_str
 			    1 -> log_num
@@ -2557,7 +2557,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> sequence {
+			flag -> inline sequence {
 			    "step_1" -> log_str
 			    "step_2" -> log_str
 			    1 -> log_num
@@ -2589,8 +2589,8 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage { "first_branch" -> log_str }
-			other -> stage { "second_branch" -> log_str }`))
+			flag -> inline stage { "first_branch" -> log_str }
+			other -> inline stage { "second_branch" -> log_str }`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
@@ -2627,11 +2627,11 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> sequence {
+			flag -> inline sequence {
 			    "first_a" -> log_str
 			    "first_b" -> log_str
 			}
-			other -> sequence {
+			other -> inline sequence {
 			    "second_a" -> log_str
 			    "second_b" -> log_str
 			}`))
@@ -2768,7 +2768,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage {
+			flag -> inline stage {
 			    "anonymous_branch" -> log_str
 			    1 -> log_num
 			}
@@ -2795,7 +2795,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage {
+			flag -> inline stage {
 			    "wrong_type" -> log_num
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2823,7 +2823,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> sequence {
+			flag -> inline sequence {
 			    "wrong_type" -> log_num
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2851,7 +2851,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage {
+			flag -> inline stage {
 			    "hello" -> mystery_chan
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2884,8 +2884,8 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			outer_flag -> stage {
-			    inner_flag -> stage { "inner" -> log_str }
+			outer_flag -> inline stage {
+			    inner_flag -> inline stage { "inner" -> log_str }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
 				analyzer.AnalyzeProgram(ctx)
@@ -2914,9 +2914,9 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			outer_flag -> stage {
+			outer_flag -> inline stage {
 			    inner_flag -> select() -> {
-			        true: stage { "inner" -> log_str }
+			        true: inline stage { "inner" -> log_str }
 			    }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2947,8 +2947,8 @@ sequence main {
 				}
 				ast := MustSucceed(parser.Parse(`
 			outer_flag -> select() -> {
-			    true: stage {
-			        inner_flag -> stage { "inner" -> log_str }
+			    true: inline stage {
+			        inner_flag -> inline stage { "inner" -> log_str }
 			    }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -3795,7 +3795,7 @@ var _ = Describe("Routing entry strictness", func() {
 			}`),
 		Entry("inside an anonymous stage in a routing entry", `
 			flag -> select() -> {
-			    true: stage {
+			    true: inline stage {
 			        flag -> select() => {
 			            true: true -> vlv_cmd
 			        }
@@ -3839,7 +3839,7 @@ var _ = Describe("Routing entry strictness", func() {
 			}`),
 		Entry("inside an anonymous stage in a routing entry", `
 			flag -> select() -> {
-			    true: stage {
+			    true: inline stage {
 			        flag => select() -> {
 			            true: true -> vlv_cmd
 			        }
@@ -3873,16 +3873,16 @@ var _ = Describe("Routing entry strictness", func() {
 		},
 		Entry("anonymous stage body", `
 			flag -> select() -> {
-			    true: stage { true -> vlv_cmd }
+			    true: inline stage { true -> vlv_cmd }
 			}`),
 		Entry("anonymous sequence body", `
 			flag -> select() -> {
-			    true: sequence { true -> vlv_cmd }
+			    true: inline sequence { true -> vlv_cmd }
 			}`),
 		Entry("anonymous bodies on both branches", `
 			flag -> select() -> {
-			    true: stage { true -> vlv_cmd },
-			    false: sequence { false -> vlv_cmd }
+			    true: inline stage { true -> vlv_cmd },
+			    false: inline sequence { false -> vlv_cmd }
 			}`),
 	)
 

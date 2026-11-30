@@ -19,22 +19,22 @@ from tests.arc.arc import ArcCase
 # re-entry/deactivation) one at a time, separate from the trigger_1 bodies.
 ARC_ANONYMOUS_BODY_SOURCE = """
 // Flat stage: a multi-write body; all writes fire in parallel.
-trigger_1 -> stage {
+trigger_1 -> inline stage {
     1 -> stage_1
     2 -> stage_2
     3 -> stage_3
 }
 
 // Flat sequence: a multi-write body run as ordered steps.
-trigger_1 -> sequence {
+trigger_1 -> inline sequence {
     1 -> seq_1
     2 -> seq_2
     3 -> seq_3
 }
 
 // Nested stage: an inner stage body fires in the same cycle.
-trigger_1 -> stage {
-    1 -> stage {
+trigger_1 -> inline stage {
+    1 -> inline stage {
         1 -> nested_stage_out_1
         2 -> nested_stage_out_2
         3 -> nested_stage_out_3
@@ -42,8 +42,8 @@ trigger_1 -> stage {
 }
 
 // Nested sequence: an inner sequence body fires in the same cycle.
-trigger_1 -> sequence {
-    1 -> sequence {
+trigger_1 -> inline sequence {
+    1 -> inline sequence {
         1 -> nested_seq_out_1
         2 -> nested_seq_out_2
         3 -> nested_seq_out_3
@@ -51,54 +51,54 @@ trigger_1 -> sequence {
 }
 
 // Deep stage: four nested levels; the innermost fires in-cycle.
-trigger_1 -> stage {
-    1 -> stage {
-        1 -> stage {
-            1 -> stage { 1 -> deep_stage_out }
+trigger_1 -> inline stage {
+    1 -> inline stage {
+        1 -> inline stage {
+            1 -> inline stage { 1 -> deep_stage_out }
         }
     }
 }
 
 // Deep sequence: four nested levels; the innermost fires in-cycle.
-trigger_1 -> sequence {
-    1 -> sequence {
-        1 -> sequence {
-            1 -> sequence { 1 -> deep_seq_out }
+trigger_1 -> inline sequence {
+    1 -> inline sequence {
+        1 -> inline sequence {
+            1 -> inline sequence { 1 -> deep_seq_out }
         }
     }
 }
 
 // Mixed kind: a stage body routes into an anonymous sequence.
-trigger_1 -> stage {
-    1 -> sequence { 1 -> mixed_stage_seq_out }
+trigger_1 -> inline stage {
+    1 -> inline sequence { 1 -> mixed_stage_seq_out }
 }
 
 // Mixed kind: a sequence body routes into an anonymous stage.
-trigger_1 -> sequence {
-    1 -> stage { 1 -> mixed_seq_stage_out }
+trigger_1 -> inline sequence {
+    1 -> inline stage { 1 -> mixed_seq_stage_out }
 }
 
 // Alternating-kind nesting (stage outermost): the kind switches at each level.
-trigger_1 -> stage {
-    1 -> sequence {
-        1 -> stage {
-            1 -> sequence { 1 -> alt_nested_stage_out }
+trigger_1 -> inline stage {
+    1 -> inline sequence {
+        1 -> inline stage {
+            1 -> inline sequence { 1 -> alt_nested_stage_out }
         }
     }
 }
 
 // Alternating-kind nesting (sequence outermost): the kind switches at each level.
-trigger_1 -> sequence {
-    1 -> stage {
-        1 -> sequence {
-            1 -> stage { 1 -> alt_nested_seq_out }
+trigger_1 -> inline sequence {
+    1 -> inline stage {
+        1 -> inline sequence {
+            1 -> inline stage { 1 -> alt_nested_seq_out }
         }
     }
 }
 
 // Select into a multi-write stage branch; writes fire in parallel.
 trigger_1 -> select() -> {
-    true: stage {
+    true: inline stage {
         1 -> select_multi_stage_1
         2 -> select_multi_stage_2
         3 -> select_multi_stage_3
@@ -107,7 +107,7 @@ trigger_1 -> select() -> {
 
 // Select into a multi-write sequence branch; writes run as steps.
 trigger_1 -> select() -> {
-    true: sequence {
+    true: inline sequence {
         1 -> select_multi_seq_1
         2 -> select_multi_seq_2
         3 -> select_multi_seq_3
@@ -116,21 +116,21 @@ trigger_1 -> select() -> {
 
 // Single-branch select: a true-only stage branch.
 trigger_1 -> select() -> {
-    true: stage { 1 -> select_single_stage_out }
+    true: inline stage { 1 -> select_single_stage_out }
 }
 
 // Single-branch select: a true-only sequence branch.
 trigger_1 -> select() -> {
-    true: sequence { 1 -> select_single_seq_out }
+    true: inline sequence { 1 -> select_single_seq_out }
 }
 
 // Triple-nested select (stage): the innermost branch fires in-cycle.
 trigger_1 -> select() -> {
-    true: stage {
+    true: inline stage {
         true -> select() -> {
-            true: stage {
+            true: inline stage {
                 true -> select() -> {
-                    true: stage { 1 -> nested_select_stage_out }
+                    true: inline stage { 1 -> nested_select_stage_out }
                 }
             }
         }
@@ -139,11 +139,11 @@ trigger_1 -> select() -> {
 
 // Triple-nested select (sequence): the innermost branch fires in-cycle.
 trigger_1 -> select() -> {
-    true: sequence {
+    true: inline sequence {
         true -> select() -> {
-            true: sequence {
+            true: inline sequence {
                 true -> select() -> {
-                    true: sequence { 1 -> nested_select_seq_out }
+                    true: inline sequence { 1 -> nested_select_seq_out }
                 }
             }
         }
@@ -151,30 +151,30 @@ trigger_1 -> select() -> {
 }
 
 // Cross-nested: a flow stage body wrapping a select.
-trigger_1 -> stage {
+trigger_1 -> inline stage {
     true -> select() -> {
-        true: stage { 1 -> cross_flow_select_out }
+        true: inline stage { 1 -> cross_flow_select_out }
     }
 }
 
 // Cross-nested: a select wrapping a flow stage body.
 trigger_1 -> select() -> {
-    true: stage {
-        1 -> stage { 1 -> cross_select_flow_out }
+    true: inline stage {
+        1 -> inline stage { 1 -> cross_select_flow_out }
     }
 }
 
 // Cross-nested: a flow sequence body wrapping a select.
-trigger_1 -> sequence {
+trigger_1 -> inline sequence {
     true -> select() -> {
-        true: stage { 1 -> cross_seq_select_out }
+        true: inline stage { 1 -> cross_seq_select_out }
     }
 }
 
 // Cross-nested: a select wrapping a flow sequence body.
 trigger_1 -> select() -> {
-    true: sequence {
-        1 -> sequence { 1 -> cross_select_seq_out }
+    true: inline sequence {
+        1 -> inline sequence { 1 -> cross_select_seq_out }
     }
 }
 
@@ -185,7 +185,7 @@ trigger_1 => main
 
 sequence main {
     stage first_stage {
-        1 -> stage {
+        1 -> inline stage {
             1 -> sibling_first_a
             1 -> sibling_first_b
             1 -> sibling_first_c
@@ -193,7 +193,7 @@ sequence main {
         }
     }
     stage second_stage {
-        1 -> sequence {
+        1 -> inline sequence {
             1 -> sibling_second_a
             1 -> sibling_second_b
             1 -> sibling_second_c
@@ -207,24 +207,24 @@ sequence main {
 
 // Select branch selection (stage): true fires the true branch, false the false.
 select_stage_flag -> select() -> {
-    true: stage { 1 -> select_stage_true_out },
-    false: stage { 1 -> select_stage_false_out }
+    true: inline stage { 1 -> select_stage_true_out },
+    false: inline stage { 1 -> select_stage_false_out }
 }
 
 // Select branch selection (sequence): same true/false routing.
 select_seq_flag -> select() -> {
-    true: sequence { 1 -> select_seq_true_out },
-    false: sequence { 1 -> select_seq_false_out }
+    true: inline sequence { 1 -> select_seq_true_out },
+    false: inline sequence { 1 -> select_seq_false_out }
 }
 
 // Single-branch select (false-only): the stage branch fires on a false input.
 select_stage_flag -> select() -> {
-    false: stage { 1 -> select_false_stage_out }
+    false: inline stage { 1 -> select_false_stage_out }
 }
 
 // Single-branch select (false-only): the sequence-branch variant.
 select_seq_flag -> select() -> {
-    false: sequence { 1 -> select_false_seq_out }
+    false: inline sequence { 1 -> select_false_seq_out }
 }
 
 // Select sibling transition: a select branch writes an output and advances the
@@ -234,7 +234,7 @@ trigger_2 => select_main
 sequence select_main {
     stage sel_first_stage {
         true -> select() -> {
-            true: stage {
+            true: inline stage {
                 1 -> select_sibling_first_a
                 1 -> select_sibling_first_b
                 1 -> select_sibling_first_c
@@ -244,7 +244,7 @@ sequence select_main {
     }
     stage sel_second_stage {
         true -> select() -> {
-            true: sequence {
+            true: inline sequence {
                 1 -> select_sibling_second_a
                 1 -> select_sibling_second_b
                 1 -> select_sibling_second_c
@@ -262,7 +262,7 @@ trigger_3 => select_gated_stage_main
 
 stage select_gated_stage_main {
     true -> select() -> {
-        true: stage { 1 -> select_gated_stage_out }
+        true: inline stage { 1 -> select_gated_stage_out }
     }
 }
 
@@ -272,7 +272,7 @@ trigger_4 => select_gated_seq_main
 
 sequence select_gated_seq_main {
     true -> select() -> {
-        true: sequence { 1 -> select_gated_seq_out }
+        true: inline sequence { 1 -> select_gated_seq_out }
     }
 }
 
@@ -293,13 +293,13 @@ trigger_5 => race_main
 
 sequence race_main {
     1 -> race_first_out
-    stage {
+    inline stage {
         race_cond < 15 => next
         wait(10s) => next
     }
     0 -> race_first_out
     1 -> race_second_out
-    stage {
+    inline stage {
         race_cond > 9000 => next
         wait(2s) => next
     }
@@ -315,7 +315,7 @@ trigger_6 => reentry_main
 
 sequence reentry_main {
     stage fire {
-        sequence {
+        inline sequence {
             1 -> reentry_fire_out
         }
         reentry_cond < 15 => exit

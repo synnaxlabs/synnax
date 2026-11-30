@@ -109,7 +109,7 @@ const std::string TIMER_VAR_SRC = R"(import time
         rate := i64 ns(100ms)
         stage s {
             time.interval(rate) -> %tick%
-            time.wait(1s) -> sequence {
+            time.wait(1s) -> inline sequence {
                 rate = i64 ns(200ms)
             }
         }

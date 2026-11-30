@@ -520,7 +520,7 @@ var _ = Describe("Compiler", func() {
 				r := count_ch + 1
 				r = count_ch + 2
 			}
-			stage {
+			inline stage {
 			    main
 			}`}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, resolver...))

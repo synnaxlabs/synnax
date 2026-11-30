@@ -993,8 +993,8 @@ var _ = Describe("Routing Table Runtime", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				flag -> select() -> {
-				    true: stage { 1 -> stage_out },
-				    false: sequence { 1 -> seq_out }
+				    true: inline stage { 1 -> stage_out },
+				    false: inline sequence { 1 -> seq_out }
 				}
 			`, resolver,
 					channels.Digest{Key: 100, DataType: telem.BooleanT},

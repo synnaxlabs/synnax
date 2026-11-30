@@ -1553,7 +1553,7 @@ var _ = Describe("Task", Ordered, func() {
 					)
 					a := "da" + "y"
 
-					true => sequence {
+					true => inline sequence {
 					    key := ranges.create(f"%s ({time.format(time.now(), a)})")
 					    time.wait(5s)
 					}

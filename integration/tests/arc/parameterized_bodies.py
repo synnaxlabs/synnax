@@ -139,7 +139,7 @@ def _matrix_source() -> str:
         f"{held}\n}}\npb_start => matrix"
     )
     parts += [
-        f"sequence {use.body}_holder {{\n{use.line}\ntrue -> {use.after}\n}}\n"
+        f"inline sequence {use.body}_holder {{\n{use.line}\ntrue -> {use.after}\n}}\n"
         f"pb_start => {use.body}_holder"
         for use in MATRIX
         if use.holder == "sequence"
@@ -266,7 +266,7 @@ pb_start => arm(pb_pulse_b, pb_arm_ready_b)
 sequence watch(level chan f32, out chan bool, ready chan bool) {
     stage armed {
         true -> ready
-        level > 5 => stage {
+        level > 5 => inline stage {
             true -> out
         }
     }

@@ -273,7 +273,7 @@ var _ = Describe("Text", func() {
 					counter -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -310,7 +310,7 @@ var _ = Describe("Text", func() {
 					count_ch -> r
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -336,7 +336,7 @@ var _ = Describe("Text", func() {
 					k -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -388,7 +388,7 @@ var _ = Describe("Text", func() {
 					count_ch -> k
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -413,7 +413,7 @@ var _ = Describe("Text", func() {
 					count_ch -> total
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -440,7 +440,7 @@ var _ = Describe("Text", func() {
 					p = out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -528,7 +528,7 @@ var _ = Describe("Text", func() {
 					p = backup_f
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1198,7 +1198,7 @@ var _ = Describe("Text", func() {
 			        count_ch -> hold(x=d) -> count_ch
 			    }
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
@@ -1233,7 +1233,7 @@ var _ = Describe("Text", func() {
 			        count_ch -> wait(duration=d) -> flag_ch
 			    }
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			inter, diagnostics := analyzeText(ctx, source)
@@ -1291,7 +1291,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> stamp(tag=fp) -> out_str
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1351,7 +1351,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=d) -> done_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1398,7 +1398,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> stamp(tag=k) -> out_str
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1434,7 +1434,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=acc) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1488,7 +1488,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=d) -> done_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1528,7 +1528,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=acc) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1567,7 +1567,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=d) -> done_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1614,7 +1614,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=d) -> done_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1652,7 +1652,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=k) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1687,7 +1687,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=k) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1719,7 +1719,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=r) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1751,7 +1751,7 @@ var _ = Describe("Text", func() {
 					reader(channel=r) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1789,7 +1789,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> wait(duration=r) -> done_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1858,7 +1858,7 @@ var _ = Describe("Text", func() {
 						flag_ch -> t -> out_str
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1902,7 +1902,7 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1939,7 +1939,7 @@ var _ = Describe("Text", func() {
 						k -> out_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -1977,7 +1977,7 @@ var _ = Describe("Text", func() {
 						flag_ch -> t -> out_str
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2012,7 +2012,7 @@ var _ = Describe("Text", func() {
 						flag_ch -> k -> sink_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2045,7 +2045,7 @@ var _ = Describe("Text", func() {
 						flag_ch -> acc -> out_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2081,7 +2081,7 @@ var _ = Describe("Text", func() {
 						flag_ch -> k -> double() -> out_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2170,7 +2170,7 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					vars := variableNodes(inter)
@@ -2202,7 +2202,7 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					vars := variableNodes(inter)
@@ -2229,7 +2229,7 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					synth := lo.Filter(
@@ -2261,7 +2261,7 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					vars := variableNodes(inter)
@@ -2286,7 +2286,7 @@ var _ = Describe("Text", func() {
 						flag_ch -> f"a={acc}" -> msg_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					vars := variableNodes(inter)
@@ -2309,7 +2309,7 @@ var _ = Describe("Text", func() {
 						flag_ch -> f"r={r}" -> msg_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					vars := variableNodes(inter)
@@ -2336,7 +2336,7 @@ var _ = Describe("Text", func() {
 						src = backup_f
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					fmtNode := MustBeOk(findExpression(inter))
@@ -2362,7 +2362,7 @@ var _ = Describe("Text", func() {
 						b = 4
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					vars := variableNodes(inter)
@@ -2391,7 +2391,7 @@ var _ = Describe("Text", func() {
 						k = 9
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					fmtNode := MustBeOk(findExpression(inter))
@@ -2412,7 +2412,7 @@ var _ = Describe("Text", func() {
 						1 => counter + 1 => counter
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					vars := variableNodes(inter)
@@ -2436,7 +2436,7 @@ var _ = Describe("Text", func() {
 						flag_ch -> f"v={k}" -> msg_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					Expect(variableNodes(inter)).To(BeEmpty())
@@ -2461,7 +2461,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=r) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2493,7 +2493,7 @@ var _ = Describe("Text", func() {
 					reader(channel=r) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2520,7 +2520,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=r + 1) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2564,7 +2564,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=w) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2591,7 +2591,7 @@ var _ = Describe("Text", func() {
 					reader(channel=a) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2640,7 +2640,7 @@ var _ = Describe("Text", func() {
 					count_ch -> writer(channel=w)
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2678,7 +2678,7 @@ var _ = Describe("Text", func() {
 					reader(channel=a) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2707,7 +2707,7 @@ var _ = Describe("Text", func() {
 					a = sink_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2755,7 +2755,7 @@ var _ = Describe("Text", func() {
 					w = cmd2_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2786,7 +2786,7 @@ var _ = Describe("Text", func() {
 					reader(channel=d) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2813,7 +2813,7 @@ var _ = Describe("Text", func() {
 					reader(channel=d) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2838,7 +2838,7 @@ var _ = Describe("Text", func() {
 					flag_ch -> my_func(tag=p) -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -2894,7 +2894,7 @@ var _ = Describe("Text", func() {
 						r = count_ch + 2
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("channel read/write alias rebound to another channel", `
@@ -2907,7 +2907,7 @@ var _ = Describe("Text", func() {
 						p = out_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("alias drives a flow after rebind", `
@@ -2917,7 +2917,7 @@ var _ = Describe("Text", func() {
 						p -> sink_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("reactive variable reassigned across two stages", `
@@ -2931,7 +2931,7 @@ var _ = Describe("Text", func() {
 						r = count_ch + 3
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("alias rebound in two stages", `
@@ -2945,7 +2945,7 @@ var _ = Describe("Text", func() {
 						p = sink_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("reactive variable feeds a flow and is reassigned", `
@@ -2956,7 +2956,7 @@ var _ = Describe("Text", func() {
 						r = count_ch + 2
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("alias is written by a flow", `
@@ -2966,7 +2966,7 @@ var _ = Describe("Text", func() {
 						out_ch -> p
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("alias written by a flow then rebound", `
@@ -2980,7 +2980,7 @@ var _ = Describe("Text", func() {
 						p = sink_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("value variable written then read in a flow", `
@@ -2991,7 +2991,7 @@ var _ = Describe("Text", func() {
 						v -> out_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("reactive variable reassigned across three stages", `
@@ -3009,7 +3009,7 @@ var _ = Describe("Text", func() {
 						r = count_ch + 4
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("alias read in a transition then written", `
@@ -3022,7 +3022,7 @@ var _ = Describe("Text", func() {
 					stage s2 {
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("value variable initialized then reassigned to a literal", `
@@ -3035,7 +3035,7 @@ var _ = Describe("Text", func() {
 						level = 10
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("value variable copied from another value variable", `
@@ -3047,7 +3047,7 @@ var _ = Describe("Text", func() {
 						w = v
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("alias read in an expression in a later stage", `
@@ -3060,7 +3060,7 @@ var _ = Describe("Text", func() {
 						p + 1 -> out_ch
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 			Entry("reactive variable copied to a value variable", `
@@ -3071,7 +3071,7 @@ var _ = Describe("Text", func() {
 						m = r
 					}
 				}
-				stage {
+				inline stage {
 				    main
 				}`),
 		)
@@ -3097,7 +3097,7 @@ var _ = Describe("Text", func() {
 					f"count={count_ch}" -> msg_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3137,7 +3137,7 @@ var _ = Describe("Text", func() {
 				r := count_ch + 1
 				count_ch -> r
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3160,7 +3160,7 @@ var _ = Describe("Text", func() {
 				msg := "hello"
 				msg = "world"
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3199,7 +3199,7 @@ var _ = Describe("Text", func() {
 				r := count_ch + 1
 				r = count_ch + 2
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3273,7 +3273,7 @@ var _ = Describe("Text", func() {
 				k = 6
 				r = count_ch + 2
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3314,7 +3314,7 @@ var _ = Describe("Text", func() {
 				a = out_ch
 				a -> sink_ch
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3379,7 +3379,7 @@ var _ = Describe("Text", func() {
 				a := count_ch
 				a = missing_ch
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3404,7 +3404,7 @@ var _ = Describe("Text", func() {
 				k := 5
 				a = k
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3428,7 +3428,7 @@ var _ = Describe("Text", func() {
 				a := count_ch
 				a = flag_ch
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3505,7 +3505,7 @@ var _ = Describe("Text", func() {
 				c i64 := 0
 				c += 1
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3528,7 +3528,7 @@ var _ = Describe("Text", func() {
 				c i64 := 0
 				c i64 := 1
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3552,7 +3552,7 @@ var _ = Describe("Text", func() {
 				c i64 := 0
 				c = "hello"
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3580,7 +3580,7 @@ var _ = Describe("Text", func() {
 					x -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3601,7 +3601,7 @@ var _ = Describe("Text", func() {
 			sequence main {
 				c i64 $= count_ch
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3624,7 +3624,7 @@ var _ = Describe("Text", func() {
 			sequence main {
 				c i64 $= count_ch + 1
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3650,7 +3650,7 @@ var _ = Describe("Text", func() {
 			func readRaw() {} i64 {
 				return count_ch
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3677,7 +3677,7 @@ var _ = Describe("Text", func() {
 					y -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3733,7 +3733,7 @@ var _ = Describe("Text", func() {
 				s i64 $= 0
 				y := s
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3765,7 +3765,7 @@ var _ = Describe("Text", func() {
 					count_ch -> y
 				}
 			}
-			stage {
+			inline stage {
 			    a
 			    b
 			}`
@@ -3795,7 +3795,7 @@ var _ = Describe("Text", func() {
 				stage s2 {
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3821,7 +3821,7 @@ var _ = Describe("Text", func() {
 					counter -> out_ch
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -3862,7 +3862,7 @@ var _ = Describe("Text", func() {
 					count_ch -> y
 				}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -5958,7 +5958,7 @@ time.wait(duration=500ms) -> output`
 				}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: stage { increment(ch=counter) }
+				    high: inline stage { increment(ch=counter) }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6617,14 +6617,14 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: stage {
+				            yes: inline stage {
 				                1 -> ch_a
 				                "fired" -> log
 				            }
 				        }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -6679,14 +6679,14 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: sequence {
+				            yes: inline sequence {
 				                1 -> ch_a
 				                2 -> ch_b
 				            }
 				        }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -6740,12 +6740,12 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: stage { 1 -> yes_ch },
-				            no: stage { 1 -> no_ch }
+				            yes: inline stage { 1 -> yes_ch },
+				            no: inline stage { 1 -> no_ch }
 				        }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -6797,12 +6797,12 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage hold {
 				        trigger -> gate() -> {
-				            yes: stage { "yes_anonymous" -> log },
+				            yes: inline stage { "yes_anonymous" -> log },
 				            no: "no_chain" -> log
 				        }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -6850,11 +6850,11 @@ time.wait(duration=500ms) -> output`
 					source := `
 				stage main {
 				    flag -> select() -> {
-				        true: stage { "true_branch" -> log_str },
-				        false: stage { "false_branch" -> log_str }
+				        true: inline stage { "true_branch" -> log_str },
+				        false: inline stage { "false_branch" -> log_str }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -6905,10 +6905,10 @@ time.wait(duration=500ms) -> output`
 
 				sequence main {
 				    trigger -> gate() -> {
-				        yes: stage { 1 -> ch_a }
+				        yes: inline stage { 1 -> ch_a }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -6958,14 +6958,14 @@ time.wait(duration=500ms) -> output`
 				sequence main {
 				    stage first {
 				        flag -> select() -> {
-				            true: stage { 1 -> anonymous_out }
+				            true: inline stage { 1 -> anonymous_out }
 				        }
 				    }
 				    stage second {
 				        1 -> second_out
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7016,8 +7016,8 @@ time.wait(duration=500ms) -> output`
 
 				stage main {
 				    flag -> select() -> {
-				        true: stage { "true_branch" -> log_str },
-				        false: stage { "false_branch" -> log_str }
+				        true: inline stage { "true_branch" -> log_str },
+				        false: inline stage { "false_branch" -> log_str }
 				    }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7059,7 +7059,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> stage {
+				trigger -> inline stage {
 				    1 -> ch_a
 				    "fired" -> log
 				}`
@@ -7115,7 +7115,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> sequence {
+				trigger -> inline sequence {
 				    1 -> ch_a
 				    2 -> ch_b
 				}`
@@ -7173,8 +7173,8 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> stage { 1 -> yes_ch }
-				other -> stage { 1 -> no_ch }`
+				trigger -> inline stage { 1 -> yes_ch }
+				other -> inline stage { 1 -> no_ch }`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
 						ctx,
@@ -7228,7 +7228,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> stage { "yes_anonymous" -> log }
+				trigger -> inline stage { "yes_anonymous" -> log }
 				trigger -> sink`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7278,10 +7278,10 @@ time.wait(duration=500ms) -> output`
 					}
 					source := `
 				stage main {
-				    flag -> stage { "true_branch" -> log_str }
-				    other -> stage { "false_branch" -> log_str }
+				    flag -> inline stage { "true_branch" -> log_str }
+				    other -> inline stage { "false_branch" -> log_str }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7323,9 +7323,9 @@ time.wait(duration=500ms) -> output`
 					}
 					source := `
 				sequence main {
-				    trigger -> stage { 1 -> ch_a }
+				    trigger -> inline stage { 1 -> ch_a }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7374,13 +7374,13 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        flag -> stage { 1 -> anonymous_out }
+				        flag -> inline stage { 1 -> anonymous_out }
 				    }
 				    stage second {
 				        1 -> second_out
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7425,7 +7425,7 @@ time.wait(duration=500ms) -> output`
 				trigger => main
 
 				stage main {
-				    flag -> stage { "true_branch" -> log_str }
+				    flag -> inline stage { "true_branch" -> log_str }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7460,8 +7460,8 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				trigger -> stage {
-				    1 -> stage { 1 -> inner_ch }
+				trigger -> inline stage {
+				    1 -> inline stage { 1 -> inner_ch }
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7523,19 +7523,19 @@ time.wait(duration=500ms) -> output`
 					).To(Equal(ir.ExitTarget{}))
 				},
 				Entry("a stage in a routing table", `flag -> select() -> {
-				            true: stage {
+				            true: inline stage {
 				                flag => next
 				            }
 				        }`),
 				Entry("a sequence in a routing table", `flag -> select() -> {
-				            true: sequence {
+				            true: inline sequence {
 				                flag => next
 				            }
 				        }`),
-				Entry("a stage in a flow", `flag -> stage {
+				Entry("a stage in a flow", `flag -> inline stage {
 				            flag => next
 				        }`),
-				Entry("a sequence in a flow", `flag -> sequence {
+				Entry("a sequence in a flow", `flag -> inline sequence {
 				            flag => next
 				        }`),
 			)
@@ -7666,7 +7666,7 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage second {}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7717,7 +7717,7 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        sequence {
+				        inline sequence {
 				            trigger => second
 				        }
 				    }
@@ -7725,7 +7725,7 @@ time.wait(duration=500ms) -> output`
 				        1 -> ch
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7789,7 +7789,7 @@ time.wait(duration=500ms) -> output`
 				        1 -> ch
 				    }
 				}
-				stage {
+				inline stage {
 				    outer
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7846,7 +7846,7 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        sequence {
+				        inline sequence {
 				            trigger => second
 				        }
 				    }
@@ -7854,7 +7854,7 @@ time.wait(duration=500ms) -> output`
 				        1 -> ch
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7900,7 +7900,7 @@ time.wait(duration=500ms) -> output`
 				sequence other {
 				    1 -> ch
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7945,7 +7945,7 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage after {}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -7994,7 +7994,7 @@ time.wait(duration=500ms) -> output`
 				        1 -> b
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8042,7 +8042,7 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage after {}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8088,7 +8088,7 @@ time.wait(duration=500ms) -> output`
 				        }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8147,7 +8147,7 @@ time.wait(duration=500ms) -> output`
 				        1 -> b
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8275,7 +8275,7 @@ time.wait(duration=500ms) -> output`
 				    produce()
 				    notify("done")
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					main := findTopLevelScope(inter, "main")
@@ -8300,7 +8300,7 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage after {}
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					main := findTopLevelScope(inter, "main")
@@ -8329,7 +8329,7 @@ time.wait(duration=500ms) -> output`
 				        }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`)
 					main := findTopLevelScope(inter, "main")
@@ -8397,7 +8397,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				stage {
+				inline stage {
 				    1 -> ch
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8434,7 +8434,7 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence {
+				inline sequence {
 				    1 -> ch
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8551,7 +8551,7 @@ time.wait(duration=500ms) -> output`
 				        }
 				    }
 				}
-				stage {
+				inline stage {
 				    outer
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8598,10 +8598,10 @@ time.wait(duration=500ms) -> output`
 						},
 					}
 					source := `
-				sequence {
-				    stage {
-				        sequence {
-				            stage {
+				inline sequence {
+				    inline stage {
+				        inline sequence {
+				            inline stage {
 				                1 -> ch
 				            }
 				        }
@@ -8660,14 +8660,14 @@ time.wait(duration=500ms) -> output`
 					source := `
 				sequence main {
 				    stage first {
-				        sequence {
-				            stage {
+				        inline sequence {
+				            inline stage {
 				                1 -> ch
 				            }
 				        }
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -8717,7 +8717,7 @@ time.wait(duration=500ms) -> output`
 				        0 -> output
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					resolver := []symbol.Symbol{
@@ -8811,7 +8811,7 @@ time.wait(duration=500ms) -> output`
 				}`, "$main_0", ir.ExitTarget{}),
 				Entry("a stage in a stage, which ends the inner stage", `
 				stage main {
-				    stage {
+				    inline stage {
 				        input > 10 => next
 				    }
 				}`, "stage_", ir.ExitTarget{}),
@@ -8840,7 +8840,7 @@ time.wait(duration=500ms) -> output`
 					    stage second {
 					    }
 					}
-					stage {
+					inline stage {
 					    main
 					}`,
 					[]symbol.Symbol{
@@ -9107,7 +9107,7 @@ time.wait(duration=500ms) -> output`
 				    }
 				    stage alarm {}
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -9230,7 +9230,7 @@ time.wait(duration=500ms) -> output`
 				        f("x")
 				    }
 				}
-				stage {
+				inline stage {
 				    main
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -9645,7 +9645,7 @@ time.wait(duration=500ms) -> output`
 			        setup()
 			    }
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -9669,7 +9669,7 @@ time.wait(duration=500ms) -> output`
 			        1 + 2
 			    }
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -9718,7 +9718,7 @@ time.wait(duration=500ms) -> output`
 			    }
 			    stage second {}
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -9745,7 +9745,7 @@ time.wait(duration=500ms) -> output`
 			        initialize()
 			    }
 			}
-			stage {
+			inline stage {
 			    main
 			}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -11004,7 +11004,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			sequence watch(limit f64, out chan f64, id i64) {
 				stage armed {
 					f"id {id}" -> label
-					pressure > limit => stage {
+					pressure > limit => inline stage {
 						1.0 -> out
 					}
 				}
@@ -11597,7 +11597,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		inter := analyze(ctx, `
 			sequence watch(limit f64, out chan f64) {
 				stage armed {
-					pressure > limit => stage {
+					pressure > limit => inline stage {
 						1.0 -> out
 					}
 				}

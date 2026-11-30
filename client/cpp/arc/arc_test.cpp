@@ -343,7 +343,7 @@ sequence main {
     }
 }
 
-stage {
+inline stage {
     main
 }
 )"}};

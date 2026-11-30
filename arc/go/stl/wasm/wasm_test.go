@@ -1239,7 +1239,7 @@ sequence main {
 	r := count_ch + 1
 	r = count_ch + 2
 }
-stage {
+inline stage {
     main
 }`
 			h := newTextHarness(ctx, source, chans,

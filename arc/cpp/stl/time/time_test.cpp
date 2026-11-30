@@ -1426,7 +1426,7 @@ sequence main {
         time.interval(period=q) -> %b%
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1448,7 +1448,7 @@ sequence main {
         q = i64 ns(45ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1470,7 +1470,7 @@ sequence main {
         q = i64 ns(3 * 20ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1500,7 +1500,7 @@ sequence main {
         e = i64 ns(35ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1517,7 +1517,7 @@ sequence main {
         time.wait(duration=d) -> %b%
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1539,7 +1539,7 @@ sequence main {
         d = i64 ns(30ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1561,7 +1561,7 @@ sequence main {
         d = i64 ns(3 * 15ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1581,7 +1581,7 @@ sequence main {
         d = i64 ns(45ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1604,7 +1604,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1624,7 +1624,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",
@@ -1642,7 +1642,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
-stage {
+inline stage {
     main
 }
 )",

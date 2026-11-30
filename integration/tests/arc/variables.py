@@ -102,11 +102,11 @@ sequence inherit_main {
     }
 
     stage inherit_run {
-        1 -> stage {
+        1 -> inline stage {
             vc -> inherit_out_anonymous_stage
             f"vc={vc}" -> inherit_out_anonymous_fmt
         }
-        1 -> sequence {
+        1 -> inline sequence {
             vc -> inherit_out_anonymous_seq
         }
     }
@@ -141,7 +141,7 @@ sequence inherit_kind_main {
     ik_channel_read_write := inherit_channel_read_write_src
     ik_channel_read := inherit_channel_read_src + "!"
 
-    stage {
+    inline stage {
         ik_channel_read_write -> inherit_channel_read_write_direct
         f"a={ik_channel_read_write}" -> inherit_channel_read_write_fmt
         ik_channel_read -> inherit_channel_read_direct
@@ -363,7 +363,7 @@ vars_start => falsy_stg_main
 sequence falsy_seq_alias_u8_main {
     falsy_seq_alias_u8_v := falsy_seq_alias_u8
     1 -> falsy_seq_alias_u8_v
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     0 -> falsy_seq_alias_u8_v
     1 -> falsy_seq_alias_u8_done
 }
@@ -371,7 +371,7 @@ sequence falsy_seq_alias_u8_main {
 sequence falsy_seq_alias_bool_main {
     falsy_seq_alias_bool_v := falsy_seq_alias_bool
     true -> falsy_seq_alias_bool_v
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     false -> falsy_seq_alias_bool_v
     1 -> falsy_seq_alias_bool_done
 }
@@ -379,7 +379,7 @@ sequence falsy_seq_alias_bool_main {
 sequence falsy_seq_alias_str_main {
     falsy_seq_alias_str_v := falsy_seq_alias_str
     "x" -> falsy_seq_alias_str_v
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     "" -> falsy_seq_alias_str_v
     1 -> falsy_seq_alias_str_done
 }
@@ -387,7 +387,7 @@ sequence falsy_seq_alias_str_main {
 sequence falsy_seq_assign_u8_main {
     falsy_seq_assign_u8_v u8 := 1
     falsy_seq_assign_u8_v -> falsy_seq_assign_u8
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_assign_u8_v = 0
     falsy_seq_assign_u8_v -> falsy_seq_assign_u8
 }
@@ -395,7 +395,7 @@ sequence falsy_seq_assign_u8_main {
 sequence falsy_seq_assign_bool_main {
     falsy_seq_assign_bool_v bool := true
     falsy_seq_assign_bool_v -> falsy_seq_assign_bool
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_assign_bool_v = false
     falsy_seq_assign_bool_v -> falsy_seq_assign_bool
 }
@@ -403,7 +403,7 @@ sequence falsy_seq_assign_bool_main {
 sequence falsy_seq_assign_str_main {
     falsy_seq_assign_str_v str := "x"
     falsy_seq_assign_str_v -> falsy_seq_assign_str
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_assign_str_v = ""
     falsy_seq_assign_str_v -> falsy_seq_assign_str
 }
@@ -411,7 +411,7 @@ sequence falsy_seq_assign_str_main {
 sequence falsy_seq_flow_u8_main {
     falsy_seq_flow_u8_v u8 := 1
     falsy_seq_flow_u8_v -> falsy_seq_flow_u8
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     0 -> falsy_seq_flow_u8_v
     falsy_seq_flow_u8_v -> falsy_seq_flow_u8
 }
@@ -419,7 +419,7 @@ sequence falsy_seq_flow_u8_main {
 sequence falsy_seq_flow_bool_main {
     falsy_seq_flow_bool_v bool := true
     falsy_seq_flow_bool_v -> falsy_seq_flow_bool
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     false -> falsy_seq_flow_bool_v
     falsy_seq_flow_bool_v -> falsy_seq_flow_bool
 }
@@ -427,7 +427,7 @@ sequence falsy_seq_flow_bool_main {
 sequence falsy_seq_flow_str_main {
     falsy_seq_flow_str_v str := "x"
     falsy_seq_flow_str_v -> falsy_seq_flow_str
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     "" -> falsy_seq_flow_str_v
     falsy_seq_flow_str_v -> falsy_seq_flow_str
 }
@@ -436,7 +436,7 @@ sequence falsy_seq_copy_u8_main {
     falsy_seq_copy_u8_src u8 := 1
     falsy_seq_copy_u8_v u8 := 1
     falsy_seq_copy_u8_v -> falsy_seq_copy_u8
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_copy_u8_src = 0
     falsy_seq_copy_u8_src -> falsy_seq_copy_u8_v
     falsy_seq_copy_u8_v -> falsy_seq_copy_u8
@@ -446,7 +446,7 @@ sequence falsy_seq_copy_bool_main {
     falsy_seq_copy_bool_src bool := true
     falsy_seq_copy_bool_v bool := true
     falsy_seq_copy_bool_v -> falsy_seq_copy_bool
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_copy_bool_src = false
     falsy_seq_copy_bool_src -> falsy_seq_copy_bool_v
     falsy_seq_copy_bool_v -> falsy_seq_copy_bool
@@ -456,7 +456,7 @@ sequence falsy_seq_copy_str_main {
     falsy_seq_copy_str_src str := "x"
     falsy_seq_copy_str_v str := "x"
     falsy_seq_copy_str_v -> falsy_seq_copy_str
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_copy_str_src = ""
     falsy_seq_copy_str_src -> falsy_seq_copy_str_v
     falsy_seq_copy_str_v -> falsy_seq_copy_str
@@ -581,7 +581,7 @@ sequence computed_main {
     }
 }
 
-vars_start => sequence {
+vars_start => inline sequence {
     stamp_entry $= time.now()
     stamp_entry -> stamp_control_out
     stage stamp_1 {
