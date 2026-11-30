@@ -91,8 +91,7 @@ func (w Writer) SetMany[D any](ctx context.Context, statuses *[]Status[D]) error
 }
 
 // RenameOwned renames the status that owner holds, keeping every other field. It
-// returns query.ErrNotFound if owner holds no status and a validation error if name is
-// empty.
+// returns query.ErrNotFound if owner holds no status. An empty name is valid.
 func (w Writer) RenameOwned(ctx context.Context, owner resource.ID, name string) error {
 	key, err := w.ownedKey(ctx, owner)
 	if err != nil {
@@ -153,14 +152,8 @@ func (w Writer) Resolve[D any](ctx context.Context, s *Status[D]) error {
 }
 
 // Rename renames the status with the given key, keeping every other field. It returns
-// query.ErrNotFound if no status with the key exists and a validation error if name is
-// empty.
+// query.ErrNotFound if no status with the key exists. An empty name is valid.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	v := validate.New("status.status")
-	v.NotEmptyString("name", name)
-	if err := v.Error(); err != nil {
-		return err
-	}
 	return w.update(ctx, key, func(s *Status[storedDetails]) { s.Name = name })
 }
 
