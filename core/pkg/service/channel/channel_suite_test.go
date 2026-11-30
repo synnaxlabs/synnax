@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -91,7 +93,7 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
 		Namespace:  types.Name[channel.Channel](),
-		Migrations: versions.Migrations,
+		Migrations: versions.NewMigrations(1, parser.Config{}),
 	})).To(Succeed())
 	Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, channels...)).
 		To(Succeed())
@@ -103,3 +105,5 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = openService(ctx, node)
 })
+
+var testSubject = control.Subject{Name: "test_writer"}

@@ -135,6 +135,33 @@ var _ = Describe("Service", func() {
 			deleteDevice(ctx, res.Devices[0].Key)
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_ni_device_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.CreateRequest{
+					Devices: []device.Device{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Module",
+						Serial:       uuid.New().String(),
+						ResourceName: uuid.New().String(),
+						Model:        "PXI-6255",
+					}},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteDevice(ctx, res.Devices[0].Key)
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(
@@ -452,7 +479,7 @@ var _ = Describe("Service", func() {
 				Update: device.Update{Variant: device.ConfigurationUpdate{
 					Configuration: device.Configuration{
 						Name:       "Renamed",
-						Identifier: "dev1",
+						Identifier: new("dev1"),
 					},
 				}},
 			}
