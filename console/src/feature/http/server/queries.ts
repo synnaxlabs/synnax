@@ -97,8 +97,8 @@ export const INITIAL_VALUES: FormValues = {
 };
 
 /**
- * The connect form of an HTTP server. A save creates the server when the key is empty,
- * else sets each field that changed.
+ * The connect form of an HTTP server. A save creates the server when no server has its
+ * key, else sets each field that changed.
  */
 export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   name: RESOURCE_NAME,
@@ -108,17 +108,23 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   retrieve: async ({ client, query }) => await client.http.servers.retrieve(query),
   update: async ({ client, value, set, stored }) => {
     const { key: formKey, status: _, ...fields } = value();
-    if (stored == null) {
-      // A retried create carries the same key, so it never makes a second server.
-      const key = primitive.isZero(formKey) ? uuid.create() : formKey;
-      set(formPath.key, key);
+    let key = formKey;
+    let base: Partial<http.server.Server> | undefined = stored;
+    if (base == null)
+      if (primitive.isZero(key)) {
+        key = uuid.create();
+        set(formPath.key, key);
+      } else
+        // An earlier create with this key may have committed before its reply was lost.
+        [base] = await client.http.servers.retrieve({ where: { key: { eq: key } } });
+    if (base == null) {
       await client.http.servers.create({ ...fields, key });
       return;
     }
-    const edits = actions.diffFields(http.server.serverZ, stored, fields, [
+    const edits = actions.diffFields(http.server.serverZ, base, fields, [
       ...IDENTITY_FIELDS,
     ]);
-    if (edits.length > 0) await client.http.servers.dispatch(formKey, edits);
+    if (edits.length > 0) await client.http.servers.dispatch(key, edits);
   },
   mountListeners: ({ client, query: { key }, get, reset, set }) => [
     client.http.servers.onSet((changed) => {
