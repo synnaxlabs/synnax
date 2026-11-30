@@ -50,6 +50,15 @@ describe("HTTP server", async () => {
       expect(servers.map(({ name }) => name)).toEqual(["A", "B"]);
     });
 
+    it("should throw a ValidationError for a key that another server holds", async () => {
+      const s = await create();
+      await expect(
+        client.http.servers.create({ ...s, name: "Other" }),
+      ).rejects.toSatisfy(ValidationError.matches);
+      const retrieved = await client.http.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe(s.name);
+    });
+
     it("should throw a ValidationError for a server on a missing rack", async () => {
       await expect(
         client.http.servers.create({
