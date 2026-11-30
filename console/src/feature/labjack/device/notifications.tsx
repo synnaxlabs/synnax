@@ -22,15 +22,25 @@ import type { Notifications } from "@/platform/notifications";
 
 const detailsZ = z.object({ unconfiguredLabJackDevice: labjack.device.keyZ });
 
-/** Notifies once for each typed LabJack device that the Driver finds unconfigured. */
+/**
+ * Notifies once for each unconfigured typed LabJack device that arrives on the change
+ * stream and is new to the cache, such as a device that the Driver finds. A device
+ * written while the stream is down arrives through a fetch and gives no notice.
+ */
 export const useListenForChanges = (): void => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
   const notified = useRef(new Set<labjack.device.Key>());
   useEffect(
     () =>
-      client?.labjack.devices.onSet((dev) => {
-        if (dev.identifier !== "" || notified.current.has(dev.key)) return;
+      client?.labjack.devices.onSet((dev, origin, added) => {
+        if (
+          origin !== "stream" ||
+          !added ||
+          dev.identifier !== "" ||
+          notified.current.has(dev.key)
+        )
+          return;
         notified.current.add(dev.key);
         addStatus<typeof detailsZ>({
           variant: "info",
