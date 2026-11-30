@@ -25,8 +25,9 @@ Find tests that failed and then passed on a retry, and fix the cause.
 2. List the merge queue runs of the last 7 days that ended `cancelled` or `failure`
    (`&event=merge_group` in place of `&status=success`, selecting on `.conclusion`).
    Keep a run only when it has a failed job other than the gates and the PR in its
-   `head_branch` (`pr-<number>-...`) later merged with no new commit after the run. A PR
-   that broke the queue fails every group behind it, so count each PR once.
+   `head_branch` (`pr-<number>-...`) later merged with no new commit after the run. An
+   entry that breaks a test fails it in every group behind it, so count the failures of
+   one test in runs whose times overlap as one failure.
 3. List the failed nightly runs of the last 14 days with
    `gh run list --workflow nightly.yaml --status failure --created ">=<date>"` and read
    each with `gh run view <id> --log-failed`.
