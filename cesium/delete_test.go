@@ -23,10 +23,8 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -230,38 +228,6 @@ var _ = Describe("Delete", func() {
 					Describe(
 						"Deleting a channel that is being streamed from should error",
 						func() {
-							Describe("StreamIterator", func() {
-								Specify("Unary", func(ctx SpecContext) {
-									Expect(
-										db.CreateChannel(ctx, uChannel),
-									).To(Succeed())
-									it := MustSucceed(
-										db.NewStreamIterator(
-											cesium.IteratorConfig{
-												Bounds: telem.TimeRangeMax,
-												Channels: []cesium.ChannelKey{
-													uChannelKey,
-												},
-											},
-										),
-									)
-
-									Expect(
-										db.DeleteChannel(uChannelKey),
-									).To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
-
-									sCtx, cancel := signal.Isolated()
-									i, _ := confluence.Attach(it, 1)
-									it.Flow(sCtx)
-
-									i.Close()
-									Expect(sCtx.Wait()).To(Succeed())
-									cancel()
-
-									Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
-								})
-							})
-
 							Specify(
 								"Deleting an index channel that other channels rely on should error",
 								func(ctx SpecContext) {

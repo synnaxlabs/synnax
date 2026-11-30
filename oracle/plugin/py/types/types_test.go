@@ -474,6 +474,51 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should check a pattern with a Field constraint", func() {
+			source := `
+				@py output "out"
+
+				Device struct {
+					name string {
+						@validate pattern "^[a-z]+[.]d$"
+					}
+					tag string? {
+						@validate pattern "^t"
+					}
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[a-z]+[.]d$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^t"`))
+		})
+
+		It("Should check the pattern of a field's type", func() {
+			source := `
+				@py output "out"
+
+				Host = string { @validate pattern "^[a-z]+$" }
+
+				Device struct {
+					host Host
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`pattern="^[a-z]+$"`,
+			))
+		})
+
 		It(
 			"Should apply validation rules with Field constraints",
 			func() {
