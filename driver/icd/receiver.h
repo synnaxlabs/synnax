@@ -126,9 +126,8 @@ public:
     /// with no framing holds one message.
     /// @param now is the steady clock that schedules the queries.
     /// @returns CONFIGURATION_ERROR when icds has no ICD that an entry names, a stream
-    /// ICD has no framing, two ICDs frame the bytes differently, a poll rate is not
-    /// above 0 Hz or is above 1 GHz, the framing cannot hold a poll query, or a Reader
-    /// of the messages of all entries fails to create.
+    /// ICD has no framing, two ICDs frame the bytes differently, the framing cannot
+    /// hold a poll query, or a Reader of the messages of all entries fails to create.
     static std::pair<Receiver, x::errors::Error> create(
         const std::vector<synnax::icd::ReadEntry> &entries,
         const std::vector<synnax::icd::ICD> &icds,

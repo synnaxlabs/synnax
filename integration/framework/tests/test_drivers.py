@@ -54,15 +54,19 @@ def binary(tmp_path: Path) -> Path:
     return path
 
 
+CONNECTION = SynnaxConnection(port=9300, username="admin", password="pw")
+
+
 def start(
     binary: Path,
     log_path: Path,
     stop_timeout: float = 5.0,
     integrations: list[str] | None = None,
+    connection: SynnaxConnection = CONNECTION,
 ) -> drivers.Process:
     return drivers.Process(
         binary=binary,
-        connection=SynnaxConnection(port=9300, username="admin", password="pw"),
+        connection=connection,
         log_path=log_path,
         stop_timeout=stop_timeout,
         integrations=integrations,
@@ -83,6 +87,16 @@ class TestProcess:
         assert "--secure=false" in args
         assert "--state-file " in args
         assert "--disable-integrations ni" in args
+        assert "--ca-cert" not in args
+
+    def test_ca_cert(self, binary: Path, tmp_path: Path) -> None:
+        """Should hand the Driver the CA certificate of a Core that uses TLS."""
+        log_path = tmp_path / "driver.log"
+        connection = SynnaxConnection(secure=True, ca_cert="/etc/synnax/ca.pem")
+        process = start(binary, log_path, connection=connection)
+        process.stop()
+        args = log_path.read_text().splitlines()[0]
+        assert "--secure=true --ca-cert /etc/synnax/ca.pem" in args
 
     def test_integrations(self, binary: Path, tmp_path: Path) -> None:
         """Should run only the integrations it names, NI included when named."""
