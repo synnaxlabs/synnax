@@ -49,7 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_ethercat_master_delete";
 
 type Stored = Omit<Master, "status">;
 
-const createReqZ = z.object({ masters: masterZ.array() });
+const createReqZ = z.object({ masters: masterZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ masters: masterZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -209,23 +209,27 @@ export class Client extends query.Retriever<
     const apply = () => [this.store.set(normalized.map(stripStatus))];
     const { store: statuses } = this.cfg.statuses;
     // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/ethercat/master/create",
-            { masters: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.masters.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
-    });
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await statuses.track(async (since) => {
+          const res = await query.optimistic({
+            rollbacks: apply(),
+            onOptimistic: opts.onOptimistic,
+            commit: async () =>
+              await this.cfg.unary.send(
+                "/ethercat/master/create",
+                { masters: normalized, dispatchKey },
+                createReqZ,
+                createResZ,
+              ),
+          });
+          res.masters.forEach(({ status: st }) => {
+            if (st != null) statuses.ingest(st, { since });
+          });
+          return res;
+        }),
+    );
     this.store.set(res.masters.map(stripStatus));
     return isSingle ? res.masters[0] : res.masters;
   }

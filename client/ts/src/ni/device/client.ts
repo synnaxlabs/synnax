@@ -52,7 +52,7 @@ export const DELETE_CHANNEL_NAME = "sy_ni_device_delete";
 
 type Stored = Omit<Device, "status">;
 
-const createReqZ = z.object({ devices: deviceZ.array() });
+const createReqZ = z.object({ devices: deviceZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ devices: deviceZ.array() });
 const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -215,17 +215,21 @@ export class Client extends query.Retriever<
     const isSingle = !Array.isArray(devices);
     const normalized = array.toArray(devices).map((d) => deviceZ.parse(d));
     const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const res = await query.optimistic({
-      rollbacks: apply(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/ni/device/create",
-          { devices: normalized },
-          createReqZ,
-          createResZ,
-        ),
-    });
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks: apply(),
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/ni/device/create",
+              { devices: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.devices.map(stripStatus));
     return isSingle ? res.devices[0] : res.devices;
   }
