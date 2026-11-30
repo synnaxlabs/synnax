@@ -7,29 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include "client/cpp/errors/errors.h"
 #include "client/cpp/ranger/kv/kv.h"
 #include "x/cpp/errors/errors.h"
 
 namespace synnax::ranger::kv {
 std::pair<std::string, x::errors::Error> Client::get(const std::string &key) const {
-    auto req = grpc::kv::GetRequest();
+    auto req = grpc::kv::RetrieveRequest();
     req.add_keys(key);
     req.set_range(this->range_key.to_string());
-    auto [res, err] = this->get_client->send("/range/kv/get", req);
+    auto [res, err] = this->retrieve_client->send("/range/kv/retrieve", req);
     if (err) return {"", err};
-    if (res.pairs_size() == 0)
-        return {"", errors::not_found_error("range key-value pair", "key " + key)};
     return {res.pairs().at(0).value(), err};
 }
 
-x::errors::Error Client::set(const std::string &key, const std::string &value) const {
-    auto req = grpc::kv::SetRequest();
+x::errors::Error
+Client::create(const std::string &key, const std::string &value) const {
+    auto req = grpc::kv::CreateRequest();
     auto *const pair = req.add_pairs();
     pair->set_key(key);
     pair->set_value(value);
     pair->set_range(this->range_key.to_string());
-    auto [res, err] = this->kv_set_client->send("/range/kv/set", req);
+    auto [res, err] = this->create_client->send("/range/kv/create", req);
     return err;
 }
 

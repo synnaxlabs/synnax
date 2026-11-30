@@ -147,8 +147,6 @@ type Transport struct {
 	// RangeDispatch applies path actions to a range.
 	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, struct{}]
 	// KV
-	KVGet      freighter.UnaryServer[kv.GetRequest, kv.GetResponse]
-	KVSet      freighter.UnaryServer[kv.SetRequest, struct{}]
 	KVCreate   freighter.UnaryServer[kv.CreateRequest, kv.CreateResponse]
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
 	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
@@ -582,8 +580,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.RangeDispatch,
 
 		// KV
-		t.KVGet,
-		t.KVSet,
 		t.KVCreate,
 		t.KVRetrieve,
 		t.KVDelete,
@@ -921,8 +917,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
 
 	// KV
-	t.KVGet.BindHandler(bind.Read(l.binder, l.KV.Get))
-	t.KVSet.BindHandler(bind.Write(l.binder, l.KV.Set))
 	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
 	t.KVRetrieve.BindHandler(bind.Read(l.binder, l.KV.Retrieve))
 	t.KVDelete.BindHandler(bind.Write(l.binder, l.KV.Delete))

@@ -301,8 +301,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// KV
-		KVGet: unary[kv.GetRequest, kv.GetResponse](router, "/api/v1/range/kv/get"),
-		KVSet: unary[kv.SetRequest, struct{}](router, "/api/v1/range/kv/set"),
 		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
 			router,
 			"/api/v1"+api.PathRangeKVCreate,

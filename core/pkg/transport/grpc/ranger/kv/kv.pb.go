@@ -32,7 +32,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type GetRequest struct {
+type RetrieveRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Range         string                 `protobuf:"bytes,1,opt,name=range,proto3" json:"range,omitempty"`
 	Keys          []string               `protobuf:"bytes,2,rep,name=keys,proto3" json:"keys,omitempty"`
@@ -40,20 +40,20 @@ type GetRequest struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *GetRequest) Reset() {
-	*x = GetRequest{}
+func (x *RetrieveRequest) Reset() {
+	*x = RetrieveRequest{}
 	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *GetRequest) String() string {
+func (x *RetrieveRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*GetRequest) ProtoMessage() {}
+func (*RetrieveRequest) ProtoMessage() {}
 
-func (x *GetRequest) ProtoReflect() protoreflect.Message {
+func (x *RetrieveRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -65,46 +65,46 @@ func (x *GetRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use GetRequest.ProtoReflect.Descriptor instead.
-func (*GetRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use RetrieveRequest.ProtoReflect.Descriptor instead.
+func (*RetrieveRequest) Descriptor() ([]byte, []int) {
 	return file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *GetRequest) GetRange() string {
+func (x *RetrieveRequest) GetRange() string {
 	if x != nil {
 		return x.Range
 	}
 	return ""
 }
 
-func (x *GetRequest) GetKeys() []string {
+func (x *RetrieveRequest) GetKeys() []string {
 	if x != nil {
 		return x.Keys
 	}
 	return nil
 }
 
-type GetResponse struct {
+type RetrieveResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Pairs         []*pb.Pair             `protobuf:"bytes,1,rep,name=pairs,proto3" json:"pairs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *GetResponse) Reset() {
-	*x = GetResponse{}
+func (x *RetrieveResponse) Reset() {
+	*x = RetrieveResponse{}
 	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *GetResponse) String() string {
+func (x *RetrieveResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*GetResponse) ProtoMessage() {}
+func (*RetrieveResponse) ProtoMessage() {}
 
-func (x *GetResponse) ProtoReflect() protoreflect.Message {
+func (x *RetrieveResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -116,39 +116,40 @@ func (x *GetResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use GetResponse.ProtoReflect.Descriptor instead.
-func (*GetResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use RetrieveResponse.ProtoReflect.Descriptor instead.
+func (*RetrieveResponse) Descriptor() ([]byte, []int) {
 	return file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *GetResponse) GetPairs() []*pb.Pair {
+func (x *RetrieveResponse) GetPairs() []*pb.Pair {
 	if x != nil {
 		return x.Pairs
 	}
 	return nil
 }
 
-type SetRequest struct {
+type CreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Pairs         []*pb.Pair             `protobuf:"bytes,2,rep,name=pairs,proto3" json:"pairs,omitempty"`
+	Pairs         []*pb.Pair             `protobuf:"bytes,1,rep,name=pairs,proto3" json:"pairs,omitempty"`
+	DispatchKey   string                 `protobuf:"bytes,2,opt,name=dispatch_key,json=dispatchKey,proto3" json:"dispatch_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *SetRequest) Reset() {
-	*x = SetRequest{}
+func (x *CreateRequest) Reset() {
+	*x = CreateRequest{}
 	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *SetRequest) String() string {
+func (x *CreateRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*SetRequest) ProtoMessage() {}
+func (*CreateRequest) ProtoMessage() {}
 
-func (x *SetRequest) ProtoReflect() protoreflect.Message {
+func (x *CreateRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -160,12 +161,63 @@ func (x *SetRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use SetRequest.ProtoReflect.Descriptor instead.
-func (*SetRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use CreateRequest.ProtoReflect.Descriptor instead.
+func (*CreateRequest) Descriptor() ([]byte, []int) {
 	return file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *SetRequest) GetPairs() []*pb.Pair {
+func (x *CreateRequest) GetPairs() []*pb.Pair {
+	if x != nil {
+		return x.Pairs
+	}
+	return nil
+}
+
+func (x *CreateRequest) GetDispatchKey() string {
+	if x != nil {
+		return x.DispatchKey
+	}
+	return ""
+}
+
+type CreateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Pairs         []*pb.Pair             `protobuf:"bytes,1,rep,name=pairs,proto3" json:"pairs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateResponse) Reset() {
+	*x = CreateResponse{}
+	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateResponse) ProtoMessage() {}
+
+func (x *CreateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateResponse.ProtoReflect.Descriptor instead.
+func (*CreateResponse) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CreateResponse) GetPairs() []*pb.Pair {
 	if x != nil {
 		return x.Pairs
 	}
@@ -182,7 +234,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -194,7 +246,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -207,7 +259,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *DeleteRequest) GetRange() string {
@@ -228,23 +280,24 @@ var File_core_pkg_transport_grpc_ranger_kv_kv_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDesc = "" +
 	"\n" +
-	"*core/pkg/transport/grpc/ranger/kv/kv.proto\x12\agrpc.kv\x1a&core/pkg/service/ranger/kv/pb/kv.proto\x1a\x1bgoogle/protobuf/empty.proto\"6\n" +
-	"\n" +
-	"GetRequest\x12\x14\n" +
+	"*core/pkg/transport/grpc/ranger/kv/kv.proto\x12\agrpc.kv\x1a&core/pkg/service/ranger/kv/pb/kv.proto\x1a\x1bgoogle/protobuf/empty.proto\";\n" +
+	"\x0fRetrieveRequest\x12\x14\n" +
 	"\x05range\x18\x01 \x01(\tR\x05range\x12\x12\n" +
-	"\x04keys\x18\x02 \x03(\tR\x04keys\"8\n" +
-	"\vGetResponse\x12)\n" +
-	"\x05pairs\x18\x01 \x03(\v2\x13.service.kv.pb.PairR\x05pairs\"7\n" +
-	"\n" +
-	"SetRequest\x12)\n" +
-	"\x05pairs\x18\x02 \x03(\v2\x13.service.kv.pb.PairR\x05pairs\"9\n" +
+	"\x04keys\x18\x02 \x03(\tR\x04keys\"=\n" +
+	"\x10RetrieveResponse\x12)\n" +
+	"\x05pairs\x18\x01 \x03(\v2\x13.service.kv.pb.PairR\x05pairs\"]\n" +
+	"\rCreateRequest\x12)\n" +
+	"\x05pairs\x18\x01 \x03(\v2\x13.service.kv.pb.PairR\x05pairs\x12!\n" +
+	"\fdispatch_key\x18\x02 \x01(\tR\vdispatchKey\";\n" +
+	"\x0eCreateResponse\x12)\n" +
+	"\x05pairs\x18\x01 \x03(\v2\x13.service.kv.pb.PairR\x05pairs\"9\n" +
 	"\rDeleteRequest\x12\x14\n" +
 	"\x05range\x18\x01 \x01(\tR\x05range\x12\x12\n" +
-	"\x04keys\x18\x02 \x03(\tR\x04keys2C\n" +
-	"\fKVGetService\x123\n" +
-	"\x04Exec\x12\x13.grpc.kv.GetRequest\x1a\x14.grpc.kv.GetResponse\"\x002E\n" +
-	"\fKVSetService\x125\n" +
-	"\x04Exec\x12\x13.grpc.kv.SetRequest\x1a\x16.google.protobuf.Empty\"\x002K\n" +
+	"\x04keys\x18\x02 \x03(\tR\x04keys2R\n" +
+	"\x11KVRetrieveService\x12=\n" +
+	"\x04Exec\x12\x18.grpc.kv.RetrieveRequest\x1a\x19.grpc.kv.RetrieveResponse\"\x002L\n" +
+	"\x0fKVCreateService\x129\n" +
+	"\x04Exec\x12\x16.grpc.kv.CreateRequest\x1a\x17.grpc.kv.CreateResponse\"\x002K\n" +
 	"\x0fKVDeleteService\x128\n" +
 	"\x04Exec\x12\x16.grpc.kv.DeleteRequest\x1a\x16.google.protobuf.Empty\"\x00B\x87\x01\n" +
 	"\vcom.grpc.kvB\aKvProtoP\x01Z2github.com/synnaxlabs/synnax/pkg/transport/grpc/kv\xa2\x02\x03GKX\xaa\x02\aGrpc.Kv\xca\x02\aGrpc\\Kv\xe2\x02\x13Grpc\\Kv\\GPBMetadata\xea\x02\bGrpc::Kvb\x06proto3"
@@ -261,29 +314,31 @@ func file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_core_pkg_transport_grpc_ranger_kv_kv_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_core_pkg_transport_grpc_ranger_kv_kv_proto_goTypes = []any{
-	(*GetRequest)(nil),    // 0: grpc.kv.GetRequest
-	(*GetResponse)(nil),   // 1: grpc.kv.GetResponse
-	(*SetRequest)(nil),    // 2: grpc.kv.SetRequest
-	(*DeleteRequest)(nil), // 3: grpc.kv.DeleteRequest
-	(*pb.Pair)(nil),       // 4: service.kv.pb.Pair
-	(*emptypb.Empty)(nil), // 5: google.protobuf.Empty
+	(*RetrieveRequest)(nil),  // 0: grpc.kv.RetrieveRequest
+	(*RetrieveResponse)(nil), // 1: grpc.kv.RetrieveResponse
+	(*CreateRequest)(nil),    // 2: grpc.kv.CreateRequest
+	(*CreateResponse)(nil),   // 3: grpc.kv.CreateResponse
+	(*DeleteRequest)(nil),    // 4: grpc.kv.DeleteRequest
+	(*pb.Pair)(nil),          // 5: service.kv.pb.Pair
+	(*emptypb.Empty)(nil),    // 6: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_ranger_kv_kv_proto_depIdxs = []int32{
-	4, // 0: grpc.kv.GetResponse.pairs:type_name -> service.kv.pb.Pair
-	4, // 1: grpc.kv.SetRequest.pairs:type_name -> service.kv.pb.Pair
-	0, // 2: grpc.kv.KVGetService.Exec:input_type -> grpc.kv.GetRequest
-	2, // 3: grpc.kv.KVSetService.Exec:input_type -> grpc.kv.SetRequest
-	3, // 4: grpc.kv.KVDeleteService.Exec:input_type -> grpc.kv.DeleteRequest
-	1, // 5: grpc.kv.KVGetService.Exec:output_type -> grpc.kv.GetResponse
-	5, // 6: grpc.kv.KVSetService.Exec:output_type -> google.protobuf.Empty
-	5, // 7: grpc.kv.KVDeleteService.Exec:output_type -> google.protobuf.Empty
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	5, // 0: grpc.kv.RetrieveResponse.pairs:type_name -> service.kv.pb.Pair
+	5, // 1: grpc.kv.CreateRequest.pairs:type_name -> service.kv.pb.Pair
+	5, // 2: grpc.kv.CreateResponse.pairs:type_name -> service.kv.pb.Pair
+	0, // 3: grpc.kv.KVRetrieveService.Exec:input_type -> grpc.kv.RetrieveRequest
+	2, // 4: grpc.kv.KVCreateService.Exec:input_type -> grpc.kv.CreateRequest
+	4, // 5: grpc.kv.KVDeleteService.Exec:input_type -> grpc.kv.DeleteRequest
+	1, // 6: grpc.kv.KVRetrieveService.Exec:output_type -> grpc.kv.RetrieveResponse
+	3, // 7: grpc.kv.KVCreateService.Exec:output_type -> grpc.kv.CreateResponse
+	6, // 8: grpc.kv.KVDeleteService.Exec:output_type -> google.protobuf.Empty
+	6, // [6:9] is the sub-list for method output_type
+	3, // [3:6] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_ranger_kv_kv_proto_init() }
@@ -297,7 +352,7 @@ func file_core_pkg_transport_grpc_ranger_kv_kv_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDesc), len(file_core_pkg_transport_grpc_ranger_kv_kv_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
