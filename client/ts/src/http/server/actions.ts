@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { net, type patch, telem } from "@synnaxlabs/x";
+import { net, numericTimeSpanZ, type patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import { z } from "zod";
 
@@ -35,7 +35,7 @@ const documentZ = z.object({
   scheme: schemeZ,
   address: net.addressZ,
   basePath: z.string(),
-  timeout: telem.numericTimeSpanZ,
+  timeout: numericTimeSpanZ,
   maxConcurrentRequests: z.number(),
   auth: authZ,
   healthCheck: healthCheckZ,

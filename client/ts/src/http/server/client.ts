@@ -196,8 +196,8 @@ export class Client extends query.Retriever<
   /**
    * Creates the servers. The Core gives each new server an unknown status.
    * @throws {Error} if a server does not parse, before any send.
-   * @throws {ValidationError} if the Core refuses a server, such as one whose key exists
-   * or whose rack does not exist.
+   * @throws {ValidationError} if the Core refuses a server, such as one whose key
+   * exists or whose rack does not exist.
    */
   async create(server: New, opts?: query.WriteOptions): Promise<Server>;
   async create(servers: New[], opts?: query.WriteOptions): Promise<Server[]>;
