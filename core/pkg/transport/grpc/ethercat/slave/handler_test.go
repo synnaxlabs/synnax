@@ -62,8 +62,9 @@ var _ = Describe("Handler", func() {
 			req slave.CreateRequest,
 		) (slave.CreateResponse, error) {
 			received = req
-			req.Slaves[0].Key = key
-			return slave.CreateResponse{Slaves: req.Slaves}, nil
+			created := req.Slaves
+			created[0].Key = key
+			return slave.CreateResponse{Slaves: created}, nil
 		})
 		pbSlave := MustSucceed(slavepb.SlaveToPB(svcslave.Slave{
 			Rack:        rack.NewKey(1, 2),
