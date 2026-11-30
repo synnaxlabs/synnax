@@ -188,8 +188,6 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
     command, such as "SET,37.25"."""
 
     command_values: list[list[float]] | None = [[12.5], [37.25]]
-    # The lines of command_values, as the Driver writes the shortest decimal text.
-    LINES = ["SET,12.5", "SET,37.25"]
     channel_prefix: str
     """The start of the names of the channels of the case."""
 
@@ -197,6 +195,8 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
         super().__init__(**kwargs)
         self._channels: list[int] = []
         self._checked = 0
+        # The lines of command_values, as the Driver writes the shortest decimal text.
+        self._lines = ["SET,12.5", "SET,37.25"]
 
     @abstractmethod
     def task(
@@ -257,15 +257,21 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
         return self._channels
 
     def assert_written(self) -> None:
-        """Check that the lines since the last check end with LINES. A retried round
-        sends its lines again before them."""
+        """Check that the lines since the last check end with the lines of
+        command_values. A retried round sends its lines again before them."""
 
         def written() -> list[str] | None:
             lines = self.received()[self._checked :]
-            return lines if lines[-len(self.LINES) :] == self.LINES else None
+            return lines if lines[-len(self._lines) :] == self._lines else None
 
         lines = sy.poll(written, timeout=self.COMMAND_TIMEOUT, interval=0.1)
         if lines is None:
             new = self.received()[self._checked :]
-            self.fail(f"the simulator got {new}, not {self.LINES} at the end")
+            self.fail(f"the simulator got {new}, not {self._lines} at the end")
         self._checked += len(lines)
+
+    def test_reconfigure_name(self) -> None:
+        # New values, so a line of the first round that comes late cannot pass.
+        self.command_values = [[62.5], [87.75]]
+        self._lines = ["SET,62.5", "SET,87.75"]
+        super().test_reconfigure_name()
