@@ -122,7 +122,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("username"), {
       target: { value: "operator" },
     });
-    fireEvent.click(await findDialogTriggerByText("None"));
+    fireEvent.click(await findDialogTriggerByText("No secret"));
     fireEvent.click(await findOption("secret", password.name));
     pressSaveTrigger();
     await waitFor(async () =>
