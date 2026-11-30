@@ -11,12 +11,14 @@ package arc
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	apidirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // RetrieveDirectories returns the Arc directories that req selects and that the subject
@@ -41,28 +43,38 @@ func (s *Service) RetrieveDirectories(
 }
 
 type (
-	// CreateDirectoryRequest creates Directory in the directory Parent.
+	// CreateDirectoryRequest holds the directories to create. Each directory names the
+	// directory that holds it in Parent. A directory with a zero key gets a new one.
 	CreateDirectoryRequest struct {
-		Parent    directory.Key       `json:"parent"`
-		Directory directory.Directory `json:"directory"`
+		Directories []directory.Directory `json:"directories"`
 	}
-	// CreateDirectoryResponse carries the created directory with its key.
+	// CreateDirectoryResponse carries the created directories with their keys.
 	CreateDirectoryResponse struct {
-		Directory directory.Directory `json:"directory"`
+		Directories []directory.Directory `json:"directories"`
 	}
 )
 
-// CreateDirectory creates a directory of Arcs.
+// CreateDirectory creates the directories, in order, so a directory may go in one
+// created before it. It returns an error wrapping validate.ErrValidation when a
+// directory has no parent.
 func (s *Service) CreateDirectory(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateDirectoryRequest,
 ) (CreateDirectoryResponse, error) {
-	if err := s.internal.NewWriter(tx).
-		CreateDirectory(ctx, &req.Directory, req.Parent); err != nil {
-		return CreateDirectoryResponse{}, err
+	w := s.internal.NewWriter(tx)
+	for i := range req.Directories {
+		d := &req.Directories[i]
+		if d.Parent == nil {
+			return CreateDirectoryResponse{}, validate.PathedError(
+				validate.ErrRequired, "directories", strconv.Itoa(i), "parent",
+			)
+		}
+		if err := w.CreateDirectory(ctx, d, *d.Parent); err != nil {
+			return CreateDirectoryResponse{}, err
+		}
 	}
-	return CreateDirectoryResponse{Directory: req.Directory}, nil
+	return CreateDirectoryResponse{Directories: req.Directories}, nil
 }
 
 // DispatchDirectoryRequest carries a sequence of actions to apply to one directory.

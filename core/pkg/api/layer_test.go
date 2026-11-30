@@ -190,7 +190,9 @@ var _ = Describe("Layer", func() {
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/arc/directory/create",
-					"payload": {"parent": %[1]q, "directory": {"key": %[2]q, "name": "Batched"}}
+					"payload": {"directories": [
+						{"key": %[2]q, "name": "Batched", "parent": %[1]q}
+					]}
 				},
 				{
 					"endpoint": "/arc/dispatch",
