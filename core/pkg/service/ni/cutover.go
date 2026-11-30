@@ -236,6 +236,10 @@ func (c cutover) hardware(d legacy.Device, raw jsontext.Value) *device.Hardware 
 	}
 	var h device.Hardware
 	err := json.Unmarshal(raw, &h)
+	// A 0.62 Driver stored 0 for a device with no minimum rate.
+	if err == nil && h.AIMinRate != nil && *h.AIMinRate == 0 {
+		h.AIMinRate = nil
+	}
 	if err == nil {
 		err = h.Validate()
 	}
@@ -324,6 +328,9 @@ func (c cutover) moveDevice(
 	if len(found) > 0 {
 		if found[0].Hardware != nil {
 			next.Hardware = found[0].Hardware
+		}
+		if found[0].Alias != "" {
+			next.Alias = found[0].Alias
 		}
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
@@ -419,6 +426,7 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		Name:          d.Name,
 		Serial:        serialOf(d, p),
 		ResourceName:  p.ResourceName,
+		Alias:         d.Location,
 		Model:         d.Model,
 		AnalogInput:   device.AnalogInputPorts{Index: optional(p.AnalogInput.Index)},
 		AnalogOutput:  make(map[uint16]device.AnalogOutputChannels),
@@ -427,7 +435,7 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		DigitalOutput: make(map[uint16]device.DigitalOutputChannels),
 	}
 	if legacyIdentifier.MatchString(p.Identifier) {
-		next.Identifier = p.Identifier
+		next.Identifier = new(p.Identifier)
 	}
 	next.AnalogInput.Channels = make(map[uint16]channel.Key)
 	for k, ch := range p.AnalogInput.Channels {

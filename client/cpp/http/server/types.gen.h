@@ -23,6 +23,7 @@
 #include "client/cpp/resource/id.h"
 #include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/tls/types.gen.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/http/types.gen.h"
@@ -42,12 +43,15 @@ struct Where;
 struct Cursor;
 struct Write;
 struct Read;
-struct RetrieveRequest;
+struct Order;
 struct HealthCheck;
 struct Configuration;
+struct RetrieveRequest;
 struct Server;
 struct Identity;
 struct RetrieveResponse;
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
@@ -85,31 +89,6 @@ struct ReadRequest {
     static ReadRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief HTTPSScheme sends requests over TLS.
-struct HTTPSScheme {
-    std::string type = "https";
-    /// @brief certificate_validation_disabled is true when the Driver accepts any
-    /// server certificate.
-    bool certificate_validation_disabled = false;
-
-    static HTTPSScheme parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief HTTPScheme sends requests in plain text.
-struct HTTPScheme {
-    std::string type = "http";
-
-    static HTTPScheme parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Scheme is the URL scheme that the Driver reaches a server with.
-using Scheme = std::variant<HTTPSScheme, HTTPScheme>;
-
-Scheme parse_scheme(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Scheme &value);
 
 /// @brief NoneAuth sends no credentials.
 struct NoneAuth {
@@ -234,6 +213,9 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the server at the position.
     Key key;
+    /// @brief name is the name of the server at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -319,48 +301,18 @@ struct Read {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-using Status = ::synnax::status::Status<StatusDetails>;
+/// @brief Order is a sort of servers.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort by key.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
 
-/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
-struct RetrieveOptions {
-    /// @brief search_term keeps the servers that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the servers strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most servers to return.
-    std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
-};
-
-/// @brief RetrieveRequest is a request to retrieve servers.
-struct RetrieveRequest {
-    /// @brief where selects the servers to retrieve. An absent where selects all of
-    /// them.
-    std::optional<Where> where;
-    /// @brief search_term keeps the servers that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the servers strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most servers to return.
-    std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
-
-    /// @brief returns a request for the records that where selects.
-    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
-        return {
-            .where = std::move(where),
-            .search_term = options.search_term,
-            .after = options.after,
-            .limit = options.limit,
-            .include_status = options.include_status,
-        };
-    }
-
-    static RetrieveRequest parse(x::json::Parser parser);
+    static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
+
+using Status = ::synnax::status::Status<StatusDetails>;
 
 /// @brief HealthCheck is the request that the Driver sends to check that a server
 /// answers.
@@ -394,6 +346,52 @@ struct Configuration {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
+struct RetrieveOptions {
+    /// @brief search_term keeps the servers that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the servers. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the servers strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most servers to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+};
+
+/// @brief RetrieveRequest is a request to retrieve servers.
+struct RetrieveRequest {
+    /// @brief where selects the servers to retrieve. An absent where selects all of
+    /// them.
+    std::optional<Where> where;
+    /// @brief search_term keeps the servers that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the servers. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the servers strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most servers to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+
+    /// @brief returns a request for the records that where selects.
+    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
+        return {
+            .where = std::move(where),
+            .search_term = options.search_term,
+            .order = options.order,
+            .after = options.after,
+            .limit = options.limit,
+            .include_status = options.include_status,
+        };
+    }
+
+    static RetrieveRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief Server is an HTTP server that a rack's Driver connects to.
 struct Server {
     /// @brief key uniquely identifies the server.
@@ -402,10 +400,11 @@ struct Server {
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the server.
     std::string name;
-    /// @brief scheme is the URL scheme that the Driver reaches the server with.
-    Scheme scheme = HTTPSScheme{};
-    /// @brief address is the address of the server. An absent port takes the default of
-    /// the scheme.
+    /// @brief transport is how the Driver connects to the server: in plain text or over
+    /// TLS.
+    ::synnax::tls::Transport transport = ::synnax::tls::TLSTransport{};
+    /// @brief address is the address of the server. An absent port takes 443 over TLS
+    /// and 80 in plain text.
     ::x::net::Address address;
     /// @brief base_path is the path that prefixes the path of every request.
     std::string base_path = "";
@@ -435,10 +434,11 @@ struct Identity {
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the server.
     std::string name;
-    /// @brief scheme is the URL scheme that the Driver reaches the server with.
-    Scheme scheme = HTTPSScheme{};
-    /// @brief address is the address of the server. An absent port takes the default of
-    /// the scheme.
+    /// @brief transport is how the Driver connects to the server: in plain text or over
+    /// TLS.
+    ::synnax::tls::Transport transport = ::synnax::tls::TLSTransport{};
+    /// @brief address is the address of the server. An absent port takes 443 over TLS
+    /// and 80 in plain text.
     ::x::net::Address address;
     /// @brief base_path is the path that prefixes the path of every request.
     std::string base_path = "";

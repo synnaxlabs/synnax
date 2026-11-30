@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, NotFoundError } from "@synnaxlabs/client";
+import { NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -26,14 +26,14 @@ const client = createTestClient();
 
 const EMPTY: NI.Device.ReadChannels = { index: 0, channels: {} };
 
-const createDevice = async () => {
+const createDevice = async (configured = true) => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
   return await client.ni.devices.create({
     rack: rack.key,
     name: uniqueName("ni_dev"),
     resourceName: id.create(),
     model: "PXIe-4300",
-    identifier: "dev1",
+    identifier: configured ? "dev1" : undefined,
     alias: "cDAQ1Mod1",
   });
 };
@@ -135,11 +135,7 @@ describe("NI.Device read channels with typed devices", () => {
   });
 
   it("should report a device without an identifier as unconfigured", async () => {
-    const dev = await createDevice();
-    await client.ni.devices.dispatch(
-      dev.key,
-      ni.device.set({ path: ["identifier"], value: "" }),
-    );
+    const dev = await createDevice(false);
     const [target] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
     expect(target.configured).toBe(false);
   });

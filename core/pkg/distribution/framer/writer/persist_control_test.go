@@ -87,7 +87,7 @@ var _ = Describe("Persist with partial control", func() {
 		func(ctx SpecContext) {
 			keys := channel.Keys{idxA, dataA, idxB, dataB}
 			low := MustSucceed(svc.Open(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "low"},
+				ControlSubject:   control.Subject{Key: "low", Name: "low"},
 				Keys:             keys,
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{100},
@@ -101,7 +101,7 @@ var _ = Describe("Persist with partial control", func() {
 				telem.NewSeriesV[int64](3, 4),
 			}))).To(BeTrue())
 			high := MustSucceed(svc.Open(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "high"},
+				ControlSubject:   control.Subject{Key: "high", Name: "high"},
 				Keys:             channel.Keys{idxB, dataB},
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{200},

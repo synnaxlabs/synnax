@@ -38,9 +38,12 @@ struct Configuration;
 struct StatusDetails;
 struct Where;
 struct Cursor;
+struct Order;
 struct RetrieveRequest;
 struct Master;
 struct RetrieveResponse;
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
@@ -159,6 +162,9 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the master at the position.
     Key key;
+    /// @brief name is the name of the master at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -210,12 +216,31 @@ to_proto(const Update &value);
 std::pair<Update, x::errors::Error>
 update_from_proto(const ::service::ethercat_master::pb::Update &pb);
 
+/// @brief Order is a sort of masters.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort by key.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ethercat_master::pb::Order;
+    [[nodiscard]] std::pair<::api::ethercat_master::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::ethercat_master::pb::Order &pb);
+};
+
 using Status = ::synnax::status::Status<StatusDetails>;
 
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
 struct RetrieveOptions {
     /// @brief search_term keeps the masters that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the masters. An absent order sorts them by key.
+    std::optional<Order> order;
     /// @brief after starts the masters strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most masters to return.
@@ -231,6 +256,8 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the masters that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the masters. An absent order sorts them by key.
+    std::optional<Order> order;
     /// @brief after starts the masters strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most masters to return.
@@ -243,6 +270,7 @@ struct RetrieveRequest {
         return {
             .where = std::move(where),
             .search_term = options.search_term,
+            .order = options.order,
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,

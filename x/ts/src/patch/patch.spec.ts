@@ -69,6 +69,30 @@ describe("patch", () => {
       expect(doc).toEqual({ l: null });
     });
 
+    it("should undo an insert of a string by removing the string", () => {
+      const doc = { labels: ["a"] };
+      expect(
+        patch.apply(doc, {
+          type: "insert",
+          insert: { path: ["labels"], value: "b", after: "a", guards: [] },
+        }),
+      ).toEqual([
+        { type: "remove", remove: { path: ["labels"], key: "b", guards: [] } },
+      ]);
+      expect(doc).toEqual({ labels: ["a", "b"] });
+    });
+
+    it("should undo a remove of a string by inserting it after its neighbor", () => {
+      const doc = { labels: ["a", "b"] };
+      const inverse = patch.apply(doc, {
+        type: "remove",
+        remove: { path: ["labels"], key: "b", guards: [] },
+      });
+      expect(doc).toEqual({ labels: ["a"] });
+      inverse.forEach((a) => patch.apply(doc, a));
+      expect(doc).toEqual({ labels: ["a", "b"] });
+    });
+
     it("should undo a move to the front by moving the entry back after its neighbor", () => {
       const doc = { l: [{ key: "a" }, { key: "b" }, { key: "c" }] };
       expect(

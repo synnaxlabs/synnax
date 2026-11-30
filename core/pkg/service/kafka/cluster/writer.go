@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -25,12 +26,20 @@ import (
 // Writer creates, updates, and deletes Kafka clusters in the transaction given to
 // Service.NewWriter.
 type Writer struct {
-	tx       gorp.Tx
-	status   status.Writer
-	statuses *status.Service
-	certs    *certificate.Service
-	racks    *rack.Service
-	table    *gorp.Table[Key, Cluster]
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	certs      *certificate.Service
+	racks      *rack.Service
+	table      *gorp.Table[Key, Cluster]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
 }
 
 // prepare validates c and refuses a rack that does not run Kafka and a client
@@ -72,7 +81,8 @@ func (w Writer) setStatus(ctx context.Context, c Cluster) error {
 // validation error when a cluster is stored under the key of c, when c is invalid, has
 // no brokers, holds a duplicate broker or read, or names a rack that does not run
 // Kafka, a client certificate with no private key, or a file certificate or secret of
-// another rack.
+// another rack. After the transaction commits, Create broadcasts a create action that
+// carries the stored cluster.
 func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -83,7 +93,31 @@ func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.setStatus(ctx, *c)
+	if err := w.setStatus(ctx, *c); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, c.Key, NewCreateAction(CreatePayload{Cluster: *c}))
+	return nil
+}
+
+// Apply applies the actions to the cluster stored under key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path of the cluster that the transaction reads, so edits to
+// other paths that committed before it survive. An empty action list does nothing.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid, and an error wrapping query.ErrNotFound when no cluster is
+// stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if len(acts) == 0 {
+		return nil
+	}
+	if err := w.update(ctx, key, func(c Cluster) (Cluster, error) {
+		return Reduce(c, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
 }
 
 // update applies change to the cluster stored under key. A rename or rack move updates

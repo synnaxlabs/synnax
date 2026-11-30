@@ -16,6 +16,7 @@ from synnax.ethercat.master.types_gen import (
     Cursor,
     Key,
     Master,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Where,
@@ -97,6 +98,7 @@ class Client:
         *,
         where: Where | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
@@ -110,6 +112,7 @@ class Client:
         *,
         where: Where | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
@@ -124,8 +127,9 @@ class Client:
         :param key: Retrieves the one master with this key.
         :param where: A filter tree that the masters must also match.
         :param search_term: A fuzzy search term matched against master names.
+        :param order: Sorts the masters. With no order, they sort by key.
         :param limit: The maximum number of masters to retrieve.
-        :param after: Retrieves the masters past this position in the order.
+        :param after: Retrieves the masters strictly past this position in their order.
         :param include_status: Whether to populate the status of each master.
         :param one: Returns one master for any filter.
         :returns: One master for a plain ``key`` or ``name`` or when ``one`` is set,
@@ -139,6 +143,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, where, fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
             include_status=include_status,

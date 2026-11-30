@@ -24,6 +24,32 @@ it. When the founder locks a new rule, add it here in the same PR as the change.
 6. **Never industrial.** Synnax UI is software UI. Do not frame it as an HMI or SCADA
    screen, and do not use their standards as prior art.
 
+## Friction and safety
+
+**Balance friction and safety** (default)
+
+- Default: ask only when a mistake loses something for good or touches running hardware.
+  Everything else happens at once and is reported or can be undone. For a change that
+  touches links between records (`stored-data.md`, principle 11):
+  1. Plan every change that touches links before it runs: rename, move, delete, and
+     edits to part of a record.
+  2. Fix and count a dependent that only describes the target. Ask about a dependent
+     with value of its own, or one that runs hardware.
+  3. Keep "Are you sure?" on delete, and say what the delete affects.
+  4. Show every blocker at once, one choice per group, with safe defaults. Never one
+     error per try.
+  5. Stopping a running task is a named step. A failed stop changes nothing.
+  6. Every record has "where used", from the same index the plan uses.
+  7. Scripts get the same plan as a dry run.
+- Why: the user must not be blocked and prompted all the time, and the product must be
+  safe where it needs to be. Agents lean too far toward safety.
+- Deviate when: users have made a mistake that a confirm would have stopped. Show the
+  evidence.
+- Generalizes to: every confirm, prompt, and block in the Console, the clients, and the
+  CLI.
+- Checked by: the `ux-work` skill and the PR review in the Console, Pluto, Lyra, and the
+  docs site. In the clients and the CLI, the plan review checks it.
+
 ## Foundations
 
 ### Gray steps
