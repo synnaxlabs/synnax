@@ -26,18 +26,17 @@ var _ = Describe("Actions", func() {
 	var base environment.Environment
 	BeforeEach(func() {
 		client := uuid.New()
+		t := tls.TLS{
+			ServerTrust:       tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			ClientCertificate: &client,
+		}
 		base = environment.Environment{
-			Key:     uuid.New(),
-			Rack:    1,
-			Name:    "Production",
-			Address: net.Address{Host: "api.siftstack.com"},
-			Transport: environment.Transport{Variant: environment.TLSTransport{
-				ServerTrust: tls.ServerTrust{
-					Variant: tls.SystemRootsServerTrust{},
-				},
-				ClientCertificate: &client,
-			}},
-			APIKey: uuid.New(),
+			Key:       uuid.New(),
+			Rack:      1,
+			Name:      "Production",
+			Address:   net.Address{Host: "api.siftstack.com"},
+			Transport: environment.Transport{Variant: environment.TLSTransport{TLS: t}},
+			APIKey:    uuid.New(),
 		}
 	})
 
@@ -51,9 +50,10 @@ var _ = Describe("Actions", func() {
 				},
 			},
 		)))
-		Expect(res.Transport.Variant).To(Equal(environment.TLSTransport{
+		want := tls.TLS{
 			ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
-		}))
+		}
+		Expect(res.Transport.Variant).To(Equal(environment.TLSTransport{TLS: want}))
 		Expect(res.Name).To(Equal(base.Name))
 		Expect(res.APIKey).To(Equal(base.APIKey))
 	})
