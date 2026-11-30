@@ -18,17 +18,16 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/kafka/cluster/actions.gen";
-import { type Cluster, clusterZ, readZ } from "@/kafka/cluster/types.gen";
+import { authZ, type Cluster, readZ, transportZ } from "@/kafka/cluster/types.gen";
 import { rack } from "@/rack";
 
 // The fields that path actions edit, checked for shape only. The Core validates them.
-// A remove resets a defaulted field, so those fields keep the defaults of the cluster.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   brokers: net.addressZ.array(),
-  transport: clusterZ.shape.transport,
-  auth: clusterZ.shape.auth,
+  transport: transportZ,
+  auth: authZ,
   reads: readZ.array(),
 });
 

@@ -163,23 +163,6 @@ describe("Kafka cluster", async () => {
       expect(retrieved.brokers).toEqual(b.brokers);
     });
 
-    it("should reset a defaulted field that a remove drops", async () => {
-      const b = await create();
-      await client.kafka.clusters.dispatch(
-        b.key,
-        kafka.cluster.set({
-          path: ["transport"],
-          value: { type: "tls", server_trust: { type: "system_roots" } },
-        }),
-      );
-      await client.kafka.clusters.dispatch(
-        b.key,
-        kafka.cluster.remove({ path: [], key: "transport" }),
-      );
-      const retrieved = await client.kafka.clusters.retrieve({ key: b.key });
-      expect(retrieved.transport).toEqual({ type: "plaintext" });
-    });
-
     it("should deliver a dispatch to another client's cache", async () => {
       const b = await create();
       await other.kafka.clusters.retrieve({ key: b.key });
@@ -210,6 +193,41 @@ describe("Kafka cluster", async () => {
           kafka.cluster.set({ path: ["name"], value: "Missing" }),
         ),
       ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should restore the cached cluster when a dispatch fails", async () => {
+      const b = await create();
+      await expect(
+        client.kafka.clusters.dispatch(
+          b.key,
+          kafka.cluster.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(expectLive(client.kafka.clusters.watch(b.key).getCached()).name).toBe(
+        b.name,
+      );
+    });
+
+    it("should throw before sending a set of the key", async () => {
+      const b = await create();
+      await expect(
+        client.kafka.clusters.dispatch(b.key, [
+          kafka.cluster.set({ path: ["name"], value: "Unsent" }),
+          kafka.cluster.set({ path: ["key"], value: uuid.create() }),
+        ]),
+      ).rejects.toThrow('no editable field at "key"');
+      expect((await client.kafka.clusters.retrieve({ key: b.key })).name).toBe(b.name);
+    });
+
+    it("should throw before sending a remove of a field the cluster requires", async () => {
+      const b = await create();
+      await expect(
+        client.kafka.clusters.dispatch(
+          b.key,
+          kafka.cluster.remove({ path: [], key: "transport" }),
+        ),
+      ).rejects.toThrow();
+      expect((await client.kafka.clusters.retrieve({ key: b.key })).name).toBe(b.name);
     });
   });
 
