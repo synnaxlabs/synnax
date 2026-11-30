@@ -16,6 +16,26 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/device",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+    ],
+)
+
+cc_library(
+    name = "factory",
+    hdrs = ["factory.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":device",
+        ":holders",
+        ":tasks",
+        "//client/cpp/icd",
+        "//client/cpp/task",
+        "//driver/common",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/json",
     ],
