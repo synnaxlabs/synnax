@@ -20,6 +20,9 @@ NI = "ni"
 CRIO = "crio"
 """The cRIO of the HITL station. Only one Driver at a time runs on it."""
 
+CX = "cx"
+"""The Beckhoff CX5140 of the HITL station. Only one Driver at a time runs on it."""
+
 
 def simulator(device_name: str) -> str:
     """Returns the resource of a device simulator. A simulator listens on a fixed
