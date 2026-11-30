@@ -526,7 +526,7 @@ var _ = Describe("HTTP", func() {
 						MustSucceed(msgpacktest.Codec.Encode(map[string]any{})),
 					),
 				)
-				req.Header.Set(fiber.HeaderContentType, msgpacktest.Codec.ContentType())
+				req.Header.Set(fiber.HeaderContentType, "application/msgpack")
 				res := MustSucceed(app.Test(req, fiber.TestConfig{
 					Timeout:       10 * time.Second,
 					FailOnTimeout: true,

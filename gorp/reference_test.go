@@ -261,7 +261,8 @@ var _ = Describe("Reference", func() {
 			db = DeferClose(
 				gorp.Wrap(
 					memkv.New(),
-					append(opts, gorp.WithCodec(msgpacktest.Codec))...),
+					append(opts, gorp.WithCodec(msgpacktest.Codec))...,
+				),
 			)
 			StartRun(db.Run)
 			racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
