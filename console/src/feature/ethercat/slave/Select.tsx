@@ -12,7 +12,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
+import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -31,7 +31,7 @@ const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
       <Text.Text el="span" overflow="fade">
         {item.name}
       </Text.Text>
-      <PDevice.StatusIndicator status={item.status} tooltipLocation="left" />
+      <Status.Indicator status={item.status} tooltipLocation="left" />
     </Select.Item>
   );
 };
