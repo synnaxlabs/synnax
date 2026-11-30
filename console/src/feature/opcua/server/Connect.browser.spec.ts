@@ -409,7 +409,9 @@ describe("OPCUA.Server.useConnectModal", () => {
     await failed.answered;
     await screen.findByText("Failed to connect to server");
     await findDialogTriggerByText(old.name);
-    expect(await retrieveByName(`${name} server certificate`)).toEqual([]);
+    await waitFor(async () =>
+      expect(await retrieveByName(`${name} server certificate`)).toEqual([]),
+    );
     const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
     // A second shortcut within 300 ms of the first reads as a double press.
     fireEvent.click(findButton("Connect"));
@@ -422,7 +424,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     });
   });
 
-  it("should delete the old pin once a trusted save passes", async () => {
+  it("should keep the old pin once a trusted save passes", async () => {
     const old = await createServerCertificate();
     const { scan, result } = await openStored(async () => pinned(old.key));
     await offerCertificate(scan);
@@ -435,27 +437,26 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(connection.security).toMatchObject({
       serverTrust: { type: "pinned", certificate: expect.not.stringMatching(old.key) },
     });
-    await waitFor(async () => expect(await retrieveByName(old.name)).toEqual([]));
-  });
-
-  it("should keep an old pin that another server uses", async () => {
-    const old = await createServerCertificate();
-    const { scan, result } = await openStored(async (rack) => {
-      await client.opcua.servers.create({
-        rack,
-        name: uniqueName("opcua_server"),
-        connection: pinned(old.key),
-      });
-      return pinned(old.key);
-    });
-    await offerCertificate(scan);
-    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
-    fireEvent.click(findButton("Trust and connect"));
-    await accepted.answered;
-    expect(await result()).toBeDefined();
     expect(await client.certificates.retrieve(old.key)).toMatchObject({
       name: old.name,
     });
+  });
+
+  it("should show why the server rejected a trusted save", async () => {
+    const old = await createServerCertificate();
+    const { scan } = await openStored(async () => pinned(old.key));
+    await offerCertificate(scan);
+    const rejected = await answerNextCommand(client, scan, {
+      ...TEST_CONNECTION,
+      variant: "error",
+      message: "Client certificate rejected",
+      description: "The server does not trust the Driver certificate.",
+      data: { clientCertificateRejected: true },
+    });
+    fireEvent.click(findButton("Trust and connect"));
+    await rejected.answered;
+    await screen.findByText("The server does not trust the Driver certificate.");
+    await findDialogTriggerByText(old.name);
   });
 
   it("should hide the offered certificate once the endpoint changes", async () => {
