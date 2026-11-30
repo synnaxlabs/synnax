@@ -116,7 +116,7 @@ func (db *DB) createChannel(ctx context.Context, ch Channel) (err error) {
 }
 
 func indexChannelNotFoundError(key ChannelKey) error {
-	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "index does not exist"))
+	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "does not exist"))
 }
 
 func (db *DB) validateNewChannel(ch Channel) error {
