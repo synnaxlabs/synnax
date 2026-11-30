@@ -47,7 +47,7 @@ export const planEntries = (
   device: string,
   entries: icd.ReadEntry[],
   bound: BoundMessage<icd.ReadEntry>[],
-  stored: Task.StoredChannels["read"] = {},
+  stored: Task.StoredChannels["read"],
 ): MessagePlan[] =>
   planMessages(
     planner,

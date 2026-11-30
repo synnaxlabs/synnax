@@ -49,6 +49,8 @@ interface RenderEntriesOptions {
   as?: Synnax;
   entries?: icd.ReadEntry[];
   device?: string;
+  /** The channels that the device stores for each message. */
+  stored?: Task.StoredChannels["read"];
 }
 
 /** Renders the entries of a new draft task. */
@@ -56,8 +58,11 @@ const renderEntries = async ({
   as,
   entries = [],
   device = uniqueName("port"),
+  stored = {},
 }: RenderEntriesOptions = {}): Promise<Rendered> => {
-  const Form = () => <ICD.Entries device={{ name: device }} />;
+  const Form = () => (
+    <ICD.Entries device={{ name: device, properties: { read: stored } }} />
+  );
   const Renderer = Task.wrapForm<typeof schemas>({
     Form,
     schemas,
@@ -382,5 +387,31 @@ describe("ICD.Entries", () => {
     await renderEntries({ device, entries: [await createEntry(client, payload)] });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
     await screen.findByDisplayValue(`${device}_1_temperature_2`);
+  });
+
+  it("should preview the stored channel of a field that is turned off and on again", async () => {
+    const device = uniqueName("port");
+    const payload = icd.textPayloadZ.parse({
+      format: "text",
+      fields: [
+        icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
+      ],
+    });
+    const entry = await createEntry(client, payload);
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [entry], { name: device }, stored);
+    // A name the planner cannot derive, so only the stored channels find it.
+    const renamed = uniqueName("renamed");
+    await client.channels.rename(entry.messages[0].bindings[0].channel, renamed);
+    const cleared = {
+      ...entry,
+      messages: entry.messages.map((read) => ({
+        ...read,
+        bindings: read.bindings.map((b) => ({ ...b, channel: 0 })),
+      })),
+    };
+    await renderEntries({ device, entries: [cleared], stored });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    await screen.findByDisplayValue(renamed);
   });
 });
