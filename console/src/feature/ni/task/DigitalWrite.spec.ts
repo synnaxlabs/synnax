@@ -68,7 +68,7 @@ const renderDigitalWrite = async (
   return { ...rendered, draft };
 };
 
-const createConfig = (channels: NI.Task.DOChannel[], device = "") => ({
+const createConfig = (channels: NI.Task.DOChannel[], device?: string) => ({
   ...NI.Task.DIGITAL_WRITE_SCHEMAS.config.parse({}),
   device,
   channels,

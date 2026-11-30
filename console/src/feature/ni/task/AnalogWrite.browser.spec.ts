@@ -74,7 +74,7 @@ const renderAnalogWrite = async (
 const commanded = (channels: NI.Task.AOChannel[]) =>
   channels.filter((c) => !NI.Task.isGenerated(c));
 
-const createConfig = (channels: NI.Task.AOChannel[], device = "") => ({
+const createConfig = (channels: NI.Task.AOChannel[], device?: string) => ({
   ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({}),
   device,
   channels,

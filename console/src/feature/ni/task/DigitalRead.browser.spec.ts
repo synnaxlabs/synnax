@@ -70,7 +70,7 @@ const renderDigitalRead = async (
   return { ...rendered, draft };
 };
 
-const createConfig = (channels: NI.Task.DIChannel[], device = "") => ({
+const createConfig = (channels: NI.Task.DIChannel[], device?: string) => ({
   ...NI.Task.DIGITAL_READ_SCHEMAS.config.parse({}),
   device,
   channels,
