@@ -817,7 +817,8 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
         read_task(t, ctx, breaker_config, std::move(mock_source), mock_writer_factory);
     read_task.start("start_cmd", cancel);
     x::defer::defer stop([&] { read_task.stop("", false); });
-    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    // The warning can follow the start before the first check.
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(start_state.details.cmd, "start_cmd");
