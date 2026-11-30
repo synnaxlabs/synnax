@@ -199,4 +199,76 @@ TEST(Union, RejectsProtoWithoutVariant) {
         x::errors::VALIDATION
     );
 }
+
+/// @brief it should round trip a retrieve request with every option through protobuf.
+TEST(RetrieveRequest, RoundTripsProto) {
+    const auto key = x::uuid::create();
+    x::json::Parser parser(x::json::json{{"key", {{"eq", key.to_string()}}}});
+    const auto where = Where::parse(parser);
+    ASSERT_NIL(parser.error());
+    const auto req = RetrieveRequest::from(
+        where,
+        {
+            .search_term = "PLC",
+            .order = Order{.field = ORDER_FIELD_NAME, .descending = true},
+            .after = Cursor{.key = key, .name = "PLC"},
+            .limit = 10,
+            .include_status = true,
+        }
+    );
+    const auto pb = ASSERT_NIL_P(req.to_proto());
+    const auto parsed = ASSERT_NIL_P(RetrieveRequest::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), req.to_json());
+}
+
+/// @brief it should reject an order field that it does not know.
+TEST(Order, RejectsUnknownField) {
+    const auto err = Order{.field = "rack"}.to_proto().second;
+    ASSERT_EQ(err.type(), "unrecognized OrderField value: rack");
+    ASSERT_TRUE(Order::from_proto(::api::opcua_server::pb::Order{}).second);
+}
+
+/// @brief it should round trip a retrieve response with a pinned trust, unresolved
+/// bindings, and a status through protobuf.
+TEST(RetrieveResponse, RoundTripsProto) {
+    x::json::Parser parser(valid_server());
+    auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    SignAndEncryptSecurity security;
+    security.policy = SECURITY_POLICY_BASIC_256_SHA_256;
+    security.server_trust = PinnedServerTrust{.certificate = x::uuid::create()};
+    server.connection.security = security;
+    ReadUnresolved read;
+    read.node = "ns=2;s=Temp";
+    read.channel = 4;
+    WriteUnresolved write;
+    write.node = "ns=2;s=Valve";
+    write.channel = 5;
+    server.unresolved = {read, write};
+    Status status;
+    status.key = "status";
+    status.variant = "success";
+    status.message = "Connected";
+    status.details = StatusDetails{.rack = 1, .server = server.key, .connected = true};
+    server.status = status;
+    const RetrieveResponse res{.servers = {server}};
+    const auto pb = ASSERT_NIL_P(res.to_proto());
+    const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), res.to_json());
+}
+
+/// @brief it should round trip each update variant through protobuf.
+TEST(Update, RoundTripsProto) {
+    IdentityUpdate identity;
+    identity.rack = 1;
+    identity.name = "PLC";
+    identity.connection.endpoint = "opc.tcp://plc:4840";
+    ConfigurationUpdate configuration;
+    configuration.reads.push_back(Read{.node = "i=2258", .channel = 4});
+    for (const Update &update: std::vector<Update>{identity, configuration}) {
+        const auto pb = ASSERT_NIL_P(to_proto(update));
+        const auto parsed = ASSERT_NIL_P(update_from_proto(pb));
+        ASSERT_EQ(to_json(parsed), to_json(update));
+    }
+}
 }

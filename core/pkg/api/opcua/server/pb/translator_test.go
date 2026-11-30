@@ -33,9 +33,13 @@ var _ = Describe("Translator", func() {
 		Entry("with every option", func() apiserver.RetrieveRequest {
 			key := uuid.New()
 			return apiserver.RetrieveRequest{
-				Where:         &server.Where{Key: &filter.Set[server.Key]{Eq: &key}},
-				SearchTerm:    "PLC",
-				After:         &apiserver.Cursor{Key: uuid.New()},
+				Where:      &server.Where{Key: &filter.Set[server.Key]{Eq: &key}},
+				SearchTerm: "PLC",
+				Order: &apiserver.Order{
+					Field:      apiserver.OrderFieldName,
+					Descending: true,
+				},
+				After:         &apiserver.Cursor{Key: uuid.New(), Name: new("PLC")},
 				Limit:         new(uint32(10)),
 				IncludeStatus: true,
 			}
@@ -61,6 +65,13 @@ var _ = Describe("Translator", func() {
 		}}}
 		translated := MustSucceed(pb.RetrieveResponseToPB(res))
 		Expect(pb.RetrieveResponseFromPB(translated)).To(Equal(res))
+	})
+
+	It("Should reject an order field that it does not know", func() {
+		Expect(pb.OrderToPB(apiserver.Order{Field: "rack"})).Error().
+			To(MatchError(ContainSubstring("unrecognized")))
+		Expect(pb.OrderFromPB(&pb.Order{Field: pb.OrderField(99)})).Error().
+			To(MatchError(ContainSubstring("unrecognized")))
 	})
 
 	It("Should reject a cursor key that is not a UUID", func() {
