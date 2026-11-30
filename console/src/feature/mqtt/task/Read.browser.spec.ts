@@ -4827,7 +4827,7 @@ describe("MQTT read form", () => {
       );
     });
 
-    it("should give a new entry the stored channel that only a disabled entry binds", async () => {
+    it("should not give a new entry the stored channel that a disabled entry binds", async () => {
       const time = await createTimeChannel();
       const ch = await client.channels.create({
         name: uniqueName("temperature"),
@@ -4862,9 +4862,18 @@ describe("MQTT read form", () => {
         },
       });
       const created = await deploy(container, draft.key);
-      expect(plainOf(created.config.entries[1]).messages[0].bindings[0].channel).toBe(
-        ch.key,
+      const bound = plainOf(created.config.entries[1]).messages[0].bindings[0].channel;
+      expect(bound).not.toBe(0);
+      expect(bound).not.toBe(ch.key);
+      fireEvent.contextMenu(
+        (await screen.findAllByRole("treeitem", { name: new RegExp(TOPIC) }))[0],
       );
+      fireEvent.click(await screen.findByText("Enable"));
+      const enabled = await deploy(container, draft.key);
+      const [first, second] = enabled.config.entries.map(plainOf);
+      expect(first.disabled).toBe(false);
+      expect(first.messages[0].bindings[0].channel).toBe(ch.key);
+      expect(second.messages[0].bindings[0].channel).toBe(bound);
     });
 
     it("should create an index and a data channel for each tag", async () => {

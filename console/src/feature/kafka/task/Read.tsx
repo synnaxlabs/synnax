@@ -163,19 +163,9 @@ const storedSource = (
   { recordKey, messages }: Pick<ReadRecord, "recordKey" | "messages">,
 ): ICD.Stored.Source => ({ key: sourceKey(topic, recordKey), messages });
 
-/** @returns the channels that enabled records bind. The Core skips disabled ones. */
-const writtenChannels = (topics: ReadTopic[]): Set<channel.Key> => {
-  const written = new Set(
-    topics
-      .flatMap(({ records }) => records)
-      .filter(({ disabled }) => !disabled)
-      .flatMap(({ messages }) =>
-        messages.flatMap(({ bindings }) => bindings.map((b) => b.channel)),
-      ),
-  );
-  written.delete(0);
-  return written;
-};
+/** @returns the channels that the records of topics bind. */
+const writtenChannels = (topics: ReadTopic[]): Set<channel.Key> =>
+  ICD.writtenChannels(topics.flatMap(({ records }) => records));
 
 /** @returns the prefix of the channel names of a record, current with its key. */
 const usePrefix = (
@@ -900,22 +890,14 @@ const planRead = (
   dev: Pick<Device.Device, "name" | "properties">,
   bound: BoundMessage[],
   written: Set<channel.Key>,
-): ICD.MessagePlan[] => {
-  const plans: ICD.MessagePlan[] = [];
-  for (const b of bound) {
-    const plan = ICD.planMessage(
-      planner,
-      b,
-      prefixOf(dev.name, b),
-      dev.properties.read[storedKeyOf(b)],
-      written,
-      bound,
-    );
-    ICD.keptChannels(plan).forEach((ch) => written.add(ch));
-    plans.push(plan);
-  }
-  return plans;
-};
+): ICD.MessagePlan[] =>
+  ICD.planMessages(
+    planner,
+    bound,
+    written,
+    (b) => prefixOf(dev.name, b),
+    (b) => dev.properties.read[storedKeyOf(b)],
+  );
 
 interface PlansProps extends PropsWithChildren {
   device: Device.Device;

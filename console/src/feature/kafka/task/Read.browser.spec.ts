@@ -5328,6 +5328,8 @@ describe("Kafka read form", () => {
       });
       const created = await deploy(container, draft.key);
       return {
+        container,
+        draft,
         index,
         shared,
         bindings: created.config.topics[0].records[1].messages[0].bindings,
@@ -5344,9 +5346,23 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should reuse a stored channel that only a disabled record reads", async () => {
+    it("should not reuse a stored channel that a disabled record reads", async () => {
       const { shared, bindings } = await deployShared(true);
-      expect(bindings[0].channel).toBe(shared.key);
+      expect(bindings[0].channel).not.toBe(0);
+      expect(bindings[0].channel).not.toBe(shared.key);
+    });
+
+    it("should deploy after enabling a record whose channel a new record stored", async () => {
+      const { container, draft, shared, bindings } = await deployShared(true);
+      fireEvent.contextMenu(
+        await screen.findByRole("treeitem", { name: /JSON.*pump-1/ }),
+      );
+      fireEvent.click(await screen.findByText("Enable"));
+      const created = await deploy(container, draft.key);
+      const [owner, other] = created.config.topics[0].records;
+      expect(owner.disabled).toBe(false);
+      expect(owner.messages[0].bindings[0].channel).toBe(shared.key);
+      expect(other.messages[0].bindings[0].channel).toBe(bindings[0].channel);
     });
 
     it("should keep the channels of fields that have them", async () => {

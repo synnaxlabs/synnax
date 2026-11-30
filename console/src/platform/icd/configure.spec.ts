@@ -655,3 +655,26 @@ describe("planMessage", () => {
     });
   });
 });
+
+describe("writtenChannels", () => {
+  const source = (disabled: boolean, ...channels: channel.Key[]) => ({
+    icd: uuid.create(),
+    disabled,
+    messages: [
+      {
+        message: uuid.create(),
+        bindings: channels.map((ch) => ({ field: uuid.create(), channel: ch })),
+      },
+    ],
+  });
+
+  it("should count the channels of a disabled source", () => {
+    expect(ICD.writtenChannels([source(false, 1), source(true, 2)])).toEqual(
+      new Set([1, 2]),
+    );
+  });
+
+  it("should add also and leave out unbound fields", () => {
+    expect(ICD.writtenChannels([source(false, 0, 3)], [4, 0])).toEqual(new Set([3, 4]));
+  });
+});
