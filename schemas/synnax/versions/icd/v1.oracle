@@ -261,8 +261,8 @@ JSONField union on type payload.Kind extends JSONBaseField {
     }
 
     @doc value  """
-        is a field read from a JSON document. With no default, a read needs its value
-        and a write needs a channel.
+        is a field read from a JSON document. With no default, or a now or random
+        default, a read needs its value. With no default, a write needs a channel.
     """
     @go marshal
 }

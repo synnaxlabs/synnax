@@ -159,8 +159,8 @@ type RandomUUIDDefault = versions.RandomUUIDDefault
 // JSONBaseField carries the parts every JSON field shares.
 type JSONBaseField = versions.JSONBaseField
 
-// JSONField is a field read from a JSON document. With no default, a read needs its
-// value and a write needs a channel.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 type JSONField = versions.JSONField
 
 // JSONFieldVariant is implemented by every JSONField variant.

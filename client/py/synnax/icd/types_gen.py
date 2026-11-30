@@ -637,8 +637,8 @@ class BytesJSONField(JSONBaseField):
     default: str | None = None
 
 
-# Is a field read from a JSON document. With no default, a read needs its value
-# and a write needs a channel.
+# Is a field read from a JSON document. With no default, or a now or random
+# default, a read needs its value. With no default, a write needs a channel.
 JSONField = Annotated[
     FloatJSONField
     | IntegerJSONField

@@ -1079,8 +1079,8 @@ struct BytesJSONField : public JSONBaseField {
     from_proto(const ::service::icd::pb::JSONFieldBytesPayload &pb);
 };
 
-/// @brief JSONField is a field read from a JSON document. With no default, a read needs
-/// its value and a write needs a channel.
+/// @brief JSONField is a field read from a JSON document. With no default, or a now or
+/// random default, a read needs its value. With no default, a write needs a channel.
 using JSONField = std::variant<
     FloatJSONField,
     IntegerJSONField,

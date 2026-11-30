@@ -780,8 +780,8 @@ export const bytesJSONFieldZ = jsonBaseFieldZ.extend({
 export interface BytesJSONField extends z.infer<typeof bytesJSONFieldZ> {}
 
 /**
- * JSONField is a field read from a JSON document. With no default, a read needs its
- * value and a write needs a channel.
+ * JSONField is a field read from a JSON document. With no default, or a now or random
+ * default, a read needs its value. With no default, a write needs a channel.
  */
 export const jsonFieldZ = z.discriminatedUnion("type", [
   floatJSONFieldZ,
