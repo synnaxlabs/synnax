@@ -49,6 +49,21 @@ var _ = Describe("Claim", func() {
 	exclusive := func(tr telem.TimeRange) claim.Config[*int] {
 		return claim.Config[*int]{Open: open, TimeRange: tr, Exclusive: true}
 	}
+	// opening returns live(10 * telem.SecondTS) with an Open that calls then only after
+	// release closes, and a channel that closes when that Open starts.
+	opening := func(
+		release <-chan struct{},
+		then func() (*int, error),
+	) (claim.Config[*int], <-chan struct{}) {
+		started := make(chan struct{})
+		cfg := live(10 * telem.SecondTS)
+		cfg.Open = func() (*int, error) {
+			close(started)
+			<-release
+			return then()
+		}
+		return cfg, started
+	}
 	BeforeEach(func() {
 		s = &claim.Set[*int]{}
 		opened = 0
@@ -122,6 +137,73 @@ var _ = Describe("Claim", func() {
 			MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			Expect(opened).To(Equal(1))
 		})
+
+		It("Should wait for a region that is opening, then join it", func() {
+			release := make(chan struct{})
+			cfg, started := opening(release, open)
+			first := make(chan *claim.Claim[*int], 1)
+			go func() {
+				defer GinkgoRecover()
+				first <- MustSucceed(s.Open(cfg))
+			}()
+			Eventually(started).Should(BeClosed())
+			second := make(chan *claim.Claim[*int], 1)
+			go func() {
+				defer GinkgoRecover()
+				second <- MustSucceed(s.Open(live(20 * telem.SecondTS)))
+			}()
+			Consistently(second).ShouldNot(Receive())
+			close(release)
+			var a, b *claim.Claim[*int]
+			Eventually(first).Should(Receive(&a))
+			Eventually(second).Should(Receive(&b))
+			Expect(b.Resource()).To(BeIdenticalTo(a.Resource()))
+			Expect(opened).To(Equal(1))
+		})
+
+		failure := errors.New("failed")
+		DescribeTable(
+			"Should let a waiting open take over a region whose resource fails to open",
+			func(then func() (*int, error), openFirst func(claim.Config[*int])) {
+				release := make(chan struct{})
+				cfg, started := opening(release, then)
+				failed := make(chan struct{})
+				go func() {
+					defer GinkgoRecover()
+					defer close(failed)
+					openFirst(cfg)
+				}()
+				Eventually(started).Should(BeClosed())
+				second := make(chan *claim.Claim[*int], 1)
+				go func() {
+					defer GinkgoRecover()
+					second <- MustSucceed(s.Open(live(20 * telem.SecondTS)))
+				}()
+				Consistently(second).ShouldNot(Receive())
+				close(release)
+				Eventually(failed).Should(BeClosed())
+				var c *claim.Claim[*int]
+				Eventually(second).Should(Receive(&c))
+				Expect(c.Resource()).To(HaveValue(Equal(1)))
+				Expect(opened).To(Equal(1))
+			},
+			Entry(
+				"with an error",
+				func() (*int, error) { return nil, failure },
+				func(cfg claim.Config[*int]) {
+					GinkgoHelper()
+					Expect(s.Open(cfg)).Error().To(MatchError(failure))
+				},
+			),
+			Entry(
+				"with a panic",
+				func() (*int, error) { panic("open") },
+				func(cfg claim.Config[*int]) {
+					GinkgoHelper()
+					Expect(func() { MustSucceed(s.Open(cfg)) }).To(PanicWith("open"))
+				},
+			),
+		)
 	})
 
 	Describe("ResourceAt", func() {
@@ -142,6 +224,27 @@ var _ = Describe("Claim", func() {
 			MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			_, ok := s.ResourceAt((5 * telem.SecondTS).SpanRange(1))
 			Expect(ok).To(BeFalse())
+		})
+
+		It("Should wait for a region that is opening", func() {
+			release := make(chan struct{})
+			cfg, started := opening(release, open)
+			first := make(chan *claim.Claim[*int], 1)
+			go func() {
+				defer GinkgoRecover()
+				first <- MustSucceed(s.Open(cfg))
+			}()
+			Eventually(started).Should(BeClosed())
+			found := make(chan *int, 1)
+			go func() {
+				defer GinkgoRecover()
+				found <- MustBeOk(s.ResourceAt((15 * telem.SecondTS).SpanRange(1)))
+			}()
+			Consistently(found).ShouldNot(Receive())
+			close(release)
+			var c *claim.Claim[*int]
+			Eventually(first).Should(Receive(&c))
+			Eventually(found).Should(Receive(BeIdenticalTo(c.Resource())))
 		})
 	})
 
