@@ -443,6 +443,15 @@ describe("OPCUA.Server.useConnectModal", () => {
     await screen.findByText("Endpoint is required");
   });
 
+  it("should require a pinned certificate before the test", async () => {
+    await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    fireEvent.click(await screen.findByText("Pinned certificate"));
+    pressSaveTrigger();
+    await screen.findByText("Certificate is required");
+    expect(screen.queryByText("Invalid UUID")).toBeNull();
+  });
+
   it("should show why the server rejected the client certificate", async () => {
     const { scan } = await openOnRunningRack();
     fireEvent.click(screen.getByText("Sign"));

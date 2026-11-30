@@ -59,6 +59,8 @@ const CLIENT_CERTIFICATE = deep.variant(
   "sign",
 ).clientCertificate;
 const TRUST = deep.variant(path.connection.security, "mode", "sign").serverTrust;
+const PINNED = deep.variant(TRUST, "type", "pinned").certificate;
+const REQUIRED = { variant: "error", message: "Certificate is required" } as const;
 const USERNAME = deep.variant(path.connection.auth, "type", "username");
 const CERTIFICATE_LOGIN = deep.variant(path.connection.auth, "type", "certificate");
 
@@ -106,19 +108,22 @@ const commandTimeout = ({ clientTimeout }: opcua.server.Connection): TimeSpan =>
   new TimeSpan(clientTimeout).mult(2).add(MARGIN);
 
 // The secret and certificate fields hold an empty key for none. An empty password is
-// no password, and an empty saved client certificate is one the user has not picked.
+// no password, and an empty saved client or pinned certificate is one the user has not
+// picked.
 const checkEmptyKeys = (params: FormParams): boolean => {
   const { get, set, setStatus, validate } = params;
   const auth = get(path.connection.auth).value;
   if (auth.type === "username" && auth.password === "")
     set(path.connection.auth, { type: "username", username: auth.username });
   const security = get(path.connection.security).value;
-  if (security.mode === "none" || security.clientCertificate !== "") return true;
+  if (security.mode === "none") return true;
+  const { clientCertificate, serverTrust } = security;
+  const clientEmpty = clientCertificate === "";
+  const pinnedEmpty = serverTrust.type === "pinned" && serverTrust.certificate === "";
+  if (!clientEmpty && !pinnedEmpty) return true;
   validate();
-  setStatus(CLIENT_CERTIFICATE, {
-    variant: "error",
-    message: "Certificate is required",
-  });
+  if (clientEmpty) setStatus(CLIENT_CERTIFICATE, REQUIRED);
+  if (pinnedEmpty) setStatus(PINNED, REQUIRED);
   Form.focusFirstError(params);
   return false;
 };
