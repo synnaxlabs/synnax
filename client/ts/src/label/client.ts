@@ -8,11 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, unique, zod } from "@synnaxlabs/x";
+import { array, filter, zod } from "@synnaxlabs/x";
 import z from "zod";
 
 import { actions } from "@/actions";
-import type { batch } from "@/batch";
 import { createOf, encode, reduceAll } from "@/label/actions";
 import {
   type Action,
@@ -40,7 +39,6 @@ import {
   shortcutZ,
 } from "@/label/where.gen";
 import { query } from "@/query";
-import { resource } from "@/resource";
 
 export const ACTION_CHANNEL_NAME = "sy_label_action_set";
 export const DELETE_CHANNEL_NAME = "sy_label_delete";
@@ -48,17 +46,6 @@ export const DELETE_CHANNEL_NAME = "sy_label_delete";
 const createReqZ = z.object({ labels: labelZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ labels: labelZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const setReqZ = z.object({
-  id: resource.idZ,
-  labels: keyZ.array(),
-  replace: z.boolean().optional(),
-});
-
-interface SetReq extends z.infer<typeof setReqZ> {}
-/** Options for `Client.label`. Set `replace` to swap the whole label set at once. */
-export interface SetOptions extends Pick<SetReq, "replace"> {}
-
-const removeReqZ = setReqZ.omit({ replace: true });
 const emptyResZ = z.object({});
 
 const retrieveMultiParamsZ = filter.requestInputZ(
@@ -73,25 +60,14 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 /** Params for a label retrieval, single or multiple. */
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 
-/**
- * Changes the labels of the cached record under the key with update, and returns the
- * rollback. It skips a record the cache does not hold.
- */
-export type Relabel = (
-  key: string,
-  update: (labels: Key[]) => Key[],
-) => destructor.Destructor;
-
 /** Config for {@link Client}. */
 export interface ClientConfig {
   unary: UnaryClient;
   cache: query.Cache;
-  /** Changes the cached labels of the records of each resource type that holds them. */
-  relabel: Record<string, Relabel>;
 }
 
 /**
- * Creates, reads, deletes, and attaches labels on a Core. Reach it through
+ * Creates, reads, and deletes labels on a Core. Reach it through
  * `client.labels`.
  */
 export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Label> {
@@ -136,67 +112,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
-  }
-
-  /**
-   * Attaches labels to the range or status that the ID names. The record keeps the
-   * labels it holds unless `replace` is set.
-   * @throws {ValidationError} if the ID does not name a range or a status.
-   */
-  async label(id: resource.ID, labels: Key[], opts: SetOptions = {}): Promise<void> {
-    await this.send(this.labelRequest(id, labels, opts), setReqZ);
-  }
-
-  /** Builds a request that attaches labels, as label does. */
-  labelRequest(
-    id: resource.ID,
-    labels: Key[],
-    opts: SetOptions = {},
-  ): batch.Request<z.input<typeof setReqZ>> {
-    return {
-      endpoint: "/label/set",
-      payload: { id, labels, replace: opts.replace },
-      apply: () =>
-        this.relabel(id, (prev) =>
-          opts.replace === true ? labels : unique.unique([...prev, ...labels]),
-        ),
-    };
-  }
-
-  /**
-   * Detaches labels from the range or status that the ID names.
-   * @throws {ValidationError} if the ID does not name a range or a status.
-   */
-  async remove(id: resource.ID, labels: Key[]): Promise<void> {
-    await this.send(
-      {
-        endpoint: "/label/remove",
-        payload: { id, labels },
-        apply: () =>
-          this.relabel(id, (prev) => prev.filter((k) => !labels.includes(k))),
-      },
-      removeReqZ,
-    );
-  }
-
-  private relabel(
-    id: resource.ID,
-    update: (labels: Key[]) => Key[],
-  ): destructor.Destructor {
-    return this.cfg.relabel[id.type]?.(id.key, update) ?? (() => {});
-  }
-
-  /**
-   * Sends the request, applying its cache write before and again after the Core commits
-   * it, since a change that lands in between can undo the first write.
-   */
-  private async send<P>(request: batch.Request<P>, reqZ: z.ZodType<P>): Promise<void> {
-    const { endpoint, payload, apply } = request;
-    await query.optimistic({
-      rollbacks: apply == null ? [] : [apply()],
-      commit: async () => await this.cfg.unary.send(endpoint, payload, reqZ, emptyResZ),
-    });
-    apply?.();
   }
 
   async create(label: New, opts?: query.WriteOptions<Label[]>): Promise<Label>;

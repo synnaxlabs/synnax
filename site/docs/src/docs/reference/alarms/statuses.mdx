@@ -218,7 +218,7 @@ unless it is a success, loading, or disabled status.
 
 Labels group related statuses. Give a status its labels when you create it: select them
 in the Console, or set `labels` in code. A later set keeps the stored labels. To change
-the labels of a status that exists, use the label client:
+the labels of a status that exists, edit them through the status client:
 
 <Client.Tabs exclude={["console", "arc"]}>
 
@@ -233,7 +233,7 @@ client.labels.label(sy.status.resource_id("tank-pressure"), label.key)
   <Fragment slot="typescript">
 
 ```typescript
-await client.labels.label(status.resourceID("tank-pressure"), [label.key]);
+await client.statuses.editLabels("tank-pressure", { added: [label.key] });
 ```
 
   </Fragment>

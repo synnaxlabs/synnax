@@ -114,10 +114,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       })),
     );
     const label = async (range: ranger.Range, labels: Label[]): Promise<void> =>
-      await client.labels.label(
-        range.resourceID,
-        labels.map((l) => LABELS[l].key),
-      );
+      await range.addLabel(...labels.map((l) => LABELS[l].key));
     const tests = await Promise.all(
       TESTS.map(async ([name, labels]) => {
         const range = await client.ranges.retrieve(name);

@@ -228,7 +228,9 @@ describe("queries", () => {
         ).toBe(false);
       });
       expect(result.current.variant).toEqual("error");
-      expect(result.current.status.description).toContain("a label cannot have labels");
+      expect(result.current.status.description).toContain(
+        "cannot label a resource of type label",
+      );
     });
   });
 

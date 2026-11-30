@@ -11,7 +11,9 @@ import {
   label,
   ranger,
   type resource,
+  status,
   type Synnax as Client,
+  ValidationError,
 } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color, deep, verbs } from "@synnaxlabs/x";
@@ -41,8 +43,9 @@ export const editFor = async (
 ): Promise<void> => {
   if (id.type === ranger.TYPE_RESOURCE_ID.type)
     return await client.ranges.editLabels(id.key, { added, removed });
-  if (added.length > 0) await client.labels.label(id, added);
-  if (removed.length > 0) await client.labels.remove(id, removed);
+  if (id.type === status.TYPE_RESOURCE_ID.type)
+    return await client.statuses.editLabels(id.key, { added, removed });
+  throw new ValidationError(`cannot label a resource of type ${id.type}`);
 };
 
 /** A hook form of {@link editFor}. */

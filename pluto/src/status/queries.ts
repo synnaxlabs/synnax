@@ -103,7 +103,7 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
     // An update keeps the stored labels, so the same transaction replaces them.
     await client.batch.send([
       client.statuses.setRequest(v),
-      client.labels.labelRequest(status.resourceID(v.key), v.labels, { replace: true }),
+      client.statuses.setLabelsRequest(v.key, v.labels),
     ]);
     set(formPath.key, v.key);
   },
