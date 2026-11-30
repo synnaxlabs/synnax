@@ -11,8 +11,21 @@
 #include "client/cpp/opcua/server/server.h"
 
 namespace synnax::opcua::server {
-Client::Client(std::unique_ptr<RetrieveClient> retrieve_client):
-    retrieve_client(std::move(retrieve_client)) {}
+Client::Client(
+    std::unique_ptr<RetrieveClient> retrieve_client,
+    std::unique_ptr<DispatchClient> dispatch_client
+):
+    retrieve_client(std::move(retrieve_client)),
+    dispatch_client(std::move(dispatch_client)) {}
+
+x::errors::Error
+Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
+    ::grpc::opcua_server::DispatchRequest req;
+    req.set_key(key.to_string());
+    for (const auto &action: actions)
+        req.add_actions(to_json(action).dump());
+    return this->dispatch_client->send("/opcua/server/dispatch", req).second;
+}
 
 std::pair<Server, x::errors::Error>
 Client::retrieve(const Key &key, const RetrieveOptions &options) const {

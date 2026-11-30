@@ -46,4 +46,16 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
         x::errors::VALIDATION
     );
 }
+
+/// @brief it should refuse a dispatch to a server that does not exist.
+TEST(Client, RejectsDispatchToMissingServer) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.opcua.servers.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "Missing"})}
+        ),
+        x::errors::NOT_FOUND
+    );
+}
 }

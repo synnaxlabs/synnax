@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/opcua/server/actions.gen.h"
 #include "client/cpp/opcua/server/proto.gen.h"
 #include "client/cpp/opcua/server/types.gen.h"
 #include "freighter/cpp/freighter.h"
@@ -20,6 +21,7 @@
 #include "x/cpp/filter/field.h"
 
 #include "core/pkg/api/opcua/server/pb/opcua_server.pb.h"
+#include "core/pkg/transport/grpc/opcua/server/server.pb.h"
 
 namespace synnax::opcua::server {
 /// @brief the transport that retrieves OPC UA servers.
@@ -27,10 +29,18 @@ using RetrieveClient = freighter::UnaryClient<
     ::api::opcua_server::pb::RetrieveRequest,
     ::api::opcua_server::pb::RetrieveResponse>;
 
-/// @brief retrieves OPC UA servers from a Core.
+/// @brief the transport that applies actions to an OPC UA server.
+using DispatchClient = freighter::UnaryClient<
+    ::grpc::opcua_server::DispatchRequest,
+    ::grpc::opcua_server::DispatchResponse>;
+
+/// @brief retrieves OPC UA servers from a Core and applies actions to them.
 class Client {
 public:
-    explicit Client(std::unique_ptr<RetrieveClient> retrieve_client);
+    Client(
+        std::unique_ptr<RetrieveClient> retrieve_client,
+        std::unique_ptr<DispatchClient> dispatch_client
+    );
 
     /// @brief retrieves the server with the given key.
     /// @param key the key of the server.
@@ -59,7 +69,18 @@ public:
         const RetrieveOptions &options = {}
     ) const;
 
+    /// @brief applies the actions to the server with the given key in one transaction.
+    /// Each action edits only its path, so concurrent edits to different fields both
+    /// survive.
+    /// @param key the key of the server.
+    /// @param actions the actions to apply, in order.
+    /// @returns an error that matches NOT_FOUND when no server has the key, or
+    /// VALIDATION when the server cannot hold an action.
+    [[nodiscard]] x::errors::Error
+    dispatch(const Key &key, const std::vector<Action> &actions) const;
+
 private:
     std::unique_ptr<RetrieveClient> retrieve_client;
+    std::unique_ptr<DispatchClient> dispatch_client;
 };
 }
