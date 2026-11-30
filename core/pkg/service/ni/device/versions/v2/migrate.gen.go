@@ -62,7 +62,6 @@ func autoMigrateDevice(ctx context.Context, old v1.Device) (Device, error) {
 		ResourceName:  old.ResourceName,
 		Model:         old.Model,
 		Chassis:       old.Chassis,
-		Identifier:    old.Identifier,
 		AnalogInput:   analogInput,
 		AnalogOutput:  analogOutput,
 		CounterInput:  counterInput,

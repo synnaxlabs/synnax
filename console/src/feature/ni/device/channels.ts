@@ -275,7 +275,7 @@ const typedTarget = <K extends ChannelKind>(
   kind: K,
 ): Target<K> => ({
   ...fromTyped(d),
-  configured: d.identifier !== "",
+  configured: d.identifier != null,
   channels: TYPED_CHANNELS[kind](d),
 });
 

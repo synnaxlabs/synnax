@@ -85,15 +85,26 @@ def _body(t: Target, gh: GH) -> str:
 
 
 def _requested(t: Target, gh: GH) -> bool:
-    """Reports whether a relay run for the head or a review run for the pull request is
-    queued or running. The relay waits two minutes before it dispatches the review, and
-    the review creates its check run only once it starts."""
-    relays = gh(
+    """Reports whether a review request relay for the head or a review run for the pull
+    request is queued or running. The relay waits two minutes before it dispatches the
+    review, and the review creates its check run only once it starts."""
+    runs = gh(
         "api",
-        f"repos/{t.repo}/actions/workflows/relay.sedosaur.yaml/runs"
+        f"repos/{t.repo}/actions/workflows/relay.pull-request.yaml/runs"
         f"?event=pull_request&head_sha={t.head}&per_page=100",
         "--jq",
         '.workflow_runs[] | select(.status != "completed") | .id',
+    )
+    # Other events skip the job, which then completes. A run with no jobs yet counts.
+    relay = any(
+        gh(
+            "api",
+            f"repos/{t.repo}/actions/runs/{run}/jobs",
+            "--jq",
+            '.jobs[] | select(.name == "Relay review request") | .status',
+        ).strip()
+        != "completed"
+        for run in runs.split()
     )
     reviews = gh(
         "api",
@@ -105,4 +116,4 @@ def _requested(t: Target, gh: GH) -> bool:
     # A replay or a restore writes no summary, so only a plain or repeat run counts.
     titles = [line.split() for line in reviews.splitlines() if line]
     review = any(w[0] == str(t.pr) and w[1:] in ([], ["repeat"]) for w in titles)
-    return bool(relays.strip()) or review
+    return relay or review

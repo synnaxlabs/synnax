@@ -49,7 +49,7 @@ type (
 	dispatchServer = grpc.UnaryServer[
 		chassis.DispatchRequest,
 		*DispatchRequest,
-		struct{},
+		chassis.DispatchResponse,
 		*emptypb.Empty,
 	]
 	deleteServer = grpc.UnaryServer[
@@ -209,7 +209,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.NIChassisUpdate = update
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
+		ResponseTranslator: grpc.DropTranslator[chassis.DispatchResponse]{},
 		ServiceDesc:        &NIChassisDispatchService_ServiceDesc,
 		Errors:             errs,
 	}

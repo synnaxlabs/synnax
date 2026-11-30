@@ -52,7 +52,7 @@ var (
 		apicertificate.RetrieveResponse,
 	]
 	del      freighter.UnaryHandler[apicertificate.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apicertificate.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apicertificate.DispatchRequest, apicertificate.DispatchResponse]
 	refresh  freighter.UnaryHandler[apicertificate.RefreshRequest, struct{}]
 )
 

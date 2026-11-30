@@ -250,8 +250,10 @@ var _ = Describe("Signals", Ordered, func() {
 			channeltestutil.CreateVirtual(ctx, node.DB, channelSvc, 1),
 		)[0]
 		writes := server.NewSetAction(server.SetPayload{
-			Path:  []string{"writes"},
-			Value: []map[string]any{{"node": "NSU=urn:plc;s=Valve", "channel": cmd}},
+			Path: []string{"writes"},
+			Value: []map[string]any{
+				{"key": cmd.String(), "node": "NSU=urn:plc;s=Valve", "channel": cmd},
+			},
 		})
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, s.Key, writes)

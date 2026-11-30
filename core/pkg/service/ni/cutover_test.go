@@ -211,7 +211,7 @@ var _ = Describe("Cutover", func() {
 		Expect(d.Chassis).To(HaveValue(Equal(c.Key)))
 		Expect(d.Serial).To(Equal("01BB4F2A"))
 		Expect(d.ResourceName).To(Equal("cDAQ1Mod1"))
-		Expect(d.Identifier).To(Equal("mod1"))
+		Expect(d.Identifier).To(HaveValue(Equal("mod1")))
 		Expect(d.AnalogInput.Index).To(HaveValue(Equal(keys[0])))
 		Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{3: keys[1]}))
 		Expect(d.AnalogInput.Temperature).To(HaveValue(Equal(keys[2])))
@@ -306,7 +306,22 @@ var _ = Describe("Cutover", func() {
 		})
 		d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
 		Expect(d.Hardware).ToNot(BeNil())
-		Expect(d.Hardware.AIMinRate).To(Equal(telem.Rate(10)))
+		Expect(d.Hardware.AIMinRate).To(HaveValue(Equal(telem.Rate(10))))
+	})
+
+	It("Should read a stored minimum rate of 0 as no minimum", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:  "01BB4F2A",
+			Name: "Module",
+			Make: "NI",
+			Properties: msgpack.EncodedJSON{
+				"resource_name": "Dev1",
+				"hardware":      map[string]any{"ai_min_rate": 0},
+			},
+		})
+		d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
+		Expect(d.Hardware).ToNot(BeNil())
+		Expect(d.Hardware.AIMinRate).To(BeNil())
 	})
 
 	It("Should drop hardware that is invalid", func(ctx SpecContext) {
@@ -367,7 +382,7 @@ var _ = Describe("Cutover", func() {
 				"identifier":    "1-bad",
 			},
 		})
-		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2A").Identifier).To(BeEmpty())
+		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2A").Identifier).To(BeNil())
 	})
 
 	It("Should configure a typed device that already holds the serial", func(
@@ -401,7 +416,7 @@ var _ = Describe("Cutover", func() {
 		d := retrieveDevice(ctx, svc, "01BB4F2A")
 		Expect(d.Key).To(Equal(legacy.TypedKey("01BB4F2A")))
 		Expect(d.Name).To(Equal("Thermocouples"))
-		Expect(d.Identifier).To(Equal("tc"))
+		Expect(d.Identifier).To(HaveValue(Equal("tc")))
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
 	})
 
@@ -577,7 +592,7 @@ var _ = Describe("Cutover", func() {
 			Serial:       "01BB4F2A",
 			ResourceName: "cDAQ1Mod1",
 			Model:        "NI 9205",
-			Hardware:     &device.Hardware{AIMinRate: 10},
+			Hardware:     &device.Hardware{AIMinRate: new(telem.Rate(10))},
 		}
 		unmoved := device.Device{
 			Rack:         rackKey,
@@ -617,7 +632,7 @@ var _ = Describe("Cutover", func() {
 		chassisKey := legacy.TypedKey("01C0FFEE")
 		d := retrieveDevice(ctx, svc, "01BB4F2A")
 		Expect(d.Chassis).To(Equal(&chassisKey))
-		Expect(d.Hardware).To(Equal(&device.Hardware{AIMinRate: 10}))
+		Expect(d.Hardware).To(Equal(&device.Hardware{AIMinRate: new(telem.Rate(10))}))
 		var other device.Device
 		Expect(svc.Devices.NewRetrieve().
 			Where(device.MatchKeys(unmoved.Key)).

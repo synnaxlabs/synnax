@@ -102,10 +102,7 @@ StatusDetails struct {
         @doc value "is the key of the device."
     }
     connected bool = false {
-        @doc value """
-            is true while the Driver confirms that it can reach the device. A device
-            whose state is unknown is not connected.
-        """
+        @doc value "is true when the latest Driver scan found the device."
     }
 
     @doc value "identifies the device and rack that a status pertains to."
@@ -210,7 +207,7 @@ AnalogInputPort struct {
     types                   AIChannelType[] = [] {
         @doc value "are the channel types that the port accepts, such as ai_voltage."
     }
-    negative                uint32?          {
+    negative                uint16?          {
         @doc value """
             is the port that a differential channel on this port uses as its negative
             input. Absent when the port has no pair.
@@ -289,9 +286,9 @@ Hardware struct {
             are the terminals of the device, such as PFI0, without the device name.
         """
     }
-    ai_min_rate                telem.Rate = 0 {
+    ai_min_rate                telem.Rate?            {
         @doc value """
-            is the lowest analog input sample rate. 0 means that the device has no
+            is the lowest analog input sample rate. Absent when the device has no
             minimum.
         """
     }
@@ -379,12 +376,12 @@ Device struct {
             reads it.
         """
     }
-    identifier     string = "" {
+    identifier     string?                            {
         @doc value   """
-            is the prefix of the device's channel names. The device is unconfigured
-            while it is empty.
+            is the prefix of the device's channel names. Absent while the device is
+            unconfigured.
         """
-        @go validate pattern "^$|^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
+        @go validate pattern "^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
     }
     analog_input   AnalogInputPorts = {} {
         @doc value "are the channels of the analog input ports."

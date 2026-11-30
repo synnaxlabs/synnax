@@ -44,12 +44,6 @@ export const REPLACE: Verbs = {
   participle: "replacing",
 };
 
-export const COPY: Verbs = {
-  present: "copy",
-  past: "copied",
-  participle: "copying",
-};
-
 export const SET: Verbs = {
   present: "set",
   past: "set",
