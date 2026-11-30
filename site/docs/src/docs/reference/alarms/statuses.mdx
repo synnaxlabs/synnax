@@ -225,7 +225,7 @@ the labels of a status that exists, use the client:
   <Fragment slot="python">
 
 ```python
-client.labels.label(sy.status.resource_id("tank-pressure"), label.key)
+client.statuses.edit_labels("tank-pressure", added=[label.key])
 ```
 
   </Fragment>
