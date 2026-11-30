@@ -19,6 +19,14 @@ BaseReadChannel = v2.BaseReadChannel
 
 ReadChannel union on type extends v2.ReadChannel {
     analog {
+        range    float64 = 10 {
+            @doc value       """
+                is the largest voltage magnitude the channel reads, in Volts. The
+                channel uses the smallest range of the device that covers it.
+            """
+            @validate finite
+            @validate gt     0
+        }
         neg_chan uint16? {
             @doc value    """
                 is the AIN port of the negative input for a differential reading on T7

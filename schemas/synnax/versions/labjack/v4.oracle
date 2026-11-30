@@ -39,7 +39,7 @@ WriteConfig struct extends task.PersistConfig {
         """
         @validate gt 0
     }
-    channels   WriteChannel[]     {
+    channels   WriteChannel[]      {
         @doc value "are the channels the task drives."
     }
 
