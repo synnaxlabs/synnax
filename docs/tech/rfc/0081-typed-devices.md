@@ -467,10 +467,10 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - No `transport` is TCP; `*_ms` become spans; `swap_*` become `*_swapped`.
    - `max_registers` becomes `max_read_registers` and `write_codes` becomes
      `write_function`. A `max_gap` above 125 clamps to 125.
-   - A channel key parses (type prefix, address, data type or bit) to a location; reads
-     take `read.index`. A whole-value register key with no data type takes its
-     channel's. When two keys give one location, the key with a data type wins. A key
-     that does not parse drops with a warning.
+   - A channel key parses (type prefix, address, data type or bit) to a location; a read
+     takes its channel's index, or drops with a warning. A whole-value register key with
+     no data type takes its channel's. When two keys give one location, the key with a
+     data type wins. A key that does not parse drops with a warning.
    - A value takes its task channel's swap overrides, and a string its `length`. A
      string with no task channel drops with a warning.
    - A binding to a missing channel drops with a warning, and so does a second binding
