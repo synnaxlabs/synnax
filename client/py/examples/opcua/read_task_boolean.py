@@ -50,7 +50,7 @@ else:
 client = sy.Synnax()
 
 # Retrieve the OPC UA server from Synnax
-dev = client.devices.retrieve(name=DEVICE_NAME)
+server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 
 # Create an index channel that will be used to store the timestamps for the data.
 opcua_bool_time = client.channels.create(
@@ -82,7 +82,7 @@ my_bool_1 = client.channels.create(
 # seconds.
 tsk = sy.opcua.ReadTask(
     name="OPC UA Py - Read Task (Boolean)",
-    device=dev.key,
+    device=server.key,
     sample_rate=sy.Rate.HZ * 10,  # Sample at 10 Hz
     stream_rate=sy.Rate.HZ * 10,  # Stream at 10 Hz
     channels=[
