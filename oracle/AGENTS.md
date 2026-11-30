@@ -285,9 +285,10 @@ is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an u
 `.`, and non-ASCII text. C++ matches bytes, Go runes, and JavaScript UTF-16 units, so
 `\x`, digit escapes, and the last three differ on non-ASCII input. Go does not compile
 lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
-whitespace sets. Use it for a format that every client must refuse, such as a host. `@go
-validate pattern` is the same rule for Go only, so clients still read a stored value
-that breaks it. The analyzer rejects a field with both, and a regex Go cannot compile.
+whitespace sets. Use it for a format that every client must refuse, such as a host.
+`@go validate pattern` is the same rule for Go only, so clients still read a stored
+value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
+compile.
 
 ## Contextual validation
 
