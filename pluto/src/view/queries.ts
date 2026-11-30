@@ -82,6 +82,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
     const cached = client.views.watch(key).getCached();
     return query.isLive(cached) ? cached : undefined;
   },
+  isNew: ({ key }) => key == null,
   update: async ({ client, value, reset, stored }) => {
     const { key } = value();
     // The form holds the text as typed, so the schema trims it. It also gives a new
