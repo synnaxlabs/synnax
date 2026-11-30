@@ -11,6 +11,8 @@ package log_test
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -50,12 +52,24 @@ var _ = Describe("Switch failure check", func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		DeferCleanup(cancel)
 		go func() { ran <- l.Run(ctx) }()
-		Eventually(prepared).Should(Receive(Equal(uint64(generation + 1))))
+		// A loaded host can take seconds to fill the next log with zeros.
+		Eventually(prepared).WithTimeout(10 * time.Second).
+			Should(Receive(Equal(uint64(generation + 1))))
 		// Two frames end past half, so the frame of a small entry and a quarter crosses
 		// three quarters.
 		for range 2 {
 			MustSucceed(l.Append(bigEntry(logSize / 4)).Wait())
 		}
+		// The idle log then writes and syncs a mark, a frame with no entry. Its sync
+		// must end before the hold, so that the held sync is the one of the next frame.
+		mark := fmt.Sprintf(" %d", log.FrameHeaderSize)
+		Eventually(func(g Gomega) {
+			ops := fs.Ops()
+			g.Expect(len(ops)).To(BeNumerically(">=", 2))
+			g.Expect(ops[len(ops)-2]).To(HavePrefix("write " + logName))
+			g.Expect(ops[len(ops)-2]).To(HaveSuffix(mark))
+			g.Expect(ops[len(ops)-1]).To(Equal("sync " + logName))
+		}).Should(Succeed())
 		fs.Hold()
 		first := l.Append(of(&log.Drop{Key: 1}))
 		Eventually(fs.Held()).Should(Receive(Equal(logName)))
