@@ -1011,21 +1011,18 @@ var _ = Describe("Channel", func() {
 				},
 			)
 
-			It("Should pass a text series to a text output as it is", func(
+			It("Should read a JSON series as a string inside Arc", func(
 				ctx SpecContext,
 			) {
 				source := createSource(12, types.String())
-				json := telem.Series{
-					DataType: telem.JSONT,
-					Data:     telem.NewSeriesV(`{"a":1}`).Data,
-				}
+				text := telem.NewSeriesV(`{"a":1}`)
 				fr := telem.Frame[uint32]{}
-				fr = fr.Append(12, json)
+				fr = fr.Append(12, telem.Series{DataType: telem.JSONT, Data: text.Data})
 				fr = fr.Append(13, telem.NewSeriesSecondsTSV(100))
 				channelState.Ingest(fr)
 				emitted, _ := next(ctx, source)
 				Expect(emitted).To(BeTrue())
-				Expect(*progState.Node("source").Output(0)).To(MatchSeries(json))
+				Expect(*progState.Node("source").Output(0)).To(MatchSeries(text))
 			})
 
 			It("Should report text against a number output and keep running", func(
