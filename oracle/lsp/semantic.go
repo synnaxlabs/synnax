@@ -11,6 +11,8 @@ package lsp
 
 import (
 	"context"
+	"strings"
+	"unicode/utf16"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/oracle/parser"
@@ -71,6 +73,7 @@ func extractSemanticTokens(content string) []uint32 {
 	stream.Fill()
 	allTokens := stream.GetAllTokens()
 
+	lines := strings.Split(content, "\n")
 	var tokens []lsp.Token
 	// prev is the type of the previous token that is not a comment, or -1 at the start.
 	prev := -1
@@ -108,8 +111,8 @@ func extractSemanticTokens(content string) []uint32 {
 		}
 		tokens = append(tokens, lsp.Token{
 			Line:      uint32(t.GetLine() - 1),
-			StartChar: uint32(t.GetColumn()),
-			Length:    uint32(len(t.GetText())),
+			StartChar: utf16Len(string([]rune(lines[t.GetLine()-1])[:t.GetColumn()])),
+			Length:    utf16Len(t.GetText()),
 			TokenType: *tokenType,
 		})
 	}
@@ -117,6 +120,14 @@ func extractSemanticTokens(content string) []uint32 {
 }
 
 // followedBy reports whether the token after tokens[i] has type typ.
+func utf16Len(s string) uint32 {
+	var n int
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return uint32(n)
+}
+
 func followedBy(tokens []antlr.Token, i, typ int) bool {
 	return i+1 < len(tokens) && tokens[i+1].GetTokenType() == typ
 }
