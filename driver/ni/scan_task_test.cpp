@@ -393,7 +393,12 @@ TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
             synnax::task::Task{}
         );
         const auto [devices, err] = scanner.scan(common::ScannerContext{});
-        EXPECT_TRUE(err);
+        ASSERT_OCCURRED_AS(
+            err,
+            x::errors::Error(
+                "failed to retrieve error message for status code -2147467263"
+            )
+        );
         EXPECT_TRUE(devices.empty());
     }
 }
