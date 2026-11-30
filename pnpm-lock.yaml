@@ -423,9 +423,6 @@ catalogs:
     babel-plugin-react-compiler:
       specifier: 1.0.0
       version: 1.0.0
-    clsx:
-      specifier: ^2.1.1
-      version: 2.1.1
     compromise:
       specifier: ^14.20.0
       version: 14.20.0
@@ -1263,9 +1260,6 @@ importers:
       '@tanstack/react-virtual':
         specifier: 'catalog:'
         version: 3.14.26(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      clsx:
-        specifier: 'catalog:'
-        version: 2.1.1
       compromise:
         specifier: 'catalog:'
         version: 14.20.0
