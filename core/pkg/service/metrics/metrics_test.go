@@ -282,13 +282,6 @@ var _ = Describe("Metrics", func() {
 			stop()
 			Expect(svc.Close()).To(Succeed())
 		})
-		It("Should not close while Run runs", func() {
-			stop := StartRun(svc.Run)
-			Expect(svc.Close()).
-				To(MatchError(ContainSubstring("close called while Run runs")))
-			stop()
-			Expect(svc.Close()).To(Succeed())
-		})
 		It("Should return an error when called after Close", func(ctx SpecContext) {
 			Expect(svc.Close()).To(Succeed())
 			Expect(svc.Run(ctx)).
@@ -335,6 +328,14 @@ var _ = Describe("Metrics", func() {
 			stop := StartRun(svc.Run)
 			Eventually(holders).Should(ContainElement(holder))
 			stop()
+			Expect(holders()).ToNot(ContainElement(holder))
+		})
+		It("Should stop Run and release control on Close", func(ctx SpecContext) {
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			Eventually(holders).Should(ContainElement(holder))
+			Expect(svc.Close()).To(Succeed())
+			Expect(errs).To(Receive(BeNil()))
 			Expect(holders()).ToNot(ContainElement(holder))
 		})
 	})
