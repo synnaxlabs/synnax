@@ -766,6 +766,26 @@ var _ = Describe("Service", func() {
 			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
 			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
+
+		DescribeTable(
+			"Should match names in their exact case",
+			func(ctx SpecContext, match, expected []string) {
+				var res []broker.Broker
+				Expect(svc.NewRetrieve().
+					Where(broker.MatchNames(match...)).
+					Entries(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(lo.Map(res, func(b broker.Broker, _ int) string {
+					return b.Name
+				})).To(ConsistOf(expected))
+			},
+			Entry(
+				"the same case",
+				[]string{"Valve", "amber"},
+				[]string{"Valve", "amber"},
+			),
+			Entry("another case", []string{"VALVE", "Amber"}, []string{}),
+		)
 	})
 
 	Describe("Delete", func() {
