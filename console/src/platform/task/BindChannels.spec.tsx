@@ -117,7 +117,9 @@ describe("BindChannels", () => {
     );
     await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[1]));
     act(() => form.current?.set(CHANNELS.a.port, 2));
-    await waitFor(() => expect(channelOf(form, "a")).toBeUndefined());
+    await waitFor(() =>
+      expect(form.current?.get(CHANNELS.a).value).not.toHaveProperty("channel"),
+    );
   });
 
   it("should bind a channel nested in an object with the zero rule at the leaf", async () => {

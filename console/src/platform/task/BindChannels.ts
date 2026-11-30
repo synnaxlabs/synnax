@@ -96,7 +96,10 @@ const bind = <T extends object>(
     }
     changed = true;
   }
-  return changed ? { ...entry, ...changes } : entry;
+  if (!changed) return entry;
+  const out: T = { ...entry, ...changes };
+  for (const k of record.keys(changes)) if (changes[k] === undefined) delete out[k];
+  return out;
 };
 
 /**

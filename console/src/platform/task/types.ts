@@ -272,15 +272,6 @@ export const validateWriteChannels = checkWriteChannels({
   state: "stateChannel",
 });
 
-/**
- * Validates write channels that store their Synnax channels as a command and state
- * pair.
- */
-export const validateCommandStateChannels = checkWriteChannels({
-  cmd: "command",
-  state: "state",
-});
-
 interface ConfigWithSampleRateAndStreamRate {
   sampleRate: number;
   streamRate: number;
