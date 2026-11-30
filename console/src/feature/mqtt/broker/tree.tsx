@@ -14,10 +14,11 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Status } from "@synnaxlabs/pluto";
+import { Access, Location, Status } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/mqtt/broker/queries";
 import { ContextMenu } from "@/platform/context-menu";
+import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
 
 const useDeleteBroker = Tree.createUseDelete({
@@ -57,16 +58,31 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
+// Hides the scheme, as the MQTT device row does.
+const LOCATION_FORMAT: Location.Format = {
+  shape: "address",
+  hiddenSchemes: ["mqtt://", "mqtts://"],
+};
+
+const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
   const { data: broker } = useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
+  const location =
+    broker == null
+      ? ""
+      : broker.port == null
+        ? broker.host
+        : `${broker.host}:${broker.port}`;
   return (
-    <PTree.Item {...rest}>
-      <Flex.Box x grow align="center">
-        <Icon.Logo.MQTT />
+    <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
+      <Flex.Box x grow align="center" className={CSS.B("name-location")}>
+        <span className={CSS.B("device-icon")}>
+          <Icon.Logo.MQTT />
+        </span>
         <Text.MaybeEditable
           id={List.itemNameID(itemKey)}
+          className={CSS.B("name")}
           allowDoubleClick={false}
           value={resource.name}
           onChange
@@ -75,6 +91,13 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
           highlight={highlight}
         />
         <Tree.MatchGroup id={resource.id} />
+        {location !== "" && (
+          <Location.Location
+            value={location}
+            format={LOCATION_FORMAT}
+            className={CSS.B("device-location")}
+          />
+        )}
       </Flex.Box>
       <Status.Indicator status={broker?.status} />
     </PTree.Item>
