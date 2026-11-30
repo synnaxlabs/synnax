@@ -44,6 +44,15 @@ var _ = Describe("Enumeration", func() {
 			Variant: icd.FloatJSONField{JSONBaseField: base, States: st},
 		}
 	}
+	// wordsOf returns the words of float field i of the first message of ic.
+	wordsOf := func(ic icd.ICD, i int) []icd.Word {
+		GinkgoHelper()
+		jp, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		Expect(ok).To(BeTrue())
+		f, ok := jp.Fields[i].Variant.(icd.FloatJSONField)
+		Expect(ok).To(BeTrue())
+		return f.States.Words
+	}
 	// plant returns an ICD with one JSON message that holds fields.
 	plant := func(fields ...icd.JSONField) icd.ICD {
 		return icd.ICD{Name: "Plant", Messages: []icd.Message{jsonMessage(fields...)}}
@@ -192,10 +201,9 @@ var _ = Describe("Enumeration", func() {
 			enumeration.SetPayload{Path: []string{"entries"}, Value: valve.Entries[:1]},
 		))).To(Succeed())
 		stored := retrieveICD(ctx, svc, tx, ic.Key)
-		fields := stored.Messages[0].Payload.Variant.(icd.JSONPayload).Fields
-		Expect(fields[0].Variant.(icd.FloatJSONField).States.Words).
+		Expect(wordsOf(stored, 0)).
 			To(Equal([]icd.Word{{Text: "Wclosed", Entry: "closed"}}))
-		Expect(fields[1].Variant.(icd.FloatJSONField).States.Words).To(BeEmpty())
+		Expect(wordsOf(stored, 1)).To(BeEmpty())
 	})
 
 	It("Should keep the words of an enumeration that keeps its entries", func(
@@ -211,9 +219,7 @@ var _ = Describe("Enumeration", func() {
 			enumeration.SetPayload{Path: []string{"entries"}, Value: valve.Entries[:1]},
 		))).To(Succeed())
 		stored := retrieveICD(ctx, svc, tx, ic.Key)
-		fields := stored.Messages[0].Payload.Variant.(icd.JSONPayload).Fields
-		Expect(fields[0].Variant.(icd.FloatJSONField).States.Words).To(BeEmpty())
-		Expect(fields[1].Variant.(icd.FloatJSONField).States.Words).
-			To(Equal([]icd.Word{{Text: "Won", Entry: "on"}}))
+		Expect(wordsOf(stored, 0)).To(BeEmpty())
+		Expect(wordsOf(stored, 1)).To(Equal([]icd.Word{{Text: "Won", Entry: "on"}}))
 	})
 })

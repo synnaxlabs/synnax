@@ -40,12 +40,20 @@ func linkedFields(ic ICD) []linkedField {
 		}
 		for j, f := range jp.Fields {
 			if st := statesOf(f); st != nil {
-				path := []string{"messages", strconv.Itoa(i), "payload", "fields"}
-				keyPath := []string{"messages", m.Key.String(), "payload", "fields"}
 				out = append(out, linkedField{
-					indexPath: append(path, strconv.Itoa(j), "states"),
-					keyPath:   append(keyPath, f.Base().Key.String(), "states"),
-					states:    *st,
+					indexPath: []string{
+						"messages",
+						strconv.Itoa(i),
+						"payload",
+						"fields",
+						strconv.Itoa(j),
+						"states",
+					},
+					keyPath: []string{
+						"messages", m.Key.String(), "payload", "fields",
+						f.Base().Key.String(), "states",
+					},
+					states: *st,
 				})
 			}
 		}
@@ -76,8 +84,9 @@ func newEnumerationReference(
 	return enumeration.NewReference(enumerations, enumeration.ReferenceConfig[Key, ICD]{
 		Name: "enumeration",
 		Targets: func(ic *ICD) []enumeration.Key {
-			var keys []enumeration.Key
-			for _, f := range linkedFields(*ic) {
+			fields := linkedFields(*ic)
+			keys := make([]enumeration.Key, 0, len(fields))
+			for _, f := range fields {
 				keys = append(keys, f.states.Enumeration)
 			}
 			return lo.Uniq(keys)
