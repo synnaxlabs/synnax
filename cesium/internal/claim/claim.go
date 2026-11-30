@@ -14,6 +14,7 @@
 package claim
 
 import (
+	"fmt"
 	"slices"
 	"sync"
 
@@ -23,8 +24,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrHeld marks the refusal of an open or a hold that reaches a time range another
-// writer holds.
+// ErrHeld marks the refusal of an open, a hold, or a resize that reaches a time range
+// another writer holds.
 var ErrHeld = errors.New("held by another writer")
 
 // held returns the refusal of an open or a hold that reaches tr, which another writer
@@ -33,13 +34,21 @@ func held(tr telem.TimeRange) error {
 	return errors.Wrapf(ErrHeld, "time range %v", tr)
 }
 
-// invalid returns the refusal of a resize that reaches tr, which another writer holds.
-func invalid(tr telem.TimeRange) error {
-	return errors.Wrapf(
+// resizeError is the refusal of a resize that reaches timeRange, which another writer
+// holds. It matches both ErrHeld and validate.ErrValidation.
+type resizeError struct{ timeRange telem.TimeRange }
+
+func (e resizeError) Error() string {
+	return fmt.Sprintf(
+		"time range %v: %v: %v",
+		e.timeRange,
+		ErrHeld,
 		validate.ErrValidation,
-		"time range %v is held by another writer",
-		tr,
 	)
+}
+
+func (e resizeError) Unwrap() []error {
+	return []error{ErrHeld, validate.ErrValidation}
 }
 
 // Config is the configuration of an open claim.
@@ -295,8 +304,9 @@ func (c *Claim[R]) Use(f func(R) error) error {
 }
 
 // MoveStart moves the start of the claim's region to start, which frees any time before
-// it. It fails when the region would reach another region or a hold. A bounded region
-// only moves back, and a start at or after the end of the region does nothing.
+// it. It returns an error that wraps ErrHeld and validate.ErrValidation when the region
+// would reach another region or a hold. A bounded region only moves back, and a start
+// at or after the end of the region does nothing.
 func (c *Claim[R]) MoveStart(start telem.TimeStamp) error {
 	s := c.region.set
 	s.mu.Lock()
@@ -312,8 +322,8 @@ func (c *Claim[R]) MoveStart(start telem.TimeStamp) error {
 }
 
 // Reach moves the end of the claim's region forward to end. It does nothing when the
-// region already reaches end, and fails when the region would reach another region or a
-// hold.
+// region already reaches end. It returns an error that wraps ErrHeld and
+// validate.ErrValidation when the region would reach another region or a hold.
 func (c *Claim[R]) Reach(end telem.TimeStamp) error {
 	s := c.region.set
 	s.mu.Lock()
@@ -327,14 +337,14 @@ func (c *Claim[R]) Reach(end telem.TimeStamp) error {
 // resize sets the time range of r to grown. The caller must hold s.mu.
 func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 	if h := s.holdAt(grown); h != nil {
-		return invalid(grown.Intersection(h.timeRange))
+		return resizeError{timeRange: grown.Intersection(h.timeRange)}
 	}
 	for _, o := range s.regions {
 		if o == r || (o.bounded && !r.bounded) {
 			continue
 		}
 		if o.timeRange.OverlapsWith(grown) {
-			return invalid(grown.Intersection(o.timeRange))
+			return resizeError{timeRange: grown.Intersection(o.timeRange)}
 		}
 	}
 	r.timeRange = grown
