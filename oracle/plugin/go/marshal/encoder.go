@@ -182,7 +182,7 @@ func (fo *encoderFileOutput) addFlex(flex []flexCodec) error {
 	fo.NeedsJSONText = true
 	fo.ExtraImports["github.com/vmihailenco/msgpack/v5"] = ""
 	fo.ExtraImports["github.com/synnaxlabs/x/encoding/msgpack"] = "xmsgpack"
-	fo.ExtraImports["github.com/synnaxlabs/x/encoding/json"] = "xjson"
+	fo.ExtraImports["github.com/synnaxlabs/x/encoding/json"] = "encjson"
 	return nil
 }
 
