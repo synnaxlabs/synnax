@@ -19,8 +19,8 @@ import (
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -40,7 +40,7 @@ type StatusDetails struct {
 	// Rack is the key of the rack running the task instance.
 	Rack rack.Key `json:"rack"`
 	// Data contains task-specific status data.
-	Data msgpack.EncodedJSON `json:"data,omitzero"`
+	Data xjson.Object `json:"data,omitzero"`
 }
 
 // Status is task-specific status information including execution state and
@@ -63,7 +63,7 @@ type Task struct {
 	Type string `json:"type"`
 	// Config is task-specific configuration stored as JSON. Structure varies by task
 	// type.
-	Config msgpack.EncodedJSON `json:"config"`
+	Config xjson.Object `json:"config"`
 	// ConfigHash is the Core-assigned hash of config, rewritten on every write and
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.

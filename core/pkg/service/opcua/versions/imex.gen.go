@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Latest is the portable schema version stamped on exported bodies of every type in
@@ -36,7 +36,7 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 func decodeReadConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (ReadConfig, error) {
 	switch version {
 	case v1.Version:
@@ -66,7 +66,7 @@ var WriteConfigLadder = imex.Ladder[WriteConfig]{
 func decodeWriteConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (WriteConfig, error) {
 	switch version {
 	case v1.Version:
@@ -92,7 +92,7 @@ var ScanConfigLadder = imex.Ladder[ScanConfig]{
 func decodeScanConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (ScanConfig, error) {
 	switch version {
 	case v1.Version:

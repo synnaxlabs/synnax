@@ -13,7 +13,7 @@ package v1
 
 import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a unique identifier for a table, represented as a UUID.
@@ -29,7 +29,7 @@ type Cell struct {
 	// Props is the variant-specific cell configuration. The shape is determined by the
 	// variant; the wire format intentionally stores it as an opaque record so new
 	// variants can be added without a schema migration.
-	Props msgpack.EncodedJSON `json:"props"`
+	Props xjson.Object `json:"props"`
 }
 
 // Row is a single row in a table, with height and ordered cell keys.
