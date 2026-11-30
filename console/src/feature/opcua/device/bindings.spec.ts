@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { createOPCDevice } from "@/feature/opcua/testutil";
+import { Device } from "@/platform/device";
 
 const client = createTestClient();
 
@@ -23,14 +24,16 @@ describe("OPCUA.Device bindings with generic devices", () => {
     expect(target.name).toBe(dev.name);
     expect(target.rack).toBe(dev.rack);
     const endpoint = "opc.tcp://bench:4841";
-    await client.devices.create(
+    await Device.setProperties(
+      client,
       {
-        ...dev,
+        key: dev.key,
         properties: {
           ...dev.properties,
           connection: { ...dev.properties.connection, endpoint },
         },
       },
+      dev.properties,
       OPCUA.Device.SCHEMAS,
     );
     const after = deep.copy(target.bindings);
