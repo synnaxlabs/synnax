@@ -254,6 +254,9 @@ Field groups per make:
 - **TCP server**: `address net.Endpoint`; TCP has no default port.
 - **UDP socket**: `local net.BindAddress`, `remote net.Endpoint?`. Absent replaces the
   `""` and `0` sentinels. The writer refuses an absent `local.port` with no `remote`.
+- **`net.Endpoint` and `net.BindAddress`**: new `x/net` types. `Endpoint` is a
+  `net.Address` with a required `port`. `BindAddress` has an optional `host` that only
+  takes an IP address, and an optional `port`; an absent `host` binds every interface.
 - **Writer**: credentials are `secret.Key`s and TLS material `certificate.Key`s. It
   refuses a `file` certificate of another rack, or a rack that does not run them.
 
@@ -535,7 +538,8 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
   if one ships them before Phase 21. Serial `port` is `path`, the rest `line`. TCP
   `host` and `port` are `address`. UDP `local_address` and `local_port` become `local`,
   a `""` address and `0` port become absent, and `remote` becomes a `net.Endpoint`. A
-  host that fails its `net` pattern is quarantined.
+  host that fails its `net` pattern is quarantined, and so is a UDP local host that is
+  not an IP address.
 
 Between the typed services landing and this migration landing, a development Core with
 0.59 rows shows them only through the legacy path. Writes through that path in the
@@ -600,7 +604,8 @@ green at every step. The migration brings 0.59 data forward near the end.
   route.
 - **Phase 8k: Edit route guard.** A Core spec fails when an API service registers an
   `update` route for a resource that has a `dispatch` route.
-- **Phases 8l to 8n: Schemas and services.** Serial, TCP, UDP, with types and roles.
+- **Phases 8l to 8n: Schemas and services.** Serial, TCP, UDP, with types and roles. TCP
+  and UDP need `net.Endpoint` and `net.BindAddress` first.
 - **Phases 9 to 14: Driver, one integration each.** Scanner and tasks on the typed
   client. Phase 9 also adds `common::Sync<D>`. OPC UA adds certificate login, and its
   scan task pins with `pin` and resolves parked `ns=` bindings on connect with
