@@ -10,6 +10,7 @@
 package certificate_test
 
 import (
+	"encoding/pem"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -43,15 +45,29 @@ var _ = Describe("Reveal", func() {
 		e.open(ctx, telem.Hour)
 	})
 	keyOf := func(c certificate.Certificate) certificate.Key { return c.Base().Key }
-	// onDisk returns a file certificate on rack r whose chain is in a file.
-	onDisk := func(r rack.Key) certificate.Certificate {
-		path := filepath.Join(GinkgoT().TempDir(), "cert.pem")
-		Expect(os.WriteFile(path, []byte(pemText), 0o600)).To(Succeed())
+	// atPath returns a file certificate on rack r whose chain is at path.
+	atPath := func(r rack.Key, path string) certificate.Certificate {
 		c := file("Plant", r)
 		variant := fileOf(c)
 		variant.CertificatePath = path
 		c.Variant = variant
 		return c
+	}
+	// holding returns a file certificate on the Core's rack whose file holds data.
+	holding := func(data []byte) certificate.Certificate {
+		path := filepath.Join(GinkgoT().TempDir(), "cert.pem")
+		Expect(os.WriteFile(path, data, 0o600)).To(Succeed())
+		return atPath(coreRack, path)
+	}
+	// onDisk returns a file certificate on rack r whose chain is in a file.
+	onDisk := func(r rack.Key) certificate.Certificate {
+		c := holding([]byte(pemText))
+		return atPath(r, fileOf(c).CertificatePath)
+	}
+	// chainOf returns the chain that Reveal returns for c.
+	chainOf := func(ctx SpecContext, c certificate.Certificate) []byte {
+		c = e.create(ctx, c, nil)
+		return MustSucceed(e.svc.Reveal(ctx, e.db, keyOf(c)))[keyOf(c)].Chain
 	}
 
 	It("Should return the chain and private key of a stored certificate", func(
@@ -93,6 +109,36 @@ var _ = Describe("Reveal", func() {
 		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
 			MatchError(fs.ErrNotExist),
 			MatchError(ContainSubstring(`read certificate "Plant"`)),
+		))
+	})
+	It("Should return a DER certificate file as PEM", func(ctx SpecContext) {
+		block, _ := pem.Decode([]byte(pemText))
+		Expect(chainOf(ctx, holding(block.Bytes))).To(Equal([]byte(pemText)))
+	})
+	It("Should keep only the certificates of a PEM file", func(ctx SpecContext) {
+		data := "comment\n" + string(key) + pemText
+		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
+	})
+	It("Should refuse a file that holds no certificate", func(ctx SpecContext) {
+		c := e.create(ctx, holding([]byte("not a certificate")), nil)
+		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("holds no certificate")),
+		))
+	})
+	It("Should refuse a path that is not a regular file", func(ctx SpecContext) {
+		c := e.create(ctx, atPath(coreRack, GinkgoT().TempDir()), nil)
+		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("is not a regular file")),
+		))
+	})
+	It("Should refuse a file larger than 1 MiB", func(ctx SpecContext) {
+		data := append([]byte(pemText), make([]byte, 1<<20)...)
+		c := e.create(ctx, holding(data), nil)
+		Expect(e.svc.Reveal(ctx, e.db, keyOf(c))).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("is larger than 1048576 bytes")),
 		))
 	})
 	It("Should refuse a file certificate of another rack", func(ctx SpecContext) {

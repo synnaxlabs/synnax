@@ -10,7 +10,10 @@
 package certificate
 
 import (
+	"bytes"
 	"context"
+	"encoding/pem"
+	"io"
 	"os"
 
 	"github.com/synnaxlabs/gorp"
@@ -82,13 +85,15 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 				v.Rack,
 			)
 		}
-		chain, err := os.ReadFile(v.CertificatePath)
+		chain, err := readChainFile(v.CertificatePath)
 		if err != nil {
 			return PEM{}, err
 		}
 		p := PEM{Chain: chain}
 		if v.PrivateKeyFile != nil {
-			if p.PrivateKey, err = s.cfg.Secret.ReadFile(*v.PrivateKeyFile); err != nil {
+			if p.PrivateKey, err = s.cfg.Secret.ReadFile(
+				*v.PrivateKeyFile,
+			); err != nil {
 				return PEM{}, err
 			}
 		}
@@ -96,4 +101,76 @@ func (s *Service) reveal(c Certificate, values map[secret.Key][]byte) (PEM, erro
 	default:
 		return PEM{}, errors.Newf("unknown certificate variant %T", v)
 	}
+}
+
+// maxChainFileSize is the size in bytes of the largest certificate file that Reveal
+// reads.
+const maxChainFileSize = 1 << 20
+
+// readChainFile returns the certificates of the file at path as a PEM chain. A DER file
+// holds one certificate. It returns a validation error when the file is not a regular
+// file, is larger than maxChainFileSize, or holds no certificate.
+func readChainFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"%s is not a regular file",
+			path,
+		)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxChainFileSize+1))
+	if err = errors.Join(err, f.Close()); err != nil {
+		return nil, err
+	}
+	if len(data) > maxChainFileSize {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"%s is larger than %d bytes",
+			path,
+			maxChainFileSize,
+		)
+	}
+	if isDER(data) {
+		return derChain(data)
+	}
+	var (
+		chain []byte
+		block *pem.Block
+		rest  = bytes.TrimPrefix(data, []byte("\uFEFF"))
+	)
+	for {
+		if block, rest = pem.Decode(rest); block == nil {
+			break
+		}
+		if block.Type == "CERTIFICATE" {
+			chain = append(chain, pem.EncodeToMemory(
+				&pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes},
+			)...)
+		}
+	}
+	if chain != nil {
+		return chain, nil
+	}
+	return derChain(data)
+}
+
+// derChain returns the DER certificate der as a PEM chain, or a validation error when
+// der is not a certificate.
+func derChain(der []byte) ([]byte, error) {
+	if _, err := parseCertificate(der); err != nil {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"holds no certificate: %s",
+			err,
+		)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil
 }

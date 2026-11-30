@@ -166,7 +166,8 @@
     {
       "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/service/certificate",
-      "name": "Service.Reveal",
+      "receiver": "Service",
+      "name": "Reveal",
       "caller": "https://github.com/synnaxlabs/synnax/pull/8727"
     },
     {
